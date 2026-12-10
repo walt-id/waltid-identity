@@ -2,6 +2,7 @@ package id.walt.wallet2.handlers
 
 import io.ktor.client.HttpClient
 import id.walt.credentials.CredentialParser
+import id.walt.credentials.IssuerCertificateChainException
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.did.dids.DidService
@@ -14,6 +15,7 @@ import id.walt.crypto2.keys.KeyUsage
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.wallet2.data.*
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
 import kotlinx.serialization.Serializable
@@ -165,6 +167,10 @@ internal data class ResolvedCredentialIssuanceTarget(
     val selection: ResolvedWalletCredentialSelection,
 )
 
+internal fun WalletCredentialSelection.includes(target: CredentialIssuanceTarget): Boolean =
+    credentialConfigurationId == target.credentialConfigurationId &&
+        (credentialIdentifier == null || credentialIdentifier == target.credentialIdentifier)
+
 internal fun grantedCredentialSelections(
     metadata: CredentialIssuerMetadata,
     selections: List<ResolvedWalletCredentialSelection>,
@@ -174,18 +180,16 @@ internal fun grantedCredentialSelections(
     val targets = CredentialRequestBuilder.resolveTargets(metadata,
         selections.map { it.selection.credentialConfigurationId }.distinct(), authorizationDetails, scope)
     return selections.flatMap { selected ->
-        val matches = targets.filter {
-            it.credentialConfigurationId == selected.selection.credentialConfigurationId &&
-                (selected.selection.credentialIdentifier == null || it.credentialIdentifier == selected.selection.credentialIdentifier)
-        }
+        val matches = targets.filter(selected.selection::includes)
         require(selected.selection.credentialIdentifier == null || matches.isNotEmpty()) { "Selected credential identifier was not granted" }
         matches.map { ResolvedCredentialIssuanceTarget(it, selected) }
     }.also { require(it.isNotEmpty()) { "Token grants none of the selected credentials" } }
 }
 
 /**
- * Validate the entire response before the first write. Issuers may return fewer instances or reorder
- * them. Match by cryptographic holder binding, not by array position, then persist each independently.
+ * Validate the entire response before the first write. With [Wallet.attachIssuanceTrust], every
+ * credential's issuer must be trusted first, so one untrusted credential rejects the whole response.
+ * Issuers may return fewer instances or reorder them. Match by cryptographic holder binding, not by array position, then persist each independently.
  * Only proof-bound requests impose one credential per supplied key; proofless response arrays
  * do not acquire a count limit or holder binding from the wallet's default key.
  */
@@ -203,13 +207,25 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     require(!proofRequired || rawCredentials.size <= bindings.size) { "Issuer returned more credentials than requested" }
     require(bindings.isNotEmpty() || !proofRequired) { "Holder keys are required for proof-bound issuance" }
     val remaining = bindings.toMutableList()
-    val parsedCredentials = rawCredentials.map { CredentialParser.detectAndParse(it).second }
+    val trust = issuanceTrust()
+    val parsedCredentials = rawCredentials.map { raw ->
+        try {
+            CredentialParser.detectAndParse(raw).second
+        } catch (e: IssuerCertificateChainException) {
+            // A signer the wallet cannot read cannot be verified, so with issuance trust it refuses the issuer.
+            if (trust == null) throw e
+            throw IssuerNotTrustedException("Issuer signature could not be verified: ${e.message}", cause = e)
+        }
+    }
     require(parsedCredentials.map { it.format }.distinct().size == 1) {
         "Credentials in one response must share the same format"
     }
     expectedConfiguration?.let { configuration ->
         parsedCredentials.forEach { it.requireRequestedConfiguration(configuration) }
     }
+    // Before holder binding and type metadata, so no type metadata an untrusted issuer names is fetched. Resolving
+    // the issuer key can still fetch a DID document for a JWT that carries x5c with a DID iss; without x5c it is not tried.
+    trust?.let { parsedCredentials.forEach { credential -> it.requireTrustedIssuer(credential) } }
     return parsedCredentials.map { parsed ->
         require(holderBindingKnown || parsed !is MdocsCredential) {
             "Exact issuance holder-key material is required when storing an mdoc"

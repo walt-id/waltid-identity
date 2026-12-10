@@ -1,26 +1,38 @@
 package id.walt.webdatafetching
 
 import com.sun.net.httpserver.HttpServer
+import id.walt.webdatafetching.config.AllowList
 import id.walt.webdatafetching.config.LoggingConfiguration
+import id.walt.webdatafetching.config.RequestConfiguration
 import id.walt.webdatafetching.config.RequestEngineConfiguration
+import id.walt.webdatafetching.config.RetryConfiguration
 import id.walt.webdatafetching.config.TimeoutConfiguration
 import id.walt.webdatafetching.config.headerIsSanitized
+import id.walt.webdatafetching.config.http.HttpMethod
+import id.walt.webdatafetching.config.url.UrlConfiguration
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
+import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
+import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.http.Url
+import io.ktor.http.parametersOf
 import kotlinx.coroutines.test.runTest
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -271,6 +283,65 @@ class SecureHttpDefaultsTest {
             val elapsedMs = (System.nanoTime() - started) / 1_000_000
             assertTrue(elapsedMs < 3_000, "elapsed ${elapsedMs}ms")
             assertTrue(error.causes().any { it.message?.contains("timeout", ignoreCase = true) == true }, error.toString())
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a wallet response is sent once and returns the actual status despite general fetch defaults`() = runTest {
+        val requests = ConcurrentLinkedQueue<String>()
+        val server = localServer { exchange ->
+            val body = exchange.requestBody.readBytes().decodeToString()
+            requests.add("${exchange.requestMethod} ${exchange.requestURI.path} $body")
+            val status = when (exchange.requestURI.path) {
+                "/busy" -> {
+                    exchange.responseHeaders.add("Retry-After", "0")
+                    503
+                }
+                "/redirect" -> {
+                    exchange.responseHeaders.add("Location", "/elsewhere")
+                    307
+                }
+                else -> 200
+            }
+            exchange.sendResponseHeaders(status, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val defaults = WebDataFetchingConfiguration(
+                retry = RetryConfiguration(maxRetryCount = 1),
+                engine = RequestEngineConfiguration(followRedirects = true),
+                logging = LoggingConfiguration(enable = true, level = LogLevel.ALL),
+                url = UrlConfiguration(hosts = AllowList(whitelist = listOf("127.0.0.1"))),
+                timeouts = TimeoutConfiguration(requestTimeout = 5.seconds),
+                maxResponseBytes = 128,
+            )
+            val id = WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN
+            WebDataFetcher(id, defaults).use { wallet ->
+                val approval = parametersOf("vp_token", "a+b")
+                assertEquals(503, wallet.sendForm(server.url("/busy").toString(), approval).status.value)
+                assertEquals(listOf("POST /busy vp_token=a%2Bb"), requests.toList())
+            }
+            val overrides = defaults.copy(request = RequestConfiguration(method = HttpMethod.Put, expectSuccess = true))
+            WebDataFetcher(id, overrides).use { wallet ->
+                val refusal = parametersOf("error", "access_denied")
+                assertEquals(307, wallet.sendForm(server.url("/redirect").toString(), refusal).status.value)
+                assertEquals(listOf("POST /busy vp_token=a%2Bb", "POST /redirect error=access_denied"), requests.toList())
+                assertNull(wallet.httpClient.pluginOrNull(Logging))
+                assertFailsWith<IllegalArgumentException> { wallet.sendForm("https://blocked.example", refusal) }
+                with(wallet.dataFetcherConfiguration) {
+                    assertEquals(false, engine?.followRedirects)
+                    assertEquals(defaults.timeouts, timeouts)
+                    assertEquals(128L, maxResponseBytes)
+                }
+            }
+            WebDataFetcher("ordinary", overrides).use { ordinary ->
+                assertNotNull(ordinary.httpClient.pluginOrNull(Logging))
+                ordinary.sendForm(server.url("/ordinary").toString(), parametersOf("value", "loggingControl"))
+                assertEquals("PUT /ordinary value=loggingControl", requests.last())
+            }
         } finally {
             server.stop(0)
         }

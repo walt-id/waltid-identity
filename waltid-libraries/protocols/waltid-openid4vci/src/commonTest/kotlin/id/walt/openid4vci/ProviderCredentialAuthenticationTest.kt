@@ -134,7 +134,9 @@ class ProviderCredentialAuthenticationTest {
                 "refresh_token" to listOf(assertNotNull(initial.response.refreshToken))) +
                 if (anonymous) emptyMap() else mapOf("client_id" to listOf(CLIENT))
             val refreshRequest = assertIs<AccessTokenRequestResult.Success>(tokenProvider.createAccessTokenRequest(refreshParameters))
-            val freshClient = originalClient?.copy(attestation = evidence())
+            val freshClient = originalClient?.copy(
+                attestation = wia.copy(lifetime = wia.lifetime.copy(expiresAt = Clock.System.now().epochSeconds + 600)),
+            )
             assertIs<AccessTokenResponseResult.Success>(tokenProvider.createAccessTokenResponse(
                 refreshRequest.request.withIssuer(ISSUER).withAuthenticatedClient(freshClient),
             ))
@@ -146,6 +148,59 @@ class ProviderCredentialAuthenticationTest {
             assertEquals(anonymous, accepted.request.anonymousPreAuthorizedAccess)
             assertEquals(!anonymous, accepted.clientAttestationRequired)
             assertEquals(if (anonymous) null else wia, accepted.clientAttestation)
+        }
+    }
+
+    @Test
+    fun attestationBindsTheRotatedRefreshTokenAndPreservesOriginalAuthentication() = runTest {
+        val signedClaims = mutableListOf<Map<String, Any?>>()
+        val config = createTestConfig(accessTokenIssuer = object : AccessTokenIssuer {
+            override suspend fun issue(claims: Map<String, Any?>): String {
+                signedClaims += claims
+                return "issued-${signedClaims.size}"
+            }
+        })
+        val issuer = buildOAuth2Provider(config)
+        val code = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+            clientId = CLIENT,
+            session = DefaultSession(subject = "offer"),
+        )).code
+        val initialRequest = assertIs<AccessTokenRequestResult.Success>(issuer.createAccessTokenRequest(mapOf(
+            "grant_type" to listOf(GrantType.PreAuthorizedCode.value),
+            "pre-authorized_code" to listOf(code),
+            "client_id" to listOf(CLIENT),
+        ))).request.withIssuer(ISSUER)
+        val initialClient = AuthenticatedClient(CLIENT, ClientAuthenticationMethods.PRIVATE_KEY_JWT)
+        val initial = assertIs<AccessTokenResponseResult.Success>(
+            issuer.createAccessTokenResponse(initialRequest.withAuthenticatedClient(initialClient)),
+        )
+        val initialClaims = credentialClaims(signedClaims.single())
+        val initialRefresh = assertNotNull(initial.response.refreshToken)
+        val client = AuthenticatedClient(CLIENT, ClientAuthenticationMethods.ATTEST_JWT_CLIENT_AUTH, attestation = evidence())
+
+        suspend fun refresh(token: String, authenticatedClient: AuthenticatedClient?): AccessTokenResponseResult {
+            val parameters = mapOf(
+                "grant_type" to listOf(GrantType.RefreshToken.value),
+                "refresh_token" to listOf(token),
+                "client_id" to listOf(CLIENT),
+            )
+            val request = assertIs<AccessTokenRequestResult.Success>(issuer.createAccessTokenRequest(parameters)).request
+            return issuer.createAccessTokenResponse(request.withIssuer(ISSUER).withAuthenticatedClient(authenticatedClient))
+        }
+
+        val rotated = assertIs<AccessTokenResponseResult.Success>(refresh(initialRefresh, client))
+        val replacement = assertNotNull(rotated.response.refreshToken)
+        assertNotEquals(initialRefresh, replacement)
+        assertEquals("invalid_client", assertIs<AccessTokenResponseResult.Failure>(refresh(replacement, null)).error.error)
+        val otherClient = client.copy(attestation = evidence())
+        assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(refresh(replacement, otherClient)).error.error)
+        val reused = assertIs<AccessTokenResponseResult.Success>(refresh(replacement, client))
+        assertEquals(replacement, reused.response.refreshToken)
+
+        assertEquals(ClientAuthenticationMethods.PRIVATE_KEY_JWT, initialClaims.verifiedClientAuthentication()?.method)
+        for (claims in signedClaims.drop(1).map(::credentialClaims)) {
+            assertEquals(initialClaims.verifiedClientAuthentication(), claims.verifiedClientAuthentication())
+            assertNull(claims.verifiedClientAttestation())
         }
     }
 

@@ -6,9 +6,21 @@ the wallet.
 
 ## Overview
 
+### Choose a Wallet Provider
+
+Use ``WalletConfiguration/walletProvider`` for a fixed service. When onboarding determines
+the destination, use ``WalletConfiguration/walletProviderSource`` instead. Local signing-key
+discovery can run first. The wallet keeps the first successful decision for its lifetime.
+Return `nil` for explicit opt-out. Throw if the user still needs to complete setup.
+
+A ``WalletProviderConnection`` reads the current session for each provider request.
+Read it from protected storage scoped to the wallet and service. Returning `nil` omits
+authentication. Throw on storage failure. When activation is needed, the provider assigns
+the wallet-unit ID.
+
 ### Configure Required Key Attestations
 
-When issuer metadata advertises `key_attestations_required`, supply a
+For an issuer-specific route when metadata advertises `key_attestations_required`, supply a
 ``KeyAttestationProvider`` through ``WalletConfiguration/keyAttestationProvider``
 before creating the wallet. The provider receives the selected public proof key,
 current nonce and issuer constraints. Its signed response is checked against the
@@ -20,8 +32,9 @@ provider's assurance claims must be established separately.
 
 For issuer-specific selection, the same property accepts a
 ``KeyAttestationProviderResolver``. Its resolver returns a provider with a fixed
-verification key or `nil` for an unsupported issuer. The wallet only resolves when
-attestation is required, then retains that provider throughout the proof collection.
+verification key. Returning `nil` delegates to the configured Wallet Provider if it supports
+key attestation. Throw to reject the issuer. The wallet only resolves when attestation is
+required, then retains that provider throughout the proof collection.
 Existing fixed providers use the default resolver implementation.
 
 ### Start and Continue an Issuance Session
@@ -160,6 +173,13 @@ case .cancelled:
     dismissIssuance()
 }
 ```
+
+When ``IssuanceFailure/signingApprovalRequired`` is true, show the remaining targets and
+earlier deliveries. If the holder approves, call ``Wallet/retryIssuanceSigning(sessionID:)``
+with the original session ID. If the retry returns this flag without new target details,
+keep the current review and earlier progress. If the holder declines, call
+``Wallet/declineIssuanceSigning(sessionID:)`` and close the review once the wallet returns
+`.cancelled`. This preserves earlier deliveries. A completed deferred poll reports its own stored IDs.
 
 After recreating the wallet, recover pending work with ``Wallet/listDeferredIssuance()``.
 Wait at least ``DeferredCredential/intervalSeconds`` before polling with

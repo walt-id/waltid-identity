@@ -38,6 +38,7 @@ class AttestationChallengeGateway(
         val error: String?,
         val challenge: String?,
         val cacheControl: String?,
+        val dpop: String?,
     )
     private val recorded = Collections.synchronizedList(mutableListOf<Exchange>())
     val exchanges: List<Exchange> get() = synchronized(recorded) { recorded.toList() }
@@ -79,7 +80,7 @@ class AttestationChallengeGateway(
                     recorded += Exchange(path, requestBody, call.request.headers["OAuth-Client-Attestation"],
                         call.request.headers["OAuth-Client-Attestation-PoP"], response.status.value,
                         json?.get("error")?.jsonPrimitive?.contentOrNull, response.headers[CHALLENGE_HEADER],
-                        response.headers[HttpHeaders.CacheControl])
+                        response.headers[HttpHeaders.CacheControl], call.request.headers["DPoP"])
                     call.respondText(body, response.contentType(), response.status)
                 }
             }

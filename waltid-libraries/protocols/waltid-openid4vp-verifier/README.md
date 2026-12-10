@@ -154,7 +154,7 @@ get("/api/v2/verification/{sessionId}/request") {
 ```
 
 **Response Endpoint** (`/api/v2/verification/{sessionId}/response`):
-This is where the Wallet POSTs the `vp_token`. This is where validation happens (see Step 3).
+The wallet posts a presentation or an authorization error here.
 
 #### Step 3: Handle Presentation Submission
 
@@ -164,20 +164,9 @@ Verifier2 defaults to `vc_policies: ["signature", "credential-status"]`. Status 
 
 For `jwt_vc_json`, the default `jwt_vc_json/holder-binding` policy checks every embedded credential against the verified VP signer. An explicit holder confirmation key must match the signing key; otherwise the credential subject must match the signer's DID. Missing or unsupported holder confirmation fails. DCQL `require_cryptographic_holder_binding: true` (the default) enforces this check even when custom VP policies replace the defaults. Intentionally unbound credentials require both an explicit DCQL opt-out and a policy list without holder binding.
 
-
-```kotlin
-post("/api/v2/verification/{sessionId}/response") {
-    val sessionId = call.parameters["sessionId"] ?: error("Missing sessionId")
-    val directPostRequest = call.receiveParameters()
-
-    val result = verifier2VPDirectPostHandler.handleDirectPost(
-        sessionId = sessionId,
-        requestParams = directPostRequest,
-    )
-
-    call.respond(result.httpStatusCode, result.body)
-}
-```
+For a Ktor integration, see how the [Verifier API response route](../../../waltid-services/waltid-verifier-api2/src/main/kotlin/id/walt/verifier2/OSSVerifier2Service.kt)
+loads the session and supplies persistence callbacks to `respondHandleDirectPostResponse`.
+This handler processes both presentations and wallet errors.
 
 ### Key Components
 
@@ -196,6 +185,17 @@ post("/api/v2/verification/{sessionId}/response") {
 - **mdoc** (`mso_mdoc`) - ISO mobile documents with certificate chain validation
 
 ### Error Handling
+
+For `direct_post.jwt`, `handleDirectPost` decrypts the form's `response` value before checking
+the returned state. An error such as `access_denied` records a failed attempt with
+`SessionFailure.WalletErrorResponse` and emits `wallet_error_response_received`. The verifier
+acknowledges the error without running presentation policies. A missing or mismatched requested
+state leaves the session available under its existing usage rules.
+
+The verifier also accepts a plain error when the wallet cannot encrypt, as allowed by
+[OpenID4VP 1.0 §8.3.1](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-8.3.1).
+Presentations still require encryption in this mode. Upgrade receiving services before enabling
+encrypted wallet refusals. Older receivers can misclassify these as malformed presentations.
 
 The library provides `Verifier2Response` error types for common failures:
 - `MALFORMED_VP_TOKEN` - Invalid `vp_token` format

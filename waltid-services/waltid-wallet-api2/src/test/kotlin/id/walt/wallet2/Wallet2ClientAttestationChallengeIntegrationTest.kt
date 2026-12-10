@@ -8,8 +8,8 @@ import id.walt.commons.testing.E2ETest
 import id.walt.commons.testing.LocalOAuthIdentityProvider
 import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.keys.TypedKeyGenerationRequest
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto2.jose.CompactJws
 import id.walt.did.dids.DidService
 import id.walt.did.dids.registrar.dids.DidKeyCreateOptions
 import id.walt.did.dids.registrar.local.key.DidKeyRegistrar
@@ -23,13 +23,16 @@ import id.walt.openid4vci.clientauth.attestation.ClientAttestationJwtTypes
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationMethod
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
+import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.ProofTypeMetadata
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
+import id.walt.wallet2.data.WalletKeyInfo
 import id.walt.wallet2.status.WalletCredentialMetadataResponse
 import id.walt.wallet2.handlers.*
 import id.walt.wallet2.server.models.ResolveOfferDetailedResponse
 import id.walt.wallet2.server.handlers.CreateWalletRequest
+import id.walt.wallet2.server.handlers.ImportKeyRequest
 import id.walt.wallet2.server.handlers.WalletCreatedResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -53,6 +56,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class Wallet2ClientAttestationChallengeIntegrationTest {
     @Test fun `both grants with challenge endpoint`() = runFlow(responseOnly = false)
     @Test fun `both grants recover from issuer challenge errors`() = runFlow(responseOnly = true)
+    @Test fun `manual exchanges require DPoP for unbound codes when configured`() =
+        runFlow(responseOnly = false, requireDpop = true)
 
     @Test
     fun `malformed manual pairs return local HTTP 400 through OSS status pages`() {
@@ -117,7 +122,7 @@ class Wallet2ClientAttestationChallengeIntegrationTest {
         }
     }
 
-    private fun runFlow(responseOnly: Boolean) {
+    private fun runFlow(responseOnly: Boolean, requireDpop: Boolean = false) {
         val port = freePort()
         val baseUrl = "http://127.0.0.1:$port"
         AttestationChallengeGateway(baseUrl, responseOnly).use { gateway ->
@@ -132,6 +137,8 @@ class Wallet2ClientAttestationChallengeIntegrationTest {
             Issuer2ServiceConfig(
                 baseUrl = gateway.baseUrl,
                 enforcePushedAuthorizationRequests = true,
+                requireDpop = requireDpop,
+                batchCredentialIssuance = BatchCredentialIssuance(batchSize = 2),
                 clientAuthenticationConfig = ClientAuthenticationConfig(listOf(
                     ClientAuthenticationMethodConfig.ClientAttestation(
                         config = ClientAttestationVerifierConfig(ClientAttestationVerificationMethod.StaticJwk(
@@ -214,59 +221,114 @@ class Wallet2ClientAttestationChallengeIntegrationTest {
                         .body<WalletCreatedResponse>().walletId
                     val path = "/wallet/$walletId"
                     try {
-                        http.post("$path/keys/generate") {
-                            setBody<TypedKeyGenerationRequest>(TypedKeyGenerationRequest.Jwk(KeyType.secp256r1))
+                        suspend fun importKey(key: JWKKey): String = http.post("$path/keys/import") {
+                            setBody(ImportKeyRequest(Json.parseToJsonElement(KeySerialization.serializeKey(key)).jsonObject))
                         }.also { assertEquals(HttpStatusCode.Created, it.status, it.bodyAsText()) }
-                        val receivedIds = mutableSetOf<String>()
-                        for (grant in listOf("PRE_AUTHORIZED", "PRE_AUTHORIZED", "AUTHORIZED", "AUTHORIZED")) {
-                            val before = gateway.exchanges.size
-                            suspend fun offer(authMethod: String): Url = http.post("/issuer2/credential-offers") {
-                                setBody(buildJsonObject {
-                                    put("profileId", "identity"); put("authMethod", authMethod); put("valueMode", "BY_VALUE")
-                                })
-                            }.also { assertEquals(HttpStatusCode.Created, it.status, it.bodyAsText()) }
-                                .body<JsonObject>().getValue("credentialOffer").jsonPrimitive.content.let(::Url)
+                            .body<WalletKeyInfo>().keyId
 
+                        val walletKey = JWKKey.generate(KeyType.secp256r1)
+                        val keyId = importKey(walletKey)
+                        http.put("$path/keys/$keyId/set-default")
+                            .also { assertEquals(HttpStatusCode.NoContent, it.status, it.bodyAsText()) }
+                        val walletThumbprint = walletKey.getThumbprint()
+                        val receivePath = "$path/credentials/receive"
+
+                        suspend fun offer(authMethod: String): Url = http.post("/issuer2/credential-offers") {
+                            setBody(buildJsonObject {
+                                put("profileId", "identity"); put("authMethod", authMethod); put("valueMode", "BY_VALUE")
+                            })
+                        }.also { assertEquals(HttpStatusCode.Created, it.status, it.bodyAsText()) }
+                            .body<JsonObject>().getValue("credentialOffer").jsonPrimitive.content.let(::Url)
+
+                        suspend fun authorize(offer: Url, batch: Boolean, useDpop: Boolean): Pair<String, String> {
+                            val suffix = if (batch) "/batch" else ""
+                            val authorization = http.post("$receivePath/authorization-url$suffix") {
+                                setBody(buildJsonObject {
+                                    put("offerUrl", offer.toString())
+                                    put("clientId", clientId)
+                                    put("redirectUri", redirectUri)
+                                    if (useDpop) put("useDpop", true)
+                                })
+                            }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }.body<JsonObject>()
+                            var callback = Url(authorization.getValue("authorizationUrl").jsonPrimitive.content)
+                            assertEquals(setOf("client_id", "request_uri"), callback.parameters.names())
+                            repeat(8) {
+                                if (callback.toString().startsWith("$redirectUri?")) {
+                                    assertEquals(authorization["state"]?.jsonPrimitive?.content, callback.parameters["state"])
+                                    return assertNotNull(callback.parameters["code"]) to
+                                        authorization.getValue("codeVerifier").jsonPrimitive.content
+                                }
+                                val response = http.get(callback)
+                                assertTrue(response.status in listOf(HttpStatusCode.Found, HttpStatusCode.SeeOther), response.bodyAsText())
+                                callback = Url(assertNotNull(response.headers[HttpHeaders.Location]))
+                            }
+                            error("External login did not return to the wallet callback")
+                        }
+
+                        val receivedIds = mutableSetOf<String>()
+                        val receiveCases = if (requireDpop) emptyList() else listOf(
+                            ReceiveCase("PRE_AUTHORIZED"), ReceiveCase("PRE_AUTHORIZED"),
+                            ReceiveCase("AUTHORIZED"), ReceiveCase("AUTHORIZED", batch = true),
+                            ReceiveCase("AUTHORIZED", useDpop = true),
+                            ReceiveCase("AUTHORIZED", useDpop = true, batch = true),
+                        )
+                        for ((grant, useDpop, batch) in receiveCases) {
+                            val before = gateway.exchanges.size
                             val offer = offer(grant)
                             val received = if (grant == "PRE_AUTHORIZED") {
-                                http.post("$path/credentials/receive") {
+                                http.post(receivePath) {
                                     setBody(ReceiveCredentialRequest(offerUrl = offer, clientId = clientId))
-                                }
+                                }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+                                    .body<ReceiveCredentialResult>().credentialIds
                             } else {
-                                val authorization = http.post("$path/credentials/receive/authorization-url") {
-                                    setBody(GenerateAuthorizationUrlRequest(offerUrl = offer, clientId = clientId, redirectUri = Url(redirectUri)))
-                                }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }.body<GenerateAuthorizationUrlResult>()
-                                assertEquals(setOf("client_id", "request_uri"), authorization.authorizationUrl.parameters.names())
-                                var callback = authorization.authorizationUrl
-                                repeat(8) {
-                                    if (!callback.toString().startsWith("$redirectUri?")) {
-                                        val response = http.get(callback)
-                                        assertTrue(response.status in listOf(HttpStatusCode.Found, HttpStatusCode.SeeOther), response.bodyAsText())
-                                        callback = Url(assertNotNull(response.headers[HttpHeaders.Location]))
-                                    }
-                                }
-                                assertEquals(redirectUri, callback.toString().substringBefore('?'))
-                                assertEquals(authorization.state, callback.parameters["state"])
-                                val resolved = http.post("$path/credentials/receive/resolve-offer") {
+                                val (code, codeVerifier) = authorize(offer, batch, useDpop)
+                                val resolved = http.post("$receivePath/resolve-offer") {
                                     setBody(ResolveOfferRequest(offer))
                                 }.body<ResolveOfferDetailedResponse>()
-                                http.post("$path/credentials/receive/authorized") {
-                                    setBody(ReceiveAuthorizedCredentialRequest(
-                                        code = assertNotNull(callback.parameters["code"]),
-                                        codeVerifier = assertNotNull(authorization.codeVerifier),
-                                        credentialIssuer = resolved.credentialIssuer,
-                                        credentialEndpoint = resolved.credentialEndpoint,
-                                        nonceEndpoint = resolved.nonceEndpoint,
-                                        credentialConfigurationId = configurationId,
-                                        clientId = clientId, redirectUri = Url(redirectUri),
-                                    ))
+                                if (batch) {
+                                    val bindings = if (useDpop) listOf(
+                                        CredentialHolderBinding(keyId = keyId),
+                                        CredentialHolderBinding(keyId = importKey(JWKKey.generate(KeyType.secp256r1))),
+                                    ) else listOf(CredentialHolderBinding(keyId = keyId))
+                                    http.post("$receivePath/authorized/batch") {
+                                        setBody(ReceiveAuthorizedCredentialsRequest(
+                                            credentials = listOf(WalletCredentialSelection(configurationId, holderBindings = bindings)),
+                                            code = code, codeVerifier = codeVerifier,
+                                            credentialIssuer = resolved.credentialIssuer,
+                                            credentialEndpoint = resolved.credentialEndpoint,
+                                            nonceEndpoint = resolved.nonceEndpoint,
+                                            clientId = clientId, redirectUri = Url(redirectUri), useDpop = useDpop,
+                                        ))
+                                    }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+                                        .body<ReceiveCredentialsResult>().credentialIds
+                                } else {
+                                    http.post("$receivePath/authorized") {
+                                        setBody(ReceiveAuthorizedCredentialRequest(
+                                            code = code, codeVerifier = codeVerifier,
+                                            credentialIssuer = resolved.credentialIssuer,
+                                            credentialEndpoint = resolved.credentialEndpoint,
+                                            nonceEndpoint = resolved.nonceEndpoint,
+                                            credentialConfigurationId = configurationId,
+                                            clientId = clientId, redirectUri = Url(redirectUri), useDpop = useDpop,
+                                        ))
+                                    }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+                                        .body<ReceiveCredentialResult>().credentialIds
                                 }
-                            }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }.body<ReceiveCredentialResult>()
-                            assertEquals(1, received.credentialIds.size)
-                            receivedIds.addAll(received.credentialIds)
+                            }
+                            assertEquals(if (batch && useDpop) 2 else 1, received.size)
+                            receivedIds.addAll(received)
                             assertEquals(receivedIds, http.get("$path/credentials")
                                 .body<List<WalletCredentialMetadataResponse>>().map { it.id }.toSet())
                             val exchanges = gateway.exchanges.drop(before)
+                            val thumbprint = walletThumbprint.takeIf { useDpop }
+                            exchanges.filter { it.path.endsWith("/par") }.forEach {
+                                assertEquals(thumbprint, parseQueryString(it.form)["dpop_jkt"])
+                            }
+                            if (grant == "AUTHORIZED") {
+                                exchanges.filter { it.path.endsWith("/token") }.forEach { exchange ->
+                                    assertEquals(thumbprint, exchange.dpop?.let { proofThumbprint(it) })
+                                }
+                            }
                             val challengeCalls = exchanges.filter { it.path.endsWith("/challenge") }
                             assertEquals(if (responseOnly) 0 else 1, challengeCalls.size)
                             challengeCalls.forEach { assertEquals("no-store", it.cacheControl) }
@@ -287,6 +349,35 @@ class Wallet2ClientAttestationChallengeIntegrationTest {
                                 }
                             }
                         }
+                        if (!responseOnly) {
+                            val tokenEndpoint = assertNotNull(metadata.tokenEndpoint)
+                            val wrongKey = JWKKey.generate(KeyType.secp256r1)
+                            val cases = listOf(null to "invalid_dpop_proof", walletKey to null) +
+                                if (requireDpop) emptyList() else listOf(wrongKey to "invalid_grant")
+                            for (batch in listOf(false, true)) for ((proofKey, expectedError) in cases) {
+                                val before = gateway.exchanges.size
+                                val (code, codeVerifier) = authorize(offer("AUTHORIZED"), batch, useDpop = !requireDpop)
+                                val proof = proofKey?.let { tokenProof(it, tokenEndpoint) }
+                                val suffix = if (batch) "/batch" else ""
+                                val response = http.post("$receivePath/exchange-code$suffix") {
+                                    setBody(ExchangeCodeRequest(
+                                        code = code, codeVerifier = codeVerifier,
+                                        credentialIssuerBaseUrl = metadata.issuer,
+                                        clientId = clientId, redirectUri = Url(redirectUri),
+                                        tokenRequestHeaders = proof?.let { mapOf("DPoP" to it) }.orEmpty(),
+                                    ))
+                                }
+                                val exchanges = gateway.exchanges.drop(before)
+                                val par = exchanges.single { it.path.endsWith("/par") }
+                                assertEquals(walletThumbprint.takeUnless { requireDpop }, parseQueryString(par.form)["dpop_jkt"])
+                                val token = exchanges.single { it.path.endsWith("/token") }
+                                assertEquals(proof, token.dpop)
+                                assertEquals(expectedError, token.error)
+                                assertEquals(if (expectedError == null) HttpStatusCode.OK else HttpStatusCode.BadRequest,
+                                    response.status, response.bodyAsText())
+                                if (expectedError == null) assertEquals("DPoP", response.body<JsonObject>()["tokenType"]?.jsonPrimitive?.content)
+                            }
+                        }
                     } finally {
                         http.delete(path)
                     }
@@ -297,4 +388,21 @@ class Wallet2ClientAttestationChallengeIntegrationTest {
         }
         }
     }
+
+    private data class ReceiveCase(val grant: String, val useDpop: Boolean = false, val batch: Boolean = false)
+
+    private suspend fun proofThumbprint(proof: String): String {
+        val jwk = CompactJws.decodeUnverified(proof).protectedHeader.getValue("jwk")
+        return JWKKey.importJWK(jwk.toString()).getOrThrow().getThumbprint()
+    }
+
+    private suspend fun tokenProof(key: JWKKey, tokenEndpoint: String): String = key.signJws(
+        buildJsonObject {
+            put("jti", Uuid.random().toString())
+            put("htm", "POST")
+            put("htu", tokenEndpoint)
+            put("iat", Clock.System.now().epochSeconds)
+        }.toString().encodeToByteArray(),
+        mapOf("typ" to JsonPrimitive("dpop+jwt"), "jwk" to key.getPublicKey().exportJWKObject()),
+    )
 }

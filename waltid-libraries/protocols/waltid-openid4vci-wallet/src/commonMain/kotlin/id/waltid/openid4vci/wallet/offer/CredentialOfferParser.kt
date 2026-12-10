@@ -12,6 +12,9 @@ import kotlinx.serialization.json.Json
  */
 object CredentialOfferParser {
 
+    private const val CREDENTIAL_OFFER = "credential_offer"
+    private const val CREDENTIAL_OFFER_URI = "credential_offer_uri"
+
     private val json = Json {
         ignoreUnknownKeys = true
         prettyPrint = false
@@ -39,39 +42,7 @@ object CredentialOfferParser {
             "Invalid credential offer URL scheme. Expected: $CROSS_DEVICE_CREDENTIAL_OFFER_URL"
         }
 
-        // Extract query parameters
-        val parameters = url.parameters
-
-        // Check for credential_offer (inline)
-        val credentialOfferParam = parameters["credential_offer"]
-        if (credentialOfferParam != null) {
-            val credentialOffer = try {
-                json.decodeFromString<CredentialOffer>(credentialOfferParam)
-            } catch (e: Exception) {
-                throw IllegalArgumentException("Failed to parse inline credential offer", e)
-            }
-            return CredentialOfferRequest(
-                credentialOffer = credentialOffer,
-                credentialOfferUri = null
-            )
-        }
-
-        // Check for credential_offer_uri (by reference)
-        val credentialOfferUri = parameters["credential_offer_uri"]
-        if (credentialOfferUri != null) {
-            // Validate URI
-            try {
-                Url(credentialOfferUri)
-            } catch (e: Exception) {
-                throw IllegalArgumentException("Invalid credential_offer_uri", e)
-            }
-            return CredentialOfferRequest(
-                credentialOffer = null,
-                credentialOfferUri = credentialOfferUri
-            )
-        }
-
-        throw IllegalArgumentException("Credential offer URL must contain either 'credential_offer' or 'credential_offer_uri' parameter")
+        return extractOfferRequest(url.parameters)
     }
 
     /**
@@ -83,26 +54,44 @@ object CredentialOfferParser {
      */
     fun parseFromQueryParams(url: String): CredentialOfferRequest {
         val parsedUrl = Url(url)
-        val parameters = parsedUrl.parameters
+        return extractOfferRequest(parsedUrl.parameters)
+    }
 
-        val credentialOfferParam = parameters["credential_offer"]
-        if (credentialOfferParam != null) {
-            val credentialOffer = json.decodeFromString<CredentialOffer>(credentialOfferParam)
-            return CredentialOfferRequest(
-                credentialOffer = credentialOffer,
-                credentialOfferUri = null
-            )
+    /**
+     * Extracts the credential offer from query parameters, enforcing OpenID4VCI 1.0 §4.1:
+     * exactly one of `credential_offer` or `credential_offer_uri`, each at most once.
+     * Ambiguous offers are rejected instead of silently preferring one parameter.
+     */
+    private fun extractOfferRequest(parameters: Parameters): CredentialOfferRequest {
+        val inlineOffers = parameters.getAll(CREDENTIAL_OFFER).orEmpty()
+        val offerUris = parameters.getAll(CREDENTIAL_OFFER_URI).orEmpty()
+
+        require(inlineOffers.size <= 1 && offerUris.size <= 1) {
+            "Malformed credential offer: '$CREDENTIAL_OFFER' and '$CREDENTIAL_OFFER_URI' must each appear at most once"
+        }
+        require(inlineOffers.isEmpty() || offerUris.isEmpty()) {
+            "Malformed credential offer: '$CREDENTIAL_OFFER' and '$CREDENTIAL_OFFER_URI' must not both be present"
         }
 
-        val credentialOfferUri = parameters["credential_offer_uri"]
-        if (credentialOfferUri != null) {
-            return CredentialOfferRequest(
-                credentialOffer = null,
-                credentialOfferUri = credentialOfferUri
-            )
+        inlineOffers.singleOrNull()?.let { rawOffer ->
+            val credentialOffer = try {
+                json.decodeFromString<CredentialOffer>(rawOffer)
+            } catch (e: Exception) {
+                throw IllegalArgumentException("Failed to parse inline credential offer", e)
+            }
+            return CredentialOfferRequest(credentialOffer = credentialOffer, credentialOfferUri = null)
         }
 
-        throw IllegalArgumentException("URL must contain either 'credential_offer' or 'credential_offer_uri' parameter")
+        offerUris.singleOrNull()?.let { credentialOfferUri ->
+            try {
+                Url(credentialOfferUri)
+            } catch (e: Exception) {
+                throw IllegalArgumentException("Invalid $CREDENTIAL_OFFER_URI", e)
+            }
+            return CredentialOfferRequest(credentialOffer = null, credentialOfferUri = credentialOfferUri)
+        }
+
+        throw IllegalArgumentException("Credential offer URL must contain either '$CREDENTIAL_OFFER' or '$CREDENTIAL_OFFER_URI' parameter")
     }
 
     /**

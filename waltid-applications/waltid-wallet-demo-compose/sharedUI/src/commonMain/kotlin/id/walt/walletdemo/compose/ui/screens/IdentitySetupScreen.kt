@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.serialization.json.Json
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import id.walt.walletdemo.compose.ui.LocalWalletVisualPreferences
@@ -29,14 +30,22 @@ import id.walt.walletdemo.compose.ui.WalletUiTestTags
 internal fun IdentitySetupScreen(
     setup: WalletDemoIdentitySetup,
     warning: String?,
-    onChoose: (String) -> Unit,
+    onChoose: (String, WalletDemoProviderDraft) -> Unit,
     onResume: (String) -> Unit,
     onCancel: (String) -> Unit,
     onRefresh: () -> Unit,
     progress: String? = null,
     biometricAvailability: DemoBiometricAvailability = DemoBiometricAvailability.Available,
     biometricKind: DemoBiometricKind = DemoBiometricKind.Generic,
+    providerSetup: WalletDemoProviderSetup? = null,
+    onEditProvider: suspend (WalletDemoProviderChoice) -> Boolean = { true },
 ) {
+    var providerChoice by rememberSaveable(stateSaver = providerChoiceSaver) {
+        mutableStateOf(providerSetup?.draft ?: WalletDemoProviderChoice.None)
+    }
+    // Remember only that the user supplied a credential. Never save the credential in UI state.
+    var needsSession by rememberSaveable { mutableStateOf(providerSetup?.draft?.let { it != WalletDemoProviderChoice.None } == true) }
+    var providerToken by remember { mutableStateOf("") }
     val refreshing = progress != null
     val options = (setup as? WalletDemoIdentitySetup.Choose)?.options.orEmpty()
     // Save only semantic choices. Executable handles always come from the latest SDK options.
@@ -99,6 +108,17 @@ internal fun IdentitySetupScreen(
                 val displayedStep = displayedPage.choiceStep
                 val summary = displayedPage == IdentitySetupPage.Summary
                 val visibleWarning = latestWarning?.takeIf { summary && latestFailedConfiguration == latestSelectedConfiguration }
+                if (displayedPage == IdentitySetupPage.Provider) {
+                    if (providerSetup != null) WalletProviderSetupScreen(providerSetup, WalletDemoProviderDraft(providerChoice, providerToken), ::back) { draft ->
+                        if (!onEditProvider(draft.choice)) return@WalletProviderSetupScreen false
+                        providerChoice = draft.choice
+                        providerToken = draft.bearerToken
+                        needsSession = providerToken.isNotEmpty()
+                        back()
+                        true
+                    }
+                    return@NavEntry
+                }
                 savedPages.SaveableStateProvider(key) {
                     ReviewScaffold(
                         modifier = Modifier.fillMaxSize().walletNavigationBackground().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = WalletContentMaxWidth),
@@ -126,8 +146,14 @@ internal fun IdentitySetupScreen(
                                             selected.restoring -> stringResource(Res.string.setup_restore)
                                             else -> stringResource(Res.string.setup_create)
                                         },
-                                        onClick = { if (summary && canCreate) onChoose(selected.id) else if (!summary) back() },
-                                        enabled = !refreshing && (!summary || canCreate), testTag = WalletUiTestTags.KeySetupContinue,
+                                        onClick = {
+                                            if (!summary) back()
+                                            else if (canCreate) {
+                                                onChoose(selected.id, WalletDemoProviderDraft(providerChoice, providerToken))
+                                                providerToken = ""
+                                            }
+                                        },
+                                        enabled = !refreshing && (!summary || (canCreate && (!needsSession || providerToken.isNotEmpty()))), testTag = WalletUiTestTags.KeySetupContinue,
                                     ) else if (!refreshing) WalletAction(stringResource(Res.string.settings_try_again), onRefresh) else null,
                                     secondary = if (!summary) WalletAction(stringResource(Res.string.settings_back), ::back, !refreshing)
                                     else openSettings?.takeIf { !canCreate }?.let { WalletAction(stringResource(Res.string.biometric_open_settings), it, !refreshing, "wallet.biometricOpenSettings") },
@@ -142,15 +168,32 @@ internal fun IdentitySetupScreen(
                             }
                             is WalletDemoIdentitySetup.Choose -> {
                                 if (summary) {
-                                    Text(stringResource(Res.string.setup_intro), style = MaterialTheme.typography.bodyMedium,
+                                    Text(stringResource(if (providerSetup == null) Res.string.setup_intro else Res.string.wallet_provider_setup_intro), style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     setup.message?.let { Text(it) }
-                                    if (selected != null) WalletSection(stringResource(Res.string.setup_summary), selected.recovery.detail) {
+                                    if (selected != null) WalletSection(if (providerSetup == null) stringResource(Res.string.setup_summary) else null, selected.recovery.detail) {
                                         SigningKeySummary(
                                             if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
                                             selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,
                                             onEdit = { selectedStep -> pageName = IdentitySetupPage.entries.first { it.choiceStep == selectedStep }.name },
                                         )
+                                        if (providerSetup != null) {
+                                            SettingsDivider()
+                                            WalletNavigationRow(
+                                                title = stringResource(Res.string.wallet_provider_settings),
+                                                summary = when (val choice = providerChoice) {
+                                                    is WalletDemoProviderChoice.Custom -> choice.provider.displayName
+                                                    is WalletDemoProviderChoice.Preset -> providerSetup.preset?.takeIf { it.id == choice.id }?.displayName ?: choice.id
+                                                    else -> stringResource(Res.string.wallet_provider_none)
+                                                },
+                                                onClick = { pageName = IdentitySetupPage.Provider.name },
+                                                enabled = !refreshing,
+                                                modifier = Modifier.testTag("wallet.keySetupEdit.Provider"),
+                                            )
+                                            if (!refreshing && needsSession && providerToken.isEmpty()) {
+                                                SettingsNotice(stringResource(Res.string.wallet_provider_reenter), error = true)
+                                            }
+                                        }
                                     } else if (!refreshing) {
                                         Text(intendedApproval?.title ?: stringResource(Res.string.setup_no_options))
                                         setup.recoveryUnavailableReasons.distinct().forEach { SettingsNotice(it) }
@@ -212,7 +255,7 @@ internal fun IdentitySetupScreen(
 
 private enum class IdentitySetupPage(val choiceStep: WalletDemoKeySetupStep?) {
     Summary(null), Recovery(WalletDemoKeySetupStep.Recovery), Storage(WalletDemoKeySetupStep.Storage),
-    Approval(WalletDemoKeySetupStep.Approval),
+    Approval(WalletDemoKeySetupStep.Approval), Provider(null),
 }
 
 @Composable
@@ -245,4 +288,10 @@ internal fun ProviderAvailability(reasons: List<String>, enabled: Boolean, onRef
 private val keyApprovalSaver = Saver<WalletDemoKeyChoice?, List<String>>(
     save = { it?.let { choice -> listOf(choice.id, choice.title, choice.detail) } ?: emptyList() },
     restore = { it.takeIf { values -> values.size == 3 }?.let { values -> WalletDemoKeyChoice(values[0], values[1], values[2]) } },
+)
+
+
+internal val providerChoiceSaver = Saver<WalletDemoProviderChoice, String>(
+    save = { Json.encodeToString(it) },
+    restore = { Json.decodeFromString(it) },
 )

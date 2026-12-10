@@ -43,7 +43,7 @@ internal class MobileDemoWallet(
     private val isIos: Boolean = false,
     private val onRegistrationRefreshed: suspend () -> Unit = {},
     private val preferredSigningProtection: WalletDemoSigningProtection = WalletDemoSigningProtection.Biometric,
-) : ProximityDemoWallet {
+) : ProximityDemoWallet, DemoWalletInventory {
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities =
@@ -195,7 +195,7 @@ internal class MobileDemoWallet(
 
     override suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult =
         (mobileWallet.signingIdentity.state() as? SigningIdentityState.Active)?.identity.let { selected ->
-            val result = requireNotNull(selected) { "Select a signing identity before opening the wallet" }
+            val result = requireNotNull(selected) { "Open the wallet app and finish setting up your signing key." }
             WalletDemoBootstrapResult(
                 keyId = result.keyId,
                 did = result.did,
@@ -255,6 +255,15 @@ internal class MobileDemoWallet(
         mobileWallet.refreshCredentialStatuses(ids?.toList(),
             if (force) CredentialStatusRefreshMode.FORCE else CredentialStatusRefreshMode.IF_DUE).toDemoSummary()
 
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> =
+        mobileWallet.credentialSummaries().map { row ->
+            WalletDemoCredential(id = row.id, format = row.format, issuer = row.issuer, subject = row.subject,
+                label = row.label ?: row.format, addedAt = row.addedAt, metadataJson = row.metadataJson,
+                content = CredentialContent.Inventory(row.typeMetadataJson))
+        }
+
+    override suspend fun credential(id: String): WalletDemoCredential? = mobileWallet.credentialRead(id)?.credential?.toDemoCredential()
+
     override suspend fun listCredentials(): List<WalletDemoCredential> =
         mobileWallet.credentials().map { it.toDemoCredential() }
 
@@ -274,6 +283,11 @@ internal class MobileDemoWallet(
         mobileWallet.beginAuthorizationIssuance(sessionId, credentials.toMobileSelections()).let {
             WalletDemoIssuanceAuthorization(url = it.url)
         }
+
+    override suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome =
+        mobileWallet.retryIssuanceSigning(sessionId).toDemoIssuanceOutcome()
+    override suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome =
+        mobileWallet.declineIssuanceSigning(sessionId).toDemoIssuanceOutcome()
 
     override suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential> =
         mobileWallet.listDeferredIssuance().map { it.toDemoDeferredCredential() }
@@ -315,7 +329,7 @@ internal class MobileDemoWallet(
         mobileWallet.resumeDeferredIssuance(deferredCredentialId).toDemoIssuanceOutcome()
 
     override suspend fun previewPresentation(requestUrl: String): WalletDemoPresentationPreviewResult =
-        when (val result = mobileWallet.previewPresentation(requestUrl)) {
+        when (val result = mobileWallet.previewPresentationForClaimReview(requestUrl)) {
             is MobileWalletPresentationPreviewResult.Ready ->
                 WalletDemoPresentationPreviewResult.Ready(result.preview.toDemoPreview())
 
@@ -476,12 +490,26 @@ private fun MobileWalletPresentationResult.toDemoOperationResult(
         is MobileWalletPresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(failureMessage)
     }
 
-internal fun DemoWalletConfig.toWalletProviderConfig(): id.walt.wallet2.mobile.WalletProviderConfig? =
-    if (!walletProviderEnabled) null else id.walt.wallet2.mobile.WalletProviderConfig(
-        baseUrl = walletProviderBaseUrl,
-        servicePath = walletProviderServicePath,
-        bearerToken = walletProviderBearerToken,
-    )
+internal fun DemoWalletConfig.toWalletProviderConnection(
+    preferences: WalletDemoProviderPreferences,
+    choice: WalletDemoProviderChoice?,
+): id.walt.wallet2.mobile.WalletProviderConnection? {
+    if (choice == null && walletProviderEnabled) {
+        check(walletProviderBaseUrl.isNotBlank() && walletProviderServicePath.isNotBlank()) {
+            "Complete the Wallet Provider origin and service path before receiving credentials."
+        }
+        return id.walt.wallet2.mobile.WalletProviderConnection(id.walt.wallet2.mobile.WalletProviderConfig(
+            baseUrl = walletProviderBaseUrl,
+            servicePath = walletProviderServicePath,
+            bearerToken = walletProviderBearerToken,
+        ))
+    }
+    if (choice == null || choice == WalletDemoProviderChoice.None) return null
+    val provider = checkNotNull(preferences.providerFor(choice)) { "Open Settings → Wallet Provider to confirm a new destination." }
+    return id.walt.wallet2.mobile.WalletProviderConnection(
+        id.walt.wallet2.mobile.WalletProviderConfig(baseUrl = provider.baseUrl, servicePath = provider.servicePath),
+    ) { preferences.session(provider) }
+}
 
 internal fun DemoWalletConfig.toWalletAttestationConfig(): WalletAttestationConfig? =
     attestationBaseUrl.takeIf { it.isNotBlank() }?.let {

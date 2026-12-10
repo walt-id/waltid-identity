@@ -204,4 +204,6 @@
     <string name="proximity_reader_not_evaluated">Reader authentication was not evaluated for this request.</string>
     <string name="proximity_more_requested_fields">Show more requested fields</string>
     <string name="proximity_more_requested_documents">Show more requested documents</string>
+    <string name="issuance_approve_signing">Approve signing</string>
+    <string name="issuance_credentials_to_sign">Credentials to sign</string>
 </resources>

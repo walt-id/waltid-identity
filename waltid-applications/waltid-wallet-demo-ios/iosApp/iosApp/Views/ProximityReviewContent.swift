@@ -6,6 +6,7 @@ import WalletDemoIdentityDocumentSupport
 struct ProximityReviewContent: View {
     let review: ProximityReview
     let selections: [ProximityDocumentSelection]
+    let credentialSummaries: [CredentialSummary]
     let credentialDetailsByID: [String: CredentialDetails]
     let onSelectCredential: (Int, String) -> Void
     let onToggleElement: (Int, ProximityElementReference) -> Void
@@ -59,8 +60,8 @@ struct ProximityReviewContent: View {
                                 selected: selections.first(where: { $0.requestIndex == document.requestIndex })?.credentialID == credential.credentialID,
                                 enabled: enabled, readOnly: document.credentialOptions.count == 1,
                                 onSelect: { onSelectCredential(document.requestIndex, credential.credentialID) }) {
-                                if let details = credentialDetailsByID[credential.credentialID] {
-                                    CredentialSummaryRow(summary: details.cardSummary)
+                                if let summary = credentialSummaries.first(where: { $0.id == credential.credentialID }) {
+                                    CredentialSummaryRow(summary: .stored(from: summary, includeIssuer: true))
                                 } else {
                                     Text(credential.label ?? String(localized: "Wallet credential"))
                                     if let issuer = credential.issuer { Text(issuer).font(.footnote).foregroundStyle(.secondary) }

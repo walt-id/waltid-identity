@@ -8,6 +8,7 @@ import id.walt.wallet2.mobile.MobileWalletAnnexCPreview
 import id.walt.wallet2.mobile.MobileWalletAnnexCRequest
 import id.walt.wallet2.mobile.MobileWalletAnnexCSubmission
 import id.walt.wallet2.mobile.MobileWalletCredential
+import id.walt.wallet2.data.WalletCredentialSummary
 import id.walt.wallet2.mobile.MobileWalletCredentialRead
 import id.walt.wallet2.status.WalletCredentialStatusSnapshot
 import id.walt.wallet2.status.CredentialStatusRefreshResult
@@ -87,6 +88,16 @@ public class WalletSdkBridge private constructor(
     /** Local composed reads; no status endpoint is requested. */
     public suspend fun credentialReads(): WalletBridgeResult<List<WalletBridgeCredentialRead>> = walletBridgeCall {
         operations.credentialReads().map { it.toStatusBridgeRead() }
+    }
+
+    /** Card inventory for Swift, including the small format-specific type hints. */
+    public suspend fun credentialSummaries(): WalletBridgeResult<List<WalletBridgeCredentialSummary>> = walletBridgeCall {
+        operations.credentialSummaries().map(::WalletBridgeCredentialSummary)
+    }
+
+    /** Reads one full credential when present. */
+    public suspend fun credentialRead(credentialId: String): WalletBridgeResult<WalletBridgeCredentialRead?> = walletBridgeCall {
+        operations.credentialRead(credentialId)?.toStatusBridgeRead()
     }
 
     /** Reads the current opt-in on the foreground wallet. */
@@ -244,6 +255,14 @@ public class WalletSdkBridge private constructor(
     ): WalletBridgeResult<WalletIssuanceOutcome> =
         walletBridgeCall { operations.continueAuthorizationIssuance(sessionId, callbackUri) }
 
+    /** Continues the accepted issuance after a fresh holder decision. */
+    public suspend fun retryIssuanceSigning(sessionId: String): WalletBridgeResult<WalletIssuanceOutcome> =
+        walletBridgeCall { operations.retryIssuanceSigning(sessionId) }
+
+    /** Declines signing for the original issuance session and preserves earlier deliveries. */
+    public suspend fun declineIssuanceSigning(sessionId: String): WalletBridgeResult<WalletIssuanceOutcome> =
+        walletBridgeCall { operations.declineIssuanceSigning(sessionId) }
+
     /** Cancels one active issuance session and discards its continuation material. */
     public suspend fun cancelIssuance(
         sessionId: String,
@@ -329,6 +348,10 @@ public class WalletSdkBridge private constructor(
         walletBridgeCall {
             operations.previewPresentation(requestUrl = requestUrl)
         }
+
+    /** Projects option data to type hints for hosts using authoritative claim review. */
+    public suspend fun previewPresentationForClaimReview(requestUrl: String): WalletBridgeResult<MobileWalletPresentationPreviewResult> =
+        walletBridgeCall { operations.previewPresentationForClaimReview(requestUrl) }
 
     /** Prepares exact selection data through the same typed error/cancellation bridge as submission. */
     public suspend fun reviewPresentation(
@@ -505,6 +528,9 @@ internal interface WalletSdkBridgeOperations {
         callbackUri: String,
     ): WalletIssuanceOutcome
 
+    suspend fun retryIssuanceSigning(sessionId: String): WalletIssuanceOutcome
+    suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome
+
     suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome
 
     suspend fun listDeferredIssuance(): List<WalletIssuanceContinuation>
@@ -520,6 +546,8 @@ internal interface WalletSdkBridgeOperations {
     suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletIssuanceOutcome
 
     suspend fun credentials(): List<MobileWalletCredential>
+    suspend fun credentialSummaries(): List<WalletCredentialSummary>
+    suspend fun credentialRead(credentialId: String): MobileWalletCredentialRead?
     suspend fun credentialReads(): List<MobileWalletCredentialRead>
     val credentialStatuses: Flow<WalletCredentialStatusSnapshot>
     suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot
@@ -539,6 +567,9 @@ internal interface WalletSdkBridgeOperations {
     suspend fun previewPresentation(
         requestUrl: String,
     ): MobileWalletPresentationPreviewResult
+
+    suspend fun previewPresentationForClaimReview(requestUrl: String): MobileWalletPresentationPreviewResult =
+        previewPresentation(requestUrl)
 
     suspend fun reviewPresentation(
         previewHandle: MobileWalletPresentationPreviewHandle,
@@ -648,6 +679,9 @@ internal class MobileWalletSdkBridgeOperations(
     ): WalletIssuanceOutcome =
         wallet.continueAuthorizationIssuance(sessionId, callbackUri)
 
+    override suspend fun retryIssuanceSigning(sessionId: String): WalletIssuanceOutcome = wallet.retryIssuanceSigning(sessionId)
+    override suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome = wallet.declineIssuanceSigning(sessionId)
+
     override suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome =
         wallet.cancelIssuance(sessionId)
 
@@ -673,6 +707,8 @@ internal class MobileWalletSdkBridgeOperations(
         wallet.resumeDeferredIssuance(deferredCredentialId)
 
     override suspend fun credentials(): List<MobileWalletCredential> = wallet.credentials()
+    override suspend fun credentialSummaries(): List<WalletCredentialSummary> = wallet.credentialSummaries()
+    override suspend fun credentialRead(credentialId: String): MobileWalletCredentialRead? = wallet.credentialRead(credentialId)
     override suspend fun credentialReads(): List<MobileWalletCredentialRead> = wallet.credentialReads()
     override val credentialStatuses: Flow<WalletCredentialStatusSnapshot> get() = wallet.credentialStatuses
     override suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot = wallet.credentialStatusSnapshot()
@@ -701,6 +737,9 @@ internal class MobileWalletSdkBridgeOperations(
         requestUrl: String,
     ): MobileWalletPresentationPreviewResult =
         wallet.previewPresentation(requestUrl = requestUrl)
+
+    override suspend fun previewPresentationForClaimReview(requestUrl: String): MobileWalletPresentationPreviewResult =
+        wallet.previewPresentationForClaimReview(requestUrl)
 
     override suspend fun reviewPresentation(
         previewHandle: MobileWalletPresentationPreviewHandle,
