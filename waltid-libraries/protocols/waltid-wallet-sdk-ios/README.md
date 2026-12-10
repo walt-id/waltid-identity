@@ -32,6 +32,12 @@ generated bridge symbols behind the package implementation.
 - Local binary dependency: `WalletCore.xcframework`
 - Current delivery mode: local package plus locally assembled XCFramework
 
+## Lists and detail
+
+Use `try await wallet.credentialSummaries()` for list rows. On selection, `try await wallet.credential(id: row.id)` loads the full credential with its local status and returns `nil` if it was removed. Managed storage reads indexed fields. A custom Swift `WalletCredentialStore` provides full rows from which the SDK derives summaries.
+
+For OpenID4VP consent, use `previewPresentationForClaimReview(request:)` and render the effective claims from `reviewPresentation`. Pass the same selections to submission after approval. See the [presentation guide](Sources/WalletSDK/Documentation.docc/PresentingCredentials.md).
+
 ## Credential status
 
 Read `credentialStatusSnapshot()` or observe `credentialStatuses` without issuer networking.
@@ -117,7 +123,13 @@ python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wa
 
 ## Usage Sketch
 
-Issuers that advertise `key_attestations_required` need an application-supplied
+A [Wallet Provider](../../../docs/mobile-wallet-development.md#wallet-provider) can supply
+wallet-instance and proof-key attestations. Use `WalletConfiguration.walletProvider` for a
+fixed destination or `walletProviderSource` for onboarding. Return a `WalletProviderConnection`
+that reads the current session on each request. Return `nil` for explicit opt-out or throw
+while setup is incomplete.
+
+For an issuer-specific proof key route, supply a
 `KeyAttestationProvider` in `WalletConfiguration.keyAttestationProvider`. It supplies
 a signed attestation for the actual proof key and issuer nonce, verified against its
 independently configured public JWK. Supply the provider again when recreating the
@@ -126,8 +138,9 @@ hardware, certification or user-authentication claims.
 
 The same configuration property also accepts a `KeyAttestationProviderResolver`
 for issuer-specific selection. Its `resolve(credentialIssuer:)` returns a fixed
-provider or `nil` to reject an unsupported issuer. Resolution is skipped when the
-credential does not require attestation; the selected provider and verification key
+provider or `nil` to delegate to the configured Wallet Provider if it supports key
+attestation. Throw to reject an issuer. Resolution is skipped when the credential
+does not require attestation. The selected provider and verification key
 remain together throughout a proof collection. Existing fixed providers implement
 the resolver through a default method.
 
@@ -155,7 +168,7 @@ let outcome = try await wallet.continuePreAuthorizedIssuance(
     sessionID: session.id,
     transactionCode: transactionCode
 )
-let credentials = try await wallet.credentials()
+let rows = try await wallet.credentialSummaries()
 let presentation = try await wallet.present(
     request: authorizationRequestURL,
     did: identity.did

@@ -4,6 +4,7 @@ package id.walt.credentials.signatures.sdjwt
 
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.crypto.utils.ShaUtils.calculateSha256Base64Url
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -138,7 +139,7 @@ data class SdJwtSelectiveDisclosure(
      * [encoded] is the exact base64url string received on the wire, regardless of any byte-level
      * re-serialization differences in [asEncoded].
      */
-    fun asHashedFromEncoded() = SHA256().digest(encoded.encodeToByteArray()).encodeToBase64Url()
+    fun asHashedFromEncoded() = calculateSha256Base64Url(encoded)
 
     /**
      * Renders this disclosure's [location] Claim Path (SD-JWT VC §4.6.1) as a DIF Presentation

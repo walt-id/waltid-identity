@@ -4,6 +4,7 @@ import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceSessionFailure
 import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.domain.CredentialStatusIssuanceState
+import id.walt.issuer2.domain.ExternalLoginVisit
 import id.walt.issuer2.domain.CredentialStatusIssuanceOperation
 import id.walt.issuer2.repository.CredentialStatusOperationException
 import id.walt.issuer2.repository.IssuanceSessionRepository
@@ -11,6 +12,7 @@ import id.walt.openid4vci.deferred.DeferredIssuanceStore
 import id.walt.openid4vci.deferred.DeferredSessionSnapshot
 import id.walt.openid4vci.deferred.DeferredIssuanceState
 import id.walt.openid4vci.deferred.DeferredStatus
+import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotificationChange
 import io.ktor.server.plugins.NotFoundException
 import id.walt.openid4vci.responses.credential.CredentialResponse
@@ -62,6 +64,15 @@ class IssuanceSessionService(
             )
             if (repository.compareAndSet(current, updated)) return updated
         }
+    }
+
+    internal suspend fun getOrCreateProfileSession(
+        sessionId: String,
+        create: () -> IssuanceSession,
+    ): IssuanceSession {
+        repository.get(sessionId)?.let { return it }
+        repository.insertProfileSession(create())
+        return requireNotNull(repository.get(sessionId)) { "Profile issuance session is no longer available" }
     }
 
     suspend fun createSession(session: IssuanceSession): IssuanceSession = repository.save(session)
@@ -251,7 +262,96 @@ class IssuanceSessionService(
     suspend fun listSessions(): List<IssuanceSession> = repository.list()
 
     suspend fun findByExternalAuthorizationState(state: String): IssuanceSession? =
-        repository.list().firstOrNull { it.externalAuthorizationState == state }
+        repository.list().firstOrNull { session ->
+            if (session.authorizationRequest?.pushedRequestId == null) session.externalAuthorizationState == state
+            else session.externalLoginVisits.values.any { it.state == state }
+        }
+
+    internal suspend fun prepareExternalLogin(
+        session: IssuanceSession, request: DefaultAuthorizationRequest, visitId: String?, expiresAt: Instant?,
+    ): Boolean {
+        if (session.issuanceClaimId != null) return false
+        if (visitId == null) {
+            return repository.compareAndSet(session, session.copy(
+                authorizationRequest = request, externalAuthorizationState = null, externalLoginStarted = false,
+                externalLoginVisits = emptyMap(),
+            ))
+        }
+        val visit = ExternalLoginVisit(requireNotNull(expiresAt))
+        return updateLogin(session) { current ->
+            val sameRequest = current.authorizationRequest?.pushedRequestId == request.pushedRequestId
+            // Retry an overlapping visit only while that same login is still pending.
+            if (current.issuanceClaimId != null || (current != session && (!sameRequest || current.externalLoginVisits.isEmpty()))) {
+                return@updateLogin null
+            }
+            val visits = if (sameRequest) current.externalLoginVisits.filterValues { it.expiresAt > now() } else emptyMap()
+            current.copy(
+                authorizationRequest = request, externalLoginStarted = sameRequest && current.externalLoginStarted,
+                externalAuthorizationState = null,
+                externalLoginVisits = visits + (visitId to visit),
+            )
+        } != null
+    }
+
+    internal suspend fun startExternalLogin(session: IssuanceSession, state: String, visitId: String?): Boolean {
+        if (visitId == null) return !session.externalLoginStarted && session.externalAuthorizationState == null &&
+            repository.compareAndSet(session, session.copy(externalAuthorizationState = state, externalLoginStarted = true))
+        return updateLogin(session) { current ->
+            val visit = current.externalLoginVisits[visitId] ?: return@updateLogin null
+            if (visit.state != null || visit.expiresAt <= now()) return@updateLogin null
+            current.copy(externalLoginVisits = current.externalLoginVisits + (visitId to visit.copy(state = state)))
+        } != null
+    }
+
+    internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession, state: String): IssuanceSession? =
+        updateLogin(session) { current ->
+            val deadline = current.externalLoginVisits.values.firstOrNull { it.state == state }?.expiresAt
+            if (deadline != null && deadline <= now()) null else current.withoutLoginState(state)
+        }
+
+    internal suspend fun restoreExternalAuthorizationState(session: IssuanceSession, state: String) {
+        val claimed = session.withoutLoginState(state) ?: return
+        if (repository.compareAndSet(claimed, session)) return
+
+        val visit = session.externalLoginVisits.entries.firstOrNull { it.value.state == state } ?: return
+        val latest = repository.get(session.sessionId) ?: return
+        updateLogin(latest) { current ->
+            if (current.authorizationRequest?.id != session.authorizationRequest?.id ||
+                current.externalLoginVisits.isEmpty() || visit.key in current.externalLoginVisits || visit.value.expiresAt <= now()
+            ) return@updateLogin null
+            current.copy(externalLoginVisits = current.externalLoginVisits + (visit.key to visit.value))
+        }
+    }
+
+    internal suspend fun clearExternalLoginVisits(sessionId: String, requestId: String) {
+        val session = repository.get(sessionId) ?: return
+        updateLogin(session) { current ->
+            if (current.authorizationRequest?.id != requestId) return@updateLogin null
+            current.copy(externalAuthorizationState = null, externalLoginStarted = true, externalLoginVisits = emptyMap())
+        }
+    }
+
+    private fun IssuanceSession.withoutLoginState(state: String): IssuanceSession? {
+        val visitId = externalLoginVisits.entries.firstOrNull { it.value.state == state }?.key
+        if (visitId == null && (authorizationRequest?.pushedRequestId != null || state != externalAuthorizationState)) return null
+        return copy(
+            externalAuthorizationState = externalAuthorizationState.takeUnless { it == state },
+            externalLoginStarted = true,
+            externalLoginVisits = if (visitId == null) externalLoginVisits else externalLoginVisits - visitId,
+        )
+    }
+
+    /** Other tabs may update the same issuance session between lookup and compare-and-set. */
+    private suspend fun updateLogin(session: IssuanceSession, update: (IssuanceSession) -> IssuanceSession?): IssuanceSession? {
+        var current = session
+        while (!current.isClosed && current.expiresAt > now()) {
+            val replacement = update(current) ?: return null
+            if (repository.compareAndSet(current, replacement)) return current
+            currentCoroutineContext().ensureActive()
+            current = repository.get(session.sessionId) ?: return null
+        }
+        return null
+    }
 
     suspend fun updateStatus(
         sessionId: String,

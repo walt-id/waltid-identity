@@ -41,6 +41,7 @@ final class IssuanceBridgeContractTests: XCTestCase {
                 return XCTFail("Expected an issuer rejection")
             }
             XCTAssertEqual(error.canRetryOffer, canRetry)
+            XCTAssertFalse(error.signingApprovalRequired)
         }
     }
 
@@ -50,7 +51,7 @@ final class IssuanceBridgeContractTests: XCTestCase {
             (.remoteOutcomeUncertain, .remoteOutcomeUncertain), (.storageOutcomeUncertain, .storageOutcomeUncertain),
         ]
         let pending = Waltid_openid4vc_walletWalletIssuanceContinuation(id: "handle",
-            credentialConfigurationId: "identity", intervalSeconds: nil, credentialIdentifier: nil,
+            credentialConfigurationId: nil, intervalSeconds: nil, credentialIdentifier: nil,
             status: .unresolved, displayMetadataJson: nil)
         for (coreCode, swiftCode) in codes {
             let core = Waltid_openid4vc_walletWalletIssuanceOutcomeFailed(sessionId: "session",
@@ -61,7 +62,24 @@ final class IssuanceBridgeContractTests: XCTestCase {
             }
             XCTAssertEqual(error.code, swiftCode)
             XCTAssertEqual(stored, ["stored"])
-            XCTAssertEqual(deferred.map(\.id), ["handle"])
+            XCTAssertEqual(deferred, [.init(id: "handle", credentialConfigurationID: nil, intervalSeconds: nil)])
+        }
+    }
+
+    func testIssuerTrustRefusalAndUnavailableTrustKeepTheirOwnCodes() throws {
+        let codes: [(Waltid_openid4vc_walletWalletIssuanceErrorCode, IssuanceErrorCode)] = [
+            (.issuerNotTrusted, .issuerNotTrusted), (.issuerTrustUnavailable, .issuerTrustUnavailable),
+        ]
+        for (coreCode, swiftCode) in codes {
+            let core = Waltid_openid4vc_walletWalletIssuanceOutcomeFailed(sessionId: "session",
+                error: .init(code: coreCode, message: "No credentials from this issuer response were stored"),
+                storedCredentialIds: [], deferredCredentials: [], failure: nil)
+            guard case let .failed(_, error, stored, deferred) = try core.toSwiftIssuanceOutcome() else {
+                return XCTFail("Expected an explicit failure outcome")
+            }
+            XCTAssertEqual(error.code, swiftCode)
+            XCTAssertTrue(stored.isEmpty)
+            XCTAssertTrue(deferred.isEmpty)
         }
     }
 

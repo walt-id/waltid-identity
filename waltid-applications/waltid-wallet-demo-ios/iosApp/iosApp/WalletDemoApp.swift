@@ -96,6 +96,7 @@ private struct WalletForegroundRoot: View {
                     duplicatePresentationOptions: env["E2E_MOCK_DUPLICATE_PRESENTATION_OPTIONS"] == "1",
                     emptyPresentationOptions: env["E2E_MOCK_NO_MATCHES"] == "1",
                     transactionCodeRequired: env["E2E_MOCK_TX_CODE_REQUIRED"] == "1",
+                    dismissSigningOnce: env["E2E_MOCK_SIGNING_DISMISSED"] == "1",
                     paymentConsent: {
                         #if DEBUG
                         return try await MockWalletClient.uiTestPaymentConsent(env["E2E_MOCK_PAYMENT"])

@@ -10,6 +10,7 @@ import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.domain.IssuanceSessionStatus
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.issuer2.repository.IssuanceSessionRepository
 import id.walt.issuer2.service.CredentialProfileService
 import id.walt.issuer2.service.IssuanceSessionService
@@ -20,6 +21,7 @@ import id.walt.issuer2.service.openid4vci.MetadataService
 import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
 import id.walt.ktornotifications.SseNotifier
 import id.walt.ktornotifications.core.KtorSessionUpdate
+import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.offers.AuthenticationMethod
@@ -27,10 +29,18 @@ import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
+import id.walt.openid4vci.repository.par.PARRecord
+import id.walt.openid4vci.repository.par.PARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
+import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
+import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
+import io.ktor.http.Url
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -43,8 +53,10 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -436,10 +448,129 @@ class AuthorizationEventTest {
         assertEquals("id_token is missing in the callback request", event.errorDescription)
     }
 
+    @Test
+    fun `declining external consent publishes one correlated authorization failure`() = runTest {
+        val session = session("consent-denied-session", externalState = STATE)
+        val requestId = "consent-denied-callback"
+        val service = protocolService(session)
+        val (_, events) = service.processExternalCallbackAndCaptureEvents(
+            requestId = requestId,
+            authServerState = STATE,
+            idToken = null,
+            accessDenied = true,
+        )
+
+        val event = events.single()
+        assertEquals(IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED.value, event.event)
+        assertEquals(OAuthErrorCodes.ACCESS_DENIED, event.error)
+        assertEquals(requestId, event.requestId)
+        assertEquals(session.sessionId, event.target)
+        assertEquals(session.sessionId, event.session["sessionId"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `overlapping approval and denial complete only once`() = runTest {
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws(
+            buildJsonObject { put("sub", "jane@walt.id") }.toString().encodeToByteArray(),
+        )
+
+        for (denialWins in listOf(true, false)) {
+            val pending = session("overlapping-callbacks", externalState = STATE)
+            val snapshotLoaded = CompletableDeferred<Unit>()
+            val resumeFirstCallback = CompletableDeferred<Unit>()
+            val repository = InMemorySessionRepository(listOf(pending))
+            val codes = InMemoryAuthorizationCodeRepository()
+            val savedCodes = mutableListOf<AuthorizationCodeRecord>()
+            val service = protocolService(
+                sessionRepository = object : IssuanceSessionRepository by repository {
+                    override suspend fun list(): List<IssuanceSession> {
+                        val snapshot = repository.list()
+                        if (snapshotLoaded.complete(Unit)) resumeFirstCallback.await()
+                        return snapshot
+                    }
+                },
+                authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
+                    override suspend fun save(record: AuthorizationCodeRecord) {
+                        codes.save(record)
+                        savedCodes += record
+                    }
+                },
+            )
+            val first = async {
+                service.processExternalAuthorizationCallback(
+                    STATE, idToken.takeIf { denialWins }, "first-callback", accessDenied = !denialWins,
+                )
+            }
+            snapshotLoaded.await()
+            val winner = try {
+                service.processExternalAuthorizationCallback(
+                    STATE, idToken.takeUnless { denialWins }, "second-callback", accessDenied = denialWins,
+                )
+            } finally {
+                resumeFirstCallback.complete(Unit)
+            }
+            val loser = first.await()
+
+            assertEquals(302, winner.status)
+            assertEquals("wallet-state", winner.parameters["state"])
+            assertEquals(400, loser.status)
+            assertNull(loser.redirectUri)
+            assertEquals(if (denialWins) 0 else 1, savedCodes.size)
+            if (denialWins) {
+                assertEquals(OAuthErrorCodes.ACCESS_DENIED, winner.parameters["error"])
+                assertNull(winner.parameters["code"])
+            } else {
+                assertNotNull(winner.parameters["code"])
+                assertNull(winner.parameters["error"])
+            }
+        }
+    }
+
+    @Test
+    fun `login reference stays used while approval is creating a code`() = runTest {
+        val pending = session("approval-in-progress", externalState = STATE)
+        val savingCode = CompletableDeferred<Unit>()
+        val resumeApproval = CompletableDeferred<Unit>()
+        val codes = InMemoryAuthorizationCodeRepository()
+        val service = protocolService(
+            pending,
+            authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
+                override suspend fun save(record: AuthorizationCodeRecord) {
+                    savingCode.complete(Unit)
+                    resumeApproval.await()
+                    codes.save(record)
+                }
+            },
+        )
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws(
+            buildJsonObject { put("sub", "jane@walt.id") }.toString().encodeToByteArray(),
+        )
+        val approval = async {
+            service.processExternalAuthorizationCallback(STATE, idToken, "approve")
+        }
+        savingCode.await()
+        try {
+            assertFailsWith<IllegalArgumentException> {
+                service.processExternalLoginInterception(
+                    "https://provider.example/authorize?state=new-state", pending.loginEnvelope(), "retry-login",
+                )
+            }
+        } finally {
+            resumeApproval.complete(Unit)
+        }
+        assertNotNull(approval.await().parameters["code"])
+        assertFailsWith<IllegalArgumentException> {
+            service.processExternalLoginInterception(
+                "https://provider.example/authorize?state=new-state", pending.loginEnvelope(), "retry-after-approval",
+            )
+        }
+    }
+
     private fun session(
         sessionId: String,
         externalState: String? = null,
         idTokenClaimsMapping: Map<String, String>? = null,
+        credentialData: JsonObject = buildJsonObject {},
     ) = IssuanceSession(
         sessionId = sessionId,
         authenticationMethod = AuthenticationMethod.AUTHORIZED,
@@ -449,7 +580,7 @@ class AuthorizationEventTest {
                 profileId = "test-profile",
                 credentialConfigurationId = "identity_credential",
                 issuerKey = JsonObject(emptyMap()),
-                credentialData = buildJsonObject { },
+                credentialData = credentialData,
                 idTokenClaimsMapping = idTokenClaimsMapping,
             )
         ),
@@ -458,6 +589,7 @@ class AuthorizationEventTest {
         authorizationRequest = id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest(
             client = id.walt.openid4vci.DefaultClient("demo-client", listOf("https://wallet.example/callback"), setOf("authorization_code"), setOf("code")),
             responseTypes = setOf("code"),
+            dpopBinding = id.walt.openid4vci.dpop.DPoPBinding.Unbound,
             redirectUri = "https://wallet.example/callback",
             state = "wallet-state",
             requestForm = validAuthorizationParameters(sessionId),
@@ -486,9 +618,10 @@ class AuthorizationEventTest {
         requestId: String,
         authServerState: String?,
         idToken: String?,
+        accessDenied: Boolean = false,
     ): Pair<AuthorizationResponseHttp, List<KtorSessionUpdate>> {
         val events = SseNotifier.getSseFlow(IssuanceNotificationService.ISSUER_EVENT_STREAM_TARGET)
-        val response = processExternalAuthorizationCallback(authServerState, idToken, requestId)
+        val response = processExternalAuthorizationCallback(authServerState, idToken, requestId, accessDenied)
         return response to events.replayCache.filter { it.requestId == requestId }
     }
 
@@ -514,16 +647,19 @@ class AuthorizationEventTest {
         val par = kotlin.test.assertIs<id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult.Success>(
             provider.createPushedAuthorizationResponse(pushed)
         ).response
-        val response = service.processAuthorizeRequest(mapOf(
+        val browserParameters = mapOf(
             "client_id" to listOf("demo-client"), "request_uri" to listOf(par.requestUri),
             "redirect_uri" to listOf("https://attacker.example"), "state" to listOf("tampered"),
-        ), "mandatory-authorize")
+        )
+        val firstVisit = service.processAuthorizeRequest(browserParameters, "first-visit")
+        assertTrue(requireNotNull(firstVisit.redirectUri).contains("/external_login/"))
+        val response = service.processAuthorizeRequest(browserParameters, "second-visit")
         val reference = requireNotNull(response.redirectUri).substringAfter("/external_login/")
         val stored = requireNotNull(service.resolveExternalLoginSession(reference).authorizationRequest)
         assertEquals(parameters, stored.requestForm)
         val envelopeParameters = reference.decodeExternalLoginAuthorizationParameters()
         for ((name, value) in mapOf(
-            "_issuer2_request_id" to "wrong", "_issuer2_session_id" to "other",
+            "_issuer2_request_id" to "wrong", "_issuer2_session_id" to "other", "_issuer2_login_visit" to "other",
             "redirect_uri" to "https://attacker.example", "state" to "tampered",
             "scope" to "other", "code_challenge" to "tampered", "issuer_state" to "other",
         )) {
@@ -541,10 +677,275 @@ class AuthorizationEventTest {
         assertNotNull(callback.parameters["code"])
         assertEquals(true, requireNotNull(callback.redirectUri).contains("existing=value"))
         assertEquals("wallet-state", callback.parameters["state"])
-        assertEquals(1, authorizationParses)
+        assertEquals(2, authorizationParses)
         kotlin.test.assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(mapOf(
             "client_id" to listOf("demo-client"), "request_uri" to listOf(par.requestUri),
         )))
+    }
+
+    private suspend fun OAuth2Provider.pushForLogin(sessionId: String): Map<String, List<String>> {
+        val request = assertIs<AuthorizationRequestResult.Success>(
+            createPushedAuthorizationRequest(validAuthorizationParameters(sessionId)),
+        ).request
+        val par = assertIs<PushedAuthorizationResponseResult.Success>(createPushedAuthorizationResponse(request))
+        return mapOf("client_id" to listOf(request.client.id), "request_uri" to listOf(par.response.requestUri))
+    }
+
+    @Test
+    fun `first tab can complete after the second tab starts login`() = runTest {
+        for (deny in listOf(true, false)) {
+            val offer = session("two-tabs-$deny")
+            lateinit var provider: OAuth2Provider
+            val service = protocolService(offer, oauth2ProviderDecorator = { delegate ->
+                provider = delegate
+                delegate
+            })
+            val params = provider.pushForLogin(offer.sessionId)
+            for (tab in listOf("first", "second")) {
+                val response = service.processAuthorizeRequest(params, tab)
+                val reference = assertNotNull(response.redirectUri).substringAfter("/external_login/")
+                service.processExternalLoginInterception("https://idp.example/authorize?state=$tab", reference, tab)
+            }
+            val token = if (deny) null else JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+            val winner = service.processExternalAuthorizationCallback("first", token, "winner", accessDenied = deny)
+            assertEquals("wallet-state", winner.parameters["state"])
+            if (deny) assertEquals(OAuthErrorCodes.ACCESS_DENIED, winner.parameters["error"])
+            else assertNotNull(winner.parameters["code"])
+            val stale = service.processExternalAuthorizationCallback("second", token, "stale", accessDenied = deny)
+            assertNull(stale.parameters["code"])
+            assertEquals(400, stale.status)
+            assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, assertIs<AuthorizationRequestResult.Failure>(
+                provider.createAuthorizationRequest(params)).error.error)
+        }
+    }
+
+    @Test
+    fun `a failed denial leaves other visits usable when another tab opens`() = runTest {
+        val offer = session("failed-par-denial")
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val store = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME)
+        val storageError = "Internal PAR storage operation failed"
+        var failNextConsume = true
+        val parRepository = object : PARRepository by store {
+            override suspend fun consume(requestId: String, now: Instant): PARRecord? {
+                if (failNextConsume) {
+                    failNextConsume = false
+                    entered.complete(Unit)
+                    resume.await()
+                    error(storageError)
+                }
+                return store.consume(requestId, now)
+            }
+        }
+        lateinit var provider: OAuth2Provider
+        val sessions = InMemorySessionRepository(listOf(offer))
+        val service = protocolService(sessionRepository = sessions, parRepository = parRepository, oauth2ProviderDecorator = {
+            provider = it
+            it
+        })
+        val params = provider.pushForLogin(offer.sessionId)
+        for (tab in listOf("first", "second")) {
+            val visit = service.processAuthorizeRequest(params, tab)
+            val reference = assertNotNull(visit.redirectUri).substringAfter("/external_login/")
+            service.processExternalLoginInterception("https://idp.example/authorize?state=$tab", reference, tab)
+        }
+
+        val first = async { service.processExternalAuthorizationCallback("first", null, "failed", accessDenied = true) }
+        entered.await()
+        try {
+            assertEquals(302, service.processAuthorizeRequest(params, "third").status)
+        } finally {
+            resume.complete(Unit)
+        }
+        val failed = first.await()
+        assertEquals(302, failed.status)
+        val walletRedirect = Url(assertNotNull(failed.redirectUri))
+        assertEquals(OAuthErrorCodes.SERVER_ERROR, walletRedirect.parameters["error"])
+        assertEquals("Could not complete authorization denial", walletRedirect.parameters["error_description"])
+        assertEquals("wallet-state", walletRedirect.parameters["state"])
+        assertTrue(walletRedirect.parameters.entries().flatMap { it.value }.none { storageError in it })
+        val visits = assertNotNull(sessions.get(offer.sessionId)).externalLoginVisits.values
+        assertEquals(setOf("first", "second", null), visits.map { it.state }.toSet())
+        val second = service.processExternalAuthorizationCallback("second", null, "retry", accessDenied = true)
+        assertEquals(OAuthErrorCodes.ACCESS_DENIED, second.parameters["error"])
+    }
+
+    @Test
+    fun `an admitted PAR visit can finish when the URI expires during the session read`() = runTest {
+        val offer = session("admitted-before-expiry")
+        val sessions = InMemorySessionRepository(listOf(offer))
+        val sessionRead = CompletableDeferred<Unit>()
+        val resumeVisit = CompletableDeferred<Unit>()
+        var pauseVisit = false
+        var uriDeadline = Instant.DISTANT_FUTURE
+        val delayedReads = object : IssuanceSessionRepository by sessions {
+            override suspend fun get(sessionId: String): IssuanceSession? {
+                if (pauseVisit) {
+                    pauseVisit = false
+                    sessionRead.complete(Unit)
+                    resumeVisit.await()
+                }
+                return sessions.get(sessionId)
+            }
+        }
+        val store = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME)
+        val parRepository = object : PARRepository by store {
+            override suspend fun get(requestId: String, now: Instant): PARRecord? =
+                if (now < uriDeadline) store.get(requestId, now) else null
+        }
+        lateinit var provider: OAuth2Provider
+        val service = protocolService(sessionRepository = delayedReads, parRepository = parRepository,
+            oauth2ProviderDecorator = { provider = it; it },
+        )
+        val params = provider.pushForLogin(offer.sessionId)
+        assertEquals(302, service.processAuthorizeRequest(params, "first").status)
+        pauseVisit = true
+        val admitted = async { service.processAuthorizeRequest(params, "admitted") }
+        sessionRead.await()
+        uriDeadline = Clock.System.now()
+        resumeVisit.complete(Unit)
+
+        val response = admitted.await()
+        assertEquals(302, response.status)
+        val fresh = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(params))
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, fresh.error.error)
+        assertEquals(400, service.processAuthorizeRequest(params, "expired").status)
+
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream",
+            assertNotNull(response.redirectUri).substringAfter("/external_login/"), "login")
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+        val callback = service.processExternalAuthorizationCallback("upstream", idToken, "approved")
+        assertNotNull(callback.parameters["code"], callback.parameters["error_description"])
+    }
+
+    @Test
+    fun `a saved scalar login can finish only for direct authorization`() = runTest {
+        val direct = session("old-direct", externalState = "direct-state").copy(externalLoginStarted = true)
+        val legacyPar = session("old-par", externalState = "par-state").let {
+            it.copy(authorizationRequest = requireNotNull(it.authorizationRequest).copy(pushedRequestId = "legacy-par"))
+        }
+        val service = protocolService(direct, legacyPar)
+        assertFailsWith<IllegalArgumentException> { service.resolveExternalLoginSession(legacyPar.loginEnvelope()) }
+        val rejected = service.processExternalAuthorizationCallback("par-state", null, "stale", accessDenied = true)
+        assertEquals(400, rejected.status)
+        assertNull(rejected.redirectUri)
+        val error = Json.parseToJsonElement(requireNotNull(rejected.body)).jsonObject
+        assertEquals(JsonPrimitive(OAuthErrorCodes.INVALID_REQUEST), error["error"])
+
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+        val completed = service.processExternalAuthorizationCallback("direct-state", idToken, "approved")
+        assertNotNull(completed.parameters["code"], completed.parameters["error_description"])
+    }
+
+    @Test
+    fun `a delayed authorize visit preserves the completed login and mapped claims`() = runTest {
+        verifyDelayedVisit(snapshotBeforeCallback = true)
+        verifyDelayedVisit(snapshotBeforeCallback = false)
+    }
+
+    private suspend fun CoroutineScope.verifyDelayedVisit(snapshotBeforeCallback: Boolean) {
+        val offer = session(
+            "delayed-visit", idTokenClaimsMapping = mapOf("$.sub" to "$.name"),
+            credentialData = buildJsonObject { put("name", "") },
+        )
+        val repository = InMemorySessionRepository(listOf(offer))
+        val sessionRead = CompletableDeferred<Unit>()
+        val resumeVisit = CompletableDeferred<Unit>()
+        var pauseVisit = false
+        lateinit var provider: OAuth2Provider
+        val delayedReads = object : IssuanceSessionRepository by repository {
+            override suspend fun get(sessionId: String): IssuanceSession? {
+                if (pauseVisit) {
+                    val snapshot = if (snapshotBeforeCallback) repository.get(sessionId) else null
+                    pauseVisit = false
+                    sessionRead.complete(Unit)
+                    resumeVisit.await()
+                    if (snapshotBeforeCallback) return snapshot
+                }
+                return repository.get(sessionId)
+            }
+        }
+        val service = protocolService(sessionRepository = delayedReads, oauth2ProviderDecorator = { delegate ->
+            provider = delegate
+            delegate
+        })
+        val params = provider.pushForLogin(offer.sessionId)
+        val first = service.processAuthorizeRequest(params, "first")
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream",
+            assertNotNull(first.redirectUri).substringAfter("/external_login/"), "login")
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+        pauseVisit = true
+        val delayed = async { service.processAuthorizeRequest(params, "delayed") }
+        sessionRead.await()
+        try {
+            val callback = service.processExternalAuthorizationCallback("upstream", idToken, "winner")
+            assertNotNull(callback.parameters["code"], callback.parameters["error_description"])
+        } finally {
+            resumeVisit.complete(Unit)
+        }
+        assertEquals(400, delayed.await().status)
+        val winner = assertNotNull(repository.get(offer.sessionId))
+        assertEquals(JsonPrimitive("wallet-user"), winner.authorizationClaims?.get("sub"))
+        assertEquals(JsonPrimitive("wallet-user"), winner.issuanceRequests.single().credentialData["name"])
+        assertTrue(winner.externalLoginStarted)
+    }
+
+    @Test
+    fun `denial consumes the PAR and prevents a pending approval`() = runTest {
+        val offer = session("denied-par")
+        lateinit var provider: OAuth2Provider
+        val service = protocolService(offer, oauth2ProviderDecorator = { delegate ->
+            provider = delegate
+            delegate
+        })
+        val params = provider.pushForLogin(offer.sessionId)
+        val pending = assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(params)).request
+        val visit = service.processAuthorizeRequest(params, "visit")
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream",
+            assertNotNull(visit.redirectUri).substringAfter("/external_login/"), "login")
+
+        val denial = service.processExternalAuthorizationCallback("upstream", null, "deny", accessDenied = true)
+        assertEquals("wallet-state", denial.parameters["state"])
+        assertEquals(OAuthErrorCodes.ACCESS_DENIED, denial.parameters["error"])
+        assertNull(denial.parameters["code"])
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, assertIs<AuthorizationRequestResult.Failure>(
+            provider.createAuthorizationRequest(params)).error.error)
+        val stale = provider.createAuthorizationResponse(pending, DefaultSession(subject = "wallet-user"))
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI,
+            assertIs<AuthorizationResponseResult.Failure>(stale).error.error)
+    }
+
+    @Test
+    fun `PAR login checks its own deadline while the offer remains active`() = runTest {
+        val short = session("short-offer").copy(expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME / 2)
+        val unlimited = session("unlimited-offer").copy(expiresAt = Instant.DISTANT_FUTURE)
+        val repository = InMemorySessionRepository(listOf(short, unlimited))
+        lateinit var provider: OAuth2Provider
+        val service = protocolService(sessionRepository = repository, oauth2ProviderDecorator = { delegate ->
+            provider = delegate
+            delegate
+        })
+        val before = Clock.System.now()
+        val shortVisit = service.processAuthorizeRequest(provider.pushForLogin(short.sessionId), "short")
+        assertEquals(302, shortVisit.status)
+        assertEquals(short.expiresAt, repository.get(short.sessionId)?.externalLoginVisits?.values?.single()?.expiresAt)
+
+        val params = provider.pushForLogin(unlimited.sessionId)
+        val visit = service.processAuthorizeRequest(params, "unlimited")
+        val reference = assertNotNull(visit.redirectUri).substringAfter("/external_login/")
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream", reference, "login")
+        val stored = assertNotNull(repository.get(unlimited.sessionId))
+        assertEquals(unlimited.expiresAt, stored.expiresAt)
+        val (visitId, login) = stored.externalLoginVisits.entries.single()
+        assertTrue(login.expiresAt in
+            (before + DEFAULT_ISSUANCE_SESSION_LIFETIME)..(Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME))
+
+        repository.save(stored.copy(externalLoginVisits = mapOf(visitId to login.copy(expiresAt = before))))
+        assertFailsWith<IllegalArgumentException> { service.resolveExternalLoginSession(reference) }
+        val denial = service.processExternalAuthorizationCallback("upstream", null, "late-denial", accessDenied = true)
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST, denial.parameters["error"])
+        assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(params))
     }
 
     @Test
@@ -564,6 +965,8 @@ class AuthorizationEventTest {
         authorizationCodeRepository: AuthorizationCodeRepository = InMemoryAuthorizationCodeRepository(),
         oauth2ProviderDecorator: (OAuth2Provider) -> OAuth2Provider = { it },
         requirePar: Boolean = false,
+        sessionRepository: IssuanceSessionRepository = InMemorySessionRepository(sessions.toList()),
+        parRepository: PARRepository = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME),
     ): OpenId4VciProtocolService {
         val serviceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost", enforcePushedAuthorizationRequests = requirePar)
         val metadataConfig = Issuer2MetadataConfig()
@@ -571,7 +974,7 @@ class AuthorizationEventTest {
             profilesConfig = Issuer2ProfilesConfig(),
             metadataConfig = metadataConfig,
         )
-        val sessionService = IssuanceSessionService(InMemorySessionRepository(sessions.toList()))
+        val sessionService = IssuanceSessionService(sessionRepository)
         val typeMetadata = IssuerTypeMetadataCatalogue(
             serviceConfig, metadataConfig, InMemoryPersistence("types", Duration.INFINITE),
         ).also(catalogues::add)
@@ -579,7 +982,7 @@ class AuthorizationEventTest {
             config = serviceConfig,
             authorizationCodeRepository = authorizationCodeRepository,
             preAuthorizedCodeRepository = InMemoryPreAuthorizedCodeRepository(),
-            parRepository = InMemoryPARRepository(),
+            parRepository = parRepository,
             refreshTokenRepository = InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
         )
@@ -593,6 +996,7 @@ class AuthorizationEventTest {
         )
         return OpenId4VciProtocolService(
             oauth2Provider = oauth2ProviderDecorator(module.oauth2Provider),
+            parRepository = parRepository,
             sessionService = sessionService,
             profileService = profileService,
             metadataService = metadataService,

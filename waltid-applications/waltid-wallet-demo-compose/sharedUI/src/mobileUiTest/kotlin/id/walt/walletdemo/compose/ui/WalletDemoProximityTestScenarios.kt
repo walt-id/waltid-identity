@@ -62,6 +62,7 @@ import id.walt.wallet2.mobile.ProximityTransportCapability
 import id.walt.walletdemo.compose.logic.ClaimGroup
 import id.walt.walletdemo.compose.logic.ClaimItem
 import id.walt.walletdemo.compose.logic.ClaimItemPath
+import id.walt.walletdemo.compose.logic.CredentialContent
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.CredentialSummary
 import id.walt.walletdemo.compose.logic.DisplayValue
@@ -332,7 +333,8 @@ class WalletDemoProximityTestScenarios {
                         ),
                     ),
                 ),
-                credentialDetailsById = proximityCredentialDetails(),
+                credentialDetailsById = proximityCredentialDetails,
+                credentialSummaries = proximityCredentialSummaries,
                 hostActions = hostActions,
                 onSelectCredential = { _, _ -> },
                 onToggleElement = { _, selected -> toggled = selected },
@@ -398,7 +400,8 @@ class WalletDemoProximityTestScenarios {
             sessionState = ProximityState.ReviewRequired(first)))
         var cancelled = false
         setProximityContent {
-            WalletDemoProximityScreen(state.value, proximityCredentialDetails(), hostActions,
+            WalletDemoProximityScreen(state.value, proximityCredentialDetails, hostActions,
+                credentialSummaries = proximityCredentialSummaries,
                 onSelectCredential = { _, _ -> }, onToggleElement = { _, _ -> },
                 onContinueAfterResponseChange = {}, onApprove = { _, _ -> }, onDecline = {}, onRetry = {},
                 onRemediate = { _, _ -> }, onCancel = { cancelled = true }, onDismiss = {}, onRestart = {})
@@ -436,7 +439,7 @@ class WalletDemoProximityTestScenarios {
                     sessionState = ProximityState.ReviewRequired(review),
                     selections = emptyList(),
                 ),
-                credentialDetailsById = proximityCredentialDetails(),
+                credentialDetailsById = emptyMap(),
                 hostActions = hostActions,
                 onSelectCredential = { _, _ -> },
                 onToggleElement = { _, _ -> },
@@ -457,6 +460,7 @@ class WalletDemoProximityTestScenarios {
         onAllNodesWithTag(WalletUiTestTags.ProximityReaderDetailsToggle).assertCountEquals(0)
         onAllNodesWithText("Unnamed reader").assertCountEquals(0)
         onAllNodesWithText("Absent").assertCountEquals(0)
+        onNodeWithText("Driving licence").performScrollTo().assertIsDisplayed()
     }
 }
 
@@ -501,7 +505,7 @@ private fun availableUnselectedCapability() = ProximityTransportCapability(
 private const val namespace = "org.iso.18013.5.1"
 private const val proofNamespace = "org.waltid.example.proof"
 
-private fun proximityCredentialDetails(): Map<String, CredentialDetails> = listOf(
+private val proximityCredentialDetails = listOf(
     CredentialDetails(
         summary = CredentialSummary(
             id = "credential-1",
@@ -547,6 +551,10 @@ private fun proximityCredentialDetails(): Map<String, CredentialDetails> = listO
         ),
     ),
 ).associateBy { details -> details.summary.id }
+
+private val proximityCredentialSummaries = proximityCredentialDetails.values.map { details ->
+    details.summary.copy(content = CredentialContent.Inventory("{}"))
+}
 
 private fun proximityReview(): ProximityReview = ProximityReview(
     reviewId = ProximityReviewId(Uuid.random().toString()),
@@ -627,7 +635,7 @@ private fun proximityReview(): ProximityReview = ProximityReview(
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.setProximityContent(content: @Composable () -> Unit) {
     setContent {
-        val statuses = WalletDemoCredentialStatuses(proximityCredentialDetails().keys.associateWith {
+        val statuses = WalletDemoCredentialStatuses(proximityCredentialDetails.keys.associateWith {
             WalletVisualFixtures.credentialStatus("not_provided")
         })
         WalletDemoTheme {

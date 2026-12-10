@@ -2,6 +2,8 @@ package id.walt.issuer2.application.openid4vci
 
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.attestation.*
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
 import id.walt.webdatafetching.WebDataFetchingConfiguration
@@ -22,6 +24,7 @@ import id.walt.crypto2.serialization.BinaryData
 import id.walt.crypto2.serialization.StoredKeyCodec
 import id.walt.issuer2.config.CredentialEncryptionKeyConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
+import id.walt.issuer2.config.issuer2MdocValidityPolicy
 import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.handlers.credential.MdocCredentialHandler
 import id.walt.openid4vci.handlers.credential.SdJwtVcCredentialHandler
@@ -95,6 +98,20 @@ data class OpenId4VciModule(
             metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
         ): OpenId4VciModule = create(
+            config, authorizationCodeRepository, preAuthorizedCodeRepository, parRepository,
+            refreshTokenRepository, metadataResolver, keyAttestationKeyResolver, InMemoryProofReplayRepository(),
+        )
+
+        fun create(
+            config: Issuer2ServiceConfig,
+            authorizationCodeRepository: AuthorizationCodeRepository,
+            preAuthorizedCodeRepository: PreAuthorizedCodeRepository,
+            parRepository: PARRepository,
+            refreshTokenRepository: RefreshTokenRepository,
+            metadataResolver: SdJwtVcMetadataResolver,
+            keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
+            proofReplayRepository: ProofReplayRepository,
+        ): OpenId4VciModule = create(
             config = config,
             authorizationCodeRepository = authorizationCodeRepository,
             preAuthorizedCodeRepository = preAuthorizedCodeRepository,
@@ -102,6 +119,7 @@ data class OpenId4VciModule(
             refreshTokenRepository = refreshTokenRepository,
             keyAttestationKeyResolver = keyAttestationKeyResolver,
             credentialProofVerifier = DefaultCredentialProofVerifier(),
+            proofReplayRepository = proofReplayRepository,
             metadataResolver = metadataResolver,
         )
 
@@ -114,6 +132,7 @@ data class OpenId4VciModule(
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
             credentialProofVerifier: CredentialProofVerifier,
             metadataResolver: SdJwtVcMetadataResolver,
+            proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
@@ -187,7 +206,10 @@ data class OpenId4VciModule(
                     authorizationEndpointHandlers = AuthorizationEndpointHandlers(),
                     tokenEndpointHandlers = TokenEndpointHandlers(),
                     credentialEndpointHandlers = CredentialEndpointHandlers().apply {
-                        register(CredentialFormat.MSO_MDOC, MdocCredentialHandler(roundValidityToTwelveHours = true))
+                        register(
+                            CredentialFormat.MSO_MDOC,
+                            MdocCredentialHandler(roundValidityToTwelveHours = issuer2MdocValidityPolicy.roundTimestampFunctions),
+                        )
                         register(CredentialFormat.SD_JWT_VC, SdJwtVcCredentialHandler(roundGeneratedTimeClaims = true, metadataResolver = metadataResolver))
                     },
 
@@ -204,7 +226,7 @@ data class OpenId4VciModule(
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
-                        config, attestationChallengeService, attestationTrustEvaluator,
+                        config, attestationChallengeService, attestationTrustEvaluator, proofReplayRepository,
                     ),
                     credentialRequestDecryptor = config.credentialEncryptionKey
                         ?.let(CredentialEncryptionKeyConfig::requestDecryptor),
@@ -212,7 +234,8 @@ data class OpenId4VciModule(
 
                     accessTokenIssuer = accessTokenIssuer,
                     accessTokenVerifier = accessTokenVerifier,
-                    dpopProofVerifier = DefaultDPoPProofVerifier(),
+                    dpopProofVerifier = DefaultDPoPProofVerifier(proofReplayRepository),
+                    requireDpop = { config.requireDpop },
 
                     refreshTokenIssuer = refreshTokenIssuer,
                     refreshTokenVerifier = refreshTokenVerifier,
@@ -246,11 +269,13 @@ data class OpenId4VciModule(
             config: Issuer2ServiceConfig,
             challengeService: AttestationChallengeService?,
             trustEvaluator: TrustDecisionEvaluator?,
+            proofReplayRepository: ProofReplayRepository,
         ): ClientAuthenticationServiceConfig {
             val clientAuthenticationConfig = config.clientAuthenticationConfig
                 ?: return ClientAuthenticationServiceConfig()
             return runBlocking {
                 clientAuthenticationConfig.toClientAuthenticationServiceConfig(
+                    proofReplayRepository = proofReplayRepository,
                     challengeService = challengeService,
                     statusResolver = statusResolver,
                     trustEvaluator = trustEvaluator,

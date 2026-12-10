@@ -18,13 +18,20 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     var signingIdentityCore: any SigningIdentityCore { KMPSigningIdentityCore(bridge: bridge) }
     private let nfcHost = IOSNfcHostPlatformAdapter()
 
+    init(bridge: WalletSdkBridge) { self.bridge = bridge }
+
     init(configuration: WalletConfiguration) async throws {
         WalletCoreRuntime.initializeIfNeeded()
-        let result = try await WalletSdkBridgeFactory(
-            nfcHostPlatformAdapter: nfcHost
-        ).create(
-            configuration: configuration.toKMPConfiguration()
-        )
+        let factory: WalletSdkBridgeFactory
+        if let source = configuration.walletProviderSource {
+            guard configuration.walletProvider == nil else {
+                throw WalletError.invalidInput("Supply one wallet provider configuration source")
+            }
+            factory = WalletSdkBridgeFactory(nfcHostPlatformAdapter: nfcHost, providerSource: KMPProviderSource(source))
+        } else {
+            factory = WalletSdkBridgeFactory(nfcHostPlatformAdapter: nfcHost)
+        }
+        let result = try await factory.create(configuration: configuration.toKMPConfiguration())
         self.bridge = try Self.successValue(result, as: WalletSdkBridge.self, operation: "create wallet bridge")
         if let provider = configuration.keyAttestationProvider {
             let attached = try await bridge.attachKeyAttestationProviderResolver(
@@ -160,6 +167,15 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return try Self.issuanceOutcome(result, operation: "continue authorization issuance")
     }
 
+    func retryIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome {
+        let result = try await bridge.retryIssuanceSigning(sessionId: sessionID)
+        return try Self.issuanceOutcome(result, operation: "retry issuance signing")
+    }
+    func declineIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome {
+        let result = try await bridge.declineIssuanceSigning(sessionId: sessionID)
+        return try Self.issuanceOutcome(result, operation: "decline issuance signing")
+    }
+
     func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome {
         let result = try await bridge.cancelIssuance(sessionId: sessionID)
         return try Self.issuanceOutcome(result, operation: "cancel issuance")
@@ -293,6 +309,27 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return reads.map { $0.toSwiftCredential() }
     }
 
+    func credentialSummaries() async throws -> [CredentialSummary] {
+        let result = try await bridge.credentialSummaries()
+        guard let rows = try Self.successAnyValue(result, operation: "list credential summaries") as? [WalletBridgeCredentialSummary] else {
+            throw WalletError.internalFailure("Unexpected credential inventory result")
+        }
+        return rows.map { row in
+            CredentialSummary(id: row.id, format: row.format, issuer: row.issuer, subject: row.subject, label: row.label,
+                              addedAt: row.addedAt.flatMap(parseWalletISO8601Date), typeMetadataJSON: row.typeMetadataJson,
+                              metadataJSON: row.metadataJson)
+        }
+    }
+
+    func credential(id: String) async throws -> Credential? {
+        let result = try await bridge.credentialRead(credentialId: id)
+        guard let value = try Self.successOptionalValue(result, operation: "read credential") else { return nil }
+        guard let read = value as? WalletBridgeCredentialRead else {
+            throw WalletError.internalFailure("Unexpected credential detail result")
+        }
+        return read.toSwiftCredential()
+    }
+
     func deleteCredential(id: String) async throws -> Bool {
         let result = try await bridge.deleteCredential(credentialId: id)
         let value = try Self.successAnyValue(result, operation: "delete credential")
@@ -333,6 +370,12 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
             operation: "preview presentation"
         )
 
+        return try value.toSwiftPreviewResult()
+    }
+
+    func previewPresentationForClaimReview(request: URL) async throws -> PresentationPreviewResult {
+        let result = try await bridge.previewPresentationForClaimReview(requestUrl: request.absoluteString)
+        let value = try Self.successValue(result, as: MobileWalletPresentationPreviewResult.self, operation: "preview presentation")
         return try value.toSwiftPreviewResult()
     }
 
@@ -615,17 +658,20 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         _ result: any WalletBridgeResult,
         operation: String
     ) throws -> Any {
+        guard let value = try successOptionalValue(result, operation: operation) else {
+            throw WalletError.internalFailure("Wallet bridge returned an empty \(operation) result.")
+        }
+        return value
+    }
+
+    private static func successOptionalValue(_ result: any WalletBridgeResult, operation: String) throws -> Any? {
         if let failure = result as? WalletBridgeResultFailure {
             throw failure.error.toSwiftWalletError()
         }
         guard let success = result as? WalletBridgeResultSuccess<AnyObject> else {
             throw WalletError.internalFailure("Unexpected \(operation) result wrapper: \(type(of: result))")
         }
-        guard let value = success.value else {
-            throw WalletError.internalFailure("Wallet bridge returned an empty \(operation) result.")
-        }
-
-        return value
+        return success.value
     }
 }
 
@@ -1384,14 +1430,14 @@ extension Waltid_openid4vc_walletWalletIssuanceOutcome {
         case let .cancelled(value):
             return .cancelled(sessionID: value.sessionId)
         case let .failed(value):
+            let code = value.error.code.toSwiftIssuanceErrorCode()
+            let target = value.failure?.toSwiftTargetFailure()
+            let error = value.signingApprovalRequired
+                ? IssuanceFailure(code: code, message: value.error.message, targetFailure: target, signingApprovalRequired: true)
+                : IssuanceFailure(code: code, message: value.error.message, targetFailure: target, canRetryOffer: value.error.canRetryOffer)
             return .failed(
                 sessionID: value.sessionId,
-                error: IssuanceFailure(
-                    code: value.error.code.toSwiftIssuanceErrorCode(),
-                    message: value.error.message,
-                    targetFailure: value.failure?.toSwiftTargetFailure(),
-                    canRetryOffer: value.error.canRetryOffer
-                ),
+                error: error,
                 storedCredentialIDs: swiftArray(value.storedCredentialIds, of: String.self),
                 deferredCredentials: swiftArray(value.deferredCredentials, of: Waltid_openid4vc_walletWalletIssuanceContinuation.self)
                     .map { $0.toSwiftDeferredCredential() }
@@ -1475,6 +1521,8 @@ private extension Waltid_openid4vc_walletWalletIssuanceErrorCode {
         case .crypto: return .crypto
         case .storage: return .storage
         case .protocol: return .protocol
+        case .issuerNotTrusted: return .issuerNotTrusted
+        case .issuerTrustUnavailable: return .issuerTrustUnavailable
         }
     }
 }
@@ -1744,6 +1792,30 @@ extension Data {
         }
 
         return array
+    }
+}
+
+private final class KMPProviderSource: WalletBridgeProviderSource {
+    let source: @Sendable () throws -> WalletProviderConnection?
+
+    init(_ source: @escaping @Sendable () throws -> WalletProviderConnection?) { self.source = source }
+
+    func resolve() throws -> any WalletBridgeProvider {
+        try Task.checkCancellation()
+        return KMPProvider(try source())
+    }
+}
+
+private final class KMPProvider: WalletBridgeProvider {
+    let connection: WalletProviderConnection?
+
+    init(_ connection: WalletProviderConnection?) { self.connection = connection }
+
+    var configuration: WalletProviderConfig? { connection?.configuration.toKMPWalletProvider() }
+
+    func bearerToken() throws -> String {
+        try Task.checkCancellation()
+        return try connection?.bearerToken() ?? ""
     }
 }
 

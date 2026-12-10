@@ -23,8 +23,7 @@ struct HomeView: View {
         Group {
             if !viewModel.isReady {
                 if let model = viewModel.identityScreen {
-                    NavigationView { WalletSetupView(viewModel: viewModel, model: model) }
-                        .navigationViewStyle(.stack)
+                    WalletNavigationContainer { WalletSetupView(viewModel: viewModel, model: model) }
                 } else {
                     VStack(spacing: 16) {
                         if viewModel.isLoading {
@@ -55,7 +54,7 @@ struct HomeView: View {
                     WalletScanView(onBack: returnHome, onOpen: openLink)
                 }
             }
-            .interactiveDismissDisabled(showingOnlineFlow && !viewModel.canDismissExternalFlow)
+            .interactiveDismissDisabled(showingOnlineFlow && (!viewModel.canDismissExternalFlow || viewModel.awaitingSigning))
         }
         .sheet(isPresented: Binding(get: { nearbySheet.isPresented }, set: { if !$0 { dismissNearbySheet() } }),
             onDismiss: nearbySheetDidDismiss) {
@@ -150,6 +149,7 @@ struct HomeView: View {
     private func returnHome() {
         showingScanner = false
         if viewModel.externalFlow != nil { viewModel.closeExternalFlow(); return }
+        if viewModel.awaitingSigning { viewModel.declineOffer(); return }
         viewModel.startNewReceiveFlow()
         viewModel.startNewPresentationFlow()
         viewModel.proximityPresentation.dismiss()

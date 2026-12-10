@@ -242,6 +242,14 @@ object VerificationSessionCreator {
             responseUri = responseUri,
         )
         requireConsistentX509HashClientId(effectiveClientId, x5c)
+        val attestedClient = effectiveClientId?.startsWith("verifier_attestation:") == true
+        require(!attestedClient || (isSignedRequest && setup.core.verifierAttestation != null)) {
+            "verifier_attestation client_id requires a signed request and verifier_attestation JWT"
+        }
+        setup.core.verifierAttestation?.let { attestation ->
+            require(attestedClient) { "verifier_attestation JWT requires the verifier_attestation client_id prefix" }
+            CompactJws.decodeUnverified(attestation)
+        }
 
         // Preserve OpenID4VP 1.0 algorithms while also advertising fully specified identifiers.
         val supportedJwsAlgorithms = JsonArray(
@@ -498,6 +506,7 @@ object VerificationSessionCreator {
                 "kid" to JsonPrimitive(getKid(effectiveClientId, requestSigningKey))
             )
             if (x5c != null) headers["x5c"] = JsonArray(x5c.map { JsonPrimitive(it) })
+            setup.core.verifierAttestation?.let { headers["jwt"] = JsonPrimitive(it) }
 
             // OID4VP 1.0 Final §5.8: when static discovery metadata is used (no dynamic discovery),
             // aud MUST be "https://self-issued.me/v2"

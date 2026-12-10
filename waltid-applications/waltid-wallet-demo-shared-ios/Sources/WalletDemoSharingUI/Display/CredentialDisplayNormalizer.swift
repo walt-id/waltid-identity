@@ -4,21 +4,19 @@ import WalletSDK
 public enum CredentialDisplayNormalizer {
     private static let queue = DispatchQueue(label: "id.walt.credential-display", qos: .userInitiated)
 
-    public static func cards(for credentials: [Credential]) async -> [CredentialCardItem] {
+    public static func cards(for summaries: [CredentialSummary]) async -> [CredentialCardItem] {
         await withCheckedContinuation { continuation in
             queue.async {
-                continuation.resume(returning: credentials.map {
-                    CredentialCardItem(id: $0.id, summary: .stored(from: $0))
-                })
+                continuation.resume(returning: summaries.map { CredentialCardItem(id: $0.id, summary: .stored(from: $0)) })
             }
         }
     }
 
     /// Build one display snapshot off the main thread. Image claims remain unresolved.
-    public static func details(for credentials: [Credential]) async -> [CredentialDetails] {
+    public static func loadDetails(for credential: Credential) async -> CredentialDetails {
         await withCheckedContinuation { continuation in
             queue.async {
-                continuation.resume(returning: credentials.map(details(for:)))
+                continuation.resume(returning: details(for: credential))
             }
         }
     }

@@ -357,7 +357,7 @@ class Issuer2ProfileEndpointTest {
         assertEquals(240, image.height)
         assertTrue(portrait.startsWith("/9j/"), "Expected a JPEG portrait")
         assertEquals("<timestamp>", profile.msoData?.validFrom)
-        assertEquals("<timestamp-in:365d>", profile.msoData?.validUntil)
+        assertNull(profile.msoData?.validUntil, "Use the signer-bounded default expiry")
         assertEquals("<timestamp-in:180d>", profile.msoData?.expectedUpdate)
         assertNull(mdlData?.get("age_in_years"))
         assertNull(mdlData?.get("signature_usual_mark"))
@@ -463,7 +463,7 @@ class Issuer2ProfileEndpointTest {
         profilesConfig: Issuer2ProfilesConfig,
     ): IssuerMaterial =
         if (profilesConfig.defaultEudiIssuerKey != null &&
-            profileId in setOf("identityCredentialSdJwtEudi", "isoPhotoIdEudi", "eudiPidSdJwt", "eudiPidMdoc")
+            profileId in setOf("identityCredentialSdJwtEudi", "isoPhotoIdEudi", "eudiPidSdJwt")
         ) {
             IssuerMaterial(
                 key = assertNotNull(profilesConfig.defaultEudiIssuerKey, "Expected defaultEudiIssuerKey"),

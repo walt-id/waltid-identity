@@ -19,6 +19,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationResult
 import id.walt.openid4vci.clientauth.ClientAuthenticationService
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationJwtTypes
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.trust.decision.TrustDecisionEvaluator
 import id.walt.trust.decision.TrustPurpose
 import id.walt.trust.decision.TrustSubject
@@ -261,7 +262,10 @@ class X509TrustRegistryClientAttestationVerifierTest {
                         ClientAttestationVerifierConfig(ClientAttestationVerificationMethod.X509TrustRegistry(types)),
                     ),
                 ),
-            ).toClientAuthenticationServiceConfig(trustEvaluator = evaluator),
+            ).toClientAuthenticationServiceConfig(
+                proofReplayRepository = InMemoryProofReplayRepository(),
+                trustEvaluator = evaluator,
+            ),
         ).authenticate(
             endpoint = ClientAuthenticationEndpoint.TOKEN,
             parameters = emptyMap(),

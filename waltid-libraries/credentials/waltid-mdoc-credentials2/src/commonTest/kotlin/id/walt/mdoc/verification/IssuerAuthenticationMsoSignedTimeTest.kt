@@ -62,12 +62,13 @@ class IssuerAuthenticationMsoSignedTimeTest {
 
     @Test
     fun `direct issuance enforces leaf validity using the recorded whole-second timestamp`() = runTest {
-        for (time in listOf(notBefore, Instant.parse("2026-09-20T00:00:00.999Z"))) {
+        for (time in listOf(notBefore, Instant.parse("2026-09-19T23:59:59.999Z"))) {
             val issued = issueAt(time)
             assertEquals(Instant.fromEpochSeconds(time.epochSeconds), issued.decodeMobileSecurityObject().validityInfo.signed)
         }
         for ((time, boundary) in listOf(
             Instant.parse("2026-09-09T23:59:59.999Z") to "notBefore",
+            notAfter to "validUntil",
             Instant.parse("2026-09-20T00:00:01Z") to "notAfter",
         )) {
             val error = assertFailsWith<IllegalArgumentException> { issueAt(time) }
@@ -131,7 +132,6 @@ class IssuerAuthenticationMsoSignedTimeTest {
             ),
             signedAt = signedAt,
             validFrom = signedAt,
-            validUntil = signedAt + 365.days,
         )
         if (!forVerification) return issued
         val issuerAuth = issued.issuerAuth
