@@ -120,7 +120,11 @@ class Issuer2DPoPReplayIssuanceTest {
             val repeat = exchange()
             assertEquals(HttpStatusCode.BadRequest, repeat.status)
             assertEquals("invalid_grant", repeat.body<JsonObject>().getValue("error").jsonPrimitive.content)
-            val revoked = credential(proofs.buildProof(key, "POST", metadata.credentialEndpoint, accessToken = token))
+            val revoked = credential(
+                proofs.buildProof(key, "POST", metadata.credentialEndpoint, accessToken = token),
+                credentialRequest(scenario.credentialConfigurationId,
+                    wallet.buildJwtProofs(metadata, scenario.credentialConfigurationId, clientId = clientId)),
+            )
             assertEquals(HttpStatusCode.Unauthorized, revoked.status, revoked.bodyAsText())
             assertEquals("invalid_token", revoked.body<JsonObject>().getValue("error").jsonPrimitive.content)
 

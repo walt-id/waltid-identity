@@ -1,6 +1,7 @@
 package id.walt.commons.persistence
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -13,8 +14,10 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     private val store = mutableMapOf<String, Entry<V>>()
     private val listStore = mutableMapOf<String, Entry<ArrayList<V>>>()
 
+    private var nextCleanup = timeSource.markNow() + 1.minutes
+
     override fun listAdd(id: String, value: V, ttl: Duration?) = synchronized(lock) {
-        pruneExpired(listStore)
+        pruneExpiredOnWrite()
         val values = listStore.valid(id)?.value ?: arrayListOf()
         values += value
         listStore[id] = entry(values, ttl)
@@ -33,7 +36,7 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     }
 
     override fun set(id: String, value: V, ttl: Duration?) = synchronized(lock) {
-        pruneExpired(store)
+        pruneExpiredOnWrite()
         store[id] = entry(value, ttl)
     }
 
@@ -49,10 +52,9 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     }
 
     override fun compareAndSet(id: String, expected: V?, replacement: V, ttl: Duration?): Boolean = synchronized(lock) {
-        if (expected == null) pruneExpired(store)
         if (store.valid(id)?.value != expected) false
         else {
-            if (expected == null) pruneExpired(store)
+            if (expected == null) pruneExpiredOnWrite()
             store[id] = entry(replacement, ttl)
             true
         }
@@ -97,6 +99,13 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     }
 
     private fun Entry<*>.isExpired(): Boolean = ttl?.let { it <= Duration.ZERO || writtenAt.elapsedNow() >= it } == true
+
+    private fun pruneExpiredOnWrite() {
+        if (nextCleanup.hasNotPassedNow()) return
+        pruneExpired(store)
+        pruneExpired(listStore)
+        nextCleanup = timeSource.markNow() + 1.minutes
+    }
 
     private fun <T : Any> pruneExpired(entries: MutableMap<String, Entry<T>>) {
         entries.entries.removeIf { it.value.isExpired() }
