@@ -2,6 +2,7 @@ package id.walt.openid4vci
 
 import id.walt.openid4vci.tokens.access.AccessTokenIssuer
 import id.walt.openid4vci.core.AuthorizationCodeConfig
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.buildOAuth2Provider
@@ -55,21 +56,27 @@ class AuthorizationGrantLifecycleTest {
     fun malformedVerifierConsumesOnlyPendingCodes() = runTest {
         val config = createTestConfig()
         val provider = buildOAuth2Provider(config)
-        suspend fun malformed(code: String) {
-            val form = client + mapOf("grant_type" to listOf("authorization_code"), "code" to listOf(code),
+        suspend fun malformed(vararg codes: String) {
+            val form = client + mapOf("grant_type" to listOf("authorization_code"), "code" to codes.toList(),
                 "code_verifier" to listOf("first", "second"))
             val request = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(form)).request
             val result = assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(request))
             assertEquals("invalid_request", result.error.error)
             assertEquals(400, provider.writeAccessTokenError(result.request, result.error).status)
         }
+        val first = provider.authorize()
+        val second = provider.authorize()
+        malformed(first, second)
+        assertIs<AccessTokenResponseResult.Success>(provider.exchange(first))
+        assertIs<AccessTokenResponseResult.Success>(provider.exchange(second))
+
         val pending = provider.authorize()
         malformed(pending)
         assertIs<AccessTokenResponseResult.Failure>(provider.exchange(pending))
         val claimed = provider.authorize()
         val grants = config.authorizationCodeRepository
         val id = AuthorizationGrantRepository.grantId(claimed)
-        assertNotNull(grants.redeem(id, AuthorizationGrantBinding("wallet", null, null, null, null)))
+        assertIs<AuthorizationCodeConsumption.Claimed>(grants.consume(id, AuthorizationGrantBinding("wallet", null, null, null, null)))
         malformed(claimed)
         assertTrue(grants.activate(id, Clock.System.now() + 10.minutes))
         malformed(claimed)
@@ -132,11 +139,11 @@ class AuthorizationGrantLifecycleTest {
         val repeat = AuthorizationGrantBinding("wallet", null, null, "wallet-key", "attestation")
         for (binding in listOf(repeat.copy(dpopThumbprint = null), repeat.copy(attestationThumbprint = null), repeat)) {
             val id = AuthorizationGrantRepository.grantId(provider.authorize())
-            assertNotNull(grants.redeem(id, binding))
+            assertIs<AuthorizationCodeConsumption.Claimed>(grants.consume(id, binding))
             assertTrue(grants.activate(id, Clock.System.now() + 10.minutes))
-            grants.redeem(id, repeat.copy(clientId = "other"))
+            grants.revokeIfBindingsMatch(id, repeat.copy(clientId = "other"))
             assertTrue(grants.isActive(id))
-            grants.redeem(id, repeat)
+            grants.revokeIfBindingsMatch(id, repeat)
             assertFalse(grants.isActive(id))
         }
     }
@@ -164,6 +171,41 @@ class AuthorizationGrantLifecycleTest {
             else assertIs<AccessTokenResponseResult.Success>(winner.await())
             val grants = config.authorizationCodeRepository
             assertEquals(!matching, grants.isActive(AuthorizationGrantRepository.grantId(code)))
+        }
+    }
+
+    @Test
+    fun revocationRetriesWhenActivationOrRetentionChangesTheRevision() = runTest {
+        for (startActive in listOf(false, true)) {
+            val revoking = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val grants = object : InMemoryAuthorizationCodeRepository() {
+                override suspend fun replace(id: String, expected: AuthorizationGrant?, replacement: AuthorizationGrant): Boolean {
+                    if (replacement.state == AuthorizationGrantState.REVOKED) {
+                        revoking.complete(Unit)
+                        resume.await()
+                    }
+                    return super.replace(id, expected, replacement)
+                }
+            }
+            val provider = buildOAuth2Provider(createTestConfig().copy(authorizationCodeRepository = grants))
+            val id = AuthorizationGrantRepository.grantId(provider.authorize())
+            val binding = AuthorizationGrantBinding("wallet", null, null, null, null)
+            val deadline = Clock.System.now() + 10.minutes
+            assertIs<AuthorizationCodeConsumption.Claimed>(grants.consume(id, binding))
+            if (startActive) assertTrue(grants.activate(id, deadline))
+            assertEquals(AuthorizationCodeConsumption.AlreadyUsed, grants.consume(id, binding))
+            val replay = async { grants.revokeIfBindingsMatch(id, binding) }
+            revoking.await()
+            try {
+                if (startActive) assertTrue(grants.isActive(id, deadline + 1.minutes))
+                else assertTrue(grants.activate(id, deadline))
+            } finally {
+                resume.complete(Unit)
+            }
+            replay.await()
+            assertFalse(grants.isActive(id))
+            assertEquals(AuthorizationCodeConsumption.Invalid, grants.consume(id, binding))
         }
     }
 

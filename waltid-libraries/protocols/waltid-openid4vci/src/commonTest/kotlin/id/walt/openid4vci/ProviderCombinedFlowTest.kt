@@ -243,8 +243,8 @@ class ProviderCombinedFlowTest {
         assertNotEquals(tokenA.accessToken, tokenB.accessToken, "tokens must differ per client")
 
         // Codes are one-time use
-        assertNull(config.authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(codeA), null))
-        assertNull(config.authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(codeB), null))
+        assertNull(config.authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(codeA)))
+        assertNull(config.authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(codeB)))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -324,7 +324,7 @@ class ProviderCombinedFlowTest {
         assertNotEquals(finalTokenA, finalTokenB, "tokens must be unique across parallel clients")
 
         // codes should be consumed after exchange
-        assertNull(config.authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(finalCodeA), null))
-        assertNull(config.authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(finalCodeB), null))
+        assertNull(config.authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(finalCodeA)))
+        assertNull(config.authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(finalCodeB)))
     }
 }

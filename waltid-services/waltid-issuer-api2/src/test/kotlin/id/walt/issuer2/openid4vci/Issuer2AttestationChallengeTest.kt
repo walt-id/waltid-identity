@@ -3,6 +3,7 @@
 package id.walt.issuer2.openid4vci
 
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.list.WebConfig
@@ -117,7 +118,7 @@ class Issuer2AttestationChallengeTest {
 
         for (age in listOf(16.seconds, null)) {
             val code = fixture.authorizationCode()
-            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.redeem(AuthorizationGrantRepository.grantId(code), null))
+            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.invalidatePendingCode(AuthorizationGrantRepository.grantId(code)))
             val issuedAt = assertNotNull(record.issuedAt)
             assertEquals(15.seconds, record.expiresAt - issuedAt)
             val freshCode = "$code-aged"
@@ -588,13 +589,13 @@ class Issuer2AttestationChallengeTest {
         var codeConsumptions = 0
         private val codeStore = InMemoryAuthorizationCodeRepository()
         val codes = object : AuthorizationCodeRepository by codeStore {
-            override suspend fun redeem(
+            override suspend fun consume(
                 id: String,
-                binding: AuthorizationGrantBinding?,
+                binding: AuthorizationGrantBinding,
                 isWithinLifetime: suspend (AuthorizationCodeRecord) -> Boolean,
-            ): AuthorizationCodeRecord? {
+            ): AuthorizationCodeConsumption {
                 codeConsumptions++
-                return codeStore.redeem(id, binding, isWithinLifetime)
+                return codeStore.consume(id, binding, isWithinLifetime)
             }
         }
         val preAuthorizedCodes = InMemoryPreAuthorizedCodeRepository()

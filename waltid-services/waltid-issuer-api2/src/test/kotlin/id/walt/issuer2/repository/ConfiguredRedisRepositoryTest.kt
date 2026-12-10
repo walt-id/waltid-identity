@@ -470,8 +470,8 @@ class ConfiguredRedisRepositoryTest {
 
             authorizationCodeRepository.save(authorizationCode)
             val restartedAuthorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
-            assertEquals(authorizationCode, restartedAuthorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(authorizationCode.code), null))
-            assertNull(authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(authorizationCode.code), null))
+            assertEquals(authorizationCode, restartedAuthorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(authorizationCode.code)))
+            assertNull(authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(authorizationCode.code)))
 
             preAuthorizedCodeRepository.save(preAuthorizedCode)
             val restartedPreAuthorizedCodeRepository = ConfiguredPreAuthorizedCodeRepository()
@@ -496,7 +496,7 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(rotatedRefreshToken, refreshTokenRepository.get(rotatedRefreshToken.tokenSignature))
         } finally {
             sessionRepository.remove(session.sessionId)
-            authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(authorizationCode.code), null)
+            authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(authorizationCode.code))
             preAuthorizedCodeRepository.consume(preAuthorizedCode.code)
             parRepository.consume(pushedAuthorizationRequest.requestId, Clock.System.now())
         }

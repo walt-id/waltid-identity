@@ -1,5 +1,7 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.commons.testing.checkAuthorizationGrantStorage
 import id.walt.openid4vci.DefaultSession
@@ -35,7 +37,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             PkceBinding.Challenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "S256"))) {
             val record = testRecord().copy(pkceBinding = binding)
             repository.save(record)
-            assertEquals(binding, repository.redeem(AuthorizationGrantRepository.grantId(record.code), null)?.pkceBinding)
+            assertEquals(binding, repository.invalidatePendingCode(AuthorizationGrantRepository.grantId(record.code))?.pkceBinding)
         }
     }
 
@@ -48,7 +50,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
         )) {
             val record = testRecord().copy(dpopBinding = binding)
             repository.save(record)
-            assertEquals(binding, repository.redeem(AuthorizationGrantRepository.grantId(record.code), null)?.dpopBinding)
+            assertEquals(binding, repository.invalidatePendingCode(AuthorizationGrantRepository.grantId(record.code))?.dpopBinding)
 
             val encoded = Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), record).jsonObject
             assertEquals(record, Json.decodeFromJsonElement(DefaultAuthorizationCodeRecord.serializer(), encoded))
@@ -69,19 +71,21 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             repository.save(record)
         }
 
-        assertEquals(record, repository.redeem(AuthorizationGrantRepository.grantId(record.code), null))
-        assertNull(repository.redeem(AuthorizationGrantRepository.grantId(record.code), null))
+        val id = AuthorizationGrantRepository.grantId(record.code)
+        val binding = AuthorizationGrantBinding(record.clientId, record.redirectUri, null, null, null)
+        assertEquals(AuthorizationCodeConsumption.Claimed(record), repository.consume(id, binding))
+        assertEquals(AuthorizationCodeConsumption.AlreadyUsed, repository.consume(id, binding))
     }
 
     @Test
-    fun concurrentConsumeReturnsRecordOnce() = runTest {
+    fun concurrentPendingInvalidationReturnsRecordOnce() = runTest {
         val repository = ConfiguredAuthorizationCodeRepository()
         val record = testRecord()
 
         repository.save(record)
 
         val results = (1..20)
-            .map { async(Dispatchers.Default) { repository.redeem(AuthorizationGrantRepository.grantId(record.code), null) } }
+            .map { async(Dispatchers.Default) { repository.invalidatePendingCode(AuthorizationGrantRepository.grantId(record.code)) } }
             .awaitAll()
 
         assertEquals(1, results.count { it != null })

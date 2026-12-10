@@ -1,6 +1,7 @@
 package id.walt.commons.testing
 
 import id.walt.openid4vci.DefaultSession
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
@@ -13,8 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -35,34 +35,38 @@ suspend fun checkAuthorizationGrantStorage(first: AuthorizationGrantRepository, 
         return AuthorizationGrantRepository.grantId(code)
     }
     val racing = pending()
-    val winners = coroutineScope {
+    val results = coroutineScope {
         val start = CompletableDeferred<Unit>()
         val claims = listOf(first, second).map { store ->
-            async(Dispatchers.Default) { start.await(); store.redeem(racing, binding) }
+            async(Dispatchers.Default) { start.await(); store.consume(racing, binding) }
         }
         start.complete(Unit)
-        claims.awaitAll().count { it != null }
+        claims.awaitAll()
     }
-    assertEquals(1, winners)
-    assertFalse(first.activate(racing, now + 10.minutes))
+    assertEquals(1, results.count { it is AuthorizationCodeConsumption.Claimed })
+    assertEquals(1, results.count { it == AuthorizationCodeConsumption.AlreadyUsed })
+    assertTrue(first.activate(racing, now + 10.minutes))
 
     val grant = pending()
     val sibling = pending()
-    assertNotNull(first.redeem(grant, binding))
+    assertIs<AuthorizationCodeConsumption.Claimed>(first.consume(grant, binding))
     // The second replica wins between the first one's claim and activation.
-    assertNull(second.redeem(grant, binding))
+    assertEquals(AuthorizationCodeConsumption.AlreadyUsed, second.consume(grant, binding))
+    second.revokeIfBindingsMatch(grant, binding)
     assertFalse(first.activate(grant, now + 10.minutes))
     assertFalse(second.isActive(grant, now + 20.minutes))
 
-    assertNotNull(second.redeem(sibling, binding))
+    assertIs<AuthorizationCodeConsumption.Claimed>(second.consume(sibling, binding))
     for (mismatch in listOf(binding.copy(clientId = "other"), binding.copy(redirectUri = null),
         binding.copy(verifierDigest = null), binding.copy(dpopThumbprint = null), binding.copy(attestationThumbprint = null))) {
-        assertNull(first.redeem(sibling, mismatch))
+        assertEquals(AuthorizationCodeConsumption.AlreadyUsed, first.consume(sibling, mismatch))
+        first.revokeIfBindingsMatch(sibling, mismatch)
     }
     assertTrue(second.activate(sibling, now + 10.minutes))
     assertTrue(first.isActive(sibling, now + 20.minutes))
     assertTrue(second.isActive(sibling))
-    assertNull(first.redeem(sibling, binding))
+    assertEquals(AuthorizationCodeConsumption.AlreadyUsed, first.consume(sibling, binding))
+    first.revokeIfBindingsMatch(sibling, binding)
     assertFalse(second.isActive(sibling))
     assertFalse(first.isActive(Uuid.random().toString()))
 }

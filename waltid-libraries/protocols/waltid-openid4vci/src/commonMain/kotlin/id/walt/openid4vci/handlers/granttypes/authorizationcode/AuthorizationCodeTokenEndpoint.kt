@@ -14,6 +14,7 @@ import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.pkce.PkceService
 import id.walt.openid4vci.pkce.PkceVerificationResult
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandler
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.responses.token.InvalidTokenCredentialAuthorization
 import id.walt.openid4vci.repository.refresh.DefaultRefreshTokenRecord
@@ -69,29 +70,45 @@ class AuthorizationCodeTokenEndpoint(
             )
         }
 
-        val code = request.requestForm["code"]?.firstOrNull()
+        val form = request.requestForm
+        val code = form["code"]?.singleOrNull()
             ?: return AccessTokenResponseResult.Failure(
                 unresolvedRequest,
-                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Missing authorization code"),
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Expected exactly one authorization code"),
             )
-
         val grantId = AuthorizationGrantRepository.grantId(code)
+        val redirects = form["redirect_uri"]
+        val verifiers = form["code_verifier"]
+        val redirectUri = redirects?.singleOrNull()
         val record = try {
-            val form = request.requestForm
-            if (listOf("code", "redirect_uri", "code_verifier").any { it in form && form.getValue(it).size != 1 }) {
-                val pending = if (form["code"]?.size == 1 && form["code_verifier"]?.size?.let { it != 1 } == true) {
-                    codeRepository.redeem(grantId, null)
-                } else null
-                return AccessTokenResponseResult.Failure(unresolvedRequest.withSession(pending?.session?.copy()),
-                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Repeated or missing authorization code parameter"))
+            if (verifiers != null && verifiers.size != 1) {
+                val pending = codeRepository.invalidatePendingCode(grantId)
+                return AccessTokenResponseResult.Failure(
+                    unresolvedRequest.withSession(pending?.session?.copy()),
+                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Expected exactly one code_verifier"),
+                )
             }
-            codeRepository.redeem(grantId, AuthorizationGrantBinding(
+            if (redirects != null && redirectUri == null) {
+                return AccessTokenResponseResult.Failure(
+                    unresolvedRequest,
+                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Expected exactly one redirect_uri"),
+                )
+            }
+            val binding = AuthorizationGrantBinding(
                 clientId = request.client.id,
-                redirectUri = form["redirect_uri"]?.single(),
-                verifierDigest = form["code_verifier"]?.single()?.takeIf(String::isNotEmpty)?.let(Pkce::generateS256CodeChallenge),
+                redirectUri = redirectUri,
+                verifierDigest = verifiers?.single()?.takeIf(String::isNotEmpty)?.let(Pkce::generateS256CodeChallenge),
                 dpopThumbprint = request.dpopJwkThumbprint,
                 attestationThumbprint = request.authenticatedClient?.attestation?.confirmationKeyThumbprint(),
-            ), codeConfig::isWithinLifetime)
+            )
+            when (val result = codeRepository.consume(grantId, binding, codeConfig::isWithinLifetime)) {
+                is AuthorizationCodeConsumption.Claimed -> result.record
+                AuthorizationCodeConsumption.AlreadyUsed -> {
+                    codeRepository.revokeIfBindingsMatch(grantId, binding)
+                    null
+                }
+                AuthorizationCodeConsumption.Invalid -> null
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: SerializationException) {
@@ -119,10 +136,9 @@ class AuthorizationCodeTokenEndpoint(
                 )
             }
 
-            val redirectParam = request.requestForm["redirect_uri"]?.firstOrNull()
             // RFC6749 §4.1.3: If redirect_uri was present in the authorize request, it MUST be present here and match exactly.
             record.redirectUri?.let { authorizedRedirect ->
-                if (redirectParam.isNullOrBlank() || authorizedRedirect != redirectParam) {
+                if (redirectUri.isNullOrBlank() || authorizedRedirect != redirectUri) {
                     return AccessTokenResponseResult.Failure(
                         resolvedRequest,
                         OAuthError(OAuthErrorCodes.INVALID_GRANT, "redirect_uri does not match authorization request"),
@@ -130,7 +146,7 @@ class AuthorizationCodeTokenEndpoint(
                 }
             }
 
-            when (val pkce = pkceService.verifyTokenRequest(request.requestForm, record.pkceBinding)) {
+            when (val pkce = pkceService.verifyTokenRequest(form, record.pkceBinding)) {
                 is PkceVerificationResult.Failure -> return AccessTokenResponseResult.Failure(resolvedRequest, pkce.error)
                 PkceVerificationResult.Success -> Unit
             }

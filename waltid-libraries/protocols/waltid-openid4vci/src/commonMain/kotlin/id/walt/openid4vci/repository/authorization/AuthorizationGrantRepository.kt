@@ -28,41 +28,68 @@ abstract class AuthorizationGrantRepository(private val clock: Clock = Clock.Sys
         if (!replace(grantId(record.code), null, grant)) throw DuplicateCodeException()
     }
 
-    /**
-     * A pending code can be claimed once. Only the same client and proof bindings can
-     * revoke its tokens, including while its first exchange is still signing them.
-     * A null binding invalidates only a pending code.
-     */
-    override suspend fun redeem(
+    override suspend fun consume(
         id: String,
-        binding: AuthorizationGrantBinding?,
+        binding: AuthorizationGrantBinding,
         isWithinLifetime: suspend (AuthorizationCodeRecord) -> Boolean,
-    ): AuthorizationCodeRecord? {
+    ): AuthorizationCodeConsumption {
         while (true) {
-            val current = read(id) ?: return null
-            val now = clock.now()
-            if (current.retainUntil <= now) return null
+            val current = read(id) ?: return AuthorizationCodeConsumption.Invalid
+            if (current.retainUntil <= clock.now()) return AuthorizationCodeConsumption.Invalid
             when (current.state) {
+                AuthorizationGrantState.CLAIMED, AuthorizationGrantState.ACTIVE -> return AuthorizationCodeConsumption.AlreadyUsed
+                AuthorizationGrantState.REVOKED -> return AuthorizationCodeConsumption.Invalid
                 AuthorizationGrantState.PENDING -> {
-                    val valid = binding != null && isWithinLifetime(current.record)
-                    val next = if (valid) AuthorizationGrantState.CLAIMED else AuthorizationGrantState.REVOKED
-                    val claimed = current.copy(
-                        record = current.record.toDefaultRecord().copy(code = id, pkceBinding = null),
-                        state = next,
-                        retainUntil = if (valid) now + 5.minutes else current.retainUntil,
-                        binding = binding,
-                        revision = current.revision + 1,
-                    )
-                    if (replace(id, current, claimed)) return current.record.takeIf { binding == null || valid }
+                    val withinLifetime = isWithinLifetime(current.record)
+                    val now = clock.now()
+                    if (current.retainUntil <= now) return AuthorizationCodeConsumption.Invalid
+                    val next = if (withinLifetime) {
+                        current.copy(
+                            record = current.record.spent(id),
+                            state = AuthorizationGrantState.CLAIMED,
+                            binding = binding,
+                            retainUntil = now + 5.minutes,
+                            revision = current.revision + 1,
+                        )
+                    } else current.invalidatePending(id)
+                    if (replace(id, current, next)) {
+                        return if (withinLifetime) AuthorizationCodeConsumption.Claimed(current.record)
+                        else AuthorizationCodeConsumption.Invalid
+                    }
                 }
-                AuthorizationGrantState.CLAIMED, AuthorizationGrantState.ACTIVE -> {
-                    if (binding == null || current.binding?.matches(binding) != true) return null
-                    if (replace(id, current, current.copy(state = AuthorizationGrantState.REVOKED, revision = current.revision + 1))) return null
-                }
-                AuthorizationGrantState.REVOKED -> return null
             }
         }
     }
+
+    override suspend fun invalidatePendingCode(id: String): AuthorizationCodeRecord? {
+        while (true) {
+            val current = read(id) ?: return null
+            if (current.state != AuthorizationGrantState.PENDING || current.retainUntil <= clock.now()) return null
+            if (replace(id, current, current.invalidatePending(id))) return current.record
+        }
+    }
+
+    override suspend fun revokeIfBindingsMatch(id: String, binding: AuthorizationGrantBinding) {
+        while (true) {
+            val current = read(id) ?: return
+            when (current.state) {
+                AuthorizationGrantState.PENDING, AuthorizationGrantState.REVOKED -> return
+                AuthorizationGrantState.CLAIMED, AuthorizationGrantState.ACTIVE -> {
+                    if (current.retainUntil <= clock.now() || current.binding?.matches(binding) != true) return
+                    val revoked = current.copy(state = AuthorizationGrantState.REVOKED, revision = current.revision + 1)
+                    if (replace(id, current, revoked)) return
+                }
+            }
+        }
+    }
+
+    private fun AuthorizationGrant.invalidatePending(id: String) = copy(
+        record = record.spent(id),
+        state = AuthorizationGrantState.REVOKED,
+        revision = revision + 1,
+    )
+
+    private fun AuthorizationCodeRecord.spent(id: String) = toDefaultRecord().copy(code = id, pkceBinding = null)
 
     override suspend fun activate(id: String, retainUntil: Instant): Boolean {
         val current = read(id) ?: return false

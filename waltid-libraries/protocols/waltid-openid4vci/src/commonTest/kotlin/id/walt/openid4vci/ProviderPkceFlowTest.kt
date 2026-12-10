@@ -1,7 +1,7 @@
 package id.walt.openid4vci
 
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.PushedAuthorizationConfig
@@ -257,14 +257,10 @@ class ProviderPkceFlowTest {
         override suspend fun save(record: AuthorizationCodeRecord) {
             records[record.code] = Json.encodeToString(record as DefaultAuthorizationCodeRecord)
         }
-        override suspend fun redeem(
-            id: String,
-            binding: AuthorizationGrantBinding?,
-            isWithinLifetime: suspend (AuthorizationCodeRecord) -> Boolean,
-        ): AuthorizationCodeRecord? {
+        override suspend fun read(id: String): AuthorizationGrant? {
             val code = records.keys.firstOrNull { AuthorizationGrantRepository.grantId(it) == id }
             if (code != null) records.remove(code)?.let { super.save(Json.decodeFromString<DefaultAuthorizationCodeRecord>(it)) }
-            return super.redeem(id, binding, isWithinLifetime)
+            return super.read(id)
         }
     }
 
