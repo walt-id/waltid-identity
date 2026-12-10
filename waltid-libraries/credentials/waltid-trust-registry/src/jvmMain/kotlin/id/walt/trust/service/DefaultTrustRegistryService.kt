@@ -338,12 +338,64 @@ class DefaultTrustRegistryService(
         val config = configuredSources[sourceId]
             ?: return RefreshResult(sourceId, success = false, error = "Source not configured: $sourceId")
 
-        val fetchResult = SourceFetcher.fetch(config.url)
-        if (!fetchResult.success || fetchResult.content == null) {
-            return RefreshResult(sourceId, success = false, error = fetchResult.error ?: "Fetch failed")
-        }
+        return refreshSourceFromUrl(sourceId, config.url, config.options)
+    }
 
-        return loadSourceFromContent(sourceId, fetchResult.content, config.url, config.options)
+    /**
+     * Fetches [url] and loads it as the next version of the stored source [sourceId].
+     *
+     * Unlike [loadSourceFromUrl], which replaces the source with whatever it is given, a refresh never goes back in
+     * time: a list older than the stored one is refused with [SourceLoadErrorCode.SOURCE_NOT_NEWER], and the stored
+     * list stays. A list is older when its sequence number is lower or, if either list has no numeric sequence
+     * number, when it was issued earlier.
+     *
+     * With [skipUnchanged], content identical to what the stored source was loaded from is neither parsed nor stored
+     * again, and the result is [RefreshResult.unchanged]. Leave it off to re-parse anyway, for example after an
+     * upgrade that changes what parsing extracts.
+     */
+    suspend fun refreshSourceFromUrl(
+        sourceId: String,
+        url: String,
+        options: SourceLoadOptions,
+        skipUnchanged: Boolean = false
+    ): RefreshResult {
+        log.info { "Refreshing trust source $sourceId from URL: $url" }
+        val fetchResult = SourceFetcher.fetch(url)
+        if (!fetchResult.success || fetchResult.content == null) {
+            return RefreshResult(
+                sourceId = sourceId,
+                success = false,
+                error = fetchResult.error ?: "Failed to fetch from $url",
+                errorCode = SourceLoadErrorCode.FETCH_FAILED
+            )
+        }
+        return refreshSourceFromFetchedContent(sourceId, fetchResult.content, url, options, skipUnchanged)
+    }
+
+    internal suspend fun refreshSourceFromFetchedContent(
+        sourceId: String,
+        content: String,
+        url: String,
+        options: SourceLoadOptions,
+        skipUnchanged: Boolean
+    ): RefreshResult {
+        if (skipUnchanged) {
+            val stored = store.getSource(sourceId)
+            if (stored != null && stored.metadata[CONTENT_SHA256_METADATA_KEY] == contentSha256(content)) {
+                log.info { "Trust source $sourceId is unchanged at $url" }
+                return RefreshResult(sourceId = sourceId, success = true, assurance = stored.assurance, unchanged = true)
+            }
+        }
+        val sourceFamily = runCatching { detectSourceFamily(content) }.getOrElse { error ->
+            return RefreshResult(
+                sourceId = sourceId,
+                success = false,
+                error = error.message ?: "Unknown source format",
+                errorCode = SourceLoadErrorCode.UNKNOWN_FORMAT
+            )
+        }
+        registerSource(sourceId, url, sourceFamily, options)
+        return loadSourceFromContentInternal(sourceId, content, url, options, requireNewerThanStored = true)
     }
 
     override suspend fun loadSourceFromContent(
@@ -415,7 +467,8 @@ class DefaultTrustRegistryService(
         sourceId: String,
         content: String,
         sourceUrl: String?,
-        options: SourceLoadOptions
+        options: SourceLoadOptions,
+        requireNewerThanStored: Boolean = false
     ): RefreshResult {
         val signedEnvelope = CompactJwsValidator.isCompactJws(content)
         val verifySignatures = options.acceptancePolicy != SourceAcceptancePolicy.ALLOW_UNVERIFIED
@@ -575,10 +628,31 @@ class DefaultTrustRegistryService(
                 )
             }
 
+            if (requireNewerThanStored) {
+                val stored = store.getSource(sourceId)
+                if (stored != null && isOlder(parsed.source, stored)) {
+                    log.warn {
+                        "Refused an older list for trust source $sourceId " +
+                            "(sequence ${parsed.source.sequenceNumber}, issued ${parsed.source.issueDate}; " +
+                            "stored sequence ${stored.sequenceNumber}, issued ${stored.issueDate})"
+                    }
+                    return RefreshResult(
+                        sourceId = sourceId,
+                        success = false,
+                        error = "The fetched list (sequence ${parsed.source.sequenceNumber}, issued " +
+                            "${parsed.source.issueDate}) is older than the stored one (sequence " +
+                            "${stored.sequenceNumber}, issued ${stored.issueDate}); the stored list was kept",
+                        errorCode = SourceLoadErrorCode.SOURCE_NOT_NEWER,
+                        assurance = finalAssurance
+                    )
+                }
+            }
+
             val freshness = evaluateFreshness(parsed.source, now())
             val sourceWithFreshness = parsed.source.copy(
                 assurance = finalAssurance,
-                freshnessState = freshness
+                freshnessState = freshness,
+                metadata = parsed.source.metadata + (CONTENT_SHA256_METADATA_KEY to contentSha256(content))
             )
 
             // Store everything atomically to prevent partial state on failure. The subject key comes from the
@@ -851,7 +925,25 @@ class DefaultTrustRegistryService(
         }
     }
 
+    private fun contentSha256(content: String): String = HashUtils.sha256Hex(content.encodeToByteArray())
+
     companion object {
+        /** [TrustSource.metadata] key for the SHA-256 (hex) of the content the source was loaded from. */
+        const val CONTENT_SHA256_METADATA_KEY = "contentSha256"
+
+        /**
+         * Whether [candidate] is an older issue of the list than [stored]: a lower sequence number when both have a
+         * numeric one, otherwise an earlier issue date when both have one. Lists that cannot be ordered are not older.
+         */
+        internal fun isOlder(candidate: TrustSource, stored: TrustSource): Boolean {
+            val candidateSequence = candidate.sequenceNumber?.trim()?.toBigIntegerOrNull()
+            val storedSequence = stored.sequenceNumber?.trim()?.toBigIntegerOrNull()
+            if (candidateSequence != null && storedSequence != null) return candidateSequence < storedSequence
+            val candidateIssued = candidate.issueDate ?: return false
+            val storedIssued = stored.issueDate ?: return false
+            return candidateIssued < storedIssued
+        }
+
         private val WHITESPACE = "\\s".toRegex()
 
         private val TRUSTED_STATUSES = setOf(

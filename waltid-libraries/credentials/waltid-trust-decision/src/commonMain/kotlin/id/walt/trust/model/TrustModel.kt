@@ -256,7 +256,12 @@ data class RefreshResult(
     val pointersLoaded: Int = 0,
     val error: String? = null,
     val errorCode: SourceLoadErrorCode? = null,
-    val assurance: SourceAssurance? = null
+    val assurance: SourceAssurance? = null,
+    /**
+     * True when a refresh found the same content the stored source was loaded from and did not load it again.
+     * The stored source stays as it is, and the counts are zero.
+     */
+    val unchanged: Boolean = false
 )
 
 @Serializable
@@ -265,5 +270,7 @@ enum class SourceLoadErrorCode {
     UNKNOWN_FORMAT,
     SOURCE_NOT_ACCEPTED,
     SIGNATURE_VALIDATION_FAILED,
-    PARSE_FAILED
+    PARSE_FAILED,
+    /** A refresh fetched a list older than the stored one, and the stored list was kept. */
+    SOURCE_NOT_NEWER
 }
