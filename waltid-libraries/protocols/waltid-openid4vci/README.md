@@ -345,8 +345,10 @@ when (val result = tokenRequestResult) {
 
 Implement `save` and `get` on `AuthorizationCodeRepository`. A new grant is stored under its
 hashed ID. With an expected snapshot, `save` atomically replaces that revision and updates its
-expiry to `retainUntil`. The shared `consume` operation uses that conditional write to spend
-a pending code once. Keep the complete code record, including PKCE and issuance and expiry times.
+expiry to `retainUntil`. Keep the complete pending code record, including PKCE and issuance and
+expiry times. The shared `consume` operation spends the code once and retains the grant under
+its hashed ID for replay detection. Its `codeActive` flag is true only in the stored `PENDING`
+state and stays false after consumption, including while issued tokens are usable.
 On a matching repeat, the token handler revokes the grant. Refresh and protected requests check
 the stored grant state.
 

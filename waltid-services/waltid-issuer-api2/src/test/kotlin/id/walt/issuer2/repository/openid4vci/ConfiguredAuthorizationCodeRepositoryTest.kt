@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -78,6 +79,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
         }
         val grant = Json.decodeFromJsonElement(AuthorizationGrant.serializer(), stored)
         assertEquals(id, grant.id)
+        assertFalse(grant.codeActive)
         assertEquals(stored, Json.encodeToJsonElement(AuthorizationGrant.serializer(), grant))
     }
 

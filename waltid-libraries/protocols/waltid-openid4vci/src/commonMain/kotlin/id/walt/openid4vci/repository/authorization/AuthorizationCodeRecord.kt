@@ -69,13 +69,18 @@ data class AuthorizationGrant(
     val binding: AuthorizationGrantBinding? = null,
     val retainUntil: Instant = record.expiresAt,
 ) {
-    /** The raw code is replaced by its hashed ID when consumed. */
-    val id: String get() = if (state == AuthorizationGrantState.PENDING) idFor(record.code) else record.code
+    /** True until the first consumption. The code deadline is checked separately. */
+    val codeActive: Boolean get() = state == AuthorizationGrantState.PENDING
 
-    /** A new grant starts pending at revision zero. Every update advances the same grant by one. */
-    fun isNextRevisionOf(expected: AuthorizationGrant?): Boolean =
-        if (expected == null) state == AuthorizationGrantState.PENDING && revision == 0L
-        else revision == expected.revision + 1 && id == expected.id
+    /** The raw code is replaced by its hashed ID when consumed. */
+    val id: String get() = if (codeActive) idFor(record.code) else record.code
+
+    /** Conditional writes advance the same grant by one revision and keep a spent code inactive. */
+    fun isNextRevisionOf(expected: AuthorizationGrant?): Boolean {
+        if (expected == null) return codeActive && revision == 0L
+        if (codeActive && !expected.codeActive) return false
+        return revision == expected.revision + 1 && id == expected.id
+    }
 
     internal fun isActiveAt(now: Instant): Boolean = state == AuthorizationGrantState.ACTIVE && now < retainUntil
 

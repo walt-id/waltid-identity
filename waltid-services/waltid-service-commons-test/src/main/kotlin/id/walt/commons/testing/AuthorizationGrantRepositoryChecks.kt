@@ -36,6 +36,7 @@ suspend fun checkAuthorizationGrantStorage(first: AuthorizationCodeRepository, s
     assertFailsWith<DuplicateCodeException> { second.save(AuthorizationGrant(record)) }
 
     val pending = assertNotNull(first.get(id))
+    assertTrue(pending.codeActive)
     val binding = AuthorizationGrantBinding(record.clientId, null, null, null, null)
     val results = coroutineScope {
         val start = CompletableDeferred<Unit>()
@@ -52,14 +53,18 @@ suspend fun checkAuthorizationGrantStorage(first: AuthorizationCodeRepository, s
 
     val current = assertNotNull(second.get(id))
     assertEquals(AuthorizationGrantState.CLAIMED, current.state)
+    assertFalse(current.codeActive)
     assertEquals(id, current.record.code)
     assertEquals(binding, current.binding)
     assertFalse(second.consume(current, binding, current.retainUntil))
+    assertFailsWith<IllegalArgumentException> { second.save(pending.copy(revision = current.revision + 1), current) }
     assertFailsWith<IllegalArgumentException> { second.save(current.copy(state = AuthorizationGrantState.REVOKED), current) }
     val revoked = current.copy(revision = 2, state = AuthorizationGrantState.REVOKED)
     assertTrue(second.save(revoked, current))
     assertFalse(first.save(current.copy(revision = 2, state = AuthorizationGrantState.ACTIVE), current))
-    assertEquals(AuthorizationGrantState.REVOKED, first.get(id)?.state)
+    val retained = assertNotNull(first.get(id))
+    assertEquals(AuthorizationGrantState.REVOKED, retained.state)
+    assertFalse(retained.codeActive)
     assertEquals(AuthorizationGrantState.PENDING, second.get(AuthorizationGrant.idFor(sibling.code))?.state)
     assertNull(first.get(Uuid.random().toString()))
 }

@@ -8,7 +8,7 @@ interface AuthorizationCodeRepository {
     /**
      * Insert a new grant, throwing [DuplicateCodeException] on collision. With [expected], atomically
      * replace that snapshot and its expiry, returning false if it expired or another writer changed it.
-     * Each replacement carries the next revision of the same grant.
+     * Each replacement carries the next revision of the same grant. A spent code must stay inactive.
      */
     @Throws(DuplicateCodeException::class, CancellationException::class)
     suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant? = null): Boolean
@@ -18,7 +18,7 @@ interface AuthorizationCodeRepository {
 
     /** Spend a pending code once. A binding claims it for signing. A null binding discards it. */
     suspend fun consume(pending: AuthorizationGrant, binding: AuthorizationGrantBinding?, retainUntil: Instant): Boolean {
-        if (pending.state != AuthorizationGrantState.PENDING) return false
+        if (!pending.codeActive) return false
         val spent = pending.copy(
             record = pending.record.toDefaultRecord().copy(code = pending.id, pkceBinding = null),
             state = if (binding == null) AuthorizationGrantState.REVOKED else AuthorizationGrantState.CLAIMED,
