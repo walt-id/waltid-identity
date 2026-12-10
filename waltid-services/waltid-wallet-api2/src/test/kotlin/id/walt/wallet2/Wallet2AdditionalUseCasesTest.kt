@@ -25,6 +25,7 @@ import id.walt.openid4vci.metadata.issuer.ProofTypeMetadata
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.preauthorized.DefaultPreAuthorizedCodeIssuer
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
@@ -670,19 +671,18 @@ class Wallet2AdditionalUseCasesTest {
 
         // Seed the auth code directly (simulates the result of a browser authorization)
         runBlocking {
-            authCodeRepo.save(
-                DefaultAuthorizationCodeRecord(
-                    issuedAt = kotlin.time.Clock.System.now(),
-                    pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
-                    code = authCodeValue,
-                    clientId = "wallet-client",
-                    redirectUri = "openid://",
-                    grantedScopes = emptySet<String>(),
-                    grantedAudience = emptySet<String>(),
-                    session = session,
-                    expiresAt = Clock.System.now() + 10.minutes
-                )
+            val record = DefaultAuthorizationCodeRecord(
+                issuedAt = kotlin.time.Clock.System.now(),
+                pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                code = authCodeValue,
+                clientId = "wallet-client",
+                redirectUri = "openid://",
+                grantedScopes = emptySet<String>(),
+                grantedAudience = emptySet<String>(),
+                session = session,
+                expiresAt = Clock.System.now() + 10.minutes
             )
+            authCodeRepo.save(AuthorizationGrant(record))
         }
 
         val issuerMetadata = CredentialIssuerMetadata.fromBaseUrl(
