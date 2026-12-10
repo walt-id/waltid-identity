@@ -13,7 +13,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
 
-/** AUTO applies the ISO document-signer profile to mDLs; other docTypes require explicit selection. */
+/** AUTO selects ISO for mDLs and ETSI PID for the signed standard PID namespace. */
 @Serializable
 enum class MdocCertificateProfile {
     @SerialName("auto") AUTO,
@@ -26,10 +26,16 @@ suspend fun verifyMdocCertificateProfile(
     document: Document,
     profile: MdocCertificateProfile = MdocCertificateProfile.AUTO,
 ): MdocCertificateProfile? {
-    val signedDocType = document.issuerSigned.decodeMobileSecurityObject().docType
+    val mso = document.issuerSigned.decodeMobileSecurityObject()
+    val signedDocType = mso.docType
     require(document.docType == signedDocType) { "Document docType differs from the signed MSO docType" }
     val applied = when (profile) {
-        MdocCertificateProfile.AUTO -> if (signedDocType == MdlAge.DOC_TYPE) MdocCertificateProfile.ISO_18013_5 else return null
+        MdocCertificateProfile.AUTO -> when {
+            signedDocType == MdlAge.DOC_TYPE -> MdocCertificateProfile.ISO_18013_5
+            // Use signed namespaces, including those omitted from the selective disclosure.
+            "eu.europa.ec.eudi.pid.1" in mso.valueDigests -> MdocCertificateProfile.ETSI_PID
+            else -> return null
+        }
         else -> profile
     }
     val validator: X509CertificateValidator = when (applied) {
