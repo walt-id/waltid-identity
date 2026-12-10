@@ -1,22 +1,33 @@
 package id.walt.openid4vci.repository.authorization
 
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Instant
 
 /** Storage for grants belonging to one authorization server. */
 interface AuthorizationCodeRepository {
-    /** Insert a pending grant under [AuthorizationGrant.idFor]. A duplicate raises [DuplicateCodeException]. */
+    /**
+     * Insert a new grant, throwing [DuplicateCodeException] on collision. With [expected], atomically
+     * replace that snapshot and its expiry, returning false if it expired or another writer changed it.
+     * Each replacement carries the next revision of the same grant.
+     */
     @Throws(DuplicateCodeException::class, CancellationException::class)
-    suspend fun save(record: AuthorizationCodeRecord)
+    suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant? = null): Boolean
 
     /** Read a snapshot by grant ID, including spent codes retained for replay detection. */
     suspend fun get(id: String): AuthorizationGrant?
 
-    /**
-     * Write the next revision only if the stored grant still matches [expected].
-     * Update its expiry to [AuthorizationGrant.retainUntil] in the same operation.
-     * Return false if the grant is missing or another writer has changed it.
-     */
-    suspend fun updateIfCurrent(id: String, expected: AuthorizationGrant, replacement: AuthorizationGrant): Boolean
+    /** Spend a pending code once. A binding claims it for signing. A null binding discards it. */
+    suspend fun consume(pending: AuthorizationGrant, binding: AuthorizationGrantBinding?, retainUntil: Instant): Boolean {
+        if (pending.state != AuthorizationGrantState.PENDING) return false
+        val spent = pending.copy(
+            record = pending.record.toDefaultRecord().copy(code = pending.id, pkceBinding = null),
+            state = if (binding == null) AuthorizationGrantState.REVOKED else AuthorizationGrantState.CLAIMED,
+            binding = binding,
+            retainUntil = retainUntil,
+            revision = pending.revision + 1,
+        )
+        return save(spent, pending)
+    }
 }
 
 class DuplicateCodeException : IllegalStateException("Code collision detected")

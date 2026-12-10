@@ -9,6 +9,9 @@ import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecor
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
@@ -31,7 +34,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
         for (binding in listOf(PkceBinding.NotUsed,
             PkceBinding.Challenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "S256"))) {
             val record = testRecord().copy(pkceBinding = binding)
-            repository.save(record)
+            repository.save(AuthorizationGrant(record))
             assertEquals(binding, repository.get(AuthorizationGrant.idFor(record.code))?.record?.pkceBinding)
         }
     }
@@ -44,7 +47,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             DPoPBinding.Bound("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
         )) {
             val record = testRecord().copy(dpopBinding = binding)
-            repository.save(record)
+            repository.save(AuthorizationGrant(record))
             assertEquals(binding, repository.get(AuthorizationGrant.idFor(record.code))?.record?.dpopBinding)
 
             val encoded = Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), record).jsonObject
@@ -56,11 +59,34 @@ class ConfiguredAuthorizationCodeRepositoryTest {
     }
 
     @Test
+    fun previouslyStoredActiveGrantKeepsItsIdAndWireFormat() {
+        val original = testRecord()
+        val id = AuthorizationGrant.idFor(original.code)
+        val spent = original.copy(code = id, pkceBinding = null)
+        val stored = buildJsonObject {
+            put("record", Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), spent))
+            put("revision", 2)
+            put("state", "ACTIVE")
+            put("binding", buildJsonObject {
+                put("clientId", original.clientId)
+                put("redirectUri", original.redirectUri)
+                put("verifierDigest", JsonNull)
+                put("dpopThumbprint", "wallet-key")
+                put("attestationThumbprint", JsonNull)
+            })
+            put("retainUntil", (spent.expiresAt + 5.minutes).toString())
+        }
+        val grant = Json.decodeFromJsonElement(AuthorizationGrant.serializer(), stored)
+        assertEquals(id, grant.id)
+        assertEquals(stored, Json.encodeToJsonElement(AuthorizationGrant.serializer(), grant))
+    }
+
+    @Test
     fun saveRejectsDuplicateWithoutOverwritingOriginal() = runTest {
         ConfiguredAuthorizationCodeRepository().use { repository ->
             val record = testRecord()
-            repository.save(record)
-            assertFailsWith<DuplicateCodeException> { repository.save(record.copy(clientId = "other-wallet")) }
+            repository.save(AuthorizationGrant(record))
+            assertFailsWith<DuplicateCodeException> { repository.save(AuthorizationGrant(record.copy(clientId = "other-wallet"))) }
             assertEquals(record, repository.get(AuthorizationGrant.idFor(record.code))?.record)
         }
     }

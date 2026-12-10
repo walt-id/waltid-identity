@@ -343,12 +343,12 @@ when (val result = tokenRequestResult) {
 
 ### Custom Repositories
 
-Implement the three operations on `AuthorizationCodeRepository`. `save` inserts a pending
-grant and rejects duplicate codes. `get` reads the grant by its hashed ID. `updateIfCurrent`
-atomically replaces the expected revision and updates its storage expiry to `retainUntil`.
-Keep the complete code record, including the PKCE binding and issuance and expiry times.
-The shared token handler claims a code once and revokes its grant on a matching repeat.
-Both refresh and credential requests check that grant.
+Implement `save` and `get` on `AuthorizationCodeRepository`. A new grant is stored under its
+hashed ID. With an expected snapshot, `save` atomically replaces that revision and updates its
+expiry to `retainUntil`. The shared `consume` operation uses that conditional write to spend
+a pending code once. Keep the complete code record, including PKCE and issuance and expiry times.
+On a matching repeat, the token handler revokes the grant. Refresh and protected requests check
+the stored grant state.
 
 Authorization codes default to 300 seconds. To configure a custom lifetime per issuer,
 supply the lifetime in seconds when building the provider.

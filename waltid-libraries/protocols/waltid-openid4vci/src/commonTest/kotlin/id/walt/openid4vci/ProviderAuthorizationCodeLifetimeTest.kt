@@ -4,7 +4,6 @@ import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.errors.OAuthErrorCodes
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
@@ -53,12 +52,15 @@ class ProviderAuthorizationCodeLifetimeTest {
         ).copy(
             authorizationCodeConfig = policy,
             authorizationCodeRepository = object : InMemoryAuthorizationCodeRepository(storeClock = clock) {
-                override suspend fun save(record: AuthorizationCodeRecord) {
+                override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                    if (expected != null) return super.save(grant, expected)
+                    val record = grant.record
                     records[record.code] = assertIs<DefaultAuthorizationCodeRecord>(record)
+                    return true
                 }
                 override suspend fun get(id: String): AuthorizationGrant? {
                     val code = records.keys.firstOrNull { AuthorizationGrant.idFor(it) == id }
-                    if (code != null) records.remove(code)?.let { super.save(it) }
+                    if (code != null) records.remove(code)?.let { super.save(AuthorizationGrant(it), expected = null) }
                     return super.get(id)
                 }
             },

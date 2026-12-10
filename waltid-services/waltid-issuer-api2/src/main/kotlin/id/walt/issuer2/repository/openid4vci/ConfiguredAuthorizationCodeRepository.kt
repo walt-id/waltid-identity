@@ -3,7 +3,6 @@ package id.walt.issuer2.repository.openid4vci
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.crypto.utils.ShaUtils
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
@@ -24,17 +23,14 @@ class ConfiguredAuthorizationCodeRepository internal constructor(
         config = config,
     )
 
-    override suspend fun save(record: AuthorizationCodeRecord) {
-        val grant = AuthorizationGrant(record)
-        if (!records.compareAndSet(AuthorizationGrant.idFor(record.code), null, grant, ttlUntil(grant.retainUntil))) {
-            throw DuplicateCodeException()
-        }
+    override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+        require(grant.isNextRevisionOf(expected))
+        val saved = records.compareAndSet(grant.id, expected, grant, ttlUntil(grant.retainUntil))
+        if (!saved && expected == null) throw DuplicateCodeException()
+        return saved
     }
 
     override suspend fun get(id: String): AuthorizationGrant? = records[id]
-
-    override suspend fun updateIfCurrent(id: String, expected: AuthorizationGrant, replacement: AuthorizationGrant): Boolean =
-        records.compareAndSet(id, expected, replacement, ttlUntil(replacement.retainUntil))
 
     override fun close() = records.close()
 }

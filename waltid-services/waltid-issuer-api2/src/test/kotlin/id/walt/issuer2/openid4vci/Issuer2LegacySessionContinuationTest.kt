@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
@@ -79,7 +80,7 @@ class Issuer2LegacySessionContinuationTest {
             } else {
                 // Use a freshly authorized code to continue the pre-batch issuance session.
                 val code = java.util.UUID.randomUUID().toString()
-                authorizationCodes.save(DefaultAuthorizationCodeRecord(
+                authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
                     issuedAt = kotlin.time.Clock.System.now(),
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
                     dpopBinding = DPoPBinding.Unbound,
@@ -87,7 +88,7 @@ class Issuer2LegacySessionContinuationTest {
                     grantedScopes = setOf(baseline.credentialConfigurationId), grantedAudience = emptySet(),
                     session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to current.expiresAt)),
                     expiresAt = current.expiresAt,
-                ))
+                )))
                 wallet.exchangeAuthorizationCode(resolved, code).access_token
             }
             val earlierToken = if (tokenBeforeUpgrade) {

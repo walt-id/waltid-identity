@@ -1,11 +1,13 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.pkce.Pkce
+import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
+import id.walt.openid4vci.clientauth.attestation.VerifiedClientAttestation
+import id.walt.openid4vci.clientauth.AuthenticatedClient
 import id.walt.openid4vci.tokens.access.AccessTokenIssuer
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.buildOAuth2Provider
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeExchange
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
@@ -39,17 +41,25 @@ import kotlin.time.Duration.Companion.minutes
 class AuthorizationGrantLifecycleTest {
     private val client = mapOf("client_id" to listOf("wallet"), "redirect_uri" to listOf("https://wallet.example/cb"))
 
-    private suspend fun OAuth2Provider.authorize(session: Session = DefaultSession(subject = "offer")): String {
+    private suspend fun OAuth2Provider.authorize(
+        session: Session = DefaultSession(subject = "offer"),
+        parameters: Map<String, List<String>> = emptyMap(),
+    ): String {
         val request = assertIs<AuthorizationRequestResult.Success>(
-            createAuthorizationRequest(client + ("response_type" to listOf("code"))),
+            createAuthorizationRequest(client + ("response_type" to listOf("code")) + parameters),
         ).request
         return assertIs<AuthorizationResponseResult.Success>(createAuthorizationResponse(request, session)).response.code
     }
 
-    private suspend fun OAuth2Provider.exchange(code: String, key: String? = "wallet-key"): AccessTokenResponseResult {
-        val form = client + mapOf("grant_type" to listOf("authorization_code"), "code" to listOf(code))
+    private suspend fun OAuth2Provider.exchange(
+        code: String,
+        key: String? = "wallet-key",
+        parameters: Map<String, List<String>> = emptyMap(),
+        authenticated: AuthenticatedClient? = null,
+    ): AccessTokenResponseResult {
+        val form = client + mapOf("grant_type" to listOf("authorization_code"), "code" to listOf(code)) + parameters
         val request = assertIs<AccessTokenRequestResult.Success>(createAccessTokenRequest(form)).request
-        return createAccessTokenResponse(request.withDpopJwkThumbprint(key))
+        return createAccessTokenResponse(request.withDpopJwkThumbprint(key).withAuthenticatedClient(authenticated))
     }
 
     @Test
@@ -77,13 +87,17 @@ class AuthorizationGrantLifecycleTest {
         malformed(pending)
         assertIs<AccessTokenResponseResult.Failure>(provider.exchange(pending))
         val claimed = provider.authorize()
-        val grants = AuthorizationCodeExchange(config.authorizationCodeRepository, config.authorizationCodeConfig.clock)
+        val grants = config.authorizationCodeRepository
         val id = AuthorizationGrant.idFor(claimed)
-        assertIs<AuthorizationCodeConsumption.Claimed>(grants.consume(id, AuthorizationGrantBinding("wallet", null, null, null, null)))
+        val pendingGrant = assertNotNull(grants.get(id))
+        val binding = AuthorizationGrantBinding("wallet", null, null, null, null)
+        assertTrue(grants.consume(pendingGrant, binding, Clock.System.now() + 5.minutes))
         malformed(claimed)
-        assertTrue(grants.activate(id, Clock.System.now() + 10.minutes))
-        malformed(claimed)
-        assertTrue(grants.isActive(id))
+        assertEquals(AuthorizationGrantState.CLAIMED, grants.get(id)?.state)
+        val active = provider.authorize()
+        assertIs<AccessTokenResponseResult.Success>(provider.exchange(active))
+        malformed(active)
+        assertEquals(AuthorizationGrantState.ACTIVE, grants.get(AuthorizationGrant.idFor(active))?.state)
     }
 
     @Test
@@ -138,21 +152,46 @@ class AuthorizationGrantLifecycleTest {
     fun additionalProofsRevokeOnlyWhenEstablishedBindingsMatch() = runTest {
         val config = createTestConfig()
         val provider = buildOAuth2Provider(config)
-        val grants = AuthorizationCodeExchange(config.authorizationCodeRepository, config.authorizationCodeConfig.clock)
-        val repeat = AuthorizationGrantBinding("wallet", "https://wallet.example/cb", "digest", "wallet-key", "attestation")
-        for (binding in listOf(repeat.copy(dpopThumbprint = null), repeat.copy(attestationThumbprint = null), repeat)) {
-            val id = AuthorizationGrant.idFor(provider.authorize())
-            assertIs<AuthorizationCodeConsumption.Claimed>(grants.consume(id, binding))
-            assertTrue(grants.activate(id, Clock.System.now() + 10.minutes))
-            val mismatches = listOf(repeat.copy(clientId = "other"), repeat.copy(redirectUri = null), repeat.copy(verifierDigest = null)) +
-                listOfNotNull(binding.dpopThumbprint?.let { repeat.copy(dpopThumbprint = null) },
-                    binding.attestationThumbprint?.let { repeat.copy(attestationThumbprint = null) })
-            for (mismatch in mismatches) {
-                grants.revokeIfBindingsMatch(id, mismatch)
-                assertTrue(grants.isActive(id))
+        val verifier = "v".repeat(43)
+        val pkce = mapOf("code_challenge" to listOf(Pkce.generateS256CodeChallenge(verifier)), "code_challenge_method" to listOf("S256"))
+        val form = mapOf("code_verifier" to listOf(verifier))
+        val now = Clock.System.now().epochSeconds
+        fun attestedClient(publicKey: String) = AuthenticatedClient(
+            id = "wallet",
+            authenticationMethod = "attest_jwt_client_auth",
+            attestation = VerifiedClientAttestation(
+                subject = "wallet",
+                confirmationJwk = buildJsonObject {
+                    put("kty", "OKP")
+                    put("crv", "Ed25519")
+                    put("x", publicKey)
+                },
+                lifetime = VerifiedAttestationLifetime(now - 5, now + 300, clockSkewSeconds = 0),
+            ),
+        )
+        val attested = attestedClient("11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo")
+        val otherAttestationKey = attestedClient("PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw")
+        for (initialKey in listOf(null, "wallet-key")) {
+            for (initialClient in listOf(null, attested)) {
+                val code = provider.authorize(parameters = pkce)
+                val id = AuthorizationGrant.idFor(code)
+                assertIs<AccessTokenResponseResult.Success>(provider.exchange(code, initialKey, form, initialClient))
+                suspend fun rejected(key: String?, params: Map<String, List<String>>, auth: AuthenticatedClient?) {
+                    val response = assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code, key, params, auth))
+                    assertEquals("invalid_grant", response.error.error)
+                    assertEquals(AuthorizationGrantState.ACTIVE, config.authorizationCodeRepository.get(id)?.state)
+                }
+                rejected("wallet-key", form + ("client_id" to listOf("other")), attested)
+                rejected("wallet-key", form + ("redirect_uri" to listOf("https://wallet.example/other")), attested)
+                rejected("wallet-key", mapOf("code_verifier" to listOf("w".repeat(43))), attested)
+                if (initialKey != null) rejected("other-key", form, attested)
+                if (initialClient != null) {
+                    rejected("wallet-key", form, null)
+                    rejected("wallet-key", form, otherAttestationKey)
+                }
+                assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code, "wallet-key", form, attested))
+                assertEquals(AuthorizationGrantState.REVOKED, config.authorizationCodeRepository.get(id)?.state)
             }
-            grants.revokeIfBindingsMatch(id, repeat)
-            assertFalse(grants.isActive(id))
         }
     }
 
@@ -177,8 +216,8 @@ class AuthorizationGrantLifecycleTest {
             finish.complete(Unit)
             if (matching) assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(winner.await()).error.error)
             else assertIs<AccessTokenResponseResult.Success>(winner.await())
-            val grants = AuthorizationCodeExchange(config.authorizationCodeRepository, config.authorizationCodeConfig.clock)
-            assertEquals(!matching, grants.isActive(AuthorizationGrant.idFor(code)))
+            val grants = config.authorizationCodeRepository
+            assertEquals(!matching, grants.get(AuthorizationGrant.idFor(code))?.isActiveAt(Clock.System.now()) == true)
         }
     }
 
@@ -188,33 +227,37 @@ class AuthorizationGrantLifecycleTest {
             val revoking = CompletableDeferred<Unit>()
             val resume = CompletableDeferred<Unit>()
             val repository = object : InMemoryAuthorizationCodeRepository() {
-                override suspend fun updateIfCurrent(id: String, expected: AuthorizationGrant, replacement: AuthorizationGrant): Boolean {
-                    if (replacement.state == AuthorizationGrantState.REVOKED) {
+                override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                    if (grant.state == AuthorizationGrantState.REVOKED) {
                         revoking.complete(Unit)
                         resume.await()
                     }
-                    return super.updateIfCurrent(id, expected, replacement)
+                    return super.save(grant, expected)
                 }
             }
             val provider = buildOAuth2Provider(createTestConfig().copy(authorizationCodeRepository = repository))
-            val grants = AuthorizationCodeExchange(repository, Clock.System)
-            val id = AuthorizationGrant.idFor(provider.authorize())
-            val binding = AuthorizationGrantBinding("wallet", null, null, null, null)
+            val code = provider.authorize()
+            val id = AuthorizationGrant.idFor(code)
             val deadline = Clock.System.now() + 10.minutes
-            assertIs<AuthorizationCodeConsumption.Claimed>(grants.consume(id, binding))
-            if (startActive) assertTrue(grants.activate(id, deadline))
-            assertEquals(AuthorizationCodeConsumption.AlreadyUsed, grants.consume(id, binding))
-            val replay = async { grants.revokeIfBindingsMatch(id, binding) }
+            if (startActive) {
+                assertIs<AccessTokenResponseResult.Success>(provider.exchange(code))
+            } else {
+                val pending = assertNotNull(repository.get(id))
+                val binding = AuthorizationGrantBinding("wallet", client.getValue("redirect_uri").single(), null, "wallet-key", null)
+                assertTrue(repository.consume(pending, binding, deadline))
+            }
+            val replay = async { provider.exchange(code) }
             revoking.await()
             try {
-                if (startActive) assertTrue(grants.isActive(id, deadline + 1.minutes))
-                else assertTrue(grants.activate(id, deadline))
+                val current = assertNotNull(repository.get(id))
+                val active = current.copy(state = AuthorizationGrantState.ACTIVE, retainUntil = current.retainUntil + 1.minutes,
+                    revision = current.revision + 1)
+                assertTrue(repository.save(active, current))
             } finally {
                 resume.complete(Unit)
             }
-            replay.await()
-            assertFalse(grants.isActive(id))
-            assertEquals(AuthorizationCodeConsumption.Invalid, grants.consume(id, binding))
+            assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(replay.await()).error.error)
+            assertEquals(AuthorizationGrantState.REVOKED, repository.get(id)?.state)
         }
     }
 
@@ -226,8 +269,8 @@ class AuthorizationGrantLifecycleTest {
         val provider = buildOAuth2Provider(config)
         val code = provider.authorize()
         assertEquals("server_error", assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code)).error.error)
-        val grants = AuthorizationCodeExchange(config.authorizationCodeRepository, config.authorizationCodeConfig.clock)
-        assertFalse(grants.isActive(AuthorizationGrant.idFor(code)))
+        val grants = config.authorizationCodeRepository
+        assertFalse(grants.get(AuthorizationGrant.idFor(code))?.isActiveAt(Clock.System.now()) == true)
     }
 
     @Test
@@ -264,12 +307,11 @@ class AuthorizationGrantLifecycleTest {
     fun failedRevocationIsRetryableAndRetentionFollowsMintedTokens() = runTest {
         var fail = true
         val repository = object : InMemoryAuthorizationCodeRepository() {
-            override suspend fun updateIfCurrent(id: String, expected: AuthorizationGrant, replacement: AuthorizationGrant): Boolean {
-                if (fail && replacement.state == AuthorizationGrantState.REVOKED) error("storage offline")
-                return super.updateIfCurrent(id, expected, replacement)
+            override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                if (fail && grant.state == AuthorizationGrantState.REVOKED) error("storage offline")
+                return super.save(grant, expected)
             }
         }
-        val grants = AuthorizationCodeExchange(repository, Clock.System)
         val config = createTestConfig().copy(authorizationCodeRepository = repository)
         val provider = buildOAuth2Provider(config)
         val deadline = Clock.System.now() + 2.minutes
@@ -286,9 +328,9 @@ class AuthorizationGrantLifecycleTest {
         assertIs<AccessTokenResponseResult.Success>(provider.createAccessTokenResponse(refresh))
         assertTrue(assertNotNull(repository.get(id)).retainUntil > deadline)
         assertEquals("server_error", assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code)).error.error)
-        assertTrue(grants.isActive(id))
+        assertEquals(AuthorizationGrantState.ACTIVE, repository.get(id)?.state)
         fail = false
         assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code)).error.error)
-        assertFalse(grants.isActive(id))
+        assertEquals(AuthorizationGrantState.REVOKED, repository.get(id)?.state)
     }
 }

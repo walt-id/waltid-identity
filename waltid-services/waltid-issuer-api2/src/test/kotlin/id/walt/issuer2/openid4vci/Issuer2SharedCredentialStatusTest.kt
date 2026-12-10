@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.commons.persistence.Persistence
@@ -396,7 +397,7 @@ class Issuer2SharedCredentialStatusTest {
             if (stateMode == IssuerStateMode.INCLUDE) assertEquals(created!!.offerId, sessionId)
             else assertNull(saved.credentialOffer, "Session was derived from the profile")
             val code = UUID.randomUUID().toString()
-            fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
+            fixture.authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
                 issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
                 dpopBinding = DPoPBinding.Unbound,
@@ -404,7 +405,7 @@ class Issuer2SharedCredentialStatusTest {
                 grantedScopes = setOf(scenario.credentialConfigurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = sessionId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),
                 expiresAt = saved.expiresAt,
-            ))
+            )))
             val token = fixture.wallet.exchangeAuthorizationCode(resolved, code)
             val count = if (index == 2) 1 else 2
             val proofs = fixture.twoProofs(resolved, scenario.credentialConfigurationId)
@@ -723,7 +724,7 @@ class Issuer2SharedCredentialStatusTest {
         } else {
             // Start at the authorization-code storage boundary; no external login is required.
             val code = UUID.randomUUID().toString()
-            fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
+            fixture.authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
                 issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
                 dpopBinding = DPoPBinding.Unbound,
@@ -731,7 +732,7 @@ class Issuer2SharedCredentialStatusTest {
                 grantedScopes = setOf(configurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),
                 expiresAt = saved.expiresAt,
-            ))
+            )))
             fixture.wallet.exchangeAuthorizationCode(resolved, code)
         }
         val permissions = token.access_token.decodeJws().payload.getValue("authorization_details").jsonArray

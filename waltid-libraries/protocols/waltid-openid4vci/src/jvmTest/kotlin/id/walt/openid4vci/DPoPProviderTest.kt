@@ -1,5 +1,6 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
@@ -263,10 +264,10 @@ class DPoPProviderTest {
         val provider = buildOAuth2Provider(config)
         val session = DefaultSession(subject = "wallet")
         val now = Clock.System.now()
-        config.authorizationCodeRepository.save(DefaultAuthorizationCodeRecord(
+        config.authorizationCodeRepository.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
             code = "legacy", clientId = CLIENT_ID, redirectUri = REDIRECT_URI, grantedScopes = emptySet(),
             grantedAudience = emptySet(), session = session, issuedAt = now, expiresAt = now + 1.minutes, pkceBinding = PkceBinding.NotUsed,
-        ))
+        )))
         val response = provider.exchange(authorizationCodeForm("legacy"))
         assertTokenError(OAuthErrorCodes.INVALID_GRANT, response)
         assertEquals(JsonPrimitive("Restart authorization for this code"), response.payload["error_description"])

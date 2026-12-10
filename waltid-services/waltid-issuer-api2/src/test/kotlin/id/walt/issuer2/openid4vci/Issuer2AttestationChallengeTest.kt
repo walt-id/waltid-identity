@@ -2,6 +2,8 @@
 
 package id.walt.issuer2.openid4vci
 
+import kotlin.time.Instant
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.list.WebConfig
 import id.walt.commons.persistence.InMemoryPersistence
@@ -55,7 +57,6 @@ import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
@@ -120,7 +121,7 @@ class Issuer2AttestationChallengeTest {
             val issuedAt = assertNotNull(record.issuedAt)
             assertEquals(15.seconds, record.expiresAt - issuedAt)
             val freshCode = "$code-aged"
-            fixture.codes.save(record.copy(code = freshCode, issuedAt = age?.let { issuedAt - it }))
+            fixture.codes.save(AuthorizationGrant(record.copy(code = freshCode, issuedAt = age?.let { issuedAt - it })))
             val response = exchange(freshCode)
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertEquals("invalid_grant", response.body<JsonObject>().string("error"))
@@ -587,10 +588,10 @@ class Issuer2AttestationChallengeTest {
         var codeConsumptions = 0
         private val codeStore = InMemoryAuthorizationCodeRepository()
         val codes = object : AuthorizationCodeRepository by codeStore {
-            override suspend fun updateIfCurrent(id: String, expected: AuthorizationGrant, replacement: AuthorizationGrant): Boolean {
-                val updated = codeStore.updateIfCurrent(id, expected, replacement)
-                if (updated && replacement.state == AuthorizationGrantState.CLAIMED) codeConsumptions++
-                return updated
+            override suspend fun consume(pending: AuthorizationGrant, binding: AuthorizationGrantBinding?, retainUntil: Instant): Boolean {
+                val spent = codeStore.consume(pending, binding, retainUntil)
+                if (spent && binding != null) codeConsumptions++
+                return spent
             }
         }
         val preAuthorizedCodes = InMemoryPreAuthorizedCodeRepository()

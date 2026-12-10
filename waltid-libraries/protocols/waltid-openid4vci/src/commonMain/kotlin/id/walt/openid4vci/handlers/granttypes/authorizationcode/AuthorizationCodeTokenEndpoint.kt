@@ -1,5 +1,7 @@
 package id.walt.openid4vci.handlers.granttypes.authorizationcode
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.clientauth.attestation.withClientAuthentication
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
@@ -30,8 +32,6 @@ import id.walt.openid4vci.tokens.access.dpopAccessTokenClaims
 import id.walt.openid4vci.tokens.refresh.RefreshTokenGenerationRequest
 import id.walt.openid4vci.tokens.refresh.RefreshTokenIssuer
 import id.walt.openid4vci.tokens.jwt.defaultAccessTokenClaims
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeExchange
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
@@ -39,6 +39,7 @@ import id.walt.openid4vci.pkce.Pkce
 import kotlinx.serialization.SerializationException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -46,7 +47,7 @@ import kotlin.time.Instant
  * Token endpoint handler for the authorization-code code grant.
  */
 class AuthorizationCodeTokenEndpoint(
-    codeRepository: AuthorizationCodeRepository,
+    private val codeRepository: AuthorizationCodeRepository,
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenRepository: RefreshTokenRepository,
     private val refreshTokenIssuer: RefreshTokenIssuer,
@@ -54,7 +55,6 @@ class AuthorizationCodeTokenEndpoint(
     private val pkceService: PkceService = PkceService(),
     private val codeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
 ) : TokenEndpointHandler {
-    private val grants = AuthorizationCodeExchange(codeRepository, codeConfig.clock)
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
         request.grantTypes.contains(GrantType.AuthorizationCode.value)
@@ -84,7 +84,7 @@ class AuthorizationCodeTokenEndpoint(
         val redirectUri = redirects?.singleOrNull()
         val record = try {
             if (verifiers != null && verifiers.size != 1) {
-                val pending = grants.invalidatePendingCode(grantId)
+                val pending = consumeCode(grantId, binding = null)
                 return AccessTokenResponseResult.Failure(
                     unresolvedRequest.withSession(pending?.session?.copy()),
                     OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Expected exactly one code_verifier"),
@@ -103,14 +103,7 @@ class AuthorizationCodeTokenEndpoint(
                 dpopThumbprint = request.dpopJwkThumbprint,
                 attestationThumbprint = request.authenticatedClient?.attestation?.confirmationKeyThumbprint(),
             )
-            when (val result = grants.consume(grantId, binding, codeConfig::isWithinLifetime)) {
-                is AuthorizationCodeConsumption.Claimed -> result.record
-                AuthorizationCodeConsumption.AlreadyUsed -> {
-                    grants.revokeIfBindingsMatch(grantId, binding)
-                    null
-                }
-                AuthorizationCodeConsumption.Invalid -> null
-            }
+            consumeCode(grantId, binding)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SerializationException) {
@@ -225,7 +218,7 @@ class AuthorizationCodeTokenEndpoint(
                 grantedAudience = record.grantedAudience,
             )
 
-            if (!grants.activate(grantId, maxOf(expiresAt, refreshExpiresAt))) {
+            if (!activate(grantId, maxOf(expiresAt, refreshExpiresAt))) {
                 return AccessTokenResponseResult.Failure(unresolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization grant is inactive"))
             }
@@ -255,6 +248,38 @@ class AuthorizationCodeTokenEndpoint(
         } catch (e: Exception) {
             AccessTokenResponseResult.Failure(resolvedRequest, OAuthError(OAuthErrorCodes.SERVER_ERROR, "Authorization grant processing failed"))
         }
+    }
+
+    private suspend fun consumeCode(id: String, binding: AuthorizationGrantBinding?): AuthorizationCodeRecord? {
+        while (true) {
+            val current = codeRepository.get(id) ?: return null
+            if (current.retainUntil <= codeConfig.clock.now()) return null
+            when (current.state) {
+                AuthorizationGrantState.PENDING -> {
+                    val claim = binding?.takeIf { codeConfig.isWithinLifetime(current.record) }
+                    val now = codeConfig.clock.now()
+                    if (current.retainUntil <= now) return null
+                    val deadline = if (claim == null) current.retainUntil else now + 5.minutes
+                    if (codeRepository.consume(current, claim, deadline)) {
+                        // A malformed first request still needs the spent record to report its session.
+                        return current.record.takeIf { binding == null || claim != null }
+                    }
+                }
+                AuthorizationGrantState.CLAIMED, AuthorizationGrantState.ACTIVE -> {
+                    if (binding == null || current.binding?.matches(binding) != true) return null
+                    val revoked = current.copy(state = AuthorizationGrantState.REVOKED, revision = current.revision + 1)
+                    if (codeRepository.save(revoked, current)) return null
+                }
+                AuthorizationGrantState.REVOKED -> return null
+            }
+        }
+    }
+
+    private suspend fun activate(id: String, retainUntil: Instant): Boolean {
+        val claimed = codeRepository.get(id) ?: return false
+        if (claimed.state != AuthorizationGrantState.CLAIMED || claimed.retainUntil <= codeConfig.clock.now()) return false
+        val active = claimed.copy(state = AuthorizationGrantState.ACTIVE, retainUntil = retainUntil, revision = claimed.revision + 1)
+        return codeRepository.save(active, claimed)
     }
 
     private suspend fun issueRefreshToken(

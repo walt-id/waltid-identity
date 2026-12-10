@@ -46,7 +46,6 @@ import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
 import id.walt.openid4vci.requests.authorization.originalRequest
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeExchange
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.requests.token.AccessTokenRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
@@ -134,7 +133,6 @@ class DefaultOAuth2Provider(
     val config: OAuth2ProviderConfig,
     private val pkceService: PkceService = PkceService(config.pkceServiceConfig),
 ) : OAuth2Provider {
-    private val grants = AuthorizationCodeExchange(config.authorizationCodeRepository, config.authorizationCodeConfig.clock)
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
     private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
 
@@ -1123,7 +1121,8 @@ class DefaultOAuth2Provider(
             claims[AuthorizationGrant.TOKEN_CLAIM]?.let { claim ->
                 val grantId = (claim as? JsonPrimitive)?.takeIf { it.isString }?.content
                 val active = try {
-                    grantId != null && grants.isActive(grantId)
+                    val grant = grantId?.let { config.authorizationCodeRepository.get(it) }
+                    grant?.isActiveAt(config.authorizationCodeConfig.clock.now()) == true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

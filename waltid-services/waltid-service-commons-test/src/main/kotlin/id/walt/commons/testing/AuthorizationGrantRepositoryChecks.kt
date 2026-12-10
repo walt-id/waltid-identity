@@ -1,5 +1,6 @@
 package id.walt.commons.testing
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
@@ -30,18 +31,18 @@ suspend fun checkAuthorizationGrantStorage(first: AuthorizationCodeRepository, s
     )
     val id = AuthorizationGrant.idFor(record.code)
     val sibling = record.copy(code = Uuid.random().toString())
-    first.save(record)
-    first.save(sibling)
-    assertFailsWith<DuplicateCodeException> { second.save(record) }
+    first.save(AuthorizationGrant(record))
+    first.save(AuthorizationGrant(sibling))
+    assertFailsWith<DuplicateCodeException> { second.save(AuthorizationGrant(record)) }
 
     val pending = assertNotNull(first.get(id))
-    val claimed = pending.copy(record = record.copy(code = id), revision = 1, state = AuthorizationGrantState.CLAIMED)
+    val binding = AuthorizationGrantBinding(record.clientId, null, null, null, null)
     val results = coroutineScope {
         val start = CompletableDeferred<Unit>()
         val claims = listOf(first, second).map { store ->
             async(Dispatchers.Default) {
                 start.await()
-                store.updateIfCurrent(id, pending, claimed)
+                store.consume(pending, binding, now + 5.minutes)
             }
         }
         start.complete(Unit)
@@ -51,9 +52,13 @@ suspend fun checkAuthorizationGrantStorage(first: AuthorizationCodeRepository, s
 
     val current = assertNotNull(second.get(id))
     assertEquals(AuthorizationGrantState.CLAIMED, current.state)
+    assertEquals(id, current.record.code)
+    assertEquals(binding, current.binding)
+    assertFalse(second.consume(current, binding, current.retainUntil))
+    assertFailsWith<IllegalArgumentException> { second.save(current.copy(state = AuthorizationGrantState.REVOKED), current) }
     val revoked = current.copy(revision = 2, state = AuthorizationGrantState.REVOKED)
-    assertTrue(second.updateIfCurrent(id, current, revoked))
-    assertFalse(first.updateIfCurrent(id, current, current.copy(revision = 2, state = AuthorizationGrantState.ACTIVE)))
+    assertTrue(second.save(revoked, current))
+    assertFalse(first.save(current.copy(revision = 2, state = AuthorizationGrantState.ACTIVE), current))
     assertEquals(AuthorizationGrantState.REVOKED, first.get(id)?.state)
     assertEquals(AuthorizationGrantState.PENDING, second.get(AuthorizationGrant.idFor(sibling.code))?.state)
     assertNull(first.get(Uuid.random().toString()))

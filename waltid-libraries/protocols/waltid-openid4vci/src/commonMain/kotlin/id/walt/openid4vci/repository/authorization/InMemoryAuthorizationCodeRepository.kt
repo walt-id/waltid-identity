@@ -14,30 +14,27 @@ open class InMemoryAuthorizationCodeRepository(
     private var nextCleanup = Instant.DISTANT_PAST
     private val lock = SynchronizedObject()
 
-    override suspend fun save(record: AuthorizationCodeRecord) {
-        val key = issuerScope() to AuthorizationGrant.idFor(record.code)
-        synchronized(lock) {
+    override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+        require(grant.isNextRevisionOf(expected))
+        val key = issuerScope() to grant.id
+        return synchronized(lock) {
             val now = storeClock.now()
-            if (now >= nextCleanup) {
-                records.entries.removeAll { it.value.retainUntil <= now }
-                nextCleanup = now + 1.minutes
+            if (expected == null) {
+                if (now >= nextCleanup) {
+                    records.entries.removeAll { it.value.retainUntil <= now }
+                    nextCleanup = now + 1.minutes
+                }
+                if (records[key]?.let { it.retainUntil > now } == true) throw DuplicateCodeException()
+            } else if (records[key] != expected || expected.retainUntil <= now) {
+                return@synchronized false
             }
-            if (records[key]?.let { it.retainUntil > now } == true) throw DuplicateCodeException()
-            records[key] = AuthorizationGrant(record)
+            records[key] = grant
+            true
         }
     }
 
     override suspend fun get(id: String): AuthorizationGrant? {
         val key = issuerScope() to id
         return synchronized(lock) { records[key] }
-    }
-
-    override suspend fun updateIfCurrent(id: String, expected: AuthorizationGrant, replacement: AuthorizationGrant): Boolean {
-        val key = issuerScope() to id
-        return synchronized(lock) {
-            if (records[key] != expected || expected.retainUntil <= storeClock.now()) return@synchronized false
-            records[key] = replacement
-            true
-        }
     }
 }

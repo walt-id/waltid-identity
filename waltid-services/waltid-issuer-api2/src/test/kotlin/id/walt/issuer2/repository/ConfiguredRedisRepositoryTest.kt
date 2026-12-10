@@ -52,7 +52,6 @@ import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.TxCode
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
@@ -469,14 +468,13 @@ class ConfiguredRedisRepositoryTest {
             assertNotNull(persisted.issuanceRequests.single().crypto2IssuerStoredKey)
             assertNull(sessionRepository.get(session.sessionId))
 
-            authorizationCodeRepository.save(authorizationCode)
+            authorizationCodeRepository.save(AuthorizationGrant(authorizationCode))
             val restartedAuthorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
             val grantId = AuthorizationGrant.idFor(authorizationCode.code)
             val pending = assertNotNull(restartedAuthorizationCodeRepository.get(grantId))
             assertEquals(authorizationCode, pending.record)
-            val spent = pending.copy(state = AuthorizationGrantState.REVOKED, revision = pending.revision + 1)
-            assertTrue(restartedAuthorizationCodeRepository.updateIfCurrent(grantId, pending, spent))
-            assertFalse(authorizationCodeRepository.updateIfCurrent(grantId, pending, spent))
+            assertTrue(restartedAuthorizationCodeRepository.consume(pending, null, pending.retainUntil))
+            assertFalse(authorizationCodeRepository.consume(pending, null, pending.retainUntil))
 
             preAuthorizedCodeRepository.save(preAuthorizedCode)
             val restartedPreAuthorizedCodeRepository = ConfiguredPreAuthorizedCodeRepository()
