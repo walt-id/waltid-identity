@@ -189,11 +189,12 @@ class WalletIssuanceTrust(
 }
 
 /**
- * Credentials of these signed types must be issued by one of [entityTypes].
+ * A credential that matches this rule must come from an issuer with one of the [allowed roles][IssuerEntityTypeRule.entityTypes].
  *
  * @property vcts SD-JWT VC `vct` values, matched exactly.
  * @property vctNamespaces SD-JWT VC `vct` prefixes ending in `:` or `/`; a `vct` that extends one matches.
  * @property doctypes mdoc doctypes, matched exactly.
+ * @property entityTypes Trust registry roles allowed to issue the matching credentials.
  */
 class IssuerEntityTypeRule(
     vcts: Set<String> = emptySet(),
