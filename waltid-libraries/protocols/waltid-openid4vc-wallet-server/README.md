@@ -191,6 +191,30 @@ The isolated `request-token` and `exchange-code` routes retain their released th
 Swagger includes ordered single, batch, multi-configuration, and authorization
 examples. Issuance does not implicitly generate keys or increase batch size.
 
+## Issuer trust
+
+When the `WalletResolver` returns a wallet with `attachIssuanceTrust` (see the
+[wallet library](../waltid-openid4vc-wallet/README.md#issuer-trust)), every received
+credential must be signed with the leaf key of an X.509 chain it carries, and that chain
+must be trusted before anything is stored. When a credential is refused, no credentials
+from that issuer response are stored, and the issuer is sent `credential_failure` if it
+advertises a notification endpoint and returned a `notification_id`.
+
+| Route | Issuer refused | Trust source unavailable |
+|-------|----------------|--------------------------|
+| Full receive routes | 422, `failure.reason` `ISSUER_NOT_TRUSTED` (207 after earlier progress, see below) | 502, `failure.reason` `ISSUER_TRUST_UNAVAILABLE` (same) |
+| Isolated `fetch-credential` with `storeInWallet=true`, `POST .../receive/deferred` | 422, `{"reason":"ISSUER_NOT_TRUSTED","message":...}` | 502, `{"reason":"ISSUER_TRUST_UNAVAILABLE","message":...}` |
+| `POST .../receive/deferred/{deferredCredentialId}` | 200, outcome `failed`, `error.code` `ISSUER_NOT_TRUSTED` | 200, outcome `failed`, `error.code` `ISSUER_TRUST_UNAVAILABLE` |
+
+"Unavailable" means the trust source failed, answered `UNKNOWN` or `PROCESSING_ERROR`,
+or its configuration could not be resolved. The isolated routes log the cause instead
+of returning it. If credentials of an earlier configuration of the offer were already
+stored, they stay stored: a request with an explicit `credentials` list returns 207 with
+that `failure`, and a request without one keeps 422 or 502. Both carry the earlier
+`credentialIds`. A refused retained handle is removed, so resuming it
+again returns `INVALID_SESSION`. Isolated fetch with `storeInWallet=false` stores
+nothing and returns the raw credentials unchecked.
+
 ## API Endpoints
 
 ### Wallet Management
