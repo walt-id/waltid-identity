@@ -123,17 +123,16 @@ class MobileWalletDigitalCredentialPresentationTest {
         assertFailsWith<MobileWalletStaleRegistryEntryException> {
             fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery(), selectedRegistryEntryIds = listOf("stale-entry")))
         }
-        val projectionReads = fixture.credentialReads()
         fixture.forgetCredentialReads()
         val overAsking = Json.parseToJsonElement(payload.toString().replace("family_name", "given_name")).jsonObject
         val error = assertFailsWith<IllegalArgumentException> {
             fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
                 protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
-                data = signedRequestObject(verifierKey, overAsking), selectedRegistryEntryIds = listOf(registryId),
+                data = signedRequestObject(verifierKey, overAsking),
             ))
         }
         assertTrue(error.message.orEmpty().contains("registered credential permissions"))
-        assertEquals(projectionReads, fixture.credentialReads())
+        assertTrue(fixture.credentialReads().isEmpty())
     }
 
     @Test
