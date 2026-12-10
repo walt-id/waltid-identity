@@ -166,6 +166,24 @@ class WalletApi2IssuanceOwnershipTest {
     }
 
     @Test
+    fun restoresAuthorizationWrittenBeforeIssuerIdentificationWasAvailable() = runTest {
+        withFixture {
+            val session = start(authorization = true)
+            wallet.beginAuthorizationIssuance(session, copies(1))
+            val key = "waltid.wallet2.pendingIssuance"
+            val stored = walletApi2Json.parseToJsonElement(assertNotNull(kotlinx.browser.sessionStorage.getItem(key))).jsonObject
+            val legacy = JsonObject(stored - "authorizationServerIssuer" - "authorizationResponseIssParameterSupported").toString()
+            kotlinx.browser.sessionStorage.setItem(key, legacy)
+            kotlinx.browser.localStorage.setItem(key, legacy)
+            val restored = newWallet()
+            assertEquals(session, restored.pendingAuthorizationIssuance()?.id)
+            assertIs<WalletDemoIssuanceOutcome.Stored>(
+                restored.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state"),
+            )
+        }
+    }
+
+    @Test
     fun browserRestorationUsesAcceptedBindingsForAuthorizationCallback() = runTest {
         withFixture {
             val session = start(authorization = true)
@@ -459,7 +477,7 @@ class WalletApi2IssuanceOwnershipTest {
                 path.endsWith("resolve-offer/batch") -> {
                     val body = walletApi2Json.parseToJsonElement((request.body as TextContent).text).jsonObject
                     assertEquals("true", body["includeAuthorizationServerIssuer"]?.jsonPrimitive?.content)
-                    """{"offer":{"authorizationServerIssuer":"https://as.example","authorizationResponseIssParameterSupported":true,"credentialIssuer":"https://issuer.example","credentialEndpoint":"https://issuer.example/credential","preAuthorizedCode":${if (authorizationOffer) "null" else "\"pre-authorized-code\""},"issuer":{"credentialIssuer":"https://issuer.example"},"offeredCredentials":[{"configurationId":"pid","format":"mso_mdoc"}]},"batchSize":2}"""
+                    """{"offer":{"authorizationServerIssuer":"https://preview.example","credentialIssuer":"https://issuer.example","credentialEndpoint":"https://issuer.example/credential","preAuthorizedCode":${if (authorizationOffer) "null" else "\"pre-authorized-code\""},"issuer":{"credentialIssuer":"https://issuer.example"},"offeredCredentials":[{"configurationId":"pid","format":"mso_mdoc"}]},"batchSize":2}"""
                 }
                 path.endsWith("keys/generate") -> {
                     generatedKeys++
@@ -480,7 +498,11 @@ class WalletApi2IssuanceOwnershipTest {
                     status = HttpStatusCode.NoContent
                     ""
                 }
-                path.endsWith("authorization-url/batch") -> """{"authorizationUrl":"https://issuer.example/authorize","state":"state","codeVerifier":"verifier","credentialConfigurationIds":["pid"],"credentialIssuerBaseUrl":"https://issuer.example"}"""
+                path.endsWith("authorization-url/batch") -> {
+                    val body = walletApi2Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    assertEquals("true", body["includeAuthorizationServerIssuer"]?.jsonPrimitive?.content)
+                    """{"authorizationUrl":"https://as.example/authorize","authorizationServerIssuer":"https://as.example","authorizationResponseIssParameterSupported":true,"state":"state","codeVerifier":"verifier","credentialConfigurationIds":["pid"],"credentialIssuerBaseUrl":"https://issuer.example"}"""
+                }
                 path.endsWith("/receive") || path.endsWith("authorized/batch") -> {
                     receiveBodies += walletApi2Json.parseToJsonElement((request.body as TextContent).text).jsonObject
                     if (failReceive) status = HttpStatusCode.BadRequest

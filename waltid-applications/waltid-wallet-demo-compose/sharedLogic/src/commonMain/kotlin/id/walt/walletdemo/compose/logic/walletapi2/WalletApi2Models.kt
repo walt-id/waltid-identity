@@ -214,6 +214,7 @@ internal data class GenerateAuthorizationUrlRequestDto(
     val redirectUri: String,
     val usePkce: Boolean = true,
     val credentialConfigurationIds: List<String>,
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val includeAuthorizationServerIssuer: Boolean = true,
 )
 
 @Serializable
@@ -224,6 +225,8 @@ internal data class GenerateAuthorizationUrlResultDto(
     val credentialConfigurationIds: List<String>,
     val credentialIssuerBaseUrl: String,
     val nonceEndpoint: String? = null,
+    val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable

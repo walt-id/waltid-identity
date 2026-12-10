@@ -17,8 +17,10 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 
@@ -28,14 +30,16 @@ class WalletTokenRoutesTest {
         val issuer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val issuerUrl = "http://127.0.0.1:${issuer.address.port}"
         val authorizationServer = "$issuerUrl/as"
+        val selectedServer = AtomicReference(authorizationServer)
+        val advertised = AtomicReference<String?>("true")
         val tokenCalls = AtomicInteger()
         issuer.createContext("/") { exchange ->
             val response = when (exchange.requestURI.path) {
                 "/.well-known/openid-credential-issuer" -> """{
-                  "credential_issuer":"$issuerUrl","authorization_servers":["$authorizationServer"],"credential_endpoint":"$issuerUrl/credential","batch_credential_issuance":{"batch_size":2},
+                  "credential_issuer":"$issuerUrl","authorization_servers":["${selectedServer.get()}"],"credential_endpoint":"$issuerUrl/credential","batch_credential_issuance":{"batch_size":2},
                   "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity","scope":"identity"}}}"""
-                "/.well-known/oauth-authorization-server/as" -> """{
-                  "issuer":"$authorizationServer","authorization_response_iss_parameter_supported":true,"token_endpoint":"$issuerUrl/token","authorization_endpoint":"$issuerUrl/authorize",
+                "/.well-known/oauth-authorization-server/as", "/.well-known/oauth-authorization-server/consent" -> """{
+                  "issuer":"${selectedServer.get()}",${advertised.get()?.let { """"authorization_response_iss_parameter_supported":$it,""" }.orEmpty()}"token_endpoint":"$issuerUrl/token","authorization_endpoint":"${selectedServer.get()}/authorize",
                   "response_types_supported":["code"]}"""
                 "/token" -> {
                     exchange.requestBody.use { it.readBytes() }
@@ -96,11 +100,17 @@ class WalletTokenRoutesTest {
                 }
                 assertEquals(before + 1, tokenCalls.get())
             }
-            for (batch in listOf(false, true)) for (includeIssuer in listOf(false, true)) {
+            for ((batch, support, includeIssuer) in listOf(
+                Triple(false, "true", false), Triple(true, "true", false),
+                Triple(false, "true", true), Triple(true, "true", true),
+                Triple(false, "false", true), Triple(true, null, true),
+            )) {
+                advertised.set(support)
                 val path = "/wallet/${wallet.id}/credentials/receive/resolve-offer" + if (batch) "/batch" else ""
                 val response = client.post(path) {
                     contentType(ContentType.Application.Json)
-                    setBody("""{"includeAuthorizationServerIssuer":$includeIssuer,"offerJson":{"credential_issuer":"$issuerUrl","credential_configuration_ids":["identity"],
+                    val optIn = if (includeIssuer) """"includeAuthorizationServerIssuer":true,""" else ""
+                    setBody("""{$optIn"offerJson":{"credential_issuer":"$issuerUrl","credential_configuration_ids":["identity"],
                       "grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"code"}}}}""")
                 }
                 assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
@@ -112,13 +122,36 @@ class WalletTokenRoutesTest {
                 val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
                 val details = if (batch) body.getValue("offer").jsonObject else body
                 assertEquals(includeIssuer, "authorizationServerIssuer" in details)
-                assertEquals(includeIssuer, "authorizationResponseIssParameterSupported" in details)
-                assertEquals(includeIssuer, offer.authorizationResponseIssParameterSupported)
+                assertEquals(includeIssuer && support == "true", "authorizationResponseIssParameterSupported" in details)
+                assertEquals(includeIssuer && support == "true", offer.authorizationResponseIssParameterSupported)
                 assertEquals(authorizationServer.takeIf { includeIssuer }, offer.authorizationServerIssuer)
                 assertEquals(issuerUrl, offer.credentialIssuer)
                 assertEquals(listOf("identity"), offer.credentialConfigurationIds)
                 assertEquals("code", offer.preAuthorizedCode)
                 assertEquals(4, tokenCalls.get(), "Offer resolution must not redeem a grant")
+            }
+            // Discovery can select another server between the consent preview and URL creation.
+            val consentServer = "$issuerUrl/consent"
+            selectedServer.set(consentServer)
+            for ((batch, support, optIn) in listOf(
+                Triple(false, "true", true), Triple(true, "true", true),
+                Triple(false, "false", true), Triple(true, null, true), Triple(false, "true", false),
+            )) {
+                advertised.set(support)
+                val suffix = if (batch) "/batch" else ""
+                val response = client.post("/wallet/${wallet.id}/credentials/receive/authorization-url$suffix") {
+                    contentType(ContentType.Application.Json)
+                    header("X-Test-Account", "owner")
+                    val flag = if (optIn) """"includeAuthorizationServerIssuer":true,""" else ""
+                    setBody("""{$flag"offerJson":{"credential_issuer":"$issuerUrl","credential_configuration_ids":["identity"],
+                      "grants":{"authorization_code":{}}}}""")
+                }
+                assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+                val result = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+                assertTrue(result.getValue("authorizationUrl").jsonPrimitive.content.startsWith("$consentServer/authorize?"))
+                assertTrue(result.getValue("state").jsonPrimitive.content.isNotBlank())
+                assertEquals(consentServer.takeIf { optIn }, result["authorizationServerIssuer"]?.jsonPrimitive?.content)
+                assertEquals("true".takeIf { optIn && support == "true" }, result["authorizationResponseIssParameterSupported"]?.jsonPrimitive?.content)
             }
         } finally {
             issuer.stop(0)

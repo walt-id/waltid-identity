@@ -7,6 +7,18 @@ import kotlin.test.assertIs
 class WalletApi2AuthorizationCallbackTest {
 
     @Test
+    fun issuerParameterNamesAreCaseSensitiveAfterDecoding() {
+        fun parse(query: String, required: Boolean) = parseWalletApi2AuthorizationCallback(
+            "https://wallet.example/cb?code=one&state=two&$query", "two", "https://wallet.example/cb",
+            "https://as.example", required,
+        )
+        assertIs<WalletApi2AuthorizationCallback.Code>(parse("ISS=extension", false))
+        assertIs<WalletApi2AuthorizationCallback.Invalid>(parse("ISS=extension", true))
+        assertIs<WalletApi2AuthorizationCallback.Code>(parse("ISS=extension&%69ss=https://as.example", true))
+        assertIs<WalletApi2AuthorizationCallback.Invalid>(parse("iss=https://as.example&%69ss=https://as.example", true))
+    }
+
+    @Test
     fun checksIssuerOnSuccessAndDenial() {
         for (response in listOf("code=auth-code", "error=access_denied")) {
             val callback = "https://wallet.example/callback?state=state-1&$response&iss=https://as.example"

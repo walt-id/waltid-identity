@@ -1,6 +1,7 @@
 package id.walt.walletdemo.compose.logic.walletapi2
 
 import io.ktor.http.Url
+import io.ktor.http.decodeURLQueryComponent
 
 internal sealed interface WalletApi2AuthorizationCallback {
     data class Code(val code: String) : WalletApi2AuthorizationCallback
@@ -28,26 +29,30 @@ internal fun parseWalletApi2AuthorizationCallback(
     if (url.fragment.isNotBlank()) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback must use query parameters")
     }
-    if (!matchesRedirectTarget(expectedRedirectUri, url)) {
+    val parameters = try {
+        exactQueryParameters(callbackUri)
+    } catch (_: IllegalArgumentException) {
+        return WalletApi2AuthorizationCallback.Invalid("Authorization callback query is invalid")
+    }
+    if (!matchesRedirectTarget(expectedRedirectUri, url, parameters)) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback redirect URI does not match the issuance session")
     }
-    val parameters = url.parameters
-    if (callbackParameterNames.any { name -> parameters.getAll(name).orEmpty().size > 1 }) {
+    if (callbackParameterNames.any { name -> parameters[name].orEmpty().size > 1 }) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback contains duplicate parameters")
     }
-    val state = parameters["state"]
+    val state = parameters["state"]?.singleOrNull()
         ?: return WalletApi2AuthorizationCallback.Invalid("Authorization callback is missing state")
     if (!stateMatches(expected, state)) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback state does not match the issuance session")
     }
-    val issuer = parameters["iss"]
+    val issuer = parameters["iss"]?.singleOrNull()
     if (requireIssuer && issuer == null) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback is missing the required issuer")
     }
     if (issuer != null && (issuer.isBlank() || issuer != expectedIssuer)) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback issuer does not match the issuance session")
     }
-    val error = parameters["error"]
+    val error = parameters["error"]?.singleOrNull()
     if (error != null) {
         return if (error == "access_denied") {
             WalletApi2AuthorizationCallback.Denied
@@ -55,7 +60,7 @@ internal fun parseWalletApi2AuthorizationCallback(
             WalletApi2AuthorizationCallback.Invalid("Authorization failed: $error")
         }
     }
-    val code = parameters["code"]?.takeIf { it.isNotBlank() }
+    val code = parameters["code"]?.singleOrNull()?.takeIf { it.isNotBlank() }
         ?: return WalletApi2AuthorizationCallback.Invalid("Authorization callback is missing code")
     return WalletApi2AuthorizationCallback.Code(code)
 }
@@ -71,7 +76,14 @@ private fun stateMatches(expected: String, actual: String): Boolean {
     return mismatch == 0
 }
 
-private fun matchesRedirectTarget(expectedRedirectUri: String, callback: Url): Boolean {
+// Ktor Parameters combines differently cased names. OAuth parameter names are case-sensitive.
+private fun exactQueryParameters(uri: String): Map<String, List<String>> =
+    uri.substringBefore('#').substringAfter('?', "").split('&').filter(String::isNotEmpty).groupBy(
+        { it.substringBefore('=').decodeURLQueryComponent(plusIsSpace = true) },
+        { it.substringAfter('=', "").decodeURLQueryComponent(plusIsSpace = true) },
+    )
+
+private fun matchesRedirectTarget(expectedRedirectUri: String, callback: Url, parameters: Map<String, List<String>>): Boolean {
     val expected = try {
         Url(expectedRedirectUri)
     } catch (_: Exception) {
@@ -85,9 +97,7 @@ private fun matchesRedirectTarget(expectedRedirectUri: String, callback: Url): B
     ) {
         return false
     }
-    return expected.parameters.names().all { name ->
-        callback.parameters.getAll(name) == expected.parameters.getAll(name)
-    }
+    return exactQueryParameters(expectedRedirectUri).all { (name, values) -> parameters[name] == values }
 }
 
 private fun Url.normalizedPath(): String = encodedPath.ifBlank { "/" }
