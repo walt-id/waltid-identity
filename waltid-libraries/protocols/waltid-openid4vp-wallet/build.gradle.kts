@@ -38,6 +38,9 @@ kotlin {
             // HttpStatusError is a supertype of the public SignedAuthorizationRequestValidationException.
             api(project(":waltid-libraries:waltid-library-commons"))
             implementation(project(":waltid-libraries:credentials:waltid-dcql"))
+            implementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
+            implementation(project(":waltid-libraries:credentials:waltid-credential-status"))
+            implementation(project(":waltid-libraries:crypto:waltid-x509"))
             implementation(project(":waltid-libraries:credentials:waltid-verification-policies2"))
             implementation(project(":waltid-libraries:credentials:waltid-digital-credentials"))
             implementation(project(":waltid-libraries:sdjwt:waltid-sdjwt"))
@@ -51,6 +54,7 @@ kotlin {
             implementation(identityLibs.bundles.waltid.ktortesting)
             implementation(project(":waltid-libraries:crypto:waltid-crypto2-migration-v1"))
         }
+        commonTest { kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin") }
         jvmTest.dependencies {
             implementation(identityLibs.nimbus.jose.jwt)
         }

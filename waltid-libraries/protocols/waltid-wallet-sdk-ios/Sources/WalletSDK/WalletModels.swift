@@ -287,6 +287,12 @@ public struct WalletClientIDTrustConfiguration: Sendable, Equatable {
     /// Explicit pre-registered client metadata JSON, keyed by client ID.
     public var preRegisteredClientMetadataJSON: [String: String]
 
+    /// Registrar trust, separate from the verifier's access-certificate trust.
+    public var registrationTrustAnchorsPEM: [String]
+
+    /// Authenticated DID/pre-registered client IDs mapped to registered semantic identifiers.
+    public var registrationSubjects: [String: String]
+
     /// Creates client-ID trust configuration.
     ///
     /// - Parameters:
@@ -295,12 +301,18 @@ public struct WalletClientIDTrustConfiguration: Sendable, Equatable {
     ///     `verifier-service.conf` publishes a demo `x5c` for `x509_san_dns:verifier.example.com`
     ///     that apps can copy as a starting PEM.
     ///   - preRegisteredClientMetadataJSON: Client metadata JSON for explicit pre-registered verifiers.
+    ///   - registrationTrustAnchorsPEM: Registrar CAs for presented registration certificates.
+    ///   - registrationSubjects: Explicit identity bindings for clients without an access certificate.
     public init(
         x509TrustAnchorsPEM: [String] = [],
-        preRegisteredClientMetadataJSON: [String: String] = [:]
+        preRegisteredClientMetadataJSON: [String: String] = [:],
+        registrationTrustAnchorsPEM: [String] = [],
+        registrationSubjects: [String: String] = [:]
     ) {
         self.x509TrustAnchorsPEM = x509TrustAnchorsPEM
         self.preRegisteredClientMetadataJSON = preRegisteredClientMetadataJSON
+        self.registrationTrustAnchorsPEM = registrationTrustAnchorsPEM
+        self.registrationSubjects = registrationSubjects
     }
 }
 

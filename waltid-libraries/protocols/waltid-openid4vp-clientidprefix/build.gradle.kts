@@ -9,6 +9,7 @@ group = "id.walt.protocols"
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            api(project(":waltid-libraries:credentials:waltid-registration-certificates"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 

@@ -348,7 +348,7 @@ object AuthorizationRequestResolver {
                 fetchRequestUri = fetchRequestUri,
                 trustConfiguration = trustConfiguration,
                 expectedRequestObjectAudience = expectedRequestObjectAudience,
-            )
+            ).also { it.validateRegistrationCertificates(trustConfiguration) }
         }
 
         if (requestObject != null) return resolveFromRequestObject(
@@ -359,10 +359,11 @@ object AuthorizationRequestResolver {
             trustConfiguration = trustConfiguration,
             expectedRequestObjectAudience = expectedRequestObjectAudience,
             requireOuterClientId = true,
-        )
+        ).also { it.validateRegistrationCertificates(trustConfiguration) }
 
         if (!enforceFinalRequestObject) {
             return ResolvedAuthorizationRequest.Plain(parseParametersLegacy(parameters))
+                .also { it.validateRegistrationCertificates(trustConfiguration) }
         }
         requireUnsignedRequestObjectAllowed(
             clientId = parameters["client_id"],
@@ -373,7 +374,7 @@ object AuthorizationRequestResolver {
         return ResolvedAuthorizationRequest.Plain(
             authorizationRequest = authenticated.request,
             client = authenticated.client,
-        )
+        ).also { it.validateRegistrationCertificates(trustConfiguration) }
     }
 
     /**
@@ -569,7 +570,7 @@ object AuthorizationRequestResolver {
         trustConfiguration = trustConfiguration,
         expectedRequestObjectAudience = expectedRequestObjectAudience,
         requireOuterClientId = requireOuterClientId,
-    )
+    ).also { it.validateRegistrationCertificates(trustConfiguration) }
 
     private suspend fun resolveFromRequestObject(
         requestObject: String,

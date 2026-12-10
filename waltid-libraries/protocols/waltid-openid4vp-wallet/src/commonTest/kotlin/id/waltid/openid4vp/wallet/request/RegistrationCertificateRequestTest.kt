@@ -1,0 +1,118 @@
+package id.waltid.openid4vp.wallet.request
+
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.dcql.models.ClaimsQuery
+import id.walt.dcql.models.CredentialFormat
+import id.walt.dcql.models.CredentialQuery
+import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.SdJwtVcMeta
+import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.openid4vp.clientidprefix.RegistrationCertificateTrust
+import id.walt.registration.RegistrationCertificate
+import id.walt.registration.RegistrationCredential
+import id.walt.registration.registrationFixture
+import id.walt.verifier.openid.models.authorization.ClientMetadata
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.time.Clock
+
+class RegistrationCertificateRequestTest {
+    private val query = DcqlQuery(listOf(CredentialQuery(
+        id = "pid", format = CredentialFormat.DC_SD_JWT, meta = SdJwtVcMeta(listOf("pid")),
+        claims = listOf(ClaimsQuery(pathStrings = listOf("age_over_18"))),
+    )))
+
+    @Test
+    fun `signed registrations restrict inline URI and DC API requests`() = runTest {
+        val fixture = registrationFixture()
+        val requester = JWKKey.generate(KeyType.Ed25519)
+        val publicKey = requester.getPublicKey().exportJWKObject()
+        var statusChecks = 0
+        val trust = ClientIdTrustConfiguration(
+            preRegisteredClients = mapOf("verifier" to ClientMetadata(
+                jwks = ClientMetadata.Jwks(listOf(JsonObject(publicKey + ("kid" to JsonPrimitive("request-key"))))),
+                redirectUris = listOf("https://verifier.example/response"),
+            )),
+            registrationCertificates = RegistrationCertificateTrust(
+                InMemoryTrustStore(listOf(fixture.root)), subjects = mapOf("verifier" to "registered-party"),
+                checkStatus = { statusChecks++ },
+            ),
+        )
+        val registryValues = JsonObject(fixture.claims + mapOf(
+            "credentials" to JsonArray(listOf(RegistrationCredential(query.credentials.single()).toJson())),
+            "status" to buildJsonObject { put("status_list", buildJsonObject { put("idx", 0); put("uri", "https://registrar.example/status") }) },
+        ))
+        val certificate = RegistrationCertificate.generate(registryValues, fixture.key, listOf(fixture.leaf.encodedDer.toByteArray().encodeToBase64()))
+        suspend fun request(requested: DcqlQuery = query, token: String? = certificate, ids: JsonArray? = null): String = requester.signJws(
+            buildJsonObject {
+                put("client_id", "verifier"); put("response_type", "vp_token"); put("response_mode", "direct_post")
+                put("response_uri", "https://verifier.example/response"); put("nonce", "nonce")
+                put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE); put("iat", Clock.System.now().epochSeconds)
+                put("dcql_query", Json.encodeToJsonElement(DcqlQuery.serializer(), requested))
+                if (token != null) put("verifier_info", JsonArray(listOf(buildJsonObject {
+                    put("format", "registration_cert"); put("data", token)
+                    ids?.let { put("credential_ids", it) }
+                })))
+            }.toString().encodeToByteArray(),
+            mapOf("typ" to JsonPrimitive("oauth-authz-req+jwt"), "kid" to JsonPrimitive("request-key")),
+        )
+        val good = request()
+        assertEquals("verifier", AuthorizationRequestResolver.resolveInlineRequestObject(good, trust).authorizationRequest.clientId)
+        for (reference in listOf(false, true)) {
+            val url = URLBuilder("openid4vp://authorize").apply {
+                parameters.append("client_id", "verifier")
+                parameters.append(if (reference) "request_uri" else "request", if (reference) "https://verifier.example/request" else good)
+            }.build()
+            AuthorizationRequestResolver.resolve(url, fetchRequestUri = { _, _ ->
+                AuthorizationRequestResolver.RequestUriFetchResponse(HttpStatusCode.OK, ContentType("application", "oauth-authz-req+jwt"), good)
+            }, trustConfiguration = trust)
+        }
+        assertEquals(3, statusChecks)
+        val overAsking = query.copy(credentials = listOf(query.credentials.single().copy(claims = listOf(ClaimsQuery(pathStrings = listOf("name"))))))
+        assertFailsWith<IllegalArgumentException> { AuthorizationRequestResolver.resolveInlineRequestObject(request(overAsking), trust) }
+        assertEquals(3, statusChecks, "An over-asking request must not trigger status traffic")
+        for (invalidTrust in listOf(
+            trust.copy(registrationCertificates = null),
+            trust.copy(registrationCertificates = trust.registrationCertificates!!.copy(anchors = InMemoryTrustStore())),
+            trust.copy(registrationCertificates = trust.registrationCertificates!!.copy(subjects = mapOf("verifier" to "another-party"))),
+        )) assertFailsWith<IllegalArgumentException> { AuthorizationRequestResolver.resolveInlineRequestObject(good, invalidTrust) }
+        assertEquals(3, statusChecks)
+        for (invalidIds in listOf(emptyList(), listOf("unknown"), listOf("pid", "pid"))) {
+            assertFailsWith<IllegalArgumentException> {
+                AuthorizationRequestResolver.resolveInlineRequestObject(request(ids = JsonArray(invalidIds.map(::JsonPrimitive))), trust)
+            }
+        }
+        AuthorizationRequestResolver.resolveInlineRequestObject(request(token = null), trust.copy(registrationCertificates = null))
+        assertEquals(3, statusChecks)
+        val twoQueries = query.copy(credentials = query.credentials + query.credentials.single().copy(id = "other"))
+        assertFailsWith<IllegalArgumentException> {
+            AuthorizationRequestResolver.resolveInlineRequestObject(
+                request(twoQueries, ids = JsonArray(listOf(JsonPrimitive("pid")))), trust,
+            )
+        }
+        AuthorizationRequestResolver.resolveInlineRequestObject(request(twoQueries), trust)
+    }
+
+    @Test
+    fun `unsigned requests cannot borrow a registration identity`() = runTest {
+        val url = Url("openid4vp://authorize?client_id=redirect_uri%3Ahttps%3A%2F%2Fverifier.example%2Fresponse&nonce=nonce&response_type=vp_token&response_mode=direct_post&verifier_info=%5B%7B%22format%22%3A%22registration_cert%22%2C%22data%22%3A%22not-a-certificate%22%7D%5D")
+        assertFailsWith<IllegalArgumentException> {
+            AuthorizationRequestResolver.resolve(url) { _, _ -> error("No fetch expected") }
+        }
+    }
+}

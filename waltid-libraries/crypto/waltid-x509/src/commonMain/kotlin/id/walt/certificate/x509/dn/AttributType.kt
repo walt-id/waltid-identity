@@ -101,7 +101,10 @@ data class AttributeType(
         val map = knownTypes.flatMap { type -> (type.names + type.oid).map { name -> Pair(name, type) } }
             .associateBy({ it.first.lowercase() }, { it.second })
 
-        fun find(name: String) = map.getValue(name.lowercase())
+        fun find(name: String): AttributeType = map[name.lowercase()] ?: run {
+            require(name.matches(Regex("[0-9]+(?:\\.[0-9]+)+"))) { "Unknown distinguished-name attribute" }
+            AttributeType(name, Encoding.notSupported, listOf(name))
+        }
 
     }
 }

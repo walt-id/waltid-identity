@@ -4,6 +4,7 @@ package id.walt.wallet2
 
 import id.walt.commons.config.WaltConfig
 import id.walt.openid4vp.clientidprefix.ClientIdX509TrustRegistry
+import id.walt.registration.RegistrationCertificateTrustSettings
 import id.walt.trust.model.TrustedEntityType
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.wallet2.trust.WalletIssuanceTrust
@@ -85,6 +86,7 @@ data class ClientIdTrustConfig(
     val trustedVerifierAttestationIssuers: Set<String> = emptySet(),
     val preRegisteredClients: Map<String, ClientMetadata> = emptyMap(),
     val trustRegistry: ClientIdTrustRegistryConfig? = null,
+    val registrationCertificates: RegistrationCertificateTrustSettings? = null,
 )
 
 /**

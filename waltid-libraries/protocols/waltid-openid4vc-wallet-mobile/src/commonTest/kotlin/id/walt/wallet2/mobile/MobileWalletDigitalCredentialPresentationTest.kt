@@ -34,6 +34,11 @@ import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
 import id.walt.mdoc.objects.document.Document
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.openid4vp.clientidprefix.RegistrationCertificateTrust
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.registration.RegistrationCertificate
+import id.walt.registration.registrationFixture
 import id.walt.sdjwt.Crypto2AsyncJWTCryptoProvider
 import id.walt.sdjwt.Crypto2SdJwtKey
 import id.walt.sdjwt.SDField
@@ -62,6 +67,7 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -85,6 +91,49 @@ import kotlin.test.assertTrue
  * become the metadata the provider consent UI renders.
  */
 class MobileWalletDigitalCredentialPresentationTest {
+
+    @Test
+    fun signedRegistrationAllowsPresentationAndRejectsOverAskingBeforeMatching() = runTest {
+        val registration = registrationFixture()
+        val verifierKey = JWKKey.generate(KeyType.Ed25519)
+        val trust = ClientIdTrustConfiguration(
+            preRegisteredClients = mapOf("verifier2" to ClientMetadata(jwks = ClientMetadata.Jwks(
+                listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId()))))),
+            registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(registration.root)),
+                subjects = mapOf("verifier2" to "registered-party")),
+        )
+        val query = Json.parseToJsonElement(sdJwtQuery()).jsonObject
+        val credential = query.getValue("dcql_query").jsonObject.getValue("credentials").jsonArray.single().jsonObject
+        val allowed = JsonObject(credential.filterKeys { it == "format" || it == "meta" } + ("claim" to credential.getValue("claims")))
+        val token = RegistrationCertificate.generate(JsonObject(registration.claims + ("credentials" to JsonArray(listOf(allowed)))),
+            registration.key, listOf(registration.leaf.encodedDer.toByteArray().encodeToBase64()))
+        val payload = JsonObject(query + ("verifier_info" to JsonArray(listOf(buildJsonObject {
+            put("format", "registration_cert"); put("data", token)
+        }))))
+        val fixture = walletFixture(sdJwtCredential(), clientIdTrustConfiguration = trust)
+        val registryId = fixture.registryEntryId("pid-1")
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+            protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
+            data = signedRequestObject(verifierKey, payload), selectedRegistryEntryIds = listOf(registryId),
+        ))
+        val response = fixture.wallet.submitDigitalCredentialPresentation(preview.requestId, preview.credentialOptions.selections())
+        assertEquals(MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED, response.protocol)
+
+        fixture.forgetCredentialReads()
+        assertFailsWith<MobileWalletStaleRegistryEntryException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery(), selectedRegistryEntryIds = listOf("stale-entry")))
+        }
+        fixture.forgetCredentialReads()
+        val overAsking = Json.parseToJsonElement(payload.toString().replace("family_name", "given_name")).jsonObject
+        val error = assertFailsWith<IllegalArgumentException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+                protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
+                data = signedRequestObject(verifierKey, overAsking),
+            ))
+        }
+        assertTrue(error.message.orEmpty().contains("registered credential permissions"))
+        assertTrue(fixture.credentialReads().isEmpty())
+    }
 
     @Test
     fun statusReviewedSubmissionOwnsSelectionsBeforeItsFirstSuspendedRead() = runTest {

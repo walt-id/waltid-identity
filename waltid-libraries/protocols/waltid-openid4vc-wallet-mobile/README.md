@@ -905,3 +905,26 @@ The SDK inherits [Wallet2 client attestation challenge recovery](../waltid-openi
 `MobileWalletAttestationChallengeTest` covers the public SDK operations for both grants and both discovery modes. The Android device and Swift enterprise integration suites add native signing, persistent storage, the real KMP bridge on iOS, and ES issuer2 validation. Their four dedicated fixture scenarios are `enterprise-mdl-challenge-endpoint`, `enterprise-mdl-challenge-response`, and each name with `-authorized` appended. Authorization tests recreate the wallet between PAR and code exchange. The fixture's trace check verifies that issuer2 produced the error and the retry used its challenge, without exposing tokens in the trace API.
 
 The challenge fixture additionally uses ports 33336 and 33337. The coordinated enterprise Gradle task forwards them with ADB; manual device runs must forward all ports 33334–33337. iOS simulators use localhost; physical iOS devices need the configured fixture host reachable on all four ports. Native iOS execution requires macOS/Xcode.
+
+## Relying-party registration checks
+
+When a signed request includes `verifier_info` with `format: "registration_cert"`, the wallet checks the registrar chain, certificate validity, registered verifier identity and every requested type and attribute before matching credentials. A missing registration leaves existing behavior unchanged; requiring one is tracked in WAL-1845.
+
+Configure registrar trust separately from verifier access-certificate trust:
+
+```kotlin
+clientIdTrust.copy(
+    registrationCertificates = RegistrationCertificateTrust(
+        anchors = registrarTrustStore,
+        subjects = mapOf("registered-client" to "registered-semantic-identifier"),
+    ),
+)
+```
+
+DID and pre-registered clients require the wallet-controlled `subjects` mapping. For authenticated X.509 requests, the wallet otherwise uses `organizationIdentifier` (or `serialNumber`) from the access certificate and checks the registered name against its CN. Trust is never taken from the request itself.
+
+A registration's `credential_ids` must reference existing queries. Every query must be covered, including optional alternatives; overlapping registrations must each authorize their declared scope. Whole-credential requests cannot bypass attribute permissions.
+
+The default status checker supports an HTTPS IETF JWT status list signed by the registrar key. It uses the shared bounded transport and requires status zero. Applications can supply `checkStatus` for other authorized signer arrangements. Invalid registration or permissions return 400 through the API; temporary status retrieval failures return 503. Unsigned requests cannot borrow a registration certificate.
+
+Swift callers configure `registrationTrustAnchorsPEM` and `registrationSubjects` on `WalletClientIDTrustConfiguration`. Rebuild the KMP framework and Swift wrapper together when adopting these fields.

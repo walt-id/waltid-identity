@@ -15,6 +15,8 @@ import id.walt.did.dids.DidService
 import id.walt.ktorauthnz.auth.ktorAuthnz
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.wallet2.auth.configureWallet2Auth
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.registration.RegistrationCertificateTrustSettings
 import io.ktor.http.Url
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
@@ -65,6 +67,10 @@ class Wallet2ClientIdTrustStartupTest {
                             publicBaseUrl = Url("http://127.0.0.1:$port"),
                             clientIdTrust = ClientIdTrustConfig(
                                 preRegisteredClients = mapOf("registered-verifier" to metadata),
+                                registrationCertificates = RegistrationCertificateTrustSettings(
+                                    trustAnchors = listOf(DEMO_VERIFIER_PEM),
+                                    subjects = mapOf("registered-verifier" to "registered-party"),
+                                ),
                             ),
                         )
                     )
@@ -85,6 +91,10 @@ class Wallet2ClientIdTrustStartupTest {
                         OSSWallet2Service.configuredClientIdTrustConfiguration()
                             .preRegisteredClients["registered-verifier"],
                     )
+                    val registration = assertNotNull(OSSWallet2Service.configuredClientIdTrustConfiguration().registrationCertificates)
+                    assertEquals("registered-party", registration.subjects["registered-verifier"])
+                    val certificate = X509CertificateUtil.parseCertificatePem(DEMO_VERIFIER_PEM)
+                    assertEquals(certificate.encodedDer, registration.anchors.findCertificateBySubjectDn(certificate.data.subjectDn).single().encodedDer)
                 }
             }
         } finally {
