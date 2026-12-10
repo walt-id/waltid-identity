@@ -272,7 +272,7 @@ Verifies the issuer's COSE signature and baseline X.509 requirements: certificat
 #### `mso_mdoc/certificate_profile`
 Checks the signer certificate against a document-specific profile, separately from issuer authentication and trust anchoring.
 
-The default `auto` profile applies `iso-18013-5` to an mDL (`org.iso.18013.5.1.mDL`), using the signed MSO docType. It skips other docTypes. Select a profile explicitly to enforce it for other documents:
+The default `auto` profile applies `iso-18013-5` to an mDL (`org.iso.18013.5.1.mDL`), using the signed MSO docType. It also selects `etsi-pid` when the signed MSO includes the `eu.europa.ec.eudi.pid.1` namespace, even if those claims are not disclosed. A PID docType containing only custom namespaces requires explicit selection; unrelated generic documents are skipped. Select a profile explicitly to enforce it for other documents:
 
 ```json
 {
@@ -281,13 +281,15 @@ The default `auto` profile applies `iso-18013-5` to an mDL (`org.iso.18013.5.1.m
 }
 ```
 
+The ETSI PID profile accepts signing key-usage types A, B, C and F. It requires the PID QcType; QcCompliance is optional. CA-issued certificates need an HTTP(S) CA-issuers location in Authority Information Access. Self-signed certificates are exempt from that AIA requirement.
+
 Supported profiles:
 
-- `auto`: ISO document-signer requirements for mDLs only (the default).
+- `auto`: ISO document-signer requirements for mDLs and ETSI PID requirements for the signed standard PID namespace (the default).
 - `iso-18013-5`: ISO 18013-5 document-signer certificate requirements, including the mDL EKU and maximum certificate lifetime.
 - `etsi-pid`: ETSI TS 119 412-6 PID Provider signing certificate requirements.
 
-A PID passing baseline issuer authentication does not establish ETSI PID certificate compliance. Configure `etsi-pid` when that profile is required. Explicitly replacing the mdoc policy list also replaces the defaults; retain issuer authentication and the applicable certificate profile in that list.
+A PID passing baseline issuer authentication does not establish ETSI PID certificate compliance. Configure `etsi-pid` explicitly for PID documents containing only custom namespaces when that profile is required. Explicitly replacing the mdoc policy list also replaces the defaults; retain issuer authentication and the applicable certificate profile in that list.
 
 The OIDF conformance runner omits only `certificate_profile` because its generated test signer is CA-flagged. It keeps `issuer_auth`, device authentication and the remaining default checks enabled.
 
