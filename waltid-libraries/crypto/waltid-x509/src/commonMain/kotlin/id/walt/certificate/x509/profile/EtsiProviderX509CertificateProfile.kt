@@ -1,8 +1,11 @@
 package id.walt.certificate.x509.profile
 
 import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.builder.X509CertificateDataBuilder
 import id.walt.certificate.x509.dn.DistinguishedName
+import id.walt.certificate.x509.extension.AuthorityInfoAccessExtension.AccessMethod
+import id.walt.certificate.x509.model.GeneralName
 import id.walt.certificate.x509.extension.AuthorityInfoAccessExtension.Companion.extensionAuthorityInfoAccess
 import id.walt.certificate.x509.extension.BasicConstraintsExtension
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
@@ -14,7 +17,6 @@ import id.walt.certificate.x509.extension.QcStatementsExtension.Companion.extens
 import id.walt.certificate.x509.extension.SubjectKeyIdentifierExtension.Companion.extensionSubjectKeyIdentifier
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateBasicConstraintIsEndEntity
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateExtensionsAreNotCritical
-import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateKeyUsageIsDigitalSignature
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validatePositiveValidity
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateSerialNumber
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateSubjectKeyIdentifierIsPresent
@@ -136,7 +138,7 @@ sealed class EtsiProviderX509CertificateProfile {
     }
 
 
-    protected fun validateProviderCertificate(
+    protected suspend fun validateProviderCertificate(
         context: ValidationContext,
         x509Certificate: X509Certificate,
         qcTypeOid: String,
@@ -150,8 +152,8 @@ sealed class EtsiProviderX509CertificateProfile {
         // PID-4.1-01 / WAL-5.1-01: end-entity certificate (basicConstraints cA=FALSE, critical).
         validateBasicConstraintIsEndEntity(context, x509Certificate)
 
-        // PID-4.4.1-01 / WAL-5.1-01: keyUsage digitalSignature, critical, and no other bit set.
-        validateKeyUsageIsDigitalSignature(context, x509Certificate)
+        // PID-4.4.1-01 / WAL-5.1-01: ETSI EN 319 412-2 table 1, types A, B, C or F.
+        validateProviderKeyUsage(context, x509Certificate)
         validateSubjectKeyIdentifierIsPresent(context, x509Certificate)
         validateCertificatePoliciesPresent(context, x509Certificate)
         validateAuthorityInfoAccessIfCaIssued(context, x509Certificate)
@@ -159,6 +161,22 @@ sealed class EtsiProviderX509CertificateProfile {
         validatePublicKeyAlgorithm(context, x509Certificate)
         validateIssuerAndSubjectDn(context, x509Certificate)
         validateExtensionsAreNotCritical(context, x509Certificate, criticalExtensions)
+    }
+
+    private fun validateProviderKeyUsage(context: ValidationContext, certificate: X509Certificate) {
+        val extension = certificate.data.extensionKeyUsage
+        val signing = setOf(KeyUsageExtension.KeyUsage.digitalSignature, KeyUsageExtension.KeyUsage.nonRepudiation)
+        val allowed = setOf(
+            setOf(KeyUsageExtension.KeyUsage.nonRepudiation), // Type A
+            signing, // Type B
+            setOf(KeyUsageExtension.KeyUsage.digitalSignature), // Type C
+            signing + KeyUsageExtension.KeyUsage.keyEncipherment, // Type F
+            signing + KeyUsageExtension.KeyUsage.keyAgreement, // Type F
+        )
+        if (extension == null || !extension.critical || extension.keyPurposeIdList !in allowed) {
+            context.addLogEntry(ValidationResult.Severity.ERROR, "keyUsage",
+                "Provider certificate requires critical keyUsage of ETSI type A, B, C or F")
+        }
     }
 
     /**
@@ -177,23 +195,29 @@ sealed class EtsiProviderX509CertificateProfile {
 
     /**
      * PID-4.4.3-01 / EN 319 412-2 4.4.1: authorityInfoAccess required for CA-issued certificates.
-     * Self-signed certificates (issuer DN == subject DN) are exempt.
+     * Self-signed certificates are exempt; matching names alone do not prove self-signing.
      */
-    fun validateAuthorityInfoAccessIfCaIssued(context: ValidationContext, x509Certificate: X509Certificate) {
-        val isSelfSigned = x509Certificate.data.issuerDn == x509Certificate.data.subjectDn
+    suspend fun validateAuthorityInfoAccessIfCaIssued(context: ValidationContext, x509Certificate: X509Certificate) {
+        val isSelfSigned = x509Certificate.data.issuerDn == x509Certificate.data.subjectDn &&
+            X509CertificateUtil.services.signatureValidator.validateCertificateSignature(
+                context.cryptoRuntime, x509Certificate.data.subjectPublicKeyInfo, x509Certificate)
         if (isSelfSigned) return
         val extension = x509Certificate.data.extensionAuthorityInfoAccess
-        if (extension == null || extension.accessDescriptions.isEmpty()) {
+        val caLocations = extension?.accessDescriptions.orEmpty().filter { it.accessMethod == AccessMethod.caIssuers }
+        if (caLocations.none {
+                it.accessLocation.type == GeneralName.NameType.uniformResourceIdentifier &&
+                    Regex("https?://[^/\\s?#]+(?:[/?#].*)?", RegexOption.IGNORE_CASE).matches(it.accessLocation.value)
+            }) {
             context.addLogEntry(
                 ValidationResult.Severity.ERROR,
                 "authorityInfoAccess",
-                "Certificate extension 'authorityInfoAccess' is required for CA-issued certificates"
+                "CA-issued certificates require authorityInfoAccess with an HTTP(S) caIssuers URI"
             )
         }
     }
 
     /**
-     * PID-4.5-01 / WAL-5.1-01: mandatory QcCompliance statement, plus a QcType statement naming
+     * PID-4.5-01 / WAL-5.2-01: mandatory QcType statement naming
      * [qcTypeOid].
      */
     private fun validateQcStatements(context: ValidationContext, x509Certificate: X509Certificate, qcTypeOid: String) {
@@ -206,15 +230,9 @@ sealed class EtsiProviderX509CertificateProfile {
             )
             return
         }
-        if (!extension.statements.contains(QcStatementsExtension.QcStatement.QcCompliance)) {
-            context.addLogEntry(
-                ValidationResult.Severity.ERROR,
-                "qcStatements",
-                "Certificate extension 'qcStatements' is missing the mandatory QcCompliance statement"
-            )
-        }
-        val qcType = extension.statements.filterIsInstance<QcStatementsExtension.QcStatement.QcType>().firstOrNull()
-        if (qcType == null || !qcType.typeOids.contains(qcTypeOid)) {
+        val hasQcType = extension.statements.filterIsInstance<QcStatementsExtension.QcStatement.QcType>()
+            .any { qcTypeOid in it.typeOids }
+        if (!hasQcType) {
             context.addLogEntry(
                 ValidationResult.Severity.ERROR,
                 "qcStatements",
