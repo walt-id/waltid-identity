@@ -98,7 +98,8 @@ internal class SdkDemoWallet(
                 KeyOrigin.UNKNOWN -> "Unknown"
             },
             identity.authorization.identityDescription(isIos),
-            (listOf(identity.recovery.description()) + identity.earlierRecovery.map { "Earlier: ${it.description()}" }).joinToString("\n"), choices, protection = when (identity.keyFacts.securityLevel) {
+            identity.recovery.description(), choices, earlierRecovery = identity.earlierRecovery.map { it.description() },
+            protection = when (identity.keyFacts.securityLevel) {
                 KeySecurityLevel.SOFTWARE -> "Software"
                 KeySecurityLevel.TRUSTED_ENVIRONMENT -> "Trusted execution environment (TEE)"
                 KeySecurityLevel.STRONGBOX -> "StrongBox"
@@ -113,10 +114,10 @@ internal class SdkDemoWallet(
         if (state is SigningIdentityState.Active) return null
         if (state is SigningIdentityState.Pending) return when (val action = state.action) {
             SigningIdentityPendingAction.CleanUp -> WalletDemoIdentitySetup.Pending(state.identityId,
-                "Cancel interrupted setup to remove provisional local keys and return to the previous state.", false)
+                "Setup was interrupted. Cancel to remove unfinished local keys.", false)
             is SigningIdentityPendingAction.RetryBackup -> WalletDemoIdentitySetup.Pending(state.identityId,
                 listOfNotNull(action.reason?.explanation(),
-                    "A copy may already exist at ${action.reference.providerId} (record ${action.reference.recordId}). Retry can send the secret again. Cancelling leaves that copy there.").joinToString("\n"),
+                    "${action.reference.providerId} may already hold a copy (record ${action.reference.recordId}). Retrying can send the key again.").joinToString("\n"),
                 action.reason?.canRetry != false)
         }
         val choices = mutableListOf<WalletDemoKeySetupOption>()
@@ -136,7 +137,7 @@ internal class SdkDemoWallet(
                     val recovery = option.recoveryProviderName?.let { provider ->
                         recoveryChoice(provider, requireNotNull(option.providerId), option.recoveryAvailability?.scope)
                     } ?: WalletDemoKeyChoice("new", "Without a backup",
-                        "No recovery backup is created. If the key is lost, credentials using it may need to be issued again.")
+                        "If you lose this key, you may need new credentials.")
                     choices += WalletDemoKeySetupOption(id, recovery,
                         storageChoice(option.storage, option.recoverable), option.authorization.approvalChoice(isIos))
                 }
@@ -160,7 +161,7 @@ internal class SdkDemoWallet(
                 setupActions[id] = IdentityAction.Restore(option)
                 choices += WalletDemoKeySetupOption(id,
                     WalletDemoKeyChoice("restore:${candidate.reference}", "Restore from ${providerTitle(candidate.providerName)}",
-                        "Restore the original signing key from ${candidate.reference.providerId}. Credentials are not included.\nKey ${CryptographyProvider.Default.get(SHA256).hasher().hash(option.did.encodeToByteArray()).toHexString().take(12)}", identifier = option.did),
+                        "Restore the key from ${candidate.reference.providerId}. Credentials are excluded.\nKey ${CryptographyProvider.Default.get(SHA256).hasher().hash(option.did.encodeToByteArray()).toHexString().take(12)}", identifier = option.did),
                     storageChoice(option.storage, true), option.authorization.approvalChoice(isIos), restoring = true)
             }
         }
@@ -177,22 +178,22 @@ internal class SdkDemoWallet(
 
     private fun recoveryChoice(provider: String, providerId: String, scope: RecoveryScope?): WalletDemoKeyChoice =
         if (scope == RecoveryScope.DeviceTransfer) WalletDemoKeyChoice("backup:$providerId", "Transfer during Android phone setup",
-            "Send a signing key copy to $providerId. Recover it when copying apps and data to another Android phone. Requires this phone and a supported Android transfer flow. No cloud backup; credentials are not included.")
+            "Send a key copy to $providerId. Transfer requires this phone and a supported Android setup. No cloud backup or credentials.")
         else WalletDemoKeyChoice("backup:$providerId", "Back up with ${providerTitle(provider)}",
-            "Send a signing key copy to $providerId. Credentials are not included. Saving on this device does not confirm cloud delivery.")
+            "Send a key copy to $providerId without credentials. A local save cannot confirm cloud delivery.")
 
     private fun storageChoice(storage: SigningIdentityKeyStorage, recoverable: Boolean): WalletDemoKeyChoice = when (storage) {
         SigningIdentityKeyStorage.HardwareBacked -> WalletDemoKeyChoice(storage.name,
             if (isIos) "Secure Enclave" else "Hardware required",
-            if (isIos) "Generates and uses the key inside the Secure Enclave. This key cannot be restored on another device."
-            else if (recoverable) "Imports the recoverable key into secure hardware for signing. Its recovery secret also exists outside that hardware."
+            if (isIos) "The key stays in the Secure Enclave and cannot be restored."
+            else if (recoverable) "Signs in secure hardware. The recovery secret also exists outside it."
             else "Generates and uses the key inside secure hardware. Setup fails if hardware protection is unavailable.")
         SigningIdentityKeyStorage.NativeStorage -> WalletDemoKeyChoice(storage.name,
             if (isIos) "Keychain" else "Android Keystore",
-            if (isIos) "The key is stored in the iOS Keychain. Signing takes place outside the Secure Enclave."
+            if (isIos) "Signing takes place outside the Secure Enclave."
             else "The operating system manages the key. Hardware protection is not required.")
         SigningIdentityKeyStorage.EncryptedDatabase -> WalletDemoKeyChoice(storage.name, "Encrypted wallet database",
-            "The key is stored in the encrypted wallet database and used for software signing. Hardware protection and system signing prompts are not available.")
+            "Software signing without hardware protection or system prompts.")
     }
 
     override suspend fun chooseIdentity(choiceId: String) {
@@ -627,7 +628,7 @@ private fun SigningIdentityRecoveryState.description(): String = when (this) {
     is SigningIdentityRecoveryState.Submitted -> if (receipt == RecoveryReceipt.AcceptedLocally)
         "${reference.providerId} accepted a local copy. Delivery to another device is unconfirmed."
     else "${reference.providerId} confirmed a backup."
-    is SigningIdentityRecoveryState.Recovered -> "Restored the original signing key from ${reference.providerId}."
+    is SigningIdentityRecoveryState.Recovered -> "Key restored from ${reference.providerId}."
     is SigningIdentityRecoveryState.RemovalRequested -> if (receipt == null)
         "Deletion at ${reference.providerId} is uncertain. Check the provider."
     else "Requested deletion at ${reference.providerId}. Other devices may still hold copies."
@@ -642,21 +643,21 @@ internal val SigningIdentityFailure.canRetry: Boolean
 
 internal fun SigningIdentityFailure.explanation(): String = when (this) {
     SigningIdentityFailure.UnsupportedPolicy -> "This device cannot use the selected protection. Choose another supported option."
-    SigningIdentityFailure.StaleOption -> "The available options have changed. Check the options again before continuing."
+    SigningIdentityFailure.StaleOption -> "Options changed. Review your selection."
     SigningIdentityFailure.KeyUnavailable -> "The signing key is unavailable."
     SigningIdentityFailure.RecoveryRecordMissing -> "This backup is no longer available. Check the account and refresh."
     SigningIdentityFailure.BiometricUnavailable -> "Check biometric availability on this device."
     SigningIdentityFailure.BiometricNotEnrolled -> "Enroll a biometric before selecting this option."
     SigningIdentityFailure.DeviceCredentialNotSet -> "Set a device screen lock before selecting this option."
-    SigningIdentityFailure.InvalidRecoveryRecord -> "This backup could not be validated. Choose another backup; no replacement key was created."
+    SigningIdentityFailure.InvalidRecoveryRecord -> "Cannot verify this backup. No replacement key was created. Choose another backup."
     SigningIdentityFailure.AuthorizationNotCompleted -> "Signing approval was not completed. Try again and approve the system prompt."
-    SigningIdentityFailure.NativeOperationFailed -> "The device could not complete the key operation. Try again; protection has not been reduced."
-    SigningIdentityFailure.ProviderUnavailable -> "The backup provider is unavailable. Check its availability, then try again."
+    SigningIdentityFailure.NativeOperationFailed -> "The key operation failed. Protection is unchanged."
+    SigningIdentityFailure.ProviderUnavailable -> "Backup provider unavailable. Try again later."
     SigningIdentityFailure.ExistingIdentity -> "A signing key is already active or being set up. Complete or cancel that setup first."
     SigningIdentityFailure.ProviderInteractionRequired -> "Unlock or sign in to your backup provider, then retry setup."
     SigningIdentityFailure.ProviderRejected -> "The backup provider rejected this request. Check its access and storage settings, or choose another backup option."
-    SigningIdentityFailure.ProviderConflict -> "A different backup already uses this identifier. Choose another backup destination. The existing backup has not been overwritten."
-    SigningIdentityFailure.ProviderConfirmationPending -> "The backup provider has not confirmed the backup yet. Check again later to continue setup with the same key."
+    SigningIdentityFailure.ProviderConflict -> "An existing backup uses this identifier and remains unchanged. Choose another destination."
+    SigningIdentityFailure.ProviderConfirmationPending -> "Backup unconfirmed. Check again later to continue with the same key."
 }
 
 fun id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims.toDemoClaimReview(

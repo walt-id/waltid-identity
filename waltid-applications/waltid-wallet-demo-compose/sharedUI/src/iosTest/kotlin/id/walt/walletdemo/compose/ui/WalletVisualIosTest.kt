@@ -190,6 +190,7 @@ class WalletVisualIosTest {
     private fun scenario(size: Size = Size(393f, 852f), dark: Boolean = false, fontScale: Float = 1f,
                          block: WalletVisualScenarios.() -> Unit) = runSkikoComposeUiTest(size = size) {
         WalletVisualScenarios(this,
+            unavailableBiometric = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId,
             captureImage = { id, direction ->
                 val root = if (id == "settings.reset.confirmation")
                 onNode(isRoot() and hasAnyDescendant(hasTestTag(WalletUiTestTags.SettingsResetConfirm)))

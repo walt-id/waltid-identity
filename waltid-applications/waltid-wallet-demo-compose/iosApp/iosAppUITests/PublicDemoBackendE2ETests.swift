@@ -860,7 +860,10 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let removed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
             "Requested deletion at \(provider). Other devices may still hold copies.")).firstMatch
         XCTAssertTrue(removed.waitForExistence(timeout: 20))
-        XCTAssertTrue(removed.label.contains("Earlier: Restored the original signing key from \(provider)."))
+        let earlier = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Earlier backup activity")).firstMatch
+        for _ in 0..<5 where !earlier.isHittable { app.swipeDown() }
+        earlier.tap()
+        XCTAssertTrue(app.staticTexts["Key restored from \(provider)."].waitForExistence(timeout: 5))
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")

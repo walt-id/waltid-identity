@@ -18,14 +18,15 @@ struct SigningKeySetupContent: View {
     }
 
     var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(stepDescription).font(.callout).foregroundStyle(.secondary)
-                if step == .storage && selected.recovery.id != "new" {
-                    Text("The Secure Enclave cannot restore a key. Recoverable keys use Keychain or the encrypted wallet database.").font(.callout)
+        if step == .approval || step == .storage && selected.recovery.id != "new" {
+            Section {
+                if step == .approval {
+                    Text("Signing approval is separate from unlocking the app.").font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text("Key recovery needs Keychain or encrypted wallet storage.").font(.callout)
                 }
             }.listRowBackground(Color.clear)
-        }.id("setup-top")
+        }
         if step == .recovery {
             if selections.contains(where: { !$0.id.hasPrefix("restore:") }) {
                 Section("Create a new key") { selectionRows(restoring: false) }
@@ -62,16 +63,6 @@ struct SigningKeySetupContent: View {
         step == .approval ? (requestedApproval?.id ?? selected.approval.id) : step.choice(selected)?.id
     }
 
-    private var stepDescription: String {
-        switch step {
-        case .recovery: "Create a new signing key or restore an existing one. New keys can be created with or without a backup."
-        case .storage: "Choose how to store and protect your signing key. Only options compatible with your recovery choice are shown."
-        case .approval: "Choose how to approve signing. This is separate from unlocking the app."
-        case .summary: providerRow == nil ? "Create your signing key with these settings, or tap a row to customize."
-            : "Review your wallet settings. Tap a row to change it."
-        }
-    }
-
     private func selectionRows(restoring: Bool? = nil) -> some View {
         ForEach(Array(selections.enumerated()).filter { _, choice in
             restoring == nil || choice.id.hasPrefix("restore:") == restoring
@@ -92,10 +83,7 @@ struct SigningKeySetupContent: View {
     @ViewBuilder
     private func selectionCard(_ choice: WalletIdentityScreenModel.Selection, selected: Bool) -> some View {
         if selections.count == 1 && selected {
-            VStack(alignment: .leading, spacing: 6) {
-                selectionText(choice)
-                Text("This is the only supported option for your current configuration.").font(.footnote).foregroundStyle(.secondary)
-            }
+            selectionText(choice)
         } else {
             SetupChoiceButton(selected: selected, action: { onSelect(choice.id) }) {
                 selectionText(choice)

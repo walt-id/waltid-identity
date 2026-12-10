@@ -7,6 +7,7 @@ struct ReceiveView: View {
     var onBack: (() -> Void)? = nil
     @Environment(\.openURL) private var openURL
     @Environment(\.walletSheetLayoutReady) private var sheetLayoutReady
+    @FocusState private var transactionCodeFocused: Bool
 
     var body: some View {
         WalletNavigationContainer {
@@ -44,32 +45,61 @@ struct ReceiveView: View {
         }
     }
 
+    @ViewBuilder
     private func reviewContent(preview: IssuanceOfferPreview) -> some View {
-        WalletReviewScaffold {
-            WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
-            OfferReviewView(
-                preview: preview,
-                isReviewEnabled: viewModel.offerReviewEnabled,
-                copies: viewModel.issuanceCopyCounts,
-                onCopiesChange: viewModel.updateIssuanceCopies,
-                txCode: viewModel.txCode,
-                onTxCodeChange: viewModel.updateTxCode,
-                signingTargets: viewModel.signingTargets
-            )
-
-            if let warning = viewModel.transactionDataProfilesWarning {
-                WarningBannerView(message: warning)
+        let signingTargets = viewModel.signingTargets
+        let content = offerContent(preview: preview, signingTargets: signingTargets)
+        let actions = OfferReviewActions(
+            requiresIssuerAuthentication: preview.grant == .authorizationCode,
+            isAcceptEnabled: viewModel.acceptOfferEnabled,
+            isReviewEnabled: viewModel.offerReviewEnabled,
+            onAccept: viewModel.acceptOffer,
+            onDecline: viewModel.declineOffer,
+            awaitingSigning: viewModel.awaitingSigning
+        )
+        if preview.transactionCode != nil && signingTargets.isEmpty {
+            ScrollViewReader { scroll in
+                VStack(spacing: 0) {
+                    WalletReviewScaffold(showsActions: false) {
+                        content
+                    } actions: {
+                        EmptyView()
+                    }
+                    .background {
+                        GeometryReader { viewport in
+                            // The scroll viewport changes once the sheet fits above the keyboard.
+                            Color.clear.onChange(of: viewport.size.height) { _ in
+                                if transactionCodeFocused { scroll.scrollTo(WalletAccessibilityID.txCodeInput, anchor: .bottom) }
+                            }
+                        }
+                    }
+                    WalletFooter { actions }
+                }
             }
+        } else {
+            WalletReviewScaffold {
+                content
+            } actions: {
+                actions
+            }
+        }
+    }
 
-        } actions: {
-            OfferReviewActions(
-                requiresIssuerAuthentication: preview.grant == .authorizationCode,
-                isAcceptEnabled: viewModel.acceptOfferEnabled,
-                isReviewEnabled: viewModel.offerReviewEnabled,
-                onAccept: viewModel.acceptOffer,
-                onDecline: viewModel.declineOffer,
-                awaitingSigning: viewModel.awaitingSigning
-            )
+    @ViewBuilder
+    private func offerContent(preview: IssuanceOfferPreview, signingTargets: [IssuanceCredentialTarget]) -> some View {
+        WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
+        OfferReviewView(
+            preview: preview,
+            isReviewEnabled: viewModel.offerReviewEnabled,
+            copies: viewModel.issuanceCopyCounts,
+            onCopiesChange: viewModel.updateIssuanceCopies,
+            txCode: viewModel.txCode,
+            onTxCodeChange: viewModel.updateTxCode,
+            transactionCodeFocus: $transactionCodeFocused,
+            signingTargets: signingTargets
+        )
+        if let warning = viewModel.transactionDataProfilesWarning {
+            WarningBannerView(message: warning)
         }
     }
 

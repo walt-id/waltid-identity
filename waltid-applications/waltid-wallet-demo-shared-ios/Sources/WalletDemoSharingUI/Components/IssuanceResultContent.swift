@@ -40,7 +40,8 @@ public struct IssuanceResultContent: View {
         VStack(alignment: .leading, spacing: 14) {
             if let issuer = receipt?.issuer { IssuanceIssuerSection(issuer: issuer) }
             if missingSavedCount > 0 || receipt?.detailsError != nil {
-                Text(String(localized: "Some saved credential details could not be loaded. Refresh status to check your wallet before starting another request.", bundle: .module))
+                let retryMessage = receipt?.pendingReview == nil ? nil : receipt?.detailsError
+                Text(retryMessage ?? String(localized: "Saved credential details are unavailable. Refresh status to check your wallet.", bundle: .module))
                     .foregroundStyle(.red).accessibilityIdentifier("issuance-missing-details")
             }
             if !saved.isEmpty || missingSavedCount > 0 {
@@ -64,23 +65,32 @@ public struct IssuanceResultContent: View {
                 }
             }
             if let problem = receipt?.problem {
-                WalletSection(String(localized: "Original request", bundle: .module)) {
+                WalletSection(String(localized: "Receiving incomplete", bundle: .module)) {
                     VStack(alignment: .leading, spacing: 8) {
+                        Text(problem.message)
                         if let failure = problem.targetFailure {
-                            Text(String(format: String(localized: "Failed targets: %d", bundle: .module), 1))
                             if !failure.notAttempted.isEmpty {
                                 Text(String(format: String(localized: "Not attempted: %d", bundle: .module), failure.notAttempted.count))
                             }
                         }
-                        Text(problem.message)
-                        if problem.code != .walletUnitRevoked {
-                            Text(String(localized: "Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed.", bundle: .module))
+                        if shouldAskIssuer(problem) {
+                            Text("Contact the issuer about a new offer for failed or unattempted items.", bundle: .module)
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             if busy { ProgressView().accessibilityIdentifier("issuance-progress") }
+        }
+    }
+
+    private func shouldAskIssuer(_ problem: IssuanceFailure) -> Bool {
+        guard problem.targetFailure != nil, problem.retry == nil else { return false }
+        switch problem.code {
+        case .authorizationFailed, .issuerResponse, .issuerMetadata, .invalidInput, .invalidSession, .protocol:
+            return true
+        default:
+            return false
         }
     }
 }

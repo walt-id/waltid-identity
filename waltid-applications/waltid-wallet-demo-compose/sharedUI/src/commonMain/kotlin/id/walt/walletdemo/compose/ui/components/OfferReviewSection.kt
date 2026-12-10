@@ -75,16 +75,7 @@ internal fun OfferReviewSection(
         }
 
         if (preview.requiresIssuerAuthentication && !awaitingSigning) {
-            ReviewMetadataSection(
-                title = "Issuer sign-in",
-                modifier = Modifier.testTag(WalletUiTestTags.OfferAuthorizationSection),
-            ) {
-                Text(
-                    text = "Continuing opens your browser to sign in with the issuer before the credential is issued.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            Text(stringResource(Res.string.issuance_sign_in), modifier = Modifier.testTag(WalletUiTestTags.OfferAuthorizationSection))
         }
 
         preview.transactionCode?.takeUnless { awaitingSigning }?.let { requirement ->
