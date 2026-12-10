@@ -209,7 +209,7 @@ data class Wallet(
             throw e
         } catch (e: Exception) {
             throw IssuerNotTrustedException(
-                "Issuer trust configuration could not be resolved: ${e.message}", cause = e, trustSourceUnavailable = true,
+                "Issuer trust configuration could not be resolved", cause = e, trustSourceUnavailable = true,
             )
         }
     }

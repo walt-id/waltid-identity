@@ -1346,7 +1346,6 @@ object WalletIssuanceHandler {
         val tokenBuilder = TokenRequestBuilder(clientConfig, httpClient)
 
         // 1. Resolve the offer source, or use the exact resolution selected by its preview handle.
-        log.trace { "Parsing offer string: ${request.getEffectiveOfferString().take(120)}..." }
         val effectiveResolvedOffer = resolvedOffer ?: resolveIssuanceOffer(
             request.toResolveOfferRequest(),
             httpClient,
@@ -1358,7 +1357,6 @@ object WalletIssuanceHandler {
         val issuerMetadata = effectiveResolvedOffer.resolvedIssuerMetadata.metadata
         val offeredCredentials = effectiveResolvedOffer.offeredCredentials
         val asMetadata = effectiveResolvedOffer.authorizationServerMetadata
-        log.trace { "Resolved offer: issuer=${offer.credentialIssuer}, configIds=${offer.credentialConfigurationIds}" }
         onEvent.emitSafely(WalletSessionEvent.issuance_offer_resolved)
 
         val selections = wallet.resolveCredentialSelections(request.credentials, offer.credentialConfigurationIds,
@@ -1373,7 +1371,6 @@ object WalletIssuanceHandler {
         // 4. Request token
         val tokenEndpoint = asMetadata.tokenEndpoint
             ?: error("Authorization server metadata contains no token_endpoint")
-        log.trace { "Requesting token from $tokenEndpoint" }
 
         val tokenAttestation = if (manualAttestation == null) clientAttestationForRequest(
             wallet = wallet,
@@ -2467,7 +2464,7 @@ object WalletIssuanceHandler {
         if (response.status.value in REDIRECT_STATUS_CODES) {
             val location = response.headers[HttpHeaders.Location]
             if (location != null) {
-                log.debug { "Following redirect to: $location" }
+                log.debug { "Following issuance authorization redirect" }
                 check(isSameOrigin(url, location)) {
                     "Cross-origin redirect from $url to $location is not supported for wallet POST requests"
                 }

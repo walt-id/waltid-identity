@@ -85,11 +85,11 @@ data class IssuerTrustErrorResponse(
 
 /**
  * Wallet2 API policy: a refused issuer is unprocessable (422). A trust source that is not linked, fails or gives
- * no answer is an upstream failure (502); its cause is logged, not returned.
+ * no answer is an upstream failure (502).
  */
 suspend fun ApplicationCall.respondIssuerNotTrusted(error: IssuerNotTrustedException) {
     if (error.trustSourceUnavailable) {
-        log.warn(error) { "Issuance trust could not judge the credential issuer" }
+        log.warn { "Issuance trust could not judge the credential issuer" }
         respond(HttpStatusCode.BadGateway, IssuerTrustErrorResponse(error.reason,
             "Issuer trust could not be established: the trust source is not configured, failed or gave no answer"))
     } else {

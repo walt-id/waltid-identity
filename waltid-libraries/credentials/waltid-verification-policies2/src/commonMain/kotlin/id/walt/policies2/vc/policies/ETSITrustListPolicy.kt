@@ -147,7 +147,6 @@ data class ETSITrustListPolicy(
             } catch (e: IssuerTrustMaterialException) {
                 throw ETSITrustListPolicyException(e.message ?: "Issuer trust material could not be extracted", e)
             }
-            log.debug { "Extracted issuer trust material: $trustMaterial" }
 
             // Look up an injected TrustRegistryServiceResolver (e.g. provided by the enterprise verifier)
             val injectedResolver =
@@ -157,7 +156,7 @@ data class ETSITrustListPolicy(
             return when {
                 // 1. Remote service mode (explicit URL takes precedence)
                 trustRegistryUrl != null -> {
-                    log.debug { "Using remote trust registry: $trustRegistryUrl" }
+                    log.debug { "Using remote trust registry" }
                     resolveViaRemoteService(trustMaterial)
                 }
 
@@ -188,7 +187,7 @@ data class ETSITrustListPolicy(
             // Return as-is — preserve the original message rather than re-wrapping.
             return Result.failure(e)
         } catch (e: Exception) {
-            log.error(e) { "ETSI Trust List policy verification failed" }
+            log.error { "ETSI Trust List policy verification failed (${e::class.simpleName})" }
             return Result.failure(ETSITrustListPolicyException(
                 message = "Trust list verification failed: ${e.message}",
                 cause = e
@@ -257,8 +256,6 @@ data class ETSITrustListPolicy(
     private suspend fun queryTrustRegistry(certificateChain: List<String>, baseUrl: String): TrustDecisionResponse {
         val url = "${baseUrl.trimEnd('/')}/trust-registry/resolve/certificate-chain"
 
-        log.debug { "Querying trust registry at: $url" }
-
         val response = sharedHttpClient.post(url) {
             contentType(ContentType.Application.Json)
             setBody(TrustResolveChainRequest(
@@ -279,8 +276,6 @@ data class ETSITrustListPolicy(
 
     private suspend fun queryTrustRegistryByPublicKey(jwk: String, baseUrl: String): TrustDecisionResponse {
         val url = "${baseUrl.trimEnd('/')}/trust-registry/resolve/public-key"
-
-        log.debug { "Querying trust registry (public key) at: $url" }
 
         val response = sharedHttpClient.post(url) {
             contentType(ContentType.Application.Json)
@@ -308,7 +303,6 @@ data class ETSITrustListPolicy(
         val authenticity = decision.sourceAssurance?.authenticityState
             ?: decision.authenticity
             ?: "UNKNOWN"
-        log.debug { "Trust decision: ${decision.decision}, freshness: ${decision.sourceFreshness}, authenticity: $authenticity" }
 
         if (authenticity == "FAILED") {
             return Result.failure(ETSITrustListPolicyException("Trust source authenticity validation failed"))

@@ -40,7 +40,7 @@ object JwtKeyResolver {
     )
     suspend fun resolveFromJwt(jwtHeader: JsonObject?, jwtPayload: JsonObject): Key? {
         val signerIdentifier = extractSignerIdentifier(jwtPayload)
-        log.trace { "Attempting to resolve JWT signer key for: $signerIdentifier" }
+        log.trace { "Attempting to resolve JWT signer key" }
 
         return try {
             val kid = jwtHeader?.get("kid")?.jsonPrimitive?.contentOrNull
@@ -59,14 +59,14 @@ object JwtKeyResolver {
                     -> WellKnownKeyResolver.resolveKeyFromWellKnown(signerIdentifier, jwtHeader)
 
                 else -> {
-                    log.warn { "No supported key resolution method found for JWT signer: $signerIdentifier" }
+                    log.warn { "No supported key resolution method found for JWT signer" }
                     null
                 }
             }
         } catch (cause: CancellationException) {
             throw cause
         } catch (cause: Exception) {
-            log.error { "Could not resolve JWT signer key: ${cause.stackTraceToString()}" }
+            log.error { "Could not resolve JWT signer key (${cause::class.simpleName})" }
             null
         }
     }

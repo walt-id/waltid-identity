@@ -193,7 +193,7 @@ object CredentialParser {
             log.trace { "Mdoc could not be parsed as document, trying as IssuerSigned (OID4VCI credential response format)" }
             val issuerSigned = coseCompliantCbor.decodeFromByteArray<IssuerSigned>(deviceResponseBytes)
             val docType = issuerSigned.decodeMobileSecurityObject().docType
-            log.trace { "Mdoc parsed (from IssuerSigned), docType=$docType" }
+            log.trace { "Mdoc parsed (from IssuerSigned)" }
             Document(docType = docType, issuerSigned = issuerSigned)
         }.getOrThrow()
 
@@ -241,7 +241,7 @@ object CredentialParser {
                         val serialized: JsonElement = MdocsCborSerializer.lookupSerializer(namespace, item.elementIdentifier)
                             ?.runCatching {
                                 Json.encodeToJsonElement(this as KSerializer<Any?>, item.elementValue)
-                            }?.getOrElse { log.warn { "Error encoding with custom serializer: ${it.stackTraceToString()}" }; null }
+                            }?.getOrElse { log.warn { "Error encoding with custom serializer (${it::class.simpleName})" }; null }
                             ?: item.elementValue.toJsonElement()
                         */
 

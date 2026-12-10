@@ -679,7 +679,7 @@ class WalletIssuanceSessionService(
         } catch (error: IssuanceStageException) {
             return failed(sessionId, error.code)
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance session '$sessionId' for pre-authorized issuance" }
+            log.error { "Could not load issuance session for pre-authorized issuance (${error::class.simpleName})" }
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE)
         } ?: return invalidSession(sessionId)
         val grant = active.resolved.offer?.grants?.preAuthorizedCode
@@ -708,7 +708,7 @@ class WalletIssuanceSessionService(
             withContext(NonCancellable) { restoreOffer(active) }
             throw error
         } catch (error: Exception) {
-            log.error(error) { "Could not persist accepted issuance session '$sessionId'" }
+            log.error { "Could not persist accepted issuance session (${error::class.simpleName})" }
             return failAndRemove(active, WalletIssuanceErrorCode.STORAGE)
         }
         return complete(active, retryTokenRejection = requirement != null) {
@@ -725,7 +725,7 @@ class WalletIssuanceSessionService(
         } catch (error: IssuanceStageException) {
             return failed(callback.sessionId, error.code)
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance session '${callback.sessionId}' for authorization callback" }
+            log.error { "Could not load issuance session for authorization callback (${error::class.simpleName})" }
             return failed(callback.sessionId, WalletIssuanceErrorCode.STORAGE)
         } ?: return invalidSession(callback.sessionId)
         val authorization = active.authorization
@@ -800,7 +800,7 @@ class WalletIssuanceSessionService(
         } catch (error: IssuanceStageException) {
             return failed(sessionId, error.code)
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance session '$sessionId' for cancellation" }
+            log.error { "Could not load issuance session for cancellation (${error::class.simpleName})" }
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE)
         }
         return try {
@@ -827,7 +827,7 @@ class WalletIssuanceSessionService(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            log.error(error) { "Could not cancel issuance session '$sessionId'" }
+            log.error { "Could not cancel issuance session (${error::class.simpleName})" }
             failed(sessionId, WalletIssuanceErrorCode.STORAGE)
         }
     }
@@ -995,7 +995,7 @@ class WalletIssuanceSessionService(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance continuation '$id'" }
+            log.error { "Could not load issuance continuation (${error::class.simpleName})" }
             return failed(id, WalletIssuanceErrorCode.STORAGE)
         } ?: return invalidSession(id)
         // Observing another writer must never enter cleanup that can release its claim.
@@ -1010,7 +1010,7 @@ class WalletIssuanceSessionService(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    log.error(error) { "Could not check stored credentials for issuance session '${record.sessionId}'" }
+                    log.error { "Could not check stored credentials for issuance session (${error::class.simpleName})" }
                     return failed(record.sessionId, WalletIssuanceErrorCode.STORAGE,
                         deferredCredentials = listOf(record.public))
                 }
@@ -1167,7 +1167,7 @@ class WalletIssuanceSessionService(
         } catch (error: Exception) {
             val errorCode = (error as? IssuanceStageException)?.code ?: stage
             if (errorCode == WalletIssuanceErrorCode.STORAGE) {
-                log.error(error) { "Could not store issued credentials for issuance session '${record.sessionId}'" }
+                log.error { "Could not store issued credentials for issuance session (${error::class.simpleName})" }
             }
             retainInterruptedDeferred(record)
             val code = if (errorCode == WalletIssuanceErrorCode.NETWORK && record.claimed && record.content is DeferredContent.Remote)
@@ -1263,8 +1263,8 @@ class WalletIssuanceSessionService(
         } catch (error: TokenRequestException) {
             log.warn {
                 "Issuance token request failed: status=${error.statusCode}, " +
-                        "oauthError=${error.oauthError}, grant=${active.public.offer.grant}, " +
-                        "clientId=${active.request.clientId}, dpopAdvertised=${active.dpopAlgorithms() != null}"
+                        "grant=${active.public.offer.grant}, " +
+                        "dpopAdvertised=${active.dpopAlgorithms() != null}"
             }
             val code = if (error.statusCode == 0) WalletIssuanceErrorCode.NETWORK else WalletIssuanceErrorCode.ISSUER_RESPONSE
             if (retryTokenRejection && storedIds.isEmpty() && error.oauthError == "invalid_grant") {
@@ -1400,7 +1400,7 @@ class WalletIssuanceSessionService(
             }
             // Credential storage failures are already logged when converted to an outcome.
             if (code == WalletIssuanceErrorCode.STORAGE && error.storageOutcome == null) {
-                log.error(error) { "Could not store issuance progress for session '${active.public.id}'" }
+                log.error { "Could not store issuance progress for session (${error::class.simpleName})" }
             }
             throw IssuanceStageException(code, error, error.failure)
         } finally {
@@ -1941,7 +1941,7 @@ class WalletIssuanceSessionService(
             throw error
         } catch (error: Exception) {
             if (error !is IssuanceStageException) {
-                log.error(error) { "Could not claim issuance session '$sessionId'" }
+                log.error { "Could not claim issuance session (${error::class.simpleName})" }
             }
             invalidateActiveSessionBestEffort(sessionId)
             if (error is IssuanceStageException) throw error
@@ -2339,7 +2339,7 @@ class WalletIssuanceSessionService(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                log.error(error) { "Could not checkpoint received credentials for issuance session '${record.sessionId}'" }
+                log.error { "Could not checkpoint received credentials for issuance session (${error::class.simpleName})" }
                 deliverCredentialNotification(
                     httpClient = httpClient,
                     target = record.notificationTarget(),

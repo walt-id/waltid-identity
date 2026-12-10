@@ -79,7 +79,7 @@ class WalletIssuanceTrust(
         val material = try {
             credential.verifiedIssuerTrustMaterial()
         } catch (e: IssuerTrustMaterialException) {
-            throw IssuerNotTrustedException("Issuer signature could not be verified: ${e.message}", cause = e)
+            throw IssuerNotTrustedException("Issuer signature could not be verified", cause = e)
         }
         val chain = material as? IssuerTrustMaterial.CertificateChain ?: throw IssuerNotTrustedException(NO_CHAIN)
         val (vct, docType) = try {
@@ -89,12 +89,12 @@ class WalletIssuanceTrust(
         } catch (e: IssuerNotTrustedException) {
             throw e
         } catch (e: Exception) {
-            throw IssuerNotTrustedException("The signed credential type could not be read: ${e.message}", cause = e)
+            throw IssuerNotTrustedException("The signed credential type could not be read", cause = e)
         }
         val entityTypes = entityTypesFor(vct, docType)
         if (entityTypes.isEmpty()) {
             throw IssuerNotTrustedException(
-                "No trusted issuer role is configured for credential type ${vct ?: docType ?: credential.format}"
+                "No trusted issuer role is configured for this credential type"
             )
         }
         val request = TrustDecisionRequest(
@@ -108,7 +108,7 @@ class WalletIssuanceTrust(
             throw e
         } catch (e: Exception) {
             throw IssuerNotTrustedException(
-                "Issuer trust could not be established, the trust source is unavailable: ${e.message}",
+                "Issuer trust could not be established, the trust source is unavailable",
                 cause = e, trustSourceUnavailable = true,
             )
         }
@@ -149,7 +149,7 @@ class WalletIssuanceTrust(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                throw IssuerNotTrustedException("mDoc issuer-signed data does not match its MSO: ${e.message}", cause = e)
+                throw IssuerNotTrustedException("mDoc issuer-signed data does not match its MSO", cause = e)
             }
             null to mso.docType
         }
