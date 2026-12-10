@@ -132,6 +132,8 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
         }
         const forcesBefore = fixture.refreshes.filter(request => request.mode === 'FORCE').length;
         if (scenario.state === 'sharing-expanded') {
+          // The canvas can still be sliding when the accessibility bounds first appear.
+          await waitForSettledImage(page);
           await clickControl(page, page.getByRole('button', { name: /Revoked/, exact: false }));
           const values = page.getByText('Alex', { exact: true });
           await expect(values).toHaveCount(2);
