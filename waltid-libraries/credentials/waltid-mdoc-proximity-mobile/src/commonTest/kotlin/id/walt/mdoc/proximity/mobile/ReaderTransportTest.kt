@@ -167,7 +167,45 @@ class ReaderTransportTest {
         assertIs<ProximityError.Protocol>(failure.error)
     }
 
-    private fun select(method: DeviceRetrievalMethod.Ble, omitUuid: Boolean): ByteString {
+    @Test
+    fun negotiatedSelectRejectsAnExtraNonBleAlternativeAndUnrequestedRole() = runTest {
+        val method = DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid.encoded().toByteArray()))
+        for ((extra, readerCentral) in listOf(true to true, false to false)) {
+            val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated {
+                select(method, omitUuid = false, extraCarrier = extra)
+            })
+            val failure = assertFailsWith<ProximityException> { ReaderNfcHandover { holder.process(it) }.read(readerCentral, !readerCentral) }
+            assertIs<ProximityError.Protocol>(failure.error)
+        }
+        val static = select(method, omitUuid = false, extraCarrier = true)
+        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Static(static))
+        assertEquals(1, ReaderNfcHandover { holder.process(it) }.read(true, false).methods.size)
+    }
+
+    @Test
+    fun negotiatedCarrierMustReferenceTheDeviceEngagement() = runTest {
+        val method = DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid.encoded().toByteArray()))
+        val valid = NfcHandoverCodec.validateSelect(select(method, omitUuid = false).toByteArray())
+        val resolved = valid.carriers.single()
+        val device = resolved.auxiliaryRecords.single()
+        val unreferenced = NfcHandoverCodec.encodeSelect(listOf(NfcHandoverCarrier(carrierRecord = resolved.carrierRecord)))
+        val records = NdefMessage.decode(unreferenced).records + device
+        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { ByteString(NdefMessage(records).encode()) })
+        assertIs<ProximityError.Protocol>(assertFailsWith<ProximityException> {
+            ReaderNfcHandover { holder.process(it) }.read(true, false)
+        }.error)
+    }
+
+    @Test
+    fun serviceDiscoveryIgnoresOtherAdvertisedServiceUris() {
+        val expected = NfcTnepCodec.ServiceParameters(0u, 1u, 512u)
+        val service = NfcTnepCodec.serviceParameter(expected)
+        val other = service.copy(payload = ByteString(service.payload.toByteArray().also { it[2] = 'x'.code.toByte() }))
+        val records = NdefMessage.decode(NdefMessage(listOf(other, service)).encode()).records
+        assertEquals(listOf(expected), records.mapNotNull(NfcTnepCodec::parseServiceParameter))
+    }
+
+    private fun select(method: DeviceRetrievalMethod.Ble, omitUuid: Boolean, extraCarrier: Boolean = false): ByteString {
         val record = NdefRecord(
             NdefTypeNameFormat.EXTERNAL,
             ByteString("iso.org:18013:deviceengagement".encodeToByteArray()),
@@ -175,6 +213,12 @@ class ReaderTransportTest {
             ByteString(engagement),
         )
         val carrier = NfcMdocCarrierCodec.encode(method, ByteString(byteArrayOf(48)), listOf(record), NfcMdocActor.HOLDER, omitUuid)
-        return ByteString(NfcHandoverCodec.encodeSelect(listOf(carrier)))
+        val alternatives = buildList {
+            add(carrier)
+            if (extraCarrier) add(carrier.copy(carrierRecord = carrier.carrierRecord.copy(
+                type = ByteString("application/example".encodeToByteArray()), identifier = ByteString(byteArrayOf(49)),
+            )))
+        }
+        return ByteString(NfcHandoverCodec.encodeSelect(alternatives))
     }
 }

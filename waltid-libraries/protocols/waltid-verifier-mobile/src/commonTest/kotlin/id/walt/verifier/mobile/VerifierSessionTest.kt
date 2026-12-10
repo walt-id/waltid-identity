@@ -1,8 +1,26 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
 package id.walt.verifier.mobile
 
-import id.walt.mdoc.proximity.ProximityConnection
-import id.walt.mdoc.proximity.ProximityError
-import id.walt.mdoc.proximity.ProximityException
+import id.walt.cose.coseCompliantCbor
+import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.*
+import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
+import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.mdoc.crypto.MdocCryptoHelper
+import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceResponse
+import id.walt.mdoc.objects.engagement.BlePeripheralMode
+import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
+import id.walt.mdoc.objects.session.SessionData
+import id.walt.mdoc.objects.session.SessionEstablishment
+import id.walt.mdoc.proximity.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.io.bytestring.ByteString
+import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.encodeToByteArray
+import kotlin.io.encoding.Base64
 import id.walt.mdoc.proximity.mobile.ReaderEngagement
 import id.walt.mdoc.proximity.mobile.ReaderTransport
 import kotlinx.coroutines.CoroutineStart
@@ -22,6 +40,44 @@ class VerifierSessionTest {
         listOf(RequestedDocument("org.iso.18013.5.1.mDL", listOf(RequestedElement("org.iso.18013.5.1", "age_over_18")))),
         emptyList(), Engagement.QR,
     )
+
+    @Test
+    fun encryptedHolderErrorReachesSdkWithAndWithoutSessionTermination() = runTest {
+        withContext(Dispatchers.Default) {
+            val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+            try {
+                val key = runtime.generateSoftwareKey(GenerateSoftwareKeyRequest(
+                    KeyId("holder"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.KEY_AGREEMENT),
+                ))
+                val profile = MdocProximityProfile.ISO_18013_5_ED2_DIS_2026
+                val exact = MdocDeviceEngagementFactory().create(
+                    key, listOf(DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(kotlin.uuid.Uuid.random().toByteArray()))),
+                    EngagementContext(profile, 1_048_576, MdocEngagementMode.Qr),
+                    MdocSessionCapabilities.forSession(profile, key, emptySet()),
+                ).engagement.encodedCopy()
+                for (terminated in listOf(false, true)) {
+                    val loop = FakeProximityLoopback.create()
+                    val verifier = MobileVerifier(TestRadio(loop.reader))
+                    try {
+                        val session = verifier.startProximityVerification(request)
+                        session.state.first { it.phase == VerificationPhase.AWAITING_ENGAGEMENT }
+                        assertTrue(session.submitQr("mdoc:" + Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(exact)))
+                        val first = coseCompliantCbor.decodeFromByteArray<SessionEstablishment>(assertNotNull(loop.holder.receive()).toByteArray())
+                        val transcript = MdocSessionHandover.Qr.createTranscript(ByteString(exact), ByteString(first.eReaderKey.serialized))
+                        val cipher = MdocSessionCipher.establishForHolder(key, first.eReaderKey.value, MdocCryptoHelper.buildSessionTranscriptBytes(transcript))
+                        try {
+                            val response = coseCompliantCbor.encodeToByteArray(DeviceResponse(version = "1.0", status = 10u))
+                            loop.holder.send(ByteString(coseCompliantCbor.encodeToByteArray(SessionData(cipher.encrypt(response), if (terminated) 20u else null))))
+                            val state = session.state.first { it.phase == VerificationPhase.FAILED }
+                            assertEquals(VerificationFailure.PEER_RESPONSE, state.failure)
+                            assertEquals("Wallet returned DeviceResponse status 10", state.message)
+                            assertNull(state.result)
+                        } finally { cipher.close() }
+                    } finally { verifier.close() }
+                }
+            } finally { runtime.close() }
+        }
+    }
 
     @Test
     fun permissionRetryAndSingleUseQr() = runTest {
@@ -133,7 +189,7 @@ class VerifierSessionTest {
         assertFailsWith<IllegalStateException> { verifier.startProximityVerification(request) }
     }
 
-    private class TestRadio : ReaderTransport {
+    private class TestRadio(private val connection: ProximityConnection? = null) : ReaderTransport {
         var blocked = false
         var reading = false
         override suspend fun unavailableReason(nfc: Boolean, central: Boolean, peripheral: Boolean): ProximityError? =
@@ -149,6 +205,6 @@ class VerifierSessionTest {
         }
 
         override suspend fun connect(engagement: ReaderEngagement, central: Boolean, peripheral: Boolean): ProximityConnection =
-            error("Unexpected radio connection")
+            connection ?: error("Unexpected radio connection")
     }
 }

@@ -66,9 +66,10 @@ data class IssuerSigned private constructor(
         val encoded = decodeTaggedCbor(requireNotNull(issuerAuth.payload) { "MSO payload is missing" })
         require(encoded.isNotEmpty() && (encoded[0].toInt() and 0xff) shr 5 == 5) { "MSO must be a CBOR map" }
         coseCompliantCbor.decodeFromByteArray<MobileSecurityObject>(encoded)
-    }.getOrElse { ex ->
-        log.trace(ex) { "Unable to parse MSO with decodeMobileSecurityObject(), MSO is: ${issuerAuth.payload?.toHexString()}" }
-        throw IllegalArgumentException("Unable to parse MSO (mobile security object) of IssuerSigned: ${ex.message}", ex)
+    }.getOrElse { failure ->
+        if (failure is Error) throw failure
+        log.trace { "MSO decode failed: invalid CBOR payload" }
+        throw IllegalArgumentException("Invalid mobile security object encoding")
     }
 
     /**

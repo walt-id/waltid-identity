@@ -34,6 +34,7 @@ internal fun Demo(
     permissionResult: Engagement?,
     consumePermission: () -> Unit,
     permissionError: String?,
+    openSettings: (() -> Unit)? = null,
     handleBack: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
     onBackground: @Composable (() -> Unit) -> Unit,
 ) {
@@ -104,7 +105,7 @@ internal fun Demo(
             Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
                     when {
-                        showingExchange -> VerifierHeader(Screen.HOME.title)
+                        showingExchange -> VerifierHeader(Screen.HOME.title, back = back)
                         screen == Screen.HOME -> VerifierHeader(screen.title, settings = {
                             error = null
                             screen = Screen.SETTINGS
@@ -122,7 +123,7 @@ internal fun Demo(
                             settings.preset = it
                             settings.drafts = listOf(it.document)
                             error = null
-                        }, problem = blocked ?: error ?: permissionError, enabled = blocked == null) { method ->
+                        }, problem = blocked ?: error ?: permissionError, openSettings = openSettings.takeIf { permissionError != null }, enabled = blocked == null) { method ->
                             requestPermissions(method, settings.central, settings.peripheral)
                         }
                     } else key(screen, showingExchange) {
@@ -133,6 +134,15 @@ internal fun Demo(
                             when {
                                 showingExchange -> {
                                     Status(state, session, engagement, settings.useBundle)
+                                    if (state?.phase == VerificationPhase.PREREQUISITES_REQUIRED && openSettings != null) {
+                                        OutlinedButton(openSettings) { Text("Open system settings") }
+                                    }
+                                    if (state?.phase == VerificationPhase.FAILED && exchange == null) {
+                                        Button({
+                                            state = null
+                                            requestPermissions(engagement, settings.central, settings.peripheral)
+                                        }) { Text("Try again") }
+                                    }
                                     Button(back) { Text(if (exchange != null) "Cancel" else "Clear and start again") }
                                 }
                                 screen == Screen.SETTINGS -> settings.Settings(readerKey) { screen = Screen.EDITOR }
@@ -333,10 +343,8 @@ private fun Status(
         if (useBundledIssuers) Text("Test issuers enabled. Use synthetic documents only.")
         result.failedCheck?.let { Text("Failed check · " + it.replace('_', ' '), color = MaterialTheme.colorScheme.error) }
         Text("Revocation was not checked. Read the disclosed values before acting.")
-        if (result.documents.any { doc -> doc.elements.any {
-                it.namespace == NAMESPACE && it.name == "age_over_18" && it.displayText == "false"
-            } }) {
-            Text("The disclosed age check is false.", color = MaterialTheme.colorScheme.error)
+        if (result.documents.any { doc -> doc.elements.any { it.ageOver == false } }) {
+            Text("Age check failed.", color = MaterialTheme.colorScheme.error)
         }
         result.documents.forEach { doc ->
             Panel(doc.docType) {
@@ -346,6 +354,7 @@ private fun Status(
                     HorizontalDivider()
                     Text(field.name, style = MaterialTheme.typography.titleSmall)
                     Text("${field.namespace} · ${field.source}", style = MaterialTheme.typography.bodySmall)
+                    field.signedName?.takeIf { it != field.name }?.let { Text("Signed field · $it") }
                     val bytes = remember(field) { field.binaryValue }
                     if (field.name == "portrait" && bytes != null) {
                         val context = LocalPlatformContext.current

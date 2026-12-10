@@ -53,6 +53,7 @@ kotlin {
                 implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
             }
         }
+        commonTest { kotlin.srcDir("../../credentials/waltid-mdoc-proximity/src/commonTestFixtures/kotlin") }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(identityLibs.kotlinx.coroutines.test)

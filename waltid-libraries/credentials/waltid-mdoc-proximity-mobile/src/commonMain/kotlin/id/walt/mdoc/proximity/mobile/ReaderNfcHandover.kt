@@ -107,6 +107,7 @@ internal class ReaderNfcHandover(private val exchange: suspend (ByteArray) -> By
             it.typeNameFormat == NdefTypeNameFormat.EXTERNAL &&
                 it.type == text("iso.org:18013:deviceengagement") && it.identifier == text("mdoc")
         }
+        if (request != null) require(message.carriers.size == 1) { "Expected one negotiated carrier" }
         val methods = message.carriers.filter {
             it.carrierRecord.type == text("application/vnd.bluetooth.le.oob")
         }.map { carrier ->

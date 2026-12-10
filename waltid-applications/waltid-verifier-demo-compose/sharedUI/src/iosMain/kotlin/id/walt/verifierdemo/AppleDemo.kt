@@ -25,6 +25,7 @@ fun verifierDemo(host: DemoAppleHost, demoRoot: String?): UIViewController = Com
                 ReaderIdentity(chain) { bytes -> requireNotNull(host.sign(bytes)) }
         }
     }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     Demo(
         verifier = { createVerifier() },
         readerKey = key,
@@ -36,6 +37,7 @@ fun verifierDemo(host: DemoAppleHost, demoRoot: String?): UIViewController = Com
         permissionResult = requested,
         consumePermission = { requested = null },
         permissionError = null,
+        openSettings = { uriHandler.openUri("app-settings:") },
     ) { cancel ->
         val current by rememberUpdatedState(cancel)
         DisposableEffect(Unit) {

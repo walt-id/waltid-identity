@@ -16,6 +16,9 @@ import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
+import id.walt.mdoc.crypto.MdocCryptoHelper
+import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceResponse
+import id.walt.mdoc.objects.session.SessionEstablishment
 import id.walt.mdoc.objects.session.SessionData
 import id.walt.mdoc.objects.session.SessionStatusCode
 import kotlinx.coroutines.Dispatchers
@@ -31,8 +34,9 @@ import kotlin.test.*
 class ReaderWireTest {
     private val request = listOf(ReaderDocumentRequest("example", listOf(ReaderElementRequest("ns", "field"))))
 
-    private suspend fun engagement(): ByteArray {
-        val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateMdocTestKey("device", setOf(KeyUsage.KEY_AGREEMENT))
+    private suspend fun deviceKey() = CryptoRuntime(defaultSoftwareKeyProviders()).generateMdocTestKey("device", setOf(KeyUsage.KEY_AGREEMENT))
+
+    private suspend fun engagement(key: id.walt.crypto2.keys.Key): ByteArray {
         val profile = MdocProximityProfile.ISO_18013_5_ED2_DIS_2026
         return MdocDeviceEngagementFactory().create(
             key, listOf(DeviceRetrievalMethod.Nfc(1024u, 1024u)),
@@ -42,7 +46,41 @@ class ReaderWireTest {
     }
 
     @Test
+    fun decodedPeerErrorsUseNormalTerminationOnlyWhileThePeerIsWaiting() = runTest {
+        withContext(Dispatchers.Default) {
+            for (status in listOf(10u, 11u, 12u)) for (terminated in listOf(false, true)) {
+                val key = deviceKey()
+                val exact = engagement(key)
+                val loop = FakeProximityLoopback.create()
+                val peer = async {
+                    val first = coseCompliantCbor.decodeFromByteArray<SessionEstablishment>(assertNotNull(loop.holder.receive()).toByteArray())
+                    val transcript = MdocSessionHandover.Qr.createTranscript(ByteString(exact), ByteString(first.eReaderKey.serialized))
+                    val cipher = MdocSessionCipher.establishForHolder(key, first.eReaderKey.value, MdocCryptoHelper.buildSessionTranscriptBytes(transcript))
+                    try {
+                        val response = coseCompliantCbor.encodeToByteArray(DeviceResponse(version = "1.0", status = status))
+                        loop.holder.send(ByteString(coseCompliantCbor.encodeToByteArray(SessionData(cipher.encrypt(response), if (terminated) 20u else null))))
+                        if (!terminated) {
+                            val reply = coseCompliantCbor.decodeFromByteArray<SessionData>(assertNotNull(loop.holder.receive()).toByteArray())
+                            assertEquals(SessionStatusCode.SESSION_TERMINATION, reply.statusCode)
+                        }
+                        assertNull(loop.holder.receive())
+                    } finally { cipher.close() }
+                }
+                val error = assertFailsWith<ReaderResponseException> {
+                    MdocReaderProtocolEngine(request, emptyList()).run(exact, MdocSessionHandover.Qr, loop.reader)
+                }
+                assertEquals(status, error.status)
+                peer.await()
+            }
+        }
+    }
+
+    @Test
     fun invalidConfigurationFailsBeforeOpeningRadio() {
+        val ageRequests = listOf(16, 18, 21).map { ReaderElementRequest(MDL_NAMESPACE, "age_over_$it") }
+        assertFailsWith<IllegalArgumentException> {
+            MdocReaderProtocolEngine(listOf(ReaderDocumentRequest(MDL_TYPE, ageRequests)), emptyList())
+        }
         assertFailsWith<IllegalArgumentException> { MdocReaderProtocolEngine(request, listOf(byteArrayOf(0))) }
         assertFailsWith<IllegalArgumentException> { MdocReaderProtocolEngine(request + request, emptyList()) }
     }
@@ -91,7 +129,7 @@ class ReaderWireTest {
             val loop = FakeProximityLoopback.create()
             val identity = ReaderIdentity(listOf(readerCertificate())) { ByteArray(64) }
             val engine = MdocReaderProtocolEngine(request, emptyList(), identity)
-            assertFailsWith<ReaderSigningException> { engine.run(engagement(), MdocSessionHandover.Qr, loop.reader) }
+            assertFailsWith<ReaderSigningException> { engine.run(engagement(deviceKey()), MdocSessionHandover.Qr, loop.reader) }
             assertNull(loop.holder.receive())
         }
     }
@@ -112,7 +150,7 @@ class ReaderWireTest {
                 loop.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
             }
             val failure = assertFailsWith<ProximityException> {
-                engine.run(engagement(), MdocSessionHandover.Qr, loop.reader)
+                engine.run(engagement(deviceKey()), MdocSessionHandover.Qr, loop.reader)
             }
             assertEquals("peer_disconnected", failure.error.code)
             assertTrue(stopped.isCompleted)
@@ -129,7 +167,7 @@ class ReaderWireTest {
                 loop.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
             }
             val failure = assertFailsWith<ProximityException> {
-                MdocReaderProtocolEngine(request, emptyList()).run(engagement(), MdocSessionHandover.Qr, loop.reader)
+                MdocReaderProtocolEngine(request, emptyList()).run(engagement(deviceKey()), MdocSessionHandover.Qr, loop.reader)
             }
             assertEquals("peer_disconnected", assertIs<ProximityError.Transport>(failure.error).code)
             peer.await()
@@ -153,7 +191,7 @@ class ReaderWireTest {
                     assertEquals(status, coseCompliantCbor.decodeFromByteArray<SessionData>(terminal.toByteArray()).statusCode)
                     assertNull(loop.holder.receive())
                 }
-                assertFailsWith<ReaderProtocolException> { engine.run(engagement(), MdocSessionHandover.Qr, loop.reader) }
+                assertFailsWith<ReaderProtocolException> { engine.run(engagement(deviceKey()), MdocSessionHandover.Qr, loop.reader) }
                 peer.await()
                 assertEquals(ProximityCloseReason.PROTOCOL_ERROR, loop.reader.awaitClosed())
             }
@@ -165,7 +203,7 @@ class ReaderWireTest {
         withContext(Dispatchers.Default) {
             val loop = FakeProximityLoopback.create()
             val engine = MdocReaderProtocolEngine(request, emptyList())
-            val bytes = engagement()
+            val bytes = engagement(deviceKey())
             val exchange = async { engine.run(bytes, MdocSessionHandover.Qr, loop.reader) }
             assertNotNull(loop.holder.receive())
             exchange.cancelAndJoin()

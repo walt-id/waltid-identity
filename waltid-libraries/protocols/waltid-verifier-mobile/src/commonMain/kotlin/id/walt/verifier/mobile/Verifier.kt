@@ -6,6 +6,7 @@ import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.ReaderDocumentRequest
 import id.walt.mdoc.proximity.ReaderElementRequest
 import id.walt.mdoc.proximity.ReaderProgress
+import id.walt.mdoc.proximity.ReaderResponseException
 import id.walt.mdoc.proximity.ReaderProtocolException
 import id.walt.mdoc.proximity.ReaderResult
 import id.walt.mdoc.proximity.ReaderSigningException
@@ -157,6 +158,8 @@ private class LiveSession(
                 throw cancelled
             } catch (_: ReaderSigningException) {
                 terminal = failure(VerificationFailure.SIGNING, "Reader authentication failed")
+            } catch (peer: ReaderResponseException) {
+                terminal = failure(VerificationFailure.PEER_RESPONSE, "Wallet returned DeviceResponse status ${peer.status}")
             } catch (_: ReaderProtocolException) {
                 terminal = failure(VerificationFailure.PROTOCOL, "The presentation could not be processed")
             } catch (problem: ProximityException) {
@@ -228,7 +231,7 @@ private class LiveSession(
             Engagement.NFC -> {
                 current.value = ProximityVerificationState(
                     VerificationPhase.AWAITING_ENGAGEMENT,
-                    "Tap the wallet. If prompted, separate the devices, choose and unlock the wallet, then tap again. You can also start nearby sharing in the wallet first.",
+                    "Tap the wallet. If prompted, separate the devices, choose and unlock the wallet, then tap again. After handover is confirmed, separate the devices and approve sharing on the wallet.",
                 )
                 transport.readNfc(central, peripheral)
             }
@@ -286,7 +289,7 @@ private fun ReaderResult.toMobile(): VerificationResult = VerificationResult(
     },
     documents.map { doc ->
         VerifiedDocument(doc.docType, doc.trusted, doc.authentication, doc.elements.map {
-            VerifiedElement(it.namespace, it.name, it.source, it.valueCbor)
+            VerifiedElement(it.namespace, it.name, it.source, it.valueCbor, it.signedName, it.ageOver)
         })
     },
     failedCheck,

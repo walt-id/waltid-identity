@@ -8,7 +8,8 @@ import id.walt.certificate.x509.validation.X509SingleCertificateValidator
 import id.walt.crypto.keys.KeyType
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertTrue
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
+import kotlin.test.assertEquals
 
 class IsoDocumentSignerX509CertificateProfileTest {
 
@@ -27,21 +28,34 @@ class IsoDocumentSignerX509CertificateProfileTest {
             }
 
             withCertificateTestKey(KeyType.secp384r1) { subjectKey ->
-                val cert = X509CertificateUtil.createCertificate(rootCaKey, rootCert) {
-                    profileDocumentSignerCertificate(
-                        crlDistributionPointUri = "https://crl.walt.id/crl.der",
-                        issuerEmailAddress = "office@walt.id",
-                        subjectKey = subjectKey,
-                        subjectDnCountryCode = "AT",
-                        subjectDnStateOrProvinceName = "Styria",
-                        subjectDnLocalityName = "Graz",
-                        subjectDnOrganizationName = "Walt ID",
-                        subjectDnCommonName = "My Document Signer Certificate",
-                        subjectDnSerialNumber = "1234567"
-                    )
+                val mdl = "1.0.18013.5.1.2"
+                val mdoc = "1.0.23220.4.1.2"
+                val cases = listOf(
+                    Triple(true, listOf(mdl), true), Triple(true, listOf(mdl, mdoc), true),
+                    Triple(true, listOf(mdoc), false), Triple(false, listOf(mdl, mdoc), false),
+                    Triple(true, listOf(mdl, "1.3.6.1.5.5.7.3.1"), false),
+                )
+                for ((isCritical, purposes, expected) in cases) {
+                    val cert = X509CertificateUtil.createCertificate(rootCaKey, rootCert) {
+                        profileDocumentSignerCertificate(
+                            crlDistributionPointUri = "https://crl.walt.id/crl.der",
+                            issuerEmailAddress = "office@walt.id",
+                            subjectKey = subjectKey,
+                            subjectDnCountryCode = "AT",
+                            subjectDnStateOrProvinceName = "Styria",
+                            subjectDnLocalityName = "Graz",
+                            subjectDnOrganizationName = "Walt ID",
+                            subjectDnCommonName = "My Document Signer Certificate",
+                            subjectDnSerialNumber = "1234567"
+                        )
+                        extensionExtendedKeyUsage {
+                            critical = isCritical
+                            addKeyUsage(*purposes.toTypedArray())
+                        }
+                    }
+                    val result = validator.validate(cert)
+                    assertEquals(expected, result.valid, "critical=$isCritical purposes=$purposes")
                 }
-                val result = validator.validate(cert)
-                assertTrue(result.valid, "Validation log: ${result.log}")
             }
         }
     }

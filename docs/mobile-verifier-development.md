@@ -303,11 +303,11 @@ and the reason explicitly.
 
 | Reader | walt.id Android | walt.id iOS | EUDI Android | EUDI iOS |
 |---|---|---|---|---|
-| Compose Android | | | | |
-| Compose iOS | Tester reported successful camera QR, prepared NFC and NFC from the Android home screen | | | |
-| SwiftUI iOS | Camera QR, untrusted | | Camera QR, no matching document | |
+| Compose Android | Camera QR verified | Camera QR verified from Compose and SwiftUI | Light-mode QR reached consent, PID signer rejected | |
+| Compose iOS | Camera QR and negotiated NFC verified. Tester also completed a tap from the Android home screen | | Light-mode QR reached consent, PID signer rejected | |
+| SwiftUI iOS | Camera QR and negotiated NFC verified | | Light-mode QR reached consent, PID signer rejected | |
 
-The two SwiftUI camera observations were reported by the tester using the same
+In an earlier SwiftUI camera check, the tester used the same
 phones and native demo 0.1 (1). The walt.id Compose wallet 0.1.0 (1000)
 returned a presentation whose issuer the reader did not trust. EUDI
 2026.09.42 (42) displayed an unknown relying party and unavailable requested
@@ -324,3 +324,23 @@ from an installed wallet. Keep evidence private and redact all session data.
 
 Direct NFC retrieval, L2CAP, Wi-Fi Aware, provisional NFCv2, server verification
 and managed trust-list distribution fall outside this reader profile.
+
+### Subsequent physical review
+
+Peter tested build `10aa348712c7a` with synthetic credentials. Both iOS readers verified
+a walt.id Android mDL over QR and negotiated NFC. The Android reader verified both
+iOS wallets over QR, including an offline SwiftUI wallet presentation. The selected
+roles were recorded for a subset of runs. [Device matrix and build details](https://github.com/walt-id/waltid-identity/pull/2649#pullrequestreview-6228497160)
+
+EUDI Android Wallet Demo 2026.12.44 presented a PID after consent using a matching
+request and a light-mode QR. The walt.id readers rejected its signer certificate.
+A diagnostic run with the additional document-signing EKU accepted still reported
+noncritical EKU, a missing issuer alternative name and a critical basic constraints
+extension with CA false under the implemented ISO signer profile. Providing a test
+CA establishes an anchor only after the independent signer checks pass.
+
+EUDI PID provider sign/seal certificates have their own profile under ETSI TS 119
+412-6 clause 4, which builds on EN 319 412-2. The current verifier applies the ISO
+document signer checks. PID profile qualification remains open pending a conforming
+PID and an independently provisioned Luxembourg test CA on Android and both iOS
+readers. [ETSI TS 119 412-6](https://www.etsi.org/deliver/etsi_ts/119400_119499/11941206/01.01.01_60/ts_11941206v010101p.pdf#page=9)

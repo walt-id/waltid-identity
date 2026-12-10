@@ -176,7 +176,7 @@ private extension VerifierCore.ProximityVerificationState {
                 VerifiedDocument(docType: document.docType, trusted: document.trusted,
                                  authentication: document.authentication, elements: document.elements.map {
                     VerifiedElement(namespace: $0.namespace, name: $0.name, source: $0.source,
-                                    valueCbor: $0.valueCbor?.data, displayText: $0.displayText,
+                                    valueCbor: $0.valueCbor?.data, signedName: $0.signedName, ageOver: $0.ageOver?.boolValue, displayText: $0.displayText,
                                     binaryValue: $0.binaryValue?.data)
                 })
             }, revocationChecked: result.revocationChecked, failedCheck: result.failedCheck)
@@ -220,6 +220,7 @@ private extension VerifierCore.VerificationFailure {
         case .timeout: .timeout
         case .invalidEngagement: .invalidEngagement
         case .protocol: .protocolError
+        case .peerResponse: .peerResponse
         case .signing: .signing
         case .transport: .transport
         }

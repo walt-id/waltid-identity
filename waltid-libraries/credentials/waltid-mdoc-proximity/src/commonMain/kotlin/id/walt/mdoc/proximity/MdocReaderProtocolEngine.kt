@@ -61,6 +61,9 @@ class MdocReaderProtocolEngine(
         } catch (cancelled: CancellationException) {
             reason = if (cancelled is TimeoutCancellationException) ProximityCloseReason.TIMEOUT else ProximityCloseReason.CANCELLED
             throw cancelled
+        } catch (failure: ReaderResponseException) {
+            reason = ProximityCloseReason.COMPLETED
+            throw failure
         } catch (failure: ProximityException) {
             if (failure.error is ProximityError.Transport && failure.error.code == "peer_disconnected") {
                 reason = ProximityCloseReason.PEER_DISCONNECTED
@@ -163,10 +166,11 @@ class MdocReaderProtocolEngine(
                         require(issuer.values.all { fields -> fields.entries.size <= limits.maximumElementsPerNamespace })
                         require(device.values.all { fields -> fields.entries.size <= limits.maximumElementsPerNamespace })
                     }
-                    require(it.zkDocuments == null && it.encryptedDocuments == null && it.status == 0u)
+                    require(it.zkDocuments == null && it.encryptedDocuments == null)
                 }
             }
             status = SessionStatusCode.SESSION_TERMINATION
+            if (response.status != 0u) throw ReaderResponseException(response.status)
             return response
         } finally {
             if (terminate) {

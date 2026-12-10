@@ -139,6 +139,7 @@ public final class id/walt/verifier/mobile/RequestedElement {
 
 public final class id/walt/verifier/mobile/VerificationFailure : java/lang/Enum {
 	public static final field INVALID_ENGAGEMENT Lid/walt/verifier/mobile/VerificationFailure;
+	public static final field PEER_RESPONSE Lid/walt/verifier/mobile/VerificationFailure;
 	public static final field PROTOCOL Lid/walt/verifier/mobile/VerificationFailure;
 	public static final field SIGNING Lid/walt/verifier/mobile/VerificationFailure;
 	public static final field TIMEOUT Lid/walt/verifier/mobile/VerificationFailure;
@@ -191,10 +192,12 @@ public final class id/walt/verifier/mobile/VerifiedDocument {
 }
 
 public final class id/walt/verifier/mobile/VerifiedElement {
+	public final fun getAgeOver ()Ljava/lang/Boolean;
 	public final fun getBinaryValue ()[B
 	public final fun getDisplayText ()Ljava/lang/String;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getNamespace ()Ljava/lang/String;
+	public final fun getSignedName ()Ljava/lang/String;
 	public final fun getSource ()Ljava/lang/String;
 	public final fun getValueCbor ()[B
 }

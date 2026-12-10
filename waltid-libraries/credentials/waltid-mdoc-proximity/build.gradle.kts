@@ -27,6 +27,7 @@ kotlin {
             implementation(identityLibs.kotlincrypto.hash.sha2)
         }
         commonTest { kotlin.srcDir("src/commonTestFixtures/kotlin") }
+        jvmTest.dependencies { implementation(identityLibs.slf4j.simple) }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(identityLibs.kotlinx.coroutines.test)

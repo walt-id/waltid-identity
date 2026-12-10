@@ -36,6 +36,7 @@ interface ExtendedKeyUsageExtension : Extension {
         msSGC("1.3.6.1.4.1.311.10.3.3"),
         nsSGC("2.16.840.1.113730.4.1"),
         mdlDS("1.0.18013.5.1.2"),
+        mdocDS("1.0.23220.4.1.2"),
         unknown("")
     }
 

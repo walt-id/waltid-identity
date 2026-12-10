@@ -1,5 +1,9 @@
 package id.walt.verifierdemo
 
+import android.content.pm.PackageManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.Manifest
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -48,8 +52,9 @@ fun VerifierDemo(activity: ComponentActivity) {
     var pending by remember { mutableStateOf<Engagement?>(null) }
     var granted by remember { mutableStateOf<Engagement?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.all { it }) granted = pending
+    var requested by remember { mutableStateOf(emptyList<String>()) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (pending != null && requested.all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) granted = pending
         else error = "Allow nearby devices or location in Settings, then retry."
         pending = null
     }
@@ -71,6 +76,7 @@ fun VerifierDemo(activity: ComponentActivity) {
                     if (peripheral) add(Manifest.permission.BLUETOOTH_ADVERTISE)
                 } else if (central) add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
+            requested = permissions
             if (permissions.isEmpty()) {
                 pending = null
                 granted = method
@@ -79,6 +85,9 @@ fun VerifierDemo(activity: ComponentActivity) {
         permissionResult = granted,
         consumePermission = { granted = null },
         permissionError = error,
+        openSettings = {
+            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
+        },
         handleBack = { enabled, back -> BackHandler(enabled, back) },
     ) { cancel ->
         val current by rememberUpdatedState(cancel)

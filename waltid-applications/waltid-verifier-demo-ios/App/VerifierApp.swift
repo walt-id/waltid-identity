@@ -1,3 +1,4 @@
+import AVFoundation
 import CodeScanner
 import SwiftUI
 import VerifierSDK
@@ -28,6 +29,11 @@ private struct ReaderView: View {
             Group {
                 if model.busy || model.state != nil {
                     Exchange(model: model)
+                        .toolbar {
+                            ToolbarItem(placement: .navigationBarLeading) {
+                                Button { model.clear() } label: { Label("Back", systemImage: "chevron.backward") }
+                            }
+                        }
                 } else {
                     Home(model: model)
                 }
@@ -74,6 +80,9 @@ private struct Home: View {
                                custom: selected ? model.customSummary : nil) {
                         model.select(preset)
                     }
+                }
+                if model.customSummary != nil {
+                    Text("Choosing a preset replaces your custom fields.").font(.footnote)
                 }
                 if let error = model.requestIssue ?? model.error {
                     Text(error).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
@@ -264,6 +273,7 @@ private struct RequestEditor: View {
 
 private struct Exchange: View {
     @ObservedObject var model: VerifierModel
+    @Environment(\.openURL) private var openURL
     @State private var manual = false
     @State private var input = ""
     @State private var pending = false
@@ -274,6 +284,7 @@ private struct Exchange: View {
                 Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 if let message = model.state?.message { Text(message) }
                 if model.state?.phase == .prerequisitesRequired {
+                    Button("Open system settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
                     Button("Check again") { model.retry() }
                 }
                 if model.state?.phase == .awaitingEngagement && model.engagement == .qr {
@@ -289,6 +300,9 @@ private struct Exchange: View {
                             }
                         }.frame(height: 320).clipped()
                     }
+                    if manual && AVCaptureDevice.authorizationStatus(for: .video) == .denied {
+                        Button("Open camera settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                    }
                     Button(manual ? "Use camera" : "Enter manually") { manual.toggle() }
                 }
             }
@@ -297,6 +311,14 @@ private struct Exchange: View {
                     Label("Test issuers enabled. Use synthetic documents only.", systemImage: "info.circle")
                 }
                 ResultDetails(result: result)
+            }
+            if model.state?.phase == .failed && !model.busy {
+                Button("Try again") {
+                    manual = false
+                    input = ""
+                    pending = false
+                    model.start(model.engagement)
+                }
             }
             Button(model.busy ? "Cancel" : "Clear and start again") { model.clear() }
         }
@@ -343,9 +365,9 @@ private struct ResultDetails: View {
         }
         Text("Revocation was not checked. Read the disclosed values before acting.")
         if result.documents.contains(where: { doc in
-            doc.elements.contains { $0.namespace == "org.iso.18013.5.1" && $0.name == "age_over_18" && $0.displayText == "false" }
+            doc.elements.contains { $0.ageOver == false }
         }) {
-            Text("The disclosed age check is false.").foregroundStyle(.red)
+            Text("Age check failed.").foregroundStyle(.red)
         }
         ForEach(result.documents.indices, id: \.self) { index in
             let doc = result.documents[index]
@@ -354,6 +376,7 @@ private struct ResultDetails: View {
                 if !doc.authentication.isEmpty { Text("Device authentication · \(doc.authentication)") }
                 ForEach(doc.elements.indices, id: \.self) { position in
                     let field = doc.elements[position]
+                    if let signedName = field.signedName, signedName != field.name { Text("Signed field · \(signedName)") }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(field.name).font(.headline)
                         Text("\(field.namespace) · \(field.source)").font(.caption)

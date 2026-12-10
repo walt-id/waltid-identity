@@ -62,6 +62,8 @@ class ReaderElementResult internal constructor(
     val name: String,
     val source: String,
     valueCbor: ByteArray?,
+    val signedName: String? = name.takeIf { valueCbor != null },
+    val ageOver: Boolean? = null,
 ) {
     private val encoded = valueCbor?.let { ByteString(it) }
     val valueCbor: ByteArray? get() = encoded?.toByteArray()
@@ -69,12 +71,27 @@ class ReaderElementResult internal constructor(
 
 class ReaderSigningException internal constructor(cause: Throwable) : Exception("Reader authentication failed", cause)
 
+/** A decoded DeviceResponse reporting an ISO general, CBOR decoding or CBOR validation error. */
+class ReaderResponseException internal constructor(val status: UInt) : Exception("Holder returned DeviceResponse status $status")
+
 class ReaderProtocolException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+internal const val MDL_TYPE = "org.iso.18013.5.1.mDL"
+internal const val MDL_NAMESPACE = "org.iso.18013.5.1"
+
+internal fun mdlAgeThreshold(namespace: String, name: String): Int? = name
+    .takeIf { namespace == MDL_NAMESPACE && it.startsWith("age_over_") }
+    ?.removePrefix("age_over_")?.takeIf { it.length == 2 && it.all { digit -> digit in '0'..'9' } }?.toInt()
 
 internal fun List<ReaderDocumentRequest>.snapshotRequests(limits: MdocProximityLimits): List<ReaderDocumentRequest> {
     require(size in 1..limits.maximumDocuments && distinctBy { it.docType }.size == size)
     return map { document ->
         require(document.docType.isNotBlank() && document.elements.isNotEmpty())
+        if (document.docType == MDL_TYPE) {
+            require(document.elements.count { mdlAgeThreshold(it.namespace, it.name) != null } <= 2) {
+                "An mDL exchange permits at most two age attestations"
+            }
+        }
         val groups = document.elements.groupBy { it.namespace }
         require(groups.size <= limits.maximumNamespacesPerDocument)
         groups.forEach { (namespace, fields) ->

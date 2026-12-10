@@ -114,7 +114,7 @@ public enum VerificationVerdict: String, Sendable {
 }
 
 public enum VerificationFailure: String, Sendable {
-    case timeout, invalidEngagement, protocolError, signing, transport
+    case timeout, invalidEngagement, protocolError, peerResponse, signing, transport
 }
 
 public struct VerifiedElement: Sendable, Equatable {
@@ -122,6 +122,10 @@ public struct VerifiedElement: Sendable, Equatable {
     public let name: String
     public let source: String
     public let valueCbor: Data?
+    /// Actual authenticated identifier when an element was disclosed.
+    public let signedName: String?
+    /// Issuer-signed answer to the requested mDL age threshold.
+    public let ageOver: Bool?
     public let displayText: String?
     public let binaryValue: Data?
 }

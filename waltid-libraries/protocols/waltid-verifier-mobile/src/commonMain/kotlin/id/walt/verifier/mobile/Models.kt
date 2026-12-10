@@ -149,6 +149,10 @@ public class VerifiedElement internal constructor(
     public val name: String,
     public val source: String,
     valueCbor: ByteArray?,
+    /** Actual signed identifier, including a substitute age threshold. */
+    public val signedName: String? = name.takeIf { valueCbor != null },
+    /** Authenticated answer to the requested mDL age threshold. */
+    public val ageOver: Boolean? = null,
 ) {
     private val bytes = valueCbor?.copyOf()
     /** Encoded CBOR value, absent for missing or refused fields. */
@@ -167,6 +171,8 @@ public enum class VerificationFailure {
     INVALID_ENGAGEMENT,
     /** The reader could not process the presentation. */
     PROTOCOL,
+    /** The wallet returned a DeviceResponse error status. */
+    PEER_RESPONSE,
     /** Reader authentication signing failed. */
     SIGNING,
     /** Platform or connection failure. */

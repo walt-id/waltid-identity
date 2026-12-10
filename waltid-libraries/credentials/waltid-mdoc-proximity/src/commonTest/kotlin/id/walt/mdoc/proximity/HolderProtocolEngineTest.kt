@@ -219,7 +219,36 @@ class HolderProtocolEngineTest {
     fun notYetValidMsoCannotReleaseClaims() =
         readerExchange(mac = true, fault = Fault.VALIDITY, expected = ReaderVerdict.INVALID)
 
+    @Test
+    fun omittedIacaAndSignerMustAgreeOnCountry() = readerExchange(true, ReaderVerdict.INVALID, fault = Fault.CA_COUNTRY)
+
+    @Test
+    fun signerMustInheritIacaState() = readerExchange(false, ReaderVerdict.INVALID, fault = Fault.CA_STATE)
+
+    @Test
+    fun disclosedCountryMustMatchSigner() = readerExchange(true, ReaderVerdict.INVALID, fault = Fault.SIGNED_COUNTRY)
+
+    @Test
+    fun disclosedJurisdictionMustMatchSignerStateWhenPresent() = readerExchange(true, ReaderVerdict.INVALID, fault = Fault.SIGNED_STATE)
+
+    @Test
+    fun textCannotAnswerAnAgeRequest() = readerExchange(false, ReaderVerdict.INVALID, fault = Fault.AGE_TYPE)
+
+    @Test
+    fun evenAuthorizedDeviceDataCannotAnswerAnIssuerAgeRequest() =
+        readerExchange(true, ReaderVerdict.INVALID, fault = Fault.DEVICE_AGE)
+
+    @Test
+    fun inconsistentAgeAttestationsCannotAnswerARequest() = readerExchange(false, ReaderVerdict.INVALID, fault = Fault.AGE_CONFLICT)
+
+    @Test
+    fun invalidSecondDocumentSuppressesEarlierVerifiedClaims() =
+        readerExchange(true, ReaderVerdict.INVALID, requireSecondDocument = true, fault = Fault.SECOND_DOCUMENT)
+
     private enum class Fault(val check: String) {
+        CA_COUNTRY("issuer_jurisdiction"), CA_STATE("issuer_jurisdiction"),
+        SIGNED_COUNTRY("issuer_jurisdiction"), SIGNED_STATE("issuer_jurisdiction"),
+        DEVICE_AGE("age_attestation"), AGE_TYPE("age_attestation"), AGE_CONFLICT("age_attestation"), SECOND_DOCUMENT("issuer_digests"),
         TRANSCRIPT("device_authentication"), MAC_HEADERS("device_authentication"), SIGNATURE("issuer_authentication"),
         CLAIM("issuer_digests"), VALIDITY("mso_validity"), EXPIRED_ROOT("issuer_authentication")
     }
@@ -244,7 +273,9 @@ class HolderProtocolEngineTest {
         val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
         val rootKey = runtime.generateMdocTestKey("root", signing)
         suspend fun rootCertificate(key: Key) = X509CertificateUtil.createSelfSignedCertificate(key, algorithm) {
-            profileIaCaRootCertificate(issuerDn = "CN=Test IACA,C=AT", issuerEmailAddress = null, issuerUri = "https://issuer.example")
+            val country = if (fault == Fault.CA_COUNTRY) "DE" else "AT"
+            val state = if (fault == Fault.CA_STATE) ",ST=AT-7" else ""
+            profileIaCaRootCertificate(issuerDn = "CN=Test IACA,C=$country$state", issuerEmailAddress = null, issuerUri = "https://issuer.example")
             if (fault == Fault.EXPIRED_ROOT) {
                 val now = kotlin.time.Clock.System.now()
                 validity = validity.copy(notBefore = now - 7200.seconds, notAfter = now - 3600.seconds)
@@ -257,6 +288,7 @@ class HolderProtocolEngineTest {
                 crlDistributionPointUri = "https://issuer.example/crl", issuerUri = "https://issuer.example",
                 subjectKey = issuer, subjectDnCountryCode = "AT", subjectDnOrganizationName = "Test",
                 subjectDnCommonName = "Document signer",
+                subjectDnStateOrProvinceName = if (fault == Fault.SIGNED_STATE) "AT-7" else null,
             )
         }
         val holderKey = runtime.generateMdocTestKey("holder", if (mac) setOf(KeyUsage.KEY_AGREEMENT) else signing)
@@ -268,8 +300,18 @@ class HolderProtocolEngineTest {
                 if (!mac) add(CoseCertificate(root.encodedDer.toByteArray()))
             },
             holderKey = (holderKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey(),
-            docType = "org.example.mdoc",
-            data = MdocIssuer.MdocUniversalIssuanceData(mapOf("org.example" to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))),
+            docType = if (fault == Fault.CA_COUNTRY) "org.example.mdoc" else MDL_TYPE,
+            keyAuthorizations = if (fault == Fault.DEVICE_AGE) KeyAuthorization(
+                dataElements = mapOf(MDL_NAMESPACE to listOf("age_over_18")),
+            ) else null,
+            data = MdocIssuer.MdocUniversalIssuanceData(mapOf(MDL_NAMESPACE to JsonObject(buildMap {
+                put("given_name", JsonPrimitive("Jane"))
+                put("issuing_country", JsonPrimitive(if (fault == Fault.SIGNED_COUNTRY) "DE" else "AT"))
+                put("issuing_jurisdiction", JsonPrimitive("AT-9"))
+                put(if (mac) "age_over_16" else "age_over_21",
+                    if (fault == Fault.AGE_TYPE) JsonPrimitive("true") else JsonPrimitive(!mac))
+                if (fault == Fault.AGE_CONFLICT) put("age_over_15", JsonPrimitive(false))
+            }))),
         )
         val source = id.walt.mdoc.parser.MdocParser.parseToEdition2Document(
             coseCompliantCbor.encodeToByteArray(issued).toHexString()
@@ -284,11 +326,16 @@ class HolderProtocolEngineTest {
         } else root
         val reader = MdocReaderProtocolEngine(
             listOf(ReaderDocumentRequest(source.docType, listOf(
-                ReaderElementRequest("org.example", "given_name", intentToRetain = true),
-                ReaderElementRequest("org.example", "family_name", required = requireFamilyName),
+                ReaderElementRequest(MDL_NAMESPACE, "given_name", intentToRetain = true),
+                ReaderElementRequest(MDL_NAMESPACE, "age_over_18"),
+                ReaderElementRequest(MDL_NAMESPACE, "family_name", required = requireFamilyName),
             ))) + if (requireSecondDocument) {
-                listOf(ReaderDocumentRequest("org.example.other", listOf(ReaderElementRequest("org.example", "id"))))
-            } else emptyList(), listOf(anchor.encodedDer.toByteArray()), readerIdentity,
+                listOf(ReaderDocumentRequest("org.example.other", listOf(ReaderElementRequest(MDL_NAMESPACE, "id"))))
+            } else emptyList(), buildList {
+                // The omitted IACA must be selected by its key even across a same-subject rollover.
+                if (mac && !wrongRoot) add(rootCertificate(runtime.generateMdocTestKey("previous", signing)).encodedDer.toByteArray())
+                add(anchor.encodedDer.toByteArray())
+            }, readerIdentity,
         )
         val deviceKey = agreementKey("device")
         val loop = FakeProximityLoopback.create(capacity = 0)
@@ -306,15 +353,24 @@ class HolderProtocolEngineTest {
                     ).verify(request, context.transcript.value).documents.first()
                     if (mac) assertIs<ReaderAuthenticationResult.Absent>(auth) else assertIs<ReaderAuthenticationResult.Valid>(auth)
                     assertEquals(if (requireSecondDocument) 2 else 1, request.docRequests.size)
-                    assertEquals(listOf(true, false), request.docRequests.first().itemsRequest.value.namespaces
-                        .getValue("org.example").entries.map { it.value })
+                    assertEquals(listOf(true, false, false), request.docRequests.first().itemsRequest.value.namespaces
+                        .getValue(MDL_NAMESPACE).entries.map { it.value })
                     return preview(request)
                 }
 
                 override suspend fun resolve(context: MdocHolderRequestContext, preview: MdocRequestPreview): MdocResponseResolution {
                     val presentation = MdocDocumentPresentation(
                         source = source, holderKey = holderKey,
-                        selectedIssuerElements = setOf(ElementReference("org.example", "given_name")),
+                        selectedIssuerElements = buildSet {
+                            add(ElementReference(MDL_NAMESPACE, "given_name"))
+                            add(ElementReference(MDL_NAMESPACE, if (mac) "age_over_16" else "age_over_21"))
+                            if (fault == Fault.AGE_CONFLICT) add(ElementReference(MDL_NAMESPACE, "age_over_15"))
+                            add(ElementReference(MDL_NAMESPACE, "issuing_country"))
+                            add(ElementReference(MDL_NAMESPACE, "issuing_jurisdiction"))
+                        },
+                        deviceNameSpaces = if (fault == Fault.DEVICE_AGE) DeviceNameSpaces(mapOf(
+                            MDL_NAMESPACE to DeviceSignedItemList(listOf(DeviceSignedItem("age_over_18", true))),
+                        )) else DeviceNameSpaces(emptyMap()),
                         authentication = if (mac) MdocAuthenticationMethod.Mac(context.readerEphemeralKey.value)
                             else MdocAuthenticationMethod.Signature(),
                     )
@@ -329,6 +385,9 @@ class HolderProtocolEngineTest {
                         val headers = proof.unprotected.copy(criticalHeaders = listOf(Cose.HeaderLabel.ALG))
                         val modified = signed.copy(deviceAuth = DeviceAuth.Mac(proof.copy(unprotected = headers)))
                         response.copy(documents = listOf(document.copy(deviceSigned = modified)))
+                    } else if (fault == Fault.SECOND_DOCUMENT) {
+                        val document = response.documents!!.single()
+                        response.copy(documents = listOf(document, document.copy(docType = "org.example.other")))
                     } else response
                     val wire = coseCompliantCbor.encodeToByteArray(outgoing)
                     // Change one byte after both proofs exist, preserving the CBOR structure.
@@ -384,6 +443,11 @@ class HolderProtocolEngineTest {
         val document = result.documents.first()
         assertEquals(if (mac) "DeviceMac" else "DeviceSignature", document.authentication)
         assertContentEquals(byteArrayOf(0x64, 74, 97, 110, 101), document.elements.first().valueCbor)
+        val age = document.elements[1]
+        assertEquals("age_over_18", age.name)
+        assertEquals(if (mac) "age_over_16" else "age_over_21", age.signedName)
+        assertEquals(!mac, age.ageOver)
+        assertEquals("issuer", age.source)
         assertEquals("missing", document.elements.last().source)
     }
 

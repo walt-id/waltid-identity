@@ -84,6 +84,7 @@ internal fun VerifierHome(
     drafts: List<DraftDocument>,
     choose: (Preset) -> Unit,
     problem: String?,
+    openSettings: (() -> Unit)? = null,
     enabled: Boolean,
     start: (Engagement) -> Unit,
 ) {
@@ -104,7 +105,9 @@ internal fun VerifierHome(
                     PresetCard(preset, summary, active) { choose(preset) }
                 }
             }
+            if (drafts != listOf(selected.document)) Text("Choosing a preset replaces your custom fields.", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.weight(1f))
+            if (openSettings != null) TextButton(openSettings) { Text("Open system settings") }
             if (problem != null) Text(
                 problem, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.error,

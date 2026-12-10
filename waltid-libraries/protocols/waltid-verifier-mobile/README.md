@@ -42,8 +42,9 @@ try {
             else -> Unit
         }
     }.first { it.phase in setOf(VerificationPhase.COMPLETED, VerificationPhase.FAILED, VerificationPhase.CANCELLED) }
-    val accepted = terminal.result?.verdict == VerificationVerdict.VERIFIED
-    // Apply the application's own claim policy before granting access.
+    val result = terminal.result
+    val ageCheckPassed = result?.verdict == VerificationVerdict.VERIFIED &&
+        result.documents.single().elements.single().ageOver == true
 } finally {
     session.close()
 }
@@ -55,7 +56,7 @@ Configure the Android Bluetooth scan, connect and advertise grants appropriate f
 
 ## Trust and reader identity
 
-Provision trusted IACA DER certificates independently. Empty roots allow inspection without trusted acceptance. Revocation is unchecked. Check the overall verdict before trusting any fields. Required controls request fulfilment locally. Intent to retain is sent to the holder. Neither setting evaluates a disclosed value such as whether age_over_18 is true. Treat values, including portraits, as sensitive and avoid logging or persistence.
+Provision trusted IACA DER certificates independently. Empty roots allow inspection without trusted acceptance. Revocation is unchecked. Check the overall verdict before trusting any fields. Required controls request fulfilment locally. Intent to retain is sent to the holder. For an mDL age request, read the typed `ageOver` answer and `signedName` for the threshold the issuer actually signed. A verified presentation can answer false. Treat values, including portraits, as sensitive and avoid logging or persistence.
 
 The default request is unsigned. To authenticate the reader supply a leaf-first certificate chain and ES256 signer. Android can use `androidReaderIdentity(chain, privateKey)` with an Android Keystore handle. A host requiring interactive key authorization can implement the suspend signer with its own prompt. Swift uses `ReaderIdentity(chain:privateKey:)` or an async signer. The holder needs its own reader CA configuration.
 
