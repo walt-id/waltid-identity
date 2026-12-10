@@ -39,6 +39,10 @@ import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.issuer2.testsupport.mdocValidityInfo
 import id.walt.issuer2.utils.JsonObjectPathMapper
+import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.verification.MdocCertificateProfile
+import id.walt.mdoc.verification.verifyIssuerAuthentication
+import id.walt.mdoc.verification.verifyMdocCertificateProfile
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.mdoc.issuance.MsoData
@@ -138,6 +142,16 @@ class Issuer2MsoDataWalletFlowTest {
         assertTrue(validity.validUntil - validity.signed in (364.days..366.days))
         assertTwelveHourUtcBoundary(validity.validUntil)
         assertNull(validity.expectedUpdate)
+    }
+
+    @Test
+    fun bundledPidOfferProducesAnAutomaticallyValidPidSigner() = testApplication {
+        installIssuer2WithConfigFiles()
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        val issued = decodeIssuerSigned(apiClient().issueMdocCredential(null, scenario))
+        val document = Document(scenario.credentialConfigurationId, issued, null)
+        verifyIssuerAuthentication(document)
+        assertEquals(MdocCertificateProfile.ETSI_PID, verifyMdocCertificateProfile(document))
     }
 
     @Test
