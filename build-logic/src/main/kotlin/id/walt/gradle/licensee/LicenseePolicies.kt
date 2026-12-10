@@ -80,7 +80,6 @@ object LicenseePolicies {
         "https://raw.githubusercontent.com/korlibs/korge-korlibs/main/LICENSE" to MIT_LICENSE_NAME,
         "https://raw.githubusercontent.com/auth0/java-jwt/master/LICENSE" to MIT_LICENSE_NAME,
         "https://raw.githubusercontent.com/auth0/jwks-rsa-java/master/LICENSE" to MIT_LICENSE_NAME,
-        "https://github.com/jimsch/COSE-JAVA/blob/master/LICENSE" to "BSD-style COSE-JAVA license",
         "https://github.com/stleary/JSON-java/blob/master/LICENSE" to "Public Domain JSON-java license",
         "http://www.creativecommons.org/publicdomain/zero/1.0/" to "CC0-1.0",
         "https://creativecommons.org/publicdomain/zero/1.0/" to "CC0-1.0",

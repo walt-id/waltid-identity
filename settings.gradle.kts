@@ -58,12 +58,10 @@ val modules = listOfNotNull(
         "waltid-credential-mapping",
         "waltid-digital-credentials",
         "waltid-digital-credentials-examples",
-        "waltid-mdoc-credentials",
         "waltid-dif-definitions-parser",
         "waltid-dcql",
         "waltid-status-list",
         "waltid-credential-status",
-        "waltid-verification-policies",
         "waltid-verification-policies2",
         "waltid-verification-policies2-vp",
         "waltid-holder-policies",
@@ -78,7 +76,6 @@ val modules = listOfNotNull(
     ),
 
     * "$libraries:protocols".group(
-        "waltid-openid4vc",
         "waltid-openid4vci",
         "waltid-openid4vci-wallet",
         "waltid-openid4vp",
@@ -117,7 +114,6 @@ val modules = listOfNotNull(
         "waltid-web-data-fetching"
     ),
 
-    "$libraries:waltid-core-wallet",
 
     "$libraries:waltid-did",
     "$libraries:waltid-java-compat",
@@ -130,18 +126,14 @@ val modules = listOfNotNull(
     "$services:waltid-service-events",
 
     // Services based on libs
-    "$services:waltid-issuer-api",
     "$services:waltid-issuer-api2",
-    "$services:waltid-verifier-api",
     "$services:waltid-verifier-api2",
-    "$services:waltid-wallet-api",
     "$services:waltid-wallet-api2",
     "$services:waltid-wallet-migration",
 
     "$services:waltid-etsi-plugtest-cli",
 
     // Service tests
-    "$services:waltid-e2e-tests",
     "$services:waltid-integration-tests",
     "$services:waltid-openid4vp-conformance-runners",
 
