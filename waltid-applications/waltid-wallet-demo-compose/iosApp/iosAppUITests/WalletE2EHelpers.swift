@@ -375,7 +375,7 @@ final class WalletE2EUI {
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
     }
 
-    private func unlockWallet() {
+    func unlockWallet() {
         let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         guard pinInput.waitForExistence(timeout: 10) else { return }
         let creating = app.staticTexts["Step 1 of 2"].exists

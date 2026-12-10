@@ -838,6 +838,17 @@ final class MobileWalletIntegrationTests: XCTestCase {
 
         let credentials = try await wallet.credentials()
         try assertStoredCredentialDisplayData(scenario: scenario, credentials: credentials)
+        let summaries = try await wallet.credentialSummaries()
+        XCTAssertEqual(Set(summaries.map(\.id)), Set(credentialIDs))
+        let summary = try XCTUnwrap(summaries.first)
+        let expected = try XCTUnwrap(credentials.first { $0.id == summary.id })
+        XCTAssertEqual(summary.format, expected.format)
+        XCTAssertEqual(summary.issuer, expected.issuer)
+        let detail = try await wallet.credential(id: summary.id)
+        XCTAssertEqual(detail?.id, summary.id)
+        XCTAssertTrue(detail?.credentialDataJSON == expected.credentialDataJSON, "Single read should return the stored payload")
+        let missing = try await wallet.credential(id: UUID().uuidString)
+        XCTAssertNil(missing)
     }
 
     private func receiveAndPresentDemoCredential(scenarioID: String) async throws {

@@ -9,21 +9,35 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayCapacityExceededException
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.tokens.jwt.JwtHeaderParams
 import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims
 import io.ktor.http.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** Default RFC 9449 DPoP proof verifier supporting ES256 with P-256 keys. */
 class DefaultDPoPProofVerifier(
+    private val proofReplayRepository: ProofReplayRepository,
     private val proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
     private val clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
     private val now: () -> Instant = { Clock.System.now() },
 ) : DPoPProofVerifier {
 
-    private val replayCache = DPoPProofReplayCache(MAX_REPLAY_ENTRIES)
+    constructor(
+        proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
+        clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
+        now: () -> Instant = { Clock.System.now() },
+    ) : this(InMemoryProofReplayRepository(), proofMaxAgeSeconds, clockSkewSeconds, now)
+
+    // Preserve the published no-argument JVM constructor.
+    constructor() : this(InMemoryProofReplayRepository())
 
     private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
@@ -113,9 +127,9 @@ class DefaultDPoPProofVerifier(
 
         val issuedAt = verifiedPayload.longValue(JwtPayloadClaims.ISSUED_AT)
             ?: throw IllegalArgumentException("DPoP proof is missing ${JwtPayloadClaims.ISSUED_AT} claim")
-        val currentTime = now().epochSeconds
-        val earliest = currentTime - proofMaxAgeSeconds - clockSkewSeconds
-        val latest = currentTime + clockSkewSeconds
+        val currentTime = now()
+        val earliest = currentTime.epochSeconds - proofMaxAgeSeconds - clockSkewSeconds
+        val latest = currentTime.epochSeconds + clockSkewSeconds
         require(issuedAt in earliest..latest) { "DPoP proof is outside the accepted age window" }
 
         request.accessToken?.let { accessToken ->
@@ -128,15 +142,32 @@ class DefaultDPoPProofVerifier(
             }
         }
 
-        if (request.accessToken == null) {
-            replayCache.record(
-                thumbprint = thumbprint,
-                jti = jti,
-                now = currentTime,
-                expiresAt = issuedAt + proofMaxAgeSeconds + clockSkewSeconds,
-            )
+        if (request.expectedJwkThumbprint != null && request.expectedJwkThumbprint != thumbprint) {
+            throw DPoPKeyBindingException()
         }
+
+        recordVerifiedProof(thumbprint, jti, issuedAt, currentTime)
         return VerifiedDPoPProof(thumbprint)
+    }
+
+    private suspend fun recordVerifiedProof(thumbprint: String, jti: String, issuedAt: Long, currentTime: Instant) {
+        // The SHA-256 JWK thumbprint has fixed length. The jti may contain arbitrary text.
+        val replayKey = ShaUtils.calculateSha256Base64Url("$thumbprint:$jti")
+        val proofExpiresAt = Instant.fromEpochSeconds(issuedAt + proofMaxAgeSeconds + clockSkewSeconds + 1)
+        // A faster replica or database clock can expire a claim while a slower verifier still accepts the proof.
+        val retainUntil = proofExpiresAt + REPLAY_RETENTION_MARGIN
+        val recorded = try {
+            proofReplayRepository.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, currentTime, retainUntil)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ProofReplayCapacityExceededException) {
+            throw DPoPReplayUnavailableException("DPoP proof replay cache is full", e)
+        } catch (e: Exception) {
+            throw DPoPReplayUnavailableException(cause = e)
+        }
+        require(recorded) { "DPoP proof has already been used" }
+        // A shared store can finish the write after the proof itself has expired.
+        require(now() < proofExpiresAt) { "DPoP proof is outside the accepted age window" }
     }
 
     private fun normalizeTargetUri(value: String): NormalizedTargetUri {
@@ -202,11 +233,16 @@ class DefaultDPoPProofVerifier(
     private companion object {
         const val DEFAULT_PROOF_MAX_AGE_SECONDS = 60L
         const val DEFAULT_CLOCK_SKEW_SECONDS = 15L
+        val REPLAY_RETENTION_MARGIN = 15.seconds
         const val MAX_JTI_LENGTH = 256
-        const val MAX_REPLAY_ENTRIES = 100_000
         const val JWK_USE = "use"
         const val JWK_SIGNATURE_USE = "sig"
         const val JWK_KEY_OPERATIONS = "key_ops"
         const val JWK_VERIFY_OPERATION = "verify"
     }
 }
+
+internal class DPoPReplayUnavailableException(
+    message: String = "DPoP proof replay store is unavailable",
+    cause: Throwable? = null,
+) : IllegalStateException(message, cause)

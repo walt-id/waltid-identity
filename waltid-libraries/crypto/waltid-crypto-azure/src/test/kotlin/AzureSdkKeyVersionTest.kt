@@ -1,7 +1,11 @@
 package id.walt.crypto.keys.azure
 
 import com.azure.core.http.rest.PagedIterable
+import com.azure.core.http.HttpResponse
+import com.azure.core.exception.HttpResponseException
+import com.azure.core.exception.ResourceNotFoundException
 import com.azure.json.JsonProviders
+import com.nimbusds.jose.jwk.JWK
 import com.azure.security.keyvault.keys.KeyClient
 import com.azure.security.keyvault.keys.cryptography.CryptographyAsyncClient
 import com.azure.security.keyvault.keys.cryptography.models.SignResult
@@ -10,10 +14,16 @@ import com.azure.security.keyvault.keys.cryptography.models.VerifyResult
 import com.azure.security.keyvault.keys.models.KeyProperties
 import com.azure.security.keyvault.keys.models.KeyVaultKey
 import id.walt.crypto.exceptions.KeyNotFoundException
+import id.walt.crypto.exceptions.SigningException
+import id.walt.crypto.exceptions.UnauthorizedKeyAccess
+import id.walt.crypto.exceptions.KeyVaultUnavailable
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.KeyManager
+import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto2.algorithms.EcdsaSignatureCodec
 import io.mockk.every
 import io.mockk.mockk
@@ -22,9 +32,11 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import reactor.core.publisher.Mono
 import java.security.MessageDigest
+import java.text.ParseException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -32,6 +44,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.assertIs
 
 class AzureSdkKeyVersionTest {
     private val keyClient = mockk<KeyClient>()
@@ -50,16 +63,68 @@ class AzureSdkKeyVersionTest {
     }
 
     @Test
+    fun `real Azure SDK HSM key JSON is rejected by an unnormalized RFC JWK parser`() = runTest {
+        for (type in listOf(KeyType.secp256r1, KeyType.RSA)) {
+            val publicKey = JWKKey.generate(type).getPublicKey()
+            val hsmType = "${type.jwkKty}-HSM"
+            val remote = remoteKey(ORIGINAL_VERSION, publicKey, hsmType)
+            assertEquals(hsmType, remote.key.keyType.toString())
+            val failure = assertFailsWith<ParseException> { JWK.parse(remote.key.toString()) }
+            assertTrue(failure.message.orEmpty().contains("Unsupported key type"), failure.message)
+        }
+    }
+
+    @Test
+    fun `restored HSM keys resolve their version and sign with the original public key`() = runTest {
+        WaltCryptoAzure.init()
+        for (type in listOf(KeyType.secp256r1, KeyType.RSA)) for (id in listOf(NAME, "keys/$NAME")) {
+            val original = JWKKey.generate(type)
+            val publicKey = original.getPublicKey()
+            val message = """{"sub":"azure-hsm-regression"}""".encodeToByteArray()
+            val digest = MessageDigest.getInstance("SHA-256").digest(message)
+            val originalSignature = original.signRaw(message)
+            val azureSignature = if (type == KeyType.RSA) originalSignature else EcdsaSignatureCodec.derToP1363(originalSignature, 32)
+            val algorithm = if (type == KeyType.RSA) SignatureAlgorithm.RS256 else SignatureAlgorithm.ES256
+            every { keyClient.getKey(NAME) } returns remoteKey(ORIGINAL_VERSION, publicKey, "${type.jwkKty}-HSM")
+            every { cryptoClient.sign(algorithm, digest) } returns Mono.just(mockk<SignResult> {
+                every { signature } returns azureSignature
+            })
+
+            // Serialize and restore the configured key, as an issuer restart does.
+            val encoded = KeySerialization.serializeKey(stored(publicKey, id))
+            val restored = assertIs<AzureKey>(KeyManager.resolveSerializedKey(encoded))
+            assertEquals(id, restored.id)
+            assertTrue(publicKey.verifyRaw(restored.signRaw(message), message).isSuccess)
+            assertEquals(publicKey.getThumbprint(), restored.getPublicKey().getThumbprint())
+            val localJws = original.signJws(message).split('.')
+            val jwsDigest = MessageDigest.getInstance("SHA-256").digest("${localJws[0]}.${localJws[1]}".encodeToByteArray())
+            every { cryptoClient.sign(algorithm, jwsDigest) } returns Mono.just(mockk<SignResult> {
+                every { signature } returns localJws[2].decodeFromBase64Url()
+            })
+            assertTrue(publicKey.verifyJws(restored.signJws(message)).isSuccess)
+        }
+    }
+
+    @Test
     fun `restored signing key follows its original public key after rotation`() = runTest {
+        assertOriginalVersionAfterRotation("EC")
+    }
+
+    @Test
+    fun `restored HSM signing key follows its original public key after rotation`() = runTest {
+        assertOriginalVersionAfterRotation("EC-HSM")
+    }
+
+    private suspend fun assertOriginalVersionAfterRotation(azureType: String) {
         val original = JWKKey.generate(KeyType.secp256r1)
         val rotated = JWKKey.generate(KeyType.secp256r1)
         val publicKey = original.getPublicKey()
         val message = "after Azure rotation".encodeToByteArray()
         val digest = MessageDigest.getInstance("SHA-256").digest(message)
         val rawSignature = EcdsaSignatureCodec.derToP1363(original.signRaw(message), 32)
-        every { keyClient.getKey(NAME) } returns remoteKey("version-2", rotated.getPublicKey())
+        every { keyClient.getKey(NAME) } returns remoteKey("version-2", rotated.getPublicKey(), azureType)
         every { keyClient.listPropertiesOfKeyVersions(NAME) } returns keyVersions("version-2", ORIGINAL_VERSION)
-        every { keyClient.getKey(NAME, ORIGINAL_VERSION) } returns remoteKey(ORIGINAL_VERSION, publicKey)
+        every { keyClient.getKey(NAME, ORIGINAL_VERSION) } returns remoteKey(ORIGINAL_VERSION, publicKey, azureType)
         every { cryptoClient.sign(SignatureAlgorithm.ES256, digest) } returns Mono.just(mockk<SignResult> {
             every { signature } returns rawSignature
         })
@@ -70,6 +135,47 @@ class AzureSdkKeyVersionTest {
         assertTrue(publicKey.verifyRaw(signature, message).isSuccess)
         assertTrue(rotated.getPublicKey().verifyRaw(signature, message).isFailure)
         verify(exactly = 1) { KeyVaultClientFactory.cryptoClient(VAULT, NAME, ORIGINAL_VERSION) }
+    }
+
+    @Test
+    fun `SDK public key fetch handles software and HSM keys`() = runTest {
+        for (type in listOf(KeyType.secp256r1, KeyType.secp256k1, KeyType.RSA)) for (hsm in listOf(false, true)) {
+            val publicKey = JWKKey.generate(type).getPublicKey()
+            every { keyClient.getKey(NAME) } returns remoteKey(ORIGINAL_VERSION, publicKey,
+                type.jwkKty + if (hsm) "-HSM" else "")
+            val loaded = AzureKey(AzureKeyMetadataSDK(AzureSDKAuth(VAULT)), "keys/$NAME", _keyType = type).getPublicKey()
+            assertEquals(type, loaded.keyType)
+            assertEquals(publicKey.getThumbprint(), loaded.getThumbprint())
+        }
+    }
+
+    @Test
+    fun `signing failure preserves the SDK exception message and cause`() = runTest {
+        val publicKey = JWKKey.generate(KeyType.secp256r1).getPublicKey()
+        val cause = IllegalStateException("Azure diagnostic")
+        every { keyClient.getKey(NAME) } throws cause
+        val failure = assertFailsWith<SigningException> { stored(publicKey).signRaw(byteArrayOf(1)) }
+        assertTrue(failure.message.orEmpty().contains("Azure diagnostic"))
+        assertTrue(failure.cause is IllegalStateException)
+        assertEquals(cause.message, failure.cause?.message)
+    }
+
+    @Test
+    fun `missing keys and vault access failures keep their domain exceptions`() = runTest {
+        val publicKey = JWKKey.generate(KeyType.secp256r1).getPublicKey()
+        for (status in listOf(404, 403, 503)) {
+            val response = mockk<HttpResponse> { every { statusCode } returns status }
+            val cause = if (status == 404) ResourceNotFoundException("not found", response)
+            else HttpResponseException("vault error", response)
+            every { keyClient.getKey(NAME) } throws cause
+            val failure = assertFailsWith<Exception> { stored(publicKey).signRaw(byteArrayOf(1)) }
+            when (status) {
+                404 -> assertIs<KeyNotFoundException>(failure)
+                403 -> assertIs<UnauthorizedKeyAccess>(failure)
+                else -> assertIs<KeyVaultUnavailable>(failure)
+            }
+            assertEquals(cause.message, failure.cause?.message)
+        }
     }
 
     @Test
@@ -109,15 +215,19 @@ class AzureSdkKeyVersionTest {
         sent.forEach { assertContentEquals(raw, it) }
     }
 
-    private fun stored(publicKey: Key) = AzureKey(
+    private fun stored(publicKey: Key, id: String = NAME) = AzureKey(
         AzureKeyMetadataSDK(AzureSDKAuth(VAULT)),
-        NAME,
+        id,
         DirectSerializedKey(publicKey),
-        KeyType.secp256r1,
+        publicKey.keyType,
     )
 
-    private suspend fun remoteKey(version: String, publicKey: Key): KeyVaultKey {
-        val jwk = JsonObject(publicKey.exportJWKObject() + ("kid" to JsonPrimitive("$VAULT/keys/$NAME/$version")))
+    private suspend fun remoteKey(version: String, publicKey: Key, azureType: String = publicKey.keyType.jwkKty): KeyVaultKey {
+        val jwk = JsonObject(publicKey.exportJWKObject() + mapOf(
+            "kid" to JsonPrimitive("$VAULT/keys/$NAME/$version"),
+            "kty" to JsonPrimitive(azureType),
+            "key_ops" to JsonArray(listOf(JsonPrimitive("sign"), JsonPrimitive("verify"))),
+        ) + if (publicKey.keyType == KeyType.secp256k1) mapOf("crv" to JsonPrimitive("P-256K")) else emptyMap())
         return JsonProviders.createReader("""{"key":$jwk,"attributes":{"enabled":true}}""")
             .use { KeyVaultKey.fromJson(it) }
     }

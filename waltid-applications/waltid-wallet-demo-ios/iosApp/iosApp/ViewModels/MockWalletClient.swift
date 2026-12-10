@@ -1,5 +1,6 @@
 import Foundation
 #if DEBUG
+import notify
 @testable import WalletSDK
 #else
 import WalletSDK
@@ -166,7 +167,38 @@ actor MockWalletClient: WalletClient {
         return storedCredentials
     }
 
-    func listDeferredIssuance() async throws -> [DeferredCredential] { [] }
+    #if DEBUG
+    private let receiptRefreshSignal = ProcessInfo.processInfo.environment["E2E_MOCK_RECEIPT_REFRESH_SIGNAL"]
+    private let pendingReceipt = DeferredCredential(id: "pending", credentialConfigurationID: "ExampleCredential",
+        intervalSeconds: nil, status: .awaitingIssuer)
+    private var returnedPendingReceipt = false
+
+    private func receiptCredential(named name: String) -> Credential {
+        Credential(id: "cred-1", format: "jwt_vc_json", issuer: "Example Issuer", subject: nil,
+            label: "Example Credential", addedAt: nil, credentialDataJSON: #"{"given_name":"\#(name)"}"#)
+    }
+    #endif
+
+    func listDeferredIssuance() async throws -> [DeferredCredential] {
+        #if DEBUG
+        if let receiptRefreshSignal, !storedCredentials.isEmpty {
+            if returnedPendingReceipt {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    var token: Int32 = 0
+                    let result = notify_register_dispatch(receiptRefreshSignal, &token, .main) { receivedToken in
+                        notify_cancel(receivedToken)
+                        continuation.resume()
+                    }
+                    if result != NOTIFY_STATUS_OK { continuation.resume(throwing: POSIXError(.EINVAL)) }
+                }
+                storedCredentials = [receiptCredential(named: "Grace")]
+            }
+            returnedPendingReceipt = true
+            return [pendingReceipt]
+        }
+        #endif
+        return []
+    }
 
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession {
         try await delayOperation()
@@ -214,6 +246,12 @@ actor MockWalletClient: WalletClient {
                     signingApprovalRequired: true),
                 storedCredentialIDs: [], deferredCredentials: [])
         }
+        #if DEBUG
+        if receiptRefreshSignal != nil {
+            storedCredentials = [receiptCredential(named: "Ada")]
+            return .deferred(sessionID: sessionID, storedCredentialIDs: storedCredentials.map(\.id), credentials: [pendingReceipt])
+        }
+        #endif
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
         return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
     }

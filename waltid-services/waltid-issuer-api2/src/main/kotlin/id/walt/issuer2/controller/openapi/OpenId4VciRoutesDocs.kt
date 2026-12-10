@@ -9,6 +9,7 @@ import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.requests.credential.encryption.CredentialEncryptionProfile
 import id.walt.openid4vci.responses.challenge.AttestationChallengeResponse
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
+import io.github.smiley4.ktoropenapi.config.ResponseConfig
 import io.github.smiley4.ktoropenapi.config.RouteConfig
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -16,6 +17,23 @@ import io.ktor.http.HttpHeaders
 import kotlinx.serialization.json.JsonObject
 
 object OpenId4VciRoutesDocs {
+    internal val replayUnavailable: ResponseConfig.() -> Unit = {
+        description = "Issuer2 could not record the DPoP proof. Retry with a fresh proof."
+        body<OAuthError> {
+            example("Replay protection unavailable") {
+                value = OAuthError("temporarily_unavailable", "DPoP proof replay store is unavailable")
+            }
+        }
+    }
+
+    internal val protectedResourceUnauthorized: ResponseConfig.() -> Unit = {
+        description = "Access token or DPoP proof is missing or invalid."
+        header<String>(HttpHeaders.WWWAuthenticate) {
+            description = """Bearer or DPoP authentication challenge. A reused proof returns DPoP error="invalid_dpop_proof"."""
+        }
+        body<OAuthError>()
+    }
+
     // RFC 7636 Appendix B; examples only. Wallets generate a fresh verifier for each authorization.
     const val PKCE_VERIFIER_EXAMPLE = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     val pkceAuthorizationExample: Map<String, List<String>> = mapOf(
@@ -199,10 +217,7 @@ object OpenId4VciRoutesDocs {
                     }
                 }
             }
-            HttpStatusCode.ServiceUnavailable to {
-                description = "DPoP replay protection is temporarily at capacity. Retry later with a fresh proof."
-                body<OAuthError>()
-            }
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
             HttpStatusCode.InternalServerError to {
                 description = "PAR processing failed"
                 body<OAuthError>()
@@ -273,10 +288,7 @@ object OpenId4VciRoutesDocs {
                 description = "Client authentication failed"
                 body<OAuthError>()
             }
-            HttpStatusCode.ServiceUnavailable to {
-                description = "DPoP replay protection is temporarily at capacity. Retry later with a fresh proof."
-                body<OAuthError>()
-            }
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
             HttpStatusCode.InternalServerError to {
                 description = "Token processing failed"
                 body<OAuthError>()
@@ -434,10 +446,7 @@ object OpenId4VciRoutesDocs {
                 description = "Invalid credential request or issuance denied by the issuer"
                 body<CredentialError>()
             }
-            HttpStatusCode.Unauthorized to {
-                description = "Credential authorization failed"
-                body<OAuthError>()
-            }
+            HttpStatusCode.Unauthorized to protectedResourceUnauthorized
             HttpStatusCode.Forbidden to {
                 description = "Credential access is insufficiently scoped"
                 body<OAuthError>()
@@ -450,6 +459,7 @@ object OpenId4VciRoutesDocs {
                 description = "Credential processing failed"
                 body<OAuthError>()
             }
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
         }
     }
 
@@ -481,10 +491,8 @@ object OpenId4VciRoutesDocs {
                 description = "Invalid notification request or notification id"
                 body<NotificationError>()
             }
-            HttpStatusCode.Unauthorized to {
-                description = "Access token is missing or invalid. The response body is an OAuth error and WWW-Authenticate challenges with the presented scheme, Bearer or DPoP."
-                body<OAuthError>()
-            }
+            HttpStatusCode.Unauthorized to protectedResourceUnauthorized
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
         }
     }
 

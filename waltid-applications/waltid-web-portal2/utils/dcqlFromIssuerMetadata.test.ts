@@ -159,26 +159,32 @@ test("PID defaults to family name, given name, and birth date", () => {
   );
 });
 
-test("mDL exact age can be selected but is omitted from default requests", () => {
+test("mDL claims absent from the demo credential remain selectable but unchecked", () => {
+  const namespace = "org.iso.18013.5.1";
+  const issued = ["family_name", "portrait", "age_birth_year", "age_over_18"];
+  const optional = [
+    "age_in_years",
+    "signature_usual_mark",
+    "biometric_template_face",
+    "biometric_template_finger",
+    "biometric_template_signature_sign",
+    "biometric_template_iris",
+  ];
+  const claims = [...issued, ...optional].map((name) => ({ path: [namespace, name] }));
   const configuration = {
     format: "mso_mdoc",
     doctype: "org.iso.18013.5.1.mDL",
-    credential_metadata: {
-      claims: [
-        { path: ["org.iso.18013.5.1", "family_name"] },
-        { path: ["org.iso.18013.5.1", "portrait"] },
-        { path: ["org.iso.18013.5.1", "age_in_years"] },
-      ],
-    },
+    credential_metadata: { claims },
   };
 
-  assert.deepEqual(defaultSelectedClaimIds(configuration, "isoMdl"), [
-    "org.iso.18013.5.1.family_name",
-    "org.iso.18013.5.1.portrait",
-  ]);
-  assert.ok(claimsFromIssuerMetadata(configuration).some(
-    (claim) => claim.id === "org.iso.18013.5.1.age_in_years",
-  ));
+  assert.deepEqual(
+    defaultSelectedClaimIds(configuration, "isoMdl"),
+    issued.map((name) => `${namespace}.${name}`),
+  );
+  assert.deepEqual(
+    claimsFromIssuerMetadata(configuration).map((claim) => claim.path),
+    claims.map((claim) => claim.path),
+  );
 });
 
 const pidPaths = [

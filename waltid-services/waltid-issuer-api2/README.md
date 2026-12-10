@@ -656,6 +656,27 @@ type = "redis"
 nodes = [{ host = "127.0.0.1", port = 6379 }]
 ```
 
+For DPoP replay protection across replicas, configure the same issuer base URL and
+Redis or Redis Cluster backend on every replica. Keep the clocks on all replicas
+and Redis nodes within 15 seconds of one another. Issuer2 derives a replay key from
+the verified DPoP key thumbprint and the proof's `jti`. It retains the record
+for 15 seconds after the proof expires to cover that clock difference.
+Use Redis `maxmemory-policy noeviction` so live replay records survive memory pressure.
+A Redis or Redis Cluster replica can be missing acknowledged replay records after promotion.
+If you cannot confirm that it has all acknowledged writes, return HTTP 503 at ingress for
+DPoP requests and requests authenticated with client attestation (including attestation-only
+refreshes) before the promoted replica serves them. Take the former primary out of service.
+From its last possible proof acceptance, allow for the longer of the configured DPoP and
+attestation proof lifetimes, including allowed future issuance times and clock skew. Reopen
+traffic after the last second in which any issuer replica could still accept either proof.
+See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
+In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
+Use a fresh DPoP proof for each credential request, deferred poll, and notification
+retry. A repeated proof returns `401 invalid_dpop_proof` with a DPoP challenge.
+If replay storage is unavailable or full, wallets should use HTTP 503 to recognize
+a temporary outage and retry with a fresh proof. On these three endpoints,
+`temporarily_unavailable` in the JSON body is an Issuer2-specific diagnostic.
+
 The issuer2 `check` and `build` tasks run the Redis repository tests in a separate test JVM.
 Start Docker before running them. Testcontainers starts and stops Redis 7 for the suite.
 Run the Redis suite on its own with `./gradlew :waltid-services:waltid-issuer-api2:redisTest`.
@@ -930,9 +951,18 @@ Discovery exposes the setting as `require_pushed_authorization_requests`.
 
 When required, POST the authorization parameters to `/par`, then open `/authorize`
 with `client_id` and the returned `request_uri`. References expire after 90 seconds by default.
-Login callbacks use the saved authorization request without redeeming the reference again.
+The wallet can reopen a valid URI before completing login. Each visit has its own login state and expires at the earlier of the issuance session expiry and ten minutes after that visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
+The first approval or explicit denial consumes the reference across all visits.
+Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
 
-**Upgrade:** no migration is provided. Old PAR entries are rejected unless explicitly
+When upgrading replicas that share Redis, stop the old replicas from writing PARs and
+drain them from authorization, callback, and session traffic. Before accepting browser
+visits on upgraded replicas, wait the longest configured old `expires_in` after the
+last old PAR write, plus any clock skew. Old Redis records can expire during an
+accepted login because their storage TTL ends at the public URI deadline.
+Wallets with outstanding PAR logins must start with a fresh `/par` request.
+
+**Upgrade:** no migration is provided. Old raw-map PAR entries are rejected unless explicitly
 migrated to valid typed records preserving client binding, authentication information,
 and original expiry. Otherwise, clients must submit a new PAR request. Unmigrated
 raw-map authorization sessions are closed and must restart. Old unbound login links
@@ -993,6 +1023,26 @@ OAuth errors, and explicitly configured anonymous pre-authorized requests remain
 Attestation challenges are separate from credential proof `c_nonce` values from `/nonce`;
 neither can substitute for the other.
 
+## Retrying a refresh after a lost response
+
+If the wallet loses the response to an ordinary sender-constrained refresh, retry the
+token endpoint with the same refresh token while it is still valid. Sign a fresh proof
+with a new `jti` for each required proof type. For DPoP, use the original DPoP key.
+For client attestation, present a valid attestation for the original client-instance key
+and sign a fresh attestation PoP with that key. A successful retry returns an access
+token and the same refresh token with its original expiry.
+
+An unbound bearer refresh token rotates on successful refresh. Save the replacement
+when it arrives. If the issuer already rotated the token and the wallet lost the response,
+the wallet needs a new grant. The first attested refresh of an unbound token also rotates
+it and binds the replacement to the verified client-instance key.
+
+If the issuer starts requiring client attestation while the wallet holds a DPoP-only
+refresh token, omitting the attestation returns HTTP 401 `invalid_client` before the
+issuer processes the refresh grant. If both the DPoP proof and client attestation
+validate, the issuer returns HTTP 400 `invalid_grant` because the existing grant is
+DPoP-only. Obtain a new grant under the issuer’s current authentication policy. A new
+grant is also needed if the bound key is lost or replaced, or the refresh token has expired.
 
 ## Deferred issuance
 

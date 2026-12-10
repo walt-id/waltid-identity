@@ -11,6 +11,8 @@ import kotlin.time.Instant
  **/
 interface AuthorizationRequest {
     val id: String
+    /** Server-assigned PAR reference persisted across login. */
+    val pushedRequestId: String? get() = null
     val requestedAt: Instant
     val client: Client
     val responseTypes: Set<String>
@@ -39,7 +41,7 @@ interface AuthorizationRequest {
     fun withAuthenticatedClient(authenticatedClient: AuthenticatedClient?): AuthorizationRequest
     /** Carries validated DPoP state while retaining the original request for endpoint handlers. */
     fun withDpopBinding(dpopBinding: DPoPBinding): AuthorizationRequest =
-        AuthorizationRequestWithDpopBinding(this, dpopBinding)
+        AuthorizationRequestWithBindings(this, dpopBinding)
 
     fun didHandleAllResponseTypes(): Boolean =
         responseTypes.isNotEmpty() && responseTypes.all { handledResponseTypes.contains(it) }

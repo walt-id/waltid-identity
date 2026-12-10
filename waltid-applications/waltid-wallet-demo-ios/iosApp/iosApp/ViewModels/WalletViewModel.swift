@@ -102,6 +102,7 @@ class WalletViewModel: ObservableObject {
     let proximityPresentation: ProximityPresentationViewModel
     let readerTrustSettings: DemoReaderTrustSettingsController
     @Published var identityScreen: WalletIdentityScreenModel?
+    let providerStore: DemoProviderStore?
     @Published private(set) var credentialStatuses: [String: CredentialStatus] = [:]
     @Published private(set) var credentialStatusReadState = CredentialStatusReadState.loading
     var credentialStatusAvailable: Bool { credentialStatusReadState == .available }
@@ -156,7 +157,13 @@ class WalletViewModel: ObservableObject {
     @Published var did = ""
     @Published var keyID = ""
     @Published var publicJWK = ""
-    @Published var credentials: [Credential] = [] { didSet { scheduleCredentialStatusCheck() } }
+    private(set) var credentialRevision: UInt = 0
+    @Published var credentials: [CredentialSummary] = [] {
+        didSet {
+            credentialRevision &+= 1
+            scheduleCredentialStatusCheck()
+        }
+    }
     @Published var statusMessage = WalletStatusText.startingWallet
     @Published var isLoading = false { didSet { if !isLoading { scheduleCredentialStatusCheck() } } }
     @Published var isError = false
@@ -323,8 +330,12 @@ class WalletViewModel: ObservableObject {
         return normalizedCode.count == length
     }
 
-    var receivedCredentials: [Credential] {
-        var credentialsByID: [String: Credential] = [:]
+    func credential(id: String) async throws -> Credential? {
+        try await walletClient.credential(id: id)
+    }
+
+    var receivedCredentials: [CredentialSummary] {
+        var credentialsByID: [String: CredentialSummary] = [:]
         credentials.forEach { credential in
             credentialsByID[credential.id] = credential
         }
@@ -413,7 +424,7 @@ class WalletViewModel: ObservableObject {
             do {
                 let removed = try await walletClient.deleteCredential(id: id)
                 guard removed else { return }
-                credentials = try await walletClient.credentials()
+                credentials = try await walletClient.credentialSummaries()
                 reconcileIdentityDocumentRegistrations()
                 if presentationReview != nil {
                     discardPresentationPreviewIfPresent()
@@ -429,7 +440,16 @@ class WalletViewModel: ObservableObject {
         }
     }
 
+    enum ResetState: Equatable {
+        case resetting
+        case failed(String)
+    }
+
+    @Published private(set) var resetState: ResetState?
+
     func resetWallet() {
+        guard resetState != .resetting else { return }
+        resetState = .resetting
         access.cancelAttempt()
         receiveTask?.cancel()
         paymentConsentTask?.cancel()
@@ -441,10 +461,16 @@ class WalletViewModel: ObservableObject {
             cancelActiveWalletOperations()
             do {
                 await proximityPresentation.closeAndAwait()
+                try providerStore?.beginReset()
                 try await deleteWalletAndReconcileBackground()
+                if let providerStore {
+                    try providerStore.finishReset(clearPin: access.reset)
+                } else {
+                    try access.reset()
+                }
                 identityScreen = nil
-                access.reset()
                 clearWalletState()
+                resetState = nil
                 refreshBiometricSigningAvailability()
                 reconcileIdentityDocumentRegistrations()
             } catch {
@@ -452,7 +478,9 @@ class WalletViewModel: ObservableObject {
                 // present the old identity and credentials as a usable wallet.
                 identityScreen = nil
                 clearWalletState()
-                setError(WalletStatusText.failure(WalletStatusText.resetWalletFailed, error))
+                let message = WalletStatusText.failure(WalletStatusText.resetWalletFailed, error)
+                resetState = .failed(message)
+                setError(message)
             }
         }
     }
@@ -745,6 +773,7 @@ class WalletViewModel: ObservableObject {
     }
 
     func lock() {
+        identityScreen?.forgetDraftSession()
         cancelCredentialStatusWork()
         externalFlow = nil
         selectedTab = .credentials
@@ -947,6 +976,7 @@ class WalletViewModel: ObservableObject {
         signingProtectionMode: WalletDemoSigningProtectionMode = .disabled,
         signingProtectionStore: (any WalletDemoSigningProtectionStore)? = nil,
         walletClient: (any WalletClient)? = nil,
+        providerStore: DemoProviderStore? = nil,
         proximityWalletClient: (any ProximityWalletClient)? = nil,
         backgroundStatusScheduler: WalletDemoBackgroundStatusScheduler? = nil,
         readerTrustSettingsPersistence: (any DemoReaderTrustSettingsPersistence)? = nil,
@@ -969,14 +999,22 @@ class WalletViewModel: ObservableObject {
         } else {
             transactionDataProfiles = TransactionDataProfilesConfiguration(profiles: [])
         }
-        let configuration = WalletConfiguration(
+        let accessStore = pinStore ?? (
+            walletClient == nil
+                ? UserDefaultsDemoPinStore(walletID: walletID)
+                : InMemoryDemoPinStore()
+        )
+        let providers = providerStore ?? (walletClient == nil ? DemoProviderStore(walletID: walletID) : nil)
+        self.providerStore = providers
+        let legacy = accessStore.hasPin && providers?.hasRecord == false
+        var configuration = WalletConfiguration(
             walletID: walletID,
-            attestation: Self.attestationConfiguration(
+            attestation: legacy ? Self.attestationConfiguration(
                 baseUrl: attestationBaseUrl,
                 attesterPath: attestationAttesterPath,
                 bearerToken: attestationBearerToken,
                 hostHeader: attestationHostHeader
-            ),
+            ) : nil,
             clientIDTrustConfiguration: DemoClientIdTrust.clientIDTrustConfiguration,
             transactionDataProfiles: transactionDataProfiles.profiles,
             paymentCredentialIssuers: [
@@ -1001,6 +1039,12 @@ class WalletViewModel: ObservableObject {
                     accessGroup: Self.crossProcessAccessConfiguration().keychainAccessGroup)]),
             keyAttestationProvider: DemoKeyAttestationProviders()
         )
+        if let providers {
+            configuration.walletProviderSource = {
+                if legacy && !providers.hasRecord { return nil }
+                return try providers.connection()
+            }
+        }
         let resolvedWalletClient = walletClient ?? SDKWalletClient(configuration: configuration)
         self.signingProtectionMode = signingProtectionMode
         selectedSigningProtection = selectedProtection
@@ -1037,11 +1081,6 @@ class WalletViewModel: ObservableObject {
         self.identityDocumentRegistrationUpdate = identityDocumentRegistrationUpdate ?? {
             try await Self.defaultIdentityDocumentRegistrationUpdate()
         }
-        let accessStore = pinStore ?? (
-            walletClient == nil
-                ? UserDefaultsDemoPinStore(walletID: walletID)
-                : InMemoryDemoPinStore()
-        )
         let accessBiometrics = biometricAuthenticator ?? (
             walletClient == nil
                 ? LocalAuthenticationBiometricAuthenticator()
@@ -1052,6 +1091,7 @@ class WalletViewModel: ObservableObject {
         access.beforeSetupSave = { [weak self] in
             guard let self else { return }
             let selection = self.signingProtectionMode.resolve(self.selectedSigningProtection)
+            self.providerStore?.beginSetup()
             self.signingProtectionStore.save(selection)
             self.selectedSigningProtection = selection
         }
@@ -1064,6 +1104,7 @@ class WalletViewModel: ObservableObject {
         accessObservation = access.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         refreshBiometricAvailability()
         refreshBiometricSigningAvailability()
+        if providers?.isResetting == true { resetWallet() }
     }
 
     private static func resolveTransactionDataProfiles(from urlString: String?) -> TransactionDataProfilesConfiguration {
@@ -1215,7 +1256,7 @@ class WalletViewModel: ObservableObject {
     }
 
     func prepareExternalFlow() {
-        guard case let .pending(url, kind) = externalFlow, auth == .unlocked, isReady, !isLoading else { return }
+        guard resetState == nil, case let .pending(url, kind) = externalFlow, auth == .unlocked, isReady, !isLoading else { return }
         externalFlow = .active(url, kind)
         switch kind {
         case .offer: previewOffer()
@@ -1483,7 +1524,7 @@ class WalletViewModel: ObservableObject {
 
     private func completeIssuanceOutcome(
         _ rawOutcome: IssuanceOutcome,
-        previousCredentials: [Credential],
+        previousCredentials: [CredentialSummary],
         request: ReceiveRequest
     ) async throws {
         try Task.checkCancellation()
@@ -1513,7 +1554,7 @@ class WalletViewModel: ObservableObject {
             issuanceReceipt = IssuanceReceipt(issuer: issuer, pendingIDs: Set(deferred.map(\.id)))
             receiveCompleted = false
             if !storedIDs.isEmpty {
-                let refreshed = try await walletClient.credentials()
+                let refreshed = try await walletClient.credentialSummaries()
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
                 credentials = refreshed
@@ -1552,7 +1593,7 @@ class WalletViewModel: ObservableObject {
                 txCode = ""
             }
             if !storedIDs.isEmpty {
-                let refreshed = try await walletClient.credentials()
+                let refreshed = try await walletClient.credentialSummaries()
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
                 credentials = refreshed
@@ -1563,8 +1604,8 @@ class WalletViewModel: ObservableObject {
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
         var detailsError: String? = nil
-        let refreshedCredentials: [Credential]
-        do { refreshedCredentials = try await walletClient.credentials() }
+        let refreshedCredentials: [CredentialSummary]
+        do { refreshedCredentials = try await walletClient.credentialSummaries() }
         catch is CancellationError { throw CancellationError() }
         catch {
             refreshedCredentials = credentials
@@ -1637,8 +1678,8 @@ class WalletViewModel: ObservableObject {
                 switch outcome {
                 case let .stored(_, credentialIDs):
                     var detailsError: String? = nil
-                    let refreshedCredentials: [Credential]
-                    do { refreshedCredentials = try await walletClient.credentials() }
+                    let refreshedCredentials: [CredentialSummary]
+                    do { refreshedCredentials = try await walletClient.credentialSummaries() }
                     catch is CancellationError { throw CancellationError() }
                     catch {
                         refreshedCredentials = credentials
@@ -1666,7 +1707,7 @@ class WalletViewModel: ObservableObject {
                     }
                 case let .deferred(_, storedIDs, pending):
                     if !storedIDs.isEmpty {
-                        let refreshed = try await walletClient.credentials()
+                        let refreshed = try await walletClient.credentialSummaries()
                         try Task.checkCancellation()
                         guard isCurrent(request) else { return }
                         credentials = refreshed
@@ -1686,7 +1727,7 @@ class WalletViewModel: ObservableObject {
                     lastReceivedCredentialIDs = receivedIDs(storedIDs)
                     issuanceReceipt = receipt(pending, problem: error)
                     if !storedIDs.isEmpty {
-                        let refreshed = try await walletClient.credentials()
+                        let refreshed = try await walletClient.credentialSummaries()
                         try Task.checkCancellation()
                         guard isCurrent(request) else { return }
                         credentials = refreshed
@@ -1718,7 +1759,7 @@ class WalletViewModel: ObservableObject {
         receiveTask = Task {
             do {
                 let pending = try await walletClient.listDeferredIssuance()
-                let refreshed = try await walletClient.credentials()
+                let refreshed = try await walletClient.credentialSummaries()
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
                 credentials = refreshed
@@ -2106,7 +2147,7 @@ class WalletViewModel: ObservableObject {
     }
 
     private func bootstrapIfNeeded() {
-        guard !isReady else { return }
+        guard resetState == nil, !isReady else { return }
         bootstrap(signingProtection: selectedSigningProtection)
     }
 
@@ -2133,13 +2174,15 @@ class WalletViewModel: ObservableObject {
         requiredAppliedSigningProtection: WalletDemoSigningProtection? = nil
     ) async throws {
         if let service = try await walletClient.signingIdentityManager() {
-            let model = identityScreen ?? WalletIdentityScreenModel(service: service, preferredAuthorization: signingProtection.authorizationPolicy) { [weak self] in
+            let model = identityScreen ?? WalletIdentityScreenModel(service: service, preferredAuthorization: signingProtection.authorizationPolicy,
+                providerStore: providerStore) { [weak self] in
                 guard let self else { return }
                 self.bootstrap(signingProtection: self.selectedSigningProtection)
             }
             identityScreen = model
             await model.refresh()
             guard model.identity != nil else { isReady = false; return }
+            try providerStore?.finishSetup()
         }
         logE2E("Opening selected wallet identity")
         let result = try await walletClient.bootstrap(signingProtection: signingProtection)
@@ -2155,7 +2198,7 @@ class WalletViewModel: ObservableObject {
         }
 
         logE2E("Bootstrap: calling wallet.credentials()")
-        let list = try await walletClient.credentials()
+        let list = try await walletClient.credentialSummaries()
         logE2E("Bootstrap: listCredentials returned \(list.count) credentials")
 
         did = result.did
@@ -2338,8 +2381,8 @@ class WalletViewModel: ObservableObject {
 
     private static func resolvedReceivedCredentialIDs(
         returnedCredentialIDs: [String],
-        previousCredentials: [Credential],
-        refreshedCredentials: [Credential]
+        previousCredentials: [CredentialSummary],
+        refreshedCredentials: [CredentialSummary]
     ) -> [String] {
         if !returnedCredentialIDs.isEmpty {
             return returnedCredentialIDs.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }

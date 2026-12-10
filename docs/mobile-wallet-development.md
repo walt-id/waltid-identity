@@ -108,15 +108,17 @@ Enable only the platform builds your machine can support. Android requires an An
 
 ## Wallet provider
 
-The sample apps leave the Enterprise Wallet Provider unset. They do not call `https://org4.enterprise.demo.walt.id` or `org4.demo.wallet-provider`. That hosted service is not provisioned. Ordinary Portal2 issuance and presentation are unchanged.
+The Android and iOS Compose demos and native Swift demo offer **Wallet Provider** as the fourth setting after PIN confirmation. Leave **No Wallet Provider** selected for ordinary issuance, use a named deployment preset, or add a compatible provider. See [demo configuration](../waltid-applications/waltid-wallet-demo-compose/README.md#wallet-provider-setup) for the public fields on both platforms.
 
-With no provider configured:
+A provider must implement the [Wallet Units API](https://docs.walt.id/enterprise-stack/services/wallet-provider-service/wallet-units). The demos request combined wallet-instance and key attestations (`wia_ka`). The SDK also supports `wia` and `ka` individually. The provider assigns the unit ID on activation. Its client keeps the binding in memory. Opening another wallet handle can activate another unit, including through Android Credential Manager.
 
-- An issuer that does not require attestation never calls a wallet provider.
-- An issuer that allows anonymous pre-authorized access can still redeem the token. If it also requires a key attestation, issuance stops before the credential request and stores nothing.
-- An issuer whose only token method is `attest_jwt_client_auth`, and which does not allow anonymous access, still receives a token request without a wallet instance attestation. The issuer rejects it, and nothing is stored.
+Existing wallets without a saved choice retain their previous configuration, including any direct attester override. On new or reset demo wallets, the explicit choice supersedes those legacy overrides. Choosing **No Wallet Provider** keeps the dedicated test key routes available.
 
-Point a wallet at a test environment with `baseUrl` (Enterprise API origin), `servicePath` (`organization.tenant.service`), and `bearerToken` (an Enterprise session token). An empty bearer sends no `Authorization` header, and the provider rejects the call. `composition` must match that provider: `wia_ka` (default), `wia`, or `ka`. A `ka` provider is used only for key attestations. The unit id lasts for the wallet process; restarting the app activates another unit.
+An authorization server advertising client attestation can trigger a wallet-instance request. An issuer requiring proof-key attestation triggers the separate key route. The [exact ITB and EUDI test routes](../waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/README.md) take priority for that key. Missing required attestation or rejected authentication stops issuance. A key-only provider can still work with anonymous pre-authorized access if the issuer allows it.
+
+### Fixed provider
+
+Use a provisioned origin and service path. The historical hosted demo constants point to an unprovisioned service. Obtain any session separately and keep it out of builds, logs and source control.
 
 Kotlin:
 
@@ -146,15 +148,38 @@ WalletConfiguration(
 )
 ```
 
-The Compose demo turns this on through `DemoWalletConfig`. `walletProviderEnabled` stays `false`. Set it to `true` and supply the test URL, service path, and bearer. The enabled config always uses composition `wia_ka`.
+### Choose during onboarding
 
-| App | Where to set it |
-|-----|-----------------|
-| Compose Android | `demoWalletConfig()` in `waltid-applications/waltid-wallet-demo-compose/androidApp/src/main/java/id/walt/walletdemo/compose/android/DemoWalletConfiguration.kt` |
-| Compose iOS | `DemoWalletConfig(...)` in `waltid-applications/waltid-wallet-demo-compose/sharedUI/src/iosMain/kotlin/id/walt/walletdemo/compose/ui/WalletDemoIos.kt` |
-| Native iOS | `walletProvider:` on `WalletConfiguration` in `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp/ViewModels/WalletViewModel.swift` |
+Leave the fixed provider unset. Local signing-key discovery and deferred listing can run before selection. Finish setup before starting issuance through any entry point. The first successful resolution, including opt-out, belongs to this wallet handle. Throw if the decision is unavailable so another attempt can retry. Reopen to change services.
 
-Do not enable the hosted demo constants. They name a provider that is not deployed.
+In these examples the host supplies verifier trust, the confirmed public route and protected session storage. Returning no route means explicit opt-out. Returning no bearer omits the header. Throw on storage failure. Each provider request reads the current session, so replacement needs no restart. The default provider transport does not follow redirects.
+
+```kotlin
+val wallet = MobileWalletFactory(context).create(
+    MobileWalletConfig(walletId = walletId),
+    clientIdTrustConfiguration = trust,
+    walletProviderSource = {
+        selectedProvider(walletId)?.let { route ->
+            WalletProviderConnection(WalletProviderConfig(route.origin, route.servicePath)) {
+                readSession(walletId, route)
+            }
+        }
+    },
+)
+```
+
+```swift
+var config = WalletConfiguration(walletID: walletID)
+config.walletProviderSource = {
+    guard let route = try selectedProvider(walletID) else { return nil }
+    return WalletProviderConnection(baseURL: route.origin, servicePath: route.servicePath) {
+        try readSession(walletID, route)
+    }
+}
+let wallet = try await Wallet(configuration: config)
+```
+
+Use thread-safe storage for Swift callbacks. For issuance against an Enterprise Wallet Provider and a separate issuer that requires both attestations, see the [mobile CI journeys](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider).
 
 ## iOS physical-device and Digital Credentials setup
 
@@ -277,6 +302,54 @@ https://verifier2.demo.walt.id/
 Run public-backend tests serially on iOS. The tests depend on public network
 services, so a transient simulator networking failure should be retried before
 treating it as a product regression.
+
+### Local memory checks
+
+Use synthetic credentials and a fixed credential count. In one process, repeat
+open, present or cancel, and dismiss at least 20 times. To check SDK teardown,
+close and reopen the wallet in the consumer between iterations. Record the
+revision, build, device and OS, and whether status observation and background
+maintenance are enabled.
+
+On Android, set `ANDROID_SERIAL` to the target from `adb devices -l` and enable
+LeakCanary in the local debug demo:
+
+```bash
+ANDROID_SERIAL="$ANDROID_SERIAL" ./gradlew -PenableAndroidBuild=true -PwalletLeakCanary=true \
+  :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
+```
+
+Filter Logcat for `LeakCanary` and inspect the retaining path after dismissal.
+The demo automatically watches Android lifecycle objects. To watch a specific
+wallet or session, use `AppWatcher.objectWatcher.expectWeaklyReachable` after
+closing it in the local debug consumer. [LeakCanary guide](https://square.github.io/leakcanary/getting_started/)
+
+For footprint comparisons, use optimized builds with LeakCanary off. With the
+same PID, sample `adb -s "$ANDROID_SERIAL" shell dumpsys meminfo "$APP_PID"` before
+the flow, at the same points during it, and after a fixed settling interval.
+Compare total PSS across runs on the same device. Use Android Studio allocation
+recording or Perfetto in a separate run to attribute temporary buffers.
+[Android memory tools](https://developer.android.com/tools/dumpsys#meminfo)
+
+On iOS, use Xcode’s Debug Memory Graph after dismissal to follow retaining
+references. For allocation attribution, use **Product → Profile** with
+Allocations and VM Tracker, and mark generations before the flow and after
+dismissal. Record peak and settled physical footprint in separate optimized
+runs. [Apple memory profiling guide](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
+
+To measure the SDK’s incremental footprint, build the same release host twice,
+with and without the wallet SDK. Keep the UI, compiler and shrinker settings,
+sampler and device fixed. Start each run in a fresh process. For each SDK run,
+replay its checkpoint times in the host-only build, then wait the same interval
+after the last close (1.6 seconds in the reference workload). Subtract the
+host-only peak and settled readings from the corresponding SDK readings for
+each pair before taking the median. On Android use total PSS and on iOS use
+the Mach footprint high-water mark for peak and current footprint for settled.
+
+Measure repeated open, list, consent, approve or cancel, and close separately
+from a run that receives and stores a credential, opens its details and renders
+its portrait. Record the credential format, status state, cycle count, sample
+frequency and whether issuance or image decoding took place in each workload.
 
 ### Live review galleries
 

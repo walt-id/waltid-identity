@@ -381,7 +381,11 @@ object Verifier2Service {
                             summary = "Wallets respond to an AuthorizationRequest here"
                             request {
                                 pathParameter<String>(VERIFICATION_SESSION)
-                                body<String> { description = "" /* TODO */ }
+                                body<String> {
+                                    description = "For direct post, submit a form with a presentation or wallet error. " +
+                                        "For direct_post.jwt, put the encrypted result and any requested state in the response JWE. " +
+                                        "A wallet unable to encrypt may send a plain error with the requested state."
+                                }
                             }
                         }) { body ->
                         val sessionId = call.parameters.getOrFail(VERIFICATION_SESSION)

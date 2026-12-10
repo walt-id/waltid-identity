@@ -24,7 +24,8 @@ internal interface DigitalCredentialCreateClient {
     suspend fun continueAuthorization(id: String, callback: String): WalletDemoIssuanceOutcome
     suspend fun cancel(id: String)
     suspend fun resume(id: String): WalletDemoIssuanceOutcome
-    suspend fun credentials(): List<WalletDemoCredential>
+    suspend fun credential(id: String): WalletDemoCredential?
+    suspend fun close()
     suspend fun continuations(): List<WalletDemoDeferredCredential>
 }
 
@@ -34,18 +35,25 @@ internal class MobileDigitalCredentialCreateClient(
     private val activity: () -> FragmentActivity?,
 ) : DigitalCredentialCreateClient {
     private var wallet: MobileWallet? = null
-    private fun wallet() = requireNotNull(wallet) { "Wallet has not opened" }
+    private val config = demoWalletConfig()
+    private val preferences = createAndroidDemoWalletProviderPreferences(context, config)
+    private val pinStore = createAndroidDemoPinStore(context, config.walletId)
+
+    private fun wallet(): MobileWallet {
+        preferences.loadForIssuance(pinStore::hasPin)
+        return requireNotNull(wallet) { "Wallet has not opened" }
+    }
 
     override suspend fun prepare(intent: Intent): DigitalCredentialCreateClient.Offer {
         val allowlist = context.assets.open("privileged_apps.json").bufferedReader().use { it.readText() }
         val input = AndroidDigitalCredentialCreateProvider.extract(intent, allowlist)
-        val config = demoWalletConfig()
+        preferences.loadForIssuance(pinStore::hasPin)
         val created = createAndroidDemoMobileWallet(context, config, activity)
         wallet = created.wallet
         currentCoroutineContext().ensureActive()
         val identity = created.bootstrap(config.selectedSigningProtection(context))
         currentCoroutineContext().ensureActive()
-        val session = created.wallet.startIssuance(MobileWalletIssuanceRequest(
+        val session = wallet().startIssuance(MobileWalletIssuanceRequest(
             offer = MobileWalletCredentialOffer.InlineJson(input.request.offerJson),
             redirectUri = DigitalCredentialCreateAuthHandoff.REDIRECT_URI,
         )).toDemoIssuanceSession()
@@ -60,8 +68,12 @@ internal class MobileDigitalCredentialCreateClient(
         wallet().beginAuthorizationIssuance(id, selections.toMobileSelections())
     override suspend fun continueAuthorization(id: String, callback: String) =
         wallet().continueAuthorizationIssuance(id, callback).toDemoIssuanceOutcome()
-    override suspend fun cancel(id: String) { wallet().cancelIssuance(id) }
+    override suspend fun cancel(id: String) { wallet?.cancelIssuance(id) }
     override suspend fun resume(id: String) = wallet().resumeDeferredIssuance(id).toDemoIssuanceOutcome()
-    override suspend fun credentials() = wallet().credentials().map { it.toDemoCredential() }
+    override suspend fun credential(id: String) = wallet().credentialRead(id)?.credential?.toDemoCredential()
+    override suspend fun close() {
+        wallet?.close()
+        wallet = null
+    }
     override suspend fun continuations() = wallet().listDeferredIssuance().map { it.toDemoDeferredCredential() }
 }

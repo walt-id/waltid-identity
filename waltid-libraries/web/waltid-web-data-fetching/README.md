@@ -15,6 +15,19 @@
 
 *Hint:* Set the response format with the template (`<Response type>`).
 
+### OpenID4VP wallet responses
+
+The built-in `OPENID4VP_WALLET_POST_TOKEN` client sends approvals and refusals by POST.
+It disables automatic retries, redirects and HTTP logging after merging global, instance
+and per-ID settings. It returns the verifier's HTTP status when available, including HTTP errors.
+Destination restrictions, timeouts and response size limits still apply.
+
+In browser JS, Fetch stops at a redirect and exposes an opaque response with status `0`.
+The original HTTP status is unavailable. An opaque redirect or lost response can leave the
+outcome of the original POST uncertain. See the [Fetch standard](https://fetch.spec.whatwg.org/#concept-filtered-response-opaque-redirect).
+
+Applications that supply their own HTTP client are responsible for its transport policy.
+
 ## Features
 
 - Multiplatform, Coroutine-based

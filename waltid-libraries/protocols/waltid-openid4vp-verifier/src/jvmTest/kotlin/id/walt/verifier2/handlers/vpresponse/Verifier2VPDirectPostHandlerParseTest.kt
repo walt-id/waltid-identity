@@ -171,9 +171,10 @@ class Verifier2VPDirectPostHandlerParseTest {
     }
 
     @Test
-    fun walletErrorResponse_returnsErrorRedirectWhenConfigured() = kotlinx.coroutines.test.runTest {
+    fun plainWalletErrorOnEncryptedRequest_returnsErrorRedirectWhenConfigured() = runTest {
         val session = directPostSession(
             expectedState = "expected-state",
+            responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
             redirects = Verification2Session.VerificationSessionRedirects(
                 errorRedirectUri = Url("https://verifier.example/error"),
             ),
@@ -318,12 +319,13 @@ class Verifier2VPDirectPostHandlerParseTest {
     private fun directPostSession(
         expectedState: String,
         redirects: Verification2Session.VerificationSessionRedirects? = null,
+        responseMode: OpenID4VPResponseMode = OpenID4VPResponseMode.DIRECT_POST,
     ) = Verification2Session(
         setup = CrossDeviceFlowSetup.EXAMPLE_SDJWT_PID,
         status = Verification2Session.VerificationSessionStatus.ACTIVE,
         authorizationRequest = AuthorizationRequest(
             state = expectedState,
-            responseMode = OpenID4VPResponseMode.DIRECT_POST,
+            responseMode = responseMode,
             responseUri = "https://verifier.example/response",
         ),
         authorizationRequestUrl = null,

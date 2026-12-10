@@ -119,6 +119,7 @@ tink = "1.24.0"
 
 # Persistence
 sqldelight = "2.4.1"
+leakcanary = "2.14"
 sqlcipher-android = "4.20.0"
 skie = "0.10.16"
 
@@ -201,6 +202,7 @@ ktor-web3login = "3.3.3"
 nftkit-web3login = "1.2311291144.0"
 
 [libraries]
+swagger-ui = { module = "org.webjars:swagger-ui", version = "5.36.0" }
 google-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 google-play-services-base = { module = "com.google.android.gms:play-services-base", version = "18.11.1" }
 
@@ -389,6 +391,7 @@ jaywayjsonpath = { module = "com.jayway.jsonpath:json-path", version = "2.10.0" 
 
 ## Persistence
 sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
+leakcanary-android = { module = "com.squareup.leakcanary:leakcanary-android", version.ref = "leakcanary" }
 sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
 sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
 sqldelight-native-driver = { module = "app.cash.sqldelight:native-driver", version.ref = "sqldelight" }
