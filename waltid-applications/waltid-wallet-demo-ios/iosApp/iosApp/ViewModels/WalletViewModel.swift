@@ -87,7 +87,7 @@ private enum WalletStatusText {
         case WalletError.invalidInput:
             return String(localized: "Could not read this credential offer. Check the link with the issuer.")
         case WalletError.databaseKeyMissing, WalletError.databaseUnlockFailed, WalletError.unsupportedDatabaseVersion,
-             WalletError.encryptionConfigurationFailed, WalletError.storageInUse:
+             WalletError.encryptionConfigurationFailed, WalletError.storage, WalletError.storageInUse:
             return String(localized: "Wallet storage is unavailable. Try opening the offer again later.")
         default:
             return String(localized: "Could not open this credential offer. Try again or contact the issuer.")
