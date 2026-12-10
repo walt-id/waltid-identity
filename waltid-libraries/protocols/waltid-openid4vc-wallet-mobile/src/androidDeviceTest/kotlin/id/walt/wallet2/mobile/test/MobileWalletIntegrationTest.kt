@@ -19,6 +19,7 @@ import id.walt.dcql.models.meta.NoMeta
 import id.walt.mobile.test.backend.DemoTestBackend
 import id.walt.mobile.test.backend.EudiTestBackend
 import id.walt.mobile.test.backend.PublicDemoSignedRequestContractUnavailable
+import id.walt.openid4vp.clientidprefix.RegistrationCertificateTrust
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.waltid.openid4vci.wallet.metadata.MetadataSignerTrustType
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
@@ -530,6 +531,9 @@ class MobileWalletIntegrationTest {
     @OptIn(ExperimentalSerializationApi::class)
     private val eudiVerifierTrust = ClientIdTrustConfiguration(
         x509TrustAnchors = InMemoryTrustStore(listOf(X509CertificateUtil.parseCertificatePem(EudiTestBackend.verifierTrustAnchorPem))),
+        registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(
+            X509CertificateUtil.parseCertificatePem(EudiTestBackend.registrationTrustAnchorPem),
+        ))),
     )
 
     private suspend fun createEudiWallet(config: MobileWalletConfig) =
