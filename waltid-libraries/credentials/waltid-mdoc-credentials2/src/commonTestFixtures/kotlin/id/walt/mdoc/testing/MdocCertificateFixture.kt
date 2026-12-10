@@ -38,6 +38,7 @@ internal data class MdocCertificateFixture(val document: Document, val certifica
 internal suspend fun mdocCertificateFixture(
     profile: MdocCertificateProfile? = null,
     docType: String = "eu.europa.ec.eudi.pid.1",
+    namespace: String = "org.example",
     customize: X509CertificateDataBuilder.() -> Unit = {},
 ): MdocCertificateFixture {
     val runtime = X509CertificateUtil.services.cryptoRuntime
@@ -81,7 +82,7 @@ internal suspend fun mdocCertificateFixture(
         issuerCertificate = certificates.map { CoseCertificate(it.encodedDer.toByteArray()) },
         holderKey = (requireNotNull(holder.capabilities.publicKeyExporter).exportPublicKey() as EncodedKey.Jwk).toCoseKey(),
         docType = docType,
-        data = MdocIssuer.MdocUniversalIssuanceData(mapOf("org.example" to buildJsonObject { put("family_name", "Example") })),
+        data = MdocIssuer.MdocUniversalIssuanceData(mapOf(namespace to buildJsonObject { put("family_name", "Example") })),
     )
     return MdocCertificateFixture(Document(docType, issuerSigned, null), certificates)
 }
