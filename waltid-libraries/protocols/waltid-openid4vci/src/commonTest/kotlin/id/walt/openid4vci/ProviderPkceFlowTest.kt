@@ -1,8 +1,5 @@
 package id.walt.openid4vci
 
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
-import id.walt.openid4vci.repository.authorization.AuthorizationGrant
-import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.buildOAuth2Provider
@@ -12,7 +9,9 @@ import id.walt.openid4vci.pkce.Pkce
 import id.walt.openid4vci.pkce.PkceBinding
 import id.walt.openid4vci.pkce.PkceServiceConfig
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
 import id.walt.openid4vci.repository.refresh.RefreshTokenRecord
@@ -257,10 +256,10 @@ class ProviderPkceFlowTest {
         override suspend fun save(record: AuthorizationCodeRecord) {
             records[record.code] = Json.encodeToString(record as DefaultAuthorizationCodeRecord)
         }
-        override suspend fun read(id: String): AuthorizationGrant? {
-            val code = records.keys.firstOrNull { AuthorizationGrantRepository.grantId(it) == id }
+        override suspend fun get(id: String): AuthorizationGrant? {
+            val code = records.keys.firstOrNull { AuthorizationGrant.idFor(it) == id }
             if (code != null) records.remove(code)?.let { super.save(Json.decodeFromString<DefaultAuthorizationCodeRecord>(it)) }
-            return super.read(id)
+            return super.get(id)
         }
     }
 

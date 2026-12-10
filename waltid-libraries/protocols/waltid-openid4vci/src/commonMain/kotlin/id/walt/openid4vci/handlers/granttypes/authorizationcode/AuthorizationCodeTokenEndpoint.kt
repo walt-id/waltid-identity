@@ -14,8 +14,6 @@ import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.pkce.PkceService
 import id.walt.openid4vci.pkce.PkceVerificationResult
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandler
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.responses.token.InvalidTokenCredentialAuthorization
 import id.walt.openid4vci.repository.refresh.DefaultRefreshTokenRecord
 import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
@@ -32,8 +30,11 @@ import id.walt.openid4vci.tokens.access.dpopAccessTokenClaims
 import id.walt.openid4vci.tokens.refresh.RefreshTokenGenerationRequest
 import id.walt.openid4vci.tokens.refresh.RefreshTokenIssuer
 import id.walt.openid4vci.tokens.jwt.defaultAccessTokenClaims
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeExchange
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.openid4vci.pkce.Pkce
 import kotlinx.serialization.SerializationException
 import kotlin.coroutines.cancellation.CancellationException
@@ -45,7 +46,7 @@ import kotlin.time.Instant
  * Token endpoint handler for the authorization-code code grant.
  */
 class AuthorizationCodeTokenEndpoint(
-    private val codeRepository: AuthorizationCodeRepository,
+    codeRepository: AuthorizationCodeRepository,
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenRepository: RefreshTokenRepository,
     private val refreshTokenIssuer: RefreshTokenIssuer,
@@ -53,6 +54,7 @@ class AuthorizationCodeTokenEndpoint(
     private val pkceService: PkceService = PkceService(),
     private val codeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
 ) : TokenEndpointHandler {
+    private val grants = AuthorizationCodeExchange(codeRepository, codeConfig.clock)
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
         request.grantTypes.contains(GrantType.AuthorizationCode.value)
@@ -76,13 +78,13 @@ class AuthorizationCodeTokenEndpoint(
                 unresolvedRequest,
                 OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Expected exactly one authorization code"),
             )
-        val grantId = AuthorizationGrantRepository.grantId(code)
+        val grantId = AuthorizationGrant.idFor(code)
         val redirects = form["redirect_uri"]
         val verifiers = form["code_verifier"]
         val redirectUri = redirects?.singleOrNull()
         val record = try {
             if (verifiers != null && verifiers.size != 1) {
-                val pending = codeRepository.invalidatePendingCode(grantId)
+                val pending = grants.invalidatePendingCode(grantId)
                 return AccessTokenResponseResult.Failure(
                     unresolvedRequest.withSession(pending?.session?.copy()),
                     OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Expected exactly one code_verifier"),
@@ -101,10 +103,10 @@ class AuthorizationCodeTokenEndpoint(
                 dpopThumbprint = request.dpopJwkThumbprint,
                 attestationThumbprint = request.authenticatedClient?.attestation?.confirmationKeyThumbprint(),
             )
-            when (val result = codeRepository.consume(grantId, binding, codeConfig::isWithinLifetime)) {
+            when (val result = grants.consume(grantId, binding, codeConfig::isWithinLifetime)) {
                 is AuthorizationCodeConsumption.Claimed -> result.record
                 AuthorizationCodeConsumption.AlreadyUsed -> {
-                    codeRepository.revokeIfBindingsMatch(grantId, binding)
+                    grants.revokeIfBindingsMatch(grantId, binding)
                     null
                 }
                 AuthorizationCodeConsumption.Invalid -> null
@@ -195,7 +197,7 @@ class AuthorizationCodeTokenEndpoint(
                 expiresAt = expiresAt,
                 additional = buildMap {
                     credentialAuthorization?.let { putAll(it.tokenClaims()) }
-                    put(AuthorizationGrantRepository.ACCESS_TOKEN_CLAIM, grantId)
+                    put(AuthorizationGrant.TOKEN_CLAIM, grantId)
                     put("client_id", client.id)
                     session.customAttributes["issuance_session_id"]?.let {
                         put("issuance_session_id", it)
@@ -223,7 +225,7 @@ class AuthorizationCodeTokenEndpoint(
                 grantedAudience = record.grantedAudience,
             )
 
-            if (!codeRepository.activate(grantId, maxOf(expiresAt, refreshExpiresAt))) {
+            if (!grants.activate(grantId, maxOf(expiresAt, refreshExpiresAt))) {
                 return AccessTokenResponseResult.Failure(unresolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization grant is inactive"))
             }

@@ -1,6 +1,5 @@
 package id.walt.issuer2.repository
 
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.openid4vci.deferred.*
 import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
@@ -52,6 +51,8 @@ import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.TxCode
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
@@ -470,8 +471,12 @@ class ConfiguredRedisRepositoryTest {
 
             authorizationCodeRepository.save(authorizationCode)
             val restartedAuthorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
-            assertEquals(authorizationCode, restartedAuthorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(authorizationCode.code)))
-            assertNull(authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(authorizationCode.code)))
+            val grantId = AuthorizationGrant.idFor(authorizationCode.code)
+            val pending = assertNotNull(restartedAuthorizationCodeRepository.get(grantId))
+            assertEquals(authorizationCode, pending.record)
+            val spent = pending.copy(state = AuthorizationGrantState.REVOKED, revision = pending.revision + 1)
+            assertTrue(restartedAuthorizationCodeRepository.updateIfCurrent(grantId, pending, spent))
+            assertFalse(authorizationCodeRepository.updateIfCurrent(grantId, pending, spent))
 
             preAuthorizedCodeRepository.save(preAuthorizedCode)
             val restartedPreAuthorizedCodeRepository = ConfiguredPreAuthorizedCodeRepository()
@@ -496,7 +501,6 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(rotatedRefreshToken, refreshTokenRepository.get(rotatedRefreshToken.tokenSignature))
         } finally {
             sessionRepository.remove(session.sessionId)
-            authorizationCodeRepository.invalidatePendingCode(AuthorizationGrantRepository.grantId(authorizationCode.code))
             preAuthorizedCodeRepository.consume(preAuthorizedCode.code)
             parRepository.consume(pushedAuthorizationRequest.requestId, Clock.System.now())
         }

@@ -1,17 +1,12 @@
 package id.walt.issuer2.repository.openid4vci
 
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.commons.testing.checkAuthorizationGrantStorage
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.pkce.PkceBinding
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -37,7 +32,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             PkceBinding.Challenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "S256"))) {
             val record = testRecord().copy(pkceBinding = binding)
             repository.save(record)
-            assertEquals(binding, repository.invalidatePendingCode(AuthorizationGrantRepository.grantId(record.code))?.pkceBinding)
+            assertEquals(binding, repository.get(AuthorizationGrant.idFor(record.code))?.record?.pkceBinding)
         }
     }
 
@@ -50,7 +45,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
         )) {
             val record = testRecord().copy(dpopBinding = binding)
             repository.save(record)
-            assertEquals(binding, repository.invalidatePendingCode(AuthorizationGrantRepository.grantId(record.code))?.dpopBinding)
+            assertEquals(binding, repository.get(AuthorizationGrant.idFor(record.code))?.record?.dpopBinding)
 
             val encoded = Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), record).jsonObject
             assertEquals(record, Json.decodeFromJsonElement(DefaultAuthorizationCodeRecord.serializer(), encoded))
@@ -61,35 +56,13 @@ class ConfiguredAuthorizationCodeRepositoryTest {
     }
 
     @Test
-    fun saveRejectsDuplicateAndConsumeIsOneTime() = runTest {
-        val repository = ConfiguredAuthorizationCodeRepository()
-        val record = testRecord()
-
-        repository.save(record)
-
-        assertFailsWith<DuplicateCodeException> {
+    fun saveRejectsDuplicateWithoutOverwritingOriginal() = runTest {
+        ConfiguredAuthorizationCodeRepository().use { repository ->
+            val record = testRecord()
             repository.save(record)
+            assertFailsWith<DuplicateCodeException> { repository.save(record.copy(clientId = "other-wallet")) }
+            assertEquals(record, repository.get(AuthorizationGrant.idFor(record.code))?.record)
         }
-
-        val id = AuthorizationGrantRepository.grantId(record.code)
-        val binding = AuthorizationGrantBinding(record.clientId, record.redirectUri, null, null, null)
-        assertEquals(AuthorizationCodeConsumption.Claimed(record), repository.consume(id, binding))
-        assertEquals(AuthorizationCodeConsumption.AlreadyUsed, repository.consume(id, binding))
-    }
-
-    @Test
-    fun concurrentPendingInvalidationReturnsRecordOnce() = runTest {
-        val repository = ConfiguredAuthorizationCodeRepository()
-        val record = testRecord()
-
-        repository.save(record)
-
-        val results = (1..20)
-            .map { async(Dispatchers.Default) { repository.invalidatePendingCode(AuthorizationGrantRepository.grantId(record.code)) } }
-            .awaitAll()
-
-        assertEquals(1, results.count { it != null })
-        assertEquals(record, results.filterNotNull().single())
     }
 
     private fun testRecord() = DefaultAuthorizationCodeRecord(

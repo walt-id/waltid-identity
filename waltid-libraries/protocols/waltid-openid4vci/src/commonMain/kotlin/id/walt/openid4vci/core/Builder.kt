@@ -144,7 +144,8 @@ private fun registerDefaultGrantTypeHandlers(
             accessTokenIssuer = config.accessTokenIssuer,
             refreshTokenIssuer = config.refreshTokenIssuer,
             refreshTokenVerifier = config.refreshTokenVerifier,
-            grants = config.authorizationCodeRepository,
+            codeRepository = config.authorizationCodeRepository,
+            clock = config.authorizationCodeConfig.clock,
         )
         config.tokenEndpointHandlers.appendForGrant(
             grantType = GrantType.RefreshToken,

@@ -1,6 +1,6 @@
 package id.walt.openid4vci.tokens.jwt.refresh
 
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key
 import id.walt.openid4vci.tokens.jwt.Crypto2JwtVerificationKey
@@ -69,7 +69,7 @@ class JwtRefreshTokenVerifier private constructor(
         }
 
         return RefreshTokenClaims(
-            authorizationGrantId = payload[AuthorizationGrantRepository.ACCESS_TOKEN_CLAIM]?.let {
+            authorizationGrantId = payload[AuthorizationGrant.TOKEN_CLAIM]?.let {
                 require(it is JsonPrimitive && it.isString && it.content.isNotBlank())
                 it.content
             },

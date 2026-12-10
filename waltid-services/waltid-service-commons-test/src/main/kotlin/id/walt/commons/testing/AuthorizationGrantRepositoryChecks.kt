@@ -1,10 +1,11 @@
 package id.walt.commons.testing
 
 import id.walt.openid4vci.DefaultSession
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeConsumption
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
+import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -12,61 +13,48 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
-/** Two independent repository instances use the same issuer namespace. */
-suspend fun checkAuthorizationGrantStorage(first: AuthorizationGrantRepository, second: AuthorizationGrantRepository) {
+/** Exercise two adapters sharing the same issuer namespace. */
+suspend fun checkAuthorizationGrantStorage(first: AuthorizationCodeRepository, second: AuthorizationCodeRepository) {
     val now = Clock.System.now()
-    val binding = AuthorizationGrantBinding("wallet", "https://wallet.example/cb", "digest", "dpop", "attestation")
-    suspend fun pending(): String {
-        val code = Uuid.random().toString()
-        val record = DefaultAuthorizationCodeRecord(
-            code, binding.clientId, binding.redirectUri, emptySet(), emptySet(), DefaultSession(subject = "same-offer"),
-            now + 5.minutes, issuedAt = now,
-        )
-        first.save(record)
-        assertFailsWith<DuplicateCodeException> { second.save(record) }
-        return AuthorizationGrantRepository.grantId(code)
-    }
-    val racing = pending()
+    val record = DefaultAuthorizationCodeRecord(
+        Uuid.random().toString(), "wallet", null, emptySet(), emptySet(), DefaultSession(subject = "same-offer"),
+        now + 5.minutes, issuedAt = now,
+    )
+    val id = AuthorizationGrant.idFor(record.code)
+    val sibling = record.copy(code = Uuid.random().toString())
+    first.save(record)
+    first.save(sibling)
+    assertFailsWith<DuplicateCodeException> { second.save(record) }
+
+    val pending = assertNotNull(first.get(id))
+    val claimed = pending.copy(record = record.copy(code = id), revision = 1, state = AuthorizationGrantState.CLAIMED)
     val results = coroutineScope {
         val start = CompletableDeferred<Unit>()
         val claims = listOf(first, second).map { store ->
-            async(Dispatchers.Default) { start.await(); store.consume(racing, binding) }
+            async(Dispatchers.Default) {
+                start.await()
+                store.updateIfCurrent(id, pending, claimed)
+            }
         }
         start.complete(Unit)
         claims.awaitAll()
     }
-    assertEquals(1, results.count { it is AuthorizationCodeConsumption.Claimed })
-    assertEquals(1, results.count { it == AuthorizationCodeConsumption.AlreadyUsed })
-    assertTrue(first.activate(racing, now + 10.minutes))
+    assertEquals(1, results.count { it })
 
-    val grant = pending()
-    val sibling = pending()
-    assertIs<AuthorizationCodeConsumption.Claimed>(first.consume(grant, binding))
-    // The second replica wins between the first one's claim and activation.
-    assertEquals(AuthorizationCodeConsumption.AlreadyUsed, second.consume(grant, binding))
-    second.revokeIfBindingsMatch(grant, binding)
-    assertFalse(first.activate(grant, now + 10.minutes))
-    assertFalse(second.isActive(grant, now + 20.minutes))
-
-    assertIs<AuthorizationCodeConsumption.Claimed>(second.consume(sibling, binding))
-    for (mismatch in listOf(binding.copy(clientId = "other"), binding.copy(redirectUri = null),
-        binding.copy(verifierDigest = null), binding.copy(dpopThumbprint = null), binding.copy(attestationThumbprint = null))) {
-        assertEquals(AuthorizationCodeConsumption.AlreadyUsed, first.consume(sibling, mismatch))
-        first.revokeIfBindingsMatch(sibling, mismatch)
-    }
-    assertTrue(second.activate(sibling, now + 10.minutes))
-    assertTrue(first.isActive(sibling, now + 20.minutes))
-    assertTrue(second.isActive(sibling))
-    assertEquals(AuthorizationCodeConsumption.AlreadyUsed, first.consume(sibling, binding))
-    first.revokeIfBindingsMatch(sibling, binding)
-    assertFalse(second.isActive(sibling))
-    assertFalse(first.isActive(Uuid.random().toString()))
+    val current = assertNotNull(second.get(id))
+    assertEquals(AuthorizationGrantState.CLAIMED, current.state)
+    val revoked = current.copy(revision = 2, state = AuthorizationGrantState.REVOKED)
+    assertTrue(second.updateIfCurrent(id, current, revoked))
+    assertFalse(first.updateIfCurrent(id, current, current.copy(revision = 2, state = AuthorizationGrantState.ACTIVE)))
+    assertEquals(AuthorizationGrantState.REVOKED, first.get(id)?.state)
+    assertEquals(AuthorizationGrantState.PENDING, second.get(AuthorizationGrant.idFor(sibling.code))?.state)
+    assertNull(first.get(Uuid.random().toString()))
 }

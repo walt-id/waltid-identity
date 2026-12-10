@@ -1,6 +1,5 @@
 package id.walt.openid4vci.handlers.granttypes.refreshtoken
 
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
 import id.walt.openid4vci.clientauth.attestation.readSessionClientAttestation
 import id.walt.openid4vci.DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS
@@ -13,8 +12,10 @@ import id.walt.openid4vci.tokens.access.refreshTokenDpopBinding
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandler
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import kotlin.coroutines.cancellation.CancellationException
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeExchange
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.refresh.DefaultRefreshTokenRecord
 import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
@@ -40,8 +41,10 @@ class RefreshTokenTokenEndpoint(
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenVerifier: RefreshTokenVerifier,
-    private val grants: AuthorizationCodeRepository,
+    codeRepository: AuthorizationCodeRepository,
+    clock: Clock = Clock.System,
 ) : TokenEndpointHandler {
+    private val grants = AuthorizationCodeExchange(codeRepository, clock)
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
         request.grantTypes.contains(GrantType.RefreshToken.value)
@@ -238,7 +241,7 @@ class RefreshTokenTokenEndpoint(
                         putAll(session.clientAuthenticationClaims())
                         putAll(updatedRequest.dpopAccessTokenClaims())
                         credentialAuthorization?.let { putAll(it.tokenClaims()) }
-                        grantId?.let { put(AuthorizationGrantRepository.ACCESS_TOKEN_CLAIM, it) }
+                        grantId?.let { put(AuthorizationGrant.TOKEN_CLAIM, it) }
                         effectiveClientId?.let { put("client_id", it) }
                         session.customAttributes["issuance_session_id"]?.let {
                             put("issuance_session_id", it)

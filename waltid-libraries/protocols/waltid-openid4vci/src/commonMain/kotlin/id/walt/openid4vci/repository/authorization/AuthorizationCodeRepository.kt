@@ -1,39 +1,22 @@
 package id.walt.openid4vci.repository.authorization
 
-import kotlin.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
-/**
- * Storage abstraction for authorization code sessions.
- */
+/** Storage for grants belonging to one authorization server. */
 interface AuthorizationCodeRepository {
+    /** Insert a pending grant under [AuthorizationGrant.idFor]. A duplicate raises [DuplicateCodeException]. */
     @Throws(DuplicateCodeException::class, CancellationException::class)
     suspend fun save(record: AuthorizationCodeRecord)
 
-    /** Claim a pending code. Observing an already-used code does not change the grant. */
-    suspend fun consume(
-        id: String,
-        binding: AuthorizationGrantBinding,
-        isWithinLifetime: suspend (AuthorizationCodeRecord) -> Boolean = { true },
-    ): AuthorizationCodeConsumption
+    /** Read a snapshot by grant ID, including spent codes retained for replay detection. */
+    suspend fun get(id: String): AuthorizationGrant?
 
-    /** Revoke a claimed or active grant only if the repeat matches the original exchange. */
-    suspend fun revokeIfBindingsMatch(id: String, binding: AuthorizationGrantBinding)
-
-    /** Consume a pending code on a malformed first attempt and return its original record. */
-    suspend fun invalidatePendingCode(id: String): AuthorizationCodeRecord?
-
-    /** Activate only a live claim and retain its state through the last issued token expiry. */
-    suspend fun activate(id: String, retainUntil: Instant): Boolean
-
-    /** Check revocation and atomically extend retention when refresh issues a longer-lived access token. */
-    suspend fun isActive(id: String, retainThrough: Instant? = null): Boolean
-}
-
-sealed interface AuthorizationCodeConsumption {
-    data class Claimed(val record: AuthorizationCodeRecord) : AuthorizationCodeConsumption
-    data object AlreadyUsed : AuthorizationCodeConsumption
-    data object Invalid : AuthorizationCodeConsumption
+    /**
+     * Write the next revision only if the stored grant still matches [expected].
+     * Update its expiry to [AuthorizationGrant.retainUntil] in the same operation.
+     * Return false if the grant is missing or another writer has changed it.
+     */
+    suspend fun updateIfCurrent(id: String, expected: AuthorizationGrant, replacement: AuthorizationGrant): Boolean
 }
 
 class DuplicateCodeException : IllegalStateException("Code collision detected")

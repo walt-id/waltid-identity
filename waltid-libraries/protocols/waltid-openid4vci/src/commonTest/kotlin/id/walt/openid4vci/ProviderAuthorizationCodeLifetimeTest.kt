@@ -1,14 +1,13 @@
 package id.walt.openid4vci
 
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
-import id.walt.openid4vci.repository.authorization.AuthorizationGrant
-import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
@@ -57,10 +56,10 @@ class ProviderAuthorizationCodeLifetimeTest {
                 override suspend fun save(record: AuthorizationCodeRecord) {
                     records[record.code] = assertIs<DefaultAuthorizationCodeRecord>(record)
                 }
-                override suspend fun read(id: String): AuthorizationGrant? {
-                    val code = records.keys.firstOrNull { AuthorizationGrantRepository.grantId(it) == id }
+                override suspend fun get(id: String): AuthorizationGrant? {
+                    val code = records.keys.firstOrNull { AuthorizationGrant.idFor(it) == id }
                     if (code != null) records.remove(code)?.let { super.save(it) }
-                    return super.read(id)
+                    return super.get(id)
                 }
             },
         ),

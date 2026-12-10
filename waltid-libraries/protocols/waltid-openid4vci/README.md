@@ -343,12 +343,12 @@ when (val result = tokenRequestResult) {
 
 ### Custom Repositories
 
-Persist the entire authorization-code record, including `issuedAt`, `expiresAt`, and the
-PKCE binding. On the first exchange, `AuthorizationCodeRepository.consume` atomically claims
-the code and returns its record. A repeat returns `AlreadyUsed`. The token handler then calls
-`revokeIfBindingsMatch` before rejecting the repeat. A malformed exchange uses
-`invalidatePendingCode` to consume only a pending code. The shared `AuthorizationGrantRepository`
-implements these operations for stores with atomic compare-and-set and expiry support.
+Implement the three operations on `AuthorizationCodeRepository`. `save` inserts a pending
+grant and rejects duplicate codes. `get` reads the grant by its hashed ID. `updateIfCurrent`
+atomically replaces the expected revision and updates its storage expiry to `retainUntil`.
+Keep the complete code record, including the PKCE binding and issuance and expiry times.
+The shared token handler claims a code once and revokes its grant on a matching repeat.
+Both refresh and credential requests check that grant.
 
 Authorization codes default to 300 seconds. To configure a custom lifetime per issuer,
 supply the lifetime in seconds when building the provider.
