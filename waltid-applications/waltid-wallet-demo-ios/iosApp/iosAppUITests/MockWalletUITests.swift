@@ -172,13 +172,35 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.switches["issuance-select-ExampleCredential"].exists)
         XCTAssertFalse(app.buttons["wallet.offerAcceptButton"].isEnabled)
-        ui.replaceText(in: ui.textInput(identifier: "wallet.txCodeInput", fallbackLabel: "Code"), value: "123456")
+        let code = ui.textInput(identifier: "wallet.txCodeInput", fallbackLabel: "Code")
+        let footer = app.otherElements["wallet.footer"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        for _ in 0..<4 where !code.isHittable || code.frame.maxY > footer.frame.minY { app.swipeUp() }
+        XCTAssertLessThanOrEqual(code.frame.maxY, footer.frame.minY)
+        captureScreen("transaction-code-keyboard-closed")
+        print("Transaction code with keyboard closed: input \(code.frame), footer \(footer.frame)")
+        code.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        code.typeText("123456")
+        let visibleKeyboard = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            keyboard.frame.intersects(app.frame)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visibleKeyboard], timeout: 5), .completed)
+        XCTAssertLessThanOrEqual(code.frame.maxY, footer.frame.minY)
+        captureScreen("transaction-code-keyboard-open")
+        print("Transaction code with keyboard open: input \(code.frame), footer \(footer.frame), keyboard \(keyboard.frame)")
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].isEnabled)
         ui.openDeepLink("openid-credential-offer://mock")
         XCTAssertTrue(app.buttons["wallet.external.close"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].isEnabled)
-        let retained = XCTAttachment(screenshot: app.screenshot())
-        retained.name = "external-offer-sheet-with-transaction-code"; retained.lifetime = .keepAlways; add(retained)
+        let visibleCode = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            code.isHittable && code.frame.maxY <= footer.frame.minY
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visibleCode], timeout: 5), .completed,
+            "The transaction code must clear the footer after re-opening the offer")
+        captureScreen("external-offer-sheet-with-transaction-code")
+        print("Repeated transaction-code offer: input \(code.frame), footer \(footer.frame), keyboard visible \(keyboard.exists)")
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
         waitForIdleResultDismissal(app)
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 10))
@@ -990,9 +1012,10 @@ final class MockWalletUITests: XCTestCase {
         let recovery = "This wallet can’t receive Example. Your wallet provider has deactivated this wallet on this device. " +
             "Contact your wallet provider for help setting it up again."
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", recovery)).firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Ask the issuer for a new offer")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Contact the issuer about a new offer")).firstMatch.exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "private provider diagnostic")).firstMatch.exists)
         XCTAssertFalse(app.buttons["wallet.offerAcceptButton"].exists)
+        captureScreen("receiving-revoked-result")
         done.tap()
         XCTAssertTrue(app.buttons["wallet.credentialCard.cred-1"].waitForExistence(timeout: 5))
     }
@@ -1569,7 +1592,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let removed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
             "Requested deletion at \(provider). Other devices may still hold copies.")).firstMatch
         XCTAssertTrue(removed.waitForExistence(timeout: 20))
-        XCTAssertTrue(removed.label.contains("Earlier: Restored the original signing key from \(provider)."))
+        XCTAssertTrue(removed.label.contains("Earlier: Signing key restored from \(provider)."))
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")

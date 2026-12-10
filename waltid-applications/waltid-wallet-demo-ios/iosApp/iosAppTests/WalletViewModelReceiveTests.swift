@@ -382,6 +382,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertNil(model.offerPreview)
         XCTAssertFalse(model.acceptOfferEnabled)
         XCTAssertTrue(model.statusMessage.contains("Saved credentials: 1. Pending targets: 1. Failed targets: 1. Not attempted: 2."))
+        XCTAssertFalse(model.isStatusVisible(for: .receive))
         let reopened = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         reopened.unlockForTests()
         try await waitUntil { reopened.isReady }
@@ -593,6 +594,15 @@ final class WalletViewModelReceiveTests: XCTestCase {
         model.handleDeepLink(try XCTUnwrap(URL(string: "openid://callback?code=code-1&state=state-1")))
         try await waitUntil { model.issuanceReceipt?.pendingReview != nil && !model.isLoading }
         XCTAssertFalse(model.acceptOfferEnabled)
+        let receiptError = try XCTUnwrap(model.issuanceReceipt?.detailsError)
+        XCTAssertFalse(model.isStatusVisible(for: .receive))
+
+        await client.failNextSigningRead()
+        model.refreshIssuanceStatus()
+        try await waitUntil { !model.isLoading }
+        XCTAssertEqual(model.statusMessage(for: .receive), receiptError)
+        XCTAssertTrue(model.isStatusVisible(for: .receive))
+
         model.refreshIssuanceStatus()
         try await waitUntil { model.awaitingSigning && !model.isLoading }
         XCTAssertNil(model.issuanceReceipt)

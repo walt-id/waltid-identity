@@ -268,8 +268,12 @@ class KeySetupNavigationAndroidTest {
         onAllNodesWithText("Signing protection").assertCountEquals(0)
         runOnUiThread {
             state.value = state.value.copy(identityDetails = WalletDemoIdentityDetailsState.Available(
-                WalletDemoIdentityDetails("Hardware", "Generated", "No signing prompt", "No backup", emptyList())))
+                WalletDemoIdentityDetails("Hardware", "Generated", "No signing prompt", "No backup", emptyList(),
+                    earlierRecovery = listOf("Deletion at Example is uncertain."))))
         }
+        onAllNodesWithText("Deletion at Example is uncertain.").assertCountEquals(0)
+        onNodeWithText("Earlier backup activity").performScrollToContent(this).performClick()
+        onNodeWithText("Deletion at Example is uncertain.").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Key storage").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Unknown").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithText("Changing signing protection creates a new wallet key and DID.").assertCountEquals(0)

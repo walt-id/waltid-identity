@@ -3268,6 +3268,13 @@ class WalletDemoControllerTest {
         assertEquals(listOf("cred-1"), controller.state.value.lastReceivedCredentialIds)
         assertEquals(listOf(sampleCredential), (controller.state.value.session as WalletSessionState.Ready).credentials)
         assertIs<WalletOperationState.Failed>(controller.state.value.operation)
+        controller.selectTab(WalletDemoTab.Receive)
+        assertFalse(controller.state.value.isStatusVisible)
+        assertEquals("Storage unavailable", controller.state.value.issuanceReceipt?.problem?.message)
+        controller.resumeDeferredCredential(pending.id)
+        runCurrent()
+        assertTrue(controller.state.value.isStatusVisible)
+        assertEquals(listOf(pending.id, pending.id), wallet.resumedDeferredCredentialIds)
     }
 
     @Test

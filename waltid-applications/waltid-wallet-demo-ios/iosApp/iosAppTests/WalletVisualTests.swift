@@ -859,7 +859,11 @@ final class WalletVisualTests: XCTestCase {
             targetFailure: .init(target: .init(configurationID: "failed"), stage: .request,
                 notAttempted: [.init(configurationID: "unattempted-1"), .init(configurationID: "unattempted-2")])) : nil
         model.issuanceReceipt = IssuanceResultSummary(issuer: try fixtures.offer().issuer, pendingIDs: Set(model.deferredCredentials.map(\.id)), problem: problem)
-        if failure { model.statusMessage = problem?.message ?? ""; model.isError = true }
+        if let problem {
+            model.statusMessage = problem.message
+            model.isError = true
+            model.dismissStatus()
+        }
         XCTAssertEqual(model.credentials.count, 1)
         XCTAssertEqual(model.deferredCredentials.count, failure || missingDetails ? 0 : 1)
         if missingDetails {

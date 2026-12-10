@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import UIKit
 import WalletDemoIdentityDocumentSupport
 import WalletDemoKeyAttestation
 import WalletDemoSharingUI
@@ -1640,6 +1641,7 @@ class WalletViewModel: ObservableObject {
                 return
             }
             let terminal = error.retry == nil
+            let shownInNewReceipt = terminal && issuanceReceipt == nil
             if error.retry != .signing && pending.isEmpty { issuanceSubmitted = false }
             deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in
                 if let index = result.firstIndex(where: { $0.id == credential.id }) { result[index] = credential }
@@ -1663,7 +1665,8 @@ class WalletViewModel: ObservableObject {
                 guard isCurrent(request) else { return }
                 credentials = refreshed
             }
-            setError(WalletStatusText.issuanceFailure(error, saved: storedIDs.count, pending: pending.count), tab: .receive)
+            setError(WalletStatusText.issuanceFailure(error, saved: storedIDs.count, pending: pending.count),
+                tab: .receive, shownInNewReceipt: shownInNewReceipt)
             return
         }
         try Task.checkCancellation()
@@ -1830,8 +1833,9 @@ class WalletViewModel: ObservableObject {
                   let review = try await walletClient.pendingReview(id, retry: retry) else {
                 guard isCurrent(request) else { return false }
                 let message = "This review is no longer available."
+                let shownInNewReceipt = issuanceReceipt == nil
                 issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, problem: .init(code: .invalidSession, message: message))
-                setError(message, tab: .receive)
+                setError(message, tab: .receive, shownInNewReceipt: shownInNewReceipt)
                 return false
             }
             try Task.checkCancellation()
@@ -1846,8 +1850,9 @@ class WalletViewModel: ObservableObject {
         catch {
             guard isCurrent(request) else { return false }
             let message = "Could not load the review. Refresh status to try again."
+            let shownInNewReceipt = issuanceReceipt == nil
             issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, detailsError: message, pendingReview: outcome)
-            setError(message, tab: .receive)
+            setError(message, tab: .receive, shownInNewReceipt: shownInNewReceipt)
             return false
         }
     }
@@ -2466,7 +2471,7 @@ class WalletViewModel: ObservableObject {
         return newCredentialIDs.isEmpty ? returnedCredentialIDs : newCredentialIDs
     }
 
-    private func setError(_ message: String, tab: WalletTab? = nil) {
+    private func setError(_ message: String, tab: WalletTab? = nil, shownInNewReceipt: Bool = false) {
         flowIsCommitting = false
         isLoading = false
         isError = true
@@ -2475,7 +2480,13 @@ class WalletViewModel: ObservableObject {
         statusExpanded = false
         statusOccurrenceId += 1
         statusHideTask?.cancel()
-
+        if shownInNewReceipt {
+            statusDismissedKey = statusBanner(for: tab ?? selectedTab)?.key
+            if UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .announcement, argument: NSAttributedString(string: message,
+                    attributes: [.accessibilitySpeechQueueAnnouncement: true]))
+            }
+        }
     }
 
     private func resetFlowStatusForIncomingURL() {

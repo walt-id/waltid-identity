@@ -215,7 +215,9 @@ public struct SharingReviewView: View {
                     }
                     ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                         if index > 0 { Divider() }
-                        ReviewInformationGroup(title: group.details.cardSummary.title) {
+                        let showTitle = review.credentialOptions.count > 1 || groups.count > 1 ||
+                            !group.options.allSatisfy { review.requiresQuery($0.queryID) }
+                        ReviewInformationGroup(title: showTitle ? group.details.cardSummary.title : nil) {
                             ForEach(Array(group.fields.enumerated()), id: \.element.id) { index, field in
                                 if index > 0 { Divider() }
                                 if !field.optionalSelections.isEmpty && !isReadOnly {

@@ -9,6 +9,7 @@ struct OfferReviewView: View {
     let onCopiesChange: (String, Int) -> Void
     let txCode: String
     let onTxCodeChange: (String) -> Void
+    let transactionCodeFocus: FocusState<Bool>.Binding
     let signingTargets: [IssuanceCredentialTarget]
 
     private var awaitingSigning: Bool { !signingTargets.isEmpty }
@@ -77,6 +78,8 @@ struct OfferReviewView: View {
                     )
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 1))
                     .disabled(!isReviewEnabled)
+                    .focused(transactionCodeFocus)
+                    .id(WalletAccessibilityID.txCodeInput)
                     .accessibilityIdentifier(WalletAccessibilityID.txCodeInput)
 
                     if let length = requirement.length {

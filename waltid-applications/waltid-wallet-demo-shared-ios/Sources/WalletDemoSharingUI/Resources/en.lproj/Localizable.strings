@@ -71,9 +71,10 @@
 "Saved · %d" = "Saved · %d";
 "Pending · %d" = "Pending · %d";
 "Original request" = "Original request";
-"Failed targets: %d" = "Failed targets: %d";
+"Receiving incomplete" = "Receiving incomplete";
 "Not attempted: %d" = "Not attempted: %d";
-"Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed." = "Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed.";
+"Contact the issuer about a new offer for failed or unattempted items." = "Contact the issuer about a new offer for failed or unattempted items.";
+"Saved credential details are unavailable. Refresh status to check your wallet." = "Saved credential details are unavailable. Refresh status to check your wallet.";
 "Pending credential" = "Pending credential";
 "Allow %lld seconds between checks." = "Allow %lld seconds between checks.";
 "The issuer is preparing your credential." = "The issuer is preparing your credential.";

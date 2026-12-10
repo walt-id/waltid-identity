@@ -806,8 +806,7 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { controller.state.value.offerPreview != null }
 
         onNodeWithTag(WalletUiTestTags.OfferAuthorizationSection).performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("Issuer sign-in").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("Continuing opens your browser to sign in with the issuer before the credential is issued.")
+        onNodeWithText("Sign in with the issuer in your browser.")
             .performScrollToContent(this)
             .assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.OfferAcceptButton)
@@ -1435,10 +1434,9 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.OfferAcceptButton).performSemanticsAction(SemanticsActions.OnClick)
         waitUntil(timeoutMillis = 5_000) { controller.state.value.operation is WalletOperationState.Failed }
 
-        val recovery = "This wallet can’t receive Example Credential. Your wallet provider has deactivated this wallet on this device. " +
-            "Contact your wallet provider for help setting it up again."
+        val recovery = "Cannot receive Example Credential. Your provider deactivated this wallet on this device. Contact them to set it up again."
         onNodeWithText(recovery).performScrollToContent(this).assertIsDisplayed()
-        onAllNodesWithText("Ask the issuer for a new offer", substring = true).assertCountEquals(0)
+        onAllNodesWithText(recovery, substring = true).assertCountEquals(1)
         onAllNodesWithText("private provider diagnostic", substring = true).assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.OfferAcceptButton).assertCountEquals(0)
         onNodeWithTag("issuance-saved-${sampleCredential.id}").assertExists()
