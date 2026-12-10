@@ -19,7 +19,7 @@ object EtsiPidProviderX509CertificateProfile : EtsiProviderX509CertificateProfil
 
     /**
      * OID for the QcType statement that identifies this certificate as an ETSI PID Provider
-     * certificate, asserted in the `qcStatements` extension alongside QcCompliance
+     * certificate, asserted in the `qcStatements` extension; QcCompliance is optional
      * (PID-4.5-01, ETSI TS 119 412-6 Annex A).
      *
      * ```
