@@ -1,5 +1,9 @@
 package id.walt.mdoc.verification
 
+import id.walt.certificate.x509.extension.AuthorityInfoAccessExtension
+import id.walt.certificate.x509.extension.AuthorityInfoAccessExtension.Companion.extensionAuthorityInfoAccess
+import id.walt.certificate.x509.extension.QcStatementsExtension.Companion.extensionQcStatements
+import id.walt.certificate.x509.profile.EtsiPidProviderX509CertificateProfile
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
@@ -18,6 +22,99 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
 class IssuerAuthenticationBaselineTest {
+    @Test
+    fun `signed standard PID namespace selects ETSI while custom namespaces do not`() = runTest {
+        val standard = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID, namespace = "eu.europa.ec.eudi.pid.1")
+        assertEquals(MdocCertificateProfile.ETSI_PID, verifyMdocCertificateProfile(standard.document))
+        val invalid = mdocCertificateFixture(namespace = "eu.europa.ec.eudi.pid.1")
+        verifyIssuerAuthentication(invalid.document)
+        assertFailsWith<IllegalArgumentException> { verifyMdocCertificateProfile(invalid.document) }
+        val custom = mdocCertificateFixture()
+        assertNull(verifyMdocCertificateProfile(custom.document))
+        assertFailsWith<IllegalArgumentException> {
+            verifyMdocCertificateProfile(custom.document, MdocCertificateProfile.ETSI_PID)
+        }
+        val photoId = mdocCertificateFixture(docType = "org.iso.23220.photoid.1")
+        assertNull(verifyMdocCertificateProfile(photoId.document))
+    }
+
+    @Test
+    fun `ETSI signing usages A B C and F pass baseline and PID profile`() = runTest {
+        val signing = setOf(KeyUsage.digitalSignature, KeyUsage.nonRepudiation)
+        val permitted = listOf(setOf(KeyUsage.nonRepudiation), signing, setOf(KeyUsage.digitalSignature),
+            signing + KeyUsage.keyEncipherment, signing + KeyUsage.keyAgreement)
+        for (usage in permitted) {
+            val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+                extensionKeyUsage { critical = true; usage.forEach { addKeyUsage(it) } }
+            }
+            verifyIssuerAuthentication(fixture.document)
+            verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
+            assertFailsWith<IllegalArgumentException> {
+                verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ISO_18013_5)
+            }
+        }
+        val mixedMdl = mdocCertificateFixture(MdocCertificateProfile.ISO_18013_5, MdlAge.DOC_TYPE) {
+            extensionKeyUsage { critical = true; signing.forEach { addKeyUsage(it) } }
+        }
+        verifyIssuerAuthentication(mixedMdl.document)
+        assertFailsWith<IllegalArgumentException> { verifyMdocCertificateProfile(mixedMdl.document) }
+        for (usage in listOf(setOf(KeyUsage.keyEncipherment), signing + KeyUsage.keyCertSign,
+            setOf(KeyUsage.digitalSignature, KeyUsage.keyAgreement))) {
+            val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+                extensionKeyUsage { critical = true; usage.forEach { addKeyUsage(it) } }
+            }
+            assertFailsWith<IllegalArgumentException> {
+                verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
+            }
+        }
+    }
+
+    @Test
+    fun `PID QcType does not require QcCompliance`() = runTest {
+        val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+            extensionQcStatements { addQcType(EtsiPidProviderX509CertificateProfile.QUALIFIED_CERTIFICATE_STATEMENT_ETSI_PID_PROVIDER) }
+        }
+        verifyIssuerAuthentication(fixture.document)
+        verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
+        val missing = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+            extensionQcStatements { addQcCompliance() }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            verifyMdocCertificateProfile(missing.document, MdocCertificateProfile.ETSI_PID)
+        }
+    }
+
+    @Test
+    fun `CA issued PID requires HTTP or HTTPS caIssuers access`() = runTest {
+        for (uri in listOf("http://example.com/ca", "https://example.com/ca")) {
+            val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+                extensionAuthorityInfoAccess { addCaIssuerUri(uri) }
+            }
+            verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
+        }
+        for (uri in listOf("ldap://example.com/ca", "https://", "")) {
+            val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+                extensionAuthorityInfoAccess { addCaIssuerUri(uri); addOcspResponderUri("https://example.com/ocsp") }
+            }
+            assertFailsWith<IllegalArgumentException> {
+                verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
+            }
+        }
+        val selfIssued = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+            subjectDn = "CN=Profile Test IACA,O=Test,OrganizationIdentifier=VATAT-U99999999,C=AT"
+            extensions.remove(AuthorityInfoAccessExtension.OID)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            verifyMdocCertificateProfile(selfIssued.document, MdocCertificateProfile.ETSI_PID)
+        }
+        val ocspOnly = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
+            extensionAuthorityInfoAccess { addOcspResponderUri("https://example.com/ocsp") }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            verifyMdocCertificateProfile(ocspOnly.document, MdocCertificateProfile.ETSI_PID)
+        }
+    }
+
     @Test
     fun `generic PID signatures pass independently of ISO profile restrictions`() = runTest {
         // Reproduces the recorded long-lived/no-EKU PID and non-critical-KU interop constraints.
