@@ -56,17 +56,20 @@ class AuthorizationGrantLifecycleTest {
     fun malformedVerifierConsumesOnlyPendingCodes() = runTest {
         val config = createTestConfig()
         val provider = buildOAuth2Provider(config)
-        suspend fun malformed(vararg codes: String) {
-            val form = client + mapOf("grant_type" to listOf("authorization_code"), "code" to codes.toList(),
-                "code_verifier" to listOf("first", "second"))
-            val request = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(form)).request
+        fun malformedForm(vararg codes: String) = client + mapOf(
+            "grant_type" to listOf("authorization_code"), "code" to codes.toList(), "code_verifier" to listOf("first", "second"),
+        )
+        suspend fun malformed(code: String) {
+            val request = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(malformedForm(code))).request
             val result = assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(request))
             assertEquals("invalid_request", result.error.error)
             assertEquals(400, provider.writeAccessTokenError(result.request, result.error).status)
         }
         val first = provider.authorize()
         val second = provider.authorize()
-        malformed(first, second)
+        val ambiguous = assertIs<AccessTokenRequestResult.Failure>(provider.createAccessTokenRequest(malformedForm(first, second)))
+        assertEquals("invalid_request", ambiguous.error.error)
+        assertEquals(400, provider.writeAccessTokenError(ambiguous.error).status)
         assertIs<AccessTokenResponseResult.Success>(provider.exchange(first))
         assertIs<AccessTokenResponseResult.Success>(provider.exchange(second))
 
