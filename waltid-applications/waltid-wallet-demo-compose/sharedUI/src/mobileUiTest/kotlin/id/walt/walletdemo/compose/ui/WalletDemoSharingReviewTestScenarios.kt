@@ -82,6 +82,34 @@ import kotlinx.coroutines.cancel
 @OptIn(ExperimentalTestApi::class)
 class WalletDemoSharingReviewTestScenarios {
 
+    fun paymentAuthorizerTracksTheSelectedCardWhenNamesMatch() = runComposeUiTest {
+        val first = credentialOption()
+        val second = first.copy(credentialId = "credential-2")
+        val title = first.toSharingInformation().summary.title
+        val review = digitalCredentialReview(listOf(first, second))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val owner = WalletDemoSharingReviewController(review, scope, project = { selection ->
+            val transaction = review.request.transactionData.single().copy(
+                transactionType = "urn:eudi:sca:payment:1", authorizer = selection.credentials.single(),
+            )
+            WalletDemoProviderReview(WalletDemoPreparedClaimReview(emptyList(), transactions = listOf(transaction),
+                payment = WalletDemoPaymentReview.Mdoc(unsigned = true)), WalletDemoCredentialStatuses(), true) {}
+        })
+        try {
+            setContent { WalletDemoSharingReviewScreen(review, "Payment", {}, {}, controller = owner) }
+            val firstTitle = "Authorizing credential · 1 · $title"
+            val secondTitle = "Authorizing credential · 2 · $title"
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(firstTitle).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("2 · $title").performScrollToContent(this).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(secondTitle).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(firstTitle).assertDoesNotExist()
+            onNodeWithText("does not report the biometric check", substring = true).performScrollToContent(this).assertIsDisplayed()
+            onNodeWithText(second.credentialId, substring = true).assertDoesNotExist()
+            onNodeWithText(secondTitle).performScrollToContent(this).performClick()
+            onNodeWithText("Request pid · Credential credential-2").performScrollToContent(this).assertIsDisplayed()
+        } finally { owner.close(); scope.cancel() }
+    }
+
     fun retentionFollowsTheReviewedSelectionAndSurvivesCollapse() = runComposeUiTest {
         val option = credentialOption(disclosures = listOf(
             requiredDisclosure().copy(path = "identity/given_name"),
@@ -918,7 +946,7 @@ class WalletDemoSharingReviewTestScenarios {
             )
         }
 
-        onAllNodesWithTag(WalletDemoSharingReviewTestTags.ReaderTrustSection).assertCountEquals(0)
+        onAllNodesWithTag(WalletDemoSharingReviewTestTags.ReaderTrustSection, useUnmergedTree = true).assertCountEquals(0)
     }
 
     /**
@@ -931,7 +959,10 @@ class WalletDemoSharingReviewTestScenarios {
                 compact = false,
                 review = annexCReview(
                     WalletDemoReaderTrust.Untrusted("No reader trust policy is configured"),
-                    listOf(credentialOption(disclosures = listOf(requiredDisclosure().copy(intentToRetain = true)))),
+                    listOf(credentialOption(disclosures = listOf(
+                        requiredDisclosure().copy(intentToRetain = true),
+                        optionalDisclosure().copy(required = true, selectable = false, intentToRetain = false),
+                    ))),
                 ),
                 title = "Share mobile document?",
                 onSubmit = {},
@@ -939,9 +970,14 @@ class WalletDemoSharingReviewTestScenarios {
             )
         }
 
-        onNodeWithTag(WalletDemoSharingReviewTestTags.ReaderTrustSection).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithTag(WalletDemoSharingReviewTestTags.ReaderTrustSection, useUnmergedTree = true).performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Required document").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("The reader intends to keep this value.", substring = true).performScrollToContent(this).assertIsDisplayed()
+        val name = disclosureSelection(credentialOption(), REQUIRED_DISCLOSURE_PATH)
+        val portrait = disclosureSelection(credentialOption(), OPTIONAL_DISCLOSURE_PATH)
+        onNodeWithText("Intends to keep").performScrollToContent(this)
+            .assert(hasAnyAncestor(hasTestTag(WalletUiTestTags.presentationDisclosure(name.id))))
+        onNodeWithText("Does not intend to keep").performScrollToContent(this)
+            .assert(hasAnyAncestor(hasTestTag(WalletUiTestTags.presentationDisclosure(portrait.id))))
         onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performScrollToContent(this).performClick()
         onNodeWithText("Reader identity not trusted by this wallet").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("No reader trust policy is configured").performScrollToContent(this).assertIsDisplayed()

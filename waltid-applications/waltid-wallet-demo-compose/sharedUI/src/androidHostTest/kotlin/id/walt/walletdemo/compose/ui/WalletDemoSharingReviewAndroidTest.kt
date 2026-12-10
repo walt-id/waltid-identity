@@ -12,6 +12,10 @@ class WalletDemoSharingReviewAndroidTest {
     private val scenarios = WalletDemoSharingReviewTestScenarios()
 
     @Test
+    fun paymentAuthorizerTracksTheSelectedCardWhenNamesMatch() =
+        scenarios.paymentAuthorizerTracksTheSelectedCardWhenNamesMatch()
+
+    @Test
     fun retentionFollowsTheReviewedSelectionAndSurvivesCollapse() =
         scenarios.retentionFollowsTheReviewedSelectionAndSurvivesCollapse()
 

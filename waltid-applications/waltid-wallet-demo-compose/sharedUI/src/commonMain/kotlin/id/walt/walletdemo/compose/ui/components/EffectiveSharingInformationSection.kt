@@ -22,7 +22,7 @@ private class ClaimInteraction(val enabled: Boolean, val readOnly: Boolean,
     val toggle: (WalletDemoPresentationDisclosureSelection) -> Unit, val mixedRetention: Boolean)
 
 @Composable
-private fun RetentionIntent.label() = stringResource(when (this) {
+internal fun RetentionIntent.label() = stringResource(when (this) {
     RetentionIntent.Keep -> Res.string.share_keep
     RetentionIntent.DoNotKeep -> Res.string.share_no_keep
     RetentionIntent.Unspecified -> Res.string.share_unspecified

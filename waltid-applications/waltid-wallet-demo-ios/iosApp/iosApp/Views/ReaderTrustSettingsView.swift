@@ -33,13 +33,13 @@ struct ReaderTrustSettingsView: View {
                     policyChoice(
                         .allowAnonymousOrUntrusted,
                         title: "Allow anonymous or untrusted readers",
-                        detail: "Anonymous or untrusted readers may request credentials. Their authentication status is shown during review."
+                        detail: "Review shows how the reader was authenticated."
                     )
                     .accessibilityIdentifier(WalletAccessibilityID.readerTrustAllowUntrusted)
                     policyChoice(
                         .requireTrusted,
                         title: "Require trusted readers",
-                        detail: "Only trusted readers can proceed to review. Evidence-only RICAL providers do not establish trust."
+                        detail: "Evidence-only RICAL providers do not establish trust."
                     )
                     .accessibilityIdentifier(WalletAccessibilityID.readerTrustRequireTrusted)
                     if controller.settings.readerPolicy == .requireTrusted,
@@ -76,7 +76,7 @@ struct ReaderTrustSettingsView: View {
                     Button { importing = true } label: { Label("Import trust material", systemImage: "square.and.arrow.down") }
                         .disabled(controller.importInProgress || controller.loading)
                         .accessibilityIdentifier(WalletAccessibilityID.readerTrustImport)
-                    Text("Import a reader CA certificate in DER or PEM format, or a versioned walt.id JSON trust bundle. Private keys and PKCS#12 files are not supported.")
+                    Text("Import a reader CA certificate (DER or PEM) or a walt.id trust bundle (JSON).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if controller.importInProgress {

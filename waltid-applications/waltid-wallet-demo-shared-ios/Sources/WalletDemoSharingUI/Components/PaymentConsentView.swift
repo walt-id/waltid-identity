@@ -38,8 +38,12 @@ struct PaymentConsentView: View {
     var body: some View {
         switch state {
         case .mdoc:
-            Text("The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check.", bundle: .module)
+            Text("Approve with a fresh biometric check. The signature does not report the biometric check.", bundle: .module)
                 .fixedSize(horizontal: false, vertical: true)
+            PaymentDetailsCard(title: String(localized: "Signature details", bundle: .module)) {
+                Text("The wallet labels these terms. The recipient can verify the device signature and the payment details it covers.", bundle: .module)
+                    .font(.footnote)
+            }
         case .loading: WalletProgressRow(String(localized: "Loading payment instructions…", bundle: .module))
             .accessibilityIdentifier("payment-consent-loading")
         case .blocked(let message): Text(message).foregroundStyle(.red).accessibilityIdentifier("payment-consent-blocked")

@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.WalletDemoClaimReview
 import id.walt.walletdemo.compose.logic.namespaceInDetails
 import id.walt.walletdemo.compose.logic.retentionUnspecified
-import id.walt.walletdemo.compose.logic.WalletDemoPresentationCredentialOption
+import id.walt.walletdemo.compose.logic.SharingCredentialInformation
 import id.walt.walletdemo.compose.logic.WalletDemoReaderTrust
 import id.walt.walletdemo.compose.logic.WalletDemoSharingDetail
 import id.walt.walletdemo.compose.logic.WalletDemoSharingEncryptionMechanism
@@ -44,26 +44,29 @@ internal fun SharingRequestSections(
     paymentReview: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
     reviewed: WalletDemoClaimReview.Ready? = null,
     reportingError: Boolean = false,
-    options: List<WalletDemoPresentationCredentialOption> = emptyList(),
+    options: List<SharingCredentialInformation> = emptyList(),
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         VerifierMetadataCard(request, reviewed, reportingError)
-        request.readerTrust?.let { ReaderTrustDetails(it) }
 
         val transactions = reviewed?.review?.transactions
         if (transactions != null) transactions.forEach { group ->
+            val state = if (group.transactionType == "urn:eudi:sca:payment:1") paymentReview else WalletDemoPaymentReview.NotRequired
             group.authorizer?.let { selected ->
-                val label = options.firstOrNull { it.selection == selected }?.label
-                ReviewMetadataSection(stringResource(Res.string.transaction_authorizer)) {
-                    label?.let { Text(it) }
+                val title = options.firstOrNull { it.option.selection == selected }?.summary?.title ?: selected.credentialId
+                MetadataDisclosure(stringResource(Res.string.transaction_authorizer, title), initiallyExpanded = false) {
                     Text(stringResource(Res.string.transaction_authorizer_ids, selected.queryId, selected.credentialId))
+                    when (state) {
+                        is WalletDemoPaymentReview.Ready -> Text(stringResource(Res.string.payment_sd_jwt_details))
+                        is WalletDemoPaymentReview.Mdoc -> Text(stringResource(Res.string.payment_mdoc_details))
+                        else -> Unit
+                    }
                 }
             }
             if (group.isPaymentTransaction) {
-                val state = if (group.transactionType == "urn:eudi:sca:payment:1") paymentReview else WalletDemoPaymentReview.NotRequired
                 if (state is WalletDemoPaymentReview.Ready) Text(stringResource(Res.string.payment_sd_jwt_notice))
                 PaymentConsentSection(state, listOf(group))
             } else ClaimGroupSection(group, collapsible = false)
@@ -140,6 +143,7 @@ private fun VerifierMetadataCard(request: WalletDemoSharingRequest, reviewed: Wa
             if (verifiedOrigin != null && !originIsIdentity) {
                 MetadataDetailList(listOf(MetadataDetailItem(originLabel, verifiedOrigin)))
             }
+            request.readerTrust?.let { ReaderTrustDetails(it) }
             if (reply != null) {
                 if (different) ReplyWarning(stringResource(Res.string.share_reply_different))
                 if (recipient == null) {
@@ -215,44 +219,24 @@ private fun ReplyWarning(text: String) {
 
 @Composable
 private fun ReaderTrustDetails(readerTrust: WalletDemoReaderTrust) {
-    val headline: String
-    val explanation: String
-    val identity: WalletDemoSharingDetail?
-    when (readerTrust) {
-        WalletDemoReaderTrust.NotAuthenticated -> {
-            headline = "Reader not authenticated"
-            explanation = "The request carried no reader signature, so this wallet cannot tell you who is asking."
-            identity = null
-        }
-        WalletDemoReaderTrust.PendingVerification -> {
-            headline = stringResource(Res.string.annex_pending)
-            explanation = stringResource(Res.string.annex_allow_untrusted)
-            identity = null
-        }
-        is WalletDemoReaderTrust.Untrusted -> {
-            headline = "Reader identity not trusted by this wallet"
-            explanation = readerTrust.reason
-            identity = null
-        }
-        is WalletDemoReaderTrust.Trusted -> {
-            headline = "Trusted reader"
-            explanation = "The reader signature was verified and this wallet recognises the reader."
-            identity = WalletDemoSharingDetail("Reader identity", readerTrust.readerIdentity)
-        }
-    }
-
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.testTag(WalletUiTestTags.PresentationReaderTrustSection),
     ) {
-        Text(headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        Text(
-            explanation,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        identity?.let {
-            MetadataDetailList(listOf(MetadataDetailItem(it.label, it.value)))
+        when (readerTrust) {
+            WalletDemoReaderTrust.NotAuthenticated -> Text(stringResource(Res.string.annex_unauthenticated))
+            WalletDemoReaderTrust.PendingVerification -> {
+                Text(stringResource(Res.string.annex_pending))
+                Text(stringResource(Res.string.annex_allow_untrusted), style = MaterialTheme.typography.bodySmall)
+            }
+            is WalletDemoReaderTrust.Untrusted -> {
+                Text(stringResource(Res.string.annex_untrusted))
+                Text(readerTrust.reason, style = MaterialTheme.typography.bodySmall)
+            }
+            is WalletDemoReaderTrust.Trusted -> {
+                Text(stringResource(Res.string.annex_trusted))
+                Text(readerTrust.readerIdentity, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

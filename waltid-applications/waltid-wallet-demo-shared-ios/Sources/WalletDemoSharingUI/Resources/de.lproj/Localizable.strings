@@ -146,17 +146,24 @@
 "This wallet cannot check this status proof." = "Diese Wallet kann diesen Statusnachweis nicht prüfen.";
 "Unsigned payment request" = "Unsignierte Zahlungsanfrage";
 "Loading status…" = "Status wird geladen…";
-"Authorizing credential" = "Berechtigungsnachweis für diese Transaktion";
-"The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check." = "Die Wallet benennt diese Angaben. Bestätigen Sie die Zahlung biometrisch. Der Empfänger kann die Gerätesignatur und die signierten Zahlungsdaten prüfen. Die Signatur enthält keine Angabe zur biometrischen Prüfung.";
-"The issuer supplies the payment labels. Approve with biometrics to sign with this credential. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method." = "Der Aussteller gibt die Bezeichnungen vor. Bestätigen Sie die Zahlung biometrisch. Der Empfänger kann die signierten Angaben prüfen. Die Wallet meldet, dass Sie einen Gegenstand in Ihrem Besitz und ein persönliches Merkmal verwendet haben. Das biometrische Verfahren wird nicht genannt.";
+"Authorizing credential · %@" = "Berechtigungsnachweis · %@";
+"Selected credential" = "Ausgewählter Nachweis";
+"%@, card %lld" = "%@, Karte %lld";
+"Card %lld" = "Karte %lld";
+"Query ID" = "Abfrage-ID";
+"Wallet credential ID" = "Nachweis-ID in der Wallet";
+"Sign with a fresh biometric check." = "Zum Signieren ist eine erneute biometrische Prüfung erforderlich.";
+"Approve with a fresh biometric check. The signature does not report the biometric check." = "Bestätigen Sie mit einer erneuten biometrischen Prüfung. Die Signatur enthält keine Angabe zur biometrischen Prüfung.";
+"Signature details" = "Signaturdetails";
+"The wallet labels these terms. The recipient can verify the device signature and the payment details it covers." = "Die Wallet benennt diese Angaben. Der Empfänger kann die Gerätesignatur und die signierten Zahlungsdaten prüfen.";
+"The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method." = "Der Aussteller gibt die Bezeichnungen vor. Der Empfänger kann die signierten Angaben prüfen. Die Wallet meldet, dass Sie einen Gegenstand in Ihrem Besitz und ein persönliches Merkmal verwendet haben. Das biometrische Verfahren wird nicht genannt.";
 
 /* Annex C consent */
 "Required document" = "Erforderliches Dokument";
 "Optional document" = "Optionales Dokument";
-"The reader intends to keep this value." = "Die prüfende Stelle beabsichtigt, diesen Wert zu speichern.";
-"The reader says it does not intend to keep this value." = "Die prüfende Stelle gibt an, diesen Wert nicht speichern zu wollen.";
-"Reader identity is unknown" = "Identität der prüfenden Stelle unbekannt";
-"This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid." = "Diese Demo lässt anonyme und nicht vertrauenswürdige Prüfstellen zu. Nach der Freigabe prüft die Wallet eine vorhandene Signatur und bricht bei einer ungültigen Signatur ab.";
+"Reader retention: %@" = "Speicherabsicht der prüfenden Stelle: %@";
+"Reader not verified yet" = "Prüfende Stelle noch nicht verifiziert";
+"The wallet checks any reader signature before sharing." = "Die Wallet prüft vor der Freigabe eine vorhandene Signatur der prüfenden Stelle.";
 "Request signature verified" = "Anfragesignatur verifiziert";
 "Request not authenticated" = "Anfrage nicht authentifiziert";
 "Verifier details come from the wallet’s registration." = "Die Angaben zur anfragenden Stelle stammen aus der Registrierung in der Wallet.";

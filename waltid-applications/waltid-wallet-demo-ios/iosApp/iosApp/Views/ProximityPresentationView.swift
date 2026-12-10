@@ -198,10 +198,10 @@ struct ProximityPresentationView: View {
                 ProximityTerminalContent(
                     title: declined
                         ? String(localized: "Request declined")
-                        : String(localized: "Presentation complete"),
+                        : String(localized: "Sent to reader"),
                     message: declined
                         ? String(localized: "No credential data was shared for this request.")
-                        : String(localized: "The approved credential data was sent to the reader."),
+                        : nil,
                     receipt: receipt, credentialDetailsByID: credentialDetailsByID
                 )
                 .walletSuccessDismissal(key: 0,

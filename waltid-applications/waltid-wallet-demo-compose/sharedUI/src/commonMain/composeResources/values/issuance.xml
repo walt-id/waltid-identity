@@ -39,4 +39,6 @@
     <string name="issuance_done">Done</string>
     <string name="issuance_refresh_status">Refresh status</string>
     <string name="issuance_missing_details">Some saved credential details could not be loaded. Refresh status to check your wallet before starting another request.</string>
+    <string name="issuance_saving">Saving credentials…</string>
+    <string name="issuance_browser_sign_in">Complete sign-in in your browser</string>
 </resources>

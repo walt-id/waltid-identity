@@ -56,12 +56,12 @@ internal fun ProximityProgressContent(message: String) {
 @Composable
 internal fun ProximityTerminalContent(
     title: String,
-    message: String,
+    message: String? = null,
     details: (@Composable () -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
         Text(title, style = MaterialTheme.typography.headlineSmall)
-        Text(message)
+        message?.let { Text(it) }
         details?.invoke()
 
     }

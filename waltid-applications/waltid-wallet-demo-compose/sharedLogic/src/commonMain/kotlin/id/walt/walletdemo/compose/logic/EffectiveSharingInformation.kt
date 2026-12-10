@@ -5,6 +5,12 @@ import kotlinx.serialization.json.*
 /** Null on a node means retention does not apply there. Unspecified is a reviewed mdoc element. */
 enum class RetentionIntent { Keep, DoNotKeep, Unspecified }
 
+internal fun Boolean?.retentionIntent() = when (this) {
+    true -> RetentionIntent.Keep
+    false -> RetentionIntent.DoNotKeep
+    null -> RetentionIntent.Unspecified
+}
+
 /** A tree of effective data, never a reconstruction from all stored credential values. */
 data class SharingClaimNode(
     val path: ClaimItemPath,
@@ -172,11 +178,7 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                 val kind = value.reviewKind(decoded)
                 // The verifier's statement covers an entire namespace element, including its children.
                 val retention = if (option.format == "mso_mdoc" && source.segments.size == 2) {
-                    when (location.intentToRetain) {
-                        true -> RetentionIntent.Keep
-                        false -> RetentionIntent.DoNotKeep
-                        null -> RetentionIntent.Unspecified
-                    }
+                    location.intentToRetain.retentionIntent()
                 } else null
                 val children = when (kind) {
                     SharingClaimNode.Kind.Object -> (value as JsonObject).entries.map { (key, child) ->

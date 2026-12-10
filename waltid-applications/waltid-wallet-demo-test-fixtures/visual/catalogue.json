@@ -941,6 +941,7 @@
     },
     {
       "id": "settings.dc_api.enabled",
+      "title": "Digital Credentials — default review",
       "requirements": [
         "The default keeps wallet review and credential status warnings enabled"
       ],
@@ -949,8 +950,9 @@
     },
     {
       "id": "settings.dc_api.disabled",
+      "title": "Digital Credentials — optional shortcut",
       "requirements": [
-        "Android explains which OpenID4VP requests can finish in the picker and that Annex C always requires wallet review. On iOS, skipping status checks still requires tapping Share for each request."
+        "Android explains that choosing a card can share it without a second review and where to inspect the values first. On iOS, skipping status checks still requires tapping Share for each request."
       ],
       "composeTest": "settingsDcApiDisabled",
       "swiftTest": "testSettingsDcApiDisabled"

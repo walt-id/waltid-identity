@@ -83,8 +83,7 @@ returns are matched against the registered state and redirect before being claim
 duplicate callback cannot consume another request. Process restoration does not automatically replay
 an interrupted remote operation.
 
-By default the wallet asks for confirmation after Credential Manager. **Use the system picker alone
-when possible** lets an OpenID4VP request finish there when the SDK can match one unambiguous set
+By default the wallet asks for confirmation after Credential Manager. **Finish sharing in the picker** lets an OpenID4VP request finish there when the SDK can match one unambiguous set
 of simple mdoc fields to the registered credential. This relies on the system showing the origin
 and values. Credential Manager can put the values behind **View details**. The wallet cannot
 tell whether the holder opened it. Leave this shortcut off to show every value in the wallet.

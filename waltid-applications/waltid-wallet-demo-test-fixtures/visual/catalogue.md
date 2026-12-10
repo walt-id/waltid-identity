@@ -584,19 +584,19 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 ## settings-dc_api-enabled
 
-**settings · dc api · enabled**
+**Digital Credentials — default review**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.dc_api.enabled.png" alt="settings · dc api · enabled, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.dc_api.enabled.png" alt="settings · dc api · enabled, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-dc_api-enabled.native-ios27_0-phone-en-light.png" alt="settings · dc api · enabled, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.dc_api.enabled.png" alt="Digital Credentials — default review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.dc_api.enabled.png" alt="Digital Credentials — default review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-dc_api-enabled.native-ios27_0-phone-en-light.png" alt="Digital Credentials — default review, Native iOS" width="240"> |
 
 ## settings-dc_api-disabled
 
-**settings · dc api · disabled**
+**Digital Credentials — optional shortcut**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.dc_api.disabled.png" alt="settings · dc api · disabled, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.dc_api.disabled.png" alt="settings · dc api · disabled, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-dc_api-disabled.native-ios27_0-phone-en-light.png" alt="settings · dc api · disabled, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.dc_api.disabled.png" alt="Digital Credentials — optional shortcut, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.dc_api.disabled.png" alt="Digital Credentials — optional shortcut, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-dc_api-disabled.native-ios27_0-phone-en-light.png" alt="Digital Credentials — optional shortcut, Native iOS" width="240"> |
 
 ## settings-nearby-default
 

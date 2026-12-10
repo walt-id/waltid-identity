@@ -183,23 +183,13 @@ internal fun WalletDemoProximityScreen(
                         ProximityProgressContent(stringResource(Res.string.proximity_awaiting_next_request))
                     is ProximityState.Terminating ->
                         ProximityProgressContent(stringResource(Res.string.proximity_terminating))
-                    is ProximityState.Completed -> {
-                        ProximityTerminalContent(
-                        title = if (sessionState.declined) {
-                            stringResource(Res.string.proximity_declined_title)
-                        } else {
-                            stringResource(Res.string.proximity_presentation_complete)
-                        },
-                        message = if (sessionState.declined) {
-                            stringResource(Res.string.proximity_declined_message)
-                        } else {
-                            stringResource(Res.string.proximity_presentation_complete_message)
-                        },
-                            details = {
-                                sessionState.receipt?.let { ProximitySharingReceiptContent(it.review, it.submission, it.approvalTiming, it.completedAt, credentialDetailsById.orEmpty()) }
-
-                            },
-                        )
+                    is ProximityState.Completed -> ProximityTerminalContent(
+                        title = stringResource(if (sessionState.declined) Res.string.proximity_declined_title else Res.string.proximity_presentation_complete),
+                        message = if (sessionState.declined) stringResource(Res.string.proximity_declined_message) else null,
+                    ) {
+                        sessionState.receipt?.let {
+                            ProximitySharingReceiptContent(it.review, it.submission, it.approvalTiming, it.completedAt, credentialDetailsById.orEmpty())
+                        }
                     }
                     is ProximityState.NoData -> ProximityTerminalContent(
                         title = stringResource(Res.string.proximity_unsatisfied_title),

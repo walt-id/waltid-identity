@@ -6,13 +6,18 @@ public struct SharingRequestSections: View {
     private let request: SharingRequest
     private let paymentReview: PaymentReviewState
     private let transactions: [ClaimGroup]?
-    private let options: [PresentationCredentialOption]
+    private let authorizingCards: [PresentationCredentialSelection: String]
     private let notifyingVerifier: Bool
 
-    public init(request: SharingRequest, paymentReview: PaymentReviewState = .notRequired,
-                transactions: [ClaimGroup]? = nil, options: [PresentationCredentialOption] = [], notifyingVerifier: Bool = false) {
+    public init(request: SharingRequest, notifyingVerifier: Bool = false) {
+        self.init(request: request, paymentReview: .notRequired, transactions: nil, authorizingCards: [:],
+            notifyingVerifier: notifyingVerifier)
+    }
+
+    init(request: SharingRequest, paymentReview: PaymentReviewState, transactions: [ClaimGroup]?,
+         authorizingCards: [PresentationCredentialSelection: String], notifyingVerifier: Bool = false) {
         self.transactions = transactions
-        self.options = options
+        self.authorizingCards = authorizingCards
         self.request = request
         self.paymentReview = paymentReview
         self.notifyingVerifier = notifyingVerifier
@@ -25,23 +30,16 @@ public struct SharingRequestSections: View {
 
             if let transactions {
                 ForEach(transactions) { group in
+                    let state = group.transactionType == "urn:eudi:sca:payment:1" ? paymentReview : .notRequired
                     if let authorizer = group.authorizer {
-                        let card = options.first { $0.selection == authorizer }?.credential
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Authorizing credential", bundle: .module).font(.subheadline.weight(.semibold))
-                            Text(verbatim: card?.label ?? card?.format ?? authorizer.queryID)
-                            Text(verbatim: "\(authorizer.queryID) · \(authorizer.credentialID)").font(.footnote)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("transaction-authorizer")
+                        authorizingCredential(authorizer, showsPaymentProof: state.consent != nil)
                     }
                     if group.isPaymentTransaction {
-                        if group.transactionType == "urn:eudi:sca:payment:1", paymentReview.consent != nil {
-                            Text("The issuer supplies the payment labels. Approve with biometrics to sign with this credential. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.", bundle: .module)
+                        if state.consent != nil {
+                            Text("Sign with a fresh biometric check.", bundle: .module)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        PaymentConsentView(state: group.transactionType == "urn:eudi:sca:payment:1" ? paymentReview : .notRequired,
-                                           transactions: [group])
+                        PaymentConsentView(state: state, transactions: [group])
                     } else {
                         ClaimGroupView(group: group, collapsible: false)
                     }
@@ -51,6 +49,21 @@ public struct SharingRequestSections: View {
                     ClaimGroupView(group: group, collapsible: false)
                 }
                 PaymentConsentView(state: paymentReview, transactions: request.transactionData.filter(\.isPaymentTransaction))
+            }
+        }
+    }
+
+    private func authorizingCredential(_ selection: PresentationCredentialSelection, showsPaymentProof: Bool) -> some View {
+        let cardName = authorizingCards[selection] ?? String(localized: "Selected credential", bundle: .module)
+        return MetadataDisclosure(title: String(localized: "Authorizing credential · \(cardName)", bundle: .module),
+            initiallyExpanded: false, accessibilityIdentifier: "transaction-authorizer") {
+            MetadataDetailList(items: [
+                .init(label: String(localized: "Query ID", bundle: .module), value: selection.queryID),
+                .init(label: String(localized: "Wallet credential ID", bundle: .module), value: selection.credentialID),
+            ])
+            if showsPaymentProof {
+                Text("The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.", bundle: .module)
+                    .font(.footnote)
             }
         }
     }
@@ -187,29 +200,27 @@ private struct ReaderTrustDetails: View {
     private var headline: String {
         switch readerTrust {
         case .notAuthenticated: return "Reader not authenticated"
-        case .pendingVerification: return String(localized: "Reader identity is unknown", bundle: .module)
+        case .pendingVerification: return String(localized: "Reader not verified yet", bundle: .module)
         case .untrusted: return "Reader identity not trusted by this wallet"
         case .trusted: return "Trusted reader"
         }
     }
 
-    private var explanation: String {
+    private var explanation: String? {
         switch readerTrust {
-        case .notAuthenticated:
-            return "The request carried no reader signature, so this wallet cannot tell you who is asking."
         case .pendingVerification:
-            return String(localized: "This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid.", bundle: .module)
+            return String(localized: "The wallet checks any reader signature before sharing.", bundle: .module)
         case .untrusted(let reason):
             return reason
-        case .trusted:
-            return "The reader signature was verified and this wallet recognises the reader."
+        case .notAuthenticated, .trusted:
+            return nil
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(headline).font(.subheadline.weight(.medium))
-            Text(explanation).font(.caption).foregroundStyle(.secondary)
+            if let explanation { Text(explanation).font(.caption).foregroundStyle(.secondary) }
             if case .trusted(let readerIdentity) = readerTrust {
                 MetadataDetailList(items: [MetadataDetailItem(label: "Reader identity", value: readerIdentity)])
             }
