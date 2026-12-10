@@ -131,6 +131,53 @@ class VciWalletAdapterTest {
     }
 
     @Test
+    fun immediateIssuanceWithoutStoredCredentialIdsFails() = runBlocking<Unit> {
+        withAdapter { backend, client, endpoint ->
+            backend.createContext("/wallet/test/credentials/receive") { exchange ->
+                when (exchange.requestURI.path) {
+                    "/wallet/test/credentials/receive" -> exchange.json(200, """{"credentialIds":[]}""")
+                    "/wallet/test/credentials/receive/deferred" -> exchange.json(200, "[]")
+                    else -> exchange.json(404, "{}")
+                }
+            }
+            backend.start()
+
+            val response = client.post(endpoint) { parameter("credential_offer", OFFER) }
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue(response.bodyAsText().contains("No credentials were stored"))
+        }
+    }
+
+    @Test
+    fun deferredStoredOutcomeWithoutCredentialIdsFails() = runBlocking<Unit> {
+        val received = AtomicBoolean()
+        val polls = AtomicInteger()
+        withAdapter { backend, client, endpoint ->
+            backend.createContext("/wallet/test/credentials/receive") { exchange ->
+                when (exchange.requestURI.path) {
+                    "/wallet/test/credentials/receive" -> {
+                        received.set(true)
+                        exchange.json(200, """{"credentialIds":[],"deferredTransactionIds":{"config":"transaction"}}""")
+                    }
+                    "/wallet/test/credentials/receive/deferred" -> exchange.json(200,
+                        if (received.get()) """[{"id":"new","intervalSeconds":0}]""" else "[]")
+                    "/wallet/test/credentials/receive/deferred/new" -> {
+                        polls.incrementAndGet()
+                        exchange.json(200, """{"type":"stored","credentialIds":[]}""")
+                    }
+                    else -> exchange.json(404, "{}")
+                }
+            }
+            backend.start()
+
+            val response = client.post(endpoint) { parameter("credential_offer", OFFER) }
+            assertEquals(1, polls.get())
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue(response.bodyAsText().contains("No credentials were stored by deferred issuance"))
+        }
+    }
+
+    @Test
     fun deferredPollingDeadlineReturnsAFailedClaimRatherThanCancellation() = runBlocking<Unit> {
         val received = AtomicBoolean()
         val polls = AtomicInteger()

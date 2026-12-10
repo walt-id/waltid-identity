@@ -579,7 +579,12 @@ class VciWalletConformanceAdapter(
             return ClaimResult(false, "Status ${response.status}: $body")
         }
         val pending = deferredHandles(client).filterKeys { it !in existingDeferred }.toMutableMap()
-        if (pending.isEmpty()) return ClaimResult(response.status.isSuccess(), body)
+        if (pending.isEmpty()) {
+            if (!response.status.isSuccess()) return ClaimResult(false, body)
+            val outcome = Json.parseToJsonElement(body) as? JsonObject
+            return if (outcome?.hasStoredCredentialIds() == true) ClaimResult(true, body)
+            else ClaimResult(false, "No credentials were stored")
+        }
         return withTimeoutOrNull(deferredTimeoutMillis) {
             while (pending.isNotEmpty()) {
                 val (id, handle) = pending.entries.first()
@@ -590,7 +595,12 @@ class VciWalletConformanceAdapter(
                 if (!resumed.status.isSuccess()) return@withTimeoutOrNull ClaimResult(false, "Deferred resume: ${resumed.status}")
                 val outcome = Json.parseToJsonElement(resumed.bodyAsText()).jsonObject
                 when (outcome["type"]?.jsonPrimitive?.contentOrNull) {
-                    "stored" -> pending.remove(id)
+                    "stored" -> {
+                        if (!outcome.hasStoredCredentialIds()) {
+                            return@withTimeoutOrNull ClaimResult(false, "No credentials were stored by deferred issuance")
+                        }
+                        pending.remove(id)
+                    }
                     "deferred" -> {
                         pending.remove(id)
                         outcome.getValue("credentials").jsonArray.forEach { element ->
@@ -603,6 +613,11 @@ class VciWalletConformanceAdapter(
             }
             ClaimResult(true, "Deferred credentials stored")
         } ?: ClaimResult(false, "Deferred issuance exceeded polling budget")
+    }
+
+    private fun JsonObject.hasStoredCredentialIds(): Boolean {
+        val ids = get("credentialIds") as? JsonArray ?: return false
+        return ids.isNotEmpty() && ids.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
