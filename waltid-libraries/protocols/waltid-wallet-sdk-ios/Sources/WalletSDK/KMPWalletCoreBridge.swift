@@ -22,11 +22,16 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
 
     init(configuration: WalletConfiguration) async throws {
         WalletCoreRuntime.initializeIfNeeded()
-        let result = try await WalletSdkBridgeFactory(
-            nfcHostPlatformAdapter: nfcHost
-        ).create(
-            configuration: configuration.toKMPConfiguration()
-        )
+        let factory: WalletSdkBridgeFactory
+        if let source = configuration.walletProviderSource {
+            guard configuration.walletProvider == nil else {
+                throw WalletError.invalidInput("Supply one wallet provider configuration source")
+            }
+            factory = WalletSdkBridgeFactory(nfcHostPlatformAdapter: nfcHost, providerSource: KMPProviderSource(source))
+        } else {
+            factory = WalletSdkBridgeFactory(nfcHostPlatformAdapter: nfcHost)
+        }
+        let result = try await factory.create(configuration: configuration.toKMPConfiguration())
         self.bridge = try Self.successValue(result, as: WalletSdkBridge.self, operation: "create wallet bridge")
         if let provider = configuration.keyAttestationProvider {
             let attached = try await bridge.attachKeyAttestationProviderResolver(
@@ -1516,6 +1521,8 @@ private extension Waltid_openid4vc_walletWalletIssuanceErrorCode {
         case .crypto: return .crypto
         case .storage: return .storage
         case .protocol: return .protocol
+        case .issuerNotTrusted: return .issuerNotTrusted
+        case .issuerTrustUnavailable: return .issuerTrustUnavailable
         }
     }
 }
@@ -1785,6 +1792,30 @@ extension Data {
         }
 
         return array
+    }
+}
+
+private final class KMPProviderSource: WalletBridgeProviderSource {
+    let source: @Sendable () throws -> WalletProviderConnection?
+
+    init(_ source: @escaping @Sendable () throws -> WalletProviderConnection?) { self.source = source }
+
+    func resolve() throws -> any WalletBridgeProvider {
+        try Task.checkCancellation()
+        return KMPProvider(try source())
+    }
+}
+
+private final class KMPProvider: WalletBridgeProvider {
+    let connection: WalletProviderConnection?
+
+    init(_ connection: WalletProviderConnection?) { self.connection = connection }
+
+    var configuration: WalletProviderConfig? { connection?.configuration.toKMPWalletProvider() }
+
+    func bearerToken() throws -> String {
+        try Task.checkCancellation()
+        return try connection?.bearerToken() ?? ""
     }
 }
 

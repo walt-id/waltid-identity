@@ -2,6 +2,7 @@ package id.waltid.openid4vp.wallet.request
 
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
+import id.waltid.openid4vp.wallet.httpDestination
 
 /**
  * Client identity facts established while resolving an Authorization Request.
@@ -21,7 +22,7 @@ data class AuthenticatedClientFacts(
         val None = AuthenticatedClientFacts()
 
         fun redirectUriBound(request: AuthorizationRequest): AuthenticatedClientFacts {
-            val destination = request.responseUri ?: request.redirectUri
+            val destination = request.httpDestination()
             return AuthenticatedClientFacts(
                 effectiveClientMetadata = request.clientMetadata,
                 responseDestinationAuthenticated = destination != null,
@@ -30,7 +31,7 @@ data class AuthenticatedClientFacts(
         }
 
         fun registered(metadata: ClientMetadata, request: AuthorizationRequest): AuthenticatedClientFacts {
-            val destination = request.responseUri ?: request.redirectUri
+            val destination = request.httpDestination()
             return AuthenticatedClientFacts(
                 effectiveClientMetadata = metadata,
                 responseDestinationAuthenticated = destination != null,
@@ -39,7 +40,7 @@ data class AuthenticatedClientFacts(
         }
 
         fun signed(metadata: ClientMetadata?, request: AuthorizationRequest): AuthenticatedClientFacts {
-            val destination = request.responseUri ?: request.redirectUri
+            val destination = request.httpDestination()
             return AuthenticatedClientFacts(
                 effectiveClientMetadata = metadata ?: request.clientMetadata,
                 responseDestinationAuthenticated = true,
@@ -51,7 +52,7 @@ data class AuthenticatedClientFacts(
             metadata: ClientMetadata?,
             request: AuthorizationRequest,
         ): AuthenticatedClientFacts {
-            val destination = request.responseUri ?: request.redirectUri
+            val destination = request.httpDestination()
             return AuthenticatedClientFacts(
                 effectiveClientMetadata = metadata ?: request.clientMetadata,
                 responseDestinationAuthenticated = destination != null,

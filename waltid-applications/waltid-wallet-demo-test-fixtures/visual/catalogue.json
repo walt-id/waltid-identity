@@ -213,6 +213,43 @@
       "note": "Synthetic engagement with the decorative animation paused (Compose reduced motion; native inactive scene); no radio session or system NFC prompt."
     },
     {
+      "id": "onboarding.wallet_provider.summary",
+      "composeTest": "walletProviderSetup",
+      "swiftTest": "testWalletProviderSetup",
+      "requirements": [
+        "The fourth setting shows the confirmed provider display name before key creation"
+      ],
+      "title": "Onboarding — selected Wallet Provider"
+    },
+    {
+      "id": "onboarding.wallet_provider",
+      "composeTest": "walletProviderSetup",
+      "swiftTest": "testWalletProviderSetup",
+      "requirements": [
+        "Explicit opt-out and the configured provider display name",
+        "Provider origin, optional session input, and Add a Wallet Provider",
+        "Done returns to the wallet setup summary"
+      ],
+      "title": "Onboarding — choose a Wallet Provider"
+    },
+    {
+      "id": "onboarding.wallet_provider.custom",
+      "composeTest": "walletProviderSetup",
+      "swiftTest": "testWalletProviderSetup",
+      "requirements": [
+        "Display name, API origin, and service path",
+        "Separate optional session input"
+      ],
+      "title": "Onboarding — add a Wallet Provider"
+    },
+    {
+      "id": "settings.provider.default",
+      "composeTest": "walletProviderSettings",
+      "swiftTest": "testWalletProviderSettings",
+      "requirements": ["Provider destination and controls to replace or remove the session"],
+      "title": "Settings — Wallet Provider session"
+    },
+    {
       "id": "onboarding.pin.setup",
       "composeTest": "pinSetup",
       "swiftTest": "testPinSetup",
@@ -1515,6 +1552,10 @@
     "payment.recurring.details",
     "components.dates",
     "wallet.home.credential",
+    "onboarding.wallet_provider.summary",
+    "onboarding.wallet_provider",
+    "onboarding.wallet_provider.custom",
+    "settings.provider.default",
     "onboarding.pin.setup",
     "wallet.scan.empty",
     "batch.offer.two_targets_three_copies",

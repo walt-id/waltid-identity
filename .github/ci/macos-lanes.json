@@ -89,7 +89,7 @@
       ]
     },
     "enterprise": {
-      "description": "Enterprise iOS SDK and native/Compose batch integration",
+      "description": "Enterprise iOS SDK, batch issuance and Wallet Provider integration",
       "patterns": [
         ".github/workflows/wallet-core-framework.yml",
         "waltid-applications/waltid-wallet-demo-ios/*",

@@ -27,7 +27,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 class DPoPRefreshFlowTest {
-    @Test fun bothGrantsRetainBindingAcrossRotationAndRejectMissingWrongAndReplayedProofs() = runTest {
+    @Test fun bothGrantsAllowBoundRefreshRetriesAndRejectMissingWrongAndReplayedProofs() = runTest {
         for (grant in listOf(GrantType.AuthorizationCode, GrantType.PreAuthorizedCode)) verify(grant, bound = true)
     }
 
@@ -100,14 +100,17 @@ class DPoPRefreshFlowTest {
         )
         repeat(3) {
             val previousToken = assertNotNull(response.refreshToken)
-            if (expectedBinding != null) {
+            val previousSignature = refreshIssuer.signature(previousToken)
+            val previousRecord = assertNotNull(repository.get(previousSignature))
+            val wasBound = expectedBinding != null
+            if (wasBound) {
                 for ((dpop, error) in listOf(null to "invalid_dpop_proof", proof(wrongKey) to "invalid_grant")) {
                     val bad = assertIs<AccessTokenRequestResult.Success>(request(previousToken, dpop)).request.withIssuer(issuer).authenticate()
                     assertEquals(error, assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(bad, options)).error.error)
-                    assertTrue(assertNotNull(repository.get(refreshIssuer.signature(previousToken))).active)
+                    assertEquals(previousRecord, repository.get(previousSignature))
                 }
             }
-            val dpop = if (expectedBinding != null || (upgradeOnRefresh && it == 0)) proof() else null
+            val dpop = if (wasBound || (upgradeOnRefresh && it == 0)) proof() else null
             val parsed = assertIs<AccessTokenRequestResult.Success>(request(previousToken, dpop)).request.withIssuer(issuer).authenticate()
             response = assertIs<AccessTokenResponseResult.Success>(provider.createAccessTokenResponse(parsed, options)).response
             val expectedAccessBinding = if (dpop != null) walletThumbprint else null
@@ -116,14 +119,23 @@ class DPoPRefreshFlowTest {
             val claims = verifier.verify(response.accessToken, issuer)
             assertEquals(expectedAccessBinding, (claims["cnf"] as? JsonObject)?.get("jkt")?.jsonPrimitive?.content)
             assertTrue(kotlin.math.abs(requireNotNull(response.expiresIn) - (claims.getValue("exp").jsonPrimitive.long - Clock.System.now().epochSeconds)) <= 1)
-            val rotated = assertNotNull(repository.get(refreshIssuer.signature(assertNotNull(response.refreshToken))))
-            assertEquals(originalRecord.expiresAt, rotated.expiresAt)
-            assertEquals(expectedBinding, rotated.dpopJwkThumbprint)
-            assertFalse(assertNotNull(repository.get(refreshIssuer.signature(previousToken))).active)
+            val returnedToken = assertNotNull(response.refreshToken)
+            val storedRecord = assertNotNull(repository.get(refreshIssuer.signature(returnedToken)))
+            assertEquals(originalRecord.expiresAt, storedRecord.expiresAt)
+            assertEquals(expectedBinding, storedRecord.dpopJwkThumbprint)
+            if (wasBound) {
+                assertEquals(previousToken, returnedToken)
+                assertEquals(previousRecord, storedRecord)
+            } else {
+                assertNotEquals(previousToken, returnedToken)
+                assertFalse(assertNotNull(repository.get(previousSignature)).active)
+            }
             if (dpop != null) {
-                assertEquals("invalid_dpop_proof", assertIs<AccessTokenRequestResult.Failure>(request(assertNotNull(response.refreshToken), dpop)).error.error)
-                val replayed = assertIs<AccessTokenRequestResult.Success>(request(previousToken, proof())).request.withIssuer(issuer).authenticate()
-                assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(replayed, options)).error.error)
+                assertEquals("invalid_dpop_proof", assertIs<AccessTokenRequestResult.Failure>(request(previousToken, dpop)).error.error)
+                if (!wasBound) {
+                    val consumed = assertIs<AccessTokenRequestResult.Success>(request(previousToken, proof())).request.withIssuer(issuer).authenticate()
+                    assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(consumed, options)).error.error)
+                }
             }
             val pollEndpoint = "$issuer/deferred_credential"
             assertIs<DeferredCredentialRequestResult.Success>(provider.createDeferredCredentialRequest(

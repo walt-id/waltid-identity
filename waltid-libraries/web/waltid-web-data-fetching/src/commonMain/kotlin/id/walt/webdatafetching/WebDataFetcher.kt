@@ -11,10 +11,12 @@ import io.ktor.client.request.*
 import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.utils.io.ByteReadChannel
 
 class WebDataFetcher private constructor(
-    id: String,
+    private val id: String,
     defaultConfiguration: WebDataFetchingConfiguration?,
     clientOverride: HttpClient?,
 ) : AutoCloseable {
@@ -200,7 +202,10 @@ class WebDataFetcher private constructor(
         dataFetcherConfiguration.url?.requireUrlAllowed(url)
         val requestConfig = dataFetcherConfiguration.request
 
-        val httpResponse = httpClient.submitForm(url, parameters, false) {
+        val httpResponse = httpClient.request(url) {
+            method = HttpMethod.Post
+            val form = FormDataContent(parameters)
+            setBody(if (id == WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN.name) WalletResponseBody(form) else form)
             requestConfig?.applyConfiguration(this)
             customRequest(this)
         }
@@ -219,4 +224,14 @@ class WebDataFetcher private constructor(
         httpClient.close()
     }
 
+}
+
+// Ktor maps channel bodies to one-shot requests in OkHttp. A byte-array form can be replayed
+// on a 503 with Retry-After: 0 even when Ktor's retry plugin is absent.
+private class WalletResponseBody(form: FormDataContent) : OutgoingContent.ReadChannelContent() {
+    override val contentType = form.contentType
+    override val contentLength = form.contentLength
+    private val content = ByteReadChannel(form.bytes())
+
+    override fun readFrom() = content
 }

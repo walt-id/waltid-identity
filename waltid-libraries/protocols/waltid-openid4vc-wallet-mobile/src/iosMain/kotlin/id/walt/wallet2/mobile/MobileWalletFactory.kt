@@ -29,9 +29,16 @@ public actual class MobileWalletFactory(
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
     ): MobileWallet = createWallet(config, clientIdTrustConfiguration)
 
+    public actual suspend fun create(
+        config: MobileWalletConfig,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        walletProviderSource: () -> WalletProviderConnection?,
+    ): MobileWallet = createWallet(config, clientIdTrustConfiguration, walletProviderSource)
+
     private suspend fun createWallet(
         config: MobileWalletConfig,
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        walletProviderSource: (() -> WalletProviderConnection?)? = null,
     ): MobileWallet {
         val sharedAccess = config.crossProcessAccess
         val driverFactory = DriverFactory().apply {
@@ -49,6 +56,7 @@ public actual class MobileWalletFactory(
         } else config
         return createEncryptedSqlDelightMobileWallet(
             config = platformConfig,
+            walletProviderSource = walletProviderSource,
             registrationProjection = if (platformConfig.credentialRegistry is IosIdentityDocumentRegistry) {
                 MobileWalletRegistryProjection.MdocIdentity
             } else MobileWalletRegistryProjection.Full,

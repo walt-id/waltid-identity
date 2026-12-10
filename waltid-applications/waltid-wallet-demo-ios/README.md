@@ -34,6 +34,14 @@ Reviews and details share one navigation host with native iOS push and swipe-bac
 
 Decisions use text-first controls: a filled primary action, quiet secondary choices, and destructive color for irreversible confirmation. Meaningful Scan, Paste, Close and navigation icons remain. Operation feedback occupies the footer; trust, disclosure requirements and field validation stay with their context. Scroll content ends above the footer and keyboard, with material/blur and accessibility fallbacks. See the [design system](../waltid-wallet-demo-test-fixtures/design-system.md).
 
+## Wallet Provider setup
+
+After PIN confirmation, open **Wallet Provider** on the signing-key summary. Leave it off, select a named preset or enter a compatible provider. The [public settings and service requirements](../waltid-wallet-demo-compose/README.md#wallet-provider-setup) are the same for both iOS demos. Use the three `WALLET_PROVIDER_*` settings in the launch environment or UserDefaults. A scheme-only preset can disappear on a normal launch.
+
+Obtain any required session from the deployment and enter it separately. The app keeps it in its own device-only Keychain service. Replace or remove it in **Settings → Wallet Provider**. If a preset changes destination, confirm the route again. Reset clears the selection and session. Existing wallets retain their previous configuration.
+
+The [Swift SDK](../../docs/mobile-wallet-development.md#choose-during-onboarding) resolves the choice after local signing-key discovery. The iOS document presentation extension does not need the session. See the [controlled issuance test](../mobile-e2e-fixtures/README.md#wallet-provider).
+
 ## Credential issuance
 
 Receiving uses full artwork for a single credential and compact rows for multiple types. Selection and copy controls appear only when they offer a choice; existing credential-information actions remain independent of selection. Information shows advertised definitions before issuance and actual values after receipt. See the shared [credential-information contract](../waltid-wallet-demo-test-fixtures/credential-information.md).
@@ -177,7 +185,7 @@ Clean demo installs use the public walt.id demo profile endpoint for OpenID4VP t
 https://wallet2.demo.walt.id/transaction-data-profiles
 ```
 
-Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Wallet attestation values remain explicit overrides through `ATTESTATION_*` environment/UserDefaults values; no bearer token is defaulted.
+Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Only legacy wallets without a saved provider choice use direct attestation overrides from `ATTESTATION_*` environment variables or UserDefaults. There is no default bearer token.
 
 
 ## Common commands

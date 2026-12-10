@@ -394,7 +394,7 @@ class WalletDemoAppTestScenarios(
         var submitted: String? = null
         setWalletContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(listOf(recommended)), null,
-                onChoose = { submitted = it }, onResume = {}, onCancel = {}, onRefresh = {})
+                onChoose = { id, _ -> submitted = id }, onResume = {}, onCancel = {}, onRefresh = {})
         }
         onNodeWithTag("wallet.keySetupEdit.Recovery").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag("wallet.keySetupEdit.Storage").performScrollToContent(this).assertIsDisplayed()
@@ -414,7 +414,7 @@ class WalletDemoAppTestScenarios(
         var submitted: String? = null
         setWalletContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(options), null,
-                onChoose = { submitted = it }, onResume = {}, onCancel = {}, onRefresh = {})
+                onChoose = { id, _ -> submitted = id }, onResume = {}, onCancel = {}, onRefresh = {})
         }
         onNodeWithTag("wallet.keySetupEdit.Recovery").performScrollToContent(this).performClick()
         onAllNodesWithText("new").assertCountEquals(1)

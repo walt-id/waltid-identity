@@ -160,6 +160,13 @@ The provider is configured via `OAuth2ProviderConfig`:
 - **Repositories** - Store authorization codes and pre-authorized codes
 - **Token Issuer** - Issue and sign access tokens
 
+### Migrating client authentication from v1.3.1
+
+Recompile Kotlin consumers of `ClientAuthenticationConfig.toClientAuthenticationServiceConfig`.
+Its JVM signature has changed. With client attestation disabled, call
+`config.toClientAuthenticationServiceConfig(proofReplayRepository = null)`. With attestation
+enabled, pass the issuer's shared `ProofReplayRepository`. Configuration fails if it is missing.
+
 ### DPoP replay protection
 
 For a single-process issuer, set `dpopProofVerifier = DefaultDPoPProofVerifier()`
@@ -209,8 +216,7 @@ If you need to inspect fields on a custom request model, use
   `underlyingProvider.createPushedAuthorizationResponse(authorizationRequest)`.
 - A custom handler that wraps another handler calls
   `underlyingHandler.handlePushedAuthorizationEndpointRequest(authorizationRequest)`.
-`createAuthorizationRequest()` enforces PAR policy, checks client binding, consumes the
-reference, and revalidates the stored parameters. Extra browser authorization parameters
+`createAuthorizationRequest()` enforces PAR policy, checks client binding and URI expiry, and revalidates the stored parameters. Extra browser authorization parameters
 are ignored.
 
 On redemption, `AuthorizationRequestValidator` receives stored parameters with endpoint-only
@@ -218,8 +224,15 @@ client credentials removed. It must reject requests disallowed by current policy
 rejects redemption; success returns the original stored request, preserving its identity
 and authentication information. Direct requests also run the validator.
 
-Save the accepted request through login using `toDefaultAuthorizationRequest()`, then pass
-it to `createAuthorizationResponse()`. Callbacks must not redeem the PAR reference again.
+A wallet can reopen a pending request until the advertised URI expires. `PARRepository.get`
+reads it on each visit. For external login, save the accepted request and the login deadline
+in the issuer session. Configure the PAR store to keep records until URI expiry plus the
+maximum login duration. The in-memory store accepts this duration as `loginLifetime`.
+
+After checking the login deadline, pass the saved request to `createAuthorizationResponse()`
+on approval. On explicit denial, call `consumePushedAuthorization(request, parRepository)`
+with the same store. Return its error if the claim failed, or `access_denied` if it succeeded.
+Both decisions atomically consume the record. A storage failure after consumption requires a fresh PAR.
 
 **Storage upgrade:** repositories now store `PARRecord.authorizationRequest` instead of
 `requestParameters`. `DefaultPARRecord` and `DefaultAuthorizationRequest` are serializable.

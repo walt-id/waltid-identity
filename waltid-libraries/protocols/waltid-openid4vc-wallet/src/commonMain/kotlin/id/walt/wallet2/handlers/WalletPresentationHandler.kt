@@ -508,7 +508,6 @@ object WalletPresentationHandler {
             ?: wallet.resolveKeyMaterial(request.keyId, setOf(KeyUsage.SIGN))
             ?: error("No key available: wallet has no keyStores, no staticKey, and no keyId was specified")
         val did = request.did ?: wallet.defaultDid()
-        log.trace { "presentCredential: keyId=${keyMaterial.keyId}, did=$did, requestUrl=${request.requestUrl}" }
 
         onEvent(WalletSessionEvent.presentation_request_parsed)
 
@@ -518,15 +517,11 @@ object WalletPresentationHandler {
             holderDid = did,
             presentationRequestUrl = request.requestUrl,
             selectCredentialsForQuery = { query ->
-                log.trace { "Selecting credentials for DCQL query: ${query.credentials.map { it.id }}" }
-                // Timed and counted: the presentation flow is believed to run this selection more than
-                // once per presentation (see submitPresentation and buildVpToken), and each pass reads,
-                // parses and DCQL-matches the wallet's credentials again.
+                // Each selection pass reads, parses and matches the wallet's credentials again.
                 val selectionStart = TimeSource.Monotonic.markNow()
                 selectPresentableFromStores(wallet, query)
-                    .also { matched ->
+                    .also {
                         log.debug { "DCQL selection pass took ${selectionStart.elapsedNow()}" }
-                        log.trace { "DCQL matched queryIds: ${matched.keys}" }
                         onEvent(WalletSessionEvent.presentation_credentials_selected)
                     }
             },
@@ -1914,7 +1909,6 @@ object WalletPresentationHandler {
         }
 
         val resolvedCandidates = storedCredentials.mapIndexedNotNull { idx, stored ->
-            log.trace { "  credential[$idx]: id=${stored.id}, format=${stored.credential.format}, issuer=${stored.credential.issuer}" }
             stored.toDcqlCandidate(
                 id = if (useWalletCredentialIds) stored.id else idx.toString(),
                 query = query,
@@ -1922,9 +1916,7 @@ object WalletPresentationHandler {
             )
         }
 
-        log.debug { "DCQL matching against ${storedCredentials.size} stored credential(s), queries=${query.credentials.map { it.id }}" }
         val matched = DcqlMatcher.findMatches(query, resolvedCandidates.map { it.credential }, resolvedCandidates.matchingContext()).getOrThrow()
-        log.trace { "DCQL match result: matchedQueryIds=${matched.keys}, matchCounts=${matched.mapValues { it.value.size }}" }
         return CredentialSelection(matched, resolvedCandidates.mapNotNull { candidate ->
             candidate.metadata?.snapshot()?.let { candidate.credential.id to it }
         }.toMap())
@@ -2570,8 +2562,8 @@ object WalletPresentationHandler {
         val sdvc = credential as? SelectivelyDisclosableVerifiableCredential
         val disclosures = try {
             sdvc?.locatedDisclosures()
-        } catch (e: IllegalArgumentException) {
-            log.warn { "Skipping credential $id: its disclosures cannot be located in the issuer-signed payload (${e.message})" }
+        } catch (_: IllegalArgumentException) {
+            log.warn { "Skipping a credential with invalid disclosures" }
             return null
         }
         val resolved = try {
@@ -2582,7 +2574,7 @@ object WalletPresentationHandler {
         } catch (cause: CancellationException) {
             throw cause
         } catch (_: IllegalArgumentException) {
-            log.warn { "Skipping credential $id: its type metadata is invalid" }
+            log.warn { "Skipping a credential with invalid type metadata" }
             return null
         }
         return CredentialCandidate(RawDcqlCredential(

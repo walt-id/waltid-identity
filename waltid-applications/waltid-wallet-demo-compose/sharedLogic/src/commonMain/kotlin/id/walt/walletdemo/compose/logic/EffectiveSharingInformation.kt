@@ -155,9 +155,7 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                 val children = when (kind) {
                     SharingClaimNode.Kind.Object -> (value as JsonObject).entries.map { (key, child) ->
                         node(child, received + JsonPrimitive(key), CredentialDisplayVocabulary.humanizedClaimLabel(key))
-                    }.sortedBy { child ->
-                        bestClaimMetadata(metadata, ClaimPathExpression.parse(child.path.id), option.format)?.index ?: Int.MAX_VALUE
-                    }
+                    }.inMetadataOrder(metadata, option.format)
                     SharingClaimNode.Kind.Array -> (value as JsonArray).mapIndexed { index, child -> node(child, received + JsonPrimitive(index), "") }
                     SharingClaimNode.Kind.Scalar -> emptyList()
                 }
@@ -198,17 +196,39 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                 val expression = reviewedDisclosurePathExpression(choice.selection.path, option.format)
                 if (expression.segments.isNotEmpty() && expression.segments.none { it is ClaimPathExpression.Segment.Wildcard }) {
                     // Keep an off choice in its original context without inventing a transmitted parent.
-                    // A choice forced only by another query stays beside that query's contribution.
                     if (choice.forcedReason == null || nodes.hasClaimPath(expression.claimPath().itemPath)) {
                         nodes = nodes.withChoice(expression, choice,
                             metadataByOption.getValue(option.selection), option.format)
+                    } else if (expression.segments.singleOrNull() is ClaimPathExpression.Segment.Key) {
+                        // Keep the status in issuer order without copying the other requirement's value.
+                        nodes += SharingClaimNode(
+                            path = expression.claimPath().itemPath,
+                            label = choice.item.label,
+                            kind = SharingClaimNode.Kind.Scalar,
+                            value = null,
+                            children = emptyList(),
+                            reason = null,
+                            additional = false,
+                            technical = false,
+                            initiallyExpanded = false,
+                            choice = choice,
+                            contextOnly = true,
+                        )
                     }
                 }
             }
-            contribution.copy(nodes = nodes)
+            val rootOption = optionById.getValue(WalletDemoPresentationCredentialSelection(contribution.id, credentialId))
+            contribution.copy(nodes = nodes.inMetadataOrder(metadataByOption.getValue(rootOption.selection), rootOption.format))
         }
         EffectiveSharingGroup(credentialId, selectedOptions.first().toCredentialSummary().toCardDisplayData(preferredLocales), decorated, choices)
     }
+}
+
+private fun List<SharingClaimNode>.inMetadataOrder(
+    metadata: List<WalletDemoCredentialClaimMetadata>,
+    format: String,
+): List<SharingClaimNode> = sortedBy { node ->
+    bestClaimMetadata(metadata, ClaimPathExpression.parse(node.path.id), format)?.index ?: Int.MAX_VALUE
 }
 
 private fun ClaimPathExpression.matches(actual: ClaimPathExpression): Boolean =
@@ -273,9 +293,7 @@ private fun List<SharingClaimNode>.withChoice(
         val children = parent.children.withChoice(expression, choice, metadata, format, depth + 1)
         parent.copy(children = if (kind == SharingClaimNode.Kind.Array) children.sortedBy {
             (ClaimPathExpression.parse(it.path.id).segments.lastOrNull() as? ClaimPathExpression.Segment.Index)?.value ?: Int.MAX_VALUE
-        } else children.sortedBy {
-            bestClaimMetadata(metadata, ClaimPathExpression.parse(it.path.id), format)?.index ?: Int.MAX_VALUE
-        })
+        } else children.inMetadataOrder(metadata, format))
     }
     return if (existing == null) this + node else map { if (it.path == existing.path) node else it }
 }
@@ -314,7 +332,7 @@ private fun JsonElement.offeredClaimNode(
         SharingClaimNode.Kind.Object -> (this as JsonObject).entries.map { (key, value) ->
             value.offeredClaimNode(ClaimPathExpression(expression.segments + ClaimPathExpression.Segment.Key(key)),
                 CredentialDisplayVocabulary.humanizedClaimLabel(key), metadata, format)
-        }.sortedBy { bestClaimMetadata(metadata, ClaimPathExpression.parse(it.path.id), format)?.index ?: Int.MAX_VALUE }
+        }.inMetadataOrder(metadata, format)
         SharingClaimNode.Kind.Array -> (this as JsonArray).mapIndexed { index, value ->
             value.offeredClaimNode(ClaimPathExpression(expression.segments + ClaimPathExpression.Segment.Index(index)), "", metadata, format)
         }

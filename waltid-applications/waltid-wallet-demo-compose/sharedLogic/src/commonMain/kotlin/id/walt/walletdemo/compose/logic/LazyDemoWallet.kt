@@ -11,10 +11,9 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
     private val mutex = Mutex()
     private var wallet: Wallet? = null
 
-    protected suspend fun wallet(): Wallet =
-        wallet ?: mutex.withLock {
-            wallet ?: createWallet().also { wallet = it }
-        }
+    protected suspend fun wallet(): Wallet = wallet ?: mutex.withLock { openIfNeeded() }
+
+    private suspend fun openIfNeeded(): Wallet = wallet ?: createWallet().also { wallet = it }
 
     override val supportsClaimReview: Boolean get() = wallet?.supportsClaimReview == true
     override suspend fun reviewPresentation(
@@ -132,7 +131,8 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
 
     override suspend fun deleteWallet() {
         mutex.withLock {
-            wallet?.deleteWallet()
+            // A reset resumed after process death has no cached handle.
+            openIfNeeded().deleteWallet()
             wallet = null
         }
     }
