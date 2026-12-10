@@ -43,7 +43,9 @@ jobs:
       - name: Expose installed JDKs to Gradle
         run: |
           # The browser build configures the Java 17 plugtest module as well as Java 21 projects.
-          printf '\norg.gradle.java.installations.paths=%s,%s\n' "$JAVA_HOME_17_X64" "$JAVA_HOME_21_X64" >> gradle.properties
+          gradle_user_dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_user_dir"
+          printf '\norg.gradle.java.installations.paths=%s,%s\n' "$JAVA_HOME_17_X64" "$JAVA_HOME_21_X64" >> "$gradle_user_dir/gradle.properties"
       - uses: gradle/actions/setup-gradle@v5
       - uses: actions/setup-python@v6
         with:
