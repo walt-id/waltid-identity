@@ -34,6 +34,9 @@ import id.walt.trust.model.TrustDecisionCode
 import id.walt.trust.model.TrustedEntity
 import id.walt.trust.model.TrustedEntityType
 import id.walt.wallet2.data.WalletKeyStoreEntry
+import id.walt.wallet2.issuance.CredentialReceiptAuthority
+import id.walt.wallet2.issuance.CredentialReceiptTrust
+import id.walt.wallet2.stores.inmemory.InMemoryIssuanceSessionStore
 import id.walt.wallet2.trust.IssuerEntityTypeRule
 import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.trust.WalletIssuanceTrust
@@ -347,21 +350,28 @@ class WalletIssuanceTrustTest {
     // ---------------------------------------------------------------------------
 
     @Test
-    fun `a response from an untrusted issuer stores nothing and fails with ISSUER_NOT_TRUSTED`() = runTest {
-        for (trustedIssuer in listOf(true, false)) {
+    fun `a batch must satisfy both the pinned key and the registry before storage`() = runTest {
+        for ((matchingKey, trustedIssuer) in listOf(true to true, false to true, true to false)) {
             val fixture = batchTestFixture(true)
             val issuer = issuer()
             val evaluator = RecordingEvaluator {
                 if (trustedIssuer) trusted(TrustedEntityType.ATTESTATION_PROVIDER) else TrustDecision(TrustDecisionCode.NOT_TRUSTED, FreshnessState.FRESH, accepted)
             }
-            fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
+            val pinned = if (matchingKey) issuer.key else generateKey("other")
+            val authority = CredentialReceiptAuthority.SdJwtVc(BATCH_TEST_ISSUER, publicJwk(pinned).toString())
+            fixture.wallet.attachReceiptTrust(CredentialReceiptTrust(listOf(authority)))
+            var resolutions = 0
+            fixture.wallet.attachIssuanceTrust {
+                resolutions++
+                WalletIssuanceTrust(evaluator)
+            }
             val http = batchTestClient(credential = { request -> response(request.batchProofs().map { sdJwt(issuer, it.proofJwk()) }) })
             val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http)
 
             val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
             val outcome = service.continuePreAuthorized(review.id, null, listOf(fixture.selection(2)))
 
-            if (trustedIssuer) {
+            if (matchingKey && trustedIssuer) {
                 assertIs<WalletIssuanceOutcome.Stored>(outcome)
                 assertEquals(2, fixture.store.listCredentials().toList().size)
             } else {
@@ -369,7 +379,12 @@ class WalletIssuanceTrustTest {
                 assertTrue(fixture.store.listCredentials().toList().isEmpty())
             }
             // The first rejected credential ends the check of the response.
-            assertEquals(if (trustedIssuer) 2 else 1, evaluator.requests.size)
+            assertEquals(1, resolutions)
+            assertEquals(when {
+                !matchingKey -> 0
+                trustedIssuer -> 2
+                else -> 1
+            }, evaluator.requests.size)
             service.closeSessions()
         }
     }
@@ -388,7 +403,8 @@ class WalletIssuanceTrustTest {
                 credential = { proofs = it.batchProofs(); """{"transaction_id":"unanswered","interval":1}""" },
                 deferred = { response(proofs.map { sdJwt(issuer, it.proofJwk()) }) },
             ) else batchTestClient(credential = { request -> response(request.batchProofs().map { sdJwt(issuer, it.proofJwk()) }) })
-            val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current })
+            val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current },
+                runtimeState = WalletIssuanceSessionState(fixture.wallet.id, InMemoryIssuanceSessionStore(), retainResults = true))
 
             val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
             val outcome = if (deferred) {
@@ -398,6 +414,8 @@ class WalletIssuanceTrustTest {
             } else service.continuePreAuthorized(review.id, null, listOf(fixture.selection(2)))
 
             assertEquals(WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE, assertIs<WalletIssuanceOutcome.Failed>(outcome).error.code, "deferred=$deferred")
+            val receipt = service.recentResults(review.id).single { (it.deliveryId != null) == deferred }
+            assertEquals(IssuanceReceiptStatus.FAILED, receipt.status, "deferred=$deferred")
             assertTrue(fixture.store.listCredentials().toList().isEmpty())
             assertEquals(1, evaluator.requests.size)
             service.closeSessions()
@@ -466,7 +484,8 @@ class WalletIssuanceTrustTest {
                 deferred = { response(proofs.map { sdJwt(issuer, it.proofJwk(), laterX5c = laterX5c) }, notificationId = "deferred-notification") },
                 notification = { notifications += it },
             )
-            val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current })
+            val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current },
+                runtimeState = WalletIssuanceSessionState(fixture.wallet.id, InMemoryIssuanceSessionStore(), retainResults = true))
 
             val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
             val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
@@ -481,12 +500,46 @@ class WalletIssuanceTrustTest {
             val notification = notifications.single()
             assertEquals("deferred-notification", notification["notification_id"]?.jsonPrimitive?.content)
             assertEquals("credential_failure", notification["event"]?.jsonPrimitive?.content)
+            val receipt = service.recentResults(review.id).single { it.deliveryId == pending.id }
+            assertEquals(IssuanceReceiptStatus.FAILED, receipt.status)
             assertTrue(outcome.deferredCredentials.isEmpty())
             assertTrue(service.listIssuanceContinuations().isEmpty())
             assertEquals(WalletIssuanceErrorCode.INVALID_SESSION,
                 assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id)).error.code)
             service.closeSessions()
         }
+    }
+
+    @Test
+    fun `a poll that lost ownership during the trust check cannot report or notify a refusal`() = runTest {
+        val fixture = batchTestFixture(true)
+        val issuer = issuer()
+        val records = InMemoryIssuanceSessionStore()
+        fixture.wallet.attachIssuanceTrust {
+            val poll = records.list().single { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
+            assertTrue(records.compareAndSet(poll, null))
+            WalletIssuanceTrust(RecordingEvaluator { TrustDecision(TrustDecisionCode.NOT_TRUSTED, FreshnessState.FRESH, accepted) })
+        }
+        var now = Clock.System.now()
+        var notifications = 0
+        val http = batchTestClient(
+            metadata = batchTestMetadata(notificationEndpoint = true),
+            credentialStatus = HttpStatusCode.Accepted,
+            credential = { """{"transaction_id":"pending","interval":1}""" },
+            deferred = { response(listOf(sdJwt(issuer, fixture.keys.first().publicJwk())), notificationId = "notification") },
+            notification = { notifications++ },
+        )
+        val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { now },
+            runtimeState = WalletIssuanceSessionState(fixture.wallet.id, records, retainResults = true))
+        val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
+        val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
+        now += 2.seconds
+        val outcome = assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id))
+        assertEquals(WalletIssuanceErrorCode.INVALID_SESSION, outcome.error.code)
+        assertTrue(outcome.deferredCredentials.isEmpty())
+        assertEquals(0, notifications)
+        assertEquals(IssuanceReceiptStatus.UNCONFIRMED, service.recentResults(review.id).single { it.deliveryId == pending.id }.status)
+        service.closeSessions()
     }
 
     @Test

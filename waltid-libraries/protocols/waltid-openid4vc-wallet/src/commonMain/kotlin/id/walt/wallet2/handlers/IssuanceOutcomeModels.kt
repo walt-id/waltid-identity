@@ -1,6 +1,5 @@
 package id.walt.wallet2.handlers
 
-import id.walt.wallet2.issuance.CredentialReceiptTrustException
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import kotlinx.serialization.Transient
 import kotlinx.serialization.EncodeDefault
@@ -172,13 +171,9 @@ enum class WalletIssuanceErrorCode {
     /** The exchange violated a protocol requirement or used an unsupported combination. */
     PROTOCOL,
 
-    /** The wallet's issuance trust refused the issuer of a received credential. No credentials from this issuer response were stored. */
+    /** A credential failed an issuer check. Inspect stored IDs for any earlier saves. */
     ISSUER_NOT_TRUSTED,
-
-    /**
-     * The wallet's issuance trust could not judge the issuer: its trust source is not configured, failed or gave no
-     * answer. No credentials from this issuer response were stored.
-     */
+    /** The configured trust source could not provide a decision. */
     ISSUER_TRUST_UNAVAILABLE,
     /** The provider revoked this unit. Keep earlier saves and contact the provider to set up the wallet again. */
     WALLET_UNIT_REVOKED,
@@ -189,7 +184,6 @@ enum class WalletIssuanceErrorCode {
  *
  * @constructor Describe the failure and whether this offer can still be submitted.
  */
-@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class WalletIssuanceError(
     /** Stable failure category for handling and localization. */
@@ -198,33 +192,13 @@ data class WalletIssuanceError(
     val message: String,
     /** Whether the caller may submit the same reviewed offer again after this transition. */
     val canRetryOffer: Boolean = false,
-    /** True when [WalletIssuanceErrorCode.ISSUER_RESPONSE] identifies a credential rejected by the host's receipt profile. */
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val issuerTrustFailed: Boolean = false,
 ) {
-    init {
-        require(!issuerTrustFailed || code == WalletIssuanceErrorCode.ISSUER_RESPONSE)
-    }
+    /** Describes a failure that does not allow resubmitting the offer. */
+    constructor(code: WalletIssuanceErrorCode, message: String) : this(code, message, false)
 
-    /** Describes an error without a receipt trust failure. */
-    constructor(code: WalletIssuanceErrorCode, message: String, canRetryOffer: Boolean = false) :
-        this(code, message, canRetryOffer, false)
-
-    /** Describes an error that does not allow another submission of the offer. */
-    constructor(code: WalletIssuanceErrorCode, message: String) : this(code, message, false, false)
-
-    /** Preserves the released copy signatures and the detail for an issuer-response failure. */
-    fun copy(
-        code: WalletIssuanceErrorCode = this.code,
-        message: String = this.message,
-        canRetryOffer: Boolean = this.canRetryOffer,
-    ): WalletIssuanceError = WalletIssuanceError(
-        code, message, canRetryOffer, issuerTrustFailed && code == WalletIssuanceErrorCode.ISSUER_RESPONSE,
-    )
-
-    /** Changes the category or message while preserving the offer retry decision. */
+    /** Preserves the released copy signature and the retry decision. */
     fun copy(code: WalletIssuanceErrorCode = this.code, message: String = this.message): WalletIssuanceError =
-        copy(code, message, canRetryOffer)
+        WalletIssuanceError(code, message, canRetryOffer)
 }
 
 /** The only transition the wallet can retry after an issuance failure. */
@@ -432,6 +406,5 @@ internal class IssuanceStageException(
     val code: WalletIssuanceErrorCode,
     cause: Throwable? = null,
     val failure: CredentialIssuanceFailure? = null,
-    val receiptFailure: CredentialReceiptTrustException? = null,
     val publicMessage: String? = null,
 ) : Exception(publicMessage ?: code.name, cause)

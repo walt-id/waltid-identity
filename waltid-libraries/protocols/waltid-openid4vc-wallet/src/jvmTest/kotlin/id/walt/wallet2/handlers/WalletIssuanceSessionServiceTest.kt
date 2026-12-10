@@ -11,7 +11,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.Signer
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.issuance.CredentialReceiptTrust
-import id.walt.wallet2.issuance.CredentialReceiptTrustException
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.consent.PaymentConsentFixture
 import id.walt.credentials.CredentialParser
 import id.walt.crypto2.keys.toPublicJwk
@@ -123,7 +123,7 @@ class WalletIssuanceSessionServiceTest {
             suspend fun prepare(origin: String?) = wallet.prepareIssuedCredentials(listOf(issued), emptyList(), null, null,
                 proofRequired = false, credentialIssuer = origin).single()
             assertTrue(profile.permitsRegistration(prepare(ISSUER)))
-            assertFailsWith<CredentialReceiptTrustException> { prepare("https://other.example") }
+            assertFailsWith<IssuerNotTrustedException> { prepare("https://other.example") }
             assertFalse(profile.permitsRegistration(prepare(ISSUER).copy(metadata = null)))
             assertFalse(CredentialReceiptTrust(listOf(CredentialReceiptAuthority.Mdoc(ISSUER, jwk))).permitsRegistration(prepare(ISSUER)))
             val independent = PaymentConsentFixture.create()
@@ -138,14 +138,14 @@ class WalletIssuanceSessionServiceTest {
                 overlap.verify(ISSUER, independent.credential())
                 assertFalse(CredentialReceiptTrust(listOf(next)).permitsRegistration(original))
                 val expired = fixture.credential(buildJsonObject { put("exp", 1) })
-                assertFailsWith<CredentialReceiptTrustException> { overlap.verify(ISSUER, expired) }
+                assertFailsWith<IssuerNotTrustedException> { overlap.verify(ISSUER, expired) }
                 val delegate = "https://authority.example"
                 val delegated = fixture.credential(buildJsonObject { put("iss", delegate) })
-                assertFailsWith<CredentialReceiptTrustException> { overlap.verify(ISSUER, delegated) }
+                assertFailsWith<IssuerNotTrustedException> { overlap.verify(ISSUER, delegated) }
                 CredentialReceiptTrust(listOf(CredentialReceiptAuthority.SdJwtVc(ISSUER, jwk, delegate))).verify(ISSUER, delegated)
                 // An issuer pin permits other types from the same signer. The host narrows types at offer review.
                 overlap.verify(ISSUER, fixture.credential(buildJsonObject { put("vct", "https://issuer.example/other") }))
-                assertFailsWith<CredentialReceiptTrustException> {
+                assertFailsWith<IssuerNotTrustedException> {
                     wallet.prepareIssuedCredentials(listOf(issued, other), emptyList(), null, null, false, credentialIssuer = ISSUER)
                 }
             } finally { independent.close() }
@@ -161,9 +161,9 @@ class WalletIssuanceSessionServiceTest {
         val raw = mdocCredential(holder, issuer, profiled = true)
         val credential = CredentialParser.detectAndParse(raw).second
         profile.verify(ISSUER, credential)
-        assertFailsWith<CredentialReceiptTrustException> { profile.verify("https://other.example", credential) }
+        assertFailsWith<IssuerNotTrustedException> { profile.verify("https://other.example", credential) }
         val other = mdocCredential(holder, crypto2SigningKey("unconfigured-issuer"), profiled = true)
-        assertFailsWith<CredentialReceiptTrustException> { profile.verify(ISSUER, CredentialParser.detectAndParse(other).second) }
+        assertFailsWith<IssuerNotTrustedException> { profile.verify(ISSUER, CredentialParser.detectAndParse(other).second) }
     }
 
     @Test
@@ -2264,7 +2264,7 @@ class WalletIssuanceSessionServiceTest {
             assertTrue(store.credentials.isEmpty())
 
             val denied = assertIs<WalletIssuanceOutcome.Failed>(open(strict).resumeDeferred(id))
-            assertTrue(denied.error.issuerTrustFailed)
+            assertEquals(WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED, denied.error.code)
             assertEquals(listOf(TOKEN_ENDPOINT, DEFERRED_ENDPOINT), calls)
             assertTrue(store.credentials.isEmpty())
 
@@ -2285,7 +2285,8 @@ class WalletIssuanceSessionServiceTest {
             assertEquals(first.id, locked.sessionId)
             assertEquals(1, calls.count { it == DEFERRED_ENDPOINT })
             assertEquals(second.id, assertIs<WalletIssuanceOutcome.Stored>(open(null).resumeDeferred(ordinary)).sessionId)
-            assertTrue(assertIs<WalletIssuanceOutcome.Failed>(open(strict).resumeDeferred(protected)).error.issuerTrustFailed)
+            assertEquals(WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED,
+                assertIs<WalletIssuanceOutcome.Failed>(open(strict).resumeDeferred(protected)).error.code)
             assertEquals(1, store.credentials.size)
         } finally {
             transport.close()
@@ -2336,8 +2337,7 @@ class WalletIssuanceSessionServiceTest {
                     }
                 }
                 val failure = assertIs<WalletIssuanceOutcome.Failed>(denied)
-                assertEquals(WalletIssuanceErrorCode.ISSUER_RESPONSE, failure.error.code, stage)
-                assertTrue(failure.error.issuerTrustFailed, stage)
+                assertEquals(WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED, failure.error.code, stage)
                 assertTrue(failure.storedCredentialIds.isEmpty())
                 assertTrue(open().listIssuanceContinuations().isEmpty())
                 assertEquals(1, credentialRequests)

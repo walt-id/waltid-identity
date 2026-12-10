@@ -194,7 +194,10 @@ data class Wallet(
     var receiptTrust: CredentialReceiptTrust? = null
         private set
 
-    /** Configures the receipt policy on a newly constructed wallet. */
+    /**
+     * Pins issuer keys for receipt and registration. If [attachIssuanceTrust] also requires a registry
+     * decision, both checks must pass at receipt. Reattach the policy after restoring a wallet.
+     */
     fun attachReceiptTrust(policy: CredentialReceiptTrust?): Wallet = apply { receiptTrust = policy }
 
     /** Attach a runtime wallet-provider service without persisting it in the wallet model. */
@@ -219,7 +222,7 @@ data class Wallet(
     /**
      * Checks the issuer of every credential received through OpenID4VCI before any of it is stored, see
      * [WalletIssuanceTrust]. [resolver] runs once per credential response, so its configuration can change
-     * at runtime; it returns null to store without the check. A resolver that throws rejects the response.
+     * at runtime; return null to skip only the registry check. A resolver that throws rejects the response.
      * Runtime only, like the other attachments: reattach after recreation.
      */
     fun attachIssuanceTrust(resolver: suspend () -> WalletIssuanceTrust?): Wallet = apply {

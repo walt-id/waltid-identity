@@ -230,7 +230,7 @@ private extension JourneyScreen {
             break
         }
         show(outcome)
-        if case .failed(_, let error, _, _) = outcome, error.code == .issuerTrust { showIssuerWarning() }
+        if case .failed(_, let error, _, _) = outcome, error.code == .issuerNotTrusted { showIssuerWarning() }
     }
 }
 // doc-snippet:end swift-record-delivery
