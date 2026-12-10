@@ -1,0 +1,93 @@
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
+def stage = new File(System.getenv('WALLET_STAGE'))
+def version = System.getenv('WALLET_VERSION')
+def source = System.getenv('WALLET_SOURCE') == '--public' ? 'https://maven.waltid.dev/releases' : stage.toURI()
+def report = new File(System.getenv('WALLET_REPORT'))
+def approvedCose = 'org.cose:cose-java:1.1.1-WALT-SNAPSHOT:20250317.122639-2'
+def approvedHash = 'f69dbdabcf8ead0b78d6d36098538f0febbfa38b07114b1965816741b671419e'
+def demo = ':waltid-applications:waltid-wallet-demo-compose:'
+def directory = { group, name -> new File(stage, "${group.replace('.', '/')}/$name/$version") }
+def restrict = { repos ->
+    repos.exclusiveContent {
+        forRepository { repos.maven { url = source } }
+        filter { includeGroupByRegex('id[.]walt([.].*)?') }
+    }
+}
+settingsEvaluated { settings ->
+    if (gradle.parent == null) restrict(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.beforeProject { p ->
+    if (gradle.parent != null) return
+    if (p.path.startsWith(demo) || p.name == 'waltid-mobile-test-utils') {
+        p.pluginManager.withPlugin('waltid.base') { restrict(p.repositories) }
+    }
+}
+
+gradle.projectsEvaluated {
+    if (gradle.parent != null) return
+    def root = gradle.rootProject
+    def app = root.findProject(demo + 'androidApp')
+    if (app) {
+        // Also substitute staged test dependencies. Keep demo UI and test-only helpers local.
+        def staged = root.allprojects.findAll { directory(it.group.toString(), it.name).isDirectory() }
+        root.allprojects.findAll { it.path.startsWith(demo) || it.name == 'waltid-mobile-test-utils' }.each { p ->
+            p.configurations.configureEach { c ->
+                c.resolutionStrategy.dependencySubstitution {
+                    staged.each { lib -> substitute(project(lib.path)).using(module("${lib.group}:${lib.name}:$version")) }
+                }
+            }
+        }
+    } else if (root.plugins.hasPlugin('com.android.application')) {
+        app = root
+    } else {
+        return
+    }
+
+    app.tasks.register('checkWalletRuntime') {
+        doLast {
+            def variants = app == root ? ['debug', 'release'] : ['previewDebug', 'previewRelease']
+            variants.each { variant ->
+                def incoming = app.configurations.getByName(variant + 'RuntimeClasspath').incoming
+                incoming.resolutionResult.allComponents.each { component ->
+                    def id = component.id
+                    if (id instanceof ProjectComponentIdentifier) {
+                        assert id.projectPath == app.path || (app != root && id.projectPath.startsWith(demo)) :
+                            "Unexpected source project in $variant: $id"
+                    }
+                }
+                def files = incoming.artifactView {
+                    componentFilter { it instanceof ModuleComponentIdentifier }
+                }.artifacts.artifacts
+                def hash = { file -> MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
+                def wallet = "id.walt.protocols:waltid-openid4vc-wallet-mobile-android:$version".toString()
+                def coordinates = files.collect { it.id.componentIdentifier.displayName }
+                assert wallet in coordinates : "Missing $wallet"
+                if (version == '1.4.0-alpha01') {
+                    assert approvedCose in coordinates : 'Review the resolved COSE snapshot build'
+                }
+                def rows = files.collect { artifact ->
+                    def id = artifact.id.componentIdentifier
+                    def digest = hash(artifact.file)
+                    if (id.displayName == approvedCose && version == '1.4.0-alpha01') {
+                        assert digest == approvedHash : 'Review the changed COSE snapshot bytes'
+                    } else {
+                        assert !id.version.contains('-SNAPSHOT') : "Unexpected snapshot: $id"
+                    }
+                    if (id.group == 'id.walt' || id.group.startsWith('id.walt.')) {
+                        assert id.version == version : "Wrong version: $id"
+                        def ext = artifact.file.name.tokenize('.').last()
+                        def expected = new File(directory(id.group, id.module), "${id.module}-$version.$ext")
+                        assert digest == hash(expected) : "Bytes differ for $id"
+                    }
+                    "$digest  ${id.displayName}  ${artifact.file.name}"
+                }
+                new File(report, "$variant-runtime.txt").text = rows.sort().join('\n') + '\n'
+                println "Verified $variant against $stage"
+            }
+        }
+    }
+}
