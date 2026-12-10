@@ -5,6 +5,8 @@ package id.walt.wallet2.mobile
 import id.walt.mdoc.proximity.MdocRequestPreparation
 import kotlinx.io.bytestring.ByteString
 import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.builder.X509CertificateDataBuilder
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
 import id.walt.cose.Cose
@@ -119,6 +121,27 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalUnsignedTypes::class)
 class ProximityRequestProcessorTest {
+    @Test
+    fun `inventory rejects an invalid mDL profile before offering it`() = runTest {
+        withFixture(customizeCertificate = { extensions.remove(ExtendedKeyUsageExtension.OID) }) { fixture ->
+            val processor = ProximityRequestProcessor(fixture.wallet, ProximityConfiguration(), setOf(Cose.Algorithm.ES256))
+            assertFailsWith<ProximityException> { processor.preview(requestContext(fixture.readerEphemeralKey)) }
+        }
+    }
+
+    @Test
+    fun `generic Photo ID remains selectable without an ISO signer profile`() = runTest {
+        val docType = "org.iso.23220.photoid.1"
+        withFixture(docType = docType, customizeCertificate = { extensions.remove(ExtendedKeyUsageExtension.OID) }) { fixture ->
+            val processor = ProximityRequestProcessor(fixture.wallet, ProximityConfiguration(), setOf(Cose.Algorithm.ES256))
+            val request = DeviceRequest(version = DeviceRequest.VERSION, docRequests = listOf(
+                DocRequest.fromValues(docType, mapOf("org.iso.18013.5.1" to listOf("family_name")), false)))
+            val preview = processor.preview(requestContext(request, transcript(), fixture.readerEphemeralKey))
+            val review = processor.review(MdocConsentPrompt(ByteString(ByteArray(32)), 1, preview))
+            assertEquals(2, review.documents.single().credentialOptions.size)
+        }
+    }
+
     @Test
     fun `Appendix holder use-case matrix preserves request consent portrait and offline boundaries`() = runTest {
         data class Scenario(
@@ -1785,6 +1808,8 @@ class ProximityRequestProcessorTest {
         holderSpec: KeySpec = KeySpec.Edwards(EdwardsCurve.ED25519),
         holderUsages: Set<KeyUsage> = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
         holderTransform: (Key) -> Key = { it },
+        docType: String = "org.iso.18013.5.1.mDL",
+        customizeCertificate: X509CertificateDataBuilder.() -> Unit = {},
     ): Fixture {
         val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
         val holderKey = holderTransform(runtime.generateSoftwareKey(
@@ -1833,6 +1858,7 @@ class ProximityRequestProcessorTest {
                 subjectDnOrganizationName = "walt.id test",
                 subjectDnCommonName = "Proximity wallet test issuer",
             )
+            customizeCertificate()
         }
         val keyStore = InMemoryKeyStore().also { it.addCrypto2Key(holderKey) }
         val credentialStore = InMemoryCredentialStore()
@@ -1844,7 +1870,7 @@ class ProximityRequestProcessorTest {
         listOf("mdl-1", "mdl-2").forEach { credentialId ->
             wallet.addCredential(
                 wallet.withImportedHolderKeyBinding(
-                    issueCredential(credentialId, holderKey, issuerKey, documentSignerCertificate)
+                    issueCredential(credentialId, holderKey, issuerKey, documentSignerCertificate, docType)
                 )
             )
         }
@@ -1865,9 +1891,11 @@ class ProximityRequestProcessorTest {
         holderSpec: KeySpec = KeySpec.Edwards(EdwardsCurve.ED25519),
         holderUsages: Set<KeyUsage> = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
         holderTransform: (Key) -> Key = { it },
+        docType: String = "org.iso.18013.5.1.mDL",
+        customizeCertificate: X509CertificateDataBuilder.() -> Unit = {},
         block: suspend (Fixture) -> T,
     ): T {
-        val fixture = fixture(holderSpec, holderUsages, holderTransform)
+        val fixture = fixture(holderSpec, holderUsages, holderTransform, docType, customizeCertificate)
         return try {
             block(fixture)
         } finally {
@@ -1880,6 +1908,7 @@ class ProximityRequestProcessorTest {
         holderKey: Key,
         issuerKey: Key,
         documentSignerCertificate: X509Certificate,
+        docType: String = "org.iso.18013.5.1.mDL",
     ): StoredCredential {
         val holderPublicJwk = assertIs<EncodedKey.Jwk>(
             assertNotNull(holderKey.capabilities.publicKeyExporter).exportPublicKey()
@@ -1889,7 +1918,7 @@ class ProximityRequestProcessorTest {
             signatureAlgorithm = Cose.Algorithm.ES256,
             issuerCertificate = listOf(CoseCertificate(documentSignerCertificate.encodedDer.toByteArray())),
             holderKey = holderPublicJwk.toCoseKey(),
-            docType = "org.iso.18013.5.1.mDL",
+            docType = docType,
             keyAuthorizations = KeyAuthorization(namespaces = listOf("org.example.application")),
             data = MdocIssuer.MdocUniversalIssuanceData(
                 namespaces = mapOf(
@@ -1911,7 +1940,7 @@ class ProximityRequestProcessorTest {
         )
         val raw = coseCompliantCbor.encodeToByteArray(
             Document.serializer(),
-            Document(docType = "org.iso.18013.5.1.mDL", issuerSigned = issuerSigned),
+            Document(docType = docType, issuerSigned = issuerSigned),
         ).encodeToBase64Url()
         return StoredCredential(
             id = id,
