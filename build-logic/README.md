@@ -46,6 +46,7 @@ these baselines; updates with iOS disabled are rejected to preserve the iOS decl
 
 #### Android
 
+- `waltid.mobile.base` - Common settings for mobile libraries with platform-specific targets
 - `waltid.mobile.library` - Android/iOS libraries
 - `waltid.full.library` - Libraries targeting JVM, Android, JavaScript and iOS
 
