@@ -79,6 +79,7 @@ data class AuthorizationGrant(
     fun isNextRevisionOf(expected: AuthorizationGrant?): Boolean {
         if (expected == null) return codeActive && revision == 0L
         if (codeActive && !expected.codeActive) return false
+        if (expected.state == AuthorizationGrantState.REVOKED && state != AuthorizationGrantState.REVOKED) return false
         return revision == expected.revision + 1 && id == expected.id
     }
 

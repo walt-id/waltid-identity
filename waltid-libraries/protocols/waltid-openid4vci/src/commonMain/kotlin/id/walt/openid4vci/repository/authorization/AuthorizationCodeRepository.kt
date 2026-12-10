@@ -8,7 +8,8 @@ interface AuthorizationCodeRepository {
     /**
      * Insert a new grant, throwing [DuplicateCodeException] on collision. With [expected], atomically
      * replace that snapshot and its expiry, returning false if it expired or another writer changed it.
-     * Each replacement carries the next revision of the same grant. A spent code must stay inactive.
+     * Each replacement carries the next revision of the same grant. A spent code stays inactive,
+     * and a revoked grant stays revoked even when the caller holds its latest revision.
      */
     @Throws(DuplicateCodeException::class, CancellationException::class)
     suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant? = null): Boolean

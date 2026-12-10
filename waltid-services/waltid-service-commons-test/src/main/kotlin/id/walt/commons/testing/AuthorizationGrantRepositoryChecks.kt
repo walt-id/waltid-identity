@@ -64,6 +64,9 @@ suspend fun checkAuthorizationGrantStorage(first: AuthorizationCodeRepository, s
     assertFalse(first.save(current.copy(revision = 2, state = AuthorizationGrantState.ACTIVE), current))
     val retained = assertNotNull(first.get(id))
     assertEquals(AuthorizationGrantState.REVOKED, retained.state)
+    val reactivated = retained.copy(state = AuthorizationGrantState.ACTIVE, revision = retained.revision + 1)
+    assertFailsWith<IllegalArgumentException> { first.save(reactivated, retained) }
+    assertEquals(retained, second.get(id))
     assertFalse(retained.codeActive)
     assertEquals(AuthorizationGrantState.PENDING, second.get(AuthorizationGrant.idFor(sibling.code))?.state)
     assertNull(first.get(Uuid.random().toString()))
