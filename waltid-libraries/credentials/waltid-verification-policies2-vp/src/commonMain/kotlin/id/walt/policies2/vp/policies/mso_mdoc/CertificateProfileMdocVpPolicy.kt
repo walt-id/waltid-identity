@@ -19,7 +19,7 @@ class CertificateProfileMdocVpPolicy(val args: Args = Args()) : MdocVPPolicy() {
     data class Args(val profile: MdocCertificateProfile = MdocCertificateProfile.AUTO)
 
     override val id = "mso_mdoc/certificate_profile"
-    override val description = "Verify the selected mdoc signing certificate profile; automatically enforce ISO 18013-5 for mDLs"
+    override val description = "Verify the selected mdoc signing certificate profile; automatically enforce ISO 18013-5 for mDLs and ETSI PID for the signed standard PID namespace"
 
     override suspend fun VPPolicyRunContext.verifyMdocPolicy(
         document: Document,
