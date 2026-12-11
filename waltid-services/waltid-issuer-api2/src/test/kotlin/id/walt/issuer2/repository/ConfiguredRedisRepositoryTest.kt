@@ -452,6 +452,21 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(savedSession, restartedSessionRepository.take(session.sessionId))
             assertNull(sessionRepository.take(session.sessionId))
 
+            val profileSession = session.copy(authenticationMethod = AuthenticationMethod.AUTHORIZED)
+            val competingSession = profileSession.copy(issuanceRequests = profileSession.issuanceRequests.map {
+                it.copy(credentialIdentifier = "competing-credential")
+            })
+            val (inserted, competingInserted) = awaitAll(
+                async(Dispatchers.IO) { sessionRepository.insertProfileSession(profileSession) },
+                async(Dispatchers.IO) { restartedSessionRepository.insertProfileSession(competingSession) },
+            )
+            assertEquals(!inserted, competingInserted)
+            val winner = if (inserted) profileSession else competingSession
+            val persisted = assertNotNull(restartedSessionRepository.take(session.sessionId))
+            assertEquals(winner.issuanceRequests.single().credentialIdentifier, persisted.issuanceRequests.single().credentialIdentifier)
+            assertNotNull(persisted.issuanceRequests.single().crypto2IssuerStoredKey)
+            assertNull(sessionRepository.get(session.sessionId))
+
             authorizationCodeRepository.save(authorizationCode)
             val restartedAuthorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
             assertEquals(authorizationCode, restartedAuthorizationCodeRepository.consume(authorizationCode.code))

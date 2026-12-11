@@ -56,6 +56,9 @@ data class IssuanceResult(
 )
 
 @Serializable
+data class ExternalLoginVisit(val expiresAt: Instant, val state: String? = null)
+
+@Serializable
 data class IssuanceSession(
     val sessionId: String,
     val authenticationMethod: AuthenticationMethod,
@@ -83,6 +86,10 @@ data class IssuanceSession(
     val credentialStatusIssuance: CredentialStatusIssuanceState? = null,
     /** Whether the stored authorization request has already started external login. */
     internal val externalLoginStarted: Boolean = externalAuthorizationState != null || authorizationClaims != null,
+    /** Accepted PAR visits, each with a one-use login reference and its own upstream OAuth state. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    internal val externalLoginVisits: Map<String, ExternalLoginVisit> = emptyMap(),
     val deferredCompletion: id.walt.issuer2.models.DeferredOfferCompletion? = null,
 ) {
     /** All items in a session must respect the same persistent processing fence. */

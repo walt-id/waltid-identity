@@ -9,6 +9,7 @@ struct SigningKeySetupContent: View {
     var requestedApproval: WalletIdentityScreenModel.Selection? = nil
     let onSelect: (String) -> Void
     let onEdit: (SigningKeySetting) -> Void
+    var providerRow: WalletProviderRow? = nil
 
     private var selections: [WalletIdentityScreenModel.Selection] {
         step.options(options, selected: selected).compactMap(step.choice).reduce(into: []) { values, next in
@@ -49,7 +50,8 @@ struct SigningKeySetupContent: View {
                     recovery: selected.recovery.id == "new" ? String(localized: "No key backup") : selected.recovery.title,
                     storage: selected.storage.title, approval: requestedApproval?.title ?? selected.approval.title,
                     onEdit: onEdit)
-            } header: { Text("Signing key") } footer: {
+                providerRow
+            } header: { if providerRow == nil { Text("Signing key") } } footer: {
                 Text(selected.recovery.detail)
             }
         }
@@ -65,7 +67,8 @@ struct SigningKeySetupContent: View {
         case .recovery: "Create a new signing key or restore an existing one. New keys can be created with or without a backup."
         case .storage: "Choose how to store and protect your signing key. Only options compatible with your recovery choice are shown."
         case .approval: "Choose how to approve signing. This is separate from unlocking the app."
-        case .summary: "Create your signing key with these settings, or tap a row to customize."
+        case .summary: providerRow == nil ? "Create your signing key with these settings, or tap a row to customize."
+            : "Review your wallet settings. Tap a row to change it."
         }
     }
 
@@ -94,18 +97,9 @@ struct SigningKeySetupContent: View {
                 Text("This is the only supported option for your current configuration.").font(.footnote).foregroundStyle(.secondary)
             }
         } else {
-            Button { onSelect(choice.id) } label: {
-                HStack(alignment: .center, spacing: 12) {
-                    selectionText(choice)
-                    Spacer(minLength: 0)
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .foregroundStyle(.tint).accessibilityHidden(true)
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
+            SetupChoiceButton(selected: selected, action: { onSelect(choice.id) }) {
+                selectionText(choice)
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(selected ? "Selected" : "Not selected")
-            .accessibilityAddTraits(selected ? [.isSelected] : [])
         }
     }
 
@@ -116,4 +110,26 @@ struct SigningKeySetupContent: View {
         }
     }
 
+}
+
+// Keep the same tap target, selected state and VoiceOver value on every setup page.
+struct SetupChoiceButton<Label: View>: View {
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 12) {
+                label()
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(.tint).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(selected ? "Selected" : "Not selected")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
 }

@@ -59,6 +59,8 @@ data class WalletDemoUiState(
         WalletDemoProximityTransportProfile.Default,
     val proximityApprovalMode: WalletDemoProximityApprovalMode = WalletDemoProximityApprovalMode.AskEachTime,
     val pinLockEnabled: Boolean = true,
+    val walletProviderSetup: WalletDemoProviderSetup? = null,
+    val walletProvider: WalletDemoProviderDescriptor? = null,
 ) {
     val auth: WalletAuthState get() = access.auth
     val isAuthenticating: Boolean get() = access.isBusy
