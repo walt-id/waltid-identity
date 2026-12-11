@@ -20,19 +20,28 @@ import kotlin.test.assertNull
 
 class CorsConfigurationTest {
     @Test
-    fun `embedded service module keeps closed defaults without registered configuration`() = corsTest(null) {
-        assertEquals(HttpStatusCode.OK, client.get("/").status)
-        assertEquals(HttpStatusCode.Forbidden, client.get("/") { header(HttpHeaders.Origin, "null") }.status)
+    fun `embedded service module allows any origin without registered configuration`() = corsTest(null) {
+        assertAnyOriginWithoutCredentials()
     }
 
     @Test
-    fun `default startup rejects cross-origin and null-origin requests`() = corsTest("webPort = 3000") {
-        assertEquals(HttpStatusCode.OK, client.get("/").status)
-        for (origin in listOf("null", "https://untrusted.example")) {
-            val response = client.get("/") { header(HttpHeaders.Origin, origin) }
-            assertEquals(HttpStatusCode.Forbidden, response.status)
-            assertNull(response.headers[HttpHeaders.AccessControlAllowOrigin])
-            assertNull(response.headers[HttpHeaders.AccessControlAllowCredentials])
+    fun `default startup allows any origin without credentials`() = corsTest("webPort = 3000") {
+        assertAnyOriginWithoutCredentials()
+    }
+
+    @Test
+    fun `empty or wildcard allowlist allows any origin without credentials`() {
+        for (config in listOf("corsAllowedOrigins = []", """corsAllowedOrigins = ["*"]""")) {
+            corsTest(config) { assertAnyOriginWithoutCredentials() }
+        }
+    }
+
+    @Test
+    fun `credentials with any origin fail startup`() {
+        for (origins in listOf("[]", """["*"]""")) {
+            assertFailsWith<IllegalArgumentException> {
+                corsTest("corsAllowedOrigins = $origins\ncorsAllowCredentials = true") { startApplication() }
+            }
         }
     }
 
@@ -80,11 +89,29 @@ class CorsConfigurationTest {
 
     @Test
     fun `invalid origin configuration fails startup`() {
-        for (origin in listOf("null", "*", "https://*.example", "https://ui.example/path", "https://user:password@ui.example")) {
+        for (origins in listOf("\"null\"", "\"https://*.example\"", "\"https://ui.example/path\"",
+            "\"https://user:password@ui.example\"", "\"*\", \"https://ui.example\"")) {
             assertFailsWith<Exception> {
-                corsTest("""corsAllowedOrigins = ["$origin"]""") { startApplication() }
+                corsTest("corsAllowedOrigins = [$origins]") { startApplication() }
             }
         }
+    }
+
+    private suspend fun ApplicationTestBuilder.assertAnyOriginWithoutCredentials() {
+        assertEquals(HttpStatusCode.OK, client.get("/").status)
+        for (origin in listOf("null", "https://ui.example", "http://127.0.0.1:8090")) {
+            val response = client.get("/") { header(HttpHeaders.Origin, origin) }
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("*", response.headers[HttpHeaders.AccessControlAllowOrigin])
+            assertNull(response.headers[HttpHeaders.AccessControlAllowCredentials])
+        }
+        val preflight = client.options("/") {
+            header(HttpHeaders.Origin, "https://ui.example")
+            header(HttpHeaders.AccessControlRequestMethod, "DELETE")
+            header(HttpHeaders.AccessControlRequestHeaders, "Content-Type, Authorization")
+        }
+        assertEquals(HttpStatusCode.OK, preflight.status)
+        assertEquals("*", preflight.headers[HttpHeaders.AccessControlAllowOrigin])
     }
 
     private fun corsTest(config: String?, assertions: suspend ApplicationTestBuilder.() -> Unit) = testApplication {

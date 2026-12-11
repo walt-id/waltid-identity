@@ -10,11 +10,7 @@ fun Application.configureHTTP() {
     install(Compression)
     configureCors {
         exposeHeader(ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE)
-        // Configure exact browser origins with corsAllowedOrigins in web.conf.
-        /*allowHost("localhost:3000")
-        allowHost("127.0.0.1:3000")
-        allowHost("0.0.0.0:3000")
-        allowHost("host.docker.internal:3000")*/
+        // Allowed browser origins come from corsAllowedOrigins in web.conf (default: any origin).
     }
     install(ForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
     install(XForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
