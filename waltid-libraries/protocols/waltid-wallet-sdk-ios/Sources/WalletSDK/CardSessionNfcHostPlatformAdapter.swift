@@ -55,6 +55,11 @@ protocol IOSNfcCardSessionEnvironment: Sendable {
 protocol IOSNfcHostApduRouting: Sendable {
     func process(_ command: Data) async throws -> Data
     func deactivate(reason: IOSNfcHostBridgeCloseReason) async
+    func tryResetAfterFieldLoss() async -> Bool
+}
+
+extension IOSNfcHostApduRouting {
+    func tryResetAfterFieldLoss() async -> Bool { false }
 }
 
 /// Framework-neutral close reasons used by the Swift CardSession implementation.
@@ -220,12 +225,21 @@ public final class IOSNfcHostBridge: @unchecked Sendable {
         process: @escaping @Sendable (Data) async throws -> Data,
         deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
     ) async -> IOSNfcHostBridgePreparation {
+        await prepare(process: process, deactivate: deactivate, tryResetAfterFieldLoss: { false })
+    }
+
+    /// Continue the same prepared session only when the common router cleared an idle NFC field.
+    public func prepare(
+        process: @escaping @Sendable (Data) async throws -> Data,
+        deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void,
+        tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool
+    ) async -> IOSNfcHostBridgePreparation {
         if case let .unavailable(reason) = await capability() {
             return .unavailable(reason)
         }
         do {
             let session = try await coordinator.prepare(
-                router: ClosureNfcHostApduRouter(process: process, deactivate: deactivate)
+                router: ClosureNfcHostApduRouter(processClosure: process, deactivateClosure: deactivate, reset: tryResetAfterFieldLoss)
             )
             return .ready(session)
         } catch let failure as CardSessionNfcHostError {
@@ -246,14 +260,9 @@ public final class IOSNfcHostBridge: @unchecked Sendable {
 private struct ClosureNfcHostApduRouter: IOSNfcHostApduRouting, @unchecked Sendable {
     let processClosure: @Sendable (Data) async throws -> Data
     let deactivateClosure: @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
+    let reset: @Sendable () async -> Bool
 
-    init(
-        process: @escaping @Sendable (Data) async throws -> Data,
-        deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
-    ) {
-        processClosure = process
-        deactivateClosure = deactivate
-    }
+    func tryResetAfterFieldLoss() async -> Bool { await reset() }
 
     func process(_ command: Data) async throws -> Data {
         try await processClosure(command)
@@ -321,7 +330,8 @@ public final class IOSNfcHostPlatformAdapter:
             },
             deactivate: { reason in
                 await routerBridge.deactivate(reason)
-            }
+            },
+            tryResetAfterFieldLoss: { await routerBridge.tryResetAfterFieldLoss() }
         ) {
         case let .ready(session):
             return Waltid_mdoc_proximity_mobileNfcHostPreparationReady(
@@ -355,6 +365,10 @@ private actor WalletCoreNfcHostRouter {
     func process(_ command: Data) async throws -> Data {
         let response = try await router.process(encodedCommand: command.nfcKotlinByteArray())
         return response.toByteArray(startIndex: 0, endIndex: response.size).nfcData()
+    }
+
+    func tryResetAfterFieldLoss() -> Bool {
+        router.tryResetAfterFieldLoss()
     }
 
     func deactivate(_ reason: IOSNfcHostBridgeCloseReason) async {
@@ -698,6 +712,7 @@ actor IOSCardSessionCore {
                         await respondIgnoringFailure(Self.conditionsNotSatisfied, to: apdu)
                     }
                 case .readerDeselected:
+                    if await resumeAfterIdleFieldLoss(cardSession) { continue }
                     let completed = waitingForReaderDeselection && !apduInFlight && !responseContinuationExpected
                     await finish(reason: completed ? .completed : .peerDisconnected,
                                  emulationStatus: completed ? .success : .failure, invalidate: true)
@@ -717,6 +732,15 @@ actor IOSCardSessionCore {
         } catch {
             await finish(reason: .platformUnavailable, emulationStatus: .failure, invalidate: true)
         }
+    }
+
+    /// A reader can briefly drop the field after probing NDEF. The shared router decides
+    /// whether the exchange can restart from application selection. Close may race either await.
+    private func resumeAfterIdleFieldLoss(_ session: any IOSNfcCardSession) async -> Bool {
+        guard !closed, !successfulCloseRequested, !apduInFlight, !responseContinuationExpected,
+              await session.isEmulationInProgress(), !closed, !successfulCloseRequested,
+              await router.tryResetAfterFieldLoss() else { return false }
+        return !closed && !successfulCloseRequested
     }
 
     private func startProcessing(apdu: any IOSNfcCardSessionAPDU) -> Bool {

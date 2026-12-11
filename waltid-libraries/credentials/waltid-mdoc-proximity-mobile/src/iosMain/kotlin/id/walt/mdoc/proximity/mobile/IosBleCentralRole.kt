@@ -14,7 +14,6 @@ import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import platform.CoreBluetooth.CBCentralManager
 import platform.CoreBluetooth.CBCentralManagerDelegateProtocol
@@ -32,7 +31,6 @@ import platform.Foundation.NSError
 import platform.Foundation.NSNumber
 import platform.darwin.NSObject
 import kotlin.math.min
-import kotlin.time.Duration.Companion.seconds
 
 internal class IosBleCentralRole(
     override val serviceUuid: BleServiceUuid,
@@ -114,6 +112,8 @@ internal class IosCentralGattSession(
     })
     private val closed = atomic(false)
     private var peripheral: CBPeripheral? = null
+    private var selectedService: CBService? = null
+    private var serviceFailure: ProximityException? = null
     private val central: CBCentralManager
     var maximumPacketBytes: Int = 20
         private set
@@ -189,7 +189,14 @@ internal class IosCentralGattSession(
 
         override fun peripheral(peripheral: CBPeripheral, didModifyServices: List<*>) {
             if (closed.value || peripheral != this@IosCentralGattSession.peripheral) return
-            incoming.close(iosTransportFailure("ble_service_changed", "The reader BLE service changed during the session"))
+            // A wallet can retire its QR fallback service after NFC selects another
+            // GATT service on the same peripheral. Only the selected instance owns our characteristics.
+            val selected = selectedService ?: return
+            if (didModifyServices.none { it == selected }) return
+            val failure = iosTransportFailure("ble_service_changed", "The selected BLE service changed during the session")
+            serviceFailure = failure
+            events.close(failure)
+            incoming.close(failure)
         }
     }
 
@@ -277,6 +284,7 @@ internal class IosCentralGattSession(
             ?.filterIsInstance<CBService>()
             ?.singleOrNull { it.UUID.UUIDString.equals(serviceUuid.platformString(), ignoreCase = true) }
             ?: throw iosTransportFailure("ble_service_missing", "The reader does not expose the requested BLE service")
+        selectedService = service
         discovered.discoverCharacteristics(characteristicUUIDs = null, forService = service)
         awaitEvent<IosCentralEvent.Characteristics> { it.service == service }.error?.let {
             throw it.asFailure("BLE characteristic discovery failed")
@@ -299,6 +307,7 @@ internal class IosCentralGattSession(
     }
 
     suspend fun read(characteristic: CBCharacteristic): ByteArray {
+        serviceFailure?.let { throw it }
         val peer = peripheral ?: throw iosTransportFailure("ble_disconnected", "The BLE reader is unavailable")
         peer.readValueForCharacteristic(characteristic)
         val event = awaitEvent<IosCentralEvent.Value> { it.characteristic == characteristic }
@@ -307,6 +316,7 @@ internal class IosCentralGattSession(
     }
 
     suspend fun subscribe(characteristic: CBCharacteristic) {
+        serviceFailure?.let { throw it }
         val peer = peripheral ?: throw iosTransportFailure("ble_disconnected", "The BLE reader is unavailable")
         peer.setNotifyValue(true, forCharacteristic = characteristic)
         val event = awaitEvent<IosCentralEvent.NotificationState> { it.characteristic == characteristic }
@@ -318,6 +328,7 @@ internal class IosCentralGattSession(
     }
 
     suspend fun write(characteristic: CBCharacteristic, bytes: ByteArray) {
+        serviceFailure?.let { throw it }
         val peer = peripheral ?: throw iosTransportFailure("ble_disconnected", "The BLE reader is unavailable")
         while (!peer.canSendWriteWithoutResponse) awaitEvent<IosCentralEvent.ReadyToWrite>()
         peer.writeValue(bytes.toNSData(), forCharacteristic = characteristic, type = CBCharacteristicWriteWithoutResponse)
@@ -326,6 +337,7 @@ internal class IosCentralGattSession(
     }
 
     suspend fun openL2cap(psm: UShort): CBL2CAPChannel? {
+        serviceFailure?.let { throw it }
         val peer = peripheral ?: return null
         peer.openL2CAPChannel(psm)
         val event = awaitEvent<IosCentralEvent.L2cap>()
@@ -337,6 +349,7 @@ internal class IosCentralGattSession(
         runOnIosBleQueue {
             central.stopScan()
             peripheral?.let { central.cancelPeripheralConnection(it) }
+            selectedService = null
             peripheral?.delegate = null
             central.delegate = null
         }
@@ -357,7 +370,12 @@ internal class IosCentralGattSession(
         crossinline predicate: (T) -> Boolean = { true },
     ): T {
         while (true) {
-            when (val event = events.receive()) {
+            val event = events.receive()
+            serviceFailure?.let { failure ->
+                (event as? IosCentralEvent.L2cap)?.channel?.closeStreams()
+                throw failure
+            }
+            when (event) {
                 is IosCentralEvent.ConnectFailed -> throw event.error?.asFailure("BLE connection failed")
                     ?: iosTransportFailure("ble_connect_failed", "CoreBluetooth could not connect to the reader")
                 is IosCentralEvent.Disconnected -> throw event.error?.asFailure("The BLE reader disconnected")
@@ -389,15 +407,10 @@ private class IosCentralGattConnection(
     }
     override suspend fun finish() = withContext(Dispatchers.Main) {
         session.write(state, byteArrayOf(BLE_STATE_END))
-        // CoreBluetooth has no completion callback for a write without response when its queue
-        // remains writable. Keep the link alive long enough for the final State=End command to
-        // leave that queue before the common transport closes the connection.
-        delay(IOS_GATT_TERMINATION_DRAIN_DELAY)
+        // BleMessageConnection keeps the link alive for queued writes without response.
     }
     override fun close(reason: ProximityCloseReason) = session.close()
 }
-
-private val IOS_GATT_TERMINATION_DRAIN_DELAY = 1.seconds
 
 private fun NSError.asFailure(message: String) = iosTransportFailure(
     "core_bluetooth_error",

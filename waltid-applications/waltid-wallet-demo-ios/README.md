@@ -71,6 +71,9 @@ session and payload. Once connecting starts, method controls disappear;
 reader consent remains the focus, and the actual route is available under **Connection details**.
 Completion shows the result and **Done**, without radio controls.
 
+Start sharing in the wallet first on iPhone. If a reader drops the field during
+its initial probe and the sheet stays open, bring the devices together again.
+
 Permission setup explains the required action before opening an OS prompt. Users can skip optional
 setup only when the SDK reports another complete route that can start. Returning from Settings rechecks
 availability; declined permissions are not requested again automatically. QR visibility alone controls
@@ -94,7 +97,9 @@ during an exchange apply to the next presentation. Preparation first identifies 
 named authenticated trusted reader and collects its request without sharing credentials. After the
 connection closes, review the reader, purpose, retention and selected data, then
 choose **Approve and get ready**. Several matching credentials require an explicit
-choice; requested mDL portrait data is marked required. Missing required data
+choice. The verifier’s Driving licence preset requests the portrait, which the
+wallet marks as required when requested. For names alone, omit the portrait
+from the reader request. Decline ends the whole share. Missing required data
 prevents approval and explains why another credential is needed.
 
 The ready screen shows a cancellable 60-second, one-use approval and its scope.

@@ -1123,6 +1123,31 @@ class WalletDemoProximityControllerTest {
     }
 
     @Test
+    fun `reader tap starts NFC once from idle or the chooser and never approves a request`() = runTest {
+        for (chooserOpen in listOf(false, true)) {
+            val session = FakeSession(ProximityState.EngagementReady(listOf(ProximityEngagement.Nfc)))
+            val backend = FakeBackend(session)
+            val controller = controller(backend)
+            if (chooserOpen) {
+                controller.start()
+                advanceUntilIdle()
+            }
+            controller.startFromNfcTap()
+            advanceUntilIdle()
+            assertEquals(ProximityEngagementMethod.Nfc, controller.state.value.displayedEngagement)
+            session.mutableState.value = ProximityState.ReviewRequired(review())
+            advanceUntilIdle()
+            controller.startFromNfcTap()
+            advanceUntilIdle()
+            assertEquals(1, backend.startCalls)
+            assertTrue(session.actions.isEmpty())
+            assertIs<ProximityState.ReviewRequired>(controller.state.value.sessionState)
+            controller.dismiss()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
     fun `explicit NFC host action is available for NFC-only sessions and ignores QR and connected states`() = runTest {
         val nfc = ProximityEngagement.Nfc
         val session = FakeSession(ProximityState.EngagementReady(listOf(nfc)))

@@ -198,6 +198,20 @@ for both grants and partial-result handling.
 
 ## In-person proximity presentation
 
+Start NFC sharing from the wallet on an eligible iPhone. The demo entitlements
+support an active CardSession. Launching the default contactless app requires
+separate Apple approval. See [CardSession](https://developer.apple.com/documentation/corenfc/cardsession).
+
+If a reader briefly drops the field while probing NDEF, the adapter can keep
+the same emulation session open. The shared router must first clear idle
+per-field state. In-flight commands, committed handovers and direct retrieval
+cannot restart this way. A completed conventional handover can continue over
+BLE after the NFC sheet closes.
+
+After a terminal reply, the GATT End write has a 30-second inactivity timeout.
+Once it returns, the transport waits for peer disconnect or up to one more
+second for queued writes to drain. Continue observing the session until it finishes.
+
 Use the Swift-native proximity API for ISO/IEC 18013-5 device engagement and
 retrieval. It is separate from the URL-based OpenID4VP methods:
 
