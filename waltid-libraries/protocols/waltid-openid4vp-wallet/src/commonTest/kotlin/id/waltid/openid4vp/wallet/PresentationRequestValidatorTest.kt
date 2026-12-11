@@ -442,24 +442,12 @@ class PresentationRequestValidatorTest {
     }
 
     @Test
-    fun redirectModesRejectAmbiguousDestinations() {
+    fun httpModesRejectAmbiguousDestinationsLocally() {
         val callback = "https://verifier.example/callback"
         val modes = listOf(null, OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FORM_POST)
-        for (mode in modes) {
+        for (mode in modes + OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
             val ambiguous = request(redirectUri = callback).copy(responseMode = mode)
             assertFailsWith<IllegalArgumentException>("mode=$mode") { validate(ambiguous) }
-        }
-    }
-
-    @Test
-    fun directPostWithRedirectCanOnlyReportInvalidRequestToABoundResponseUri() {
-        for (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
-            val request = request(responseMode = mode, redirectUri = "https://verifier.example/other")
-            val invalid = assertIs<PresentationRequestValidationResult.Invalid>(validate(request))
-            assertEquals(WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST, invalid.error.code)
-            assertFailsWith<UnsafePresentationErrorResponseException> {
-                validate(request, resolvedRequest = ResolvedAuthorizationRequest.Plain(request))
-            }
         }
     }
 

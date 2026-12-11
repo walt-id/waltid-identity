@@ -48,6 +48,17 @@ class WalletRejectDirectPostHandlingJvmTest {
     }
 
     @Test
+    fun refusalWithBothDestinationsSendsNothing() = runTest {
+        withRecordingServer { uri, body ->
+            for (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+                val request = AuthorizationRequest(responseUri = uri, redirectUri = uri, responseMode = mode)
+                assertTrue(WalletPresentFunctionality2.walletRejectHandling(request).isFailure)
+                assertNull(body.get())
+            }
+        }
+    }
+
+    @Test
     fun directPostJwt_protectsTheEntireErrorForTheVerifier() = runTest {
         val recipient = ECKeyGenerator(Curve.P_256).keyID("recipient").keyUse(KeyUse.ENCRYPTION)
             .algorithm(com.nimbusds.jose.JWEAlgorithm.ECDH_ES).generate()

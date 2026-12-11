@@ -19,18 +19,12 @@ internal fun AuthorizationRequest.walletResponseMode(): OpenID4VPResponseMode? =
 internal fun AuthorizationRequest.requireWalletResponseMode(): OpenID4VPResponseMode =
     requireNotNull(walletResponseMode()) { "Authorization Request response mode cannot be determined" }
 
-internal fun AuthorizationRequest.hasForbiddenRedirect(): Boolean =
-    responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES && redirectUri != null
-
-// OpenID4VP 1.0 §8.2 permits only an invalid_request reply to a bound direct post
-// destination when redirect_uri is also present. Redirect flows have no such fallback.
 internal fun AuthorizationRequest.httpDestination(mode: OpenID4VPResponseMode? = walletResponseMode()): String? {
     if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) return null
-    if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) return responseUri
     require(responseUri == null || redirectUri == null) {
         "Authorization Request cannot contain both response_uri and redirect_uri"
     }
-    return redirectUri
+    return if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) responseUri else redirectUri
 }
 
 internal fun AuthorizationRequest.requireHttpDestination(mode: OpenID4VPResponseMode): String {

@@ -93,12 +93,6 @@ object PresentationRequestValidator {
             return PresentationRequestValidationResult.Invalid(error)
         }
 
-        if (transport == PresentationValidationTransport.Http && request.hasForbiddenRedirect()) {
-            return invalid(
-                WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
-                "A direct post request must omit redirect_uri",
-            )
-        }
         if (request.nonce.isNullOrBlank()) {
             return invalid(
                 WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
