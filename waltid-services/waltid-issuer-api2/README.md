@@ -668,7 +668,8 @@ DPoP requests and requests authenticated with client attestation (including atte
 refreshes) before the promoted replica serves them. Take the former primary out of service.
 From its last possible proof acceptance, allow for the longer of the configured DPoP and
 attestation proof lifetimes, including allowed future issuance times and clock skew. Reopen
-traffic after the last second in which any issuer replica could still accept either proof.
+proof-protected traffic after the last second in which any issuer replica could still accept either proof,
+once the [grant recovery requirements](#authorization-code-recovery-and-rollout) are also met.
 See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
@@ -1022,6 +1023,42 @@ OAuth errors, and explicitly configured anonymous pre-authorized requests remain
 
 Attestation challenges are separate from credential proof `c_nonce` values from `/nonce`;
 neither can substitute for the other.
+
+## Authorization code recovery and rollout
+
+When a wallet repeats a redeemed authorization code with its original client and proof
+bindings, Issuer2 returns `400 invalid_grant` and revokes the grant for that code.
+Credential requests, deferred polling and notifications using its access tokens then
+return `401 invalid_token`. Refreshing the grant returns `400 invalid_grant`. If a
+wallet loses the original token response, start a fresh authorization to obtain a new code.
+
+A Redis or Redis Cluster promotion can restore an earlier pending or active grant. A wallet
+can still hold a valid access or refresh token after the proof replay window closes.
+Before serving traffic from a promoted node, fence the former primary and confirm that
+the promoted store retained every acknowledged grant transition. If that cannot be
+confirmed, keep authorization, token, credential, deferred and notification endpoints
+closed for the affected issuers. On the new authoritative store, invalidate every
+potentially affected grant, including pending codes. If the affected set is unknown,
+clear the affected issuer’s entire `issuer2_authorization_grants:<issuer-hash>` namespace
+across all primary shards. Verify the invalidation is durable on eligible promotion
+targets before reopening traffic. Configure automatic promotion to enforce this check before
+it routes issuer traffic to the new primary. Wallets with invalidated grants must authorize again.
+
+The upgrade changes how Issuer2 looks up authorization codes. Choose a rollout based
+on whether wallets holding an unredeemed code can restart authorization.
+
+1. **Wallets can restart authorization.** Take all old replicas out of traffic and
+   switch directly to the new version. Wallets holding an old code must start a
+   fresh authorization to obtain a new code.
+2. **Wallets should be able to finish their current authorization.** Pause issuance
+   of new authorization codes on all old replicas. Keep their token endpoint available
+   for the full configured code lifetime after the last code was issued, so wallets
+   can redeem their codes before they expire. Then take the old replicas out of
+   traffic and switch to the new version.
+
+For either option, resume issuer traffic only on upgraded replicas. Neither option
+requires a database migration. Tokens issued before the upgrade keep their existing
+expiry and sender bindings.
 
 ## Retrying a refresh after a lost response
 

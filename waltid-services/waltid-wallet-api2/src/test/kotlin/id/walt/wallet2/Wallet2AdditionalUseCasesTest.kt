@@ -1,5 +1,6 @@
 package id.walt.wallet2
 
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeyType
@@ -24,8 +25,7 @@ import id.walt.openid4vci.metadata.issuer.ProofTypeMetadata
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.preauthorized.DefaultPreAuthorizedCodeIssuer
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
@@ -326,14 +326,7 @@ class Wallet2AdditionalUseCasesTest {
             override suspend fun get(code: String) = r[code]
             override suspend fun consume(code: String) = r.remove(code)
         }
-        val authCodeRepo: AuthorizationCodeRepository = object : AuthorizationCodeRepository {
-            private val r = java.util.concurrent.ConcurrentHashMap<String, AuthorizationCodeRecord>()
-            override suspend fun save(record: AuthorizationCodeRecord) {
-                if (r.containsKey(record.code)) throw DuplicateCodeException(); r[record.code] = record
-            }
-
-            override suspend fun consume(code: String) = r.remove(code)
-        }
+        val authCodeRepo = InMemoryAuthorizationCodeRepository()
         val session = DefaultSession(subject = "pres-holder")
         val provider = buildOAuth2Provider(
             OAuth2ProviderConfig(
@@ -654,14 +647,7 @@ class Wallet2AdditionalUseCasesTest {
             override suspend fun get(code: String) = r[code]
             override suspend fun consume(code: String) = r.remove(code)
         }
-        val authCodeRepo: AuthorizationCodeRepository = object : AuthorizationCodeRepository {
-            private val r = java.util.concurrent.ConcurrentHashMap<String, AuthorizationCodeRecord>()
-            override suspend fun save(record: AuthorizationCodeRecord) {
-                if (r.containsKey(record.code)) throw DuplicateCodeException(); r[record.code] = record
-            }
-
-            override suspend fun consume(code: String) = r.remove(code)
-        }
+        val authCodeRepo = InMemoryAuthorizationCodeRepository()
         val session = DefaultSession(subject = "auth-code-holder")
         val provider = buildOAuth2Provider(
             OAuth2ProviderConfig(
@@ -685,19 +671,18 @@ class Wallet2AdditionalUseCasesTest {
 
         // Seed the auth code directly (simulates the result of a browser authorization)
         runBlocking {
-            authCodeRepo.save(
-                DefaultAuthorizationCodeRecord(
-                    issuedAt = kotlin.time.Clock.System.now(),
-                    pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
-                    code = authCodeValue,
-                    clientId = "wallet-client",
-                    redirectUri = "openid://",
-                    grantedScopes = emptySet<String>(),
-                    grantedAudience = emptySet<String>(),
-                    session = session,
-                    expiresAt = Clock.System.now() + 10.minutes
-                )
+            val record = DefaultAuthorizationCodeRecord(
+                issuedAt = kotlin.time.Clock.System.now(),
+                pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                code = authCodeValue,
+                clientId = "wallet-client",
+                redirectUri = "openid://",
+                grantedScopes = emptySet<String>(),
+                grantedAudience = emptySet<String>(),
+                session = session,
+                expiresAt = Clock.System.now() + 10.minutes
             )
+            authCodeRepo.save(AuthorizationGrant(record))
         }
 
         val issuerMetadata = CredentialIssuerMetadata.fromBaseUrl(

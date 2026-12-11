@@ -343,9 +343,14 @@ when (val result = tokenRequestResult) {
 
 ### Custom Repositories
 
-Persist the entire authorization-code record, including `issuedAt`, `expiresAt`, and the
-PKCE binding. Implement `AuthorizationCodeRepository.consume(code)` as an atomic removal that
-returns the record once. The token handler checks expiry even if the store still has the record.
+Implement `save` and `get` on `AuthorizationCodeRepository`. A new grant is stored under its
+hashed ID. With an expected snapshot, `save` atomically replaces that revision and updates its
+expiry to `retainUntil`. Keep the complete pending code record, including PKCE and issuance and
+expiry times. The shared `consume` operation spends the code once and retains the grant under
+its hashed ID for replay detection. Its `codeActive` flag is true only in the stored `PENDING`
+state and stays false after consumption, including while issued tokens are usable.
+On a matching repeat, the token handler revokes the grant. Refresh and protected requests check
+the stored grant state.
 
 Authorization codes default to 300 seconds. To configure a custom lifetime per issuer,
 supply the lifetime in seconds when building the provider.

@@ -46,6 +46,7 @@ import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
 import id.walt.openid4vci.requests.authorization.originalRequest
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.requests.token.AccessTokenRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.requests.credential.CredentialRequest
@@ -1117,6 +1118,18 @@ class DefaultOAuth2Provider(
                 expectedIssuer = accessTokenContext.expectedIssuer,
                 expectedAudience = accessTokenContext.expectedAudience,
             )
+            claims[AuthorizationGrant.TOKEN_CLAIM]?.let { claim ->
+                val grantId = (claim as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val active = try {
+                    val grant = grantId?.let { config.authorizationCodeRepository.get(it) }
+                    grant?.isActiveAt(config.authorizationCodeConfig.clock.now()) == true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return AccessTokenVerification.Failure(OAuthError(OAuthErrorCodes.SERVER_ERROR, "Authorization grant lookup failed"))
+                }
+                if (!active) return AccessTokenVerification.Failure(invalidAccessToken("Authorization grant is inactive"))
+            }
             verifyAccessTokenBinding(accessTokenContext, claims)
                 ?.let { AccessTokenVerification.Failure(it) }
                 ?: AccessTokenVerification.Success(claims, verifiedCredentialAuthentication(claims))

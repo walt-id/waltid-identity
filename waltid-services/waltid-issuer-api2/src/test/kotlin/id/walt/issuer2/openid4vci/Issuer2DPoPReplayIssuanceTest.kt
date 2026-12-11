@@ -78,13 +78,16 @@ class Issuer2DPoPReplayIssuanceTest {
             val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(keyRequest)
             val proofs = DPoPProofBuilder()
             val tokenUri = "$issuer/token"
-            val tokenProof = proofs.buildProof(key, "POST", tokenUri)
-            val tokenResponse = client.submitForm(tokenUri, parameters {
-                append("grant_type", "authorization_code")
-                append("code", code)
-                append("client_id", clientId)
-                append("redirect_uri", redirectUri)
-            }) { header("DPoP", tokenProof) }
+            suspend fun exchange(): HttpResponse {
+                val proof = proofs.buildProof(key, "POST", tokenUri)
+                return client.submitForm(tokenUri, parameters {
+                    append("grant_type", "authorization_code")
+                    append("code", code)
+                    append("client_id", clientId)
+                    append("redirect_uri", redirectUri)
+                }) { header("DPoP", proof) }
+            }
+            val tokenResponse = exchange()
             assertEquals(HttpStatusCode.OK, tokenResponse.status, tokenResponse.bodyAsText())
             val tokens = tokenResponse.body<JsonObject>()
             assertEquals("DPoP", tokens.getValue("token_type").jsonPrimitive.content)
@@ -92,11 +95,11 @@ class Issuer2DPoPReplayIssuanceTest {
             val holderProof = wallet.buildJwtProofs(metadata, scenario.credentialConfigurationId, clientId = clientId)
             val body = credentialRequest(scenario.credentialConfigurationId, holderProof)
             val proof = proofs.buildProof(key, "POST", metadata.credentialEndpoint, accessToken = token)
-            suspend fun credential() = client.post(metadata.credentialEndpoint) {
+            suspend fun credential(dpop: String = proof, credentialBody: JsonObject = body) = client.post(metadata.credentialEndpoint) {
                 header(HttpHeaders.Authorization, "DPoP $token")
-                header("DPoP", proof)
+                header("DPoP", dpop)
                 contentType(ContentType.Application.Json)
-                setBody(body)
+                setBody(credentialBody)
             }
             val issued = credential()
             assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
@@ -110,6 +113,21 @@ class Issuer2DPoPReplayIssuanceTest {
             assertEquals(HttpStatusCode.Unauthorized, duplicate.status)
             assertEquals("invalid_dpop_proof", duplicate.body<JsonObject>().getValue("error").jsonPrimitive.content)
             assertTrue(duplicate.headers[HttpHeaders.WWWAuthenticate].orEmpty().startsWith("DPoP error=\"invalid_dpop_proof\""))
+            val freshBody = credentialRequest(scenario.credentialConfigurationId,
+                wallet.buildJwtProofs(metadata, scenario.credentialConfigurationId, clientId = clientId))
+            val acceptedAgain = credential(proofs.buildProof(key, "POST", metadata.credentialEndpoint, accessToken = token), freshBody)
+            assertEquals(HttpStatusCode.OK, acceptedAgain.status, acceptedAgain.bodyAsText())
+            val repeat = exchange()
+            assertEquals(HttpStatusCode.BadRequest, repeat.status)
+            assertEquals("invalid_grant", repeat.body<JsonObject>().getValue("error").jsonPrimitive.content)
+            val revoked = credential(
+                proofs.buildProof(key, "POST", metadata.credentialEndpoint, accessToken = token),
+                credentialRequest(scenario.credentialConfigurationId,
+                    wallet.buildJwtProofs(metadata, scenario.credentialConfigurationId, clientId = clientId)),
+            )
+            assertEquals(HttpStatusCode.Unauthorized, revoked.status, revoked.bodyAsText())
+            assertEquals("invalid_token", revoked.body<JsonObject>().getValue("error").jsonPrimitive.content)
+
         }
     }
 

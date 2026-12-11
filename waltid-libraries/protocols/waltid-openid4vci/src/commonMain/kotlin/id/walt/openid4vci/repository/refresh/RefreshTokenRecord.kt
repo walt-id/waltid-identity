@@ -6,6 +6,7 @@ import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import kotlin.time.Instant
 
 interface RefreshTokenRecord {
+    val authorizationGrantId: String?
     val tokenSignature: String
     val active: Boolean
     val accessTokenRequest: AccessTokenRequest
@@ -34,4 +35,5 @@ data class DefaultRefreshTokenRecord(
     override val expiresAt: Instant,
     override val grantedAuthorizationDetails: List<AuthorizationDetail>? = null,
     override val dpopJwkThumbprint: String? = null,
+    override val authorizationGrantId: String? = null,
 ) : RefreshTokenRecord

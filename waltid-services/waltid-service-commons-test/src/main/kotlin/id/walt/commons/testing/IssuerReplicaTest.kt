@@ -1,5 +1,6 @@
 package id.walt.commons.testing
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
@@ -74,13 +75,26 @@ suspend fun checkReplicaCodeExchange(
     authorizeOnA: suspend () -> String,
     exchangeOnA: suspend (String) -> HttpResponse,
     exchangeOnB: suspend (String) -> HttpResponse,
+    grantState: suspend (String) -> AuthorizationGrantState?,
 ) {
     suspend fun assertToken(response: HttpResponse) {
         assertEquals(HttpStatusCode.OK, response.status)
         assertTrue(Json.parseToJsonElement(response.bodyAsText()).jsonObject.getValue("access_token").jsonPrimitive.content.isNotBlank())
     }
 
-    assertToken(exchangeOnB(authorizeOnA()))
+    suspend fun assertInvalidGrant(response: HttpResponse) {
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val rejection = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        assertEquals("invalid_grant", rejection.getValue("error").jsonPrimitive.content)
+        assertFalse("access_token" in rejection || "refresh_token" in rejection)
+    }
+
+    val sequential = authorizeOnA()
+    assertToken(exchangeOnB(sequential))
+    assertEquals(AuthorizationGrantState.ACTIVE, grantState(sequential))
+    assertInvalidGrant(exchangeOnA(sequential))
+    assertEquals(AuthorizationGrantState.REVOKED, grantState(sequential))
+
     val code = authorizeOnA()
     val replies = coroutineScope {
         val start = CompletableDeferred<Unit>()
@@ -97,9 +111,9 @@ suspend fun checkReplicaCodeExchange(
         start.complete(Unit)
         jobs.map { it.second }.awaitAll()
     }
-    assertEquals(listOf(200, 400), replies.map { it.status.value }.sorted())
-    assertToken(replies.single { it.status == HttpStatusCode.OK })
-    val rejection = Json.parseToJsonElement(replies.single { it.status == HttpStatusCode.BadRequest }.bodyAsText()).jsonObject
-    assertEquals("invalid_grant", rejection.getValue("error").jsonPrimitive.content)
-    assertFalse("access_token" in rejection || "refresh_token" in rejection)
+    val (issued, rejected) = replies.partition { it.status == HttpStatusCode.OK }
+    assertTrue(issued.size <= 1)
+    issued.forEach { assertToken(it) }
+    rejected.forEach { assertInvalidGrant(it) }
+    assertEquals(AuthorizationGrantState.REVOKED, grantState(code))
 }

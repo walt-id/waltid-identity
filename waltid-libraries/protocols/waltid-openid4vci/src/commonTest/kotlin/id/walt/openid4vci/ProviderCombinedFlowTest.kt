@@ -1,5 +1,7 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
 import id.walt.openid4vci.responses.token.AccessTokenResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.core.buildOAuth2Provider
@@ -242,8 +244,8 @@ class ProviderCombinedFlowTest {
         assertNotEquals(tokenA.accessToken, tokenB.accessToken, "tokens must differ per client")
 
         // Codes are one-time use
-        assertNull(config.authorizationCodeRepository.consume(codeA))
-        assertNull(config.authorizationCodeRepository.consume(codeB))
+        assertEquals(AuthorizationGrantState.ACTIVE, config.authorizationCodeRepository.get(AuthorizationGrant.idFor(codeA))?.state)
+        assertEquals(AuthorizationGrantState.ACTIVE, config.authorizationCodeRepository.get(AuthorizationGrant.idFor(codeB))?.state)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -323,7 +325,7 @@ class ProviderCombinedFlowTest {
         assertNotEquals(finalTokenA, finalTokenB, "tokens must be unique across parallel clients")
 
         // codes should be consumed after exchange
-        assertNull(config.authorizationCodeRepository.consume(finalCodeA))
-        assertNull(config.authorizationCodeRepository.consume(finalCodeB))
+        assertEquals(AuthorizationGrantState.ACTIVE, config.authorizationCodeRepository.get(AuthorizationGrant.idFor(finalCodeA))?.state)
+        assertEquals(AuthorizationGrantState.ACTIVE, config.authorizationCodeRepository.get(AuthorizationGrant.idFor(finalCodeB))?.state)
     }
 }

@@ -2,6 +2,8 @@ package id.walt.issuer2.repository
 
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.commons.persistence.PersistenceNode
+import id.walt.commons.testing.checkAuthorizationGrantStorage
+import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
 import id.walt.commons.testing.checkProofReplayAcrossReplicas
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
 import id.walt.issuer2.repository.openid4vci.checkConcurrentRefreshRotation
@@ -56,6 +58,9 @@ class RedisProofReplayTest {
 
     private suspend fun checkReplicas(redis: GenericContainer<*>, type: String) {
         val config = PersistenceConfiguration(type = type, nodes = listOf(PersistenceNode(redis.host, redis.firstMappedPort)))
+        ConfiguredAuthorizationCodeRepository("issuer", config).use { first ->
+            ConfiguredAuthorizationCodeRepository("issuer", config).use { second -> checkAuthorizationGrantStorage(first, second) }
+        }
         ConfiguredRefreshTokenRepository(config).use { first ->
             ConfiguredRefreshTokenRepository(config).use { second -> checkConcurrentRefreshRotation(first, second) }
             if (type == "redis") checkFailedSuccessorWrite(redis, config, first)
