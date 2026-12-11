@@ -5,10 +5,7 @@ import id.walt.openid4vci.deferred.*
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.crypto.keys.KeyManager
-import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.exportPublicJwkObject
-import id.walt.crypto2.keys.EncodedKey
-import id.walt.crypto2.serialization.BinaryData
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
@@ -29,6 +26,8 @@ import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.issuer2.notifications.IssuanceNotificationService
 import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.service.CredentialProfileService
+import id.walt.issuer2.service.thumbprint
+import id.walt.issuer2.service.validateExpectedCredentialProofKeys
 import id.walt.issuer2.service.IssuanceSessionService
 import id.walt.issuer2.utils.JsonObjectPathMapper
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
@@ -1894,14 +1893,14 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             }
         }
 
-        val updatedSession = issuanceSession.copy(
+        val pendingUpdate = issuanceSession.copy(
             authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
             authorizationClaims = claims ?: issuanceSession.authorizationClaims,
             externalAuthorizationState = null,
             externalLoginVisits = emptyMap(),
         )
-        try {
-            sessionService.saveSession(updatedSession)
+        val updatedSession = try {
+            sessionService.saveSession(pendingUpdate, mappedIdTokenClaims = claims != null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2089,9 +2088,6 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             put("proofIndexes", JsonArray(binding.proofIndexes.sorted().map(::JsonPrimitive)))
         }.toString()
 
-    private suspend fun JsonObject.thumbprint(): String =
-        Jwk.sha256Thumbprint(EncodedKey.Jwk(BinaryData(toString().encodeToByteArray()), privateMaterial = false))
-
     private suspend fun validateAdditionalProofKeys(
         verifier: CredentialProofVerifier,
         request: CredentialRequest,
@@ -2124,29 +2120,6 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             throw e
         } catch (e: Exception) {
             e.toCredentialProofError()
-        }
-    }
-
-    private suspend fun validateExpectedCredentialProofKeys(
-        publicKeys: List<JsonObject>,
-        issuanceRequest: IssuanceRequest,
-    ): CredentialError? {
-        val expectedJwks = issuanceRequest.expectedCredentialProofKeyJwks ?: return null
-        return try {
-            val presentedThumbprints = publicKeys.map { it.thumbprint() }
-            val expectedThumbprints = expectedJwks.map { it.thumbprint() }
-            val matches = if (expectedThumbprints.size == 1) {
-                presentedThumbprints.isNotEmpty() && presentedThumbprints.all { it == expectedThumbprints.single() }
-            } else {
-                presentedThumbprints == expectedThumbprints
-            }
-            if (matches) null else CredentialError(
-                CredentialErrorCodes.INVALID_PROOF, "Credential proof key does not match the issuance session",
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            CredentialError(CredentialErrorCodes.INVALID_PROOF, "Credential proof key could not be compared")
         }
     }
 

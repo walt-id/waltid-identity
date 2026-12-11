@@ -90,6 +90,7 @@ data class IssuanceSession(
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     internal val externalLoginVisits: Map<String, ExternalLoginVisit> = emptyMap(),
+    val deferredCompletion: id.walt.issuer2.models.DeferredOfferCompletion? = null,
 ) {
     /** All items in a session must respect the same persistent processing fence. */
     val requiresCredentialStatusLease: Boolean

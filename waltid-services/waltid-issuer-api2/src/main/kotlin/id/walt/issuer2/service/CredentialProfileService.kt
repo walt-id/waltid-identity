@@ -124,7 +124,7 @@ class CredentialProfileService(
         return status
     }
 
-    private fun prepareCredentialStatus(configurationId: String, value: JsonElement?, mapping: JsonObject?): JsonElement? {
+    internal fun prepareCredentialStatus(configurationId: String, value: JsonElement?, mapping: JsonObject?): JsonElement? {
         if (value !is JsonArray) return value
         val format = credentialFormat(configurationId)
         if (format == null) {

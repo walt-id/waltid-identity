@@ -175,7 +175,16 @@ class Issuer2RefreshAuthorizationTest {
             assertEquals(offer.offerId, resolved.offer.grants?.authorizationCode?.issuerState)
             assertEquals(HttpStatusCode.Accepted, issued.status, issued.bodyAsText())
             val transactionId = issued.body<JsonObject>().getValue("transaction_id")
-            assertEquals(HttpStatusCode.NoContent, client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete").status)
+            val decision = client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject {
+                    putJsonArray("credentials") { add(buildJsonObject {
+                        put("profileId", a.profileId)
+                        putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", "Finance") } }
+                    }) }
+                })
+            }
+            assertEquals(HttpStatusCode.NoContent, decision.status, decision.bodyAsText())
             assertTrue(repository.get(offer.offerId)!!.issuanceResults.isEmpty())
             issued = client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
                 bearerAuth(accessToken)
@@ -188,10 +197,17 @@ class Issuer2RefreshAuthorizationTest {
         assertEquals(2, copies.size)
         copies.forEach { copy ->
             val credential = copy.jsonObject.getValue("credential").jsonPrimitive.content
-            assertEquals(statuses[0], SDJwt.parse(credential).fullPayload["status"])
+            val payload = SDJwt.parse(credential).fullPayload
+            assertEquals(statuses[0], payload["status"])
+            if (deferred) assertEquals(JsonPrimitive("Finance"), payload["department"])
         }
         val after = assertNotNull(repository.get(offer.offerId))
-        assertEquals(session.issuanceRequests, after.issuanceRequests)
+        val expectedRequests = session.issuanceRequests.map { request ->
+            if (deferred && request.profileId == a.profileId) request.copy(
+                credentialData = JsonObject(request.credentialData + ("department" to JsonPrimitive("Finance"))),
+            ) else request
+        }
+        assertEquals(expectedRequests, after.issuanceRequests)
         assertEquals(session.issuanceRequests.take(selected.size).map { it.credentialIdentifier }, after.authorizedCredentialIdentifiers)
     }
 

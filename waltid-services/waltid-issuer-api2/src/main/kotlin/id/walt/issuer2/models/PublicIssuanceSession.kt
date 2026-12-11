@@ -55,7 +55,7 @@ private val publicAuthorizationRequestDescriptor = buildClassSerialDescriptor("i
 }.nullable
 
 private val privateSessionFields = setOf(
-    "deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted", "externalLoginVisits",
+    "deferredCompletion", "deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted", "externalLoginVisits",
 )
 
 val multiIssuanceSessionDescriptor: SerialDescriptor =

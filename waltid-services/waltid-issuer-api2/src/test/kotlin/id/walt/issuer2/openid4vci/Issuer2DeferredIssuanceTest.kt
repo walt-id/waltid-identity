@@ -1,6 +1,21 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.crypto.keys.KeySerialization
+import id.walt.crypto.utils.JwsUtils.decodeJws
+import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.commons.config.ConfigManager
+import id.walt.issuer2.application.Issuer2Module
+import id.walt.issuer2.configurePlugins
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
+import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.ApplicationStopped
+import io.ktor.server.application.install
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.routing.routing
 import id.walt.issuer2.models.*
 import id.walt.issuer2.testsupport.*
 import id.walt.openid4vci.deferred.DeferredIssuanceConfig
@@ -13,6 +28,10 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.ktor.server.testing.testApplication
+import id.walt.issuer2.service.openid4vci.CredentialProofKeyAcceptance
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.*
@@ -26,13 +45,39 @@ class Issuer2DeferredIssuanceTest {
 
     @Test fun pendingApprovalRefreshedTokenBatchAndConsumption() = testApplication {
         val attestation = createIssuer2ClientAttestationTestMaterial()
-        installIssuer2WithConfigFiles(configureServiceConfig = {
-            it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig, batchCredentialIssuance = BatchCredentialIssuance(3), deferredIssuance = DeferredIssuanceConfig(17))
-        })
+        val scenario = Issuer2CredentialScenarios.identitySdJwt
+        val schema = Json.parseToJsonElement("""{
+            "required":["iss","cnf","vct","vct#integrity"],
+            "properties":{"department":{"type":"string"},"jti":{"type":"string"},
+                "employment":{"allOf":[
+                    {"required":["title"],"properties":{"title":{"type":"string"}}},
+                    {"properties":{"department":{"type":"string"}}}
+                ]}}
+        }""").jsonObject
+        installIssuer2WithConfigFiles(
+            configureServiceConfig = {
+                it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig, batchCredentialIssuance = BatchCredentialIssuance(3), deferredIssuance = DeferredIssuanceConfig(17))
+            },
+            configureMetadataConfig = { config ->
+                config.copy(sdJwtVcTypeMetadataConfiguration = config.sdJwtVcTypeMetadataConfiguration +
+                    (scenario.credentialConfigurationId to id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04(schema = schema)))
+            },
+        )
         val client = apiClient()
         val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
-        val example = Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE
-        val offer = client.createCredentialOffer(example.copy(deferred = true))
+        val example = Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(profileId = Issuer2CredentialScenarios.identitySdJwt.profileId)
+        val inlineStatus = Json.parseToJsonElement("""{"status_list":{"idx":5,"uri":"https://example.com/status"}}""")
+        val offer = client.createCredentialOffer(example.copy(
+            deferred = true,
+            runtimeOverrides = CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject {
+                    put("status", inlineStatus)
+                    put("jti", "approved-id")
+                    putJsonObject("employment") { put("department", "Engineering"); put("title", 123) }
+                },
+                mapping = buildJsonObject { putJsonObject("employment") { put("title", "<uuid>") } },
+            ),
+        ))
         val resolved = wallet.resolve(offer)
         val endpoint = assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)
         val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null)
@@ -54,7 +99,38 @@ class Issuer2DeferredIssuanceTest {
         }
         assertEquals(HttpStatusCode.Accepted, poll().status)
         val deadline = client.sessionJson(offer.offerId).getValue("expiresAt")
-        repeat(2) { assertEquals(HttpStatusCode.NoContent, client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete").status) }
+        val complete = "/issuer2/credential-offers/${offer.offerId}/deferred/complete"
+        for (invalidClaims in listOf(
+            buildJsonObject { putJsonObject("employment") { put("department", 123) } },
+            buildJsonObject { put("jti", 123) },
+        )) {
+            val decision = client.post(complete) {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { putJsonObject("runtimeOverrides") { put("credentialData", invalidClaims) } })
+            }
+            assertEquals(HttpStatusCode.BadRequest, decision.status, decision.bodyAsText())
+            assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        }
+        val corrected = buildJsonObject {
+            putJsonObject("runtimeOverrides") {
+                putJsonObject("credentialData") {
+                    put("department", "Finance")
+                    put("jti", "corrected-id")
+                    putJsonObject("employment") { put("department", "Operations") }
+                }
+            }
+        }
+        repeat(2) {
+            val decision = client.post(complete) {
+                contentType(ContentType.Application.Json)
+                setBody(corrected)
+            }
+            assertEquals(HttpStatusCode.NoContent, decision.status, decision.bodyAsText())
+        }
+        assertEquals(HttpStatusCode.Conflict, client.post(complete) {
+            contentType(ContentType.Application.Json)
+            setBody("""{"runtimeOverrides":{"credentialData":{"department":"Sales"}}}""")
+        }.status)
         val approved = client.sessionJson(offer.offerId)
         assertEquals("ACTIVE", approved["status"]?.jsonPrimitive?.content ?: "ACTIVE")
         assertEquals("READY", approved.getValue("deferredStatus").jsonPrimitive.content)
@@ -65,12 +141,364 @@ class Issuer2DeferredIssuanceTest {
         assertEquals(deadline, client.sessionJson(offer.offerId).getValue("expiresAt"))
         val polls = kotlinx.coroutines.coroutineScope { (1..4).map { async { poll(refreshed.access_token) } }.awaitAll() }
         val issued = polls.single { it.status == HttpStatusCode.OK }
-        assertEquals(2, issued.body<JsonObject>().getValue("credentials").jsonArray.size)
+        val credentials = issued.body<JsonObject>().getValue("credentials").jsonArray
+        assertEquals(2, credentials.size)
+        credentials.forEach {
+            val credential = id.walt.sdjwt.SDJwt.parse(it.jsonObject.getValue("credential").jsonPrimitive.content)
+            assertEquals(JsonPrimitive("Finance"), credential.fullPayload["department"])
+            assertEquals(inlineStatus, credential.fullPayload["status"])
+            val employment = credential.fullPayload.getValue("employment").jsonObject
+            assertEquals(JsonPrimitive("Operations"), employment["department"])
+            assertTrue(employment.getValue("title").jsonPrimitive.isString)
+            assertEquals(JsonPrimitive("corrected-id"), credential.fullPayload["jti"])
+        }
         assertEquals("SUCCESSFUL", client.sessionJson(offer.offerId).getValue("status").jsonPrimitive.content)
         assertEquals("invalid_transaction_id", poll().body<JsonObject>().getValue("error").jsonPrimitive.content)
         assertEquals("invalid_transaction_id", poll(id = "unknown").body<JsonObject>().getValue("error").jsonPrimitive.content)
         assertEquals(HttpStatusCode.NoContent, client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete").status)
         assertEquals(HttpStatusCode.Unauthorized, poll(accessToken = "invalid").status)
+    }
+
+    @Test fun completionValidatesTheEntireSavedOfferBeforeWriting() = testApplication {
+        val sd = Issuer2CredentialScenarios.identitySdJwt
+        val mdl = Issuer2CredentialScenarios.isoMdl
+        val schema = Json.parseToJsonElement("""{"required":["iss","cnf","vct","vct#integrity"],"properties":{"department":{"type":"string"}}}""").jsonObject
+        installIssuer2WithConfigFiles(configureMetadataConfig = { config ->
+            config.copy(sdJwtVcTypeMetadataConfiguration = config.sdJwtVcTypeMetadataConfiguration +
+                (sd.credentialConfigurationId to id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04(schema = schema)))
+        })
+        val client = apiClient()
+        suspend fun offer(vararg ids: String) = client.createCredentialOffer(MultiCredentialOfferCreateRequest(
+            ids.map { CredentialOfferCredential(it) }, AuthenticationMethod.PRE_AUTHORIZED, deferred = true,
+        )).offerId
+        val id = offer(sd.profileId, mdl.profileId)
+        suspend fun complete(session: String, body: JsonObject) = client.post("/issuer2/credential-offers/$session/deferred/complete") {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        suspend fun authorizedOffer() = client.createCredentialOffer(MultiCredentialOfferCreateRequest(
+            listOf(CredentialOfferCredential(sd.profileId, CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject { put("department", 123) },
+                idTokenClaimsMapping = mapOf("$.department" to "$.department"),
+            ))),
+            AuthenticationMethod.AUTHORIZED, deferred = true,
+        )).offerId
+        val authorized = authorizedOffer()
+        assertEquals(HttpStatusCode.BadRequest, complete(authorized, buildJsonObject {
+            putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", 123) } }
+        }).status)
+        assertEquals("PENDING", client.getSession(authorized).deferredStatus?.name)
+        val corrected = complete(authorized, buildJsonObject {
+            putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", "Finance") } }
+        })
+        assertEquals(HttpStatusCode.NoContent, corrected.status, corrected.bodyAsText())
+        val correctedSession = client.getSession(authorized)
+        assertEquals("READY", correctedSession.deferredStatus?.name)
+        assertEquals(JsonPrimitive("Finance"), correctedSession.issuanceRequests.single().credentialData["department"])
+        val untouched = authorizedOffer()
+        assertEquals(HttpStatusCode.NoContent, complete(untouched, buildJsonObject {
+            putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("team", "Finance") } }
+        }).status)
+        fun targeted(vararg entries: Pair<String, String>) = buildJsonObject {
+            putJsonArray("credentials") {
+                entries.forEach { (profile, patch) -> add(buildJsonObject {
+                    put("profileId", profile)
+                    put("runtimeOverrides", Json.parseToJsonElement(patch))
+                }) }
+            }
+        }
+        val finance = """{"credentialData":{"department":"Finance"}}"""
+        val invalid = listOf(
+            Issuer2RequestExamples.DEFERRED_COMPLETION, targeted("unknown" to finance),
+            targeted(sd.profileId to finance, sd.profileId to finance),
+            targeted(sd.profileId to finance, mdl.profileId to """{"selectiveDisclosure":null}"""),
+            targeted(sd.profileId to finance, mdl.profileId to """{"credentialData":{"missingNamespace":true}}"""),
+            targeted(sd.profileId to finance, mdl.profileId to """{"msoData":{"expectedUpdate":"invalid"}}"""),
+            targeted(sd.profileId to """{"subjectId":null}"""), targeted(sd.profileId to """{"idTokenClaimsMapping":{}}"""),
+            targeted(sd.profileId to """{"unknown":true}"""), targeted(sd.profileId to """{"msoData":{}}"""),
+            targeted(sd.profileId to """{"credentialData":{"department":5}}"""),
+            targeted(sd.profileId to """{"credentialData":{"display":[{"locale":"en"}]}}"""),
+            targeted(sd.profileId to """{"credentialStatus":{"status_list":{"idx":-1,"uri":"https://example.com/status"}}}"""),
+            targeted(sd.profileId to """{"issuerKey":{"type":"unknown"}}"""),
+            targeted(sd.profileId to """{"x5Chain":["invalid"]}"""),
+            targeted(sd.profileId to """{"notifications":{"webhook":{"url":"https://example.com/event"}}}"""),
+        )
+        invalid.forEach { assertEquals(HttpStatusCode.BadRequest, complete(id, it).status, it.toString()) }
+        val pending = client.getSession(id)
+        assertEquals("PENDING", pending.deferredStatus?.name)
+        assertTrue(pending.issuanceRequests.none { "department" in it.credentialData })
+        val approved = complete(id, targeted(sd.profileId to finance))
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
+        assertNull(client.sessionJson(id)["deferredCompletion"])
+        val repeated = offer(sd.profileId, sd.profileId)
+        assertEquals(HttpStatusCode.BadRequest, complete(repeated, targeted(sd.profileId to finance)).status)
+        assertEquals(HttpStatusCode.NoContent, client.post("/issuer2/credential-offers/$repeated/deferred/complete").status)
+    }
+
+    @Test fun rejectsForbiddenNestedApprovalMemberThenIssuesAfterCorrection() = testApplication {
+        loadIssuer2ConfigFiles()
+        val scenario = Issuer2CredentialScenarios.identitySdJwt
+        val schema = Json.parseToJsonElement("""{"properties":{"employment":{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"patternProperties":{"^team_":{"type":"string"},"_primary$":{"minLength":3}},"additionalProperties":false,"maxProperties":3},"assignment":{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":{"type":"string"}}}}""").jsonObject
+        val metadata = ConfigManager.getConfig<id.walt.issuer2.config.Issuer2MetadataConfig>()
+        val attestation = createIssuer2ClientAttestationTestMaterial()
+        val config = ConfigManager.getConfig<id.walt.issuer2.config.Issuer2ServiceConfig>()
+            .copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig)
+        val module = Issuer2Module(config, metadata.copy(
+            sdJwtVcTypeMetadataConfiguration = metadata.sdJwtVcTypeMetadataConfiguration +
+                (scenario.credentialConfigurationId to id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04(schema = schema)),
+        ), ConfigManager.getConfig())
+        val controller = module.openId4VciController
+        val protocol = controller.javaClass.getDeclaredField("protocolService").let {
+            it.isAccessible = true
+            it.get(controller) as OpenId4VciProtocolService
+        }
+        application {
+            install(ContentNegotiation) { json(issuer2TestJson) }
+            installIssuer2AuthenticationForTests()
+            configurePlugins()
+            monitor.subscribe(ApplicationStopped) { module.close() }
+            routing {
+                module.managementController.register(this)
+                controller.register(this)
+            }
+        }
+        val client = apiClient()
+        val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
+        val offer = client.createCredentialOffer(CredentialOfferCreateRequest(
+            profileId = scenario.profileId,
+            authMethod = AuthenticationMethod.AUTHORIZED,
+            deferred = true,
+            runtimeOverrides = CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject {
+                    putJsonObject("employment") { put("title", 123) }
+                    putJsonObject("assignment") { put("title", 123) }
+                },
+                idTokenClaimsMapping = mapOf("$.sub" to "$.employment.title", "$.given_name" to "$.assignment.title"),
+            ),
+        ))
+        suspend fun approve(vararg claims: Pair<String, JsonObject>) = client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { claims.forEach { (name, members) -> put(name, members) } } }
+            })
+        }
+        assertEquals(HttpStatusCode.BadRequest, approve("employment" to buildJsonObject { put("unexpected", true) }).status)
+        assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        for (invalidValue in listOf(JsonPrimitive(123), JsonPrimitive("X"))) {
+            assertEquals(HttpStatusCode.BadRequest, approve("employment" to buildJsonObject { put("team_primary", invalidValue) }).status)
+            assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        }
+        val extra = approve("assignment" to buildJsonObject { put("department", 123) })
+        assertEquals(HttpStatusCode.BadRequest, extra.status, extra.bodyAsText())
+        assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        val oversized = approve("employment" to buildJsonObject {
+            listOf("team_a", "team_b", "team_c", "team_d").forEach { put(it, "Platform") }
+        })
+        assertEquals(HttpStatusCode.BadRequest, oversized.status, oversized.bodyAsText())
+        assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        val approved = approve(
+            "employment" to buildJsonObject { put("team_primary", "Platform") },
+            "assignment" to buildJsonObject { put("department", "Finance") },
+        )
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
+
+        val resolved = wallet.resolve(offer)
+        val login = wallet.startAuthorizationCodeFlowWithIssuerState(offer, resolved, scenario)
+        protocol.processExternalLoginInterception("https://idp.example/authorize?state=nested-approval", login.substringAfter("/external_login/"), "login")
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"Engineer","given_name":"Engineering"}""".encodeToByteArray())
+        val result = protocol.processExternalAuthorizationCallback("nested-approval", idToken, "callback")
+        val token = wallet.exchangeAuthorizationCode(resolved, assertNotNull(result.parameters["code"]))
+        val response = wallet.requestCredential(resolved, token.access_token, scenario.credentialConfigurationId)
+        val issued = response.getValue("credentials").jsonArray.single().jsonObject.getValue("credential").jsonPrimitive.content
+        val claims = id.walt.sdjwt.SDJwt.parse(issued).fullPayload
+        assertEquals(buildJsonObject { put("title", "Engineer"); put("team_primary", "Platform") }, claims["employment"])
+        assertEquals(buildJsonObject { put("title", "Engineering"); put("department", "Finance") }, claims["assignment"])
+    }
+
+    @Test fun approvalWinsRaceWithFirstProof() = checkProofKeyDecisionRace(approveFirst = true)
+
+    @Test fun approvalRespectsAlreadyAcceptedProof() = checkProofKeyDecisionRace(approveFirst = false)
+
+    private fun checkProofKeyDecisionRace(approveFirst: Boolean) = testApplication {
+        val acceptanceStarted = CompletableDeferred<Unit>()
+        val resumeAcceptance = CompletableDeferred<Unit>()
+        val attestation = createIssuer2ClientAttestationTestMaterial()
+        installIssuer2WithConfigFiles(
+            credentialProofKeyAcceptance = CredentialProofKeyAcceptance { _, _ ->
+                acceptanceStarted.complete(Unit)
+                if (approveFirst) resumeAcceptance.await()
+                true
+            },
+            configureServiceConfig = { it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig) },
+        )
+        val client = apiClient()
+        val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
+        val sd = Issuer2CredentialScenarios.identitySdJwt
+        val offer = client.createCredentialOffer(Issuer2RequestExamples.PROFILE_DEFERRED_OFFER.copy(profileId = sd.profileId))
+        val resolved = wallet.resolve(offer)
+        val token = wallet.exchangePreAuthorizedCode(resolved, null)
+        suspend fun proof() = wallet.buildJwtProofs(resolved.issuerMetadata, sd.credentialConfigurationId,
+            includeDidInProof = false, clientId = "issuer2-wallet-test")
+        suspend fun issue(proofs: Proofs) = client.post(resolved.issuerMetadata.credentialEndpoint) {
+            bearerAuth(token.access_token)
+            contentType(ContentType.Application.Json)
+            setBody(credentialRequest(sd.credentialConfigurationId, proofs))
+        }
+        suspend fun approve(proofs: Proofs) = client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                putJsonObject("runtimeOverrides") {
+                    put("expectedCredentialProofKeyJwk", proofs.jwt!!.single().decodeJws().header.getValue("jwk"))
+                }
+            })
+        }
+        val first = proof()
+        val second = proof()
+        if (approveFirst) {
+            coroutineScope {
+                val inFlight = async { issue(first) }
+                try {
+                    withTimeout(10_000) { acceptanceStarted.await() }
+                    assertEquals(HttpStatusCode.NoContent, approve(second).status)
+                } finally {
+                    resumeAcceptance.complete(Unit)
+                }
+                val rejected = inFlight.await()
+                assertEquals(HttpStatusCode.BadRequest, rejected.status)
+                assertEquals("invalid_proof", rejected.body<JsonObject>().getValue("error").jsonPrimitive.content)
+            }
+            assertEquals(HttpStatusCode.OK, issue(second).status)
+        } else {
+            val pending = issue(first)
+            assertEquals(HttpStatusCode.Accepted, pending.status)
+            val transactionId = pending.body<JsonObject>().getValue("transaction_id")
+            assertEquals(HttpStatusCode.BadRequest, approve(second).status)
+            assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+            assertEquals(HttpStatusCode.NoContent, approve(first).status)
+            val collected = client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
+                bearerAuth(token.access_token)
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("transaction_id", transactionId) })
+            }
+            assertEquals(HttpStatusCode.OK, collected.status)
+        }
+    }
+
+    @Test fun approvalValidatesAndIssuesTheEffectiveStatusForEachFormat() = testApplication {
+        val attestation = createIssuer2ClientAttestationTestMaterial()
+        installIssuer2WithConfigFiles(
+            configureServiceConfig = { it.copy(baseUrl = "https://localhost", clientAuthenticationConfig = attestation.clientAuthenticationConfig) },
+            configureProfilesConfig = { config ->
+                config.copy(profiles = config.profiles + ("hotelReservation" to
+                    config.profiles.getValue("hotelReservation").copy(issuerDid = null, x5Chain = null)))
+            },
+        )
+        val client = apiClient()
+        val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
+        val sd = Issuer2CredentialScenarios.identitySdJwt
+        val offer = client.createCredentialOffer(MultiCredentialOfferCreateRequest(
+            listOf(CredentialOfferCredential(sd.profileId), CredentialOfferCredential("hotelReservation")),
+            AuthenticationMethod.PRE_AUTHORIZED, deferred = true,
+        ))
+        val resolved = wallet.resolve(offer)
+        val token = wallet.exchangePreAuthorizedCode(resolved, null)
+        val sdStatus = Json.parseToJsonElement("""{"status_list":{"idx":7,"uri":"https://example.com/status"}}""")
+        val w3cStatus = requireNotNull(Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_WITH_SHARED_W3C_STATUS
+            .runtimeOverrides?.credentialStatus).jsonObject
+        fun entry(profile: String, claim: String, value: JsonElement, dedicated: JsonElement? = null) =
+            DeferredOfferCompletion.Entry(profile, buildJsonObject {
+                putJsonObject("credentialData") { put(claim, value) }
+                dedicated?.let { put("credentialStatus", it) }
+            })
+        suspend fun approve(sdEntry: DeferredOfferCompletion.Entry, w3cEntry: DeferredOfferCompletion.Entry) =
+            client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+                contentType(ContentType.Application.Json)
+                setBody(DeferredOfferCompletion(credentials = listOf(sdEntry, w3cEntry)))
+            }
+        val w3cConfig = "HotelReservation_jwt_vc_json"
+        val proof = wallet.buildJwtProofs(resolved.issuerMetadata, w3cConfig)
+        val accepted = client.post(resolved.issuerMetadata.credentialEndpoint) {
+            bearerAuth(token.access_token); contentType(ContentType.Application.Json)
+            setBody(credentialRequest(w3cConfig, proof))
+        }
+        assertEquals(HttpStatusCode.Accepted, accepted.status, accepted.bodyAsText())
+        val transaction = accepted.body<JsonObject>().getValue("transaction_id")
+        val validSd = entry(sd.profileId, "status", sdStatus)
+        val validW3c = entry("hotelReservation", "credentialStatus", w3cStatus)
+        val invalidSd = Json.parseToJsonElement("""{"status_list":{"idx":-1,"uri":"https://example.com/status"}}""")
+        for (invalidField in listOf("statusListIndex" to JsonPrimitive(94567), "statusPurpose" to JsonPrimitive(true))) {
+            val status = JsonObject(w3cStatus + invalidField)
+            val rejected = approve(validSd, entry("hotelReservation", "credentialStatus", status))
+            assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
+            assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        }
+        val invalidW3c = entry("hotelReservation", "credentialStatus", JsonNull)
+        assertEquals(HttpStatusCode.BadRequest, approve(validSd, invalidW3c).status)
+        assertEquals(HttpStatusCode.BadRequest, approve(entry(sd.profileId, "status", invalidSd), validW3c).status)
+        val pending = client.getSession(offer.offerId)
+        assertEquals("PENDING", pending.deferredStatus?.name)
+        assertTrue(pending.issuanceRequests.none { "status" in it.credentialData || "credentialStatus" in it.credentialData })
+        val approved = approve(entry(sd.profileId, "status", invalidSd, sdStatus), validW3c)
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
+        suspend fun collect(configuration: String): String =
+            wallet.requestCredential(resolved, token.access_token, configuration)
+                .getValue("credentials").jsonArray.single().jsonObject.getValue("credential").jsonPrimitive.content
+        assertEquals(sdStatus, id.walt.sdjwt.SDJwt.parse(collect(sd.credentialConfigurationId)).fullPayload["status"])
+        val issued = client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
+            bearerAuth(token.access_token); contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("transaction_id", transaction) })
+        }
+        assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
+        val payload = issued.body<JsonObject>().getValue("credentials").jsonArray.single().jsonObject
+            .getValue("credential").jsonPrimitive.content.decodeJws().payload
+        assertEquals(w3cStatus, (payload["vc"]?.jsonObject ?: payload)["credentialStatus"])
+    }
+
+    @Test fun walletCollectsWithApprovedSigningKeyAndCertificateChain() = testApplication {
+        val attestation = createIssuer2ClientAttestationTestMaterial()
+        installIssuer2WithConfigFiles(configureServiceConfig = { it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig) })
+        val client = apiClient()
+        val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
+        val offer = client.createCredentialOffer(Issuer2RequestExamples.PROFILE_DEFERRED_OFFER.copy(
+            profileId = Issuer2CredentialScenarios.identitySdJwt.profileId,
+        ))
+        val resolved = wallet.resolve(offer)
+        val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null)
+        val issuerKey = JWKKey.generate(KeyType.secp256r1)
+        val caKey = JWKKey.generate(KeyType.secp256r1)
+        val intermediateKey = JWKKey.generate(KeyType.secp256r1)
+        suspend fun approve(limit: Int, signingKey: JWKKey): io.ktor.client.statement.HttpResponse {
+            val ca = X509CertificateUtil.createSelfSignedCertificate(caKey) {
+                subjectDn = "CN=Issuing CA"
+                extensionBasicConstraints {
+                    cA = true
+                    pathLenConstraint = limit
+                }
+            }
+            val intermediate = X509CertificateUtil.createCertificate(caKey, ca) {
+                subjectDn = "CN=Intermediate"
+                subjectPublicKey(intermediateKey)
+                extensionBasicConstraints { cA = true }
+            }
+            val leaf = X509CertificateUtil.createCertificate(intermediateKey, intermediate) {
+                subjectDn = "CN=Credential signer"
+                subjectPublicKey(issuerKey)
+            }
+            return client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { putJsonObject("runtimeOverrides") {
+                    put("issuerKey", KeySerialization.serializeKeyToJson(signingKey))
+                    putJsonArray("x5Chain") { listOf(leaf, intermediate, ca).forEach { add(it.encodedPem) } }
+                } })
+            }
+        }
+        assertEquals(HttpStatusCode.BadRequest, approve(0, issuerKey).status)
+        assertEquals(HttpStatusCode.BadRequest, approve(1, caKey).status)
+        val approved = approve(1, issuerKey)
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
+        val response = wallet.requestCredential(resolved, token.access_token)
+        val compact = response.getValue("credentials").jsonArray.single().jsonObject.getValue("credential").jsonPrimitive.content.substringBefore('~')
+        assertTrue(issuerKey.getPublicKey().verifyJws(compact).isSuccess)
     }
 
     @Test fun encryptedInitialRequestAndDeferredCollectionUseWalletEncryption() = testApplication {
