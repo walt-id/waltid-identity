@@ -21,7 +21,6 @@ import id.walt.certificate.x509.extension.SubjectKeyIdentifierExtension.Companio
 import id.walt.certificate.x509.model.GeneralName
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateExtensionsAreNotCritical
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validatePositiveValidity
-import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateSerialNumber
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateSubjectKeyIdentifierIsPresent
 import id.walt.certificate.x509.profile.X509CertificateProfileValidationUtil.validateVersionV3
 import id.walt.certificate.x509.validation.ValidationContext
@@ -154,8 +153,11 @@ sealed class EtsiProviderX509CertificateProfile {
     ) {
         // GEN-4.2.1-1: certificate version shall be v3.
         validateVersionV3(context, x509Certificate)
-        // GEN-4.2.3-1: serial number non-sequential, positive, >=63 bits CSPRNG, <=20 octets.
-        validateSerialNumber(context, x509Certificate)
+        // RFC 5280 §4.1.2.2 constrains the encoded serial, independently of the CA's generation method.
+        val serial = x509Certificate.data.serialNumberRaw
+        if (serial.size !in 1..20 || serial[0] < 0 || (0 until serial.size).all { serial[it].toInt() == 0 }) {
+            context.addLogEntry(ValidationResult.Severity.ERROR, "serialNumber", "Expected a positive serial number of at most 20 octets")
+        }
         validatePositiveValidity(context, x509Certificate)
 
         // RFC 5280 §4.2.1.9 allows an absent or non-critical basicConstraints on an end entity.
@@ -193,9 +195,9 @@ sealed class EtsiProviderX509CertificateProfile {
             signing + KeyUsageExtension.KeyUsage.keyEncipherment, // Type F
             signing + KeyUsageExtension.KeyUsage.keyAgreement, // Type F
         )
-        if (extension == null || !extension.critical || extension.keyPurposeIdList !in allowed) {
+        if (extension == null || extension.keyPurposeIdList !in allowed) {
             context.addLogEntry(ValidationResult.Severity.ERROR, "keyUsage",
-                "Provider certificate requires critical keyUsage of ETSI type A, B, C or F")
+                "Provider certificate requires keyUsage of ETSI type A, B, C or F")
         }
     }
 

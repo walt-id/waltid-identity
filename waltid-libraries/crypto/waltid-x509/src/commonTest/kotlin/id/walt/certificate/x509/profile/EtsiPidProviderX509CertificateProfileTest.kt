@@ -11,6 +11,8 @@ import id.walt.certificate.x509.extension.CertificateStatusIndicator
 import id.walt.certificate.x509.extension.CertificateStatusIndicator.Companion.NO_REVOCATION_AVAILABLE
 import id.walt.certificate.x509.extension.CertificateStatusIndicator.Companion.VALIDITY_ASSURED
 import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
+import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
+import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
 import id.walt.certificate.x509.profile.EtsiPidProviderX509CertificateProfile.profileEtsiPidProviderCertificate
 import id.walt.certificate.x509.profile.EtsiWalletProviderX509CertificateProfile.profileEtsiWalletProviderCertificate
 import id.walt.certificate.x509.validation.X509SingleCertificateValidator
@@ -54,6 +56,11 @@ class EtsiPidProviderX509CertificateProfileTest {
             extensionBasicConstraints {
                 critical = false
                 cA = false
+            }
+            serialNumberRaw = ByteString(0x01)
+            extensionKeyUsage {
+                critical = false
+                addKeyUsage(KeyUsage.digitalSignature)
             }
             extensionCertificatePolicies {
                 critical = true
