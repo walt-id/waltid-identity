@@ -1,6 +1,12 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { fileURLToPath } from "node:url";
+
 export default defineNuxtConfig({
     srcDir: "src",
+    // Nitro needs the content snapshot outside node_modules to bundle it into the server.
+    buildDir: ".nuxt",
+    serverDir: "src/server",
+    dir: { public: "src/public" },
 
     devtools: { enabled: true },
 
@@ -27,12 +33,16 @@ export default defineNuxtConfig({
 
     // Add vite config to handle global issues
     vite: {
+        ssr: { noExternal: ["unctx"] },
         define: {
             global: 'globalThis'
         }
     },
 
     content: {
+        sources: {
+            content: { driver: "fs", base: fileURLToPath(new URL("./src/content", import.meta.url)) }
+        },
         highlight: {
             theme: "github-dark",
             preload: ["json", "kotlin", "http", "js", "ts", "md", "shell"]

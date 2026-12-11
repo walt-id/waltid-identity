@@ -2,6 +2,11 @@
   "name": "waltid-web-wallet",
   "scripts": {},
   "private": true,
+  "overrides": {
+    "@nuxt/content": {
+      "@vueuse/nuxt": "13.9.0"
+    }
+  },
   "workspaces": [
     "apps/*"
   ]

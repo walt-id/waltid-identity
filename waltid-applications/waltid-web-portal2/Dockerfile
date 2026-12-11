@@ -1,15 +1,15 @@
 # BUILD
-FROM node:20-slim AS buildstage
+FROM node:24-slim AS buildstage
 
 COPY waltid-applications/waltid-web-portal2/. /build
 
 WORKDIR /build
-RUN npm ci
+RUN npm ci --engine-strict
 
 RUN npm run build
 
 # RUN
-FROM docker.io/node:20-alpine
+FROM docker.io/node:24-alpine
 
 # Create non-root user
 RUN addgroup -g 10001 -S appgroup && \
