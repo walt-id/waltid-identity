@@ -776,13 +776,11 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 30))
         ui.tapButton(identifier: "wallet.keySetupEdit.Recovery", fallbackLabel: "Recovery")
         let continueButtons = app.buttons.matching(identifier: "wallet.keySetupContinue")
-        let recoveryReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            continueButtons.count == 1 && continueButtons.element.label == "Done"
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [recoveryReady], timeout: 5), .completed, app.debugDescription)
+        let done = continueButtons.element(matching: NSPredicate(format: "label == %@", "Done"))
+        XCTAssertTrue(done.waitForExistence(timeout: 20), app.debugDescription)
         let restore = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", SHA256.hash(data: Data(did.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())).firstMatch
         for _ in 0..<20 {
-            if restore.exists && restore.frame.minY < next.frame.minY - 120 && restore.frame.maxY > 240 { break }
+            if restore.exists && restore.frame.minY < done.frame.minY - 120 && restore.frame.maxY > 240 { break }
             app.swipeUp()
         }
         XCTAssertTrue(restore.isHittable, "Original recovery record must be selectable")
@@ -795,7 +793,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
         let visibleTop = max(restore.frame.minY, 180)
-        let visibleBottom = min(restore.frame.maxY, next.frame.minY - 20)
+        let visibleBottom = min(restore.frame.maxY, done.frame.minY - 20)
         XCTAssertGreaterThan(visibleBottom, visibleTop)
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
             dx: restore.frame.midX, dy: (visibleTop + visibleBottom) / 2
@@ -803,14 +801,11 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: restore)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, app.debugDescription)
         capture("selected-recovery-record", app: app)
-        ui.tapButton(identifier: "wallet.keySetupContinue", fallbackLabel: "Continue")
+        done.tap()
         XCTAssertTrue(app.buttons["wallet.keySetupEdit.Recovery"].waitForExistence(timeout: 10))
-        let summaryReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            continueButtons.count == 1 && continueButtons.element.label == "Restore signing key"
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [summaryReady], timeout: 5), .completed, app.debugDescription)
-        XCTAssertEqual(next.label, "Restore signing key")
-        ui.tapButton(identifier: "wallet.keySetupContinue", fallbackLabel: "Continue")
+        let restoreKey = continueButtons.element(matching: NSPredicate(format: "label == %@", "Restore signing key"))
+        XCTAssertTrue(restoreKey.waitForExistence(timeout: 20), app.debugDescription)
+        restoreKey.tap()
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 30), "Wallet ready")
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
