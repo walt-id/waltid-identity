@@ -345,7 +345,9 @@ data class DeferredCredentialTransaction(
 @Serializable
 data class ResolveOfferRequest(
     override val offerUrl: Url? = null,
-    override val offerJson: JsonObject? = null
+    override val offerJson: JsonObject? = null,
+    /** Include the authorization server discovered for this offer preview. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val includeAuthorizationServerIssuer: Boolean = false,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -412,6 +414,8 @@ data class WalletOfferResolution(
     val resolvedIssuerMetadata: ResolvedCredentialIssuerMetadata,
     val offeredCredentials: List<OfferedCredentialResolver.ResolvedCredentialOffer>,
     val transactionCode: TxCode?,
+    val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 /**
@@ -1029,6 +1033,8 @@ data class GenerateAuthorizationUrlRequest(
     val useScope: Boolean = false,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
     val useDpop: Boolean = false,
+    /** Return the authorization server identity bound to this authorization request. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val includeAuthorizationServerIssuer: Boolean = false,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -1043,6 +1049,8 @@ data class GenerateAuthorizationUrlResult(
     val credentialConfigurationId: String,
     val credentialIssuerBaseUrl: String,
     val nonceEndpoint: Url? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationServerIssuer: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable
@@ -1057,6 +1065,8 @@ data class GenerateBatchAuthorizationUrlRequest(
     val usePkce: Boolean = true,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
     val useDpop: Boolean = false,
+    /** Return the authorization server identity bound to this authorization request. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val includeAuthorizationServerIssuer: Boolean = false,
 ) : CredentialOfferSource {
     init {
         require(credentialConfigurationIds == null || (credentialConfigurationIds.isNotEmpty() &&
@@ -1079,6 +1089,8 @@ data class GenerateBatchAuthorizationUrlResult(
     val credentialConfigurationIds: List<String>,
     val credentialIssuerBaseUrl: String,
     val nonceEndpoint: Url? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationServerIssuer: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationResponseIssParameterSupported: Boolean = false,
 ) {
     init {
         require(credentialConfigurationIds.isNotEmpty() && credentialConfigurationIds.all(String::isNotBlank) &&
@@ -1666,6 +1678,9 @@ object WalletIssuanceHandler {
             resolvedIssuerMetadata = resolved.resolvedIssuerMetadata,
             offeredCredentials = resolved.offeredCredentials,
             transactionCode = resolved.offer.grants?.preAuthorizedCode?.txCode,
+            authorizationServerIssuer = resolved.authorizationServerMetadata.issuer.takeIf { request.includeAuthorizationServerIssuer },
+            authorizationResponseIssParameterSupported = request.includeAuthorizationServerIssuer &&
+                resolved.authorizationServerMetadata.authorizationResponseIssParameterSupported == true,
         )
     }
 
@@ -2280,6 +2295,9 @@ object WalletIssuanceHandler {
             codeVerifier = pushed.pkceData?.codeVerifier,
             credentialConfigurationIds = credentialConfigurationIds,
             credentialIssuerBaseUrl = issuerMetadata.credentialIssuer,
+            authorizationServerIssuer = asMetadata.issuer.takeIf { request.includeAuthorizationServerIssuer },
+            authorizationResponseIssParameterSupported = request.includeAuthorizationServerIssuer &&
+                    asMetadata.authorizationResponseIssParameterSupported == true,
             nonceEndpoint = issuerMetadata.nonceEndpoint?.let { Url(it) },
         )
     }
@@ -2541,12 +2559,14 @@ object WalletIssuanceHandler {
         val result = generateAuthorizationUrl(
             wallet = wallet,
             request = GenerateBatchAuthorizationUrlRequest(offerUrl = request.offerUrl, offerJson = request.offerJson,
-                clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce, useDpop = request.useDpop),
+                clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce, useDpop = request.useDpop,
+                includeAuthorizationServerIssuer = request.includeAuthorizationServerIssuer),
             keyMaterial = keyMaterial, attestationAssembler = attestationAssembler, httpClient = httpClient,
             selection = AuthorizationSelection.ReleasedSingle(request.useScope),
         )
         return GenerateAuthorizationUrlResult(result.authorizationUrl, result.state, result.codeVerifier,
-            result.credentialConfigurationIds.single(), result.credentialIssuerBaseUrl, result.nonceEndpoint)
+            result.credentialConfigurationIds.single(), result.credentialIssuerBaseUrl, result.nonceEndpoint,
+            result.authorizationServerIssuer, result.authorizationResponseIssParameterSupported)
     }
 
     private fun CredentialIssuerMetadata.requireCredentialScope(credentialConfigurationId: String): String =
@@ -2643,6 +2663,9 @@ object WalletIssuanceHandler {
             codeVerifier = authRequest.pkceData?.codeVerifier,
             credentialConfigurationIds = credentialConfigurationIds,
             credentialIssuerBaseUrl = issuerMetadata.credentialIssuer,
+            authorizationServerIssuer = asMetadata.issuer.takeIf { request.includeAuthorizationServerIssuer },
+            authorizationResponseIssParameterSupported = request.includeAuthorizationServerIssuer &&
+                    asMetadata.authorizationResponseIssParameterSupported == true,
             nonceEndpoint = issuerMetadata.nonceEndpoint?.let { Url(it) },
         )
     }
