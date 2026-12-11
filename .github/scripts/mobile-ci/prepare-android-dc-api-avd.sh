@@ -21,20 +21,28 @@ prepare_android_dc_api_device
 write_android_dc_api_baseline_manifest
 assert_android_dc_api_baseline_manifest
 echo "DC API AVD preparation: draining Android broadcast and application work before caching"
-if ! barrier_output="$(
-  run_bounded_adb "$DC_API_CACHE_QUIESCENCE_TIMEOUT_SECONDS" \
-    shell am wait-for-broadcast-barrier \
-    --flush-broadcast-loopers \
-    --flush-application-threads
-)"; then
-  echo "::error::Android broadcast/application quiescence command failed" >&2
-  exit 1
-fi
-printf '%s\n' "$barrier_output"
-if [[ "$barrier_output" != *"Finished application barriers!"* ]]; then
-  echo "::error::Android application work did not reach the quiescence barrier" >&2
-  exit 1
-fi
+# Android can give up on a cold-boot application before the host's readiness budget expires.
+deadline=$((SECONDS + DC_API_CACHE_QUIESCENCE_TIMEOUT_SECONDS))
+while true; do
+  remaining=$((deadline - SECONDS))
+  if (( remaining <= 0 )); then
+    echo "::error::Android application work did not reach the quiescence barrier" >&2
+    exit 1
+  fi
+  if ! barrier_output="$(
+    run_bounded_adb "$remaining" shell am wait-for-broadcast-barrier \
+      --flush-broadcast-loopers --flush-application-threads
+  )"; then
+    echo "::error::Android broadcast/application quiescence command failed" >&2
+    exit 1
+  fi
+  printf '%s\n' "$barrier_output"
+  if [[ "$barrier_output" == *"Finished application barriers!"* ]]; then break; fi
+  if [[ "$barrier_output" != *"Gave up waiting for application barriers!"* ]]; then
+    echo "::error::Unexpected Android application barrier response" >&2
+    exit 1
+  fi
+done
 echo "DC API AVD preparation: flushing the guest filesystem"
 run_bounded_adb "$DC_API_CACHE_QUIESCENCE_TIMEOUT_SECONDS" shell sync
 echo "DC API AVD preparation: immutable manifest and guest durability gates passed"

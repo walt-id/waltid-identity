@@ -16,12 +16,11 @@ fi
 
 test_status=0
 set +e
-"$identity_dir/gradlew" -p "$identity_dir" \
+python3 "$script_dir/with-android-dc-profiles.py" "$identity_dir/gradlew" -p "$identity_dir" \
   :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedProductionDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.annotation=id.walt.mobile.test.DigitalCredentialProviderTest \
   "${instrumentation_args[@]}" \
   -Pandroid.testInstrumentationRunnerArguments.notAnnotation=id.walt.mobile.test.PhysicalDeviceTest,id.walt.mobile.test.EnterpriseMobileTest \
-  -PtransactionDataProfiles.url=https://wallet2.demo.walt.id/transaction-data-profiles \
   --info
 test_status=$?
 set -e

@@ -1041,11 +1041,13 @@ final class MockWalletUITests: XCTestCase {
     }
 
     func testReceiveAndPresentKeepPreparationInTheCurrentJourney() {
+        continueAfterFailure = false
+        let signal = "id.walt.walletdemo.test.journey.\(UUID().uuidString)"
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
         ui.launch(environment: [
             "E2E_MOCK_WALLET": "1",
-            "E2E_MOCK_WALLET_DELAY_MS": "1500",
+            "E2E_MOCK_JOURNEY_SIGNAL": signal,
         ])
 
         XCTAssertEqual(
@@ -1060,6 +1062,7 @@ final class MockWalletUITests: XCTestCase {
         )
         XCTAssertFalse(app.textFields["wallet.offerInput"].exists)
         XCTAssertFalse(app.buttons["wallet.receiveButton"].exists)
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         XCTAssertTrue(ui.waitForOfferReview(timeout: 10), app.debugDescription)
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
         XCTAssertEqual(
@@ -1067,6 +1070,7 @@ final class MockWalletUITests: XCTestCase {
             "Receiving credential..."
         )
         XCTAssertFalse(app.buttons["wallet.offerAcceptButton"].isEnabled)
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         XCTAssertTrue(app.staticTexts["Saved · 1"].waitForExistence(timeout: 10), app.debugDescription)
 
         ui.openWalletLink("openid4vp://mock")
@@ -1076,6 +1080,7 @@ final class MockWalletUITests: XCTestCase {
         )
         XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
         XCTAssertFalse(app.buttons["wallet.presentButton"].exists)
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
     }
 
