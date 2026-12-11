@@ -55,10 +55,13 @@ jobs:
         run: |
           container=$(docker run --detach --env PORT=7105 --publish 127.0.0.1:7105:7105 portal2:ci)
           trap 'docker rm --force "$container" >/dev/null' EXIT
-          status=$(curl --silent --show-error --fail --retry 15 --retry-connrefused --retry-delay 1 \
-            --max-time 5 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:7105/) || {
-            docker logs "$container"
-            exit 1
-          }
-          test "$status" = 200
-          docker exec "$container" node --version
+          for ((attempt = 0; attempt < 20; attempt++)); do
+            if status=$(curl --silent --fail --max-time 3 --output /dev/null \
+              --write-out '%{http_code}' http://127.0.0.1:7105/) && [ "$status" = 200 ]; then
+              docker exec "$container" node --version
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$container"
+          exit 1
