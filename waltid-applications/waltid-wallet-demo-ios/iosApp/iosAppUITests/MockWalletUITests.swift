@@ -1452,15 +1452,20 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
         ui.launch(initializeSigningIdentity: false)
-        let create = app.buttons["wallet.keySetupContinue"]
+        func action(_ label: String) -> XCUIElement {
+            app.buttons.matching(identifier: "wallet.keySetupContinue")
+                .element(matching: NSPredicate(format: "label == %@", label))
+        }
+        let create = action("Create signing key")
+        let done = action("Done")
         XCTAssertTrue(create.waitForExistence(timeout: 20))
         for setting in ["recovery", "storage", "approval"] {
             ui.tapButton(identifier: "wallet.keySetupEdit.\(setting)", fallbackLabel: setting)
-            XCTAssertEqual(create.label, "Done")
+            XCTAssertTrue(done.waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["wallet.settingsButton"].isHittable)
-            create.tap()
+            done.tap()
             XCTAssertTrue(app.buttons["wallet.keySetupEdit.\(setting)"].waitForExistence(timeout: 10))
-            XCTAssertEqual(create.label, "Create signing key")
+            XCTAssertTrue(create.waitForExistence(timeout: 10))
         }
         XCTAssertFalse(app.buttons["wallet.settingsButton"].isHittable)
     }
