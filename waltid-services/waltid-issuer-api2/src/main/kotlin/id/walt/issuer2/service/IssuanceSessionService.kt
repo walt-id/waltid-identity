@@ -125,7 +125,7 @@ class IssuanceSessionService(
         require(invitation.preAuthorizedInvitationId != null && invitation.credentialOffer == null)
         return repository.compareAndSet(invitation, invitation.copy(
             credentialOffer = offer,
-            expiresAt = minOf(invitation.expiresAt, expiresAt),
+            invitedCodeExpiresAt = minOf(invitation.expiresAt, expiresAt),
         ))
     }
 
@@ -190,7 +190,9 @@ class IssuanceSessionService(
             check(current.issuanceClaimId == null) { "Issuance session is being processed" }
             val selected = current.issuanceRequests.map { it.credentialIdentifier }.filter { it in identifiers }
             require(identifiers.all { it in selected }) { "Token exceeds the established issuance selection" }
-            val replacement = current.copy(authorizedCredentialIdentifiers = selected)
+            val deadline = current.invitedCodeExpiresAt ?: current.expiresAt
+            if (current.invitedCodeExpiresAt != null) check(deadline > now()) { "Invitation code has expired" }
+            val replacement = current.copy(authorizedCredentialIdentifiers = selected, expiresAt = deadline)
             if (repository.compareAndSet(current, replacement)) return replacement
         }
     }

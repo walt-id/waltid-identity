@@ -885,7 +885,10 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         }
         val session = sessionService.getSessionOrNull(sessionId)
             ?: throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
-        if (GrantType.AuthorizationCode.value in accessTokenRequest.grantTypes && session.expiresAt <= Clock.System.now()) {
+        val now = Clock.System.now()
+        if ((GrantType.AuthorizationCode.value in accessTokenRequest.grantTypes && session.expiresAt <= now) ||
+            session.invitedCodeExpiresAt?.let { it <= now } == true
+        ) {
             throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
         }
         if (session.isClosed && !(session.deferredStatus == DeferredStatus.DENIED && refreshGrant != null)) {
@@ -921,7 +924,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             issuanceDeadline = session.deferredState?.let {
                 it.deadline ?: (Clock.System.now() + deferredConfig.lifetimeSeconds.seconds)
             },
-            accessTokenDeadline = session.expiresAt.takeIf {
+            accessTokenDeadline = (session.invitedCodeExpiresAt ?: session.expiresAt).takeIf {
                 session.authenticationMethod == AuthenticationMethod.PRE_AUTHORIZED && session.deferredState == null
             },
         )
