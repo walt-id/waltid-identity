@@ -20,8 +20,6 @@ public protocol AnnexCPresentationWallet: Sendable {
         selectedRegistryEntryIDs: [String]
     ) async throws -> AnnexCPresentationPreview
 
-    /// Stage 2: match the raw request against the retained preview and seal the response.
-    func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse
 }
 
 public extension AnnexCPresentationWallet {
@@ -108,7 +106,7 @@ public final class AnnexCPresentationModel: ObservableObject {
     }
 
     /// Runs stage 1: parses the request, opens the shared wallet, and builds the consent preview.
-    public func prepare(reviewStatus: Bool = true) async {
+    public func prepare() async {
         guard phase == .idle else { return }
         phase = .preparing
         do {
@@ -126,7 +124,7 @@ public final class AnnexCPresentationModel: ObservableObject {
                 return
             }
             self.wallet = wallet
-            if reviewStatus { try await startStatusReview(wallet) }
+            try await startStatusReview(wallet)
             guard phase == .preparing else { await close(wallet); return }
             let prepared = try await wallet.previewAnnexCPresentation(
                 parsedRequest: parsed,
@@ -189,7 +187,7 @@ public final class AnnexCPresentationModel: ObservableObject {
     }
 
     /// Runs stage 2: requests the raw request and returns the sealed response to the platform.
-    public func submit(reviewedStatus: [String: String]? = nil) async {
+    public func submit(reviewedStatus: [String: String]) async {
         guard phase == .reviewing, let wallet, let preview, let reviewedScope else { return }
         guard hasCompleteSelection else {
             failure = IdentityDocumentSupportFailure.missingCredentialSelection.localizedDescription
@@ -242,18 +240,13 @@ public final class AnnexCPresentationModel: ObservableObject {
         wallet: any AnnexCPresentationWallet,
         scope: ProviderDocuments,
         submission: AnnexCSubmission,
-        reviewedStatus: [String: String]?
+        reviewedStatus: [String: String]
     ) async throws -> Data {
         guard phase == .submitting, (try? readScope()) == scope else {
             throw IdentityDocumentSupportFailure.documentsChanged
         }
         phase = .signing
-        let response: DigitalCredentialResponse
-        if let reviewedStatus {
-            response = try await wallet.submitStatusReviewedAnnexCPresentation(submission, reviewedStatus: reviewedStatus)
-        } else {
-            response = try await wallet.submitAnnexCPresentation(submission)
-        }
+        let response = try await wallet.submitStatusReviewedAnnexCPresentation(submission, reviewedStatus: reviewedStatus)
         phase = .sealed
         let bytes = try encryptedResponseData(fromResponseJSON: response.dataJSON)
         try Task.checkCancellation()

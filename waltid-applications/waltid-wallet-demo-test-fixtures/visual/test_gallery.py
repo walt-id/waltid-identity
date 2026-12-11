@@ -65,6 +65,14 @@ class GalleryTests(unittest.TestCase):
         self.assertIsNone(result["changes"][0]["beforeUrl"])
         self.assertIn(head, result["changes"][0]["afterUrl"])
 
+    def test_android_only_state_omits_compose_ios(self):
+        self.add("settings.picker")
+        self.data["renderers"]["compose-ios"] = {"baselineDirectory": self.baselines + "-ios"}
+        self.data["states"][0]["renderers"] = ["android"]
+        self.save()
+        cells, _ = gallery.inventory(self.root, None)
+        self.assertEqual(["android"], [cell["renderer"] for cell in cells.values()])
+
     def test_removed_reference_keeps_the_pinned_before_link(self):
         path = self.add("wallet.empty")
         before = self.checkpoint()

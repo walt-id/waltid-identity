@@ -9,7 +9,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
     @MainActor
     func testStaleReviewRestoresDismissalAndRequiresFreshConfirmation() async throws {
         for rejection in [WalletError.presentationReviewChanged, .credentialStatusReviewChanged] {
-            let client = MockWalletClient(paymentTransaction: false)
+            let client = MockWalletClient(paymentTransaction: .none)
             let model = try await paymentViewModel(client)
             try await waitUntil { model.retainedPresentationReview != nil }
             let rejected = try XCTUnwrap(model.retainedPresentationReview)
@@ -324,7 +324,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         try await waitUntil { viewModel.presentationCompleted }
         XCTAssertEqual(
             viewModel.statusMessage(for: .present),
-            "Rejection finished without verifier confirmation. Check with the verifier before trying again."
+            "The verifier may have received this response. Check with the verifier before trying again."
         )
         XCTAssertNil(viewModel.presentationPreview)
         XCTAssertNil(viewModel.pendingPresentationContinuationURL)

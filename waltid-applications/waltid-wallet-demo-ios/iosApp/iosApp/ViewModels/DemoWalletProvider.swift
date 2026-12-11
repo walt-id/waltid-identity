@@ -45,6 +45,15 @@ enum DemoProviderChoice: Codable, Equatable, Sendable {
     }
 }
 
+enum DemoProviderRepair: String, LocalizedError {
+    case finishReset = "Open the wallet app to finish resetting the wallet."
+    case completeSetup = "Complete Wallet Provider setup in the wallet app."
+    case confirmDestination = "Open Settings → Wallet Provider to confirm the destination before receiving."
+    case replaceSession = "Open Settings → Wallet Provider and enter a new session token."
+
+    var errorDescription: String? { NSLocalizedString(rawValue, comment: "") }
+}
+
 /// Only public routing state goes into preferences. The SDK calls connection() off the UI actor.
 struct DemoProviderStore: Sendable {
     private enum Record: Codable {
@@ -186,22 +195,22 @@ struct DemoProviderStore: Sendable {
     }
 
     func connection() throws -> WalletProviderConfiguration? {
-        try requireResetComplete()
+        if isResetting { throw DemoProviderRepair.finishReset }
         guard case .active(let choice) = record else {
-            throw WalletError.invalidInput("Complete Wallet Provider setup in the wallet app.")
+            throw hasRecord && !isSettingUp ? DemoProviderRepair.confirmDestination : DemoProviderRepair.completeSetup
         }
         guard choice != .none else { return nil }
         guard let provider = provider(for: choice) else {
-            throw WalletError.invalidInput("Open Settings → Wallet Provider to confirm the destination.")
+            throw DemoProviderRepair.confirmDestination
         }
         return WalletProviderConfiguration(baseURL: provider.origin, servicePath: provider.service) {
-            try requireResetComplete()
+            if isResetting { throw DemoProviderRepair.finishReset }
+            guard case .active(let current) = record, current == choice else { throw DemoProviderRepair.confirmDestination }
             // Only a deliberately saved empty token authorizes an anonymous request.
-            guard case .active(let current) = record, current == choice,
-                  let value = Self.sessions.load(walletID),
+            guard let value = Self.sessions.load(walletID),
                   let session = try? JSONDecoder().decode(Session.self, from: Data(value.utf8)),
-                  session.destination == provider.id else {
-                throw WalletError.invalidInput("Check the Wallet Provider destination and session in Settings.")
+                  session.destination == provider.id, DemoWalletProvider.validSession(session.token) else {
+                throw DemoProviderRepair.replaceSession
             }
             return session.token.isEmpty ? nil : session.token
         }

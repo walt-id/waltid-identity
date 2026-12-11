@@ -4543,9 +4543,15 @@ class WalletDemoControllerTest {
 
     @Test
     fun failedPostIssuanceReadRetainsTheConfirmedReceiptForLocalRefresh() = runTest {
-        val delegate = FakeDemoWallet(credentials = listOf(sampleCredential), receivedCredentialIds = listOf("cred-1"))
+        val delegate = FakeDemoWallet(credentials = listOf(sampleCredential, sampleCredential.copy(id = "cred-2")),
+            receivedCredentialIds = listOf("cred-1", "cred-2"))
         var failRead = false
         val wallet = object : DemoWallet by delegate {
+            override suspend fun credential(id: String): WalletDemoCredential? {
+                check(!failRead || id != "cred-1") { "Unreadable row" }
+                return delegate.credential(id)
+            }
+
             override suspend fun listCredentialSummaries(): List<WalletDemoCredential> {
                 check(!failRead) { "Storage read unavailable" }
                 return delegate.listCredentialSummaries()
@@ -4558,7 +4564,8 @@ class WalletDemoControllerTest {
         failRead = true
         controller.acceptOffer()
         runCurrent()
-        assertEquals(listOf("cred-1"), controller.state.value.lastReceivedCredentialIds)
+        assertEquals(listOf("cred-1", "cred-2"), controller.state.value.lastReceivedCredentialIds)
+        assertEquals(listOf("cred-2"), controller.state.value.receivedCredentials().map { it.id })
         assertNotNull(controller.state.value.issuanceReceipt?.detailsError)
         assertFalse(controller.state.value.receiveCompleted)
         assertFalse(controller.state.value.issuanceReceiptComplete())

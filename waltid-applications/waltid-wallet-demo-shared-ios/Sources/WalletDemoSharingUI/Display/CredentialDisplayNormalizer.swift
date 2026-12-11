@@ -85,7 +85,9 @@ public enum CredentialDisplayNormalizer {
         return ClaimItem(
             path: path.itemPath,
             pathComponents: path.components,
-            label: CredentialDisplayVocabulary.disclosureLabel(name: disclosure.name, path: disclosure.path),
+            label: format == "mso_mdoc" && disclosure.name?.presentableValue == nil
+                ? path.components.last ?? disclosure.path
+                : CredentialDisplayVocabulary.disclosureLabel(name: disclosure.name, path: disclosure.path),
             value: disclosureValue(for: disclosure, path: path, format: format),
             rawValue: disclosure.valueJSON,
             roles: CredentialDisplayVocabulary.roles(for: path.components), labelSource: .request
@@ -100,8 +102,9 @@ public enum CredentialDisplayNormalizer {
         transactionGroups(transactionData.map { ($0.type, $0.displayName, $0.credentialQueryIDs, $0.detailsJSON, nil) })
     }
 
-    static func reviewedTransactions(_ items: [ReviewedTransaction]) -> [ClaimGroup] {
-        transactionGroups(items.map { ($0.type, $0.displayName, [], $0.payment == nil ? $0.detailsJSON : "{}", $0.authorizer) })
+    static func reviewedTransactions(_ items: [ReviewedTransaction]) -> [ReviewedTransactionSection] {
+        let groups = transactionGroups(items.map { ($0.type, $0.displayName, [], $0.payment == nil ? $0.detailsJSON : "{}", $0.authorizer) })
+        return zip(groups, items).map(ReviewedTransactionSection.init)
     }
 
     private static func transactionGroups(_ transactionData: [

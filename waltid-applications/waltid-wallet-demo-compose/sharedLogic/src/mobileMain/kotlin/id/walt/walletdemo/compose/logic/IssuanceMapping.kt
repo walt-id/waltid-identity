@@ -81,7 +81,11 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
         )
         is WalletIssuanceOutcome.Cancelled -> WalletDemoIssuanceOutcome.Cancelled
         is WalletIssuanceOutcome.Failed -> WalletDemoIssuanceOutcome.Failed(
-            message = error.message,
+            message = when (error.code) {
+                WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted."
+                WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The configured trust source could not verify the issuer."
+                else -> error.message
+            },
             storedCredentialIds = storedCredentialIds,
             deferredCredentials = deferredCredentials.map { it.toDemoDeferredCredential() },
             failedTargetCount = if (failure == null) 0 else 1,
@@ -95,6 +99,7 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
             },
             failedConfigurationId = failure?.target?.credentialConfigurationId,
             kind = when (error.code) {
+                WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED, WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> WalletDemoIssuanceFailureKind.IssuerTrust
                 WalletIssuanceErrorCode.INVALID_CALLBACK -> WalletDemoIssuanceFailureKind.InvalidCallback
                 WalletIssuanceErrorCode.WALLET_UNIT_REVOKED -> WalletDemoIssuanceFailureKind.WalletUnitRevoked
                 WalletIssuanceErrorCode.STORAGE -> WalletDemoIssuanceFailureKind.Storage

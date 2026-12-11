@@ -202,6 +202,12 @@ def compose_tests(renderer, started):
     return tests, results, None
 
 
+def test_for_renderer(state, name):
+    if "renderers" in state and name not in state["renderers"]:
+        return None
+    return state.get({"swiftui": "swiftTest", "browser": "browserTest"}.get(name, "composeTest"))
+
+
 def configuration(renderer, state):
     return {**renderer.get("configuration", {}), **state.get("configuration", {}).get(renderer["id"], {})}
 
@@ -290,7 +296,7 @@ def finish(args, run):
             errors.append(f"{name}: {error}")
         expected = set()
         for state in CATALOGUE["states"]:
-            test = state.get("swiftTest" if name == "swiftui" else "composeTest")
+            test = test_for_renderer(state, name)
             if test is None:
                 continue
             filename = (state["id"].replace(".", "-") + renderer["suffix"] if name == "swiftui" else state["id"]) + ".png"

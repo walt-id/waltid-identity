@@ -99,7 +99,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
     }
 
     func testExplicitReviewRefreshPreservesSelectionAndWaitsForItsRenderedAssessment() async throws {
-        let client = MockWalletClient(paymentTransaction: false)
+        let client = MockWalletClient(paymentTransaction: .none)
         let model = try await reviewModel(client, walletID: "status-review-completion-test")
         let barrier = StatusRefreshBarrier()
         defer {
@@ -138,7 +138,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
     }
 
     func testUnownedStatusWorkDoesNotBecomeANewSubmissionPrecondition() async throws {
-        let client = MockWalletClient(paymentTransaction: false)
+        let client = MockWalletClient(paymentTransaction: .none)
         let model = try await reviewModel(client, walletID: "status-unowned-refresh-test")
         let barrier = StatusRefreshBarrier()
         defer {
@@ -157,7 +157,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
     }
 
     func testFailedReviewRefreshRetainsEvidenceAndSettingsReportUntilErrorIsDisplayed() async throws {
-        let client = MockWalletClient(paymentTransaction: false)
+        let client = MockWalletClient(paymentTransaction: .none)
         let model = try await reviewModel(client, walletID: "status-review-failure-test")
         defer {
             model.handleApplicationEnteredBackground()
@@ -181,7 +181,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
 
     func testReviewDisposalReplacementBackgroundAndLockIgnoreLateRefreshCompletion() async throws {
         for exit in ["dispose", "replace", "background", "lock"] {
-            let client = MockWalletClient(paymentTransaction: false)
+            let client = MockWalletClient(paymentTransaction: .none)
             let walletID = "status-review-close-\(exit)-test"
             let model = try await reviewModel(client, walletID: walletID)
             let barrier = StatusRefreshBarrier()

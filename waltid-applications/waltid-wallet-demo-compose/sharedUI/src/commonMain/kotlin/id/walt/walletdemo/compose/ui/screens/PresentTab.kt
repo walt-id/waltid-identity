@@ -89,6 +89,7 @@ internal fun PresentTab(
             credentialStatuses = selectedReviewStatuses(information,
                 state.selectedPresentationCredentialOptions, reviewedStatuses ?: state.credentialStatuses),
             paymentReview = state.paymentReview, isPayment = isPayment,
+            paymentTransactions = (state.claimReview as? WalletDemoClaimReview.Ready)?.review?.transactions ?: preview.transactionData,
             enabled = state.presentationReviewEnabled && refresh == null,
             selectionComplete = information != null && state.claimReview.canConfirm && state.presentationCredentialSelectionComplete(),
             onSubmit = { revisions -> state.presentationSubmission(revisions)?.let(onSubmit) },

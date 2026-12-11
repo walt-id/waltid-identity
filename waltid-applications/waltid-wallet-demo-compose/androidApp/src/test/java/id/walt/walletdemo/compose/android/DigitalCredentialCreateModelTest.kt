@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.fragment.app.FragmentActivity
+import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuancePkceState
@@ -277,7 +278,8 @@ class DigitalCredentialCreateModelTest {
 
         client.readIds.clear()
         client.credentialsFail = false
-        client.saved = listOf(savedCredential("first"), savedCredential("unrelated"))
+        client.saved = listOf(savedCredential("first"), savedCredential("second"), savedCredential("unrelated"))
+        client.unreadableID = "second"
         model.refresh(); runCurrent()
         assertEquals(listOf("first", "second"), client.readIds)
         val partial = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
@@ -294,7 +296,7 @@ class DigitalCredentialCreateModelTest {
         assertNotNull(failedRefresh.refreshError)
 
         client.credentialsFail = false
-        client.saved += savedCredential("second")
+        client.unreadableID = null
         model.refresh(); runCurrent()
         val complete = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
         assertEquals(initial.receivedIds, complete.receivedIds)
@@ -319,16 +321,21 @@ class DigitalCredentialCreateModelTest {
     }
 
     @Test fun failedPreparationStillReleasesTheClientWithoutCancellingAnUnknownSession() = runTest(dispatcher) {
-        val client = Client().apply { failPreparation = true }
-        val model = model(client)
-        model.start(false)
-        runCurrent()
-        assertEquals("The wallet operation could not be completed.",
-            assertIs<WalletDemoOfferCreateUiState.Failure>(model.state).message)
-        store.clear()
-        runCurrent()
-        assertEquals(1, client.closes)
-        assertEquals(0, client.cancels)
+        for ((failure, instruction) in listOf(
+            IllegalArgumentException("private offer") to "Could not read this credential offer. Check the link with the issuer.",
+            WalletPersistenceException.DatabaseUnlockFailed("private wallet") to "Wallet storage is unavailable. Try opening the offer again later.",
+            IllegalStateException("private details") to "Could not open this credential offer. Try again or contact the issuer.",
+        )) {
+            val client = Client().apply { preparationFailure = failure }
+            val model = model(client)
+            model.start(false)
+            runCurrent()
+            assertEquals(instruction, assertIs<WalletDemoOfferCreateUiState.Failure>(model.state).message)
+            store.clear()
+            runCurrent()
+            assertEquals(1, client.closes)
+            assertEquals(0, client.cancels)
+        }
     }
 
     private class Client(grant: WalletDemoIssuanceGrant = WalletDemoIssuanceGrant.PreAuthorizedCode) : DigitalCredentialCreateClient {
@@ -339,8 +346,9 @@ class DigitalCredentialCreateModelTest {
         var outcome: WalletDemoIssuanceOutcome = WalletDemoIssuanceOutcome.Stored(listOf("saved"))
         var saved = listOf(savedCredential("saved"))
         var pending = emptyList<WalletDemoDeferredCredential>()
+        var unreadableID: String? = null
         var credentialsFail = false
-        var failPreparation = false
+        var preparationFailure: Exception? = null
         var closes = 0
         val readIds = mutableListOf<String>()
         var selections = emptyList<WalletDemoCredentialSelection>()
@@ -349,7 +357,7 @@ class DigitalCredentialCreateModelTest {
         var accepts = 0; var resumes = 0; var cancels = 0
         var acceptGate: CompletableDeferred<Unit>? = null
         override suspend fun prepare(): DigitalCredentialCreateClient.Offer {
-            check(!failPreparation)
+            preparationFailure?.let { throw it }
             return DigitalCredentialCreateClient.Offer("https://requester.example", session, WalletDemoHolderBinding("key")) { Intent() }
         }
         override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome {
@@ -383,7 +391,7 @@ class DigitalCredentialCreateModelTest {
         override suspend fun resume(id: String): WalletDemoIssuanceOutcome { resumes++; return outcome }
         override suspend fun credential(id: String): WalletDemoCredential? {
             readIds += id
-            check(!credentialsFail)
+            check(!credentialsFail && id != unreadableID)
             return saved.firstOrNull { it.id == id }
         }
         override suspend fun close() { closes++ }

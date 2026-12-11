@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.issuance_refresh_status
 import id.walt.walletdemo.compose.ui.resources.issuance_saving
 import id.walt.walletdemo.compose.ui.resources.issuance_browser_sign_in
 import org.jetbrains.compose.resources.stringResource
@@ -132,7 +133,7 @@ fun WalletDemoOfferCreateScreen(
                         WalletActions(
                             WalletAction("Done", onDone, enabled = !state.busy, testTag = "wallet.provider.done"),
                             if (state.pending.isNotEmpty() || state.missingSavedCount > 0 || state.refreshError != null) {
-                                WalletAction("Refresh", onRefresh, enabled = !state.busy, testTag = "issuance-refresh")
+                                WalletAction(stringResource(Res.string.issuance_refresh_status), onRefresh, enabled = !state.busy, testTag = "issuance-refresh")
                             } else null,
                         )
                     },

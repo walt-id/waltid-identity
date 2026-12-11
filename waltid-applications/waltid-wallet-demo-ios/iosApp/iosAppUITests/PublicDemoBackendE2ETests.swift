@@ -286,7 +286,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let previewStatus = ui.waitForPresentationReview(timeout: credentialOperationTimeout)
         XCTAssertTrue(previewStatus, app.debugDescription)
 
-        ui.assertExists(identifier: "transaction-authorizer", timeout: 10)
+        XCTAssertFalse(app.descendants(matching: .any)["transaction-authorizer"].exists)
         XCTAssertTrue(app.staticTexts["Review payment"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["42.00"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["EUR"].waitForExistence(timeout: 10))

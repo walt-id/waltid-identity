@@ -141,7 +141,7 @@ sealed interface WalletDemoReaderTrust {
      *
      * @property readerIdentity Certificate subject or comparable reader identity to show.
      */
-    data class Trusted(val readerIdentity: String) : WalletDemoReaderTrust
+    data class Trusted(val readerIdentity: String?) : WalletDemoReaderTrust
 }
 
 /** Protection applied to the response the wallet is about to produce. */

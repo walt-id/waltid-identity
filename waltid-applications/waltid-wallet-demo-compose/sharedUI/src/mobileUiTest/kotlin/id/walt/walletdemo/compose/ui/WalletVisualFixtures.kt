@@ -187,6 +187,7 @@ internal object WalletVisualFixtures {
             request = base.request.copy(transactionData = listOf(ClaimGroup(
                 id = "transaction:0",
                 title = "Payment", items = emptyList(), transactionType = "urn:eudi:sca:payment:1",
+                authorizer = options.single { it.queryId == "payment" }.selection,
             ))),
             credentialRequirements = options.map {
                 WalletDemoPresentationCredentialRequirement(options = listOf(listOf(it.queryId)))

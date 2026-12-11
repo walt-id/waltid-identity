@@ -70,13 +70,19 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
             currentCoroutineContext().ensureActive()
             if (result != null || released) return
             title = "Share mobile document?"
-            // The Annex C picker cannot show the verified reader decision or enforce the
-            // document choices. Always review those and the selected credentials' status here.
+            val controller = WalletDemoSharingReviewController(preview.toSharingReview(), scope)
+            owner = controller
+            if (!showPreview) {
+                val selection = controller.submissionFor(controller.state.value) as? WalletDemoSharingSelection
+                    ?: error("The default selection cannot fulfill this request.")
+                val submission = input.annexCSubmission(selection.toCredentialSelections())
+                submitResponse { deliver(input, wallet.submitAnnexCPresentation(submission)) }
+                return
+            }
             submitAnnexSelection = { selection ->
                 val submission = input.annexCSubmission(selection.toCredentialSelections())
                 deliver(input, wallet.submitStatusReviewedAnnexCPresentation(submission, selection.credentialStatusRevisions))
             }
-            owner = WalletDemoSharingReviewController(preview.toSharingReview(), scope)
             showReview()
             return
         }
@@ -96,16 +102,19 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
             WalletDemoProviderReview(
                 claims = review.claims.toDemoClaimReview(review.transactions),
                 statuses = review.statuses.toDemoStatuses(),
-                requiresAppReview = review.requiresAppReview,
             ) {
                 deliver(input, wallet.submitDigitalCredentialPresentation(review))
             }
         })
         owner = controller
-        val approved = if (showPreview) null else controller.pickerSubmission()
+        if (showPreview) {
+            showReview()
+            return
+        }
+        val prepared = controller.defaultSubmission() ?: error("The default selection cannot fulfill this request.")
         currentCoroutineContext().ensureActive()
         if (result != null || released) return
-        if (approved == null) showReview() else submitResponse(approved.submit)
+        submitResponse(prepared.submit)
     }
 
     private fun showReview() {
@@ -194,11 +203,9 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
             }
             return
         }
-        if (owner != null && (cause is CredentialStatusReviewChangedException || cause is PresentationReviewChangedException)) {
+        if (reviewController != null && (cause is CredentialStatusReviewChangedException || cause is PresentationReviewChangedException)) {
             statusReviewNotice = cause.message
             owner?.retry()
-            // A changed picker decision also requires a fresh, explicit confirmation in the wallet.
-            showReview()
             return
         }
         failure = cause.message ?: "The request could not be completed."

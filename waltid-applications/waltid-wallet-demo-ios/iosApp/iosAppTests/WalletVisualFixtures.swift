@@ -228,11 +228,13 @@ struct WalletVisualFixtures {
                 }
             )
         }
+        let authorizer = payment ? try XCTUnwrap(options.first { $0.queryID == "payment" }).selection : nil
         return SharingReviewModel(request: SharingRequest(
             requester: SharingRequester(fallbackName: origin, verifiedOrigin: origin),
             readerTrust: annexC ? .pendingVerification : nil,
             responseProtection: .encrypted(mechanism: annexC ? .annexCHPKE : .dcAPIJWT),
-            transactionData: payment ? [ClaimGroup(id: "transaction:0", title: "Payment", items: [], transactionType: "urn:eudi:sca:payment:1")] : []),
+            transactionData: payment ? [ClaimGroup(id: "transaction:0", title: "Payment", items: [], transactionType: "urn:eudi:sca:payment:1",
+                authorizer: authorizer)] : []),
             credentialOptions: options,
             credentialRequirements: try Set(options.map(\.queryID)).sorted().map { try .init(options: [[$0]]) })
     }

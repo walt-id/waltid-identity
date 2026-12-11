@@ -76,6 +76,9 @@ class WalletDemoProviderActionRequired private constructor(val instruction: Stri
         fun completeSetup() = WalletDemoProviderActionRequired(
             "Open the wallet app and complete Wallet Provider setup before using this wallet.",
         )
+        fun replaceSession() = WalletDemoProviderActionRequired(
+            "Open Settings → Wallet Provider and enter a new session token.",
+        )
         fun confirmDestination() = WalletDemoProviderActionRequired(
             "Open Settings → Wallet Provider to confirm the destination before receiving.",
         )
@@ -129,6 +132,10 @@ class WalletDemoProviderPreferences internal constructor(
         return providerFor(choice) ?: throw WalletDemoProviderActionRequired.confirmDestination()
     }
 
+    fun checkIssuanceSetup() {
+        providerForIssuance()?.let(::session)
+    }
+
     internal fun providerFor(choice: WalletDemoProviderRecord?): WalletDemoProviderDescriptor? = when (choice) {
         is WalletDemoProviderChoice.Preset -> preset?.takeIf { it.id == choice.id }
         is WalletDemoProviderChoice.Custom -> choice.provider
@@ -174,16 +181,15 @@ class WalletDemoProviderPreferences internal constructor(
     private class Session(val destination: String, val token: String?)
 
     internal fun session(provider: WalletDemoProviderDescriptor): String? {
-        check(providerForIssuance()?.id == provider.id) { "Confirm the Wallet Provider destination in Settings." }
+        if (providerForIssuance()?.id != provider.id) throw WalletDemoProviderActionRequired.confirmDestination()
         val session = try {
             readSession()?.let { Json.decodeFromString<Session>(it) }
         } catch (_: IllegalArgumentException) {
             // A decoding exception can include the protected record.
             null
         }
-        check(session != null && session.destination == provider.id &&
-            (session.token == null || validBearerToken(session.token))) {
-            "Refresh the provider session in Settings → Wallet Provider."
+        if (session == null || session.destination != provider.id || (session.token != null && !validBearerToken(session.token))) {
+            throw WalletDemoProviderActionRequired.replaceSession()
         }
         return session.token
     }

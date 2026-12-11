@@ -24,22 +24,23 @@ struct ReaderTrustSettingsView: View {
                 WalletProgressRow("Loading reader settings…")
             } else if controller.needsRecovery {
                 Section {
-                    Text("Nearby sharing is blocked. Reload the saved reader settings or reset them to allow anonymous readers.")
+                    Text("Nearby sharing is blocked. Try loading the saved reader settings again.")
                     Button("Try again", action: controller.reload)
                         .disabled(controller.importInProgress)
+                    if let message = controller.errorMessage { Text(message).font(.footnote).foregroundStyle(.secondary) }
                 }
             } else {
                 Section {
                     policyChoice(
                         .allowAnonymousOrUntrusted,
                         title: "Allow anonymous or untrusted readers",
-                        detail: "Review shows how the reader was authenticated."
+                        detail: "Anonymous or untrusted readers may request credentials. Their authentication status is shown during review."
                     )
                     .accessibilityIdentifier(WalletAccessibilityID.readerTrustAllowUntrusted)
                     policyChoice(
                         .requireTrusted,
                         title: "Require trusted readers",
-                        detail: "Evidence-only RICAL providers do not establish trust."
+                        detail: "Only trusted readers can proceed to review. Evidence-only RICAL providers do not establish trust."
                     )
                     .accessibilityIdentifier(WalletAccessibilityID.readerTrustRequireTrusted)
                     if controller.settings.readerPolicy == .requireTrusted,
@@ -222,7 +223,7 @@ struct ReaderTrustSettingsView: View {
 
     private var errorPresented: Binding<Bool> {
         Binding(
-            get: { controller.errorMessage != nil },
+            get: { !controller.needsRecovery && controller.errorMessage != nil },
             set: { if !$0 { controller.dismissError() } }
         )
     }

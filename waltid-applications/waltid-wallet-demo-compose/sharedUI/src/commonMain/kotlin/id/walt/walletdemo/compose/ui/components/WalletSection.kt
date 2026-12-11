@@ -22,12 +22,17 @@ internal fun WalletSection(
     footer: String? = null,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         title?.let {
             Text(it, Modifier.padding(horizontal = 16.dp).semantics { heading() },
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        subtitle?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Surface(shape = MaterialTheme.shapes.large, color = containerColor) {
             Column(Modifier.fillMaxWidth(), content = content)

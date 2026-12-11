@@ -15,10 +15,12 @@ async function openSharing(page, fixture) {
   await clickControl(page, page.getByRole('button', { name: 'Scan or paste a link', exact: true }));
   await waitForSettledImage(page);
   await clickControl(page, page.getByRole('button', { name: 'Enter a link', exact: true }));
+  const proceed = page.getByRole('button', { name: 'Continue', exact: true });
+  await expect(proceed).toBeInViewport({ ratio: 1 });
+  await waitForSettledImage(page, await proceed.boundingBox());
   const requestUrl = 'openid4vp://authorize?client_id=https%3A%2F%2Fverifier.example';
   await fillControl(page, page.getByRole('textbox', { name: 'Credential offer or request', exact: true }), requestUrl, 'url');
   await page.keyboard.press('Tab');
-  const proceed = page.getByRole('button', { name: 'Continue', exact: true });
   await expect(proceed).toBeInViewport({ ratio: 1 });
   await waitForSettledImage(page, await proceed.boundingBox());
   await clickControl(page, proceed);
@@ -121,10 +123,19 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
         expect(fixture.refreshes.length).toBe(requestsBefore);
       } else {
         await openSharing(page, fixture);
-        if (scenario.state === 'sharing') {
+        if (scenario.state === 'sharing' || scenario.state === 'sharing-verifier') {
           const verifier = page.getByRole('button', { name: 'Show Verifier details' });
-          await expect(verifier).toContainText('Reply to https://verifier.example');
-          await expect(verifier).toContainText('Message encryption unknown');
+          await expect(verifier).toBeVisible();
+          await expect(page.getByText('https://verifier.example/response', { exact: true })).toHaveCount(0);
+          await expect(page.getByText('Message-level encryption', { exact: true })).toHaveCount(0);
+          if (scenario.state === 'sharing-verifier') {
+            await clickControl(page, verifier);
+            await expect(page.getByText('https://verifier.example/response', { exact: true })).toBeVisible();
+            await expect(page.getByText('Message-level encryption', { exact: true })).toBeVisible();
+            await expect(page.getByText('Request authentication', { exact: true })).toBeVisible();
+            await expect(page.getByText('Unknown', { exact: true }).first()).toBeVisible();
+            await expect(page.getByText(/Request signature verified|Request not authenticated/)).toHaveCount(0);
+          }
         } else if (scenario.state === 'sharing-transaction') {
           await expect(page.getByText('Example Bookshop', { exact: true })).toBeVisible();
           await expect(page.getByText('11.56', { exact: true })).toBeVisible();
@@ -144,7 +155,10 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
           await reveal(page, values.first());
           await reveal(page, page.getByRole('button', { name: 'Refresh status', exact: true }));
         } else if (scenario.state === 'sharing-confirmation') {
-          await clickControl(page, page.getByRole('button', { name: 'Share', exact: true }));
+          const share = page.getByRole('button', { name: 'Share', exact: true });
+          await expect(share).toBeEnabled();
+          await waitForSettledImage(page);
+          await clickControl(page, share);
           await expect(page.getByText('Share with status issues?', { exact: true })).toBeVisible();
           await expect(page.getByRole('button', { name: 'Share anyway', exact: true })).toBeVisible();
           expect(fixture.submissions).toEqual([]);
@@ -155,12 +169,6 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
       expectTransport(fixture);
       await expect(page).toHaveScreenshot(`${scenario.id}.png`, { animations: 'disabled', caret: 'hide' });
       await testInfo.attach(scenario.id, { body: await page.screenshot(), contentType: 'image/png' });
-      if (scenario.state === 'sharing') {
-        await clickControl(page, page.getByRole('button', { name: 'Show Verifier details' }));
-        await expect(page.getByText('https://verifier.example/response', { exact: true })).toBeVisible();
-        await expect(page.getByText('Request authentication', { exact: true })).toBeVisible();
-        await expect(page.getByText(/Request signature verified|Request not authenticated/)).toHaveCount(0);
-      }
       if (scenario.state === 'status-supported') {
         const disclosure = page.getByRole('button', { name: 'Last known: revoked', exact: true });
         await reveal(page, disclosure);

@@ -221,7 +221,8 @@ struct PresentView: View {
                 showActions: false,
                 paymentReview: viewModel.paymentReview,
                 claimReview: viewModel.claimReview,
-                onRetryClaimReview: viewModel.retryPresentationClaimReview
+                onRetryClaimReview: viewModel.retryPresentationClaimReview,
+                requestIdentity: viewModel.presentationNavigationResetKey
             )
         } actions: {
             ReviewActions(
@@ -236,6 +237,7 @@ struct PresentView: View {
                 onCancel: closeReview,
                 paymentReview: viewModel.paymentReview,
                 isPayment: review.request.hasPaymentTransaction,
+                unsignedStatusPaymentAction: review.request.unsignedStatusPaymentAction(payment: viewModel.paymentReview, claimReview: reviewedClaims),
                 showCancelWithReject: false
             )
         }

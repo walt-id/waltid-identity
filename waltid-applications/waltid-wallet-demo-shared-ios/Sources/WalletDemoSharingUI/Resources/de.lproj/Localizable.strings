@@ -171,5 +171,14 @@
 
 /* Receiving receipt */
 "Receiving incomplete" = "Empfang nicht abgeschlossen";
-"Contact the issuer about a new offer for failed or unattempted items." = "Wenden Sie sich wegen eines neuen Angebots für fehlgeschlagene oder nicht versuchte Einträge an den Aussteller.";
-"Saved credential details are unavailable. Refresh status to check your wallet." = "Die Details gespeicherter Nachweise sind nicht verfügbar. Aktualisieren Sie den Status, um die Wallet zu prüfen.";
+"Failed · %d" = "Fehlgeschlagen · %d";
+"Not attempted · %d" = "Nicht versucht · %d";
+"Ask the issuer for a new offer for the remaining items." = "Bitten Sie den Aussteller um ein neues Angebot für die verbleibenden Nachweise.";
+"Ask the issuer for a new offer for the failed and unattempted items." = "Bitten Sie den Aussteller um ein neues Angebot für die fehlgeschlagenen und nicht versuchten Nachweise.";
+"Details for %d saved credential couldn’t be loaded." = "Die Details für %d gespeicherten Nachweis konnten nicht geladen werden.";
+"Details for %d saved credentials couldn’t be loaded." = "Die Details für %d gespeicherte Nachweise konnten nicht geladen werden.";
+"No confirmed reply. Check with the issuer before requesting again." = "Keine bestätigte Antwort. Fragen Sie beim Aussteller nach, bevor Sie den Nachweis erneut anfordern.";
+"Saving is unconfirmed. Refresh status." = "Der Speichervorgang ist unbestätigt. Aktualisieren Sie den Status.";
+
+"Pay %@ %@" = "%@ %@ bezahlen";
+"Pay €%@" = "%@ € bezahlen";

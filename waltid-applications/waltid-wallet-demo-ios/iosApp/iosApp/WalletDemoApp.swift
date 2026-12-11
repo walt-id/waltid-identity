@@ -107,7 +107,7 @@ private struct WalletForegroundRoot: View {
                         return nil
                         #endif
                     },
-                    paymentTransaction: env["E2E_MOCK_PAYMENT"] != "none",
+                    paymentTransaction: .init(scenario: env["E2E_MOCK_PAYMENT"]),
                     responseEncryptionRequired: env["E2E_MOCK_UNENCRYPTED_RESPONSE"] != "1",
                     idTokenSubject: Self.mockIDTokenSubject(env["E2E_MOCK_ID_TOKEN"]),
                     mdocMetadata: env["E2E_MOCK_MDOC_METADATA"] == "1",

@@ -22,11 +22,23 @@ private class ClaimInteraction(val enabled: Boolean, val readOnly: Boolean,
     val toggle: (WalletDemoPresentationDisclosureSelection) -> Unit, val mixedRetention: Boolean)
 
 @Composable
-internal fun RetentionIntent.label() = stringResource(when (this) {
+internal fun RetentionIntent.suffix(): String = stringResource(when (this) {
     RetentionIntent.Keep -> Res.string.share_keep
     RetentionIntent.DoNotKeep -> Res.string.share_no_keep
     RetentionIntent.Unspecified -> Res.string.share_unspecified
 })
+
+@Composable
+internal fun Set<RetentionIntent>.summary(reader: Boolean, mixedFormats: Boolean = false): String? {
+    if (isEmpty()) return null
+    val summary = stringResource(when (singleOrNull()) {
+        RetentionIntent.Keep -> if (reader) Res.string.reader_keep_fields else Res.string.verifier_keep_fields
+        RetentionIntent.DoNotKeep -> if (reader) Res.string.reader_no_keep_fields else Res.string.verifier_no_keep_fields
+        RetentionIntent.Unspecified -> Res.string.share_retention_unknown
+        null -> if (reader) Res.string.reader_mixed_retention else Res.string.verifier_mixed_retention
+    })
+    return if (mixedFormats) stringResource(Res.string.share_mdoc_retention, summary) else summary
+}
 
 @Composable
 internal fun EffectiveSharingInformationSection(
@@ -35,7 +47,7 @@ internal fun EffectiveSharingInformationSection(
     readOnly: Boolean,
     onToggleDisclosure: (WalletDemoPresentationDisclosureSelection) -> Unit,
     onRetry: () -> Unit,
-    showCredentialTitle: Boolean = true,
+    reader: Boolean = false,
 ) {
     val updating = review is WalletDemoClaimReview.Loading
     val visible = when (review) {
@@ -43,8 +55,10 @@ internal fun EffectiveSharingInformationSection(
         is WalletDemoClaimReview.Loading -> review.previous
         else -> null
     }
-    val retentionInDetails = visible?.groups?.retentionUnspecified == true
-    WalletSection(title = "Information to share", modifier = Modifier.testTag("review-information-to-share")) {
+    val intents = visible?.groups.orEmpty().flatMap { it.contributions }.flatMap { it.retention }.toSet()
+    val mixedFormats = visible?.review?.credentials.orEmpty().any { it.format != "mso_mdoc" }
+    WalletSection(title = "Information to share", subtitle = intents.summary(reader, mixedFormats),
+        modifier = Modifier.testTag("review-information-to-share")) {
         if (updating) Text(if (visible == null) "Updating information…" else "Updating information… Previous review shown below.", Modifier.padding(16.dp))
         if (review is WalletDemoClaimReview.Failed) Column(Modifier.padding(16.dp)) {
             Text("Couldn't update the information to share.", color = MaterialTheme.colorScheme.error)
@@ -54,19 +68,12 @@ internal fun EffectiveSharingInformationSection(
         // Keep the same composition and original source identities during recomputation.
         // The prior tree is explicitly labelled, controls are disabled, and Share remains blocked.
         if (visible != null) visible.groups.forEach { group -> key(group.credentialId) {
-            ReviewInformationGroup(group.summary.title.takeIf { showCredentialTitle }) {
+            val singleMdocNamespace = visible.review.credentials.any { it.credentialId == group.credentialId && it.format == "mso_mdoc" } &&
+                group.contributions.flatMap { it.nodes }.map { it.path }.distinct().size == 1
+            ReviewInformationGroup(group.summary.title.takeIf { visible.groups.size > 1 }) {
                 group.contributions.forEachIndexed { index, contribution -> key(contribution.id) {
                     if (group.contributions.size > 1) Text("Selected requirement ${index + 1}", style = MaterialTheme.typography.titleSmall)
-                    val intents = contribution.retention
                     val interaction = ClaimInteraction(enabled && !updating, readOnly, onToggleDisclosure, intents.size > 1)
-                    // The summary remains visible when namespaces or nested elements are collapsed.
-                    val summary = when {
-                        retentionInDetails -> null
-                        intents.size == 1 -> intents.single().label()
-                        RetentionIntent.Keep in intents -> stringResource(Res.string.share_keep_some)
-                        else -> null
-                    }
-                    summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     val detachedChoices = group.choices.filter { it.selection.queryId in contribution.queries }
                         .filterNot { choice -> contribution.nodes.containsChoice(choice.selection) }
                     if (contribution.separatesAlwaysShared) {
@@ -92,11 +99,13 @@ internal fun EffectiveSharingInformationSection(
                         detachedChoices.forEach { choice -> key(choice.selection.id) {
                             ClaimChoice(choice, interaction, showValue = !choice.included)
                         } }
-                        EffectiveClaimChildren(visible.groups.namespaceInDetails?.children ?: contribution.nodes, interaction)
+                        val namespace = contribution.nodes.singleOrNull()?.takeIf { singleMdocNamespace && it.kind == SharingClaimNode.Kind.Object }
+                        EffectiveClaimChildren(namespace?.children ?: contribution.nodes, interaction)
                     }
                 } }
             }
         } }
+        visible?.review?.signInIdentity?.let { SignInIdentitySection(it) }
     }
 }
 
@@ -116,32 +125,31 @@ private fun SharingClaimNode.withoutSharingReasons(): SharingClaimNode =
     copy(reason = null, children = children.map { it.withoutSharingReasons() })
 
 private fun SharingClaimChoice.statusText(): String = forcedReason ?: when {
-    selected -> "Included"
+    selected -> "Shared"
     included -> "Not selected; some information is already shared"
     else -> "Not shared"
 }
 
 @Composable
-private fun ClaimChoice(choice: SharingClaimChoice, interaction: ClaimInteraction, showValue: Boolean = false) {
-    val status = choice.statusText()
+private fun ClaimChoice(choice: SharingClaimChoice, interaction: ClaimInteraction, showValue: Boolean = false, status: String = choice.statusText()) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.testTag(WalletUiTestTags.presentationDisclosure(choice.selection.id))) {
-        ClaimChoiceToggle(choice, interaction)
+        ClaimChoiceToggle(choice, interaction, status)
         Column(Modifier.weight(1f)) {
             Text(choice.item.label, style = MaterialTheme.typography.titleSmall)
-            if (status != "Included") Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (showValue && !choice.selected) ClaimValue(choice.item.value, choice.item.path)
         }
     }
 }
 
 @Composable
-private fun ClaimChoiceToggle(choice: SharingClaimChoice, interaction: ClaimInteraction) {
+private fun ClaimChoiceToggle(choice: SharingClaimChoice, interaction: ClaimInteraction, status: String = choice.statusText()) {
     if (choice.forcedReason == null && !interaction.readOnly) Checkbox(choice.selected,
         enabled = interaction.enabled, onCheckedChange = { interaction.toggle(choice.selection) },
         modifier = Modifier.testTag(WalletUiTestTags.presentationDisclosureToggle(choice.selection.id)).semantics {
             contentDescription = choice.item.label
-            stateDescription = choice.statusText()
+            stateDescription = status
         })
 }
 
@@ -163,21 +171,28 @@ private fun EffectiveClaimChildren(children: List<SharingClaimNode>, interaction
 @Composable
 private fun EffectiveClaim(node: SharingClaimNode, interaction: ClaimInteraction, showLabel: Boolean = true, technicalContext: Boolean = false) {
     val choice = node.choice
-    val retention = node.retention?.takeIf { interaction.mixedRetention }?.label()
+    val reason = choice?.statusText() ?: when {
+        node.reason == "Included" -> "Shared"
+        node.reason != null -> node.reason
+        node.retention != null -> "Shared"
+        else -> null
+    }
+    val suffix = node.retention?.takeIf { interaction.mixedRetention && reason != "Not shared" }?.suffix()
+    val status = listOfNotNull(reason, suffix).joinToString(" · ").ifEmpty { null }
     Column(Modifier.testTag(WalletUiTestTags.claim(node.path.id)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when (node.kind) {
             SharingClaimNode.Kind.Scalar -> {
-                if (choice != null) ClaimChoice(choice, interaction)
+                if (choice != null) ClaimChoice(choice, interaction, status = status ?: choice.statusText())
                 else if (showLabel) Text(node.label, style = MaterialTheme.typography.titleSmall)
                 node.value?.let { ClaimValue(it, node.path) }
-                retention?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (choice == null) status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             SharingClaimNode.Kind.Object -> {
                 val body: @Composable () -> Unit = {
                     if (node.children.isEmpty() && !node.contextOnly) Text("No fields")
                     else EffectiveClaimChildren(node.children, interaction, technicalContext)
                 }
-                ClaimDetails(node, interaction, showLabel, retention, body)
+                ClaimDetails(node, interaction, showLabel, status, body)
             }
             SharingClaimNode.Kind.Array -> {
                 val body: @Composable () -> Unit = {
@@ -194,10 +209,9 @@ private fun EffectiveClaim(node: SharingClaimNode, interaction: ClaimInteraction
                     } }
                     if (node.children.size > count) TextButton(onClick = { count += 25 }) { Text("Show more") }
                 }
-                ClaimDetails(node, interaction, showLabel, retention, body)
+                ClaimDetails(node, interaction, showLabel, status, body)
             }
         }
-        if (node.kind == SharingClaimNode.Kind.Scalar && choice == null) node.reason?.takeUnless { it == "Included" }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -206,22 +220,19 @@ private fun ClaimDetails(
     node: SharingClaimNode,
     interaction: ClaimInteraction,
     showLabel: Boolean,
-    retention: String?,
+    status: String?,
     body: @Composable () -> Unit,
 ) {
     val choice = node.choice
-    val status = (choice?.statusText() ?: node.reason)?.takeUnless { it == "Included" }
     if (showLabel && node.label.isNotBlank()) {
         // Keep the retention statement visible and accessible even when the element is collapsed.
-        val details = listOfNotNull(status, retention).joinToString("\n").ifEmpty { null }
         MetadataDisclosure(node.label, initiallyExpanded = node.initiallyExpanded,
-            supportingText = details,
+            supportingText = status,
             modifier = choice?.let { Modifier.testTag(WalletUiTestTags.presentationDisclosure(it.selection.id)) } ?: Modifier,
-            leadingContent = choice?.let { { ClaimChoiceToggle(it, interaction) } }, content = body)
+            leadingContent = choice?.let { { ClaimChoiceToggle(it, interaction, status ?: it.statusText()) } }, content = body)
     } else {
-        choice?.let { ClaimChoice(it, interaction) }
+        choice?.let { ClaimChoice(it, interaction, status = status ?: it.statusText()) }
         if (choice == null) status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        retention?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         body()
     }
 }

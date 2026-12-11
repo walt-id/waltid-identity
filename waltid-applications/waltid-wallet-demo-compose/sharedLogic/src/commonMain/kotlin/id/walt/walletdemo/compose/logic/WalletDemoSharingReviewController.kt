@@ -18,7 +18,6 @@ sealed interface WalletDemoSharingSubmission
 class WalletDemoProviderReview(
     val claims: WalletDemoPreparedClaimReview,
     val statuses: WalletDemoCredentialStatuses,
-    val requiresAppReview: Boolean,
     val submit: suspend () -> Unit,
 ) : WalletDemoSharingSubmission
 
@@ -63,12 +62,11 @@ class WalletDemoSharingReviewController(
         if (next != current) updateSelection(next)
     }
 
-    /** Only the initial platform decision can skip the sheet. A failure or incomplete choice needs the UI. */
-    suspend fun pickerSubmission(): WalletDemoProviderReview? {
+    suspend fun defaultSubmission(): WalletDemoProviderReview? {
         val initial = state.first {
             it.information !is WalletDemoClaimReview.Loading || !review.hasCompleteCredentialSelection(it.selection.credentials)
         }
-        return (submissionFor(initial) as? WalletDemoProviderReview)?.takeUnless { it.requiresAppReview }
+        return submissionFor(initial) as? WalletDemoProviderReview
     }
 
     /** A stale click must never approve a newer review, even when the selection stayed the same. */

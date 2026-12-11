@@ -161,7 +161,7 @@ internal class DigitalCredentialCreateModel(
         receiptOperation(previous) {
             val pending = client.continuations()
                 .filter { it.id in previous.receipt.pendingIds }
-            val saved = previous.receivedIds.mapNotNull { client.credential(it) }
+            val saved = readSaved(previous.receivedIds, previous.saved)
             currentCoroutineContext().ensureActive()
             state = previous.copy(saved = saved, pending = pending, refreshError = null)
         }
@@ -192,7 +192,7 @@ internal class DigitalCredentialCreateModel(
             refreshError = "$reason Check the wallet before starting another request."
             null
         }
-        val outcome = mapped.withContinuations(latest, resumingId, signingReview)
+        val outcome = mapped.withContinuations(latest, resumingId, signingReview).withRevocationMessage(session?.preview, draft.copies)
         if (previous == null && outcome is WalletDemoIssuanceOutcome.Failed && !outcome.offerConsumed &&
             (outcome.signing != null || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
@@ -221,7 +221,7 @@ internal class DigitalCredentialCreateModel(
         }
         val ids = previous?.receivedIds.orEmpty() + newIds
         val pending = previous?.pending.orEmpty().filterNot { it.id == resumingId } + newPending
-        val saved = try { ids.mapNotNull { client.credential(it) } }
+        val saved = try { readSaved(ids, previous?.saved.orEmpty()) }
         catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
             // The confirmed IDs keep missing details visible and recoverable in the receipt.
@@ -240,6 +240,23 @@ internal class DigitalCredentialCreateModel(
         )
     }
 
+    private suspend fun readSaved(ids: Set<String>, previous: List<WalletDemoCredential>): List<WalletDemoCredential> {
+        var failure: Exception? = null
+        var readAny = false
+        val saved = ids.mapNotNull { id ->
+            try {
+                client.credential(id).also { readAny = true }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (cause: Exception) {
+                failure = cause
+                previous.find { it.id == id }
+            }
+        }
+        if (!readAny) failure?.let { throw it }
+        return saved
+    }
+
     private fun busy(): Boolean = when (val current = state) {
         is WalletDemoOfferCreateUiState.Review -> current.submitting
         is WalletDemoOfferCreateUiState.WaitingForAuthorization -> current.completing
@@ -255,7 +272,7 @@ internal class DigitalCredentialCreateModel(
         val category = if (cause is WalletDemoProviderActionRequired) "providerSetup" else failure.name
         Log.e("WaltDigitalCredentials", "Digital credential issuance failed ($category)")
         clearAuthorization()
-        state = WalletDemoOfferCreateUiState.Failure(cause.issuanceMessage(failure.userMessage))
+        state = WalletDemoOfferCreateUiState.Failure(if (session == null) offerPreparationMessage(cause) else cause.issuanceMessage())
     }
 
     override suspend fun releaseRequest() {

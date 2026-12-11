@@ -87,21 +87,22 @@ final class WalletViewModelReceiveTests: XCTestCase {
     }
 
     func testFailedPostIssuanceReadKeepsReceiptAndLocalRefreshRecovers() async throws {
-        let client = TransactionCodeWalletClient(transactionCode: nil)
+        let client = TransactionCodeWalletClient(transactionCode: nil, storedCredentialIDs: ["credential-1", "credential-2"])
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady && !model.isLoading }
         model.offerUrl = "openid-credential-offer://issuer.example"
         model.previewOffer()
         try await waitUntil { model.offerPreview != nil && !model.isLoading }
-        await client.setCredentialReadFailure(true)
+        await client.setUnreadableID("credential-1")
         model.acceptOffer()
         try await waitUntil { !model.isLoading }
-        XCTAssertEqual(model.lastReceivedCredentialIDs, ["credential-1"])
+        XCTAssertEqual(model.lastReceivedCredentialIDs, ["credential-1", "credential-2"])
+        XCTAssertEqual(model.receivedCredentials.map(\.id), ["credential-2"])
         XCTAssertNotNil(model.issuanceReceipt?.detailsError)
         XCTAssertFalse(model.issuanceReceiptComplete)
         XCTAssertNil(model.offerPreview)
-        await client.setCredentialReadFailure(false)
+        await client.setUnreadableID(nil)
         model.refreshIssuanceStatus()
         try await waitUntil { !model.isLoading }
         XCTAssertNil(model.issuanceReceipt?.detailsError)
@@ -387,6 +388,19 @@ final class WalletViewModelReceiveTests: XCTestCase {
         reopened.unlockForTests()
         try await waitUntil { reopened.isReady }
         XCTAssertEqual(reopened.deferredCredentials, model.deferredCredentials)
+    }
+
+    func testTrustFailuresKeepTheEarlierCredentialAndExplainTheIssuerDecision() async throws {
+        for (code, message) in [(IssuanceErrorCode.issuerNotTrusted, "The credential issuer is not trusted."),
+                                (.issuerTrustUnavailable, "The configured trust source could not verify the issuer.")] {
+            let client = TransactionCodeWalletClient(transactionCode: nil,
+                firstAcceptanceFailure: .init(code: code, message: "diagnostic"), failWithProgress: true)
+            let (model, _) = try await openReview(client)
+            model.acceptOffer()
+            try await waitUntil { !model.isLoading }
+            XCTAssertEqual(model.receivedCredentials.map(\.id), ["credential-1"])
+            XCTAssertEqual(model.issuanceReceipt?.problem?.message, message)
+        }
     }
 
     func testMixedDeferredResumeRefreshesSavedCredentialsAndReportsPendingTargets() async throws {
@@ -849,7 +863,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         try await waitUntil { model.isReady && !model.isLoading }
         model.offerUrl = "openid-credential-offer://issuer.example"
         model.previewOffer()
-        XCTAssertTrue(model.statusMessage.contains("Settings → Wallet Provider"))
+        XCTAssertEqual(model.statusMessage, DemoProviderRepair.completeSetup.localizedDescription)
         let starts = await client.issuanceStartCalls
         XCTAssertEqual(starts, 0)
         try store.stage(.none, token: "")
@@ -1432,7 +1446,7 @@ private actor TransactionCodeWalletClient: WalletClient {
     private let presentationActionDelayNanoseconds: UInt64
     private let storedCredentialIDs: [String]
     private var visibleReceivedIDs: Set<String>? = nil
-    private var credentialReadFailure = false
+    private var unreadableID: String?
 
     init(
         issuanceStartDelayNanoseconds: UInt64 = 0,
@@ -1503,15 +1517,16 @@ private actor TransactionCodeWalletClient: WalletClient {
     }
 
     func credentialSummaries() async throws -> [CredentialSummary] {
-        try await visibleCredentials().map(CredentialSummary.init)
+        if unreadableID != nil { throw WalletError.internalFailure("Storage read unavailable") }
+        return try await visibleCredentials().map(CredentialSummary.init)
     }
 
     func credential(id: String) async throws -> Credential? {
-        try await visibleCredentials().first { $0.id == id }
+        if unreadableID == id { throw WalletError.internalFailure("Unreadable row") }
+        return try await visibleCredentials().first { $0.id == id }
     }
 
     private func visibleCredentials() async throws -> [Credential] {
-        if credentialReadFailure { throw WalletError.internalFailure("Storage read unavailable") }
         let available = startsWithCredential || credentialIssued ? storedCredentialIDs.map { id in
             Credential(
                 id: id,
@@ -1527,7 +1542,7 @@ private actor TransactionCodeWalletClient: WalletClient {
     }
 
     func setVisibleReceivedIDs(_ ids: Set<String>) { visibleReceivedIDs = ids }
-    func setCredentialReadFailure(_ fail: Bool) { credentialReadFailure = fail }
+    func setUnreadableID(_ id: String?) { unreadableID = id }
 
     private var pendingRead: (@Sendable () async throws -> [DeferredCredential])?
 
