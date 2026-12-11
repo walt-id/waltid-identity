@@ -164,7 +164,13 @@ object JvmJWKKeyCreator : JWKKeyCreator() {
         }
 
     private fun rawRsaToJwk(rawPublicKey: ByteArray): JWK {
-        val keySequence = ASN1Sequence.getInstance(rawPublicKey)
+        // Accept both PKCS#1 RSAPublicKey (SEQUENCE { n, e }, e.g. did:key) and X.509 SubjectPublicKeyInfo
+        // (SEQUENCE { AlgorithmIdentifier, BIT STRING }, what PEM "PUBLIC KEY" and KMS APIs return).
+        val keySequence = ASN1Sequence.getInstance(rawPublicKey).let { sequence ->
+            if (sequence.getObjectAt(0) is ASN1Sequence)
+                ASN1Sequence.getInstance(ASN1BitString.getInstance(sequence.getObjectAt(1)).octets)
+            else sequence
+        }
         val modulus = ASN1Integer.getInstance(keySequence.getObjectAt(0))
         val exp = ASN1Integer.getInstance(keySequence.getObjectAt(1))
         val keySpec = RSAPublicKeySpec(modulus.positiveValue, exp.positiveValue)
