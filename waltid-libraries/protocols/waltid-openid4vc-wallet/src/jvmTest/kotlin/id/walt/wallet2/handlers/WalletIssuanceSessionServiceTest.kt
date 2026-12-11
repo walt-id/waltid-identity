@@ -16,6 +16,16 @@ import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
 import id.walt.crypto2.algorithms.SignatureAlgorithm
+import id.walt.crypto2.jose.CompactJws
+import id.walt.crypto2.jose.JwsAlgorithm
+import id.walt.dcql.models.CredentialFormat as DcqlFormat
+import id.walt.dcql.models.CredentialQuery
+import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.NoMeta
+import id.walt.verifier.openid.models.authorization.AuthorizationRequest
+import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
+import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
+import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.keys.Key as Crypto2Key
@@ -172,7 +182,7 @@ class WalletIssuanceSessionServiceTest {
 
         val failure = assertFailsWith<KeyUseAuthorizationException> { service.beginAuthorization(session.id) }
         assertEquals(KeyUseAuthorizationFailure.ProtectedKeyUnavailable, failure.failure)
-        assertTrue(service.canResumeAuthorizationSetup(session.id))
+        assertEquals(WalletIssuanceReviewState.ACCEPTED, service.reviewState(session.id))
     }
 
     @Test
@@ -1596,7 +1606,8 @@ class WalletIssuanceSessionServiceTest {
         }
         val client = client { request ->
             when (request.url.toString()) {
-                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = methods))
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = methods)
+                    .replace("\"jwt_vc_json\"", "\"dc+sd-jwt\",\"vct\":\"identity\""))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
                 TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
@@ -1623,6 +1634,80 @@ class WalletIssuanceSessionServiceTest {
 
         val session = service().start(preAuthorizedRequest().copy(did = holderDid))
         assertIs<WalletIssuanceOutcome.Deferred>(service().continuePreAuthorized(session.id))
+    }
+
+    @Test
+    fun optInW3cIssuanceUsesTheSameDidAndKeyForPresentation() = runTest {
+        DidService.minimalInit()
+        val key = crypto2SigningKey("w3c-holder")
+        val registered = Crypto2DidService.registerByKey("key", key)
+        val did = registered.did
+        val wrongKey = crypto2SigningKey("other-holder")
+        val wrong = Crypto2DidService.registerByKey("key", wrongKey)
+        val keys = InMemoryKeyStore().apply { addCrypto2Key(key) }
+        val dids = InMemoryDidStore().apply {
+            for (entry in listOf(registered, wrong)) addDid(WalletDidEntry(entry.did, entry.didDocument.toJsonObject()))
+        }
+        val wallet = Wallet("test", keyStores = listOf(keys), credentialStores = listOf(InMemoryCredentialStore()),
+            didStore = dids, holderDidPolicy = HolderDidPolicy.OptIn())
+        val issued = signedTestCredential(JWKKey.generate(KeyType.secp256r1), did)
+        var bindingMethods = listOf("jwk", "did:key")
+        var tokenCalls = 0
+        val http = client { request ->
+            when (request.url.toString()) {
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = bindingMethods))
+                AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
+                TOKEN_ENDPOINT -> {
+                    tokenCalls++
+                    jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                }
+                NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"test-nonce"}""")
+                CREDENTIAL_ENDPOINT -> {
+                    val proof = request.proofJwt()
+                    assertEquals(did, jwtPart(proof, 0).getValue("kid").jsonPrimitive.content.substringBefore('#'))
+                    assertNull(jwtPart(proof, 0)["jwk"])
+                    CompactJws.verify(proof, key, JwsAlgorithm.ES256)
+                    jsonResponse(issuedCredentialBody(issued))
+                }
+                else -> respondError(HttpStatusCode.NotFound)
+            }
+        }
+        val service = WalletIssuanceSessionService(wallet, httpClient = http)
+        val request = preAuthorizedRequest().copy(keyId = key.id.value)
+        val session = service.start(request)
+        fun choices(holderDid: String?) = listOf(WalletCredentialSelection("test-credential",
+            holderBindings = listOf(CredentialHolderBinding(key.id.value, holderDid))))
+        for (invalidDid in listOf(null, wrong.did)) {
+            val result = assertIs<WalletIssuanceOutcome.Failed>(
+                service.continuePreAuthorized(session.id, credentials = choices(invalidDid)))
+            assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, result.error.code)
+            assertContains(result.error.message, "W3C JWT credentials require")
+            assertEquals(WalletIssuanceReviewState.EDITABLE, service.reviewState(session.id))
+        }
+        bindingMethods = listOf("jwk")
+        val directOnly = service.start(request)
+        val failure = assertIs<WalletIssuanceOutcome.Failed>(
+            service.continuePreAuthorized(directOnly.id, credentials = choices(did)))
+        assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
+        assertEquals(0, tokenCalls)
+
+        val stored = assertIs<WalletIssuanceOutcome.Stored>(service.continuePreAuthorized(session.id, credentials = choices(did)))
+        assertEquals(1, tokenCalls)
+        val redirect = "https://verifier.example/callback"
+        val presentation = WalletPresentationHandler.buildVpToken(
+            wallet,
+            BuildVpTokenRequest(Url("openid4vp://request"), selectedCredentialIds = mapOf("vc" to stored.credentialIds), did = did),
+            resolveAuthorizationRequest = {
+                ResolvedAuthorizationRequest.Plain(AuthorizationRequest(
+                    clientId = "redirect_uri:$redirect", redirectUri = redirect, nonce = "nonce",
+                    responseMode = OpenID4VPResponseMode.FRAGMENT, responseType = OpenID4VPResponseType.VP_TOKEN,
+                    dcqlQuery = DcqlQuery(listOf(CredentialQuery("vc", DcqlFormat.JWT_VC_JSON, meta = NoMeta))),
+                ))
+            },
+        )
+        val vp = Json.parseToJsonElement(presentation.vpToken).jsonObject.getValue("vc").jsonArray.single().jsonPrimitive.content
+        CompactJws.verify(vp, key, JwsAlgorithm.ES256)
+        assertEquals(did, jwtPart(vp, 1).getValue("iss").jsonPrimitive.content)
     }
 
     @Test
@@ -2650,7 +2735,7 @@ class WalletIssuanceSessionServiceTest {
         val service = open()
         val session = service.start(authRequest())
         assertFailsWith<RetryablePushedAuthorizationRequestException> { service.beginAuthorization(session.id) }
-        assertFalse(service.canResumeAuthorizationSetup(session.id))
+        assertEquals(WalletIssuanceReviewState.EDITABLE, service.reviewState(session.id))
 
         var restored: List<CredentialHolderBinding>? = null
         val authorization = open().beginAuthorization(session.id, { _, previous ->
@@ -2694,7 +2779,7 @@ class WalletIssuanceSessionServiceTest {
         }
         val session = service.start(authRequest())
         assertFailsWith<Exception> { service.beginAuthorization(session.id) }
-        assertFalse(service.canResumeAuthorizationSetup(session.id))
+        assertEquals(WalletIssuanceReviewState.UNAVAILABLE, service.reviewState(session.id))
         assertFailsWith<IllegalStateException> { service.beginAuthorization(session.id) }
 
         parBody = """{"request_uri":"urn:example:par:invalid-expiry","expires_in":0}"""

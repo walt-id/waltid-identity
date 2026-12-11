@@ -196,6 +196,29 @@ data class WalletIssuanceBatchSession(
     val credentialDisplayMetadata: Map<String, String> = emptyMap(),
 )
 
+/** Whether an issuance review can still be submitted and its holder choices edited. */
+enum class WalletIssuanceReviewState { EDITABLE, ACCEPTED, UNAVAILABLE }
+
+/** Integration between the session service and wallet adapters that prepare holder keys. */
+@RequiresOptIn
+@Retention(AnnotationRetention.BINARY)
+annotation class WalletIssuanceIntegrationApi
+
+/** The reviewed choice, before any new keys or proof DIDs are resolved. */
+@WalletIssuanceIntegrationApi
+@Serializable
+sealed interface ReviewedCredentialSelection {
+    @Serializable
+    data class Existing(val selection: WalletCredentialSelection) : ReviewedCredentialSelection
+
+    @Serializable
+    data class NewKeys(
+        val credentialConfigurationId: String,
+        val credentialIdentifier: String?,
+        val count: Int,
+    ) : ReviewedCredentialSelection
+}
+
 /** Input used to start either supported grant from one offer. */
 @Serializable
 data class WalletIssuanceSessionRequest(
@@ -455,6 +478,7 @@ sealed interface WalletIssuanceOutcome {
  * while transitions are validated against an authoritative single-use record. A configured
  * [WalletIssuanceSessionStore] makes active and deferred continuations process-durable.
  */
+@OptIn(WalletIssuanceIntegrationApi::class)
 class WalletIssuanceSessionService(
     private val wallet: Wallet,
     private val attestationAssembler: ClientAttestationAssembler? = null,
@@ -598,19 +622,22 @@ class WalletIssuanceSessionService(
         return active
     }
 
-    /** Whether browser setup can reuse this session's accepted holders without a new selection. */
-    suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean {
+    /** Reads the local review without starting authorization, issuing credentials, or preparing keys. */
+    suspend fun reviewState(sessionId: String): WalletIssuanceReviewState {
         val active = try {
-            loadActive(sessionId) ?: return false
+            loadActive(sessionId)
         } catch (error: IssuanceStageException) {
             // A persisted processing marker may still belong to another wallet instance.
-            if (error.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) return false
-            throw error
+            if (error.code != WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) throw error
+            null
         }
         return mutex.withLock {
-            sessions[sessionId] === active &&
-                active.public.offer.grant == WalletIssuanceGrant.AUTHORIZATION_CODE &&
-                active.state == SessionState.AWAITING_ACCEPTANCE && active.hasFixedHolders
+            when {
+                active == null || sessions[sessionId] !== active || active.state != SessionState.AWAITING_ACCEPTANCE ->
+                    WalletIssuanceReviewState.UNAVAILABLE
+                active.hasFixedHolders -> WalletIssuanceReviewState.ACCEPTED
+                else -> WalletIssuanceReviewState.EDITABLE
+            }
         }
     }
 
@@ -624,17 +651,27 @@ class WalletIssuanceSessionService(
 
     /** Starts authorization with the holder selections accepted by the caller. */
     suspend fun beginAuthorization(sessionId: String, credentials: List<WalletCredentialSelection>?): WalletIssuanceAuthorization =
-        beginAuthorization(sessionId, if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
+        beginAuthorization(sessionId, credentials?.map { ReviewedCredentialSelection.Existing(it) },
+            if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
 
     /**
-     * Prepares keys only after claiming the session. Opt-in wallets must omit preparation after acceptance.
-     * Other wallets receive the previous selections on retry.
+     * Prepares keys only after claiming the session. Pass a review when preparation can generate new keys,
+     * so opt-in wallets can recognize exact repeats without calling preparation again.
      * Notifies a key-owning adapter after selection validation, before retaining keys or starting authorization.
      * Until [onCredentialsAccepted] is invoked, newly prepared keys have not entered this issuance session.
      * Once invoked, retain them even if persistence or remote work subsequently fails or is cancelled.
      */
     suspend fun beginAuthorization(
         sessionId: String,
+        prepareCredentials: PrepareCredentials?,
+        onCredentialsAccepted: () -> Unit,
+    ): WalletIssuanceAuthorization = beginAuthorization(sessionId, null, prepareCredentials, onCredentialsAccepted)
+
+    /** Starts authorization and keeps the original review alongside the resolved holders. */
+    @WalletIssuanceIntegrationApi
+    suspend fun beginAuthorization(
+        sessionId: String,
+        reviewedSelections: List<ReviewedCredentialSelection>?,
         prepareCredentials: PrepareCredentials?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceAuthorization {
@@ -644,6 +681,7 @@ class WalletIssuanceSessionService(
         val active = beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE)
             ?: throw IllegalStateException("Issuance session is not awaiting acceptance")
         try {
+            recordReview(active, reviewedSelections, prepareCredentials != null)
             acceptSelections(active, prepareCredentials)
             onCredentialsAccepted()
             persistActive(active)
@@ -663,7 +701,7 @@ class WalletIssuanceSessionService(
             invalidateActiveSessionBestEffort(sessionId)
             throw error
         } catch (error: IllegalArgumentException) {
-            if (active.hasFixedHolders && error is InvalidIssuanceHolder) {
+            if (optInHolderDids && error is InvalidIssuanceHolder) {
                 rollbackAuthorizationStart(active)
             } else {
                 removeSession(sessionId)
@@ -681,12 +719,23 @@ class WalletIssuanceSessionService(
 
     /** Continues pre-authorized issuance with the holder selections accepted by the caller. */
     suspend fun continuePreAuthorized(sessionId: String, transactionCode: String? = null, credentials: List<WalletCredentialSelection>?): WalletIssuanceOutcome =
-        continuePreAuthorized(sessionId, transactionCode, if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
+        continuePreAuthorized(sessionId, transactionCode, credentials?.map { ReviewedCredentialSelection.Existing(it) },
+            if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
 
     /** Transfers prepared-key ownership at the same acceptance boundary as [beginAuthorization]. */
     suspend fun continuePreAuthorized(
         sessionId: String,
         transactionCode: String?,
+        prepareCredentials: PrepareCredentials?,
+        onCredentialsAccepted: () -> Unit,
+    ): WalletIssuanceOutcome = continuePreAuthorized(sessionId, transactionCode, null, prepareCredentials, onCredentialsAccepted)
+
+    /** Accepts a review alongside the prepared holders, so a retry can reuse the same keys. */
+    @WalletIssuanceIntegrationApi
+    suspend fun continuePreAuthorized(
+        sessionId: String,
+        transactionCode: String?,
+        reviewedSelections: List<ReviewedCredentialSelection>?,
         prepareCredentials: PrepareCredentials?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceOutcome {
@@ -705,12 +754,17 @@ class WalletIssuanceSessionService(
         val grant = active.resolved.offer?.grants?.preAuthorizedCode
             ?: return failAndRemove(active, WalletIssuanceErrorCode.INVALID_SESSION)
         val requirement = grant.txCode
-        if (requirement != null && transactionCode.isNullOrBlank()) {
-            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
-        }
         // OpenID4VCI 1.0 §6.3: a tx_code may only be sent when the offer's grant requested one.
         // Issuers now reject an unsolicited tx_code, so never forward one the offer did not ask for.
         val effectiveTransactionCode = transactionCode?.takeIf { requirement != null }
+        try {
+            recordReview(active, reviewedSelections, prepareCredentials != null)
+        } catch (error: InvalidIssuanceHolder) {
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, error.message)
+        }
+        if (requirement != null && transactionCode.isNullOrBlank()) {
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
+        }
         try {
             acceptSelections(active, prepareCredentials)
             onCredentialsAccepted()
@@ -1532,16 +1586,29 @@ class WalletIssuanceSessionService(
     private val ActiveSession.hasFixedHolders: Boolean
         get() = optInHolderDids && selections != null
 
+    private fun recordReview(
+        active: ActiveSession,
+        reviewed: List<ReviewedCredentialSelection>?,
+        hasPreparation: Boolean,
+    ) {
+        if (!optInHolderDids) return
+        if (active.hasFixedHolders) {
+            if (reviewed != active.reviewedSelections || reviewed == null && hasPreparation) {
+                throw InvalidIssuanceHolder("Retry with the accepted credentials or start a new offer to change them.")
+            }
+            return
+        }
+        if (!hasPreparation && (active.reviewedSelections != null || active.public.offer.credentials.size != 1)) {
+            throw InvalidIssuanceHolder("Specify which credentials to accept from this offer.")
+        }
+        active.reviewedSelections = reviewed
+    }
+
     private suspend fun acceptSelections(
         active: ActiveSession,
         prepare: PrepareCredentials?,
     ) {
-        if (active.hasFixedHolders) {
-            if (prepare != null) throw InvalidIssuanceHolder(
-                "Omit credentials to reuse the accepted holders or start a new offer."
-            )
-            return
-        }
+        if (active.hasFixedHolders) return
         val credentials = prepare?.invoke(active.toBatchSession(), active.selections?.map { it.selection })
         val did = active.request.did ?: if (optInHolderDids) wallet.defaultDid() else null
         active.selections = wallet.resolveCredentialSelections(credentials,
@@ -2113,6 +2180,7 @@ class WalletIssuanceSessionService(
             attestationChallenge = persisted.attestationChallenge,
             authorizationServerDpopNonce = persisted.authorizationServerDpopNonce,
             persistedSnapshot = record,
+            reviewedSelections = persisted.reviewedSelections,
             selections = persisted.selections?.let { accepted ->
                 val remaining = persisted.pendingProof?.remainingSelections(accepted, issuerMetadata.metadata) { it.selection } ?: accepted
                 remaining.map { ResolvedWalletCredentialSelection(it.selection, restoreBindings(it.bindings)) }
@@ -2175,6 +2243,7 @@ class WalletIssuanceSessionService(
             return
         }
         val payload = PersistedActiveSession(
+            reviewedSelections = active.reviewedSelections,
             selections = active.selections?.map { selected ->
                 val bindings = persistBindings(selected.bindings)
                 val holders = bindings.map { CredentialHolderBinding(it.keyId, it.did) }
@@ -2711,6 +2780,7 @@ class WalletIssuanceSessionService(
         var tokenRequestAnonymous: Boolean = false,
         var pendingProof: PendingIssuanceProof? = null,
         var persistedSnapshot: WalletIssuanceSessionRecord? = null,
+        var reviewedSelections: List<ReviewedCredentialSelection>? = null,
         var selections: List<ResolvedWalletCredentialSelection>? = null,
     ) {
         val persistable: Boolean get() = keyMaterial.keyReference != null
@@ -2782,6 +2852,7 @@ class WalletIssuanceSessionService(
 
     @Serializable
     private data class PersistedActiveSession(
+        val reviewedSelections: List<ReviewedCredentialSelection>? = null,
         val selections: List<PersistedCredentialSelection>? = null,
         val public: WalletIssuanceSession,
         val request: PersistedRequest,

@@ -49,7 +49,7 @@ public actual class DriverFactory(private val context: Context) {
             driver
         }.getOrElse { cause ->
             driver.close()
-            if (cause is RequiredHolderDidDatabaseException) throw cause
+            if (cause is WalletPersistenceException.RequiredHolderDidDatabase) throw cause
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, cause)
         }
     }

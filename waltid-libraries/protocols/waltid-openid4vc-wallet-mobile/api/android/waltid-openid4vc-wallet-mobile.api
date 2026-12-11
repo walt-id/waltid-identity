@@ -159,7 +159,6 @@ public final class id/walt/wallet2/mobile/MobileWallet {
 	public final fun attachKeyAttestationProviderResolver (Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;)Lid/walt/wallet2/mobile/MobileWallet;
 	public final fun beginAuthorizationIssuance (Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun beginAuthorizationIssuance$default (Lid/walt/wallet2/mobile/MobileWallet;Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public final fun canResumeAuthorizationSetup (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun cancelIssuance (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun continueAuthorizationIssuance (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -185,6 +184,7 @@ public final class id/walt/wallet2/mobile/MobileWallet {
 	public final fun getEvents ()Lkotlinx/coroutines/flow/Flow;
 	public final fun getSigningIdentity ()Lid/walt/wallet2/mobile/identity/SigningIdentityManager;
 	public final fun invalidateCredentialStatusSnapshot (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun issuanceReviewState (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun keyUseAuthorizationPreflight (Lid/walt/wallet2/mobile/MobileWalletKeyType;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun keyUseAuthorizationPreflight$default (Lid/walt/wallet2/mobile/MobileWallet;Lid/walt/wallet2/mobile/MobileWalletKeyType;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun listDeferredIssuance (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

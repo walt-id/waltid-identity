@@ -12,6 +12,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.crypto2.keys.KeyUseAuthorizationUnsupportedReason
 import kotlinx.coroutines.CancellationException
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -91,6 +92,10 @@ class WalletSdkBridgeModelsTest {
         assertEquals(WalletBridgeErrorCategory.storage, error.category)
         assertEquals("Wallet 'wallet-1' database could not be unlocked", error.message)
         assertEquals("DatabaseUnlockFailed", error.causeClass)
+
+        val requiredDid = WalletBridgeError.fromThrowable(WalletPersistenceException.RequiredHolderDidDatabase())
+        assertEquals(WalletBridgeErrorCategory.storage, requiredDid.category)
+        assertContains(requiredDid.message, "Open a fresh wallet")
     }
 
     @Test

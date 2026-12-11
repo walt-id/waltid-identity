@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import id.walt.walletdemo.compose.logic.HolderSelection
 import id.walt.walletdemo.compose.ui.components.IssuanceResultContent
 import id.walt.walletdemo.compose.ui.components.OfferReviewActions
 import id.walt.walletdemo.compose.ui.components.OfferReviewSection
@@ -45,7 +44,7 @@ fun WalletDemoOfferCreateScreen(
     onRefresh: () -> Unit = {},
 ) {
     val preview = (state as? WalletDemoOfferCreateUiState.Review)?.preview
-    val reviewedOffer = preview?.copy(signingReview = null, holders = HolderSelection.Editable)
+    val reviewedOffer = preview?.copy(signingReview = null, selectionLocked = false)
     val choices = draft ?: remember(reviewedOffer) { WalletDemoOfferDraft() }
     val txCode = choices.transactionCode
     val copies = choices.copies

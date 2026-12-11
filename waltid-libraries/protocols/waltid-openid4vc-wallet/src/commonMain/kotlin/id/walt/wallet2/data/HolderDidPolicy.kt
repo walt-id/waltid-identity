@@ -17,7 +17,8 @@ sealed interface HolderDidPolicy {
     data object WalletDefault : HolderDidPolicy
 
     /**
-     * Issuance prefers direct key binding when offered and keeps the binding chosen at acceptance.
+     * Issuance prefers direct binding for SD-JWT VC and mdoc when offered. JWT-secured W3C
+     * credentials that require a proof use a matching holder DID.
      * Storing or restoring a DID does not enable automatic selection.
      *
      * When a DID is required, the caller can supply one explicitly. Without `activeDid` this is
@@ -26,6 +27,7 @@ sealed interface HolderDidPolicy {
      * identity. A callback returning null still permits that per-credential choice.
      *
      * The wallet skips the [HolderDidPolicy.WalletDefault] fallbacks and checks the selected DID against the signing key.
+     * [Wallet] equality and hashing use the policy instance.
      */
     class OptIn(internal val activeDid: (suspend () -> String?)? = null) : HolderDidPolicy {
         internal suspend fun presentationDid(store: WalletDidStore?, boundSubject: String?): String? {

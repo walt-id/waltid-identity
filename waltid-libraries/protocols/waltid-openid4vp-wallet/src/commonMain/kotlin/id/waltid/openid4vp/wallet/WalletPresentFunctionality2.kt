@@ -71,7 +71,13 @@ data class CredentialPresentationKey(
     val scaAuthorizer: ScaPresentationAuthorizer? = null,
 )
 
+/** Integration between OpenID4VP presentation and the wallet that owns the holder keys. */
+@RequiresOptIn
+@Retention(AnnotationRetention.BINARY)
+annotation class WalletPresentationIntegrationApi
+
 /** The subject for the response and the signing keys for its selected credentials. */
+@WalletPresentationIntegrationApi
 class PresentationKeys(val did: String?, val credentials: CredentialPresentationKeyResolver?)
 
 /** Resolves the signing capability belonging to one selected credential, across all formats. */
@@ -1181,6 +1187,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver = mdocPresentationKeyResolver(mdocHolderKeyResolver),
     )
 
+    @OptIn(WalletPresentationIntegrationApi::class)
     suspend fun walletPresentHandling(
         holderKey: Key,
         holderDid: String?,
@@ -1286,6 +1293,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver = mdocPresentationKeyResolver(mdocHolderKeyResolver),
     )
 
+    @OptIn(WalletPresentationIntegrationApi::class)
     suspend fun walletPresentHandling(
         holderKey: Crypto2Key,
         holderDid: String?,
@@ -1322,6 +1330,7 @@ object WalletPresentFunctionality2 {
     )
 
     /** Resolve holder choices once, after validating the request and selecting credentials, before signing. */
+    @WalletPresentationIntegrationApi
     suspend fun walletPresentHandlingWithKey(
         holderKey: Key?,
         resolveHolders: suspend (AuthorizationRequest, Map<String, List<DcqlMatcher.DcqlMatchResult>>) -> PresentationKeys,

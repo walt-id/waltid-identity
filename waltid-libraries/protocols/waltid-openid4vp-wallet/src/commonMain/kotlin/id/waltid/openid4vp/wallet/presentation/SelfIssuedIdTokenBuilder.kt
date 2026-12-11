@@ -13,6 +13,7 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.did.dids.DidService
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
+import id.waltid.openid4vp.wallet.WalletPresentationIntegrationApi
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
@@ -36,6 +37,7 @@ object SelfIssuedIdTokenBuilder {
     private val log = KotlinLogging.logger { }
 
     /** Returns the negotiated DID, or null for a JWK thumbprint. */
+    @WalletPresentationIntegrationApi
     fun subjectDid(request: AuthorizationRequest, did: String?, preferThumbprint: Boolean = false): String? {
         val metadata = requireNotNull(request.clientMetadata) { "Verifier metadata is required for a Self-Issued ID Token" }
         val types = requireNotNull(metadata.subjectSyntaxTypesSupported) {
@@ -83,6 +85,7 @@ object SelfIssuedIdTokenBuilder {
         holderBindingAudience: String? = null,
     ): String = buildWithKey(authorizationRequest, holderKey, holderDid, holderCrypto2Key, holderBindingAudience)
 
+    @OptIn(WalletPresentationIntegrationApi::class)
     private suspend fun buildWithKey(
         authorizationRequest: AuthorizationRequest,
         holderKey: Key?,

@@ -356,6 +356,10 @@ public final class id/walt/wallet2/persistence/encryption/WalletPersistenceExcep
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
 
+public final class id/walt/wallet2/persistence/encryption/WalletPersistenceException$RequiredHolderDidDatabase : id/walt/wallet2/persistence/encryption/WalletPersistenceException {
+	public fun <init> ()V
+}
+
 public final class id/walt/wallet2/persistence/keys/AndroidPlatformKeyProvider : id/walt/wallet2/persistence/keys/PlatformManagedKeyProvider {
 	public fun <init> (Landroid/content/Context;Lkotlin/jvm/functions/Function0;)V
 	public synthetic fun <init> (Landroid/content/Context;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V

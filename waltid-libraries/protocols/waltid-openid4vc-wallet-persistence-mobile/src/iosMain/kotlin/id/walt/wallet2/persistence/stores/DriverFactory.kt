@@ -57,7 +57,7 @@ public actual class DriverFactory {
                 },
             )
         }.getOrElse { cause ->
-            if (cause is RequiredHolderDidDatabaseException) throw cause
+            if (cause is WalletPersistenceException.RequiredHolderDidDatabase) throw cause
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, cause)
         }
 
@@ -86,7 +86,7 @@ public actual class DriverFactory {
             driver
         }.getOrElse { cause ->
             driver.close()
-            if (cause is WalletPersistenceException.EncryptionConfigurationFailed || cause is RequiredHolderDidDatabaseException) {
+            if (cause is WalletPersistenceException.EncryptionConfigurationFailed || cause is WalletPersistenceException.RequiredHolderDidDatabase) {
                 throw cause
             }
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, cause)

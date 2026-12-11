@@ -1,6 +1,7 @@
 package id.walt.walletdemo.compose.logic
 
 import id.walt.wallet2.handlers.WalletIssuanceGrant
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceBatchSession
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
@@ -65,6 +66,12 @@ fun WalletIssuanceBatchSession.toDemoIssuanceSession(): WalletDemoIssuanceSessio
         ),
     )
 
+fun WalletIssuanceReviewState.toDemoReviewState(): IssuanceReviewState = when (this) {
+    WalletIssuanceReviewState.EDITABLE -> IssuanceReviewState.Editable
+    WalletIssuanceReviewState.ACCEPTED -> IssuanceReviewState.Accepted
+    WalletIssuanceReviewState.UNAVAILABLE -> IssuanceReviewState.Unavailable
+}
+
 fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
     when (this) {
         is WalletIssuanceOutcome.Stored -> WalletDemoIssuanceOutcome.Stored(credentialIds)
@@ -79,7 +86,6 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
             deferredCredentials = deferredCredentials.map { it.toDemoDeferredCredential() },
             failedTargetCount = if (failure == null) 0 else 1,
             notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
-            retryingCode = error.canRetryOffer && error.code == WalletIssuanceErrorCode.ISSUER_RESPONSE,
             offerConsumed = !error.canRetryOffer && !signingApprovalRequired,
             signingApprovalRequired = signingApprovalRequired,
             remainingSigningTargets = failure?.takeIf { signingApprovalRequired }?.let { stopped ->

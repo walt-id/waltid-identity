@@ -16,6 +16,8 @@ import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.wallet2.data.*
 import id.walt.wallet2.trust.IssuerNotTrustedException
+import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
+import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry.SupportedFormat
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
 import kotlinx.serialization.Serializable
@@ -260,10 +262,16 @@ private suspend fun Wallet.resolveProofDid(did: String?, material: WalletKeyStor
     if (supportedJwtProofAlgorithms(configuration.proofTypesSupported, hasKeyAttestationProvider()) == null) return null
     val methods = configuration.cryptographicBindingMethodsSupported.orEmpty()
     val permitsJwk = methods.isEmpty() || methods.any { it is CryptographicBindingMethod.Jwk || it is CryptographicBindingMethod.CoseKey }
-    if (permitsJwk && holderDidPolicy is HolderDidPolicy.OptIn) return null
+    val optIn = holderDidPolicy is HolderDidPolicy.OptIn
+    val needsW3cDid = optIn && configuration.format.value in jwtSecuredW3cCredentialFormats
+    val format = WalletPresentationFormatRegistry.resolve(configuration.format.value)
+    if (optIn && permitsJwk && (format == SupportedFormat.DC_SD_JWT || format == SupportedFormat.MSO_MDOC)) return null
     val method = did?.removePrefix("did:")?.substringBefore(':')
     val permitsDid = method != null && methods.any { it is CryptographicBindingMethod.Did && it.method == method }
     if (did != null && permitsDid) matchingDidMethod(did, material)?.let { return it }
+    if (needsW3cDid) throw InvalidIssuanceHolder(
+        "W3C JWT credentials require the issuer to support a DID bound to the selected holder key. Select a matching holder DID or a different credential."
+    )
     if (!permitsJwk) throw InvalidIssuanceHolder(
         "The issuer requires a supported DID bound to the selected holder key. Select a matching holder DID or a different credential."
     )

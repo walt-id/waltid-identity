@@ -15,6 +15,7 @@ import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.presentation.ScaPresentationAuthorizer
 import kotlinx.coroutines.CancellationException
 import id.waltid.openid4vp.wallet.PresentationKeys
+import id.waltid.openid4vp.wallet.WalletPresentationIntegrationApi
 import kotlin.time.TimeSource
 import id.waltid.openid4vp.wallet.CredentialPresentationKey
 import id.waltid.openid4vp.wallet.CredentialPresentationKeyResolver
@@ -392,6 +393,7 @@ class InvalidPresentationTransactionDataException(val reason: String) :
  * Works exclusively with DCQL (OpenID4VP 1.0). Presentation Exchange is not
  * supported here by design.
  */
+@OptIn(WalletPresentationIntegrationApi::class)
 object WalletPresentationHandler {
     internal sealed interface PreviewedPresentation {
         val requestUrl: Url

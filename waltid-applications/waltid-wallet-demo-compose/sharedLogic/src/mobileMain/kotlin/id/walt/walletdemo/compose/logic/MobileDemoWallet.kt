@@ -277,8 +277,7 @@ internal class MobileDemoWallet(
         )
     ).toDemoIssuanceSession()
 
-    override suspend fun holdersAfterSetupFailure(sessionId: String, failure: Throwable) =
-        HolderSelection.afterMobileSetupFailure(failure) { mobileWallet.canResumeAuthorizationSetup(sessionId) }
+    override suspend fun issuanceReviewState(sessionId: String) = mobileWallet.issuanceReviewState(sessionId).toDemoReviewState()
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization =
         mobileWallet.beginAuthorizationIssuance(sessionId, credentials?.toMobileSelections()).let {

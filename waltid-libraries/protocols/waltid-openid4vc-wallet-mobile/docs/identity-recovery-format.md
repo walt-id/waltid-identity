@@ -1,8 +1,8 @@
 # Identity recovery format
 
-The mobile SDK uses one internal recovery format for identities with and without a holder DID.
-Version 1 requires the `did` field. Its value is the exact DID or JSON null for a key-only identity.
-Use a new version for incompatible changes to the inputs or encodings. The reader accepts only version 1.
+The mobile SDK reads and writes two versions of the identity recovery record. Version 1 requires
+the original holder DID in the `did` field. Version 2 uses `"did": null` for a key-only identity and
+requires an exported secret. Use a new version for incompatible changes to the inputs or encodings.
 Review the derivation and protection model independently before release.
 
 ## Envelope supplied by the provider
@@ -19,7 +19,7 @@ New recoverable identities use a P-256 key. The SDK includes default fields and 
 ```json
 {
   "format": "id.walt.identity-recovery",
-  "version": 1,
+  "version": 2,
   "identityId": "<random UUID assigned at creation>",
   "keyId": "<original logical wallet key ID>",
   "did": null,

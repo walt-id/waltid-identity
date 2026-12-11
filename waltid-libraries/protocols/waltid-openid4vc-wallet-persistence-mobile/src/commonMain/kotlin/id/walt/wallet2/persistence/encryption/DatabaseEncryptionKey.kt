@@ -73,7 +73,7 @@ public class DatabaseEncryptionKey(
 }
 
 /**
- * Base exception for mobile wallet persistence encryption failures.
+ * Base exception for mobile wallet persistence failures.
  */
 public sealed class WalletPersistenceException(
     message: String,
@@ -97,4 +97,8 @@ public sealed class WalletPersistenceException(
      */
     public class DatabaseKeyMissing(walletId: String) :
         WalletPersistenceException("Wallet '$walletId' database exists but its SDK-managed database key is missing")
+
+    /** The database requires holder DIDs. Open a fresh wallet under a different wallet ID. */
+    public class RequiredHolderDidDatabase :
+        WalletPersistenceException("This wallet database predates optional holder DIDs. Open a fresh wallet with a different wallet ID.")
 }

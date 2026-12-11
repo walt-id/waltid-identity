@@ -15,6 +15,7 @@ import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.openid4vci.proofs.ProofType
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
@@ -59,7 +60,7 @@ class KeyOnlyProviderIssuanceTest {
         }
         assertTrue(wallet.credentials().isEmpty())
         assertTrue(wallet.listDeferredIssuance().isEmpty())
-        assertFalse(wallet.canResumeAuthorizationSetup("unknown-session"))
+        assertEquals(WalletIssuanceReviewState.UNAVAILABLE, wallet.issuanceReviewState("unknown-session"))
         wallet.close()
         wallet.deleteWallet()
         assertEquals(0, resolutions)
@@ -285,11 +286,12 @@ class KeyOnlyProviderIssuanceTest {
         val holderJwk = holder.capabilities.publicKeyExporter!!.exportPublicKey().toPublicJwk(holder.spec)
             .data.toByteArray().decodeToString()
         return CompactJws.sign(
-            payload = """{"iss":"$ISSUER","sub":"holder","vc":{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential","TestCredential"],"credentialSubject":{"id":"holder"},"cnf":{"jwk":$holderJwk}}}"""
+            payload = """{"iss":"$ISSUER","sub":"holder","vct":"identity","cnf":{"jwk":$holderJwk}}"""
                 .encodeToByteArray(),
             key = holder,
             algorithm = JwsAlgorithm.ES256,
-        )
+            protectedHeader = buildJsonObject { put("typ", "dc+sd-jwt") },
+        ) + "~"
     }
 
     private suspend fun key(id: String) = runtime.generateSoftwareKey(
@@ -302,8 +304,7 @@ class KeyOnlyProviderIssuanceTest {
           "proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]${if (keyAttestation) ""","key_attestations_required":{}""" else ""}}}"""
         return """
             {"credential_issuer":"$ISSUER","credential_endpoint":"$ISSUER/credential","nonce_endpoint":"$ISSUER/nonce",
-             "credential_configurations_supported":{"test-credential":{"format":"jwt_vc_json",
-               "credential_definition":{"type":["VerifiableCredential","TestCredential"]}$proof}}}
+             "credential_configurations_supported":{"test-credential":{"format":"dc+sd-jwt","vct":"identity"$proof}}}
         """.trimIndent()
     }
 
