@@ -8,6 +8,7 @@ import io.ktor.client.plugins.api.SendingRequest
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -70,6 +71,7 @@ internal data class StatusListResource(
 )
 
 internal enum class StatusListRepresentation(val accept: String) {
+    ANY_STATUS_LIST("application/statuslist+jwt, application/statuslist+cwt, application/vc+jwt"),
     TOKEN_JWT("application/statuslist+jwt"),
     TOKEN_CWT("application/statuslist+cwt"),
     TOKEN_JWT_OR_CWT("application/statuslist+jwt, application/statuslist+cwt"),
@@ -220,11 +222,7 @@ internal class StatusListTransport(
                 val bytes = if (notModified) {
                     requireNotNull(previous).bytes
                 } else {
-                    val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                    if (declared != null && declared > limits.maxResponseBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
-                    val data = response.bodyAsChannel().readBuffer(limits.maxResponseBytes + 1L).readByteArray()
-                    if (data.size > limits.maxResponseBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
-                    data
+                    response.readBoundedStatusBytes(limits.maxResponseBytes)
                 }
                 val controls = response.headers.getAll(HttpHeaders.CacheControl)?.joinToString(",")
                     ?: if (notModified) previous?.cacheControl else null
@@ -310,8 +308,8 @@ private fun String.toRetryAfterInstant(receivedAt: Instant): Instant? = runCatch
     Instant.fromEpochMilliseconds(date.timestamp)
 }.getOrNull()
 
-private val StatusOriginalUrl = AttributeKey<Url>("credential-status-original-url")
-private val StatusRequestBoundary = createClientPlugin("CredentialStatusRequestBoundary") {
+internal val StatusOriginalUrl = AttributeKey<Url>("credential-status-original-url")
+internal val StatusRequestBoundary = createClientPlugin("CredentialStatusRequestBoundary") {
     on(SendingRequest) { request, _ ->
         if (request.url.build() != request.attributes[StatusOriginalUrl]) fail(CheckFailure.Reason.TRANSPORT)
         request.headers.remove(HttpHeaders.Authorization)
@@ -324,9 +322,22 @@ internal fun fail(reason: CheckFailure): Nothing = throw CredentialStatusExcepti
 
 internal fun fingerprint(bytes: ByteArray): String = SHA256().digest(bytes).toHexString()
 
-internal fun requireStatusEndpoint(uri: String) {
+internal fun requireStatusEndpoint(uri: String, allowLocalHttp: Boolean = false) {
     val url = try { Url(uri) } catch (_: IllegalArgumentException) { fail(CheckFailure.Reason.INVALID_LIST) }
-    if (url.protocol != URLProtocol.HTTPS || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty() || url.fragment.isNotEmpty()) {
+    val host = url.host.lowercase().removeSuffix(".")
+    // RFC 6761 reserves localhost and its subdomains for loopback use.
+    val localHttp = allowLocalHttp && url.protocol == URLProtocol.HTTP &&
+        (host in setOf("localhost", "127.0.0.1", "::1", "[::1]") || host.endsWith(".localhost"))
+    if ((!localHttp && url.protocol != URLProtocol.HTTPS) || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty() || url.fragment.isNotEmpty()) {
         fail(CheckFailure.Reason.INVALID_LIST)
     }
+}
+
+/** Bound the streamed response before buffering it, including replies without Content-Length. */
+internal suspend fun HttpResponse.readBoundedStatusBytes(maxBytes: Int): ByteArray {
+    val declared = headers[HttpHeaders.ContentLength]?.toLongOrNull()
+    if (declared != null && declared > maxBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
+    val bytes = bodyAsChannel().readBuffer(maxBytes + 1L).readByteArray()
+    if (bytes.size > maxBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
+    return bytes
 }

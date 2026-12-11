@@ -2,6 +2,7 @@ package id.walt.credentials.status
 
 import kotlin.time.Duration.Companion.milliseconds
 import id.walt.credentials.CredentialParser
+import id.walt.credentials.utils.JwtUtils
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.formats.W3C11
 import io.ktor.client.HttpClient
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -34,6 +36,56 @@ import kotlin.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
 class CredentialStatusResolverTest {
+    @Test
+    fun malformedLegacyEntryDoesNotHideAHealthyBitstringSibling() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val credential = issuer.w3cCredential(extraEntries = listOf(buildJsonObject {
+            put("type", "RevocationList2020Status")
+            put("revocationListIndex", "0"); put("statusListIndex", "1")
+            put("revocationListCredential", issuer.uri)
+        }))
+        HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { respond(issuer.w3cList(), headers = Headers.build {
+            append(HttpHeaders.ContentType, "application/vc+jwt")
+        }) }
+        })).use { client ->
+            val resolver = CredentialStatusResolver(client, backgroundScope, { Instant.fromEpochSeconds(1_800_000_000) })
+            try {
+                val metadata = resolver.resolve(credential).metadata
+                assertIs<CredentialStatus.References>(metadata)
+                assertEquals(2, metadata.entries.size)
+                assertEquals(StatusMeaning.CLEAR, metadata.entries.filterIsInstance<CredentialStatusEntry.Bitstring>().single().meaning)
+                assertIs<CredentialStatusEntry.Unsupported>(metadata.entries.last())
+            } finally { resolver.close() }
+        }
+    }
+
+    @Test
+    fun w3cValidityUsesTheFullWalletVerificationInstant() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val at = Instant.fromEpochSeconds(1_800_000_000, 750_000_000)
+        val claims = JwtUtils.parseJwt(issuer.w3cList()).second
+        val vc = claims.getValue("vc").jsonObject
+        val body = issuer.sign(JsonObject(claims + ("vc" to JsonObject(vc + mapOf(
+            "validFrom" to JsonPrimitive((at - 500.milliseconds).toString()),
+            "validUntil" to JsonPrimitive((at + 1.seconds).toString()),
+        )))), "vc+jwt")
+        HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { respond(body, headers = Headers.build {
+            append(HttpHeaders.ContentType, "application/vc+jwt")
+        }) }
+        })).use { client ->
+            val resolver = CredentialStatusResolver(client, backgroundScope, { at })
+            try {
+                val entry = resolver.resolve(issuer.w3cCredential()).metadata.entries.single()
+                assertEquals(StatusMeaning.CLEAR, entry.meaning, entry.failure?.toString())
+                assertEquals(at + 1.seconds, entry.lastObservation()?.validUntil)
+            } finally { resolver.close() }
+        }
+    }
+
     @Test
     fun sdJwtRequestsOnlyJwtAndStillRejectsAnUnrequestedCwtResponse() = runTest {
         val issuer = StatusTestIssuer.create()

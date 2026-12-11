@@ -8,7 +8,7 @@ class IETFEntryExtractor(
     private val mdocExtractor: EntryExtractor,
 ) : EntryExtractor {
     override fun extract(data: DigitalCredential): JsonElement? {
-        val statusClaim = data.credentialData["status"].requireIetfStatusClaim(data.statusAudience())
+        val statusClaim = data.statusClaims()["status"].requireIetfStatusClaim(data.statusAudience())
         if (statusClaim != null) return statusClaim
         return if (data is MdocsCredential) mdocExtractor.extract(data) else null
     }
