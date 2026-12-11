@@ -181,20 +181,18 @@ public actor Wallet {
     ///
     /// - Parameters:
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
-    ///   - credentials: On first acceptance, omission requests one instance per offered configuration.
+    ///   - credentials: The reviewed choices. Omit only for a single-configuration offer using the default holder.
     /// - Returns: Browser authorization data, including the callback binding and PKCE state.
-    /// - Throws: The original setup error. If ``canResumeAuthorizationSetup(sessionID:)`` returns true,
-    ///   retry with just the session ID. Start a new session to change the selection.
+    /// - Throws: The original setup error. Resend the same choices when retrying a retained review.
     public func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]? = nil) async throws -> IssuanceAuthorization {
         try await bridge.beginAuthorizationIssuance(sessionID: sessionID, credentials: credentials)
     }
 
-    /// Whether browser setup can reuse this session's accepted holders after a failure or reopening.
-    /// A retry can still fail or the session can expire.
+    /// Reads the local review after a failed attempt or after reopening the wallet.
     ///
     /// - Parameter sessionID: Opaque identifier returned by ``startIssuance(_:)``.
-    public func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
-        try await bridge.canResumeAuthorizationSetup(sessionID: sessionID)
+    public func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState {
+        try await bridge.issuanceReviewState(sessionID: sessionID)
     }
 
     /// Continues a reviewed pre-authorized issuance session.
@@ -202,8 +200,9 @@ public actor Wallet {
     /// - Parameters:
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
     ///   - transactionCode: Separately delivered transaction code when required by the offer.
-    ///   - credentials: Defaults to one instance per offered configuration. On a transaction-code
-    ///     retry, you must omit this argument. Start a new session to change holders.
+    ///   - credentials: The reviewed choices. Resend them when the outcome allows an offer retry.
+    ///     The SDK reuses accepted keys and proof bindings. Omit only for a single-configuration
+    ///     offer using the default holder from the first attempt.
     /// - Returns: A typed stored, deferred, cancelled, or failed outcome.
     /// - Throws: ``WalletError`` when the SDK bridge cannot perform the transition.
     public func continuePreAuthorizedIssuance(

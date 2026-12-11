@@ -69,16 +69,17 @@ print(identity.keyID)
 ```
 
 By default, initialization creates a P-256 key without a holder DID. SD-JWT VC and mdoc can
-use the key directly. The wallet prefers direct binding when offered and reports a DID-only offer
-that has no matching holder DID. To create a `did:jwk` for a new identity and allow automatic
+use the key directly. Proof-bound W3C JWT credentials and DID-only offers require a DID that
+matches the key and an issuer-supported DID method. To create a `did:jwk` for a new identity and allow automatic
 selection, pass `signingIdentity: .init(enableHolderDid: true)` to `WalletConfiguration`.
 Opening or restoring preserves the original optional DID. Use `keyID` as the stable key reference.
 
-For a database created before holder DIDs became optional, use a fresh wallet ID. Keep the
-original wallet if you still need its credentials. There is no database migration for this change.
+Opening a database that required holder DIDs reports ``WalletError/storage(_:)``. Open a fresh wallet ID.
+Keep the original wallet if you still need its credentials.
 
 The wallet chooses the binding at acceptance and keeps it across restarts. To retry a rejected
-transaction code, pass only the session ID and corrected code. Start a new offer to change holders.
+transaction code, resend the same reviewed choices with the session ID and corrected code.
+Start a new offer to change holders after acceptance.
 
 For W3C credentials with different holder DIDs, enable automatic selection and omit the single
 DID override. The wallet checks each registered subject DID against the credential’s bound key.

@@ -70,8 +70,8 @@ Use `wallet.signingIdentity.initialize()` for the default P-256 key without a ho
 or request SDK-issued creation and restoration options for explicit configuration.
 Recovery providers are optional dependencies and registrations. The base SDK enables no backup.
 
-SD-JWT VC and mdoc can bind directly to the key. When an issuer accepts both, the mobile wallet
-prefers direct binding. A DID-only offer requires an existing matching DID. To create a `did:jwk`
+SD-JWT VC and mdoc prefer direct key binding when the issuer offers it. Proof-bound W3C JWT
+credentials and DID-only offers require an existing matching DID. To create a `did:jwk`
 with a new identity and allow automatic selection, pass
 `signingIdentity = SigningIdentityConfiguration(enableHolderDid = true)` to `MobileWalletConfig`.
 Reopening or restoring preserves the original optional `identity.did`. Use `identity.keyId` as the key reference.
@@ -80,7 +80,8 @@ For a database created before holder DIDs became optional, use a fresh wallet ID
 original wallet if you still need its credentials. There is no database migration for this change.
 
 The wallet chooses the binding at acceptance and keeps it across restarts. To retry a rejected
-transaction code, pass only the session ID and corrected code. Start a new offer to change holders.
+transaction code, resend the reviewed choices with the session ID and corrected code. Start a
+new offer to change holders after acceptance.
 
 For W3C credentials with different holder DIDs, enable automatic selection and omit the single
 DID override. The wallet checks each registered subject DID against the credential’s bound key.
@@ -271,11 +272,10 @@ advertise issuance capability separately from presentation registry replacement.
 
 The session contains typed issuer, credential-configuration, and transaction-code
 metadata for review UI. After a failed acceptance, keep Accept available for the
-same offer only if `outcome.error.canRetryOffer` is true. For a retryable
-`ISSUER_RESPONSE`, keep the accepted selection fixed and pass only the session ID
-and corrected transaction code. Resubmitting credentials fails even when they match.
-If selection failed before acceptance, the user can still correct it.
-A lost token response closes the offer.
+same offer only if `outcome.error.canRetryOffer` is true. Retry with the session ID, corrected
+code, and the same reviewed selections. Use `issuanceReviewState(session.id)` to check whether
+the holder can change their choices. The wallet reuses the original keys and proof bindings
+once accepted. A lost token response closes the offer.
 
 After the holder dismisses post-exchange signing, `outcome.signingApprovalRequired`
 keeps the original session available for `retryIssuanceSigning(sessionId)` or
@@ -287,9 +287,9 @@ review and earlier progress. Close the signing review when the decline result is
 For an authorization-code offer, call
 `beginAuthorizationIssuance(session.id)` after the user accepts the reviewed
 offer, open the returned browser URL, and then continue with
-`continueAuthorizationIssuance`. If setup fails, handle the original error and check
-`canResumeAuthorizationSetup(session.id)`. When true, keep the reviewed copy counts
-and pass only the session ID on retry. The wallet reuses the accepted keys, even after reopening.
+`continueAuthorizationIssuance`. If setup fails, handle the original error and read
+`issuanceReviewState(session.id)`. An `EDITABLE` review allows corrections, `ACCEPTED` reuses
+the same keys on an exact repeat, and `UNAVAILABLE` requires a fresh review.
 
 Set `MobileWalletConfig.preferredLocales` to
 the app's ordered BCP 47 language preferences; platform demos pass their
@@ -297,9 +297,9 @@ platform locale preferences.
 
 ### Explicit batches and multiple configurations
 
-Issuance requests one instance of each selected configuration by default. A batch
-is opt-in: after reviewing `session.offer.batchSize`, choose existing holders or explicitly request new keys
-at acceptance. A missing batch size means single issuance only;
+The examples above use the default holder for a single-configuration offer. Pass explicit choices
+for multi-configuration offers or custom holders. For batches, check `session.batchSize` and choose
+existing holders or request new keys at acceptance. A missing batch size means single issuance only;
 an oversized batch fails before the token is redeemed.
 
 ```kotlin

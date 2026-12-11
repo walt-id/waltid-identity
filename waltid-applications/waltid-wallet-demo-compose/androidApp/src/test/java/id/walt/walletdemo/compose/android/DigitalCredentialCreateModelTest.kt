@@ -102,14 +102,15 @@ class DigitalCredentialCreateModelTest {
         model.attach(host.get())
         model.start(Intent(), false); runCurrent()
         client.failFirstAuthorization = true
+        client.failFirstLookup = true
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertEquals("Browser setup interrupted", assertIs<WalletDemoOfferCreateUiState.Review>(model.state).errorMessage)
         assertTrue(assertIs<WalletDemoOfferCreateUiState.Review>(model.state).preview.selectionLocked)
         assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
-        assertEquals(2, client.lookupAttempts)
-        assertNull(client.selections)
+        assertEquals(1, client.lookupAttempts)
+        assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
         val authorization = assertNotNull(shadowOf(host.get()).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, authorization.action)
         assertTrue(authorization.hasExtra(CustomTabsIntent.EXTRA_SESSION))
@@ -224,17 +225,19 @@ class DigitalCredentialCreateModelTest {
 
     @Test fun recoverableCodeFailureRetainsTheDraftAndFailedDetailsRefreshDoesNotLoseTheSavedIds() = runTest(dispatcher) {
         val client = Client()
-        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code", retryingCode = true)
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code")
         val model = model(client)
         model.start(Intent(), false); runCurrent()
         model.draft.transactionCode = "1234"
         model.accept("1234", emptyMap()); runCurrent()
         assertEquals("Incorrect code", assertIs<WalletDemoOfferCreateUiState.Review>(model.state).errorMessage)
         assertEquals("1234", model.draft.transactionCode)
+        val reviewed = assertNotNull(client.selections)
+        assertTrue(assertIs<WalletDemoOfferCreateUiState.Review>(model.state).preview.selectionLocked)
         client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("saved"))
         client.credentialsFail = true
         model.accept("5678", emptyMap()); runCurrent()
-        assertNull(client.selections)
+        assertEquals(reviewed, client.selections)
         assertEquals(1, assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state).missingSavedCount)
         client.credentialsFail = false
         model.refresh(); runCurrent()
@@ -338,9 +341,10 @@ class DigitalCredentialCreateModelTest {
         }
         var failFirstAuthorization = false
         var lookupAttempts = 0
-        override suspend fun canResumeAuthorizationSetup(id: String): Boolean {
-            if (++lookupAttempts == 1) error("Store unavailable")
-            return id == session.id
+        var failFirstLookup = false
+        override suspend fun issuanceReviewState(id: String): IssuanceReviewState {
+            if (++lookupAttempts == 1 && failFirstLookup) error("Store unavailable")
+            return if (id == session.id) IssuanceReviewState.Accepted else IssuanceReviewState.Unavailable
         }
         override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>?): WalletIssuanceAuthorization {
             this.selections = selections

@@ -52,15 +52,18 @@ class MobileWalletIssuanceOwnershipTest {
             fixture.automaticDid = false
             fixture.wallet = fixture.reopen()
 
+            val choices = listOf(MobileWalletCredentialSelection("identity",
+                MobileWalletCredentialHolders.Existing(listOf(MobileWalletHolderBinding(holder.keyId)))))
             for (session in listOf(pending, fixture.wallet.startIssuance(request))) {
                 val message = if (authorization) {
-                    assertFailsWith<IllegalArgumentException> { fixture.wallet.beginAuthorizationIssuance(session.id) }.message
+                    assertFailsWith<IllegalArgumentException> { fixture.wallet.beginAuthorizationIssuance(session.id, choices) }.message
                 } else {
-                    val failure = assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123"))
+                    val failure = assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", choices))
                     assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
                     failure.error.message
                 }
                 assertContains(assertNotNull(message), "requires a supported DID")
+                assertEquals(WalletIssuanceReviewState.EDITABLE, fixture.wallet.issuanceReviewState(session.id))
             }
             assertEquals(0, fixture.tokenCalls)
             assertEquals(holder.did, fixture.dids.listDids().toList().single().did)
@@ -99,18 +102,18 @@ class MobileWalletIssuanceOwnershipTest {
         val fixture = fixture(InMemoryIssuanceSessionStore())
         val session = fixture.wallet.startIssuance(request(authorization = true))
         val batch = listOf(selection(2))
-        assertFalse(fixture.wallet.canResumeAuthorizationSetup(session.id))
+        assertEquals(WalletIssuanceReviewState.EDITABLE, fixture.wallet.issuanceReviewState(session.id))
         val error = assertFailsWith<IllegalStateException> { fixture.wallet.beginAuthorizationIssuance(session.id, batch) }
         assertEquals("Browser setup interrupted", error.message)
-        assertTrue(fixture.wallet.canResumeAuthorizationSetup(session.id))
+        assertEquals(WalletIssuanceReviewState.ACCEPTED, fixture.wallet.issuanceReviewState(session.id))
         val originalKeys = (1..2).map { assertNotNull(fixture.keys.getCrypto2Key("generated-$it")) }
         fixture.wallet.close()
         val reopened = fixture.reopen()
-        assertTrue(reopened.canResumeAuthorizationSetup(session.id))
-        assertFailsWith<IllegalArgumentException> { reopened.beginAuthorizationIssuance(session.id, batch) }
-        val authorization = reopened.beginAuthorizationIssuance(session.id)
+        assertEquals(WalletIssuanceReviewState.ACCEPTED, reopened.issuanceReviewState(session.id))
+        assertFailsWith<IllegalArgumentException> { reopened.beginAuthorizationIssuance(session.id, listOf(selection(1))) }
+        val authorization = reopened.beginAuthorizationIssuance(session.id, batch)
         assertTrue(authorization.pushedAuthorizationRequestUsed)
-        assertFalse(reopened.canResumeAuthorizationSetup(session.id))
+        assertEquals(WalletIssuanceReviewState.UNAVAILABLE, reopened.issuanceReviewState(session.id))
         val callback = URLBuilder(authorization.redirectUri).apply {
             parameters.append("code", "test-code")
             parameters.append("state", authorization.state)
@@ -124,39 +127,70 @@ class MobileWalletIssuanceOwnershipTest {
         assertEquals(3, fixture.keys.listKeys().toList().size)
     }
 
-    @Test fun rejectedTransactionCodeReusesGeneratedKeysAfterRestart() = runTest {
+    @Test fun transactionCodeRetryRequiresTheReviewAndReusesItsGeneratedKeysAfterRestart() = runTest {
         val fixture = fixture(records = InMemoryIssuanceSessionStore())
         val session = fixture.wallet.startIssuance(request())
-        fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(2)))
+        val batch = listOf(selection(2))
+        val missing = assertIs<WalletIssuanceOutcome.Failed>(
+            fixture.wallet.continuePreAuthorizedIssuance(session.id, credentials = batch))
+        assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, missing.error.code)
+        assertTrue(missing.error.canRetryOffer)
+        assertEquals(0, fixture.created)
+
         fixture.wallet.close()
         fixture.wallet = fixture.reopen()
-        fixture.wallet.continuePreAuthorizedIssuance(session.id, "456")
+        val omitted = assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "456"))
+        assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, omitted.error.code)
+        assertEquals(0, fixture.tokenCalls)
+        assertEquals(WalletIssuanceReviewState.EDITABLE, fixture.wallet.issuanceReviewState(session.id))
+
+        val rejected = assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", batch))
+        assertEquals(WalletIssuanceErrorCode.ISSUER_RESPONSE, rejected.error.code)
+        assertEquals(WalletIssuanceReviewState.ACCEPTED, fixture.wallet.issuanceReviewState(session.id))
+        val originalKeys = (1..2).map { assertNotNull(fixture.keys.getCrypto2Key("generated-$it")) }
+
+        fixture.wallet.close()
+        fixture.wallet = fixture.reopen()
+        assertIs<WalletIssuanceOutcome.Deferred>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "456", batch))
         assertEquals(2, fixture.tokenCalls)
-        assertFalse(fixture.wallet.canResumeAuthorizationSetup(session.id))
+        assertEquals(2, fixture.proofs.size)
+        originalKeys.forEachIndexed { index, key ->
+            CompactJws.verify(fixture.proofs[index], key, JwsAlgorithm.ES256)
+        }
         assertEquals(List<KeyUseAuthorizationPolicy>(2) { KeyUseAuthorizationPolicy.BiometricCurrentSet }, fixture.generatedPolicies)
         assertEquals(3, fixture.keys.listKeys().toList().size)
-        assertTrue(fixture.dids.listDids().toList().isEmpty())
     }
 
-    @Test fun acceptedHoldersCannotBeResubmittedOrReplacedByNewKeysOfTheSameCount() = runTest {
+    @Test fun acceptedExistingHolderRejectsChangesAndReusesItsDidWithAutomaticSelectionDisabled() = runTest {
         val fixture = fixture(InMemoryIssuanceSessionStore(), "did:key")
         val holder = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
-        val session = fixture.wallet.startIssuance(request())
-        val existing = MobileWalletCredentialSelection("identity", MobileWalletCredentialHolders.Existing(listOf(holder)))
+        val session = fixture.wallet.startIssuance(request().copy(keyId = holder.keyId))
+        val existing = MobileWalletCredentialSelection("identity",
+            MobileWalletCredentialHolders.Existing(listOf(holder.copy(did = null))))
         fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(existing))
         fixture.wallet.close()
         fixture.automaticDid = false
         fixture.wallet = fixture.reopen()
 
-        for (replacement in listOf(existing, selection(1))) {
+        val replacements = listOf(
+            null,
+            listOf(selection(1)),
+            listOf(existing.copy(credentialConfigurationId = "other")),
+            listOf(existing.copy(credentialIdentifier = "different-dataset")),
+            listOf(existing.copy(holders = MobileWalletCredentialHolders.Existing(listOf(holder)))),
+            listOf(existing.copy(holders = MobileWalletCredentialHolders.Existing(listOf(holder.copy(keyId = "default", did = null))))),
+        )
+        for (replacement in replacements) {
             val failure = assertIs<WalletIssuanceOutcome.Failed>(
-                fixture.wallet.continuePreAuthorizedIssuance(session.id, "456", listOf(replacement)))
+                fixture.wallet.continuePreAuthorizedIssuance(session.id, "456", replacement))
             assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
-            assertContains(failure.error.message, "Omit credentials")
         }
         assertEquals(1, fixture.created)
         assertEquals(1, fixture.tokenCalls)
-        fixture.wallet.continuePreAuthorizedIssuance(session.id, "456")
+        assertIs<WalletIssuanceOutcome.Deferred>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "456", listOf(existing)))
+        val proof = fixture.proofs.single()
+        assertEquals(holder.did, CompactJws.decodeUnverified(proof).protectedHeader.getValue("kid").jsonPrimitive.content.substringBefore('#'))
+        CompactJws.verify(proof, assertNotNull(fixture.keys.getCrypto2Key(holder.keyId)), JwsAlgorithm.ES256)
         assertEquals(2, fixture.tokenCalls)
     }
 
@@ -191,7 +225,7 @@ class MobileWalletIssuanceOwnershipTest {
             val session = fixture.wallet.startIssuance(request(authorization))
             if (authorization) {
                 assertFails { fixture.wallet.beginAuthorizationIssuance(session.id, listOf(selection(2))) }
-                assertFalse(fixture.wallet.canResumeAuthorizationSetup(session.id))
+                assertEquals(WalletIssuanceReviewState.UNAVAILABLE, fixture.wallet.issuanceReviewState(session.id))
             } else {
                 assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(2))))
             }
@@ -242,7 +276,8 @@ class MobileWalletIssuanceOwnershipTest {
                     }
                     "/token" -> {
                         fixture.tokenCalls++
-                        if (parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())["grant_type"] == "authorization_code") {
+                        val parameters = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+                        if (parameters["grant_type"] == "authorization_code" || parameters["tx_code"] == "456") {
                             """{"access_token":"access","token_type":"Bearer"}""" to HttpStatusCode.OK
                         } else {
                             """{"error":"invalid_grant"}""" to HttpStatusCode.BadRequest

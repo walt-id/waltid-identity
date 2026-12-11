@@ -273,8 +273,9 @@ Wallet API v2 uses `HolderDidPolicy.WalletDefault`, including for web clients. W
 omits a DID, the wallet tries `defaultDidId`, the store default, then `staticDid`. This lookup
 never creates a DID.
 
-The Android and iOS SDKs select `HolderDidPolicy.OptIn`. Issuance prefers direct key binding
-when available. If a DID is required, the app must supply one or enable automatic selection.
+The Android and iOS SDKs select `HolderDidPolicy.OptIn`. SD-JWT VC and mdoc prefer direct key binding
+when available. Proof-bound W3C JWT credentials and DID-only offers require a matching holder DID.
+The app can supply it explicitly or enable automatic selection.
 
 
 ### StoredCredential

@@ -62,31 +62,26 @@ internal class DigitalCredentialCreateModel(
                 completeOutcome(client.approveSigning(started.id), signingReview = review.preview.signingReview)
                 return@perform
             }
-            val selections = if (review.preview.selectionLocked) null else started.preview.credentialSelections(copies, requireNotNull(holder))
+            val selections = started.preview.credentialSelections(copies, requireNotNull(holder))
             when (started.grant) {
                 WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                     preserveContinuations = true
                     completeOutcome(client.accept(started.id, txCode, selections))
                 }
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
-                    suspend fun checkSetup(error: Throwable, retrying: Boolean): Boolean {
-                        val holders = HolderSelection.afterMobileSetupFailure(error) { client.canResumeAuthorizationSetup(started.id) }
-                        currentCoroutineContext().ensureActive()
-                        preserveContinuations = holders is HolderSelection.CheckAgain
-                        if (holders == null) throw error
-                        if (retrying && holders == HolderSelection.Accepted) return true
-                        state = review.copy(preview = review.preview.copy(holders = holders), errorMessage = error.message)
-                        return false
-                    }
-
-                    val pending = review.preview.holders as? HolderSelection.CheckAgain
-                    if (pending != null && !checkSetup(pending.failure, retrying = true)) return@perform
                     val authorization = try {
                         client.authorize(started.id, selections)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        checkSetup(error, retrying = false)
+                        val reviewState = readIssuanceReviewState { client.issuanceReviewState(started.id) }
+                        currentCoroutineContext().ensureActive()
+                        preserveContinuations = reviewState == null
+                        if (reviewState == IssuanceReviewState.Unavailable) throw error
+                        state = review.copy(
+                            preview = review.preview.copy(selectionLocked = reviewState != IssuanceReviewState.Editable),
+                            errorMessage = error.message,
+                        )
                         return@perform
                     }
                     currentCoroutineContext().ensureActive()
@@ -207,7 +202,12 @@ internal class DigitalCredentialCreateModel(
             val review = outcome.signingReviewAfter(signingReview, latest)
             preserveContinuations = review != null
             val prior = (state as? WalletDemoOfferCreateUiState.Review)?.preview ?: requireNotNull(session).preview
-            val preview = prior.afterFailure(outcome, review)
+            val reviewState = if (review == null) {
+                val id = requireNotNull(session).id
+                readIssuanceReviewState { client.issuanceReviewState(id) }
+            } else IssuanceReviewState.Editable
+            currentCoroutineContext().ensureActive()
+            val preview = prior.copy(signingReview = review, selectionLocked = reviewState != IssuanceReviewState.Editable)
             state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (review ?: outcome).messageWithProgress())
             return
         }

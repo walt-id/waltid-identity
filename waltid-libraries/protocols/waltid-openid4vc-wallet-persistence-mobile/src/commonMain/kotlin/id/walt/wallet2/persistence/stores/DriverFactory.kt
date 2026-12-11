@@ -6,6 +6,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
+import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 
 /**
  * Platform factory for encrypted SQLDelight drivers used by the mobile wallet database.
@@ -32,10 +33,6 @@ public expect class DriverFactory {
     public fun deleteDatabase(databaseName: String)
 }
 
-internal class RequiredHolderDidDatabaseException : IllegalStateException(
-    "This wallet database predates optional holder DIDs. Open a fresh wallet with a different wallet ID."
-)
-
 internal fun SqlDriver.requireOptionalHolderDid() {
     val optionalDid = executeQuery(
         identifier = null,
@@ -43,7 +40,7 @@ internal fun SqlDriver.requireOptionalHolderDid() {
         mapper = { QueryResult.Value(it.next().value) },
         parameters = 0,
     ).value
-    if (!optionalDid) throw RequiredHolderDidDatabaseException()
+    if (!optionalDid) throw WalletPersistenceException.RequiredHolderDidDatabase()
 }
 
 internal object EncryptedWalletSchema : SqlSchema<QueryResult.Value<Unit>> by WalletPersistenceDatabase.Schema {

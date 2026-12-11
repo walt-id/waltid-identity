@@ -114,7 +114,9 @@ to post `credential_deleted` instead of storing the credential.
 
 ### Select Configurations and Copies
 
-Omitting selections requests one instance of each offered configuration. The issuer's
+For a single-configuration offer, you can omit selections to use the default holder. Pass the
+reviewed selections when the offer contains multiple configurations or when the holder chooses
+custom keys or copy counts. The issuer's
 ``IssuanceOfferPreview/batchSize`` is a maximum, not a requested count. Different
 configurations or issuer-granted datasets use separate requests; explicit holder
 bindings request copies of one target. The core matches each received credential to
@@ -143,10 +145,12 @@ wallet-owned through persistence errors and uncertain issuer outcomes. Retries r
 the accepted bindings, including after restart; changing holders or copy counts then
 requires a new session. Preview never generates keys.
 
-For authorization-code issuance, pass `credentials` on the first call to
-``Wallet/beginAuthorizationIssuance(sessionID:credentials:)``. If setup fails, handle the original error and check
-``Wallet/canResumeAuthorizationSetup(sessionID:)``. When true, retry with the session ID alone.
-The session preserves the accepted bindings through the browser callback and deferred polling.
+For authorization-code issuance, send the reviewed choices to
+``Wallet/beginAuthorizationIssuance(sessionID:credentials:)``. If setup fails, display the original error and
+check ``Wallet/issuanceReviewState(sessionID:)``. An editable review allows corrections. An accepted
+review requires the same selections on retry, including after reopening. An unavailable review
+requires a new session. The session preserves the accepted bindings through the browser callback
+and deferred polling.
 ``IssuanceCredentialSelection/credentialIdentifier`` may select an identifier already
 granted by the issuer. Do not invent dataset identifiers or infer them from offer order.
 
@@ -155,10 +159,9 @@ granted by the issuer. Do not invent dataset identifiers or infer them from offe
 A failed operation can still contain stored credentials and accepted deferred targets.
 ``IssuanceFailure/targetFailure`` identifies the stopped target, processing stage and
 unattempted targets. Keep Accept available for the same offer only when
-``IssuanceFailure/canRetryOffer`` is true. For a retryable `issuerResponse`, keep
-the accepted selection fixed and pass only the session ID and corrected transaction
-code. Resubmitting credentials fails even when they match. If selection failed before
-acceptance, the user can still correct it. Losing the token response closes the offer
+``IssuanceFailure/canRetryOffer`` is true. Pass the session ID, corrected code, and
+the same reviewed selections. If selection failed before acceptance, the holder can still
+correct it. Losing the token response closes the offer
 and leaves the issuer's outcome unknown.
 
 ```swift

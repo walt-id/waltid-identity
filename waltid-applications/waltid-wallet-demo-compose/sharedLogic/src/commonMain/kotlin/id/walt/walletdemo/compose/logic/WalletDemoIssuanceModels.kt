@@ -77,7 +77,6 @@ sealed interface WalletDemoIssuanceOutcome {
         val storedCredentialIds: List<String> = emptyList(),
         val deferredCredentials: List<WalletDemoDeferredCredential> = emptyList(),
         val offerConsumed: Boolean = false,
-        val retryingCode: Boolean = false,
         val signingApprovalRequired: Boolean = false,
         val remainingSigningTargets: List<String> = emptyList(),
         val failedTargetCount: Int = 0,

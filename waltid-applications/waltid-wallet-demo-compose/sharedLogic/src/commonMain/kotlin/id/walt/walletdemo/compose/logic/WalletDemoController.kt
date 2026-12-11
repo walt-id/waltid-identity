@@ -1256,33 +1256,12 @@ class WalletDemoController(
         if (!_state.compareAndSet(current, current.copy(operation = WalletOperationState.Receiving))) return
 
         receiveJob = scope.launch(dispatcher) {
-            suspend fun checkSetup(failure: Throwable, retrying: Boolean): Boolean {
-                val holders = wallet.holdersAfterSetupFailure(session.id, failure)
-                currentCoroutineContext().ensureActive()
-                if (issuanceSession.value != active) return false
-                if (holders == null && !issuanceSession.compareAndSet(active, null)) return false
-                val resume = retrying && holders == HolderSelection.Accepted
-                val review = holders?.let { preview.copy(holders = it) }
-                val currentRequest = updateIfCurrent(request, WalletOperationState.Receiving) {
-                    val updated = it.copy(offerPreview = review)
-                    if (resume) updated else updated.withFailedOperation(
-                        WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, failure), WalletDemoTab.Receive,
-                    )
-                }
-                if (holders == null) runCatching { wallet.cancelIssuance(session.id) }
-                return resume && currentRequest
-            }
-
-            val pending = preview.holders as? HolderSelection.CheckAgain
-            if (pending != null && !checkSetup(pending.failure, retrying = true)) return@launch
             try {
                 if (preview.awaitingSigning) {
                     completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id), preview.signingReview)
                     return@launch
                 }
-                val credentials = if (preview.selectionLocked) null else {
-                    preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
-                }
+                val credentials = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
                 when (session.grant) {
                     WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                         if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.Submitted))) return@launch
@@ -1300,11 +1279,21 @@ class WalletDemoController(
                 throw cancellation
             } catch (error: Throwable) {
                 if (session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning) {
-                    checkSetup(error, retrying = false)
-                } else {
-                    updateIfCurrent(request, WalletOperationState.Receiving) {
-                        it.withFailedOperation(WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error), WalletDemoTab.Receive)
+                    val state = readIssuanceReviewState { wallet.issuanceReviewState(session.id) }
+                    currentCoroutineContext().ensureActive()
+                    if (issuanceSession.value != active) return@launch
+                    if (state == IssuanceReviewState.Unavailable) {
+                        if (!issuanceSession.compareAndSet(active, null)) return@launch
+                        updateIfCurrent(request, WalletOperationState.Receiving) { it.copy(offerPreview = null) }
+                        runCatching { wallet.cancelIssuance(session.id) }
+                    } else {
+                        updateIfCurrent(request, WalletOperationState.Receiving) {
+                            it.copy(offerPreview = preview.copy(selectionLocked = state != IssuanceReviewState.Editable))
+                        }
                     }
+                }
+                updateIfCurrent(request, WalletOperationState.Receiving) {
+                    it.withFailedOperation(WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error), WalletDemoTab.Receive)
                 }
             }
         }
@@ -1447,10 +1436,16 @@ class WalletDemoController(
                     issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.ReviewingOffer))
                 }
                 val progress = signingReview ?: outcome
+                val reviewState = if (!outcome.offerConsumed && signingReview == null &&
+                    active.session.grant == WalletDemoIssuanceGrant.PreAuthorizedCode
+                ) readIssuanceReviewState { wallet.issuanceReviewState(active.session.id) }
+                else IssuanceReviewState.Editable
+                currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
                         offerPreview = if (outcome.offerConsumed) null
-                            else it.offerPreview?.afterFailure(outcome, signingReview),
+                            else it.offerPreview?.copy(signingReview = signingReview,
+                                selectionLocked = reviewState != IssuanceReviewState.Editable),
                         authorizationRequestUrl = null,
                         requestDrafts = if (outcome.offerConsumed) it.requestDrafts.copy(txCode = "") else it.requestDrafts,
                         deferredCredentials = (it.deferredCredentials + outcome.deferredCredentials)

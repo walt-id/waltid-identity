@@ -83,13 +83,30 @@ class SigningIdentityManagerTest {
             source.provider.failStore = false
             val original = assertIs<SigningIdentityOperationResult.Active>(source.wallet.signingIdentity.resumePending(pending.identityId)).identity
             assertEquals(1, sourceNotifications)
+            val backup = recordJson.decodeFromString<RecoveryRecord>(source.provider.records.getValue(original.id).decodeToString())
+            assertEquals(2, backup.version)
+            assertNull(backup.did)
+            assertFailsWith<IllegalArgumentException> { backup.copy(version = 1).privateKey() }
             var destinationNotifications = 0
             Fixture(provider = source.provider, onRegistryChanged = { destinationNotifications++ }).use { destination ->
                 val restore = destination.wallet.signingIdentity.restorationOptions(destination.wallet.signingIdentity.discoverRecovery().candidates.single()).single()
                 val restored = assertIs<SigningIdentityOperationResult.Active>(destination.wallet.signingIdentity.restore(restore)).identity
                 assertEquals(original.publicJwk, restored.publicJwk)
+                assertNull(restored.did)
                 assertEquals(1, destinationNotifications)
             }
+        }
+    }
+
+    @Test fun `an explicit issuance key is checked for ownership without requiring an active identity`() = runTest {
+        Fixture().use { fixture ->
+            val wallet = fixture.wallet
+            assertIs<SigningIdentityState.Absent>(wallet.signingIdentity.state())
+            val request = MobileWalletIssuanceRequest(MobileWalletCredentialOffer.InlineJson("{}"))
+            val missingDefault = assertFailsWith<IllegalStateException> { wallet.startIssuance(request) }
+            assertEquals("The wallet requires an active signing identity", missingDefault.message)
+            val missingOwnedKey = assertFailsWith<IllegalStateException> { wallet.startIssuance(request.copy(keyId = "missing")) }
+            assertEquals("No holder key is available for credential issuance", missingOwnedKey.message)
         }
     }
 
@@ -376,7 +393,7 @@ class SigningIdentityManagerTest {
                 original.copy(publicJwk = original.publicJwk.dropLast(1) + ",\"d\":\"secret\"}"),
                 original.copy(secret = RecoverySecret.Derived(recoveryBase64.encode(ByteArray(32)), "different-domain")),
                 original.copy(format = "unknown-format"),
-                original.copy(version = 2),
+                original.copy(version = 3),
             )
             Fixture(provider = source.provider).use { destination ->
                 val candidate = destination.wallet.signingIdentity.discoverRecovery().candidates.single()

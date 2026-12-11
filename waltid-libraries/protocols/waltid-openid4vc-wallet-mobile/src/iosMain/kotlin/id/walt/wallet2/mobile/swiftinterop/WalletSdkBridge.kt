@@ -35,6 +35,7 @@ import id.walt.wallet2.mobile.ProximityConfiguration
 import id.walt.wallet2.mobile.ProximitySession
 import id.walt.wallet2.mobile.MobileWalletDigitalCredentialCapabilities
 import id.walt.wallet2.mobile.MobileWalletDigitalCredentialResponse
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
@@ -233,9 +234,9 @@ public class WalletSdkBridge private constructor(
     ): WalletBridgeResult<WalletIssuanceBatchSession> =
         walletBridgeCall { operations.startIssuance(request) }
 
-    /** Whether this session retained its holders for another browser setup attempt. */
-    public suspend fun canResumeAuthorizationSetup(sessionId: String): WalletBridgeResult<Boolean> =
-        walletBridgeCall { operations.canResumeAuthorizationSetup(sessionId) }
+    /** Local state of the issuance review. */
+    public suspend fun issuanceReviewState(sessionId: String): WalletBridgeResult<WalletIssuanceReviewState> =
+        walletBridgeCall { operations.issuanceReviewState(sessionId) }
 
     /** Starts the authorization-code browser request for an accepted issuance session. */
     public suspend fun beginAuthorizationIssuance(
@@ -519,7 +520,7 @@ internal interface WalletSdkBridgeOperations {
 
     suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession
 
-    suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean
+    suspend fun issuanceReviewState(sessionId: String): WalletIssuanceReviewState
     suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization
 
     suspend fun continuePreAuthorizedIssuance(
@@ -668,8 +669,8 @@ internal class MobileWalletSdkBridgeOperations(
     override suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession =
         wallet.startIssuance(request)
 
-    override suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean =
-        wallet.canResumeAuthorizationSetup(sessionId)
+    override suspend fun issuanceReviewState(sessionId: String): WalletIssuanceReviewState =
+        wallet.issuanceReviewState(sessionId)
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization =
         wallet.beginAuthorizationIssuance(sessionId, credentials)

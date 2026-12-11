@@ -41,7 +41,7 @@ class IosEncryptedDriverTest {
                 driver.close()
             }
 
-            val failure = assertFailsWith<IllegalStateException> {
+            val failure = assertFailsWith<WalletPersistenceException.RequiredHolderDidDatabase> {
                 factory.createEncryptedDriver(name, key).close()
             }
             assertTrue(failure.message.orEmpty().contains("fresh wallet"))

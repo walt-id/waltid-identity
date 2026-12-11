@@ -275,15 +275,13 @@ class WalletViewModel: ObservableObject {
         return [targets.target] + targets.notAttempted
     }
     var awaitingSigning: Bool { signingReview != nil }
-    private enum HolderSelection: Equatable { case editable, accepted, checkAgain(String) }
-    @Published private var holders = HolderSelection.editable
-    var selectionLocked: Bool { holders != .editable }
+    @Published private(set) var selectionLocked = false
     private enum IssuancePhase { case reviewingOffer, awaitingBrowserReturn, submitted }
     private var issuancePhase = IssuancePhase.reviewingOffer
     private var issuanceSession: IssuanceSession? {
         didSet {
             signingReview = nil
-            holders = .editable
+            selectionLocked = false
             issuancePhase = .reviewingOffer
         }
     }
@@ -1401,10 +1399,6 @@ class WalletViewModel: ObservableObject {
 
         setLoading(WalletStatusText.receivingCredential, tab: .receive, committing: true)
         receiveTask = Task {
-            if case let .checkAgain(message) = holders,
-               !(await checkAuthorizationSetup(session.id, request, message: message, retrying: true)) {
-                return
-            }
             do {
                 if awaitingSigning {
                     let result = try await walletClient.approveSigning(sessionID: session.id)
@@ -1413,7 +1407,7 @@ class WalletViewModel: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
-                let selections = selectionLocked ? nil : (try issuanceSelections(session.offer))
+                let selections = try issuanceSelections(session.offer)
                 switch session.offer.grant {
                 case .preAuthorizedCode:
                     issuancePhase = .submitted
@@ -1440,29 +1434,18 @@ class WalletViewModel: ObservableObject {
                 guard isCurrent(request) else { return }
                 let message = WalletStatusText.failure(WalletStatusText.receiveFailed, error)
                 if session.offer.grant == .authorizationCode && !awaitingSigning {
-                    _ = await checkAuthorizationSetup(session.id, request, message: message, retrying: false)
-                } else {
-                    setError(message, tab: .receive)
+                    let state = try? await walletClient.issuanceReviewState(sessionID: session.id)
+                    guard !Task.isCancelled, isCurrent(request), issuanceSession?.id == session.id else { return }
+                    if state == .unavailable {
+                        cancelIssuanceIfPresent()
+                        offerPreview = nil
+                    } else {
+                        selectionLocked = state != .editable
+                    }
                 }
+                setError(message, tab: .receive)
             }
         }
-    }
-
-    private func checkAuthorizationSetup(_ id: String, _ request: ReceiveRequest, message: String, retrying: Bool) async -> Bool {
-        let retained = try? await walletClient.canResumeAuthorizationSetup(sessionID: id)
-        guard !Task.isCancelled, isCurrent(request), issuanceSession?.id == id else { return false }
-        switch retained {
-        case true?:
-            holders = .accepted
-            if retrying { return true }
-        case false?:
-            cancelIssuanceIfPresent()
-            offerPreview = nil
-        case nil:
-            holders = .checkAgain(message)
-        }
-        setError(message, tab: .receive)
-        return false
     }
 
     func declineOffer() {
@@ -1605,7 +1588,12 @@ class WalletViewModel: ObservableObject {
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error.message), tab: .receive)
                 return
             }
-            if error.canRetryOffer && error.code == .issuerResponse { holders = .accepted }
+            if error.canRetryOffer, let sessionID = issuanceSession?.id {
+                let state = try? await walletClient.issuanceReviewState(sessionID: sessionID)
+                try Task.checkCancellation()
+                guard isCurrent(request), issuanceSession?.id == sessionID else { return }
+                selectionLocked = state != .editable
+            }
             let terminal = !error.canRetryOffer && !error.signingApprovalRequired
             if !error.signingApprovalRequired && pending.isEmpty { issuancePhase = .reviewingOffer }
             deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in

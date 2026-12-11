@@ -30,7 +30,7 @@ protocol WalletClient {
     func credential(id: String) async throws -> Credential?
     func listDeferredIssuance() async throws -> [DeferredCredential]
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession
-    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
     func continueAuthorizationIssuance(sessionID: String, callbackURI: URL) async throws -> IssuanceOutcome
@@ -58,7 +58,7 @@ protocol WalletClient {
 }
 
 extension WalletClient {
-    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool { false }
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState { .unavailable }
     func approveSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
     func declineSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
     func credentialSummaries() async throws -> [CredentialSummary] { try await credentials().map(CredentialSummary.init) }
@@ -167,7 +167,7 @@ final class SDKWalletClient: WalletClient {
 
     func listDeferredIssuance() async throws -> [DeferredCredential] { try await wallet().listDeferredIssuance() }
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession { try await wallet().startIssuance(request) }
-    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool { try await wallet().canResumeAuthorizationSetup(sessionID: sessionID) }
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState { try await wallet().issuanceReviewState(sessionID: sessionID) }
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization { try await wallet().beginAuthorizationIssuance(sessionID: sessionID, credentials: credentials) }
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome { try await wallet().continuePreAuthorizedIssuance(sessionID: sessionID, transactionCode: transactionCode, credentials: credentials) }
     func continueAuthorizationIssuance(sessionID: String, callbackURI: URL) async throws -> IssuanceOutcome { try await wallet().continueAuthorizationIssuance(sessionID: sessionID, callbackURI: callbackURI) }

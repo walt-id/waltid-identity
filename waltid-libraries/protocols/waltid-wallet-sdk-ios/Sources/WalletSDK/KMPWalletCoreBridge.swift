@@ -133,9 +133,15 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return try value.toSwiftIssuanceSession()
     }
 
-    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
-        let result = try await bridge.canResumeAuthorizationSetup(sessionId: sessionID)
-        return try Self.boolValue(result, operation: "check authorization setup")
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState {
+        let result = try await bridge.issuanceReviewState(sessionId: sessionID)
+        let state = try Self.successValue(result, as: Waltid_openid4vc_walletWalletIssuanceReviewState.self,
+            operation: "read issuance review state")
+        switch state {
+        case .editable: return .editable
+        case .accepted: return .accepted
+        default: return .unavailable
+        }
     }
 
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {

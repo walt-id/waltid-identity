@@ -566,6 +566,7 @@ public class SigningIdentityManager internal constructor(
     }
 
     private fun recoveryRecord(record: IdentityRecord, identity: SigningIdentity, key: EncodedKey.Jwk) = RecoveryRecord(
+        version = if (identity.did == null) 2 else 1,
         identityId = identity.id, keyId = identity.keyId, did = identity.did, publicJwk = identity.publicJwk,
         secret = RecoverySecret.Exported(key.data.toByteArray().decodeToString()),
         constraints = recoveryConstraints(record),
