@@ -63,6 +63,8 @@ import id.walt.openid4vci.responses.token.TokenResponseOptions
 import id.walt.openid4vci.responses.token.InvalidTokenCredentialAuthorization
 import id.walt.openid4vci.responses.token.withAuthorizationDetails
 import id.walt.openid4vci.responses.token.withOptions
+import id.walt.openid4vci.responses.credential.CredentialAttestationEvidence
+import id.walt.openid4vci.responses.credential.attestationEvidence
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.openid4vci.responses.credential.CredentialResponseBody
 import id.walt.openid4vci.responses.credential.CredentialResponseHttp
@@ -797,7 +799,10 @@ class DefaultOAuth2Provider(
         if (context != null) deferredClaimError(context, checkStatus = !pending)?.let {
             return deferredResponseFailure(it, context, request.credentialResponseEncryption)
         }
-        return CredentialResponseResult.Success(response.copy(preparedBody = body))
+        return CredentialResponseResult.Success(
+            response.copy(preparedBody = body),
+            attestationEvidence = context?.takeUnless { pending }?.transaction?.accepted?.attestationEvidence(),
+        )
     }
 
     private suspend fun credentialResponseFailure(request: CredentialRequest, error: CredentialError): CredentialResponseResult =

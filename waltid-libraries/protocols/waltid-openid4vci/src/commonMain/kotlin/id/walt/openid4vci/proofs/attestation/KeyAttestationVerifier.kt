@@ -7,7 +7,6 @@ import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
-import id.walt.openid4vci.deferred.AcceptedKeyAttestation
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.ProofTypeMetadata
 import id.walt.openid4vci.proofs.*
@@ -26,28 +25,15 @@ data class VerifiedKeyAttestation(
     val status: VerifiedAttestationStatus? = null,
     /** The registry entry that admitted the attester; null when a configured key or anchor did. */
     val trust: AttestationTrustMatch? = null,
+    /** `key_storage` as validated by [KeyAttestationVerifier]; null when absent or set by another proof verifier. */
+    val keyStorage: List<String>? = null,
+    /** `user_authentication` as validated by [KeyAttestationVerifier]; null when absent or set by another proof verifier. */
+    val userAuthentication: List<String>? = null,
+    /** `certification` as validated by [KeyAttestationVerifier]; null when absent or set by another proof verifier. */
+    val certification: String? = null,
 )
 
 enum class KeyAttestationUsage { JWT_HEADER, STANDALONE_PROOF }
-
-/**
- * The evidence kept after acceptance. [KeyAttestationVerifier] validates the assurance claims, but another proof
- * verifier may not, so they are read leniently: only non-empty strings are kept, anything else is left out.
- */
-internal suspend fun VerifiedKeyAttestation.toAccepted(): AcceptedKeyAttestation = AcceptedKeyAttestation(
-    lifetime = requireNotNull(lifetime) { "Verified key attestation is missing lifetime evidence" },
-    attestedKeyThumbprints = attestedKeys.map { key -> Jwk.sha256Thumbprint(key.exportPublicJwk()) }.toSet(),
-    status = status,
-    keyStorage = payload.stringValues("key_storage"),
-    userAuthentication = payload.stringValues("user_authentication"),
-    certification = (payload["certification"] as? JsonPrimitive)?.nonEmptyString(),
-    trust = trust,
-)
-
-private fun JsonObject.stringValues(name: String): List<String>? =
-    (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.nonEmptyString() }?.distinct()?.ifEmpty { null }
-
-private fun JsonPrimitive.nonEmptyString(): String? = takeIf { it.isString && it.content.isNotBlank() }?.content
 
 /** Common attestation validation with explicit rules for its proof carrier. */
 class KeyAttestationVerifier(
@@ -137,7 +123,7 @@ class KeyAttestationVerifier(
         }
         validateCredentialNonce(payload, context)
         payload.string("nonce")
-        payload.string("certification")
+        val certification = payload.string("certification")
         if ("status" in payload && payload["status"] !is JsonObject) throw invalidCredentialProof("Key attestation status must be an object")
         val storage = payload.strings("key_storage")
         val authentication = payload.strings("user_authentication")
@@ -162,9 +148,13 @@ class KeyAttestationVerifier(
         catch (cause: Exception) { throw invalidCredentialProof(cause.message ?: "Invalid key attestation status reference", cause) }
         val verified = VerifiedKeyAttestation(jwt, header, payload, signer.key, attestedKeys.map {
             restoreAttestedKey(it as? JsonObject ?: throw invalidCredentialProof("Attested keys must be JWK objects"))
-        }, lifetime, status, registryTrust)
-        val decision = try {
-            options.policy?.evaluate(verified, context, configuration) ?: KeyAttestationPolicyDecision.Accepted()
+        }, lifetime, status, registryTrust,
+            keyStorage = storage.toList().ifEmpty { null },
+            userAuthentication = authentication.toList().ifEmpty { null },
+            certification = certification,
+        )
+        val accepted = try {
+            options.policy?.accepts(verified, context, configuration) ?: true
         } catch (e: CancellationException) {
             throw e
         } catch (e: CredentialProofValidationException) {
@@ -172,16 +162,13 @@ class KeyAttestationVerifier(
         } catch (e: Exception) {
             throw KeyAttestationServiceException("Key attestation policy evaluation failed", e)
         }
-        val accepted = when (decision) {
-            is KeyAttestationPolicyDecision.Accepted -> decision.trust?.let { verified.copy(trust = it) } ?: verified
-            KeyAttestationPolicyDecision.Rejected -> throw invalidCredentialProof("Key attestation rejected by issuer policy")
-        }
+        if (!accepted) throw invalidCredentialProof("Key attestation rejected by issuer policy")
         if (!context.deferKeyAttestationStatusValidation) {
             AttestationStatusValidator(options.statusResolver, now).validate(listOf(status))
                 .error()?.let { throw CredentialProtocolException(it) }
         }
         if (!lifetime.keyAttestationValidAt(now())) throw invalidCredentialProof("Key attestation expired during status resolution")
-        return accepted
+        return verified
     }
 
     /** Public material used for the successful signature check, never a second provider lookup. */

@@ -2,6 +2,7 @@ package id.walt.openid4vci.responses.token
 
 import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
 import id.walt.openid4vci.core.TOKEN_TYPE_BEARER
+import id.walt.openid4vci.clientauth.attestation.VerifiedClientAttestation
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.openid4vci.requests.token.AccessTokenRequest
@@ -85,6 +86,11 @@ sealed class AccessTokenResponseResult {
         val request: AccessTokenRequest,
         val response: AccessTokenResponse,
         val credentialAuthorization: TokenCredentialAuthorization? = null,
+        /**
+         * The client attestation the issued access token carries: the one presented at the original grant, also
+         * after a refresh that presented a renewed one. Null when the token carries none.
+         */
+        val clientAttestation: VerifiedClientAttestation? = null,
     ) : AccessTokenResponseResult()
 
     data class Failure(

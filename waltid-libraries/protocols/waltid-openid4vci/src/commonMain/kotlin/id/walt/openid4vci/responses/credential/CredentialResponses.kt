@@ -1,6 +1,5 @@
 package id.walt.openid4vci.responses.credential
 
-import id.walt.openid4vci.attestation.CredentialAttestationEvidence
 import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
 import id.walt.openid4vci.errors.CredentialError
 import id.walt.openid4vci.requests.credential.encryption.CredentialEncryptionProfile
@@ -93,8 +92,10 @@ sealed class CredentialResponseResult {
     data class Success(
         val response: CredentialResponse,
         /**
-         * The wallet attestations the request was accepted with, set by the provider's credential response.
-         * Null when the request carried none.
+         * The wallet attestations the request was accepted with. The provider sets it on a response that issues
+         * credentials, from `createCredentialResponse` or from `createDeferredCredentialResponse` when it delivers a
+         * deferred transaction's credentials. Null when the request carried no attestation and on a response that
+         * only defers issuance.
          */
         val attestationEvidence: CredentialAttestationEvidence? = null,
     ) : CredentialResponseResult()

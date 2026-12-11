@@ -64,9 +64,9 @@ class X509TrustRegistryClientAttestationVerifierTest {
         assertEquals(pki.leafKey.exportPublicJwkObject(), verified.publicJwk)
         assertEquals(
             AttestationTrustMatch(
-                decision = TrustDecisionCode.TRUSTED, sourceId = "wallet-provider-lote",
-                sourceAuthenticity = AuthenticityState.AUTHENTICATED, entityId = "wallet-provider",
-                entityName = "Wallet Provider", entityType = TrustedEntityType.WALLET_PROVIDER,
+                decision = "TRUSTED", sourceId = "wallet-provider-lote",
+                sourceAuthenticity = "AUTHENTICATED", entityId = "wallet-provider",
+                entityName = "Wallet Provider", entityType = "WALLET_PROVIDER",
             ),
             verified.trust,
         )

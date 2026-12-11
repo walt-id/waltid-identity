@@ -43,36 +43,37 @@ internal fun parseX5cCertificate(element: JsonElement): X509Certificate? {
     }
 }
 
-private val leafKeyRuntime = CryptoRuntime(defaultSoftwareKeyProviders())
+internal val leafKeyRuntime = CryptoRuntime(defaultSoftwareKeyProviders())
 
 /**
  * Verifies [jwt] with the public key of the parsed x5c [leaf] and returns that key as the signer, for later
- * status checks. Only the leaf and `alg` are used, so other header members such as `kid` cannot redirect or
- * break the key lookup.
+ * status checks and trust decisions; any failure goes to [reject]. Only the leaf and `alg` are used, so other header
+ * members such as `kid` cannot redirect or break the key lookup.
  */
-internal suspend fun verifyClientAttestationLeafSignature(
+internal suspend inline fun verifyClientAttestationLeafSignature(
     jwt: String,
     header: JsonObject,
     leaf: X509Certificate,
-): ClientAttestationVerificationResult {
+    reject: (ClientAttestationVerificationResult.Rejected) -> Nothing,
+): ClientAttestationVerificationResult.VerifiedWithSigner {
     val leafKey = try {
         leaf.restoreSubjectPublicKey(leafKeyRuntime)
     } catch (cause: CancellationException) {
         throw cause
     } catch (_: Exception) {
-        return ClientAttestationVerificationResult.Rejected("Client attestation certificate key is invalid")
+        reject(ClientAttestationVerificationResult.Rejected("Client attestation certificate key is invalid"))
     }
     val algorithm = runCatching {
         JwsAlgorithm.parse(requireNotNull(header["alg"]?.jsonPrimitive?.contentOrNull))
     }.getOrElse {
-        return ClientAttestationVerificationResult.Rejected("Client attestation algorithm is invalid")
+        reject(ClientAttestationVerificationResult.Rejected("Client attestation algorithm is invalid"))
     }
     try {
         CompactJws.verify(jwt, leafKey, algorithm)
     } catch (cause: CancellationException) {
         throw cause
     } catch (_: Throwable) {
-        return ClientAttestationVerificationResult.Rejected("Client attestation signature is invalid")
+        reject(ClientAttestationVerificationResult.Rejected("Client attestation signature is invalid"))
     }
     return ClientAttestationVerificationResult.VerifiedWithSigner(leafKey.exportPublicJwkObject())
 }

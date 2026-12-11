@@ -283,6 +283,7 @@ class RefreshTokenTokenEndpoint(
             AccessTokenResponseResult.Success(
                 request = updatedRequest,
                 credentialAuthorization = credentialAuthorization,
+                clientAttestation = readSessionClientAttestation(session),
                 response = AccessTokenResponse(
                     accessToken = accessToken,
                     tokenType = updatedRequest.accessTokenType(),

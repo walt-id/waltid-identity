@@ -10,6 +10,7 @@ import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.proofs.CredentialProofValidationContext
 import id.walt.openid4vci.proofs.CredentialProofValidationException
 import id.walt.openid4vci.proofs.attestation.KeyAttestationConfig
+import id.walt.openid4vci.proofs.attestation.KeyAttestationPolicy
 import id.walt.openid4vci.proofs.attestation.KeyAttestationServiceException
 import id.walt.openid4vci.proofs.attestation.KeyAttestationTrustResolver
 import id.walt.openid4vci.proofs.attestation.KeyAttestationVerificationMethod
@@ -59,12 +60,19 @@ class KeyAttestationTrustRegistryTest {
 
         assertEquals(
             AttestationTrustMatch(
-                decision = TrustDecisionCode.TRUSTED, sourceId = "wallet-provider-lote", sourceFamily = SourceFamily.LOTE,
-                sourceAuthenticity = AuthenticityState.AUTHENTICATED, entityId = "wallet-provider", entityName = "Wallet Provider",
-                entityType = TrustedEntityType.WALLET_PROVIDER, serviceId = "wallet-service",
+                decision = "TRUSTED", sourceId = "wallet-provider-lote", sourceFamily = "LOTE",
+                sourceAuthenticity = "AUTHENTICATED", entityId = "wallet-provider", entityName = "Wallet Provider",
+                entityType = "WALLET_PROVIDER", serviceId = "wallet-service",
             ),
             verified.trust,
         )
+        // An issuer policy only accepts or rejects; it cannot drop or replace the registry's match.
+        val withPolicy = verify(
+            attestation(pki),
+            KeyAttestationConfig(method()).toVerificationOptions(trustEvaluator = RecordingTrustEvaluator { decision })
+                .copy(policy = KeyAttestationPolicy { _, _, _ -> true }),
+        )
+        assertEquals(verified.trust, withPolicy.trust)
         val request = evaluator.requests.single()
         assertEquals(TrustPurpose.ISSUER_WUA_SIGNER, request.purpose)
         assertEquals(TrustSubject.CertificateChain(pki.chainBase64), request.subject)

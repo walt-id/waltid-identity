@@ -80,24 +80,6 @@ fun interface KeyAttestationPolicy {
         context: CredentialProofValidationContext,
         configuration: CredentialConfiguration,
     ): Boolean
-
-    /**
-     * The decision [KeyAttestationVerifier] applies. Override it to report the registry entry that admitted the
-     * attester. The default delegates to [accepts].
-     */
-    suspend fun evaluate(
-        attestation: VerifiedKeyAttestation,
-        context: CredentialProofValidationContext,
-        configuration: CredentialConfiguration,
-    ): KeyAttestationPolicyDecision =
-        if (accepts(attestation, context, configuration)) KeyAttestationPolicyDecision.Accepted()
-        else KeyAttestationPolicyDecision.Rejected
-}
-
-sealed interface KeyAttestationPolicyDecision {
-    /** [trust] names the registry entry that admitted the attester, when the policy consulted one. */
-    data class Accepted(val trust: AttestationTrustMatch? = null) : KeyAttestationPolicyDecision
-    data object Rejected : KeyAttestationPolicyDecision
 }
 
 data class KeyAttestationVerificationOptions(

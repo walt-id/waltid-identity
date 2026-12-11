@@ -13,7 +13,7 @@ import id.walt.crypto2.jose.Jwk
 import id.walt.openid4vci.Session
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding
 import id.walt.openid4vci.proofs.attestation.restoreAttestedKey
-import id.walt.openid4vci.proofs.attestation.toAccepted
+import id.walt.openid4vci.deferred.toAccepted
 import id.walt.openid4vci.requests.credential.encryption.CredentialResponseEncryptionParameters
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject

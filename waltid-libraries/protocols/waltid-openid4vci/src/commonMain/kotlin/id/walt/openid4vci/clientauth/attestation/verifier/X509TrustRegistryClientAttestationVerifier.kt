@@ -48,13 +48,7 @@ class X509TrustRegistryClientAttestationVerifier(
         if (!certificateChain.isOneLeafFirstChain()) {
             return ClientAttestationVerificationResult.Rejected("Client attestation x5c must contain one leaf-first certificate chain")
         }
-        val verified = when (val result = verifyClientAttestationLeafSignature(jwt, header, certificateChain.first())) {
-            is ClientAttestationVerificationResult.VerifiedWithSigner -> result
-            is ClientAttestationVerificationResult.Rejected -> return result
-            // Never skip the registry: a leaf check must name the key that verified the signature.
-            ClientAttestationVerificationResult.Verified ->
-                throw ClientAttestationServiceException("Client attestation leaf check returned no signer")
-        }
+        val verified = verifyClientAttestationLeafSignature(jwt, header, certificateChain.first()) { return it }
 
         val evaluator = evaluator
             ?: throw ClientAttestationServiceException("Client attestation trust registry is not configured for this issuer")

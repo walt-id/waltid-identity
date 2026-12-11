@@ -5,7 +5,8 @@ import id.walt.openid4vci.clientauth.attestation.verifiedClientAttestation
 import id.walt.openid4vci.deferred.AcceptedKeyAttestation
 import id.walt.openid4vci.proofs.VerifiedAttestationProof
 import id.walt.openid4vci.proofs.attestation.VerifiedKeyAttestation
-import id.walt.trust.model.TrustDecisionCode
+import id.walt.openid4vci.responses.credential.CredentialAttestationEvidence
+import id.walt.openid4vci.responses.credential.attestationEvidence
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -44,7 +45,7 @@ class AttestationEvidenceCompatibilityTest {
         assertFalse("trust" in Json.encodeToJsonElement(anchored).jsonObject)
 
         val trusted = anchored.copy(
-            trust = AttestationTrustMatch(TrustDecisionCode.TRUSTED, sourceId = "wallet-provider-lote", entityId = "wallet-provider"),
+            trust = AttestationTrustMatch("TRUSTED", sourceId = "wallet-provider-lote", entityId = "wallet-provider"),
         )
         val claims = JsonObject(mapOf("walt_client_attestation" to Json.encodeToJsonElement(trusted)))
         assertEquals(trusted, claims.verifiedClientAttestation())
@@ -70,10 +71,35 @@ class AttestationEvidenceCompatibilityTest {
         ).jsonObject
         val stored = """{"lifetime":{"issuedAt":1,"expiresAt":2,"clockSkewSeconds":60},""" +
             """"attestedKeyThumbprints":["thumbprint"],"trust":$laterTrust,"laterField":"x"}"""
-        val trust = AttestationTrustMatch(TrustDecisionCode.TRUSTED, entityId = "wallet-provider")
+        val trust = AttestationTrustMatch("TRUSTED", entityId = "wallet-provider")
 
         assertEquals(trust, assertNotNull(claims.verifiedClientAttestation()).trust)
         assertEquals(trust, Json.decodeFromString(AcceptedKeyAttestation.serializer(), stored).trust)
+    }
+
+    @Test
+    fun `codes and nested evidence fields added by a later version still decode`() {
+        val laterTrust = """{"decision":"TRUSTED_WITH_CONDITIONS","sourceFamily":"LATER_FAMILY",""" +
+            """"sourceAuthenticity":"LATER_STATE","entityType":"LATER_ENTITY_TYPE"}"""
+        val laterStatus = """{"capturedAt":5,"policy":{},"reference":{"uri":"https://wallet.example/status/1","index":3,"laterField":1},""" +
+            """"laterField":2}"""
+        val laterLifetime = """{"issuedAt":1,"expiresAt":2,"clockSkewSeconds":60,"laterField":3}"""
+        val claims = Json.parseToJsonElement(
+            """{"walt_client_attestation":{"subject":"wallet","confirmationJwk":{"kty":"EC"},"lifetime":$laterLifetime,""" +
+                """"status":$laterStatus,"trust":$laterTrust}}""",
+        ).jsonObject
+        val stored = """{"lifetime":$laterLifetime,"attestedKeyThumbprints":["thumbprint"],"status":$laterStatus,"trust":$laterTrust}"""
+        val trust = AttestationTrustMatch(
+            "TRUSTED_WITH_CONDITIONS", sourceFamily = "LATER_FAMILY", sourceAuthenticity = "LATER_STATE", entityType = "LATER_ENTITY_TYPE",
+        )
+        val status = VerifiedAttestationStatus(5, AttestationStatusPolicy(), AttestationStatusReference("https://wallet.example/status/1", 3))
+
+        val client = assertNotNull(claims.verifiedClientAttestation())
+        assertEquals(trust, client.trust)
+        assertEquals(status, client.status)
+        assertEquals(lifetime, client.lifetime)
+        val key = Json.decodeFromString(AcceptedKeyAttestation.serializer(), stored)
+        assertEquals(AcceptedKeyAttestation(lifetime, setOf("thumbprint"), status = status, trust = trust), key)
     }
 
     @Test
@@ -104,8 +130,9 @@ class AttestationEvidenceCompatibilityTest {
     }
 
     @Test
-    fun `malformed assurance claims from another proof verifier are left out instead of failing an issued response`() = runTest {
-        val verified = VerifiedKeyAttestation(
+    fun `the report takes the assurances a verifier validated and never reads the raw payload`() = runTest {
+        // Another proof verifier may pass unvalidated claims through; without validated values nothing is reported.
+        val unvalidated = VerifiedKeyAttestation(
             jwt = "unused", header = JsonObject(emptyMap()),
             payload = Json.parseToJsonElement(
                 """{"key_storage":[{"level":"high"},"iso_18045_high","",7],"user_authentication":"iso_18045_high","certification":7}""",
@@ -113,11 +140,15 @@ class AttestationEvidenceCompatibilityTest {
             attesterKey = generateTestP256Key("attester"), attestedKeys = emptyList(), lifetime = lifetime,
         )
 
-        val reported = assertNotNull(attestationEvidence(null, listOf(VerifiedAttestationProof(verified)))).keyAttestations.single()
+        val reported = assertNotNull(attestationEvidence(null, listOf(VerifiedAttestationProof(unvalidated)))).keyAttestations.single()
 
-        assertEquals(listOf("iso_18045_high"), reported.keyStorage)
+        assertNull(reported.keyStorage)
         assertNull(reported.userAuthentication)
         assertNull(reported.certification)
+        val validated = unvalidated.copy(keyStorage = listOf("iso_18045_high"), certification = "https://certification.example/wscd")
+        val reportedValidated = assertNotNull(attestationEvidence(null, listOf(VerifiedAttestationProof(validated)))).keyAttestations.single()
+        assertEquals(listOf("iso_18045_high"), reportedValidated.keyStorage)
+        assertEquals("https://certification.example/wscd", reportedValidated.certification)
     }
 
     @Test

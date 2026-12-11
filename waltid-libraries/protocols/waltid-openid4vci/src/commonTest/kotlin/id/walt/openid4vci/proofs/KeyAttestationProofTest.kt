@@ -24,7 +24,6 @@ import id.walt.crypto2.serialization.BinaryData
 import id.walt.did.dids.DidService
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.openid4vci.*
-import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.handlers.credential.MdocCredentialSigner
@@ -34,6 +33,7 @@ import id.walt.openid4vci.handlers.endpoints.credential.CredentialEndpointHandle
 import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialEndpointHandler
 import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialSigningKey
 import id.walt.openid4vci.metadata.issuer.*
+import id.walt.openid4vci.deferred.toAccepted
 import id.walt.openid4vci.proofs.attestation.*
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
@@ -670,54 +670,36 @@ class KeyAttestationProofTest {
     }
 
     @Test
-    fun `a policy reports the registry match it accepted with and accepted evidence keeps the assurances`() = runTest {
+    fun `accepted evidence keeps the validated assurances and the policy only accepts or rejects`() = runTest {
         val attester = key()
         val holder = key()
         val context = context(attester)
-        val match = AttestationTrustMatch(TrustDecisionCode.TRUSTED, sourceId = "wallet-provider-lote", entityId = "wallet-provider")
-        val evaluating = object : KeyAttestationPolicy {
-            override suspend fun accepts(
-                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
-            ): Boolean = error("evaluate decides")
-
-            override suspend fun evaluate(
-                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
-            ) = KeyAttestationPolicyDecision.Accepted(match)
-        }
         val claims = mapOf(
             "key_storage" to JsonArray(listOf(JsonPrimitive("iso_18045_high"))),
             "user_authentication" to JsonArray(listOf(JsonPrimitive("iso_18045_moderate"))),
             "certification" to JsonPrimitive("https://certification.example/wscd"),
         )
         val request = request(proof(holder, attestation(attester, listOf(holder), claims)))
+        val accepting = KeyAttestationPolicy { _, _, _ -> true }
 
-        val reported = verifier.verify(request, configuration, context.copy(keyAttestation = context.keyAttestation!!.copy(policy = evaluating)))
+        val reported = verifier.verify(request, configuration, context.copy(keyAttestation = context.keyAttestation!!.copy(policy = accepting)))
 
         val attestation = assertNotNull(assertIs<VerifiedJwtProof>(reported.proofs.single()).keyAttestation)
-        assertEquals(match, attestation.trust)
+        assertEquals(listOf("iso_18045_high"), attestation.keyStorage)
+        assertEquals(listOf("iso_18045_moderate"), attestation.userAuthentication)
+        assertEquals("https://certification.example/wscd", attestation.certification)
+        // A configured key admitted the attester, so there is no registry match.
+        assertNull(attestation.trust)
         val accepted = attestation.toAccepted()
         assertEquals(listOf("iso_18045_high"), accepted.keyStorage)
         assertEquals(listOf("iso_18045_moderate"), accepted.userAuthentication)
         assertEquals("https://certification.example/wscd", accepted.certification)
-        assertEquals(match, accepted.trust)
         assertEquals(setOf(Jwk.sha256Thumbprint(holder.exportPublicJwk())), accepted.attestedKeyThumbprints)
 
-        // A policy written against accepts() still decides; a configured key admits the attester without a match.
-        val legacy = verifier.verify(
-            request, configuration, context.copy(keyAttestation = context.keyAttestation.copy(policy = KeyAttestationPolicy { _, _, _ -> true })),
-        )
-        assertNull(assertNotNull(assertIs<VerifiedJwtProof>(legacy.proofs.single()).keyAttestation).trust)
-        val rejecting = object : KeyAttestationPolicy {
-            override suspend fun accepts(
-                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
-            ): Boolean = true
-
-            override suspend fun evaluate(
-                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
-            ) = KeyAttestationPolicyDecision.Rejected
-        }
         assertFailsWith<CredentialProofValidationException> {
-            verifier.verify(request, configuration, context.copy(keyAttestation = context.keyAttestation.copy(policy = rejecting)))
+            verifier.verify(
+                request, configuration, context.copy(keyAttestation = context.keyAttestation.copy(policy = KeyAttestationPolicy { _, _, _ -> false })),
+            )
         }
     }
 
