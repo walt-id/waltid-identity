@@ -27,8 +27,7 @@ public struct SharingReviewScreen: View {
     private let paymentReview: PaymentReviewState
     private let onToggleCredential: (PresentationCredentialSelection) -> Void
     private let onToggleDisclosure: (Set<PresentationDisclosureSelection>) -> Void
-    private let reviewsCredentialStatus: Bool
-    private let onSubmit: ([String: String]?) -> Void
+    private let onSubmit: ([String: String]) -> Void
     private let requestIdentity: AnyHashable
     private let onReject: (() -> Void)?
     private let onCancel: () -> Void
@@ -47,18 +46,16 @@ public struct SharingReviewScreen: View {
         review: SharingReviewModel?,
         selection: SharingSelection,
         selectionComplete: Bool,
-        reviewsCredentialStatus: Bool = true,
         failure: String? = nil,
         isSubmitting: Bool = false,
         paymentReview: PaymentReviewState = .notRequired,
         onToggleCredential: @escaping (PresentationCredentialSelection) -> Void,
         onToggleDisclosure: @escaping (Set<PresentationDisclosureSelection>) -> Void,
-        onSubmit: @escaping ([String: String]?) -> Void,
+        onSubmit: @escaping ([String: String]) -> Void,
         onReject: (() -> Void)? = nil,
         onCancel: @escaping () -> Void,
         statusNotice: String? = nil
     ) {
-        self.reviewsCredentialStatus = reviewsCredentialStatus
         self.statusNotice = statusNotice
         self.title = title
         self.requestIdentity = requestIdentity
@@ -77,38 +74,24 @@ public struct SharingReviewScreen: View {
 
     public var body: some View {
         WalletNavigationContainer {
-            WalletReviewScaffold(showsActions: review != nil || failure != nil) {
+            WalletReviewScaffold(showsActions: review != nil && failure == nil) {
                 content
             } actions: {
                 if let review, failure == nil {
                     let ready = selectionComplete && renderedOptions == review.credentialOptions
-                    if reviewsCredentialStatus {
-                        ReviewActions(
-                            gate: submission,
-                            selectionComplete: ready,
-                            isLoading: isSubmitting,
-                            reviewKey: SharingSubmissionKey(requestIdentity: requestIdentity, review: review, selection: selection),
-                            credentialStatuses: statusUI.selectedStatuses(review: review, selection: selection),
-                            onSubmit: onSubmit,
-                            onReject: onReject,
-                            onCancel: onCancel,
-                            paymentReview: paymentReview, isPayment: review.request.hasPaymentTransaction,
-                            showCancelWithReject: false
-                        )
-                    } else {
-                        WalletActions(
-                            primary: WalletAction(String(localized: "Share", bundle: .module), enabled: ready && !isSubmitting,
-                                identifier: WalletAccessibilityID.presentationSubmitButton) { onSubmit(nil) },
-                            secondary: WalletAction(String(localized: "Cancel", bundle: .module), enabled: !isSubmitting,
-                                identifier: WalletAccessibilityID.presentationCancelButton, perform: onCancel)
-                        )
-                    }
-                } else if let failure {
-                    VStack(alignment: .leading) {
-                        Text(failure).font(.subheadline).foregroundStyle(.red)
-                        Button(String(localized: "Close", bundle: .module), action: onCancel)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ReviewActions(
+                        gate: submission,
+                        selectionComplete: ready,
+                        isLoading: isSubmitting,
+                        reviewKey: SharingSubmissionKey(requestIdentity: requestIdentity, review: review, selection: selection),
+                        credentialStatuses: statusUI.selectedStatuses(review: review, selection: selection),
+                        onSubmit: onSubmit,
+                        onReject: onReject,
+                        onCancel: onCancel,
+                        paymentReview: paymentReview, isPayment: review.request.hasPaymentTransaction,
+                        unsignedStatusPaymentAction: review.request.unsignedStatusPaymentAction(payment: paymentReview),
+                        showCancelWithReject: false
+                    )
                 }
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
@@ -122,9 +105,10 @@ public struct SharingReviewScreen: View {
     private var content: some View {
         ReviewChangedNotice(submission)
         if let statusNotice { Text(statusNotice).font(.footnote).foregroundStyle(.secondary) }
-        if failure != nil {
+        if let failure {
             Label("Unable to share", systemImage: "exclamationmark.shield")
                 .font(.headline).accessibilityIdentifier(WalletAccessibilityID.presentationError)
+            Text(failure).font(.subheadline).foregroundStyle(.red)
         } else if let review {
             SharingReviewView(
                 review: review,
@@ -138,8 +122,8 @@ public struct SharingReviewScreen: View {
                 onCancel: onCancel,
                 compact: true,
                 showActions: false,
-                showsCredentialStatus: reviewsCredentialStatus,
-                paymentReview: paymentReview
+                paymentReview: paymentReview,
+                requestIdentity: requestIdentity
             )
         } else {
             // No request content is shown while preparing: what a request asks for is only known once

@@ -83,6 +83,7 @@ fun WalletDemoSharingReviewScreen(
         reviewKey = listOf(owner, state),
         credentialStatuses = selectedReviewStatuses(information, selection.credentials, reviewed ?: statuses),
         paymentReview = paymentReview,
+        paymentTransactions = (state.information as? WalletDemoClaimReview.Ready)?.review?.transactions ?: review.request.transactionData,
         isPayment = review.request.transactionData.any { it.isPaymentTransaction },
         enabled = enabled, selectionComplete = selectionComplete, onSubmit = submit,
     )

@@ -3,6 +3,7 @@ package id.walt.walletdemo.compose.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import id.walt.walletdemo.compose.logic.ClaimGroup
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentReview
 import id.walt.walletdemo.compose.logic.consent
 import id.walt.walletdemo.compose.logic.canConfirm
@@ -26,6 +27,7 @@ internal fun rememberSharingSubmission(
     presentation: ReviewActionPresentation = ReviewActionPresentation.Sharing,
     paymentReview: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
     isPayment: Boolean = false,
+    paymentTransactions: List<ClaimGroup> = emptyList(),
     submitLabelOverride: String? = null,
 ): ReviewedSubmission {
     val revisions = credentialStatuses.reviewedRevisions(LocalCredentialStatusUi.current.snapshot)
@@ -33,7 +35,7 @@ internal fun rememberSharingSubmission(
     val submitLabel = sharingSubmitLabel(presentation, paymentReview, isPayment, submitLabelOverride)
     return rememberReviewedSubmission(listOf(LocalCredentialStatusUi.current.contextKey, reviewKey,
         LocalCredentialStatusUi.current.snapshot.reviewEpoch),
-        credentialStatuses, paymentReview, canSubmit, revisions, submitLabel,
+        credentialStatuses, paymentReview, paymentTransactions, canSubmit, revisions, submitLabel,
         ordinarySharing = presentation == ReviewActionPresentation.Sharing && !isPayment && paymentReview.consent == null,
         onSubmit = onSubmit)
 }

@@ -10,19 +10,15 @@ data class SharingInformationField internal constructor(
     val alwaysIncluded: Boolean,
     val optionalSelections: Set<WalletDemoPresentationDisclosureSelection>,
     val selections: Set<WalletDemoPresentationDisclosureSelection>,
-) {
-    /** Keep the namespace and element distinct even when either name contains periods. */
-    val annexCElement: String? = retention?.let { item.pathComponents.joinToString(" / ") }
-}
+)
 
 /** Parsed once per option, independently of the user's changing selection. */
 data class SharingCredentialInformation(
     val option: WalletDemoPresentationCredentialOption,
     val summary: CredentialCardDisplayData,
     val fields: List<SharingInformationField>,
-) {
-    val additionalInformationLabels: List<String> = fields.filter { it.alwaysIncluded }.map { it.item.label }.distinct()
-}
+    val additionalInformationLabels: List<String> = fields.filter { it.alwaysIncluded }.map { it.item.label }.distinct(),
+)
 
 data class SharingInformationGroup(
     val options: List<WalletDemoPresentationCredentialOption>,
@@ -54,15 +50,21 @@ fun WalletDemoPresentationCredentialOption.toSharingInformation(
     includeDisclosures: Boolean = true,
 ): SharingCredentialInformation {
     val summary = toCredentialSummary().toCardDisplayData(preferredLocales)
-    if (!includeDisclosures) return SharingCredentialInformation(this, summary, emptyList())
-
     val metadata = StoredCredentialMetadataParser.claims(metadataJson, preferredLocales, format)
+    if (!includeDisclosures) {
+        val extra = disclosures.filter { !it.requested && !it.selectivelyDisclosable }.mapNotNull { disclosure ->
+            val path = disclosurePathExpression(disclosure.path, format)
+            if (isCredentialSummaryClaim(path.segments, format)) null
+            else bestClaimMetadata(metadata, path, format)?.value?.displayName ?: disclosure.label
+        }
+        return SharingCredentialInformation(this, summary, emptyList(), extra.distinct())
+    }
     val fields = disclosures.mapIndexedNotNull { index, disclosure ->
         val path = disclosurePathExpression(disclosure.path, format).segments
         if (!disclosure.requested && isCredentialSummaryClaim(path, format)) return@mapIndexedNotNull null
         val item = disclosure.toClaimItem(index, format, metadata)
         val selection = WalletDemoPresentationDisclosureSelection(queryId, credentialId, disclosure.path)
-        SharingInformationField(item, disclosure.intentToRetain?.retentionIntent(), path,
+        SharingInformationField(item, if (format == "mso_mdoc") disclosure.intentToRetain.retentionIntent() else null, path,
             included = !disclosure.selectivelyDisclosable || disclosure.required,
             alwaysIncluded = !disclosure.requested,
             optionalSelections = if (disclosure.selectable) setOf(selection) else emptySet(),

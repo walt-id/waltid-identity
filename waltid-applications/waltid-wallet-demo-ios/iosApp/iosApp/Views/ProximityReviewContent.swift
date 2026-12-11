@@ -4,6 +4,7 @@ import WalletSDK
 import WalletDemoIdentityDocumentSupport
 
 struct ProximityReviewContent: View {
+    @Environment(\.reviewVerifierInitiallyExpanded) private var initiallyExpanded
     let review: ProximityReview
     let selections: [ProximityDocumentSelection]
     let credentialSummaries: [CredentialSummary]
@@ -19,8 +20,8 @@ struct ProximityReviewContent: View {
         VStack(alignment: .leading, spacing: 16) {
             ProximityReaderMetadataCard(
                 review: review,
-                credentialDetailsByID: credentialDetailsByID
-            )
+                credentialDetailsByID: credentialDetailsByID, isExpanded: initiallyExpanded
+            ).id(review.reviewID)
 
             ForEach(review.useCases) { useCase in
                 ReviewMetadataSection(title: String(localized: "Reader-stated purpose")) {
@@ -63,20 +64,30 @@ struct ProximityReviewContent: View {
                     }
                 }
             }
-            WalletSection("Information to share") {
+            let intents = Set(selections.flatMap { selection -> [ClaimRetentionIntent] in
+                guard let document = review.documents.first(where: { $0.requestIndex == selection.requestIndex }),
+                      let credential = document.credentialOptions.first(where: { $0.credentialID == selection.credentialID }) else { return [] }
+                return credential.requestedElements.compactMap { element in
+                    guard selection.disclosedElements.contains(where: {
+                        $0.namespace == element.namespace && $0.elementIdentifier == element.elementIdentifier
+                    }) else { return nil }
+                    return ClaimRetentionIntent(element.intentToRetain)
+                }
+            })
+            WalletSection("Information to share", subtitle: ClaimRetentionIntent.summary(intents, reader: true)) {
                 VStack(spacing: 0) {
                     ForEach(review.documents) { document in
                         if let selection = selections.first(where: { $0.requestIndex == document.requestIndex }),
                            let credential = document.credentialOptions.first(where: { $0.credentialID == selection.credentialID }) {
                             ProximityInformationGroup(document: document, credential: credential, selection: selection,
                                 details: credentialDetailsByID[credential.credentialID], onToggleElement: onToggleElement,
-                                enabled: enabled)
+                                showsRetention: intents.count > 1, showsCredentialTitle: selections.count > 1, enabled: enabled)
                         }
                     }
                 }
             }.accessibilityIdentifier("review-information-to-share")
 
-            ProximityProofDetails(review: review, selectedIDs: selections.map(\.credentialID))
+            ProximityApplicationAuthorizations(review: review, selectedIDs: selections.map(\.credentialID))
 
             if allowContinuation { Toggle(
                 isOn: Binding(
@@ -110,13 +121,11 @@ extension CredentialDetails {
     }
 }
 
-struct ProximityProofDetails: View {
+struct ProximityApplicationAuthorizations: View {
     let review: ProximityReview
     let selectedIDs: [String]
 
     var body: some View {
-        Text("The reader also gets the issuer’s signature, your device public key and proof that this wallet holds the matching key.")
-            .font(.footnote)
         ForEach(review.applicationAuthorizations, id: \.profileID) { authorization in
             ReviewMetadataSection(title: authorization.displayTitle) {
                 Text("Validated application request").font(.headline)

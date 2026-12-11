@@ -90,6 +90,6 @@ internal fun ProximityDisclosureSummary(review: ProximityReview, submission: Pro
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
-        ProximityProofDetails(review, submission.documents.map { it.credentialId })
+        ProximityApplicationAuthorizations(review, submission.documents.map { it.credentialId })
     }
 }

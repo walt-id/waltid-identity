@@ -147,4 +147,10 @@ private fun issuanceProgressSummary(saved: Int, pending: Int, failed: Int = 0, n
 fun WalletDemoIssuanceOutcome.Failed.messageWithProgress(): String =
     partialProgressSummary()?.let { "$message\n$it" } ?: message
 
-internal expect fun platformWalletFailureMessage(error: Throwable): String?
+/** Offer preparation hasn't submitted a request. Its recovery action can safely refer to reopening the link. */
+fun offerPreparationMessage(error: Throwable): String = when (error) {
+    is WalletDemoProviderActionRequired -> error.instruction
+    else -> platformWalletFailureMessage(error, openingOffer = true) ?: "Could not open this credential offer. Try again or contact the issuer."
+}
+
+internal expect fun platformWalletFailureMessage(error: Throwable, openingOffer: Boolean = false): String?

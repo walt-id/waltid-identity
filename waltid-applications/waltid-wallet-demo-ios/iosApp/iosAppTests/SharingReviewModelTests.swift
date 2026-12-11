@@ -41,7 +41,7 @@ final class SharingReviewModelTests: XCTestCase {
             XCTAssertEqual(address.children.map(\.label), Array(labels.dropFirst()))
             XCTAssertEqual(address.children[1].reason, "Shared with \(labels[1])")
             XCTAssertEqual(address.children[1].choice?.item.label, labels[2])
-            XCTAssertEqual(address.children[1].choice?.forcedReason, "Included with \(labels[1])")
+            XCTAssertEqual(address.children[1].choice?.forcedReason, "Shared with \(labels[1])")
             XCTAssertEqual(address.children[2].choice?.item.label, labels[3])
             XCTAssertTrue(address.children[2].contextOnly)
         }
@@ -159,7 +159,7 @@ final class SharingReviewModelTests: XCTestCase {
             XCTAssertEqual(statusRow.choice?.selection, firstChoice)
             XCTAssertEqual(statusRow.choice?.selected, false)
             XCTAssertEqual(statusRow.choice?.included, sharedBySecond)
-            XCTAssertEqual(statusRow.choice?.status, sharedBySecond ? "Included by another selected requirement" : "Not shared")
+            XCTAssertEqual(statusRow.choice?.status, sharedBySecond ? "Shared by another selected requirement" : "Not shared")
             if sharedBySecond {
                 XCTAssertNil(statusRow.value)
                 let secondContribution = try XCTUnwrap(review.contributions.first { $0.id == second.selection.id })
@@ -210,7 +210,7 @@ final class SharingReviewModelTests: XCTestCase {
             XCTAssertNil(status.value)
             XCTAssertEqual(status.choice?.selection, .init(queryID: "a", credentialID: "one", path: "second"))
             XCTAssertEqual(status.choice?.selected, false)
-            XCTAssertEqual(status.choice?.status, "Included by another selected requirement")
+            XCTAssertEqual(status.choice?.status, "Shared by another selected requirement")
             let noteRow = try XCTUnwrap(requested.first { $0.path == [.key("details")] }?.children.first)
             XCTAssertTrue(noteRow.contextOnly)
             XCTAssertEqual(noteRow.choice?.selection.queryID, "a")
@@ -243,7 +243,7 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertEqual(before.path, included.path)
         XCTAssertEqual(before.kind, included.kind)
         XCTAssertEqual(before.children.map(\.value), included.children.map(\.value))
-        XCTAssertEqual(included.choice?.status, "Included")
+        XCTAssertEqual(included.choice?.status, "Shared")
         XCTAssertTrue(included.children.allSatisfy { $0.reason == nil })
         XCTAssertEqual(before, after)
     }
@@ -256,7 +256,7 @@ final class SharingReviewModelTests: XCTestCase {
         let address = try XCTUnwrap(nodes.first { $0.label == "Home address" })
         XCTAssertEqual(address.children.map(\.label), ["City", "Country"])
         XCTAssertEqual(address.children.first { $0.label == "Country" }?.reason, "Shared with City")
-        XCTAssertEqual(address.children.first { $0.label == "City" }?.choice?.status, "Included")
+        XCTAssertEqual(address.children.first { $0.label == "City" }?.choice?.status, "Shared")
     }
 
     func testEffectiveReviewFailsClosedForMissingOrNonConcreteIdentityAndStaleCredentialSelection() throws {
@@ -463,26 +463,6 @@ final class SharingReviewModelTests: XCTestCase {
             credentialRequirements: [try .init(options: [["pid"]], required: false)])
         XCTAssertFalse(optional.requiresQuery("pid"))
         XCTAssertTrue(optional.initialSelection().credentials.isEmpty)
-    }
-
-    func testAuthorizerCardNumberUsesSelectorOrderAndCountsEachStoredCardOnce() throws {
-        func card(_ id: String, _ query: String, issuer: String? = nil) throws -> PresentationCredentialOption {
-            try .init(queryID: query, credential: .init(id: id, format: "mso_mdoc", issuer: issuer, label: "Photo ID"))
-        }
-        let first = try card("z-card", "photo")
-        let second = try card("a-card", "photo")
-        let sameAsFirst = try card("z-card", "proof")
-        let knownIssuer = try card("b-card", "photo", issuer: "Example Issuer")
-        let options = [first, second, sameAsFirst, knownIssuer]
-        let details = options.map { CredentialDisplayNormalizer.sharingDetails(for: $0, includeDisclosures: false) }
-        let cards = SharingAuthorizerCard.forOptions(options, details: details)
-
-        XCTAssertEqual(cards[first.selection]?.number, 1)
-        XCTAssertEqual(cards[sameAsFirst.selection]?.number, 1)
-        XCTAssertEqual(cards[second.selection]?.number, 2)
-        XCTAssertTrue(cards[second.selection]?.label.contains("card 2") == true)
-        XCTAssertEqual(cards[knownIssuer.selection]?.number, 3)
-        XCTAssertTrue(cards[knownIssuer.selection]?.label.contains("card 3") == true)
     }
 
     // MARK: - Requester identity
@@ -779,18 +759,41 @@ final class SharingReviewModelTests: XCTestCase {
         let address = PresentationCredentialSelection(queryID: "delivery", credentialID: "home")
         let consent = PaymentConsent(revision: "approved", locale: "en", title: "Review payment", securityHint: nil,
             affirmativeAction: "Pay", denialAction: nil, requiresUnsignedRequestWarning: true, fields: [])
-        let groups = CredentialDisplayNormalizer.reviewedTransactions([
+        let transactions = CredentialDisplayNormalizer.reviewedTransactions([
             .init(type: "urn:example:delivery", displayName: "Delivery", authorizer: address,
                   detailsJSON: #"{"service":"post"}"#, payment: nil, isMdocPayment: false, requiresUnsignedRequestWarning: false),
             .init(type: "urn:eudi:sca:payment:1", displayName: "Payment", authorizer: card,
                   detailsJSON: #"{"payload":{"transaction_id":"omitted"}}"#, payment: consent,
                   isMdocPayment: false, requiresUnsignedRequestWarning: true),
         ])
+        let groups = transactions.map(\.group)
         XCTAssertEqual(groups.compactMap(\.authorizer), [address, card])
+        XCTAssertEqual(transactions.map(\.payment), [.notRequired, .ready(consent)])
+        let legacy = ClaimGroup(id: "legacy", title: "Payment", items: [], transactionType: "org.waltid.transaction-data.payment-authorization")
+        for (state, proof): (PaymentReviewState, PaymentSigningProof) in [(.ready(consent), .issuerInstructed), (.mdoc(unsigned: true), .mdoc)] {
+            let displays = state.displays(transactions: [groups[1], legacy])
+            XCTAssertEqual(displays.map(\.signingProof), [proof, nil])
+            XCTAssertEqual(displays.map(\.requiresUnsignedRequestWarning), [true, false])
+        }
         XCTAssertTrue(groups[0].items.contains { $0.value == .text("post") })
         XCTAssertFalse(groups[1].items.contains { $0.value == .text("omitted") })
         let advertised = try demoTransactionProfiles(advertised: ["urn:eudi:sca:payment:1", "urn:unknown"])
         XCTAssertEqual(advertised, [.payment(allowMdoc: true)])
+    }
+
+    func testCombinedPaymentActionUsesOneVisibleExactAmountAndFallsBackForAmbiguousTerms() throws {
+        let amount = PaymentConsentField(label: "Amount", description: nil, value: "9007199254740993.010", placement: .prominent, path: ["amount"])
+        let currency = PaymentConsentField(label: "Currency", description: nil, value: "EUR", placement: .main, path: ["currency"])
+        let fields = [amount, currency]
+        let payment = try paymentDisplay(fields)
+        XCTAssertEqual(payment.amountAction(), "Pay €9007199254740993.010")
+        for extra in [amount,
+            .init(label: "Estimated", description: nil, value: "true", placement: .omitted, path: ["amount_estimated"]),
+            .init(label: "Repeats", description: nil, value: "monthly", placement: .main, path: ["recurrence", "frequency"])] {
+            XCTAssertNil(try paymentDisplay(fields + [extra]).amountAction())
+        }
+        let hidden = PaymentConsentField(label: "Currency", description: nil, value: "EUR", placement: .omitted, path: ["currency"])
+        XCTAssertNil(try paymentDisplay([amount, hidden]).amountAction())
     }
 
     func testPaymentTimestampPathsPreserveTypedInstantsAndOriginalStrings() throws {
@@ -1066,8 +1069,9 @@ final class SharingReviewModelTests: XCTestCase {
         let groups = review.informationToShare(selection: .init(credentials: [card.selection]), details: [details])
         let fields = try XCTUnwrap(groups.first).fields
         XCTAssertEqual(fields.count, 2)
-        XCTAssertEqual(fields.first { $0.annexCElement == "org.example / person.name" }?.item.rawValue, #""Ada""#)
-        XCTAssertEqual(fields.first { $0.annexCElement == "org.example.person / name" }?.item.rawValue, #""Grace""#)
+        XCTAssertEqual(fields.map(\.retention), [.keep, .doNotKeep])
+        XCTAssertEqual(fields.first { $0.path == [.key("org.example"), .key("person.name")] }?.item.rawValue, #""Ada""#)
+        XCTAssertEqual(fields.first { $0.path == [.key("org.example.person"), .key("name")] }?.item.rawValue, #""Grace""#)
     }
 
     func testRepeatedCredentialCombinesQueriesAndRequiredFieldsStayFixed() {

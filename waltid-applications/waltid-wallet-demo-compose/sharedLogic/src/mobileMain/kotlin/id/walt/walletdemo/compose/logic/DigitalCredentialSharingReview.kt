@@ -99,7 +99,7 @@ private fun DigitalCredentialReaderAuthentication.toDemoReaderTrust(): WalletDem
         DigitalCredentialReaderAuthentication.PendingRawRequest -> WalletDemoReaderTrust.PendingVerification
         is DigitalCredentialReaderAuthentication.Verified -> {
             val displayName = trust.displayName
-            if (trust.state == ReaderTrustState.TRUSTED && displayName != null) {
+            if (trust.state == ReaderTrustState.TRUSTED) {
                 WalletDemoReaderTrust.Trusted(displayName)
             } else {
                 WalletDemoReaderTrust.Untrusted(trust.reason ?: "The reader is not trusted")
@@ -130,7 +130,11 @@ internal fun PresentationCredentialOption.toDemoCredentialOption(): WalletDemoPr
         metadataJson = credential.metadataJson,
         disclosures = disclosures.map { disclosure ->
             WalletDemoPresentationDisclosure(
-                label = CredentialDisplayVocabulary.disclosureLabel(disclosure.name, disclosure.path),
+                label = if (credential.format == "mso_mdoc") {
+                    val identifier = disclosurePathExpression(disclosure.path, credential.format).leafKey ?: disclosure.path
+                    disclosure.name?.takeIf { it.isNotBlank() && it != identifier }
+                        ?: CredentialDisplayVocabulary.mdocElementLabel(identifier)
+                } else CredentialDisplayVocabulary.disclosureLabel(disclosure.name, disclosure.path),
                 path = disclosure.path,
                 valueJson = disclosure.valueJson,
                 displayValue = disclosure.displayValue,

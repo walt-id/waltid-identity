@@ -130,8 +130,19 @@
       "locale": "en-US",
       "timezoneId": "UTC",
       "requirements": [
-        "Reply destination and unreported encryption, with no signature claim when the server omits authentication evidence",
+        "Verifier details are initially collapsed",
         "Two selected credentials with compact attached status rows and the ordinary action footer"
+      ]
+    },
+    {
+      "id": "wallet.status.sharing.verifier.wide",
+      "state": "sharing-verifier",
+      "width": 1280,
+      "height": 900,
+      "locale": "en-US",
+      "timezoneId": "UTC",
+      "requirements": [
+        "Expanded verifier shows the exact reply address and identifies unreported encryption and authentication as unknown"
       ]
     },
     {

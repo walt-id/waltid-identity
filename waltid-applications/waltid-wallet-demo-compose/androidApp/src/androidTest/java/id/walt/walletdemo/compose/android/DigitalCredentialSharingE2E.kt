@@ -178,34 +178,43 @@ internal abstract class DigitalCredentialSharingE2E {
         candidateText: String,
         onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
     ) {
+        chooseFromPicker(request, candidateText, onCredentialManagerPrompt) { walletReviewVisible() }
+    }
+
+    protected fun Fixture.chooseFromPicker(
+        request: DigitalCredentialRequestHandle,
+        candidateText: String,
+        onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
+        finished: () -> Boolean,
+    ) {
         val deadline = SystemClock.elapsedRealtime() + UI_ELEMENT_TIMEOUT
         val picker = Picker(device, candidateText, onCredentialManagerPrompt)
 
-        while (true) {
-            if (walletReviewVisible()) {
-                picker.assertPromptChecked()
-                return
-            }
-            if (SystemClock.elapsedRealtime() >= deadline) break
-            if (providerFailureVisible()) {
-                fail("Wallet provider rejected the request before review.\n" +
-                    pickerDiagnostic(request, candidateText, picker.candidateSelected))
-            }
-            if (request.isComplete) {
+        // The last picker interaction can span the deadline. Check the resulting screen first.
+        while (!finished()) {
+            val rejected = providerFailureVisible()
+            if (rejected || request.isComplete) {
+                // Both rejection and direct completion can be the expected outcome without a review.
+                if (finished()) break
+                if (rejected) {
+                    fail("Wallet provider rejected the request before the expected outcome.\n" +
+                        pickerDiagnostic(request, candidateText, picker.candidateSelected))
+                }
                 fail(
-                    "Credential Manager completed the request before wallet provider review opened: " +
+                    "Credential Manager completed the request before the expected outcome: " +
                         request.completedResultDescription(),
                 )
             }
-
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                fail(
+                    "Credential Manager did not reach the expected outcome.\n" +
+                        pickerDiagnostic(request, candidateText, picker.candidateSelected),
+                )
+            }
             picker.advance()
             Thread.sleep(CLEANUP_POLL_MILLIS)
         }
-
-        fail(
-            "Credential Manager did not open wallet provider review.\n" +
-                pickerDiagnostic(request, candidateText, picker.candidateSelected),
-        )
+        picker.assertPromptChecked()
     }
 
     protected suspend fun Fixture.awaitCancellationOutcome(

@@ -79,6 +79,9 @@ class DemoWalletProviderDefaultsTest {
         store(moved).repair(WalletDemoProviderChoice.Preset(moved.id), "second-session")
         assertFailsWith<IllegalStateException> { store(moved).session(first) }
         assertEquals("second-session", store(moved).session(moved))
+        secure = null
+        assertEquals("Open Settings → Wallet Provider and enter a new session token.",
+            assertFailsWith<WalletDemoProviderActionRequired> { store(moved).checkIssuanceSetup() }.instruction)
         stored = """{"type":"unknown"}"""
         assertFailsWith<IllegalStateException> { store(moved).providerForIssuance() }
         store(moved).repair(WalletDemoProviderChoice.None, "")

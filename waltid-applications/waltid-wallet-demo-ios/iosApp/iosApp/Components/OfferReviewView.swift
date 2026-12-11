@@ -80,7 +80,6 @@ struct OfferReviewView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 1))
                     .disabled(!isReviewEnabled)
                     .focused(transactionCodeFocus)
-                    .id(WalletAccessibilityID.txCodeInput)
                     .accessibilityIdentifier(WalletAccessibilityID.txCodeInput)
 
                     if let length = requirement.length {
@@ -89,6 +88,7 @@ struct OfferReviewView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .id(WalletAccessibilityID.offerTransactionCodeSection)
             }
         }
     }

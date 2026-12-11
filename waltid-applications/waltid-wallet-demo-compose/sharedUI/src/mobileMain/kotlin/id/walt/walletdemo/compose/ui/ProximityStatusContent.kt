@@ -121,6 +121,8 @@ internal fun ProximityOutcomeActions(
         it != ProximityRemediationAction.Retry && it != ProximityRemediationAction.UseSupportedDevice
     }
     when {
+        state.deliveryUncertain -> WalletActions(primary = done, secondary = WalletAction(
+            stringResource(Res.string.proximity_try_again), onRestart, testTag = WalletUiTestTags.ProximityRetry))
         remediation != null -> WalletActions(
             primary = WalletAction(hostActionForDisplay(remediation).label(), { onRemediate(remediation) },
                 enabled = state.hostActionInProgress == null), secondary = done)

@@ -1,16 +1,15 @@
 <resources>
     <string name="payment_sd_jwt_notice">Sign with a fresh biometric check.</string>
     <string name="payment_mdoc_notice">Approve with a fresh biometric check. The signature does not report the biometric check.</string>
-    <string name="transaction_authorizer">Authorizing credential · %1$s</string>
-    <string name="transaction_authorizer_ids">Request %1$s · Credential %2$s</string>
+    <string name="transaction_authorizer">Authorizes this payment</string>
     <string name="payment_confirm">Confirm payment</string>
     <string name="payment_decline">Decline payment</string>
     <string name="payment_unsigned_title">Unsigned payment request</string>
-    <string name="payment_unsigned_confirmation">This request has no signature to verify the sender. Confirm payment?</string>
+    <string name="payment_unsigned_confirmation">This request has no signature to verify its sender. Do you want to proceed with the payment you reviewed?</string>
     <string name="payment_return_to_review">Back to review</string>
     <string name="payment_loading">Loading payment instructions…</string>
     <string name="payment_review_title">Review payment</string>
-    <string name="payment_unsigned_warning">Unsigned request. Confirm only if you recognize the sender.</string>
+    <string name="payment_unsigned_warning">This payment request is unsigned. Confirm only if you recognize the requester and approve the payment below.</string>
     <string name="payment_details_title">Payment details</string>
     <string name="payment_payee_details">Payee details</string>
     <string name="payment_timing_title">Payment timing</string>
@@ -19,4 +18,5 @@
     <string name="payment_terms_title">Payment terms</string>
     <string name="payment_sd_jwt_details">The issuer labels the terms. The recipient can verify the signed terms. The wallet reports possession and a personal characteristic without naming the biometric method.</string>
     <string name="payment_mdoc_details">The wallet labels the terms. The recipient can verify the device signature and the payment details it covers.</string>
+    <string name="payment_pay_amount">Pay %1$s</string>
 </resources>

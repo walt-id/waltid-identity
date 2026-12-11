@@ -72,8 +72,6 @@ class WalletVisualIosTest {
     @Test fun settingsReader() = scenario { settingsRoot("reader") }
     @Test fun settingsReaderRequired() = scenario { settingsRoot("reader_required") }
     @Test fun readerTrustImport() = scenario { readerTrustImport() }
-    @Test fun settingsDcApiEnabled() = scenario { settingsRoot("dc_api") }
-    @Test fun settingsDcApiDisabled() = scenario { settingsRoot("dc_api", reviewEnabled = false) }
     @Test fun settingsNearby() = scenario { settingsRoot("nearby") }
     @Test fun settingsConnection() = scenario { settingsRoot("connection") }
     @Test fun settingsTechnical() = scenario { settingsRoot("technical") }
@@ -82,6 +80,14 @@ class WalletVisualIosTest {
     @Test fun accountExpired() = scenario { account("expired") }
     @Test fun nearbyPermission() = scenario { nearbyState("permission") }
     @Test fun nearbyReview() = scenario(size = Size(320f, 568f), fontScale = 1.5f) { nearbyState("review") }
+    @Test fun readerMixed() = scenario { nearbyState("reader.mixed") }
+    @Test fun readerUntrusted() = scenario { nearbyState("reader.untrusted") }
+    @Test fun readerUnsigned() = scenario { nearbyState("reader.unsigned") }
+    @Test fun deliveryPrevious() = scenario { nearbyState("delivery.previous") }
+    @Test fun deliveryUncertain() = scenario { nearbyState("delivery.uncertain") }
+    @Test fun deliveryBoth() = scenario { nearbyState("delivery.both") }
+    @Test fun consentDisclosure() = scenario { consentDisclosure() }
+    @Test fun compactVerifierWarning() = scenario(size = Size(320f, 568f), dark = true, fontScale = 1.5f) { consentDisclosure(compact = true) }
     @Test fun nearbyExpired() = scenario { nearbyState("expired") }
     @Test fun nearbyReceipt() = scenario { nearbyState("receipt") }
     @Test fun externalReceiving() = scenario() { externalReceiving() }

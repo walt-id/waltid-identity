@@ -96,7 +96,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
         let model = makeModel(context: context, makeWallet: { wallet })
         await model.prepare()
 
-        await model.submit()
+        await model.submit(reviewedStatus: [:])
 
         XCTAssertNil(model.failure)
         XCTAssertEqual(context.sendResponseCount, 1, "The raw request may be requested exactly once")
@@ -124,14 +124,13 @@ final class AnnexCPresentationModelTests: XCTestCase {
 
     @MainActor
     func testFailedSubmissionRequiresANewRequestEvenWhenStatusChanged() async {
-        for reviewed in [false, true] {
+        for failure: any Error in [StubWalletFailure(), WalletError.credentialStatusReviewChanged] {
             let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
-            let failure: any Error = reviewed ? WalletError.credentialStatusReviewChanged : StubWalletFailure()
             let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
                                     submitFailure: failure)
             let model = makeModel(context: context, makeWallet: { wallet })
-            await model.prepare(reviewStatus: reviewed)
-            await model.submit(reviewedStatus: reviewed ? [:] : nil)
+            await model.prepare()
+            await model.submit(reviewedStatus: [:])
 
             XCTAssertNotNil(wallet.submitted)
             XCTAssertTrue(model.failure?.contains("new request") == true)
@@ -154,7 +153,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
         await model.prepare()
         await model.submit(reviewedStatus: [:])
         XCTAssertEqual(context.cancelCount, 1, "The dismissed prompt must end the request without a second user action")
-        await model.submit()
+        await model.submit(reviewedStatus: [:])
         model.cancel()
 
         XCTAssertEqual(context.cancelCount, 1)
@@ -183,31 +182,9 @@ final class AnnexCPresentationModelTests: XCTestCase {
 
         XCTAssertNil(model.failure)
         XCTAssertEqual(wallet.reviewedStatus, revisions)
-        XCTAssertEqual(wallet.ordinarySubmissions, 0, "The provider must not discard the reviewed binding")
         XCTAssertEqual(wallet.submitted?.selectedCredentialOptions.map(\.credentialID), ["cred-mdl"])
         XCTAssertEqual(context.sentResponse, Data([0xfb, 0xff, 0xbe, 0x02, 0x7f]))
         XCTAssertEqual(wallet.closed, 1)
-    }
-
-    @MainActor
-    func testOneTapSharesThePickedCredentialWithoutConsultingItsCachedStatus() async throws {
-        let status = try WalletVisualFixtures().credentialStatus("revoked_current")
-        let snapshot = CredentialStatusSnapshot(evaluatedAt: Date(), credentials: [
-            CredentialStatusRecord(credentialID: "cred-mdl", storeIndex: 0, value: status),
-        ], refreshingCredentialIDs: [])
-        let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
-        let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
-            responseJSON: #"{"response":"-_--An8"}"#, statusSnapshot: snapshot)
-        let model = makeModel(context: context, makeWallet: { wallet })
-
-        await model.prepare(reviewStatus: false)
-        await model.submit()
-
-        XCTAssertEqual(wallet.statusReadCount, 0)
-        XCTAssertEqual(wallet.statusSubscriptionCount, 0)
-        XCTAssertNil(wallet.reviewedStatus)
-        XCTAssertEqual(wallet.ordinarySubmissions, 1)
-        XCTAssertEqual(context.sentResponse, Data([0xfb, 0xff, 0xbe, 0x02, 0x7f]))
     }
 
     @MainActor
@@ -242,7 +219,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
             else { model.cancel(); model.cancel() }
             await gate.release()
             await preparation.value
-            await model.submit() // The preview-off path also cannot release a cancelled request.
+            await model.submit(reviewedStatus: [:])
             XCTAssertNil(model.review)
             XCTAssertNil(model.failure)
             XCTAssertEqual(context.cancelCount, 1)
@@ -270,9 +247,8 @@ final class AnnexCPresentationModelTests: XCTestCase {
         await model.prepare()
         XCTAssertEqual(wallet.previewIDs, ["allowed"])
         state.value = .published(walletID: "other", registrations: [document])
-        await model.submit()
+        await model.submit(reviewedStatus: [:])
         XCTAssertNotNil(model.failure)
-        XCTAssertEqual(wallet.ordinarySubmissions, 0)
         XCTAssertNil(context.sentResponse)
     }
 
@@ -300,14 +276,13 @@ final class AnnexCPresentationModelTests: XCTestCase {
                                     responseJSON: deliveredToApple ? #"{"response":"AQ"}"# : "{}")
             let model = makeModel(context: context, makeWallet: { wallet })
             await model.prepare()
-            await model.submit()
+            await model.submit(reviewedStatus: [:])
             await model.submit(reviewedStatus: [:])
             XCTAssertNotNil(model.failure)
             XCTAssertEqual(model.failure?.contains("uncertain"), deliveredToApple)
             XCTAssertEqual(context.sentResponse, deliveredToApple ? Data([1]) : nil)
             XCTAssertEqual(context.sendResponseCount, 1)
-            XCTAssertEqual(wallet.ordinarySubmissions, 1)
-            XCTAssertNil(wallet.reviewedStatus)
+            XCTAssertEqual(wallet.reviewedStatus, [:])
             XCTAssertEqual(wallet.closed, 1)
             model.cancel()
             XCTAssertEqual(context.cancelCount, 1)
@@ -417,18 +392,12 @@ final class AnnexCPresentationModelTests: XCTestCase {
         var previewIDs: [String] { lock.withLock { selectedIDs } }
         private var recorded: SubmittedPresentation?
         private var recordedStatus: [String: String]?
-        private var statusReads = 0
-        private var statusSubscriptions = 0
-        private var ordinaryCount = 0
         private var closeCount = 0
 
         /// Stage 2's arguments, or `nil` if the wallet was never asked to seal anything.
         var submitted: SubmittedPresentation? { lock.withLock { recorded } }
         var reviewedStatus: [String: String]? { lock.withLock { recordedStatus } }
-        var ordinarySubmissions: Int { lock.withLock { ordinaryCount } }
         var closed: Int { lock.withLock { closeCount } }
-        var statusReadCount: Int { lock.withLock { statusReads } }
-        var statusSubscriptionCount: Int { lock.withLock { statusSubscriptions } }
 
         init(
             preview: AnnexCPresentationPreview,
@@ -445,12 +414,10 @@ final class AnnexCPresentationModelTests: XCTestCase {
         }
 
         func cachedCredentialStatuses() async throws -> CredentialStatusSnapshot? {
-            lock.withLock { statusReads += 1 }
             return statusSnapshot
         }
 
         func cachedCredentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error> {
-            lock.withLock { statusSubscriptions += 1 }
             return AsyncThrowingStream { $0.finish() }
         }
 
@@ -464,13 +431,6 @@ final class AnnexCPresentationModelTests: XCTestCase {
             lock.withLock { selectedIDs = selectedRegistryEntryIDs }
             await previewGate?.wait()
             return preview
-        }
-
-        func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse {
-            lock.withLock { ordinaryCount += 1 }
-            return try seal(requestID: submission.requestID, verifiedOrigin: submission.verifiedOrigin,
-                deviceRequestBase64URL: submission.deviceRequestBase64URL, encryptionInfoBase64URL: submission.encryptionInfoBase64URL,
-                selectedCredentialOptions: submission.selectedCredentialOptions)
         }
 
         func submitStatusReviewedAnnexCPresentation(_ submission: AnnexCSubmission, reviewedStatus: [String: String]) async throws -> DigitalCredentialResponse {

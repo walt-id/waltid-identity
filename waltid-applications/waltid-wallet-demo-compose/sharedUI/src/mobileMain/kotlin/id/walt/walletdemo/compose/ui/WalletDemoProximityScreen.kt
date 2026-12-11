@@ -48,6 +48,7 @@ import id.walt.walletdemo.compose.ui.components.WalletSymbol
 import id.walt.walletdemo.compose.ui.components.rememberSuccessDismissal
 import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import id.walt.walletdemo.compose.ui.components.LocalCredentialStatusUi
 import id.walt.walletdemo.compose.ui.components.ReviewCredentialStatus
 
@@ -136,7 +137,7 @@ internal fun WalletDemoProximityScreen(
             }
         } else {
             ReviewScaffold(
-                feedback = state.actionError?.takeUnless { it == (sessionState as? ProximityState.Failed)?.error }
+                feedback = state.actionError?.takeUnless { state.deliveryUncertain || it == (sessionState as? ProximityState.Failed)?.error }
                     ?.let { error -> { ProximityErrorCard(error) } },
                 actions = {
                     when {
@@ -147,7 +148,11 @@ internal fun WalletDemoProximityScreen(
                     }
                 },
             ) {
-                DeliveryNotice(state)
+                if (state.deliveryUncertain) {
+                    ProximityTerminalContent(stringResource(Res.string.proximity_delivery_uncertain_title), stringResource(Res.string.proximity_delivery_uncertain))
+                    EarlierResponses(state)
+                    return@ReviewScaffold
+                }
                 onConnectionOptions?.let { options ->
                     id.walt.walletdemo.compose.ui.components.WalletSection {
                         id.walt.walletdemo.compose.ui.components.WalletNavigationRow("Connection options", options, Modifier.testTag("proximity-connection-options"))
@@ -185,7 +190,7 @@ internal fun WalletDemoProximityScreen(
                         ProximityProgressContent(stringResource(Res.string.proximity_terminating))
                     is ProximityState.Completed -> ProximityTerminalContent(
                         title = stringResource(if (sessionState.declined) Res.string.proximity_declined_title else Res.string.proximity_presentation_complete),
-                        message = if (sessionState.declined) stringResource(Res.string.proximity_declined_message) else null,
+                        message = stringResource(if (sessionState.declined) Res.string.proximity_declined_message else Res.string.proximity_presentation_complete_message),
                     ) {
                         sessionState.receipt?.let {
                             ProximitySharingReceiptContent(it.review, it.submission, it.approvalTiming, it.completedAt, credentialDetailsById.orEmpty())
@@ -202,6 +207,7 @@ internal fun WalletDemoProximityScreen(
                     )
                     is ProximityState.Failed -> ProximityFailedContent(sessionState.error)
                 }
+                EarlierResponses(state)
                 state.connectedRoute?.let { ProximityConnectionDetails(it) }
             }
         }
@@ -265,7 +271,7 @@ private fun WalletDemoProximityReview(
             )
         },
     ) {
-        DeliveryNotice(state)
+        EarlierResponses(state)
         ReviewChangedNotice(submission)
         if (selectedDetailsUnavailable) {
             Text(stringResource(Res.string.credential_details_unavailable), color = MaterialTheme.colorScheme.error,
@@ -312,12 +318,8 @@ private fun ProximityCancelAction(onCancel: () -> Unit) {
 }
 
 @Composable
-private fun DeliveryNotice(state: WalletDemoProximityUiState) {
+private fun EarlierResponses(state: WalletDemoProximityUiState) {
     val finalReceipt = (state.sessionState as? ProximityState.Completed)?.receipt
-    val earlier = state.sentResponses - if (finalReceipt == null) 0 else 1
-    if (earlier > 0) Text(stringResource(Res.string.proximity_previous_sends, earlier))
-    if (state.deliveryUncertain) {
-        Text(stringResource(Res.string.proximity_delivery_uncertain), color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-    }
+    val earlier = state.sentResponses - if (finalReceipt != null && !state.deliveryUncertain) 1 else 0
+    if (earlier > 0) Text(pluralStringResource(Res.plurals.proximity_previous_sends, earlier, earlier))
 }

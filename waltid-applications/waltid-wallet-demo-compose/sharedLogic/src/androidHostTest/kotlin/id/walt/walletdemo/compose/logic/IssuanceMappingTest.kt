@@ -54,6 +54,20 @@ class IssuanceMappingTest {
     }
 
     @Test
+    fun issuerTrustFailuresExplainTheDecisionAndRetainConfirmedIds() {
+        for ((code, message) in listOf(
+            WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED to "The credential issuer is not trusted.",
+            WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE to "The configured trust source could not verify the issuer.",
+        )) {
+            val result = WalletIssuanceOutcome.Failed("session", WalletIssuanceError(code, "diagnostic"), storedCredentialIds = listOf("earlier"))
+            val failure = assertIs<WalletDemoIssuanceOutcome.Failed>(result.toDemoIssuanceOutcome())
+            assertEquals(message, failure.message)
+            assertEquals(WalletDemoIssuanceFailureKind.IssuerTrust, failure.kind)
+            assertEquals(listOf("earlier"), failure.storedCredentialIds)
+        }
+    }
+
+    @Test
     fun issuerRejectionPreservesTheOfferRetryDecision() {
         val retryable = WalletIssuanceOutcome.Failed(
             sessionId = "issuance-retryable",

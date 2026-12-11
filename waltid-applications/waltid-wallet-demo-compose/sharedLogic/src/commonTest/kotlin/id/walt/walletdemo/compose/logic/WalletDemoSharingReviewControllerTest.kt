@@ -122,15 +122,15 @@ class WalletDemoSharingReviewControllerTest {
     @Test fun appConfirmationUsesTheSameReviewForClaimsPaymentAndSubmission() = runTest {
         val submitted = mutableListOf<WalletDemoSharingSelection>()
         val owner = WalletDemoSharingReviewController(review, backgroundScope, project = { selection ->
-            WalletDemoProviderReview(claimReview().copy(payment = WalletDemoPaymentReview.Ready(consent("payment"))), WalletDemoCredentialStatuses(), true) {
+            WalletDemoProviderReview(claimReview().copy(payment = WalletDemoPaymentReview.Ready(consent("payment"))), WalletDemoCredentialStatuses()) {
                 submitted += selection
             }
         })
-        assertNull(owner.pickerSubmission())
+        assertNotNull(owner.defaultSubmission())
         val rendered = owner.state.value
         assertEquals("payment", rendered.payment.consent?.revision)
         owner.toggleCredential(option.selection)
-        assertNull(owner.pickerSubmission())
+        assertNull(owner.defaultSubmission())
         assertNull(owner.submissionFor(rendered))
         owner.toggleCredential(option.selection)
         owner.toggleDisclosures(setOf(name))
@@ -148,11 +148,11 @@ class WalletDemoSharingReviewControllerTest {
         val submitted = mutableListOf<String>()
         val owner = WalletDemoSharingReviewController(review, backgroundScope, project = {
             val revision = statuses.credentials.getValue("one").advisoryRevision
-            WalletDemoProviderReview(claimReview(), statuses, requiresAppReview = revision != "initial") {
+            WalletDemoProviderReview(claimReview(), statuses) {
                 submitted += revision
             }
         })
-        val picker = assertNotNull(owner.pickerSubmission())
+        val picker = assertNotNull(owner.defaultSubmission())
         val rendered = owner.state.value
         assertSame(picker, owner.submissionFor(rendered))
         assertFalse(owner.refreshChangedStatuses(statuses))
@@ -171,9 +171,9 @@ class WalletDemoSharingReviewControllerTest {
         val owner = WalletDemoSharingReviewController(review, backgroundScope,
             project = {
                 if (++attempts == 1) error("Request expired")
-                WalletDemoProviderReview(claimReview(), WalletDemoCredentialStatuses(), false) {}
+                WalletDemoProviderReview(claimReview(), WalletDemoCredentialStatuses()) {}
             })
-        assertNull(owner.pickerSubmission())
+        assertNull(owner.defaultSubmission())
         val failed = owner.state.first { it.information is WalletDemoClaimReview.Failed }
         assertNull(owner.submissionFor(owner.state.value))
         owner.retry()

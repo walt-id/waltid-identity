@@ -52,12 +52,34 @@ internal object WalletVisualProximityFixtures {
         useCases = emptyList(), applicationAuthorizations = emptyList())
     val selections get() = listOf(WalletDemoProximityDocumentSelection(0, text("credentialId"), setOf(element)))
     val submission get() = ProximitySubmission(listOf(ProximityDocumentSubmission(0, text("credentialId"), setOf(element))))
-    fun state(kind: String) = WalletDemoProximityUiState(active = true, selections = selections, sessionState = when (kind) {
+    private fun readerReview(kind: String): ProximityReview {
+        fun statement(index: Int, name: String, trusted: Boolean) = ProximityReaderAuthentication(
+            scope = ProximityReaderAuthenticationScope.WholeRequest, authenticationIndex = index, readerIndex = index,
+            outcome = ProximityReaderAuthenticationOutcome.Valid(ProximityReaderTrustDecision(
+                state = if (trusted) ProximityReaderTrustState.Trusted else ProximityReaderTrustState.ValidButUntrusted,
+                certificatePath = if (trusted) ProximityReaderCertificatePathState.Valid else ProximityReaderCertificatePathState.UnknownAuthority,
+                authorityName = if (trusted) "City reader CA" else null, displayName = name,
+                reason = if (trusted) null else "This wallet does not recognize the reader’s certificate authority.")))
+        return review.copy(readerAuthentication = when (kind) {
+            "reader.unsigned" -> emptyList()
+            "reader.untrusted" -> listOf(statement(0, text("reader"), false))
+            "reader.mixed" -> listOf(statement(0, text("reader"), true), statement(1, "Visitor desk", false))
+            else -> error("Unknown reader fixture: $kind")
+        })
+    }
+
+    fun state(kind: String) = WalletDemoProximityUiState(active = true, selections = selections,
+        sentResponses = if (kind == "delivery.previous" || kind == "delivery.both") 1 else 0,
+        deliveryUncertain = kind == "delivery.uncertain" || kind == "delivery.both", sessionState = when (kind) {
         "permission" -> ProximityState.CheckingPrerequisites(permissionBlockedCapabilities)
         "review" -> ProximityState.ReviewRequired(review)
+        "reader.mixed", "reader.untrusted", "reader.unsigned" -> ProximityState.ReviewRequired(readerReview(kind))
         "expired" -> ProximityState.Failed(ProximityError(category = ProximityErrorCategory.Policy, code = "prepared_sharing_expired",
             message = text("expiredMessage"), recovery = ProximityRecovery.StartNewSession))
         "receipt" -> ProximityState.Completed(exchanges = 1, declined = false)
+        "delivery.previous" -> ProximityState.Completed(exchanges = 2, declined = true)
+        "delivery.both", "delivery.uncertain" -> ProximityState.Failed(ProximityError(category = ProximityErrorCategory.Transport,
+            code = "ble_send_failed", message = "The connection closed during the send.", recovery = ProximityRecovery.StartNewSession))
         else -> error("Unknown nearby visual state: $kind")
     })
 }

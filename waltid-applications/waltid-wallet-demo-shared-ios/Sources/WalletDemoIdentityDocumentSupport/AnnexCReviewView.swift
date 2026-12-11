@@ -13,27 +13,19 @@ import WalletSDK
 @available(iOS 26.0, *)
 public struct AnnexCReviewView: View {
     @StateObject private var model: AnnexCPresentationModel
-    private let showDcApiPresentationPreview: Bool
 
     /// Creates the review UI over a prepared presentation model.
-    public init(
-        model: AnnexCPresentationModel,
-        showDcApiPresentationPreview: Bool = true
-    ) {
+    public init(model: AnnexCPresentationModel) {
         _model = StateObject(wrappedValue: model)
-        self.showDcApiPresentationPreview = showDcApiPresentationPreview
     }
 
     /// Creates the review UI for one Apple request context.
     ///
     /// - Parameters:
     ///   - context: Apple's request context.
-    ///   - showDcApiPresentationPreview: When `false`, the holder still authorizes this request,
-    ///     while the provider skips credential status checks.
     ///   - namespace: App Group, Keychain group and entitled document types shared with the host.
     public init(
         context: any AnnexCRequestContext,
-        showDcApiPresentationPreview: Bool,
         namespace: IdentityDocumentNamespace
     ) {
         self.init(
@@ -44,8 +36,7 @@ public struct AnnexCReviewView: View {
                     DigitalCredentialRegistrationStorage.desiredRegistrations(appGroupIdentifier: namespace.appGroupIdentifier)
                 },
                 makeWallet: { try await namespace.providerWallet(walletID: $0) }
-            ),
-            showDcApiPresentationPreview: showDcApiPresentationPreview
+            )
         )
     }
 
@@ -58,7 +49,6 @@ public struct AnnexCReviewView: View {
             review: model.review,
             selection: model.selection,
             selectionComplete: model.hasCompleteSelection,
-            reviewsCredentialStatus: showDcApiPresentationPreview,
             failure: model.failure,
             isSubmitting: model.isSubmitting,
             onToggleCredential: model.toggleCredential,
@@ -78,7 +68,7 @@ public struct AnnexCReviewView: View {
         )
         .environment(\.credentialStatusUI, model.credentialStatusUIContext)
         .task {
-            await model.prepare(reviewStatus: showDcApiPresentationPreview)
+            await model.prepare()
         }
     }
 }

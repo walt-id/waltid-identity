@@ -1,6 +1,8 @@
 import Foundation
 import WalletSDK
 
+enum PaymentSigningProof { case issuerInstructed, mdoc }
+
 /// One rendering contract for issuer-instructed and legacy payments. It grants no consent.
 struct PaymentDisplay: Identifiable {
     let id: String
@@ -9,6 +11,7 @@ struct PaymentDisplay: Identifiable {
     let requiresUnsignedRequestWarning: Bool
     let fields: [PaymentDisplayField]
     var technical: [ClaimItem] = []
+    var signingProof: PaymentSigningProof?
 }
 
 struct PaymentDisplayField: Identifiable {
@@ -48,7 +51,7 @@ extension PaymentDisplayField {
 }
 
 extension PaymentReviewState {
-    private var isReviewedMdoc: Bool {
+    var isMdoc: Bool {
         if case .mdoc = self { return true }
         return false
     }
@@ -62,14 +65,15 @@ extension PaymentReviewState {
                     PaymentDisplayField(item: ClaimItem(path: ClaimItemPath(id: "payment").indexedChild(index),
                         pathComponents: field.path, label: field.label, value: field.displayValue, rawValue: field.value),
                         placement: field.placement, description: field.description)
-                }))
+                }, signingProof: .issuerInstructed))
         }
         // An unresolved/rejected TS-12 consent must never fall back to transaction values.
-        for transaction in transactions where transaction.transactionType != "urn:eudi:sca:payment:1" || isReviewedMdoc {
-            displays.append(PaymentDisplay(id: transaction.id, title: nil, securityHint: nil, requiresUnsignedRequestWarning: unsigned,
+        for transaction in transactions where transaction.transactionType != "urn:eudi:sca:payment:1" || isMdoc {
+            displays.append(PaymentDisplay(id: transaction.id, title: nil, securityHint: nil, requiresUnsignedRequestWarning: transaction.transactionType == "urn:eudi:sca:payment:1" && unsigned,
                 fields: transaction.items.filter { $0.pathComponents.dropFirst().first == "details" }.map {
                     PaymentDisplayField(item: $0, placement: $0.isPaymentSummary ? .prominent : .main)
-                }, technical: transaction.items.filter { $0.pathComponents.dropFirst().first != "details" }))
+                }, technical: transaction.items.filter { $0.pathComponents.dropFirst().first != "details" },
+                signingProof: transaction.transactionType == "urn:eudi:sca:payment:1" && isMdoc ? .mdoc : nil))
         }
         return displays
     }
@@ -88,7 +92,40 @@ private extension PaymentConsentField {
     }
 }
 
+extension PaymentDisplay {
+    func amountAction() -> String? {
+        guard !fields.contains(where: {
+            $0.paymentPath.first == "recurrence" ||
+                ($0.paymentPath == ["amount_estimated"] && !["false", "no", "nein"].contains($0.item.rawValue?.lowercased() ?? ""))
+        }) else { return nil }
+        func uniqueVisibleValue(_ key: String) -> String? {
+            let matching = fields.filter { ($0.placement == .main || $0.placement == .prominent) && $0.paymentPath == [key] }
+            guard matching.count == 1, let value = matching.first?.item.rawValue, !value.isEmpty else { return nil }
+            return value
+        }
+        guard let amount = uniqueVisibleValue("amount"), let currency = uniqueVisibleValue("currency") else { return nil }
+        if currency == "EUR" { return String(localized: "Pay €\(amount)", bundle: .module) }
+        return String(localized: "Pay \(amount) \(currency)", bundle: .module)
+    }
+}
+
 extension SharingRequest {
+    public func unsignedStatusPaymentAction(payment: PaymentReviewState, claimReview: ClaimReviewState = .legacy) -> String? {
+        guard payment.unsigned else { return nil }
+        let displays: [PaymentDisplay]
+        if let transactions = claimReview.previous?.transactions {
+            let payments = transactions.filter { $0.group.isPaymentTransaction }
+            guard payments.count == 1, let selected = payments.first else { return nil }
+            displays = selected.payment.displays(transactions: [selected.group])
+        } else {
+            let payments = transactionData.filter(\.isPaymentTransaction)
+            guard payments.count <= 1 else { return nil }
+            displays = payment.displays(transactions: payments)
+        }
+        guard displays.count == 1, let display = displays.first else { return nil }
+        return display.amountAction()
+    }
+
     public var hasPaymentTransaction: Bool { transactionData.contains(where: \.isPaymentTransaction) }
 }
 

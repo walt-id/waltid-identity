@@ -18,6 +18,9 @@ struct PresentationErrorView: View {
             Text("OpenID4VP error: \(error.code.rawValue)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Text("You can notify the verifier or dismiss the request without sending a response.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             WalletActions(
                 primary: WalletAction("Notify verifier", enabled: isEnabled,
                     identifier: WalletAccessibilityID.presentationErrorNotifyButton, perform: onNotifyVerifier),

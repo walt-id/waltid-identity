@@ -37,19 +37,8 @@ internal fun SharingReviewSection(
     modifier: Modifier = Modifier,
 ) {
     val ready = claimReview as? WalletDemoClaimReview.Ready
-    val hasAuthorizer = ready?.review?.transactions.orEmpty().any { it.authorizer != null }
-    val options = remember(information, hasAuthorizer) {
-        val cards = information.orEmpty()
-        if (!hasAuthorizer) cards else {
-            val ids = cards.groupBy({ it.summary.title }, { it.option.credentialId })
-            cards.map { card ->
-                val sameName = ids.getValue(card.summary.title).distinct()
-                if (sameName.size < 2) return@map card
-                val number = sameName.indexOf(card.option.credentialId) + 1
-                card.copy(summary = card.summary.copy(title = "$number · ${card.summary.title}"))
-            }
-        }
-    }
+    val options = information.orEmpty()
+    val authorizers = (ready?.review?.transactions ?: review.request.transactionData).filter { it.isPaymentTransaction }.mapNotNull { it.authorizer }
     val singleRequired = review.credentialOptions.singleOrNull()?.let { !review.allowsCredentialSelection(it) } == true
     val groups = remember(options, selectedCredentialOptions, selectedDisclosureOptions) {
         options.informationToShare(selectedCredentialOptions, selectedDisclosureOptions)
@@ -63,13 +52,10 @@ internal fun SharingReviewSection(
         SharingRequestSections(
             review.request, paymentReview = paymentReview,
             reviewed = ready,
-            options = options,
         )
-        ready?.review?.signInIdentity?.let { SignInIdentitySection(it) }
 
         if (information == null) Text("Loading credentials…", style = MaterialTheme.typography.bodyMedium)
         WalletSection(title = when {
-            singleRequired -> null
             compact || review.credentialOptions.none(review::allowsCredentialSelection) -> "Requested credentials"
             else -> "Select credentials to share"
         }) {
@@ -96,15 +82,14 @@ internal fun SharingReviewSection(
                     Text(it, style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
-                if (annexC) Text(
+                if (annexC && !singleRequired) Text(
                     stringResource(if (required) Res.string.annex_required else Res.string.annex_optional),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 SharingCredentialRow(
                     information = information,
-                    isHeading = singleRequired,
-                    showAdditionalInformationHint = claimReview is WalletDemoClaimReview.Legacy,
+                    authorizesPayment = options.size > 1 && information.option.selection in authorizers,
                     selectedCredentialOptions = selectedCredentialOptions,
                     enabled = enabled,
                     readOnly = readOnly || !review.allowsCredentialSelection(information.option),
@@ -134,9 +119,9 @@ internal fun SharingReviewSection(
         if (claimReview is WalletDemoClaimReview.Loading && !review.hasCompleteCredentialSelection(selectedCredentialOptions)) {
             Text("Select the required credentials to review what you will share.")
         } else if (claimReview !is WalletDemoClaimReview.Legacy) EffectiveSharingInformationSection(
-            claimReview, enabled, readOnly, { onToggleDisclosures(setOf(it)) }, onRetryClaimReview, showCredentialTitle = !singleRequired)
+            claimReview, enabled, readOnly, { onToggleDisclosures(setOf(it)) }, onRetryClaimReview, reader = review.request.readerTrust != null)
         else if (information != null) SharingInformationSection(groups, selectedDisclosureOptions,
-            enabled, readOnly, showCredentialTitle = !singleRequired) { onToggleDisclosures(setOf(it)) }
+            enabled, readOnly, reader = review.request.readerTrust != null) { onToggleDisclosures(setOf(it)) }
 
     }
 }

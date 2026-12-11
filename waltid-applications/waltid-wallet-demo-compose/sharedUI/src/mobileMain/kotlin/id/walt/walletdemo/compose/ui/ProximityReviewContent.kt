@@ -19,6 +19,7 @@ import id.walt.wallet2.mobile.proximity.ProximityElementReference
 import id.walt.wallet2.mobile.proximity.ProximityReview
 import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.toCardDisplayData
+import id.walt.walletdemo.compose.logic.RetentionIntent
 import id.walt.walletdemo.compose.logic.ClaimItem
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.WalletDemoProximityDocumentSelection
@@ -75,16 +76,23 @@ internal fun ProximityReviewContent(
                 }
             }
         }
-        WalletSection(title = "Information to share", modifier = Modifier.testTag("review-information-to-share")) {
-            review.documents.forEach { document ->
-                val selection = selections.singleOrNull { it.requestIndex == document.requestIndex }
-                document.credentialOptions.singleOrNull { it.credentialId == selection?.credentialId }?.let { credential ->
-                    ProximityInformationGroup(document, credential, selection!!,
-                        credentialDetailsById[credential.credentialId], onToggleElement, enabled)
-                }
+        val selected = review.documents.mapNotNull { document ->
+            val selection = selections.singleOrNull { it.requestIndex == document.requestIndex } ?: return@mapNotNull null
+            val credential = document.credentialOptions.singleOrNull { it.credentialId == selection.credentialId } ?: return@mapNotNull null
+            Triple(document, credential, selection)
+        }
+        val intents = selected.flatMap { (_, credential, selection) ->
+            credential.requestedElements.filter { ProximityElementReference(it.namespace, it.elementIdentifier) in selection.disclosedElements }
+                .map { if (it.intentToRetain) RetentionIntent.Keep else RetentionIntent.DoNotKeep }
+        }.toSet()
+        WalletSection(title = "Information to share", subtitle = intents.summary(reader = true),
+            modifier = Modifier.testTag("review-information-to-share")) {
+            selected.forEach { (document, credential, selection) ->
+                ProximityInformationGroup(document, credential, selection, credentialDetailsById[credential.credentialId],
+                    onToggleElement, enabled, showCredentialTitle = selected.size > 1, mixedRetention = intents.size > 1)
             }
         }
-        ProximityProofDetails(review, selections.map { it.credentialId })
+        ProximityApplicationAuthorizations(review, selections.map { it.credentialId })
         if (allowContinuation) Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -149,8 +157,7 @@ internal fun humanizedElementIdentifier(identifier: String): String =
         .replaceFirstChar { character -> character.uppercase() }
 
 @Composable
-internal fun ProximityProofDetails(review: ProximityReview, selectedIds: List<String>) {
-    Text(stringResource(Res.string.proximity_proof), style = MaterialTheme.typography.bodySmall)
+internal fun ProximityApplicationAuthorizations(review: ProximityReview, selectedIds: List<String>) {
     review.applicationAuthorizations.forEach { authorization ->
         ReviewMetadataSection(authorization.displayTitle) {
             Text(stringResource(Res.string.proximity_validated_application_request), style = MaterialTheme.typography.labelLarge)

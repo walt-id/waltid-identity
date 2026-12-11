@@ -35,12 +35,6 @@ struct ProximityPresentationView: View {
                     onConnectionOptions: onConnectionOptions)
             } else {
                 VStack(alignment: .leading, spacing: 16) {
-                    if earlierResponses > 0 {
-                        Text("Earlier responses sent from this device (\(earlierResponses)). Check the reader before sharing again.")
-                    }
-                    if viewModel.deliveryUncertain {
-                        WarningBannerView(message: String(localized: "A response may have been shared. Check the reader before trying again."))
-                    }
                     if viewModel.review != nil { ReviewChangedNotice(submission) }
                     if let onConnectionOptions {
                         WalletSection { WalletNavigationRow("Connection options", symbol: "network", action: onConnectionOptions)
@@ -49,7 +43,15 @@ struct ProximityPresentationView: View {
                     if let sharing = pendingPreparedSharing {
                         ProximityPreparedSharingSummary(sharing: sharing, credentialDetailsByID: credentialDetailsByID)
                     }
-                    content
+                    if viewModel.isTerminal && viewModel.deliveryUncertain {
+                        ProximityTerminalContent(title: String(localized: "Delivery uncertain"),
+                            message: String(localized: "The reader may have received this response. Check with the reader before sharing again."))
+                    } else { content }
+                    if earlierResponses == 1 {
+                        Text("Your wallet sent 1 earlier response in this session.")
+                    } else if earlierResponses > 1 {
+                        Text("Your wallet sent \(earlierResponses) earlier responses in this session.")
+                    }
                     if let route = viewModel.connectedRoute {
                         ProximityConnectionDetails(route: route)
                     }
@@ -198,10 +200,10 @@ struct ProximityPresentationView: View {
                 ProximityTerminalContent(
                     title: declined
                         ? String(localized: "Request declined")
-                        : String(localized: "Sent to reader"),
+                        : String(localized: "Presentation complete"),
                     message: declined
                         ? String(localized: "No credential data was shared for this request.")
-                        : nil,
+                        : String(localized: "The approved credential data was sent to the reader."),
                     receipt: receipt, credentialDetailsByID: credentialDetailsByID
                 )
                 .walletSuccessDismissal(key: 0,

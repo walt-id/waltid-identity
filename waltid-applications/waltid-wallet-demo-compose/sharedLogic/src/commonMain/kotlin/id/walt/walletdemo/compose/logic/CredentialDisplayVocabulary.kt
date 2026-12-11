@@ -247,6 +247,8 @@ internal object CredentialDisplayVocabulary {
         return "$parent ${child.replaceFirstChar { it.lowercaseChar() }}"
     }
 
+    fun mdocElementLabel(identifier: String): String = descriptorFor(identifier)?.label ?: identifier
+
     fun disclosureLabel(name: String?, path: String): String =
         name
             ?.takeIf { it.isNotBlank() }

@@ -41,6 +41,8 @@ class DigitalCredentialSharingReviewTest {
         assertTrue(approval.canConfirm && approval.unsigned)
         val display = approval.displays(listOf(transaction)).single()
         assertTrue(display.requiresUnsignedRequestWarning)
+        assertEquals("€11.56", approval.confirmationAmount(listOf(transaction)))
+        assertNull(approval.confirmationAmount(listOf(transaction, transaction.copy(id = "another-payment"))))
         assertEquals(listOf(DisplayValue.Text("Super Store"), DisplayValue.NumberValue("11.56"), DisplayValue.Text("EUR")), display.fields
             .filter { it.placement == WalletDemoPaymentFieldPlacement.Prominent }.map { it.item.value })
         assertTrue(display.technical.none { it.pathComponents.getOrNull(1) == "details" })
@@ -216,6 +218,12 @@ class DigitalCredentialSharingReviewTest {
         val disclosure = option.disclosures.single()
         assertEquals("Given name", disclosure.label)
         assertEquals("Ada", disclosure.displayValue)
+
+        val custom = "account_ref.v2"
+        val source = credentialOption()
+        val field = source.disclosures.single().copy(path = """["org.example","$custom"]""", name = custom)
+        val mapped = PresentationCredentialOption(source.queryId, source.credential, disclosures = listOf(field)).toDemoCredentialOption()
+        assertEquals(custom, mapped.disclosures.single().label)
     }
 
     /** `dc_api.jwt` is the only DC API response mode that encrypts, so it is the only one reported so. */
@@ -256,6 +264,11 @@ class DigitalCredentialSharingReviewTest {
             annexCPreview(
                 DigitalCredentialReaderAuthentication.Verified(ReaderTrustDecision(ReaderTrustState.VALID_BUT_UNTRUSTED, reason = "No reader trust policy is configured")),
             )
+                .toSharingReview().request.readerTrust,
+        )
+        assertEquals(
+            WalletDemoReaderTrust.Trusted(null),
+            annexCPreview(DigitalCredentialReaderAuthentication.Verified(ReaderTrustDecision(ReaderTrustState.TRUSTED)))
                 .toSharingReview().request.readerTrust,
         )
         assertEquals(

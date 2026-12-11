@@ -2,6 +2,7 @@ package id.walt.walletdemo.compose.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,8 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.WalletDemoClaimReview
 import id.walt.walletdemo.compose.logic.namespaceInDetails
-import id.walt.walletdemo.compose.logic.retentionUnspecified
-import id.walt.walletdemo.compose.logic.SharingCredentialInformation
 import id.walt.walletdemo.compose.logic.WalletDemoReaderTrust
 import id.walt.walletdemo.compose.logic.WalletDemoSharingDetail
 import id.walt.walletdemo.compose.logic.WalletDemoSharingEncryptionMechanism
@@ -44,7 +43,6 @@ internal fun SharingRequestSections(
     paymentReview: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
     reviewed: WalletDemoClaimReview.Ready? = null,
     reportingError: Boolean = false,
-    options: List<SharingCredentialInformation> = emptyList(),
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -55,19 +53,7 @@ internal fun SharingRequestSections(
         val transactions = reviewed?.review?.transactions
         if (transactions != null) transactions.forEach { group ->
             val state = if (group.transactionType == "urn:eudi:sca:payment:1") paymentReview else WalletDemoPaymentReview.NotRequired
-            group.authorizer?.let { selected ->
-                val title = options.firstOrNull { it.option.selection == selected }?.summary?.title ?: selected.credentialId
-                MetadataDisclosure(stringResource(Res.string.transaction_authorizer, title), initiallyExpanded = false) {
-                    Text(stringResource(Res.string.transaction_authorizer_ids, selected.queryId, selected.credentialId))
-                    when (state) {
-                        is WalletDemoPaymentReview.Ready -> Text(stringResource(Res.string.payment_sd_jwt_details))
-                        is WalletDemoPaymentReview.Mdoc -> Text(stringResource(Res.string.payment_mdoc_details))
-                        else -> Unit
-                    }
-                }
-            }
             if (group.isPaymentTransaction) {
-                if (state is WalletDemoPaymentReview.Ready) Text(stringResource(Res.string.payment_sd_jwt_notice))
                 PaymentConsentSection(state, listOf(group))
             } else ClaimGroupSection(group, collapsible = false)
         } else {
@@ -81,140 +67,97 @@ internal fun SharingRequestSections(
 
 @Composable
 internal fun SignInIdentitySection(identity: WalletDemoSignInIdentity) {
-    ReviewMetadataSection("Additional sign-in identity") {
-        Text(
-            "The wallet will also send a signed ID token. Verifiers can use this identity to link requests to you.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        MetadataDetailList(when (identity) {
-            is WalletDemoSignInIdentity.Did -> listOf(
-                MetadataDetailItem("Identifier (DID)", identity.subject),
-                MetadataDetailItem("Signing key ID", identity.keyId),
-            )
-            is WalletDemoSignInIdentity.JwkThumbprint -> listOf(
-                MetadataDetailItem("Public key thumbprint", identity.subject),
-                MetadataDetailItem("Public key (JWK)", identity.publicKeyJwk),
-            )
-        })
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        MetadataDisclosure("Sign-in identifier", initiallyExpanded = false,
+            summaryContent = {
+                Text(identity.subject, style = MaterialTheme.typography.bodyMedium)
+                Text("The verifier can use this identifier to recognize you again.", style = MaterialTheme.typography.bodySmall)
+            }) {
+            MetadataDetailList(listOf(when (identity) {
+                is WalletDemoSignInIdentity.Did -> MetadataDetailItem("Signing key ID", identity.keyId)
+                is WalletDemoSignInIdentity.JwkThumbprint -> MetadataDetailItem("Public key (JWK)", identity.publicKeyJwk)
+            }))
+        }
     }
 }
 
 @Composable
 private fun VerifierMetadataCard(request: WalletDemoSharingRequest, reviewed: WalletDemoClaimReview.Ready?, reportingError: Boolean) {
     val requester = request.requester
-    val displayName = requester?.display?.name?.trim()?.takeIf { it.isNotEmpty() }
-    val fallbackName = requester?.fallbackName?.trim()?.takeIf { it.isNotEmpty() }
-    val identityName = displayName ?: fallbackName
-    val verifiedOrigin = requester?.verifiedOrigin?.trim()?.takeIf { it.isNotEmpty() }
+    val identity = requester?.display?.name?.takeIf(String::isNotBlank) ?: requester?.fallbackName?.takeIf(String::isNotBlank)
+    val origin = requester?.verifiedOrigin?.takeIf(String::isNotBlank)
+    val originLabel = if (origin?.startsWith("https://", ignoreCase = true) == true) "Verified website" else "Verified origin"
     val reply = request.reply
-    val different = reply?.differsFrom(verifiedOrigin) == true
-    val recipient = reply?.let {
-        if (it.usesHttps && !different && it.origin != null) it.origin else it.address
-    }?.takeIf { it.isNotBlank() }
-    val name = identityName ?: verifiedOrigin ?: recipient ?: "Verifier"
-    val originIsIdentity = verifiedOrigin != null && verifiedOrigin == name
-    val originLabel = if (verifiedOrigin?.startsWith("https://", ignoreCase = true) == true)
-        "Verified website" else "Verified origin"
-    val requesterDetails = requester?.details.orEmpty().filter { !it.value.isNullOrBlank() }
-    val retentionUnspecified = reviewed?.groups?.retentionUnspecified == true
-    val namespace = reviewed?.groups?.namespaceInDetails?.unnamedNamespace
-    val technicalDetails = request.technicalDetails.filter { !it.value.isNullOrBlank() } +
-        listOfNotNull(namespace?.let { WalletDemoSharingDetail(stringResource(Res.string.share_namespace), it) })
-    val hasDetails = reply != null || retentionUnspecified || requesterDetails.isNotEmpty() ||
-        request.readerTrust != null ||
-        request.responseProtection != WalletDemoSharingResponseProtection.None ||
-        technicalDetails.isNotEmpty()
-    if (identityName == null && verifiedOrigin == null && !hasDetails) return
-
-    var expanded by rememberSaveable { mutableStateOf(false) }
-
+    val address = reply?.address?.takeIf(String::isNotBlank)
+    val name = identity ?: origin ?: reply?.origin ?: address ?: "Verifier"
+    val destinationWarning = when {
+        reply == null -> null
+        address == null -> stringResource(Res.string.share_reply_unknown)
+        reply.differsFrom(origin) -> stringResource(Res.string.share_reply_different)
+        reply.origin == null -> stringResource(Res.string.share_reply_check)
+        else -> null
+    }
+    val insecureTransport = reply != null && !reply.address.isNullOrBlank() && !reply.usesHttps
+    val originIsIdentity = origin != null && origin == name
+    val caption = when {
+        originIsIdentity -> originLabel
+        identity == null && origin == null && address != null -> "Reply address"
+        else -> null
+    }
+    val technicalDetails = request.technicalDetails + listOfNotNull(
+        reviewed?.groups?.namespaceInDetails?.unnamedNamespace?.let { WalletDemoSharingDetail(stringResource(Res.string.share_namespace), it) })
+    if (identity == null && origin == null && reply == null && request.readerTrust == null &&
+        technicalDetails.none { !it.value.isNullOrBlank() } && request.responseProtection == WalletDemoSharingResponseProtection.None) return
+    var expanded by rememberSaveable(request) { mutableStateOf(false) }
     ExpandableMetadataCard(
         title = "Verifier",
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = Modifier.testTag(WalletUiTestTags.PresentationVerifierSection),
         toggleTestTag = WalletUiTestTags.PresentationRequesterDetailsToggle,
+        summaryDescription = listOfNotNull(name, caption).joinToString(", "),
+        warning = destinationWarning != null || insecureTransport || request.requestEvidence?.signatureVerified == false ||
+            (reply != null && request.responseProtection == WalletDemoSharingResponseProtection.None) ||
+            request.readerTrust == WalletDemoReaderTrust.NotAuthenticated ||
+            request.readerTrust is WalletDemoReaderTrust.Untrusted,
         summary = {
-            MetadataIdentityRow(
-                display = requester?.display,
-                fallbackName = name,
-                supportingText = originLabel.takeIf { originIsIdentity },
-            )
-            if (verifiedOrigin != null && !originIsIdentity) {
-                MetadataDetailList(listOf(MetadataDetailItem(originLabel, verifiedOrigin)))
-            }
-            request.readerTrust?.let { ReaderTrustDetails(it) }
-            if (reply != null) {
-                if (different) ReplyWarning(stringResource(Res.string.share_reply_different))
-                if (recipient == null) {
-                    ReplyWarning(stringResource(Res.string.share_reply_unknown))
-                } else {
-                    val label = if (recipient == name || recipient == verifiedOrigin) stringResource(Res.string.share_reply_here)
-                        else stringResource(Res.string.share_reply_to, recipient)
-                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    if (!reply.usesHttps) ReplyWarning(stringResource(Res.string.share_reply_http))
-                    else if (reply.origin == null) ReplyWarning(stringResource(Res.string.share_reply_check))
-                }
-                if (request.requestEvidence?.signatureVerified == false) {
-                    ReplyWarning(stringResource(Res.string.share_unsigned))
-                }
-                when (request.responseProtection) {
-                    WalletDemoSharingResponseProtection.None -> ReplyWarning(stringResource(Res.string.share_encryption_none))
-                    WalletDemoSharingResponseProtection.Unreported -> ReplyWarning(stringResource(Res.string.share_encryption_unknown))
-                    is WalletDemoSharingResponseProtection.Encrypted -> Unit
-                }
-            }
+            MetadataIdentityRow(requester?.display, name, caption)
         },
         details = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.testTag(WalletUiTestTags.PresentationRequesterDetails),
-            ) {
-                if (retentionUnspecified) Text(stringResource(Res.string.share_retention_unknown))
-                if (request.requestEvidence?.signatureVerified == true) {
-                    Text(stringResource(Res.string.share_signature_verified), style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.testTag(WalletUiTestTags.PresentationRequesterDetails),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (origin != null && !originIsIdentity) MetadataDetailList(listOf(MetadataDetailItem(originLabel, origin)))
+                if (reply != null) {
+                    MetadataDetailList(listOf(MetadataDetailItem(stringResource(Res.string.share_reply_address), address ?: stringResource(Res.string.share_unknown))))
+                    destinationWarning?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (insecureTransport) Text(stringResource(Res.string.share_reply_http), color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                    MetadataDetailList(listOf(MetadataDetailItem(stringResource(Res.string.share_authentication), when (request.requestEvidence?.signatureVerified) {
+                        true -> stringResource(Res.string.share_signature_verified)
+                        false -> stringResource(Res.string.share_unsigned)
+                        null -> stringResource(Res.string.share_unknown)
+                    })))
                 }
-                val identityItems = buildList {
-                    reply?.address?.takeUnless { it == recipient }?.let {
-                        add(MetadataDetailItem(stringResource(Res.string.share_reply_address), it))
-                    }
-                    if (reply != null && request.requestEvidence == null) {
-                        add(MetadataDetailItem(stringResource(Res.string.share_authentication), stringResource(Res.string.share_unknown)))
-                    }
-                    if (requester != null) request.requestEvidence?.let {
-                        val source = if (it.detailsFromRegistration) Res.string.share_registered else Res.string.share_supplied
-                        add(MetadataDetailItem(stringResource(Res.string.share_details_source), stringResource(source)))
-                    }
-                    addAll(requesterDetails.map { MetadataDetailItem(it.label, it.value, it.linkUri) })
+                request.readerTrust?.let { ReaderTrustDetails(it) }
+                if (requester != null) request.requestEvidence?.let {
+                    MetadataDetailList(listOf(MetadataDetailItem(stringResource(Res.string.share_details_source),
+                        stringResource(if (it.detailsFromRegistration) Res.string.share_registered else Res.string.share_supplied))))
                 }
-                if (identityItems.isNotEmpty()) {
-                    MetadataDetailList(identityItems)
-                    MetadataRowDivider()
-                }
-                if (reply != null && !reportingError) Text(stringResource(Res.string.share_refusal_notice),
-                    style = MaterialTheme.typography.bodySmall)
                 ResponseProtectionDetails(request.responseProtection)
-                if (technicalDetails.isNotEmpty()) {
+                if (reply != null) Text(if (reportingError) stringResource(Res.string.share_error_link)
+                    else stringResource(Res.string.share_refusal_notice),
+                    style = MaterialTheme.typography.bodySmall)
+                MetadataDetailList(requester?.details.orEmpty().map { MetadataDetailItem(it.label, it.value, it.linkUri) })
+                if (technicalDetails.any { !it.value.isNullOrBlank() }) {
                     MetadataRowDivider()
-                    Text(
-                        "Technical request details",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.testTag(WalletUiTestTags.PresentationTechnicalDetailsSection),
-                    )
-                    MetadataDetailList(
-                        technicalDetails.map { MetadataDetailItem(it.label, it.value, it.linkUri) },
-                        modifier = Modifier.testTag(WalletUiTestTags.VerifierTechnicalDetails),
-                    )
+                    Text("Technical request details", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag(WalletUiTestTags.PresentationTechnicalDetailsSection))
+                    MetadataDetailList(technicalDetails.map { MetadataDetailItem(it.label, it.value, it.linkUri) },
+                        modifier = Modifier.testTag(WalletUiTestTags.VerifierTechnicalDetails))
                 }
             }
         },
     )
-}
-
-@Composable
-private fun ReplyWarning(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
@@ -224,10 +167,13 @@ private fun ReaderTrustDetails(readerTrust: WalletDemoReaderTrust) {
         modifier = Modifier.testTag(WalletUiTestTags.PresentationReaderTrustSection),
     ) {
         when (readerTrust) {
-            WalletDemoReaderTrust.NotAuthenticated -> Text(stringResource(Res.string.annex_unauthenticated))
+            WalletDemoReaderTrust.NotAuthenticated -> {
+                Text(stringResource(Res.string.annex_unauthenticated))
+                Text("The request carried no reader signature.", style = MaterialTheme.typography.bodySmall)
+            }
             WalletDemoReaderTrust.PendingVerification -> {
                 Text(stringResource(Res.string.annex_pending))
-                Text(stringResource(Res.string.annex_allow_untrusted), style = MaterialTheme.typography.bodySmall)
+                Text("The wallet checks the reader signature before sharing.", style = MaterialTheme.typography.bodySmall)
             }
             is WalletDemoReaderTrust.Untrusted -> {
                 Text(stringResource(Res.string.annex_untrusted))
@@ -235,7 +181,7 @@ private fun ReaderTrustDetails(readerTrust: WalletDemoReaderTrust) {
             }
             is WalletDemoReaderTrust.Trusted -> {
                 Text(stringResource(Res.string.annex_trusted))
-                Text(readerTrust.readerIdentity, style = MaterialTheme.typography.bodyMedium)
+                readerTrust.readerIdentity?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }
@@ -258,7 +204,7 @@ private fun ResponseProtectionDetails(protection: WalletDemoSharingResponseProte
                     MetadataDetailItem(
                         "Message-level encryption",
                         when (protection) {
-                            WalletDemoSharingResponseProtection.Unreported -> "Unknown"
+                            WalletDemoSharingResponseProtection.Unreported -> stringResource(Res.string.share_unknown)
                             WalletDemoSharingResponseProtection.None -> "None"
                             is WalletDemoSharingResponseProtection.Encrypted -> "Encrypted"
                         },

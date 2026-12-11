@@ -1,5 +1,12 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.dn.DistinguishedName
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustEvaluator
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
+import kotlinx.io.bytestring.ByteString
+import kotlin.io.encoding.Base64
+
 import id.walt.wallet2.mobile.proximity.ProximityConnectedRoute
 import id.walt.wallet2.mobile.proximity.ProximityEngagement
 import id.walt.wallet2.mobile.proximity.ProximityEngagementMethod
@@ -211,7 +218,20 @@ class WalletDemoProximityController(
     private var engagementLaunched = false
 
     private fun readConfiguration(): ProximityConfiguration? = try {
-        readerTrustSettingsProvider().applyTo(profileProvider().configuration())
+        val configured = readerTrustSettingsProvider().applyTo(profileProvider().configuration())
+        configured.copy(readerTrustEvaluator = ProximityReaderTrustEvaluator { evidence ->
+            val decision = configured.readerTrustEvaluator.evaluate(evidence)
+            if (decision.state != ProximityReaderTrustState.ValidButUntrusted || decision.displayName != null) decision
+            else {
+                // A verified signing leaf may supply a name even when its issuer is not trusted.
+                val name = runCatching {
+                    val der = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(evidence.certificateChainDerBase64Url.first())
+                    val leaf = X509CertificateUtil.parseCertificateDerEncoded(ByteString(der))
+                    DistinguishedName.ofString(leaf.data.subjectDn).rdnList.flatten().singleOrNull { it.type.name == "cn" }?.value
+                }.getOrNull()?.takeIf(String::isNotBlank)
+                decision.copy(displayName = name)
+            }
+        })
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

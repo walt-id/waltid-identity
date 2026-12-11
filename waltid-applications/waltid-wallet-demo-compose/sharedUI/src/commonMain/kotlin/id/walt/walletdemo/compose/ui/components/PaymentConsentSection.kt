@@ -21,20 +21,26 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun PaymentConsentSection(review: WalletDemoPaymentReview, transactions: List<ClaimGroup> = emptyList()) {
     when (review) {
-        is WalletDemoPaymentReview.Mdoc -> Text(stringResource(Res.string.payment_mdoc_notice))
         WalletDemoPaymentReview.Loading -> Text(stringResource(Res.string.payment_loading), modifier = Modifier.testTag("payment-consent-loading"))
         is WalletDemoPaymentReview.Blocked -> Text(review.message, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.testTag("payment-consent-blocked"))
         else -> Unit
     }
     review.displays(transactions).forEach { payment ->
-        key(payment.id) { PaymentReviewContent(payment) }
+        val signingReview = when (review) {
+            is WalletDemoPaymentReview.Ready -> review.takeIf { payment.id == it.consent.revision }
+            is WalletDemoPaymentReview.Mdoc -> review.takeIf {
+                transactions.any { it.id == payment.id && it.transactionType == "urn:eudi:sca:payment:1" }
+            }
+            else -> null
+        }
+        key(payment.id) { PaymentReviewContent(payment, signingReview) }
     }
 }
 
 /** Both payment sources use exactly the same hierarchy, field renderer and detail controls. */
 @Composable
-private fun PaymentReviewContent(payment: WalletDemoPaymentDisplay) {
+private fun PaymentReviewContent(payment: WalletDemoPaymentDisplay, signingReview: WalletDemoPaymentReview?) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("payment-consent")) {
         Text(payment.title ?: stringResource(Res.string.payment_review_title), style = MaterialTheme.typography.headlineSmall)
         if (payment.requiresUnsignedRequestWarning) Text(stringResource(Res.string.payment_unsigned_warning),
@@ -59,7 +65,18 @@ private fun PaymentReviewContent(payment: WalletDemoPaymentDisplay) {
         val other = main.filter { it.group == PaymentDisplayGroup.Other }
         if (other.isNotEmpty()) PaymentCard { PaymentFields(other) }
         val details = remaining.filter { it.placement == WalletDemoPaymentFieldPlacement.Details }
-        if (details.isNotEmpty()) PaymentDetailsCard(stringResource(Res.string.payment_details_title), "payment-details-toggle") {
+        if (details.isNotEmpty() || signingReview != null) PaymentDetailsCard(stringResource(Res.string.payment_details_title), "payment-details-toggle") {
+            when (signingReview) {
+                is WalletDemoPaymentReview.Ready -> {
+                    Text(stringResource(Res.string.payment_sd_jwt_notice))
+                    Text(stringResource(Res.string.payment_sd_jwt_details))
+                }
+                is WalletDemoPaymentReview.Mdoc -> {
+                    Text(stringResource(Res.string.payment_mdoc_notice))
+                    Text(stringResource(Res.string.payment_mdoc_details))
+                }
+                else -> Unit
+            }
             val provider = details.filter { it.group == PaymentDisplayGroup.Provider }
             if (provider.isNotEmpty()) {
                 Text(stringResource(Res.string.payment_provider_title), style = MaterialTheme.typography.titleSmall)

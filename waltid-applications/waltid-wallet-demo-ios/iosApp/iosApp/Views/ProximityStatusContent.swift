@@ -30,7 +30,7 @@ struct ProximityTerminalContent: View {
             Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             if let message { Text(message).foregroundStyle(.secondary) }
             if let receipt {
-                WalletSection {
+                WalletSection("What was shared") {
                     VStack(alignment: .leading, spacing: 12) {
                         WalletInstantText(receipt.completedAt)
                         if receipt.approvalTiming == .beforeConnection {
@@ -104,7 +104,10 @@ struct ProximityOutcomeActions: View {
     @ObservedObject var viewModel: ProximityPresentationViewModel
 
     var body: some View {
-        if let remediation {
+        if viewModel.deliveryUncertain {
+            WalletActions(primary: done, secondary: WalletAction(String(localized: "Try again"),
+                identifier: WalletAccessibilityID.proximityRetryButton, perform: viewModel.restart))
+        } else if let remediation {
             WalletActions(primary: WalletAction(remediation.label, enabled: viewModel.hostActionInProgress == nil) {
                 viewModel.remediate(remediation)
             }, secondary: done)

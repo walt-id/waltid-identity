@@ -29,8 +29,8 @@ class SharingInformationTest {
         )).copy(format = "mso_mdoc")
         val fields = listOf(card.toSharingInformation()).informationToShare(setOf(card.selection), emptySet()).single().fields
         assertEquals(
-            mapOf("org.example / person.name" to "Ada", "org.example.person / name" to "Grace"),
-            fields.associate { requireNotNull(it.annexCElement) to requireNotNull(it.item.rawValue).trim('"') },
+            mapOf(listOf("org.example", "person.name") to "Ada", listOf("org.example.person", "name") to "Grace"),
+            fields.associate { it.item.pathComponents to requireNotNull(it.item.rawValue).trim('"') },
         )
         assertEquals(listOf(RetentionIntent.Keep, RetentionIntent.DoNotKeep), fields.map { it.retention })
     }

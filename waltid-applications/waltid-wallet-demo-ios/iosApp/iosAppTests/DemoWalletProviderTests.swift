@@ -54,7 +54,7 @@ final class DemoWalletProviderTests: XCTestCase {
         try restored.stage(.custom(provider), token: "temporary")
         try restored.finishSetup()
         let connection = try XCTUnwrap(restored.connection())
-        XCTAssertThrowsError(try connection.bearerToken())
+        XCTAssertThrowsError(try connection.bearerToken()) { XCTAssertEqual($0 as? DemoProviderRepair, .replaceSession) }
         try store().updateSession(provider, token: "")
         XCTAssertNil(try connection.bearerToken())
     }
@@ -136,7 +136,7 @@ final class DemoWalletProviderTests: XCTestCase {
         }
         UserDefaults.standard.set(Data("unknown".utf8), forKey: "wallet-provider-choice.v1:\(wallet)")
         XCTAssertTrue(store().needsRepair)
-        XCTAssertThrowsError(try store().connection())
+        XCTAssertThrowsError(try store().connection()) { XCTAssertEqual($0 as? DemoProviderRepair, .confirmDestination) }
         try store().stage(.none, token: "")
         try store().finishSetup()
         XCTAssertNil(try store().connection())

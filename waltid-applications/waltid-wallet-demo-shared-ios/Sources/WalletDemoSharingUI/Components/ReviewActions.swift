@@ -29,6 +29,7 @@ public struct ReviewActions<Key: Equatable>: View {
     private let onCancel: () -> Void
     private let presentation: ReviewActionPresentation
     private let paymentReview: PaymentReviewState
+    private let unsignedStatusPaymentAction: String?
     private let isPayment: Bool
     private let showCancelWithReject: Bool
     private let showCancel: Bool
@@ -38,10 +39,11 @@ public struct ReviewActions<Key: Equatable>: View {
                 credentialStatuses: [ReviewCredentialStatus], onSubmit: @escaping ([String: String]) -> Void,
                 onReject: (() -> Void)?, onCancel: @escaping () -> Void,
                 presentation: ReviewActionPresentation = .sharing, paymentReview: PaymentReviewState = .notRequired,
-                isPayment: Bool = false, showCancelWithReject: Bool = true, showCancel: Bool = true,
+                isPayment: Bool = false, unsignedStatusPaymentAction: String? = nil, showCancelWithReject: Bool = true, showCancel: Bool = true,
                 submitTitleOverride: String? = nil) {
         self.gate = gate; self.selectionComplete = selectionComplete; self.isLoading = isLoading; self.reviewKey = reviewKey
         self.credentialStatuses = credentialStatuses; self.onSubmit = onSubmit; self.onReject = onReject; self.onCancel = onCancel
+        self.unsignedStatusPaymentAction = unsignedStatusPaymentAction
         self.presentation = presentation; self.paymentReview = paymentReview; self.isPayment = isPayment
         self.showCancelWithReject = showCancelWithReject; self.showCancel = showCancel; self.submitTitleOverride = submitTitleOverride
     }
@@ -60,6 +62,7 @@ public struct ReviewActions<Key: Equatable>: View {
         let unsigned = paymentReview.unsigned
         let adverse = credentialStatuses.filter { $0.presentation?.hasAdverseStatus == true }
         let message = confirmationMessage(adverse: adverse, unsigned: unsigned)
+        let paymentAction = unsigned && !adverse.isEmpty ? unsignedStatusPaymentAction ?? submitTitle : submitTitle
         let cancel = WalletAction(
             (onReject == nil ? paymentReview.consent?.denialAction : nil) ?? presentation.cancelTitle
                 ?? (onReject == nil ? String(localized: "Cancel", bundle: .module) : String(localized: "Cancel review", bundle: .module)),
@@ -68,7 +71,7 @@ public struct ReviewActions<Key: Equatable>: View {
                 primary: WalletAction(submitTitle, enabled: canSubmit, identifier: presentation.submitAccessibilityIdentifier) {
                     guard let revisions else { return }
                     gate.begin(.init(key: binding, revisions: revisions, unsigned: unsigned, message: message,
-                        affirmative: ordinarySharing ? String(localized: "Share anyway", bundle: .module) : submitTitle, submit: onSubmit),
+                        affirmative: ordinarySharing ? String(localized: "Share anyway", bundle: .module) : paymentAction, submit: onSubmit),
                         needsConfirmation: unsigned || !adverse.isEmpty)
                 },
                 secondary: onReject.map { reject in WalletAction(paymentReview.consent?.denialAction
@@ -93,9 +96,12 @@ public struct ReviewActions<Key: Equatable>: View {
     private func confirmationMessage(adverse: [ReviewCredentialStatus], unsigned: Bool) -> String {
         var parts: [String] = []
         if unsigned { parts.append(String(localized: "This request has no signature to verify its sender. Do you want to proceed with the payment you reviewed?", bundle: .module)) }
-        if adverse.count == 1, let value = adverse.first, let status = value.presentation {
-            let name = value.issuer.flatMap { $0.isEmpty ? nil : "\(value.title) (\($0))" } ?? value.title
-            parts.append(String(localized: "\(name): \(status.statusTitle.lowercased()). The recipient may reject it.", bundle: .module))
+        if adverse.count == 1 || unsigned {
+            for value in adverse {
+                guard let status = value.presentation else { continue }
+                let name = value.issuer.flatMap { $0.isEmpty ? nil : "\(value.title) (\($0))" } ?? value.title
+                parts.append(String(localized: "\(name): \(status.statusTitle.lowercased()). The recipient may reject it.", bundle: .module))
+            }
         } else if adverse.count > 1 {
             parts.append(String(localized: "\(adverse.count) selected credentials have adverse status. The recipient may reject them.", bundle: .module))
         }

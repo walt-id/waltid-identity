@@ -31,6 +31,9 @@ import id.walt.wallet2.mobile.proximity.ProximitySessionConfiguration
 import id.walt.wallet2.mobile.proximity.ProximityHostActionResult
 import id.walt.wallet2.mobile.proximity.ProximityNfcHandover
 import id.walt.wallet2.mobile.proximity.ProximityProfile
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
+import id.walt.wallet2.mobile.proximity.ProximityReaderEvidence
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
 import id.walt.wallet2.mobile.proximity.ProximityReaderPolicy
 import id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustSettings
 import id.walt.wallet2.mobile.proximity.ProximityRemediationAction
@@ -672,6 +675,25 @@ class WalletDemoProximityControllerTest {
         advanceUntilIdle()
         assertEquals("reader_settings_unavailable", assertIs<ProximityState.Failed>(controller.state.value.sessionState).error.code)
         assertEquals(0, backend.startCalls)
+    }
+
+    @Test
+    fun `reader supplied name is taken from the signing leaf without granting trust`() = runTest {
+        val backend = FakeBackend(FakeSession(ProximityState.Completed(exchanges = 1, declined = true)))
+        val controller = controller(backend)
+        startExchange(controller)
+        advanceUntilIdle()
+        fun encoded(pem: String) = pem.lineSequence().map(String::trim).filterNot { it.startsWith("-----") }.joinToString("")
+            .replace('+', '-').replace('/', '_').trimEnd('=')
+        val leaf = encoded(DemoClientIdTrust.VERIFIER2_EXAMPLE_LEAF_PEM)
+        val authority = encoded(DemoClientIdTrust.PID_CZ_CA_PEM)
+        val evidence = ProximityReaderEvidence(ProximityReaderAuthenticationScope.WholeRequest, listOf(leaf, authority))
+        val evaluator = requireNotNull(backend.lastConfiguration).readerTrustEvaluator
+        val decision = evaluator.evaluate(evidence)
+        assertEquals("verifier.example.com", decision.displayName)
+        assertEquals(ProximityReaderTrustState.ValidButUntrusted, decision.state)
+        assertNull(evaluator.evaluate(evidence.copy(certificateChainDerBase64Url = listOf("AA", authority))).displayName)
+        controller.dismiss()
     }
 
     @Test
