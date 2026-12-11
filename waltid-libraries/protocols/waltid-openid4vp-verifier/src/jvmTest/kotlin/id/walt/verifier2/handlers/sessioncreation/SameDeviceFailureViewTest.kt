@@ -5,6 +5,7 @@ import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vp.policies.NonceCheckJwtVcJsonVPPolicy
 import id.walt.policies2.vp.policies.VPPolicy2
 import id.walt.verifier2.data.CrossDeviceFlowSetup
+import id.walt.verifier2.data.DcApiAnnexDFlowSetup
 import id.walt.verifier2.data.DcqlFulfillmentFailure
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.SameDeviceFlowSetup
@@ -77,6 +78,24 @@ class SameDeviceFailureViewTest {
             assertNotNull(view.statusReason)
             assertEquals(failure::class, view.failure!!::class)
             assertFalse(secret in Json.encodeToString(view))
+        }
+    }
+
+    @Test
+    fun `retained presentation failures redact old exception messages in public flows`() = runTest {
+        val historical = mapOf(
+            "Internal verification error: StoreException: $secret" to "Internal verification error",
+            "Self-Issued ID Token validation failed: $secret" to "Self-Issued ID Token validation failed",
+        )
+        val setups = listOf(
+            CrossDeviceFlowSetup(GeneralFlowConfig()),
+            DcApiAnnexDFlowSetup(GeneralFlowConfig(), expectedOrigins = listOf("https://verifier.example")),
+        )
+        for (setup in setups) for ((reason, expected) in historical) {
+            val stored = session().copy(setup = setup, failure = SessionFailure.PresentationValidation(reason, emptyMap()), statusReason = reason)
+            val view = Json.decodeFromString<Verification2Session>(Json.encodeToString(stored)).publicView()
+            assertEquals(expected, view.failure?.reason)
+            assertEquals(expected, view.statusReason)
         }
     }
 

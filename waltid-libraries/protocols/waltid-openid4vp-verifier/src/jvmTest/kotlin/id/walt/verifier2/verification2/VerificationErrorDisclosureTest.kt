@@ -140,7 +140,7 @@ class VerificationErrorDisclosureTest {
         assertContains(thrown.message!!, "errorId=")
         val reason = session.failure!!.reason
         assertNoInternalDetail(reason)
-        assertContains(reason, "errorId=")
+        assertContains(reason, "errorId=${thrown.errorId}")
         assertEquals(Verification2Session.VerificationSessionStatus.FAILED, session.status)
     }
 

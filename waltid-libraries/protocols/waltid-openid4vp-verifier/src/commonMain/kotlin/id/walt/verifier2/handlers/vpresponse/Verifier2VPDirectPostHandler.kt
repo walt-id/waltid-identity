@@ -455,7 +455,7 @@ object Verifier2VPDirectPostHandler {
 
     private suspend fun RoutingCall.respondTemporarilyUnavailable(
         verificationSession: Verification2Session,
-        failure: Throwable,
+        failure: PresentationVerificationUnavailableException,
         beforeRespond: suspend (failure: Throwable?) -> Unit,
     ) {
         val errorBody = buildMap {
@@ -466,6 +466,7 @@ object Verifier2VPDirectPostHandler {
             verificationSession.redirects?.errorRedirectUri?.let { put("redirect_uri", it.toString()) }
         }
         beforeRespond(failure)
+        response.headers.append("X-Error-Id", failure.errorId.toString())
         respond(HttpStatusCode.ServiceUnavailable, errorBody)
     }
 
@@ -482,8 +483,8 @@ object Verifier2VPDirectPostHandler {
      * as invalid_request: that is a client error the wallet cannot act on, and it makes a transient
      * condition terminal.
      */
-    class PresentationVerificationUnavailableException(message: String, cause: Throwable? = null) :
-        Exception(message, cause)
+    class PresentationVerificationUnavailableException(val errorId: Uuid, cause: Throwable? = null) :
+        Exception("$VERIFICATION_TEMPORARILY_UNAVAILABLE (errorId=$errorId)", cause)
 
     /**
      * Sealed (= limited option) interface to represent the different forms that
@@ -592,7 +593,7 @@ object Verifier2VPDirectPostHandler {
                 // internal failure whose message names hosts or driver state.
                 val reason = when (cause) {
                     is PresentationRejectionException, is SelfIssuedIdTokenValidationException ->
-                        "Self-Issued ID Token validation failed: ${cause.message}"
+                        "Self-Issued ID Token rejected: ${cause.message}"
 
                     else -> {
                         log.error { "Unexpected ${cause::class.simpleName} validating the Self-Issued ID Token of session ${session.id}" }

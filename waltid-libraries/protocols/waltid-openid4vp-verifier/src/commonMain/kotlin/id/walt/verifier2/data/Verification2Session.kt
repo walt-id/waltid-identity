@@ -299,6 +299,9 @@ data class Verification2Session(
             is SessionFailure.PresentationValidation -> if (failure.failedPolicies.isEmpty()) {
                 when {
                     setup is ExternalReaderFlowSetup -> failure.copy(reason = "Mdoc verification failed")
+                    // These historical writers appended the underlying exception message verbatim.
+                    failure.reason.startsWith("Internal verification error:") -> failure.copy(reason = "Internal verification error")
+                    failure.reason.startsWith("Self-Issued ID Token validation failed:") -> failure.copy(reason = "Self-Issued ID Token validation failed")
                     failure.reason.startsWith("Presentation could not be parsed: ") &&
                         SDJwtVerificationException.Reason.entries.none { failure.reason == "Presentation could not be parsed: ${it.description}" } ->
                         failure.copy(reason = "Presentation could not be parsed")

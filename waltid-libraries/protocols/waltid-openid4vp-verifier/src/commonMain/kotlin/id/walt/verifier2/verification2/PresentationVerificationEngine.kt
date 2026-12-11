@@ -880,7 +880,7 @@ object PresentationVerificationEngine {
             // hosts, ports, connection strings or driver internals, and everything stored on the
             // session or thrown from here reaches the wallet, /info and webhooks. The errorId lets
             // support find this log line from what a client was shown.
-            val errorId = Uuid.random().toString()
+            val errorId = Uuid.random()
             log.error { "Verification failed for session ${session.id} (errorId=$errorId, exception=${e::class.simpleName})" }
             // Recording the failure writes to the session store, which is often what just failed. A
             // second failure here must not escape: it would skip the classification below and reach
@@ -913,7 +913,7 @@ object PresentationVerificationEngine {
             // are worth doing when the session store interface is next touched.
             if (e.isInfrastructureFailure() || recordingFailure?.isInfrastructureFailure() == true) {
                 throw PresentationVerificationUnavailableException(
-                    "Verification temporarily unavailable (errorId=$errorId)",
+                    errorId,
                     cause = e
                 )
             }

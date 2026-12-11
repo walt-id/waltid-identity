@@ -327,7 +327,7 @@ class Verifier2VPDirectPostHandlerParseTest {
             session.directPostWithIdToken(idToken)
         }
 
-        val expected = "Self-Issued ID Token validation failed: id_token 'nonce' does not match the request nonce"
+        val expected = "Self-Issued ID Token rejected: id_token 'nonce' does not match the request nonce"
         assertEquals(expected, rejection.message)
         assertEquals(expected, session.failure!!.reason)
     }
@@ -357,7 +357,7 @@ class Verifier2VPDirectPostHandlerParseTest {
         assertFailsWith<Verifier2VPDirectPostHandler.PresentationRejectionException> {
             session.directPostWithIdToken("${parts.first()}.$invalidPayload.${parts.last()}")
         }
-        assertEquals("Self-Issued ID Token validation failed: id_token has an invalid JSON payload", session.publicView().failure?.reason)
+        assertEquals("Self-Issued ID Token rejected: id_token has an invalid JSON payload", session.publicView().failure?.reason)
     }
 
     private fun idTokenSession(nonce: String?, clientId: String): Verification2Session {
