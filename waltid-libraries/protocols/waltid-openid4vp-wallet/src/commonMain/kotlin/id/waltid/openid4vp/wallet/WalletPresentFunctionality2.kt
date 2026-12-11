@@ -427,11 +427,7 @@ object WalletPresentFunctionality2 {
     ): Result<WalletPresentResult> = runCatching {
         val mode = authorizationRequest.requireWalletResponseMode()
         val destination = authorizationRequest.requireHttpDestination(mode)
-        val parameters = if (authorizationRequest.hasForbiddenRedirect()) {
-            buildErrorResponseParameters(authorizationRequest, OID4VPErrorCode.INVALID_REQUEST.code, null)
-        } else {
-            buildErrorResponseParameters(authorizationRequest, error, errorDescription)
-        }
+        val parameters = buildErrorResponseParameters(authorizationRequest, error, errorDescription)
         val fields = responseFields(authorizationRequest, mode, authorizationRequest.clientMetadata, parameters)
         // A refusal need not parse a rejected payment. The Request Object still limits delivery.
         requireRequestTime(authorizationRequest.expiresAt, authorizationRequest.notBefore, Clock.System.now())
@@ -1002,7 +998,6 @@ object WalletPresentFunctionality2 {
     ): Result<WalletPresentResult> = runCatching {
         val checkRelease = authorizationRequest.releaseCheck(clock)
         val mode = authorizationRequest.requireWalletResponseMode()
-        require(!authorizationRequest.hasForbiddenRedirect()) { "A direct post request must omit redirect_uri" }
         val destination = authorizationRequest.requireHttpDestination(mode)
         val parameters = responseFields(authorizationRequest, mode, clientMetadata, Parameters.build {
             append("vp_token", vpToken)
@@ -1111,6 +1106,7 @@ object WalletPresentFunctionality2 {
     private fun Url.isLegacyPresentationDefinitionRequest(): Boolean =
         !parameters.contains("request") &&
                 !parameters.contains("request_uri") &&
+                !(parameters.contains("response_uri") && parameters.contains("redirect_uri")) &&
                 (
                         protocol.name == "mdoc-openid4vp" ||
                                 parameters.contains("presentation_definition") ||
