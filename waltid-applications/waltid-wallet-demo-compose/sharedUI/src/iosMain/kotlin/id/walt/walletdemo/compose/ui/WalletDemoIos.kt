@@ -2,17 +2,15 @@ package id.walt.walletdemo.compose.ui
 
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.compose.runtime.DisposableEffect
+import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceResult
+import id.walt.wallet2.mobile.credentials.refreshDueStatusesForExistingWallet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import id.walt.wallet2.mobile.MobileWalletCrossProcessAccess
-import id.walt.wallet2.mobile.CredentialStatusMaintenanceResult
-import id.walt.wallet2.mobile.refreshDueStatusesForExistingWallet
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
 import id.walt.mdoc.proximity.mobile.NfcHostAvailability
 import id.walt.mdoc.proximity.mobile.NfcHostPreparation
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
@@ -29,6 +27,9 @@ import id.walt.walletdemo.compose.logic.createIosDemoBiometricAuthenticator
 import id.walt.walletdemo.compose.logic.createIosDemoSigningProtectionStore
 import id.walt.walletdemo.compose.logic.createIosDemoWalletProviderPreferences
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionMode
+import id.walt.walletdemo.compose.logic.sessionScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import platform.UIKit.UIViewController
 
 private var iosControllerScope: CoroutineScope? = null
@@ -91,11 +92,8 @@ fun walletDemoViewController(
     requestNfcPresentment: () -> Unit,
     onDigitalCredentialRegistryChanged: () -> Unit,
     walletId: String = "default",
-    attestationBaseUrl: String = "",
-    attestationAttesterPath: String = "",
-    attestationBearerToken: String = "",
-    attestationHostHeader: String = "",
     transactionDataProfilesUrl: String = "",
+    developmentHttpOrigin: String? = null,
     signingProtectionMode: String = "optional",
     onBackgroundStatusEnrollmentChanged: (String?) -> Unit,
     onCredentialStatusNoticesCleared: () -> Unit,
@@ -110,14 +108,11 @@ fun walletDemoViewController(
     val parsedSigningProtectionMode = WalletDemoSigningProtectionMode.parse(signingProtectionMode)
     val config = DemoWalletConfig(
         walletId = walletId,
-        attestationBaseUrl = attestationBaseUrl,
-        attestationAttesterPath = attestationAttesterPath,
-        attestationBearerToken = attestationBearerToken,
-        attestationHostHeader = attestationHostHeader,
         walletProviderDisplayName = walletProviderDisplayName,
         walletProviderBaseUrl = walletProviderBaseUrl,
         walletProviderServicePath = walletProviderServicePath,
         transactionDataProfilesUrl = transactionDataProfilesUrl,
+        developmentHttpOrigins = setOfNotNull(developmentHttpOrigin),
         signingProtectionMode = parsedSigningProtectionMode,
     )
     require(appGroupIdentifier.isNotEmpty()) {
@@ -126,7 +121,7 @@ fun walletDemoViewController(
     require(keychainAccessGroup.isNotEmpty()) {
         "This demo ships a document-provider extension and requires a shared Keychain access group"
     }
-    val crossProcessAccess = MobileWalletCrossProcessAccess(
+    val crossProcessAccess = WalletAppGroupAccess(
         appGroupIdentifier = appGroupIdentifier,
         keychainAccessGroup = keychainAccessGroup,
     )
@@ -139,12 +134,14 @@ fun walletDemoViewController(
         providerPreferences = providerPreferences,
     )
     val sharingSettings = createIosDemoSharingSettingsStore(appGroupIdentifier)
+    iosProximityController?.dismiss()
     iosControllerScope?.cancel()
-    val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val controllerScope = wallet.sessionScope(CoroutineScope(SupervisorJob() + Dispatchers.Main))
     iosControllerScope = controllerScope
 
     val readerTrustSettingsController = DemoReaderTrustSettingsController(
-        createIosDemoReaderTrustSettingsStore(appGroupIdentifier)
+        createIosDemoReaderTrustSettingsStore(appGroupIdentifier),
+        scope = controllerScope,
     )
     val proximityController = WalletDemoProximityController(
         wallet = wallet,
@@ -153,6 +150,7 @@ fun walletDemoViewController(
         readerTrustSettingsProvider = readerTrustSettingsController::sessionSnapshot,
         systemPresentationActive = systemPresentationActive,
         requestNfcPresentment = requestNfcPresentment,
+        scope = controllerScope,
     )
     val controller = WalletDemoController(
         wallet = wallet,
@@ -174,7 +172,6 @@ fun walletDemoViewController(
     )
     controller.setBackgroundStatusSchedulingAvailable(backgroundStatusSchedulingAvailable())
     iosController = controller
-    iosProximityController?.dismiss()
     iosProximityController = proximityController
     pendingDeepLink?.let(controller::handleDeepLink)
     pendingDeepLink = null
@@ -186,14 +183,16 @@ fun walletDemoViewController(
     return ComposeUIViewController {
         DisposableEffect(controller) {
             onDispose {
-                controllerScope.cancel()
                 if (iosController === controller) {
+                    proximityController.dismiss()
+                    controllerScope.cancel()
+                    iosProximityController = null
                     iosController = null
                     iosControllerScope = null
                 }
             }
         }
-        MobileWalletDemoApp(controller, proximityController, readerTrustSettingsController)
+        WalletDemoHost(controller, proximityController, readerTrustSettingsController)
     }
 }
 
@@ -246,7 +245,7 @@ fun startWalletDemoBackgroundStatus(
     var outcome = ComposeBackgroundStatusOutcome.DEFERRED
     try {
         outcome = when (val result = refreshDueStatusesForExistingWallet(
-            binding, MobileWalletCrossProcessAccess(appGroupIdentifier, keychainAccessGroup),
+            binding, WalletAppGroupAccess(appGroupIdentifier, keychainAccessGroup),
         )) {
             is CredentialStatusMaintenanceResult.Finished -> if (result.hasNewNotice) ComposeBackgroundStatusOutcome.FINISHED_WITH_NOTICE
                 else ComposeBackgroundStatusOutcome.FINISHED

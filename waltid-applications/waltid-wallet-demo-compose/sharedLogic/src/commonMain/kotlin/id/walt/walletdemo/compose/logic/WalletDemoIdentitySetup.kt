@@ -55,7 +55,8 @@ enum class WalletDemoKeySetupStep(val title: String) {
 /** Public facts and SDK-issued actions only; no recovery secret reaches UI state. */
 data class WalletDemoIdentityDetails(val storage: String, val origin: String, val authorization: String,
     val recovery: String, val choices: List<WalletDemoIdentityChoice>,
-    val protection: String = "Unknown", val providerFailures: List<String> = emptyList())
+    val protection: String = "Unknown", val providerFailures: List<String> = emptyList(),
+    val earlierRecovery: List<String> = emptyList(), val recoveryProviderId: String? = null)
 
 /** Loading and failure must not be mistaken for a wallet without identity management. */
 sealed interface WalletDemoIdentityDetailsState {

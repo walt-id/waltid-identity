@@ -15,6 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.issuance_refresh_status
+import id.walt.walletdemo.compose.ui.resources.issuance_saving
+import id.walt.walletdemo.compose.ui.resources.issuance_browser_sign_in
+import org.jetbrains.compose.resources.stringResource
 import id.walt.walletdemo.compose.ui.components.IssuanceResultContent
 import id.walt.walletdemo.compose.ui.components.OfferReviewActions
 import id.walt.walletdemo.compose.ui.components.OfferReviewSection
@@ -94,6 +99,7 @@ fun WalletDemoOfferCreateScreen(
                             OfferReviewActions(offer.requiresIssuerAuthentication, acceptEnabled, enabled, accept, onDecline, offer.awaitingSigning)
                         },
                     ) {
+                        state.requestingOrigin?.let { Text("Requested by $it") }
                         OfferReviewSection(
                             preview = offer,
                             reviewEnabled = enabled,
@@ -127,7 +133,7 @@ fun WalletDemoOfferCreateScreen(
                         WalletActions(
                             WalletAction("Done", onDone, enabled = !state.busy, testTag = "wallet.provider.done"),
                             if (state.pending.isNotEmpty() || state.missingSavedCount > 0 || state.refreshError != null) {
-                                WalletAction("Refresh", onRefresh, enabled = !state.busy, testTag = "issuance-refresh")
+                                WalletAction(stringResource(Res.string.issuance_refresh_status), onRefresh, enabled = !state.busy, testTag = "issuance-refresh")
                             } else null,
                         )
                     },
@@ -161,14 +167,8 @@ fun WalletDemoOfferCreateScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(
-                        if (state.completing) "Finishing issuance…" else "Complete sign-in in your browser",
+                        stringResource(if (state.completing) Res.string.issuance_saving else Res.string.issuance_browser_sign_in),
                         style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        if (state.completing) "Saving your selected credentials…"
-                        else "After you authorize with the issuer, the wallet will finish receiving your selection.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
                     )
                     CircularProgressIndicator(Modifier.size(32.dp).align(Alignment.CenterHorizontally))
                 }

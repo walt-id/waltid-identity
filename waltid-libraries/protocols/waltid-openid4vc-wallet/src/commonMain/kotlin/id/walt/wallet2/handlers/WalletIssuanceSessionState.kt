@@ -18,12 +18,21 @@ import kotlinx.coroutines.sync.withLock
  * Private runtime state for one wallet's issuance transitions, shared across request-scoped engines.
  * Keep one instance per wallet in a service process. Each engine still resolves keys and writes
  * credentials through its current Wallet, so sharing state does not share caller permissions.
- * [store] provides restart recovery; this state coordinates callers within the current process.
+ * Enable `retainResults` only with a protected wallet-local store. This keeps minimal issuance results
+ * for 24 hours. Read them with [WalletIssuanceSessionService.recentResults].
+ * The configured store provides restart recovery. This state coordinates callers in the current process.
+ *
+ * @constructor Share one state per wallet. Enable short-lived results only with a protected store.
  */
 class WalletIssuanceSessionState(
+    /** Owner of all runtime entries. Never share this state between wallet IDs. */
     val walletId: String,
-    internal val store: WalletIssuanceSessionStore? = null,
+    internal val store: WalletIssuanceSessionStore?,
+    internal val retainResults: Boolean,
 ) {
+    /** Keeps protocol continuations only. Mobile wallets also retain minimal results for 24 hours. */
+    constructor(walletId: String, store: WalletIssuanceSessionStore? = null) : this(walletId, store, false)
+
     internal val mutex = Mutex()
     internal var closed = false
     internal val sessions = LinkedHashMap<String, WalletIssuanceSessionService.ActiveSession>()
@@ -39,12 +48,12 @@ class WalletIssuanceSessionState(
     private val challengeSweepInterval = 1.minutes
     private val challengeAccess = mutableMapOf<ChallengeScope, Long>()
     @Serializable
-    private data class ChallengeScope(val issuer: String, val clientId: String, val keyThumbprint: String, val flowId: String)
+    private data class ChallengeScope(val issuer: String, val clientId: String?, val keyThumbprint: String, val flowId: String)
     @Serializable
     private data class PersistedFreshness(val scope: ChallengeScope, val challenge: String?, val dpopNonce: String?, val prepared: Boolean = false)
 
     internal suspend fun challengeContext(
-        issuer: String, clientId: String, keyThumbprint: String,
+        issuer: String, clientId: String?, keyThumbprint: String,
         initialChallenge: String? = null, initialDpopNonce: String? = null,
         flowId: String,
     ): ClientAttestationChallengeContext = challengeMutex.withLock {

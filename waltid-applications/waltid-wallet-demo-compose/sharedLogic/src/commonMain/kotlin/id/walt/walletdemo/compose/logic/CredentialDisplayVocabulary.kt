@@ -64,7 +64,8 @@ internal object CredentialDisplayVocabulary {
         ClaimDescriptor("docType", label = "Doc type", displayOrder = 0),
         ClaimDescriptor(GivenNameClaim, aliases = setOf("Given name"), label = "Given name", group = ClaimGroupKind.Personal, roles = setOf(ClaimRole.GivenName), displayOrder = 10),
         ClaimDescriptor(FamilyNameClaim, aliases = setOf("Family name"), label = "Family name", group = ClaimGroupKind.Personal, roles = setOf(ClaimRole.FamilyName), displayOrder = 20),
-        ClaimDescriptor("family_name_birth", label = "Family name at birth", group = ClaimGroupKind.Personal, displayOrder = 30),
+        ClaimDescriptor("given_name_birth", aliases = setOf("birth_given_name"), label = "Given name at birth", group = ClaimGroupKind.Personal, displayOrder = 29),
+        ClaimDescriptor("family_name_birth", aliases = setOf("birth_family_name"), label = "Family name at birth", group = ClaimGroupKind.Personal, displayOrder = 30),
         ClaimDescriptor("birth_date", aliases = setOf("Date of birth", "birthdate"), label = "Date of birth", group = ClaimGroupKind.Personal, displayOrder = 40),
         ClaimDescriptor("birth_place", aliases = setOf("Place of birth", "place_of_birth"), label = "Place of birth", group = ClaimGroupKind.Personal, displayOrder = 50),
         ClaimDescriptor("locality", group = ClaimGroupKind.Address, displayOrder = 51),
@@ -137,14 +138,14 @@ internal object CredentialDisplayVocabulary {
         ClaimDescriptor("issued_at", roles = setOf(ClaimRole.Temporal), displayOrder = 204),
         ClaimDescriptor("issue_date", roles = setOf(ClaimRole.Temporal), displayOrder = 205),
         ClaimDescriptor("portrait_capture_date", roles = setOf(ClaimRole.Temporal), displayOrder = 217),
-        ClaimDescriptor("issuance_date", roles = setOf(ClaimRole.Temporal), displayOrder = 205),
+        ClaimDescriptor("issuance_date", aliases = setOf("date_of_issuance"), roles = setOf(ClaimRole.Temporal), displayOrder = 205),
         ClaimDescriptor("valid_from", aliases = setOf("Valid from"), roles = setOf(ClaimRole.Temporal), displayOrder = 206),
         ClaimDescriptor("nbf", label = "Valid from", group = ClaimGroupKind.Technical, roles = setOf(ClaimRole.Temporal), displayOrder = 207),
         ClaimDescriptor("not_before", roles = setOf(ClaimRole.Temporal), displayOrder = 208),
         ClaimDescriptor("exp", label = "Expires", group = ClaimGroupKind.Technical, roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 209),
         ClaimDescriptor("expires", aliases = setOf("Expires"), roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 210),
         ClaimDescriptor("expiry", aliases = setOf("Expiry"), roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 211),
-        ClaimDescriptor("expiry_date", aliases = setOf("Expiry date"), roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 212),
+        ClaimDescriptor("expiry_date", aliases = setOf("Expiry date", "date_of_expiry"), roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 212),
         ClaimDescriptor("expiration", aliases = setOf("Expiration"), roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 213),
         ClaimDescriptor("expiration_date", aliases = setOf("Expiration date"), roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 214),
         ClaimDescriptor("valid_until", aliases = setOf("Valid until"), roles = setOf(ClaimRole.Temporal, ClaimRole.ExpiryDate), displayOrder = 215),
@@ -245,6 +246,8 @@ internal object CredentialDisplayVocabulary {
         if (child.startsWith(parent, ignoreCase = true)) return child
         return "$parent ${child.replaceFirstChar { it.lowercaseChar() }}"
     }
+
+    fun mdocElementLabel(identifier: String): String = descriptorFor(identifier)?.label ?: identifier
 
     fun disclosureLabel(name: String?, path: String): String =
         name

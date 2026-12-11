@@ -3,14 +3,10 @@ import WalletDemoIdentityDocumentSupport
 import UIKit
 import sharedUI
 
-private let providerSessions = WalletProviderSessions(service: "id.walt.wallet.compose.provider-session")
+private let providerSessions = WalletProviderSessions(service: "id.walt.wallet.compose.provider-session.v1")
 
 struct ContentView: UIViewControllerRepresentable {
     let walletId: String
-    let attestationBaseUrl: String
-    let attestationAttesterPath: String
-    let attestationBearerToken: String
-    let attestationHostHeader: String
     let transactionDataProfilesUrl: String
     /// App Group the Compose wallet shares with the document-provider extension.
     let appGroupIdentifier: String
@@ -28,6 +24,11 @@ struct ContentView: UIViewControllerRepresentable {
     let backgroundStatusSchedulingAvailable: () -> Bool
 
     func makeUIViewController(context: Context) -> UIViewController {
+        #if DEBUG
+        let testOrigin = ProcessInfo.processInfo.environment["WALLET_TEST_HTTP_ORIGIN"]
+        #else
+        let testOrigin: String? = nil
+        #endif
         let nfcHost = ComposeNfcHostPlatformAdapter()
         return sharedUI.WalletDemoIosKt.walletDemoViewController(
             appGroupIdentifier: appGroupIdentifier,
@@ -37,11 +38,8 @@ struct ContentView: UIViewControllerRepresentable {
             requestNfcPresentment: { Task { await nfcHost.present() } },
             onDigitalCredentialRegistryChanged: onDigitalCredentialRegistryChanged,
             walletId: walletId,
-            attestationBaseUrl: attestationBaseUrl,
-            attestationAttesterPath: attestationAttesterPath,
-            attestationBearerToken: attestationBearerToken,
-            attestationHostHeader: attestationHostHeader,
             transactionDataProfilesUrl: transactionDataProfilesUrl,
+            developmentHttpOrigin: testOrigin,
             signingProtectionMode: signingProtectionMode,
             onBackgroundStatusEnrollmentChanged: onBackgroundStatusEnrollmentChanged,
             onCredentialStatusNoticesCleared: onCredentialStatusNoticesCleared,

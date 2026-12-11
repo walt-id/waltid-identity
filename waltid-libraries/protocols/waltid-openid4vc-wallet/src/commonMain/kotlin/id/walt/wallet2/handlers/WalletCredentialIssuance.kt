@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.walt.wallet2.issuance.receiptMetadata
 import io.ktor.client.HttpClient
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.IssuerCertificateChainException
@@ -27,11 +28,16 @@ import kotlin.uuid.Uuid
  * One requested instance. Storage-producing flows require [keyId] or the wallet's default key.
  * Inline [key] is only supported by isolated proof operations, even when it matches a stored key.
  * Key references are resolved by the wallet, never generated implicitly; copies require distinct public keys.
+ *
+ * @constructor Select an inline key or a wallet key ID. Omitting both uses the request default.
  */
 @Serializable
 data class CredentialHolderBinding(
+    /** Wallet signing key ID. Omit to use the request or wallet default. */
     val keyId: String? = null,
+    /** Optional holder DID. A DID proof requires a verification method matching the selected key. */
     val did: String? = null,
+    /** Inline signing material for isolated operations. Stored holders must resolve to wallet keys. */
     val key: DirectSerializedKey? = null,
 ) {
     init {
@@ -41,11 +47,18 @@ data class CredentialHolderBinding(
     }
 }
 
-/** One configuration/dataset request; holderBindings determines its requested instance count. */
+/**
+ * One configuration/dataset request; holderBindings determines its requested instance count.
+ *
+ * @constructor Choose a configuration, optional dataset and at least one wallet-owned holder binding.
+ */
 @Serializable
 data class WalletCredentialSelection(
+    /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
+    /** Specific granted dataset, or null to request every matching dataset in the token. */
     val credentialIdentifier: String? = null,
+    /** One wallet key per requested copy. Multiple copies need distinct public keys and issuer batch support. */
     val holderBindings: List<CredentialHolderBinding> = listOf(CredentialHolderBinding()),
 ) {
     init {
@@ -64,6 +77,7 @@ internal data class ResolvedCredentialHolderBinding(
 internal data class ResolvedWalletCredentialSelection(
     val selection: WalletCredentialSelection,
     val bindings: List<ResolvedCredentialHolderBinding>,
+    val generatedForOffer: Boolean = false,
 )
 
 internal suspend fun Wallet.resolveCredentialSelections(
@@ -202,18 +216,20 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     holderBindingKnown: Boolean = true,
     expectedConfiguration: CredentialConfiguration? = null,
     typeMetadataHttpClient: HttpClient? = null,
+    credentialIssuer: String? = null,
 ): List<StoredCredential> {
     require(rawCredentials.isNotEmpty()) { "Credential response contained no credentials" }
     require(!proofRequired || rawCredentials.size <= bindings.size) { "Issuer returned more credentials than requested" }
     require(bindings.isNotEmpty() || !proofRequired) { "Holder keys are required for proof-bound issuance" }
     val remaining = bindings.toMutableList()
+    val pins = receiptTrust
     val trust = issuanceTrust()
     val parsedCredentials = rawCredentials.map { raw ->
         try {
             CredentialParser.detectAndParse(raw).second
         } catch (e: IssuerCertificateChainException) {
             // A signer the wallet cannot read cannot be verified, so with issuance trust it refuses the issuer.
-            if (trust == null) throw e
+            if (trust == null && pins == null) throw e
             throw IssuerNotTrustedException("Issuer signature could not be verified: ${e.message}", cause = e)
         }
     }
@@ -223,9 +239,11 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     expectedConfiguration?.let { configuration ->
         parsedCredentials.forEach { it.requireRequestedConfiguration(configuration) }
     }
-    // Before holder binding and type metadata, so no type metadata an untrusted issuer names is fetched. Resolving
-    // the issuer key can still fetch a DID document for a JWT that carries x5c with a DID iss; without x5c it is not tried.
-    trust?.let { parsedCredentials.forEach { credential -> it.requireTrustedIssuer(credential) } }
+    // Check the whole response before fetching type metadata or saving any credential.
+    // A pinned origin and a registry decision are independent requirements.
+    if (pins != null) parsedCredentials.forEach { pins.verify(credentialIssuer, it) }
+    if (trust != null) parsedCredentials.forEach { trust.requireTrustedIssuer(it) }
+    val storedMetadata = receiptMetadata(metadata, credentialIssuer.takeIf { pins != null })
     return parsedCredentials.map { parsed ->
         require(holderBindingKnown || parsed !is MdocsCredential) {
             "Exact issuance holder-key material is required when storing an mdoc"
@@ -238,7 +256,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
         if (bindings.isEmpty()) {
             require(parsed !is MdocsCredential) { "Exact issuance holder-key material is required when storing an mdoc" }
             require(identities.isEmpty()) { "Issued credential is bound to an unrequested holder key" }
-            return@map StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), metadata).withTypeMetadata(typeMetadataHttpClient)
+            return@map StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), storedMetadata).withTypeMetadata(typeMetadataHttpClient)
         }
         val match = if (identities.isEmpty()) {
             require(!proofRequired) { "Issued credential contains no verifiable holder binding" }
@@ -248,7 +266,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
                 ?: error("Issued credential is bound to an unrequested holder key")
         }
         if (proofRequired) remaining.remove(match)
-        val stored = StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), metadata).withTypeMetadata(typeMetadataHttpClient)
+        val stored = StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), storedMetadata).withTypeMetadata(typeMetadataHttpClient)
         if (identities.isEmpty()) stored else withVerifiedIssuanceHolderKeyBinding(stored, match.material)
     }
 }

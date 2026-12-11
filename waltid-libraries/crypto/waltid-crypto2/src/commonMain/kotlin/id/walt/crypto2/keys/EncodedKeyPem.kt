@@ -3,8 +3,13 @@ package id.walt.crypto2.keys
 import id.walt.crypto2.serialization.BinaryData
 import kotlin.io.encoding.Base64
 
+/** Wraps the existing DER bytes in a PUBLIC KEY PEM block without checking the key. */
 fun EncodedKey.SpkiDer.encodePem(): String = encodePem(PUBLIC_KEY_LABEL)
 
+/**
+ * Wraps the existing private DER bytes in a PRIVATE KEY PEM block. PEM adds no encryption. Protect the
+ * returned string.
+ */
 fun EncodedKey.Pkcs8Der.encodePem(): String = encodePem(PRIVATE_KEY_LABEL)
 
 fun String.decodePublicKeyPem(): EncodedKey.SpkiDer =

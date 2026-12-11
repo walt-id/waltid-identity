@@ -28,28 +28,66 @@ data class WalletDemoSharingReview(
  * said something it never said - a fabricated `client_id` for an unsigned Digital Credentials
  * request, or an OpenID4VP `state` for an Annex C DeviceRequest.
  *
- * @property requester Who is asking, or null when the transport proves nothing about the caller.
+ * @property requester Available requester details. Their source and authentication are shown separately.
  * @property readerTrust Reader-authentication state, or null when the protocol has no reader auth.
+ * @property reply Remote approval or refusal destination, absent for platform handoffs.
  * @property responseProtection Protection applied to the response the wallet is about to produce.
  * @property transactionData Transactions this presentation will authorize, already display-grouped.
+ * @property requestEvidence Request signature and source of verifier details, when the transport reports them.
  * @property technicalDetails Protocol-level values shown behind a disclosure for inspection.
  */
 data class WalletDemoSharingRequest(
     val requester: WalletDemoSharingRequester?,
     val readerTrust: WalletDemoReaderTrust? = null,
+    val reply: WalletDemoReply? = null,
     val responseProtection: WalletDemoSharingResponseProtection = WalletDemoSharingResponseProtection.None,
     val transactionData: List<ClaimGroup> = emptyList(),
     val technicalDetails: List<WalletDemoSharingDetail> = emptyList(),
+    val requestEvidence: WalletDemoRequestEvidence? = null,
+)
+
+/** A server can omit the address even though approval or refusal will send a reply. */
+data class WalletDemoReply(val address: String?, val verifierWebsite: String? = null) {
+    val origin = address?.displayOrigin()
+    val usesHttps = address?.startsWith("https://", ignoreCase = true) == true
+
+    // A mismatch is worth pointing out. Agreement with a claimed website conveys no assurance.
+    fun differsFrom(verifiedOrigin: String?): Boolean {
+        val expected = (verifiedOrigin ?: verifierWebsite)?.displayOrigin() ?: return false
+        return origin != null && origin.comparisonKey() != expected.comparisonKey()
+    }
+}
+
+// Shorten only conventional web addresses. Preserve the supplied spelling and the exact address
+// for inspection. Never reconstruct a destination from a display name, client ID or parsed URL.
+private val webAddress = Regex("""(https?://([a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?)(?:[/?#][!-~]*)?""", RegexOption.IGNORE_CASE)
+private val dnsLabel = Regex("""[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?""")
+
+private fun String.displayOrigin(): String? {
+    if (any { it.code !in 33..126 || it == '\\' }) return null
+    val (origin, host, port) = webAddress.matchEntire(this)?.destructured ?: return null
+    if (host.length > 253 || host.substringAfterLast('.').firstOrNull()?.isLetter() != true ||
+        host.split('.').any { !dnsLabel.matches(it) || it.startsWith("xn--", ignoreCase = true) }) return null
+    if (port.isNotEmpty() && (port.startsWith('0') || port.toInt() !in 1..65535)) return null
+    return origin
+}
+
+private fun String.comparisonKey(): String =
+    lowercase().removeSuffix(if (startsWith("https://", ignoreCase = true)) ":443" else ":80")
+
+data class WalletDemoRequestEvidence(
+    val signatureVerified: Boolean,
+    val detailsFromRegistration: Boolean,
 )
 
 /**
  * The identity shown to the user for the party requesting the presentation.
  *
  * [verifiedOrigin] is separate from [display] because they have different weight: display metadata is
- * self-asserted by the request, while a verified origin was authenticated by the platform or by
+ * supplied in a request or registration, while a verified origin was authenticated by the platform or by
  * request signing. A wallet that renders them identically invites the user to trust the wrong one.
  *
- * @property display Self-asserted requester display metadata, when the request carried any.
+ * @property display Requester display metadata, when available.
  * @property fallbackName Name to show when [display] has none.
  * @property verifiedOrigin Origin authenticated outside the request itself, when there is one.
  * @property details Additional requester-published links, such as privacy policy or terms.
@@ -103,11 +141,14 @@ sealed interface WalletDemoReaderTrust {
      *
      * @property readerIdentity Certificate subject or comparable reader identity to show.
      */
-    data class Trusted(val readerIdentity: String) : WalletDemoReaderTrust
+    data class Trusted(val readerIdentity: String?) : WalletDemoReaderTrust
 }
 
 /** Protection applied to the response the wallet is about to produce. */
 sealed interface WalletDemoSharingResponseProtection {
+    /** A server preview can omit encryption information, especially for an invalid request. */
+    data object Unreported : WalletDemoSharingResponseProtection
+
     /** The response is returned without message-level encryption. */
     data object None : WalletDemoSharingResponseProtection
 
@@ -158,7 +199,7 @@ data class WalletDemoSharingSelection(
     /** Acknowledgment supplied only when the corresponding resolved payment has been displayed. */
     val paymentConsentRevision: String? = null,
     val credentialStatusRevisions: Map<String, String> = emptyMap(),
-)
+) : WalletDemoSharingSubmission
 
 /**
  * Applies a credential toggle.
@@ -168,7 +209,7 @@ data class WalletDemoSharingSelection(
  * otherwise a disclosure the user approved for one credential would silently travel with another.
  *
  * @param selection The credential the user toggled.
- * @param option The matching option, used only for its `multiple` flag.
+ * @param option The matching option, including its initial disclosure choice.
  */
 fun WalletDemoSharingSelection.toggleCredential(
     selection: WalletDemoPresentationCredentialSelection,
@@ -185,36 +226,58 @@ fun WalletDemoSharingSelection.toggleCredential(
         disclosures.filterNot { it.queryId == selection.queryId }
     }.toSet()
 
+    val initial = if (option != null && selection in nextCredentials) {
+        option.disclosuresFor(option.disclosureChoices.firstOrNull().orEmpty())
+    } else emptySet()
     return WalletDemoSharingSelection(
         credentials = nextCredentials,
-        disclosures = retainedDisclosures.forSelectedCredentials(nextCredentials),
+        disclosures = retainedDisclosures.forSelectedCredentials(nextCredentials) + initial,
     )
 }
 
-/** Applies a disclosure toggle, keeping only disclosures that belong to a selected credential. */
-fun WalletDemoSharingSelection.toggleDisclosure(
-    selection: WalletDemoPresentationDisclosureSelection,
-): WalletDemoSharingSelection = copy(
-    disclosures = (if (selection in disclosures) disclosures - selection else disclosures + selection)
-        .forSelectedCredentials(credentials),
-)
+internal fun List<WalletDemoPresentationCredentialOption>.initialDisclosures(
+    selected: Set<WalletDemoPresentationCredentialSelection>,
+): Set<WalletDemoPresentationDisclosureSelection> = filter { it.selection in selected }
+    .flatMapTo(linkedSetOf()) { it.disclosuresFor(it.disclosureChoices.firstOrNull().orEmpty()) }
 
-/** The selection a review opens with: one credential per query needed to satisfy the request. */
+/** Apply a complete change at once so no intermediate combination becomes a review. */
+fun WalletDemoSharingSelection.toggleDisclosures(
+    changes: Set<WalletDemoPresentationDisclosureSelection>,
+    options: List<WalletDemoPresentationCredentialOption>,
+): WalletDemoSharingSelection {
+    val selected = options.filter { it.selection in credentials }
+    if (changes.any { change -> selected.none { option ->
+        option.queryId == change.queryId && option.credentialId == change.credentialId &&
+            option.disclosures.any { it.path == change.path && it.selectable }
+    } }) return this
+    return copy(disclosures = ((disclosures - changes) + (changes - disclosures)).forSelectedCredentials(credentials))
+}
+
+// A nonempty Annex C response needs a holder choice even when the reader requires no document.
+private val WalletDemoSharingReview.onlyOptionalDocuments: Boolean
+    get() = request.readerTrust != null && credentialRequirements.isEmpty()
+
+/** Preselect required matches. Leave an entirely optional Annex C request for the holder to choose. */
 fun WalletDemoSharingReview.defaultCredentialSelection(): Set<WalletDemoPresentationCredentialSelection> =
-    defaultCredentialSelection(credentialOptions, credentialRequirements)
+    if (onlyOptionalDocuments) emptySet() else defaultCredentialSelection(credentialOptions, credentialRequirements)
 
-/** Whether [selectedCredentialOptions] satisfies every credential requirement exactly once. */
+/** Whether [selectedCredentialOptions] covers all required groups without repeating a single-return query. */
 fun WalletDemoSharingReview.hasCompleteCredentialSelection(
     selectedCredentialOptions: Set<WalletDemoPresentationCredentialSelection>,
 ): Boolean = hasCompleteCredentialSelection(credentialOptions, credentialRequirements, selectedCredentialOptions)
 
-/** A sole required match is a fact; alternatives and optional credentials remain choices. */
-fun WalletDemoSharingReview.allowsCredentialSelection(option: WalletDemoPresentationCredentialOption): Boolean {
-    if (credentialOptions.count { it.queryId == option.queryId } > 1) return true
-    val withoutQuery = credentialOptions.filter { it.queryId != option.queryId }
-        .distinctBy { it.queryId }.map { it.selection }.toSet()
-    return hasCompleteCredentialSelection(withoutQuery)
+/** A query is mandatory only when no available combination can satisfy a required set without it. */
+fun WalletDemoSharingReview.requiresQuery(queryId: String): Boolean {
+    val available = credentialOptions.mapTo(mutableSetOf()) { it.queryId }
+    if (credentialRequirements.isEmpty()) return !onlyOptionalDocuments && available == setOf(queryId)
+    return credentialRequirements.any { requirement ->
+        requirement.required && requirement.options.none { queryId !in it && available.containsAll(it) }
+    }
 }
+
+/** A sole mandatory match has no selection control. Other cards remain choices. */
+fun WalletDemoSharingReview.allowsCredentialSelection(option: WalletDemoPresentationCredentialOption): Boolean =
+    !requiresQuery(option.queryId) || credentialOptions.count { it.queryId == option.queryId } > 1
 
 /**
  * Maps a normal OpenID4VP preview onto the shared review model.
@@ -243,7 +306,10 @@ fun WalletDemoPresentationRequestInfo.toSharingRequest(): WalletDemoSharingReque
     }?.takeIf { it.hasContent },
     // Plain OpenID4VP has no reader authentication concept, so no reader-trust section is offered.
     readerTrust = null,
+    requestEvidence = requestEvidence,
+    reply = WalletDemoReply(responseUri, verifierMetadata?.clientUri),
     responseProtection = when (val encryption = responseEncryption) {
+        WalletDemoResponseEncryption.Unreported -> WalletDemoSharingResponseProtection.Unreported
         WalletDemoResponseEncryption.NotRequired -> WalletDemoSharingResponseProtection.None
         is WalletDemoResponseEncryption.Required -> WalletDemoSharingResponseProtection.Encrypted(
             mechanism = WalletDemoSharingEncryptionMechanism.Jwe,
@@ -256,7 +322,6 @@ fun WalletDemoPresentationRequestInfo.toSharingRequest(): WalletDemoSharingReque
     transactionData = transactionData,
     technicalDetails = listOf(
         WalletDemoSharingDetail("Client ID", clientId),
-        WalletDemoSharingDetail("Response URI", responseUri),
         WalletDemoSharingDetail("State", state),
         WalletDemoSharingDetail("Nonce", nonce),
     ),
@@ -273,7 +338,7 @@ internal fun defaultCredentialSelection(
     if (credentialRequirements.isEmpty()) return setOf(firstSelectionByQuery.values.first())
 
     val selectedQueryIds = linkedSetOf<String>()
-    credentialRequirements.forEach { requirement ->
+    credentialRequirements.filter { it.required }.forEach { requirement ->
         val queryIds = requirement.options.firstOrNull { option ->
             option.isNotEmpty() && option.all { queryId -> queryId in firstSelectionByQuery }
         }
@@ -304,7 +369,7 @@ internal fun hasCompleteCredentialSelection(
         .toSet()
 
     if (credentialRequirements.isEmpty()) return true
-    return credentialRequirements.all { requirement ->
+    return credentialRequirements.filter { it.required }.all { requirement ->
         requirement.options.any { option ->
             option.isNotEmpty() && option.all { queryId -> queryId in selectedQueryIds }
         }

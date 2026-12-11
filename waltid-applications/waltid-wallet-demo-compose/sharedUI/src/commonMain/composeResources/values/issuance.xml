@@ -22,21 +22,28 @@
     <string name="issuance_type">Credential type</string>
     <string name="issuance_saved_count">Saved · %1$d</string>
     <string name="issuance_pending_count">Pending · %1$d</string>
-    <string name="issuance_original_result">Original request</string>
-    <string name="issuance_failed_targets">Failed targets: %1$d</string>
-    <string name="issuance_unattempted_targets">Not attempted: %1$d</string>
-    <string name="issuance_consumed_hint">Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed.</string>
+    <string name="issuance_original_result">Receiving incomplete</string>
+    <string name="issuance_failed_offer">Ask the issuer for a new offer for the remaining items.</string>
+    <string name="issuance_failed_offer_with_pending">Ask the issuer for a new offer for the failed and unattempted items.</string>
+    <string name="issuance_failed_targets">Failed · %1$d</string>
+    <string name="issuance_unattempted_targets">Not attempted · %1$d</string>
+    <string name="issuance_sign_in">Sign in with the issuer in your browser.</string>
     <string name="issuance_pending_credential">Pending credential</string>
     <string name="issuance_awaiting_issuer">The issuer is preparing your credential.</string>
     <string name="issuance_awaiting_local_save">Received. Finish saving it to this wallet.</string>
-    <string name="issuance_remote_uncertain">The request is still running or its response was lost. It cannot safely be repeated.</string>
-    <string name="issuance_storage_uncertain">Saving is in progress or was interrupted. Another operation cannot safely take over.</string>
-    <string name="issuance_pending_unknown">Receiving was paused. The wallet will check how to continue.</string>
+    <string name="issuance_remote_uncertain">No confirmed reply. Check with the issuer before requesting again.</string>
+    <string name="issuance_storage_uncertain">Saving is unconfirmed. Refresh status.</string>
+    <string name="issuance_pending_unknown">Receiving paused.</string>
     <string name="issuance_poll_interval">Allow %1$d seconds between checks.</string>
     <string name="issuance_finish_saving">Finish saving</string>
     <string name="issuance_check_issuer">Check with issuer</string>
     <string name="issuance_continue">Continue receiving</string>
     <string name="issuance_done">Done</string>
     <string name="issuance_refresh_status">Refresh status</string>
-    <string name="issuance_missing_details">Some saved credential details could not be loaded. Refresh status to check your wallet before starting another request.</string>
+    <plurals name="issuance_missing_details">
+        <item quantity="one">Details for %1$d saved credential couldn’t be loaded.</item>
+        <item quantity="other">Details for %1$d saved credentials couldn’t be loaded.</item>
+    </plurals>
+    <string name="issuance_saving">Saving credentials…</string>
+    <string name="issuance_browser_sign_in">Complete sign-in in your browser</string>
 </resources>

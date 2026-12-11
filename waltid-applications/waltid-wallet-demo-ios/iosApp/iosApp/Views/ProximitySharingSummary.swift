@@ -34,9 +34,8 @@ struct ProximityDisclosureSummary: View {
     var initiallyExpanded = false
 
     var body: some View {
-        let names = Array(Set(review.readerAuthentication.compactMap(\.displayName))).sorted()
-        Text(names.isEmpty ? String(localized: "Reader identity unavailable") : names.joined(separator: ", ")).font(.headline)
-        MetadataDisclosure(title: "Selected data", initiallyExpanded: initiallyExpanded) {
+        Text(review.readerLabel).font(.headline)
+        MetadataDisclosure(title: "Included data", initiallyExpanded: initiallyExpanded) {
             ForEach(submission.documents, id: \.requestIndex) { selected in
                 if let document = review.documents.first(where: { $0.requestIndex == selected.requestIndex }),
                    let credential = document.credentialOptions.first(where: { $0.credentialID == selected.credentialID }) {
@@ -58,6 +57,7 @@ struct ProximityDisclosureSummary: View {
                     }
                 }
             }
+            ProximityApplicationAuthorizations(review: review, selectedIDs: submission.documents.map(\.credentialID))
         }
     }
 }

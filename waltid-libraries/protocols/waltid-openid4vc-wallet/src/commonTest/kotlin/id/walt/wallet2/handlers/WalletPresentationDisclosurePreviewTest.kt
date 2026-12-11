@@ -27,7 +27,7 @@ class WalletPresentationDisclosurePreviewTest {
             originalQuery = CredentialQuery(id = "pid", format = CredentialFormat.entries.first { format in it.id },
                 meta = NoMeta, claims = requested.keys.map { ClaimsQuery(pathStrings = listOf(it)) }),
         )
-        return WalletPresentationHandler.run { match.toPresentationDisclosures() }
+        return match.toPresentationDisclosures()
     }
 
     @Test fun previewIncludesClearTextDataButNotUnrequestedSelectiveValues() {
@@ -57,16 +57,27 @@ class WalletPresentationDisclosurePreviewTest {
         val portrait = CborByteString(byteArrayOf(-128, 0, 32, 127)).toJsonElement()
         val data = buildJsonObject {
             put("docType", docType)
-            putJsonObject(namespace) { put("portrait", portrait) }
+            putJsonObject(namespace) {
+                put("portrait", portrait)
+                put("given_name", "Ada")
+            }
         }
         val query = CredentialQuery(
             "mdl", CredentialFormat.MSO_MDOC, meta = MsoMdocMeta(docType),
-            claims = listOf(ClaimsQuery(pathStrings = listOf(namespace, "portrait"))),
+            claims = listOf(
+                ClaimsQuery("photo", pathStrings = listOf(namespace, "portrait")),
+                ClaimsQuery("name", pathStrings = listOf(namespace, "given_name")),
+            ),
+            claimSets = listOf(listOf("photo"), listOf("name")),
         )
         val match = DcqlMatcher.matchCredential(query, RawDcqlCredential("one", "mso_mdoc", data)).getOrThrow()
 
-        val disclosure = WalletPresentationHandler.run { match.toPresentationDisclosures() }.single()
-        assertSame(portrait, disclosure.value)
+        val (photo, name) = match.toPresentationDisclosures()
+        assertSame(portrait, photo.value)
+        assertTrue(photo.selectable && name.selectable)
+        assertEquals(setOf(photo.path), match.selectedDisclosures?.keys)
+        assertEquals(setOf(name.path), match.selectDisclosures(setOf(name.path)).selectedDisclosures?.keys)
+        assertFailsWith<IllegalArgumentException> { match.selectDisclosures(setOf(photo.path, name.path)) }
     }
 
     @Test fun nonSelectiveCredentialIncludesAllOtherValuesAndDoesNotDuplicateRequestedParents() {

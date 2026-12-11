@@ -2,8 +2,9 @@
 
 The demo issues a synthetic payment card and presents one nested
 `urn:eudi:sca:payment:1` transaction using the existing TS-12 proof and native
-signing support with authoritative, localized app review when enabled. This is not a registered banking attestation, certified wallet
-or complete regulated SCA implementation.
+signing support. The app shows the authenticated payment details in the holder’s
+language before signing. The demo has no banking attestation or wallet certification
+and covers only part of a regulated SCA deployment.
 
 ## Service setup
 
@@ -35,9 +36,19 @@ The transaction refers to the DCQL query ID, not a stored credential ID:
 }
 ```
 
-SD-JWT binds hashes of the original encoded transaction entries in the KB-JWT.
-The existing mdoc flow instead uses device-signed transaction data with MSO key
-authorizations. Display normalization must not change either proof's input.
+Both formats bind the original encoded transaction strings. Review every item in
+`review.transactions` with its selected credential. The wallet requires fresh biometric
+approval on that credential’s protected signing operation. Use current-set keys for native
+per-use enforcement. A timed key requires a fresh prompt and a single-use signer for this
+payment, even when the operating system still permits reuse.
+
+`payment()` enables the SD-JWT profile. The KB-JWT binds the transaction hashes and
+reports the authentication methods. Enabling `allowMdoc` also permits an mdoc whose
+issuer authorized the device namespace or elements in the MSO. For `isMdocPayment`,
+show wallet labels and the full validated payload. The recipient can check the device
+signature and payment hash. The mdoc carries no authentication-method claim. The
+issuer display instructions below apply only to SD-JWT. For either payment, show a
+wallet-owned warning and require separate confirmation for an unsigned request.
 
 ## Authoritative consent
 
@@ -46,18 +57,15 @@ remain admission controls, not the authority for payment instructions. The demos
 independently pin the issuer's public key. A different deployment requires matching
 issuer URL, VCT and key configuration. Missing trust configuration blocks authoritative app review.
 
-Shared Kotlin authenticates the credential and prepares one localized consent snapshot.
-Compose Android/iOS and SwiftUI render that model before submitting its opaque revision.
-The revision binds the request, selected credentials/disclosures, signing key and locales;
-invalid or stale revisions block app-reviewed submissions before signing. URL payments
-also reject missing revisions. Failed app-reviewed attempts require fresh review;
-URL submissions also require a new preview. The immediate
-URL presentation shortcut cannot bypass consent. Dismissal/expiry cancels in-flight work.
+Shared Kotlin authenticates the credential and prepares one localized review.
+Compose Android/iOS and SwiftUI display it and submit the same wallet-issued review
+after approval. The wallet checks the request, selected disclosures, signing key,
+status advisories and payment terms again. If the review changes, ask the holder to
+review the current details. Start a new preview if the previous attempt consumed it.
 
-Android DC-API submissions without an app-review revision rely on platform confirmation,
-including when **Show wallet review** is disabled. They do not resolve the authoritative
-display metadata. Native SCA authorization and transaction-byte binding remain enforced;
-Credential Manager's payment summary does not establish TS-12 display conformance.
+Android always opens the wallet review for this payment, even when the holder prefers
+the system picker alone. Native authorization and transaction binding still apply.
+See [presentation and consent](https://docs.walt.id/community-stack/mobile-wallet/present-credentials).
 
 This slice supports one SD-JWT authorizing credential plus ordinary disclosures:
 
@@ -79,9 +87,9 @@ This slice supports one SD-JWT authorizing credential plus ordinary disclosures:
   Omitted values remain validated and signed. Ordinary disclosure review and the
   wallet's independent unsigned-request warning remain visible.
 
-Unknown payment fields, unsupported currencies, arbitrary JSON
-Schema and inherited metadata block consent. PaSO, offline metadata caching and Wallet2
-HTTP-service consent are outside this slice. Legacy mdoc uses generic review when enabled.
+Unknown payment fields, unsupported currencies and alternate payment schemas block
+consent. Inherited display metadata requires valid parent integrity references. PaSO,
+offline metadata caching and Wallet2 HTTP-service consent are outside this scope.
 
 The contract pins [TS-12 v1.0.1](https://github.com/eu-digital-identity-wallet/eudi-doc-standards-and-technical-specifications/blob/365f734ac95b858343b09aaf56a80f3e1d684119/docs/technical-specifications/ts12-electronic-payments-SCA-implementation-with-wallet.md)
 and [SD-JWT VC draft 16 metadata](https://www.ietf.org/archive/id/draft-ietf-oauth-sd-jwt-vc-16.html#section-4).
@@ -192,11 +200,6 @@ Android uses Credential Manager. Compose iOS and native SwiftUI use the existing
 OpenID4VP URL/deep-link route with a `cross_device` verifier session. Apple's mdoc-only
 Identity Document provider extensions are outside this SD-JWT route.
 
-Android's **Show wallet review** setting applies to payments too. When disabled,
-the demo relies on Credential Manager confirmation and submits without an app review.
-Native SCA authorization and transaction-byte binding remain enforced; the platform
-summary does not establish complete TS-12 display compliance.
-
 ## Coverage
 
 | Existing suite | Payment coverage | Boundary |
@@ -230,8 +233,7 @@ instructions prevent app-reviewed payment authorization and signing.
 
 ## Physical acceptance
 
-The Android method `ScaPaymentE2ETest.sharesScaSdJwtWithNativeAuthorization` shares
-the existing DC-API harness. Select an enrolled physical device using `ANDROID_SERIAL`
+The Android payment tests share the DC-API harness. Select an enrolled physical device using `ANDROID_SERIAL`
 and a fresh preview installation (`id.walt.wallet.compose.test`):
 
 ```bash
@@ -244,7 +246,14 @@ and a fresh preview installation (`id.walt.wallet.compose.test`):
 The test refuses existing wallet material. It checks holder binding, wallet review
 with previews enabled, native authorization, KB-JWT claims/exact hashes
 and required verifier policies. It uses a signed request with a clear response so
-it can inspect the proof; the OpenAPI example demonstrates response encryption.
+it can inspect the proof. The OpenAPI example demonstrates response encryption.
+
+Running the whole class also exercises the opt-in mdoc payment alongside proof of age.
+Approve issuance of both documents, review the wallet-labelled terms and unsigned
+request warning, then respond to the native prompts. The verifier checks the mdoc
+device signature and transaction hash. Only the operator can confirm the local
+prompt. To run just the SD-JWT cases, append `#sharesScaSdJwtWithNativeAuthorization`
+to the class selector.
 
 Each iOS demo uses `PublicDemoBackendE2ETests/testScaPaymentWithNativeAuthorization`;
 select that method on a physical iPhone with `WALLET_SCA_OPERATOR=approve` in the
@@ -259,13 +268,13 @@ contract does not attest a biometric modality or certified WSCD category. Record
 source revisions and backend endpoints with physical results; live ITB and formal
 conformance remain separate evidence.
 
-## Public rollout acceptance (WAL-1665)
+## Public rollout acceptance
 
-The post-rollout checks in [WAL-1665](https://linear.app/walt-new/issue/WAL-1665) intentionally fail until the independently approved deployments are live. They do not deploy services or metadata and must not be skipped or weakened to accommodate an older backend.
+The public payment acceptance checks intentionally fail until the independently approved deployments are live. They do not deploy services or metadata and must not be skipped or weakened to accommodate an older backend.
 
 `paymentDemoTest` requires the public Verifier2 `payloadSchema` and all 26 English/German issuer claim labels, then issues a fresh credential for each minimal, scheduled and recurring flow. It verifies German consent, exact decimal tokens, the original encoded transaction hashes and the executed verifier policies. Separate cases require a past execution date to fail at session creation, and a deadline crossed during review or asynchronous signing to prevent response release. The signing factors in this JVM suite are simulated; this is not native-authorisation evidence.
 
-The public minimal-payment cases now expect the timing/recurrence security hint. Existing preview-disabled Android coverage stays enabled; its system-sheet limitations remain under [WAL-1513](https://linear.app/walt-new/issue/WAL-1513).
+The public minimal-payment cases now expect the timing/recurrence security hint. Android payments require a wallet review after the system sheet, even when the picker shortcut is enabled.
 
 Both iOS demos add `PublicDemoBackendE2ETests/testScheduledPaymentReviewAgainstPublicDemo` and `testRecurringPaymentReviewAgainstPublicDemo`. Android adds the corresponding `PublicDemoBackendE2ETest#scheduledPaymentReviewAgainstPublicDemo` and `#recurringPaymentReviewAgainstPublicDemo`. These ordinary CI tests receive fresh payment credentials, review the issuer-labelled terms, expand and collapse details, visit the payee website and return, then cancel and require the verifier's `access_denied` without a proof. Missing or undecodable logos leave no placeholder. They use future timestamps generated when the request is created, and exact monetary tokens rather than binary floating-point conversions.
 
@@ -275,4 +284,4 @@ Before removing the rollout block, record the deployed Community/Enterprise Veri
 
 The `wallet-payment-scheduled` and `wallet-payment-recurring` entries in `mobile-e2e-fixtures/wallet-gallery-drivers.json` declare optional main/details captures for all three renderers. Enable the existing gallery flags when executing those selectors. Registration does not mean the journeys passed: retain request digests, source/deployed-version receipts and results before publishing selected captures. Never publish credentials or replayable URLs.
 
-Remaining release evidence must include localized/large-text app runs, explicit remote-logo loading, and a controlled missing-optional-metadata rejection using the existing blocked-consent fixtures. The public issuer's metadata must not be modified to manufacture a negative case. Those checks, physical approvals and deployed Enterprise acceptance remain prerequisites to completing WAL-1665; they are not implied by a green JVM or simulator run.
+Remaining release evidence must include localized/large-text app runs, explicit remote-logo loading, and a controlled missing-optional-metadata rejection using the existing blocked-consent fixtures. The public issuer's metadata must not be modified to manufacture a negative case. Those checks, physical approvals and deployed Enterprise acceptance remain prerequisites for public rollout acceptance.

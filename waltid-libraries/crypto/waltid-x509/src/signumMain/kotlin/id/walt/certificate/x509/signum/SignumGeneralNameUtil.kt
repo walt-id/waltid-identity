@@ -10,6 +10,7 @@ import id.walt.certificate.x509.signum.dn.toDistinguishedName
 import id.walt.certificate.x509.signum.dn.toSignumDn
 import at.asitplus.signum.indispensable.pki.RelativeDistinguishedName as SignumRdn
 
+/** Conversions between X.509 general names and Signum ASN.1 elements. */
 object SignumGeneralNameUtil {
 
     fun Asn1Sequence.toGeneralNames(): List<GeneralName> =
@@ -69,6 +70,10 @@ object SignumGeneralNameUtil {
         }
     }
 
+    /**
+     * Encodes a DNS name, mailbox, URI, IP address or distinguished name with its GeneralName tag.
+     * Other forms and invalid input can throw.
+     */
     fun GeneralName.toAsn1Element(): Asn1Element =
         when (type) {
             GeneralName.NameType.dNSName -> {

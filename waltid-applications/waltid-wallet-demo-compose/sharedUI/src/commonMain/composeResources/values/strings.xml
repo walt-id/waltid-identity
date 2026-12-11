@@ -18,6 +18,12 @@
     <string name="proximity_awaiting_next_request">Response sent. Waiting for another request…</string>
     <string name="proximity_awaiting_request">Connected. Waiting for the reader's request…</string>
     <string name="proximity_cancel">Cancel</string>
+    <plurals name="proximity_previous_sends">
+        <item quantity="one">Your wallet sent %1$d earlier response in this session.</item>
+        <item quantity="other">Your wallet sent %1$d earlier responses in this session.</item>
+    </plurals>
+    <string name="proximity_delivery_uncertain_title">Delivery uncertain</string>
+    <string name="proximity_delivery_uncertain">The reader may have received this response. Check with the reader before sharing again.</string>
     <string name="proximity_cancelled_message">The nearby presentation was closed.</string>
     <string name="proximity_cancelled_title">Presentation cancelled</string>
     <string name="proximity_check_again">Check again</string>
@@ -28,7 +34,7 @@
     <string name="proximity_connecting_guidance">Keep this screen open while the secure connection is established.</string>
     <string name="proximity_continue_after_response">Stay connected for another request</string>
     <string name="proximity_continue_after_response_description">You will review and approve each new request separately.</string>
-    <string name="proximity_data_to_share">Data to share</string>
+    <string name="proximity_data_to_share">Included data</string>
     <string name="proximity_decline">Decline</string>
     <string name="proximity_no_data_title">No data shared</string>
     <string name="proximity_declined_message">No credential data was shared for this request.</string>
@@ -64,9 +70,12 @@
     <string name="proximity_presentation_complete">Presentation complete</string>
     <string name="proximity_presentation_complete_message">The approved credential data was sent to the reader.</string>
     <string name="proximity_qr_accessibility">Device engagement QR code</string>
+    <string name="proximity_reader_mixed_trust">Some signatures are untrusted.</string>
     <string name="proximity_reader_authentication_partial">Authentication missing for part of the request</string>
     <string name="proximity_reader_detected">Reader detected</string>
     <string name="proximity_reader_identity_not_provided">Reader identity not provided</string>
+    <string name="proximity_reader_authority">Reader authority: %1$s</string>
+    <string name="proximity_signing_certificate">Signing certificate %1$d in this request</string>
     <string name="proximity_reader_identity_unavailable">Reader identity unavailable</string>
     <string name="proximity_reader_not_authenticated">This request was not signed by the reader.</string>
     <string name="proximity_reader_purpose">Reader-stated purpose</string>
@@ -98,6 +107,8 @@
     <string name="proximity_use_case">Use case %1$d%2$s</string>
     <string name="proximity_use_supported_device">Use a supported device</string>
     <string name="proximity_valid_until">Valid until</string>
+    <string name="proximity_required_device_field">Required device field</string>
+    <string name="proximity_encoded_value">Encoded value (CBOR, Base64URL)</string>
     <string name="proximity_validated_application_request">Validated application request</string>
     <string name="proximity_value_preview_unavailable">Value preview unavailable</string>
     <string name="proximity_whole_request">Whole request</string>
@@ -140,7 +151,7 @@
     <string name="proximity_prepared_countdown">Approval expires in %1$d seconds</string>
     <string name="proximity_prepared_one_use">Only the approved reader and data can be used. Cancel to withdraw this approval.</string>
     <string name="proximity_shared_data">What was shared</string>
-    <string name="proximity_used_prepared_approval">Shared using your one-use prepared approval.</string>
+    <string name="proximity_used_prepared_approval">Used one-time approval.</string>
     <string name="proximity_prepared_connection_instructions">Start a new request on the reader, then reconnect.</string>
     <string name="proximity_required_data_unavailable">This credential cannot provide all the required data. Choose another credential or decline sharing.</string>
     <string name="proximity_required_identity_check">Required for this identity check</string>

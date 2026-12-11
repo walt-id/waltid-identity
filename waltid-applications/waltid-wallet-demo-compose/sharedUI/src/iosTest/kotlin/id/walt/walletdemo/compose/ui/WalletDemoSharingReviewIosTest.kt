@@ -6,6 +6,18 @@ class WalletDemoSharingReviewIosTest {
     private val scenarios = WalletDemoSharingReviewTestScenarios()
 
     @Test
+    fun paymentAuthorizerTracksTheSelectedCardWhenNamesMatch() =
+        scenarios.paymentAuthorizerTracksTheSelectedCardWhenNamesMatch()
+
+    @Test
+    fun retentionFollowsTheReviewedSelectionAndSurvivesCollapse() =
+        scenarios.retentionFollowsTheReviewedSelectionAndSurvivesCollapse()
+
+    @Test
+    fun additionalIdentityAndStatusBelongToTheConfirmedReview() =
+        scenarios.additionalIdentityAndStatusBelongToTheConfirmedReview()
+
+    @Test
     fun compactClaimChoicesKeepSelectionAndExpansionIndependent() =
         scenarios.compactClaimChoicesKeepSelectionAndExpansionIndependent()
 
@@ -24,6 +36,10 @@ class WalletDemoSharingReviewIosTest {
 
     @Test
     fun unsignedPaymentAndAdverseStatusUseOneDialogAndPreservePaymentActions() = scenarios.unsignedPaymentAndAdverseStatusUseOneDialogAndPreservePaymentActions()
+
+    @Test
+    fun optionalCardCanBeClearedAndItsCompleteClaimAlternativeChanged() =
+        scenarios.optionalCardCanBeClearedAndItsCompleteClaimAlternativeChanged()
 
     @Test
     fun choosingFromTheWholeRowUpdatesInformationAndSubmission() =

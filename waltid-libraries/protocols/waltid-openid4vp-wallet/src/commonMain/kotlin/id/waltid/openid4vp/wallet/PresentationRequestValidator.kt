@@ -3,26 +3,35 @@
 package id.waltid.openid4vp.wallet
 
 import id.walt.dcql.models.DcqlQuery
-import id.walt.verifier.openid.models.authorization.AuthorizationRequest
-import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.verifier.openid.transactiondata.DecodedTransactionData
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 
-/** Expected OpenID4VP request failure, independent of whether it can be reported remotely. */
+/**
+ * Reason a wallet could not process a presentation request. Check whether the response channel
+ * is safe before reporting anything to a verifier.
+ *
+ * @constructor Record the protocol code and a local explanation.
+ */
 data class PresentationRequestError(
+    /** Error to report if the wallet can safely respond. */
     val code: WalletPresentFunctionality2.OID4VPErrorCode,
+    /** Diagnostic text that can include request data. Avoid logging or displaying it verbatim. */
     val message: String,
 )
 
 /**
- * A protocol error that must remain local because its response channel is unsafe.
- * [error] preserves the request failure; [responseSafetyFailure] explains why it was not sent.
+ * The wallet refused to send an error to an unsafe destination. Keep the failure local and ask for
+ * a fresh request. See [authenticating a verifier](https://docs.walt.id/community-stack/mobile-wallet/security#authenticate-a-remote-verifier).
+ *
+ * @constructor Preserve both the request failure and the separate reason the wallet could not report it.
  */
 class UnsafePresentationErrorResponseException(
+    /** Original protocol failure. */
     val error: PresentationRequestError,
+    /** Failed response-channel check. Also available as the exception cause. */
     val responseSafetyFailure: Exception,
 ) : IllegalArgumentException(
     "${error.code.code}: ${error.message}. Error response was not sent: ${responseSafetyFailure.message}",
@@ -225,42 +234,16 @@ object PresentationRequestValidator {
         }
     }
 
-    internal fun requireUsableResponse(resolved: ResolvedAuthorizationRequest) {
+    private fun requireUsableResponse(resolved: ResolvedAuthorizationRequest) {
         val request = resolved.authorizationRequest
         require(!request.clientId.isNullOrBlank()) {
             "Authorization Request client_id is required"
         }
-        when (request.walletResponseMode()) {
-            OpenID4VPResponseMode.FRAGMENT,
-            OpenID4VPResponseMode.QUERY,
-            OpenID4VPResponseMode.FORM_POST,
-            -> {
-                val callback = request.requireCallback()
-                if (resolved.client.responseDestinationAuthenticated) {
-                    require(callback == resolved.client.boundResponseDestination) {
-                        "Authorization Request redirect_uri differs from the authenticated destination"
-                    }
-                }
+        val destination = request.requireHttpDestination(request.requireWalletResponseMode())
+        if (resolved.client.responseDestinationAuthenticated) {
+            require(destination == resolved.client.boundResponseDestination) {
+                "Authorization Request destination differs from the authenticated destination"
             }
-
-            OpenID4VPResponseMode.DIRECT_POST,
-            OpenID4VPResponseMode.DIRECT_POST_JWT,
-            -> {
-                require(!request.responseUri.isNullOrBlank()) {
-                    "Authorization Request response_uri is required; an error response cannot be sent safely"
-                }
-                require(request.redirectUri == null) {
-                    "redirect_uri must not be present with response_mode=${request.responseMode}"
-                }
-            }
-
-            OpenID4VPResponseMode.DC_API,
-            OpenID4VPResponseMode.DC_API_JWT,
-            -> throw UnsupportedOperationException("Digital Credentials API response modes are not supported by this wallet flow")
-
-            null -> throw IllegalArgumentException(
-                "Authorization Request response mode cannot be determined; an error response cannot be sent safely",
-            )
         }
     }
 
@@ -269,13 +252,3 @@ object PresentationRequestValidator {
         OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
     )
 }
-
-internal fun AuthorizationRequest.walletResponseMode(): OpenID4VPResponseMode? =
-    responseMode ?: when (responseType) {
-        OpenID4VPResponseType.VP_TOKEN,
-        OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
-        -> OpenID4VPResponseMode.FRAGMENT
-
-        OpenID4VPResponseType.CODE -> OpenID4VPResponseMode.QUERY
-        null -> null
-    }

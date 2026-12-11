@@ -25,12 +25,15 @@ enum class WalletDemoPaymentFieldPlacement { Prominent, Main, Details, Omitted }
 sealed interface WalletDemoPaymentReview {
     data object NotRequired : WalletDemoPaymentReview
     data object Loading : WalletDemoPaymentReview
+    data class Mdoc(val unsigned: Boolean) : WalletDemoPaymentReview
     data class Ready(val consent: WalletDemoPaymentConsent) : WalletDemoPaymentReview
     data class Blocked(val message: String) : WalletDemoPaymentReview
 }
 
 val WalletDemoPaymentReview.canConfirm: Boolean
-    get() = this is WalletDemoPaymentReview.NotRequired || this is WalletDemoPaymentReview.Ready
+    get() = this is WalletDemoPaymentReview.NotRequired || this is WalletDemoPaymentReview.Ready || this is WalletDemoPaymentReview.Mdoc
+val WalletDemoPaymentReview.unsigned: Boolean
+    get() = (this as? WalletDemoPaymentReview.Mdoc)?.unsigned ?: (consent?.requiresUnsignedRequestWarning == true)
 val WalletDemoPaymentReview.consent: WalletDemoPaymentConsent?
     get() = (this as? WalletDemoPaymentReview.Ready)?.consent
 
@@ -98,15 +101,37 @@ fun WalletDemoPaymentReview.displays(transactions: List<ClaimGroup>): List<Walle
         },
     ))
     // An unresolved/rejected TS-12 consent must never fall back to transaction values.
-    transactions.filter { this@displays == WalletDemoPaymentReview.NotRequired || it.transactionType != "urn:eudi:sca:payment:1" }
+    transactions.filter { this@displays is WalletDemoPaymentReview.Mdoc || it.transactionType != "urn:eudi:sca:payment:1" }
         .forEach { transaction ->
             val (values, technical) = transaction.items.partition { it.pathComponents.getOrNull(1) == "details" }
             add(WalletDemoPaymentDisplay(transaction.id, title = null, securityHint = null,
-                requiresUnsignedRequestWarning = false,
+                requiresUnsignedRequestWarning = transaction.transactionType == "urn:eudi:sca:payment:1" && this@displays.unsigned,
                 fields = values.map { WalletDemoPaymentDisplayField(it,
                     if (it.isPaymentSummary) WalletDemoPaymentFieldPlacement.Prominent else WalletDemoPaymentFieldPlacement.Main) },
                 technical = technical))
         }
+}
+
+/** A confirmation may name only the single payable amount the holder has actually reviewed. */
+fun WalletDemoPaymentReview.confirmationAmount(transactions: List<ClaimGroup>): String? {
+    val transactionsToPay = transactions.filter { it.isPaymentTransaction }
+    if (transactionsToPay.size > 1) return null
+    val payment = displays(transactionsToPay).singleOrNull() ?: return null
+    if (payment.fields.any { it.paymentPath.firstOrNull() == "recurrence" ||
+            (it.paymentPath == listOf("amount_estimated") && it.item.rawValue?.lowercase() !in setOf("false", "no", "nein")) }) return null
+    fun visibleField(key: String) = payment.fields.singleOrNull { field ->
+        field.paymentPath == listOf(key) &&
+            field.placement in setOf(WalletDemoPaymentFieldPlacement.Main, WalletDemoPaymentFieldPlacement.Prominent)
+    }?.let { field ->
+        when (val value = field.item.value) {
+            is DisplayValue.Text -> value.value
+            is DisplayValue.NumberValue -> value.value
+            else -> null
+        }?.takeIf(String::isNotBlank)
+    }
+    val amount = visibleField("amount") ?: return null
+    val currency = visibleField("currency") ?: return null
+    return if (currency == "EUR") "€$amount" else "$amount $currency"
 }
 
 private val paymentTimestampPaths = setOf(

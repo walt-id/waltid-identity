@@ -7,26 +7,46 @@ import XCTest
 
 final class WalletViewModelPresentationTests: XCTestCase {
     @MainActor
+    func testStaleReviewRestoresDismissalAndRequiresFreshConfirmation() async throws {
+        for rejection in [WalletError.presentationReviewChanged, .credentialStatusReviewChanged] {
+            let client = MockWalletClient(paymentTransaction: .none)
+            let model = try await paymentViewModel(client)
+            try await waitUntil { model.retainedPresentationReview != nil }
+            let rejected = try XCTUnwrap(model.retainedPresentationReview)
+            await client.failNextSubmission(rejection)
+            model.submitPresentation()
+            try await waitUntil { model.retainedPresentationReview != nil && model.retainedPresentationReview !== rejected && !model.isLoading }
+            XCTAssertTrue(model.canDismissExternalFlow)
+            let submissions = await client.submittedClaimSelections
+            XCTAssertTrue(submissions.isEmpty)
+            model.submitPresentation()
+            try await waitUntil { model.presentationCompleted }
+            let confirmed = await client.submittedClaimSelections
+            XCTAssertEqual(confirmed.count, 1)
+        }
+    }
+
+    @MainActor
     func testClaimReviewBlocksSubmissionOnFailureAndRetryUsesCurrentRevision() async throws {
         let preparation = PendingClaimPreparation()
-        let client = claimClient(preparation)
+        let client = try claimClient(preparation)
         let viewModel = try await paymentViewModel(client)
         try await waitUntilAsync { await preparation.count == 1 }
         XCTAssertFalse(viewModel.claimReview.canConfirm)
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        viewModel.submitPresentation()
         let firstSubmissions = await client.submittedClaimSelections
         XCTAssertTrue(firstSubmissions.isEmpty)
         await preparation.fail(0)
         try await waitUntil { if case .failed = viewModel.claimReview { true } else { false } }
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        viewModel.submitPresentation()
         let failedSubmissions = await client.submittedClaimSelections
         XCTAssertTrue(failedSubmissions.isEmpty)
         viewModel.retryPresentationClaimReview()
         try await waitUntilAsync { await preparation.count == 2 }
         await preparation.complete(1)
         try await waitUntil { if case .ready = viewModel.claimReview { true } else { false } }
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
-        try await waitUntil { viewModel.presentationReview == nil && !viewModel.isLoading }
+        viewModel.submitPresentation()
+        try await waitUntil { viewModel.presentationPreviewResult == nil && !viewModel.isLoading }
         let submissions = await client.submittedClaimSelections
         XCTAssertEqual(submissions.count, 1)
     }
@@ -34,11 +54,11 @@ final class WalletViewModelPresentationTests: XCTestCase {
     @MainActor
     func testSelectionChangeDiscardsLateClaimReviewAndSubmitsTheCurrentSelection() async throws {
         let preparation = PendingClaimPreparation()
-        let client = claimClient(preparation)
+        let client = try claimClient(preparation)
         let viewModel = try await paymentViewModel(client)
         try await waitUntilAsync { await preparation.count == 1 }
         let credential = try XCTUnwrap(viewModel.selectedPresentationCredentialOptions.first)
-        viewModel.togglePresentationDisclosure(.init(queryID: credential.queryID, credentialID: credential.credentialID, path: "$.given_name"))
+        viewModel.togglePresentationDisclosure([.init(queryID: credential.queryID, credentialID: credential.credentialID, path: "$.given_name")])
         try await waitUntilAsync { await preparation.count == 2 }
         await preparation.complete(1)
         try await waitUntil { if case .ready = viewModel.claimReview { true } else { false } }
@@ -51,8 +71,8 @@ final class WalletViewModelPresentationTests: XCTestCase {
         observation.cancel()
         XCTAssertEqual(viewModel.claimReview, currentReview)
         let currentSelection = Array(viewModel.selectedPresentationDisclosureOptions)
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
-        try await waitUntil { viewModel.presentationReview == nil && !viewModel.isLoading }
+        viewModel.submitPresentation()
+        try await waitUntil { viewModel.presentationPreviewResult == nil && !viewModel.isLoading }
         let submissions = await client.submittedClaimSelections
         XCTAssertEqual(submissions, [currentSelection])
     }
@@ -60,13 +80,13 @@ final class WalletViewModelPresentationTests: XCTestCase {
     @MainActor
     func testLockCancelsClaimPreparationWithoutRestoringAnOldReview() async throws {
         let preparation = PendingClaimPreparation()
-        let client = claimClient(preparation)
+        let client = try claimClient(preparation)
         let viewModel = try await paymentViewModel(client)
         try await waitUntilAsync { await preparation.count == 1 }
         viewModel.lock()
         await preparation.complete(0)
-        try await waitUntil { viewModel.presentationReview == nil }
-        XCTAssertEqual(viewModel.claimReview, .legacy)
+        try await waitUntil { viewModel.presentationPreviewResult == nil }
+        XCTAssertFalse(viewModel.claimReview.canConfirm)
         let submissions = await client.submittedClaimSelections
         XCTAssertTrue(submissions.isEmpty)
     }
@@ -80,13 +100,13 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = try await paymentViewModel(client)
         try await waitUntilAsync { await preparation.count == 1 }
         XCTAssertEqual(viewModel.paymentReview, .loading)
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        viewModel.submitPresentation()
         var submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty)
 
         await preparation.complete(0, with: .failure(WalletError.internalFailure("Missing issuer labels")))
         try await waitUntil { if case .blocked = viewModel.paymentReview { true } else { false } }
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        viewModel.submitPresentation()
         submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty)
     }
@@ -98,9 +118,9 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = try await paymentViewModel(client)
         try await waitUntilAsync { await preparation.count == 1 }
         let credential = try XCTUnwrap(viewModel.selectedPresentationCredentialOptions.first)
-        viewModel.togglePresentationDisclosure(PresentationDisclosureSelection(
+        viewModel.togglePresentationDisclosure([PresentationDisclosureSelection(
             queryID: credential.queryID, credentialID: credential.credentialID, path: "$.given_name"
-        ))
+        )])
         XCTAssertEqual(viewModel.paymentReview, .loading)
         try await waitUntilAsync { await preparation.count == 2 }
         await preparation.complete(1, with: .success(paymentConsent("current")))
@@ -115,8 +135,8 @@ final class WalletViewModelPresentationTests: XCTestCase {
         await fulfillment(of: [stale], timeout: 0.2)
         withExtendedLifetime(observation) {}
         XCTAssertEqual(viewModel.paymentReview.consent?.revision, "current")
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
-        try await waitUntil { viewModel.presentationReview == nil && !viewModel.isLoading }
+        viewModel.submitPresentation()
+        try await waitUntil { viewModel.presentationPreviewResult == nil && !viewModel.isLoading }
         let submitted = await client.submittedPaymentConsentRevisions
         XCTAssertEqual(submitted, ["current"])
     }
@@ -144,14 +164,20 @@ final class WalletViewModelPresentationTests: XCTestCase {
         XCTAssertTrue(submitted.isEmpty)
     }
 
-    private func claimClient(_ preparation: PendingClaimPreparation) -> MockWalletClient {
-        let option = PresentationCredentialOption(queryID: "pid", credentialID: "claim-credential", format: "dc+sd-jwt",
-            issuer: nil, subject: nil, label: "Employee", credentialDataJSON: #"{"given_name":"Ada"}"#,
-            disclosures: [.init(path: "$.given_name", name: "Given name", valueJSON: #""Ada""#,
-                displayValue: nil, selectivelyDisclosable: true)])
-        let preview = PresentationPreview(previewHandle: .init(value: "claim-preview"),
+    private func claimClient(_ preparation: PendingClaimPreparation) throws -> MockWalletClient {
+        let option = try PresentationCredentialOption(
+            queryID: "pid", credential: .init(id: "claim-credential", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Employee"),
+            disclosures: [.init(
+                path: "$.given_name",
+                valueJSON: #""Ada""#,
+                disposition: .selectable,
+                name: "Given name"
+            )]
+        )
+        let preview = try PresentationPreview(previewHandle: .init(value: "claim-preview"),
             request: .init(clientID: "https://verifier.example", requestAuthentication: .unauthenticated,
-                nonce: "fixture", responseEncryption: .notRequired), credentialOptions: [option])
+                nonce: "fixture", responseEncryption: .notRequired,
+                responseURI: URL(string: "https://verifier.example/response")!), credentialOptions: [option])
         return MockWalletClient(presentationPreviewResult: .ready(preview), claimPreparation: { credentials, disclosures in
             try await preparation.prepare(credentials, disclosures)
         })
@@ -176,11 +202,14 @@ final class WalletViewModelPresentationTests: XCTestCase {
     @MainActor
     func testInvalidRequestCanBeDismissedLocallyOrReportedToVerifier() async throws {
         let request = try XCTUnwrap(URL(string: "openid4vp://invalid-request"))
-        let previewHandle = PresentationPreviewHandle(value: "invalid-presentation-preview")
+        let previewHandle = try! PresentationPreviewHandle(value: "invalid-presentation-preview")
         let previewError = PresentationPreviewError(
             previewHandle: previewHandle,
-            request: PresentationRequestContext(
+            request: try PartialPresentationRequest(
                 clientID: "https://verifier.example",
+                requestAuthentication: .unauthenticated,
+                responseEncryption: .notRequired,
+                responseURI: URL(string: "https://verifier.example/response")!,
                 verifierMetadata: VerifierMetadata(
                     display: MetadataDisplay(
                         name: "Example Verifier",
@@ -191,9 +220,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
                     clientURI: nil,
                     policyURI: nil,
                     termsOfServiceURI: nil
-                ),
-                requestAuthentication: .unauthenticated,
-                responseEncryption: .notRequired
+                )
             ),
             code: .invalidTransactionData,
             message: "Unsupported transaction data type"
@@ -231,7 +258,9 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = request.absoluteString
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationError == previewError }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try PresentationPreviewHandle(value: "a-different-reviewed-destination"))
+        XCTAssertTrue(viewModel.presentationReviewEnabled)
+        viewModel.rejectPresentation(previewHandle)
         try await waitUntil { viewModel.presentationError == nil && viewModel.presentationRequestUrl.isEmpty && !viewModel.isLoading }
 
         XCTAssertNil(viewModel.presentationError)
@@ -248,7 +277,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reject-presentation-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL))
+                rejectionResult: .openURL(continuationURL)
             )
         )
 
@@ -258,7 +287,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
 
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         XCTAssertNil(viewModel.presentationPreview)
@@ -281,12 +310,36 @@ final class WalletViewModelPresentationTests: XCTestCase {
     }
 
     @MainActor
+    func testUnconfirmedDeclineFinishesTheReviewWithoutSendingAgain() async throws {
+        let client = MockWalletClient(rejectionResult: .unconfirmed(statusCode: nil))
+        let viewModel = WalletViewModel(walletID: "uncertain-decline-\(UUID().uuidString)", walletClient: client)
+        viewModel.unlockForTests()
+        try await waitUntil { viewModel.isReady }
+        viewModel.presentationRequestUrl = "openid4vp://mock"
+        viewModel.previewPresentation()
+        try await waitUntil { viewModel.presentationPreview != nil }
+        let handle = try XCTUnwrap(viewModel.presentationPreview?.previewHandle)
+
+        viewModel.rejectPresentation(handle)
+        try await waitUntil { viewModel.presentationCompleted }
+        XCTAssertEqual(
+            viewModel.statusMessage(for: .present),
+            "The verifier may have received this response. Check with the verifier before trying again."
+        )
+        XCTAssertNil(viewModel.presentationPreview)
+        XCTAssertNil(viewModel.pendingPresentationContinuationURL)
+        viewModel.rejectPresentation(handle)
+        let attempts = await client.rejectedPresentationPreviewHandles
+        XCTAssertEqual(attempts, [handle])
+    }
+
+    @MainActor
     func testFormPostRejectionRemainsPendingAndSurfacesDeliveryFailure() async throws {
         let html = "<form method=\"post\" action=\"https://verifier.example/response\"></form>"
         let viewModel = WalletViewModel(
             walletID: "reject-form-post-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.submitForm(html: html))
+                rejectionResult: .submitForm(html: html)
             )
         )
 
@@ -296,7 +349,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
 
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationFormPostHTML == html }
 
         XCTAssertFalse(viewModel.presentationCompleted)
@@ -318,7 +371,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "lock-continuation-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL))
+                rejectionResult: .openURL(continuationURL)
             )
         )
         viewModel.unlockForTests()
@@ -326,7 +379,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.lock()
@@ -350,7 +403,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reset-continuation-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL))
+                rejectionResult: .openURL(continuationURL)
             )
         )
         viewModel.unlockForTests()
@@ -358,7 +411,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.resetWallet()
@@ -382,7 +435,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reset-continuation-delay-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL)),
+                rejectionResult: .openURL(continuationURL),
                 deleteLocalDataDelayMilliseconds: 500
             )
         )
@@ -391,7 +444,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.resetWallet()
@@ -417,7 +470,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reset-continuation-fail-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL)),
+                rejectionResult: .openURL(continuationURL),
                 deleteLocalDataError: DeleteFailure.boom
             )
         )
@@ -426,7 +479,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.resetWallet()
@@ -488,11 +541,11 @@ final class WalletViewModelPresentationTests: XCTestCase {
                     Credential(
                         id: "cred-1",
                         format: "jwt_vc_json",
+                        credentialDataJSON: "{}",
                         issuer: "Example Issuer",
                         subject: nil,
                         label: "Example Credential",
-                        addedAt: nil,
-                        credentialDataJSON: "{}"
+                        addedAt: nil
                     )
                 ]
             )
@@ -518,11 +571,11 @@ final class WalletViewModelPresentationTests: XCTestCase {
                     Credential(
                         id: "cred-1",
                         format: "jwt_vc_json",
+                        credentialDataJSON: "{}",
                         issuer: "Example Issuer",
                         subject: nil,
                         label: "Example Credential",
-                        addedAt: nil,
-                        credentialDataJSON: "{}"
+                        addedAt: nil
                     )
                 ]
             )
@@ -540,11 +593,11 @@ final class WalletViewModelPresentationTests: XCTestCase {
                 Credential(
                     id: "cred-1",
                     format: "jwt_vc_json",
+                    credentialDataJSON: "{}",
                     issuer: "Example Issuer",
                     subject: nil,
                     label: "Example Credential",
-                    addedAt: nil,
-                    credentialDataJSON: "{}"
+                    addedAt: nil
                 )
             ]
         )
@@ -559,7 +612,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         try await waitUntil { viewModel.presentationReviewEnabled }
 
         viewModel.deleteCredential(id: "cred-1")
-        try await waitUntil { viewModel.credentials.isEmpty && viewModel.presentationReview == nil }
+        try await waitUntil { viewModel.credentials.isEmpty && viewModel.presentationPreviewResult == nil }
 
         XCTAssertFalse(viewModel.presentationReviewEnabled)
         XCTAssertEqual(viewModel.selectedPresentationCredentialOptions, [])
@@ -577,11 +630,11 @@ final class WalletViewModelPresentationTests: XCTestCase {
                     Credential(
                         id: "cred-1",
                         format: "jwt_vc_json",
+                        credentialDataJSON: "{}",
                         issuer: "Example Issuer",
                         subject: nil,
                         label: "Example Credential",
-                        addedAt: nil,
-                        credentialDataJSON: "{}"
+                        addedAt: nil
                     )
                 ]
             ),
@@ -669,9 +722,9 @@ private actor PendingPaymentPreparation {
 }
 
 private actor PendingClaimPreparation {
-    private var pending: [([PresentationCredentialSelection], [PresentationDisclosureSelection], CheckedContinuation<PreparedPresentationReview, Error>)] = []
+    private var pending: [([PresentationCredentialSelection], [PresentationDisclosureSelection], CheckedContinuation<ReviewedPresentationClaims, Error>)] = []
     var count: Int { pending.count }
-    func prepare(_ credentials: [PresentationCredentialSelection], _ disclosures: [PresentationDisclosureSelection]) async throws -> PreparedPresentationReview {
+    func prepare(_ credentials: [PresentationCredentialSelection], _ disclosures: [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims {
         try await withCheckedThrowingContinuation { pending.append((credentials, disclosures, $0)) }
     }
     func fail(_ index: Int) { pending[index].2.resume(throwing: WalletError.internalFailure("Projection unavailable")) }

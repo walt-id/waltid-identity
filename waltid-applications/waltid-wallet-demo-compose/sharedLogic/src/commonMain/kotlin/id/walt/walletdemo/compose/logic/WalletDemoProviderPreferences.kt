@@ -69,6 +69,22 @@ sealed interface WalletDemoProviderChoice : WalletDemoProviderRecord {
     data class Custom(val provider: WalletDemoProviderDescriptor) : WalletDemoProviderChoice
 }
 
+/** Only these local setup instructions may be shown directly by the Credential Manager host. */
+class WalletDemoProviderActionRequired private constructor(val instruction: String) : IllegalStateException(instruction) {
+    internal companion object {
+        fun finishReset() = WalletDemoProviderActionRequired("Open the wallet app to finish resetting the wallet.")
+        fun completeSetup() = WalletDemoProviderActionRequired(
+            "Open the wallet app and complete Wallet Provider setup before using this wallet.",
+        )
+        fun replaceSession() = WalletDemoProviderActionRequired(
+            "Open Settings → Wallet Provider and enter a new session token.",
+        )
+        fun confirmDestination() = WalletDemoProviderActionRequired(
+            "Open Settings → Wallet Provider to confirm the destination before receiving.",
+        )
+    }
+}
+
 /** The choice contains public routing settings. The platform supplies the separate secure session store. */
 class WalletDemoProviderPreferences internal constructor(
     internal val preset: WalletDemoProviderDescriptor?,
@@ -101,23 +117,23 @@ class WalletDemoProviderPreferences internal constructor(
     )
 
     internal fun needsRepair(choice: WalletDemoProviderRecord?): Boolean =
-        choice != null && choice != WalletDemoProviderRecord.Resetting && choice != WalletDemoProviderChoice.None && providerFor(choice) == null
+        choice != WalletDemoProviderRecord.Resetting && choice != WalletDemoProviderChoice.None && providerFor(choice) == null
 
     private fun requireResetComplete(record: WalletDemoProviderRecord? = load()) {
-        check(record != WalletDemoProviderRecord.Resetting) { "Open the wallet app to finish resetting the wallet." }
+        if (record == WalletDemoProviderRecord.Resetting) throw WalletDemoProviderActionRequired.finishReset()
     }
 
-    fun loadForIssuance(hasPin: () -> Boolean): WalletDemoProviderChoice? {
+    /** Only an explicit opt-out permits issuance without a provider. */
+    fun providerForIssuance(): WalletDemoProviderDescriptor? {
         val choice = load()
         requireResetComplete(choice)
-        check(choice?.isSetup != true && (choice != null || hasPin())) {
-            "Open the wallet app and complete Wallet Provider setup before using this wallet."
-        }
-        if (choice == null) return null
-        check(choice is WalletDemoProviderChoice && !needsRepair(choice)) {
-            "Open Settings → Wallet Provider to confirm the destination before receiving."
-        }
-        return choice
+        if (choice == null || choice.isSetup) throw WalletDemoProviderActionRequired.completeSetup()
+        if (choice == WalletDemoProviderChoice.None) return null
+        return providerFor(choice) ?: throw WalletDemoProviderActionRequired.confirmDestination()
+    }
+
+    fun checkIssuanceSetup() {
+        providerForIssuance()?.let(::session)
     }
 
     internal fun providerFor(choice: WalletDemoProviderRecord?): WalletDemoProviderDescriptor? = when (choice) {
@@ -162,13 +178,20 @@ class WalletDemoProviderPreferences internal constructor(
 
     // One protected slot per wallet makes reset possible even when its public choice is unreadable.
     @Serializable
-    private class Session(val destination: String, val token: String)
+    private class Session(val destination: String, val token: String?)
 
     internal fun session(provider: WalletDemoProviderDescriptor): String? {
-        requireResetComplete()
-        val stored = readSession() ?: return null
-        val session = Json.decodeFromString<Session>(stored)
-        return session.token.takeIf { session.destination == provider.id }
+        if (providerForIssuance()?.id != provider.id) throw WalletDemoProviderActionRequired.confirmDestination()
+        val session = try {
+            readSession()?.let { Json.decodeFromString<Session>(it) }
+        } catch (_: IllegalArgumentException) {
+            // A decoding exception can include the protected record.
+            null
+        }
+        if (session == null || session.destination != provider.id || (session.token != null && !validBearerToken(session.token))) {
+            throw WalletDemoProviderActionRequired.replaceSession()
+        }
+        return session.token
     }
 
     internal fun saveSession(provider: WalletDemoProviderDescriptor, bearerToken: String) {
@@ -177,11 +200,16 @@ class WalletDemoProviderPreferences internal constructor(
         require(validWalletProviderSession(bearerToken)) {
             "Enter a valid bearer session token."
         }
-        writeSession(token?.let { Json.encodeToString(Session(provider.id, it)) })
+        // An explicitly empty session allows anonymous requests. Lost storage must stop the request.
+        writeSession(Json.encodeToString(Session(provider.id, token)))
     }
 
-    // Keep the marker until both stores are clear. A missing choice with a PIN means a legacy wallet.
-    internal fun beginReset() = save(WalletDemoProviderRecord.Resetting)
+    // A busy store guarantees deletion never started. Only then can we restore the exact prior record.
+    internal fun beginReset(): () -> Unit {
+        val previous = read()
+        save(WalletDemoProviderRecord.Resetting)
+        return { write(previous) }
+    }
 
     internal fun finishReset(clearPin: () -> Unit) {
         check(load() == WalletDemoProviderRecord.Resetting)
@@ -193,8 +221,10 @@ class WalletDemoProviderPreferences internal constructor(
 
 private val bearerSyntax = Regex("[a-zA-Z0-9._~+/-]+=*")
 
+private fun validBearerToken(token: String) = token.length <= 8192 && bearerSyntax.matches(token)
+
 fun validWalletProviderSession(input: String): Boolean =
-    input.trim().let { it.isEmpty() || (it.length <= 8192 && bearerSyntax.matches(it)) }
+    input.trim().let { it.isEmpty() || validBearerToken(it) }
 
 internal val DemoWalletConfig.walletProviderPreset: WalletDemoProviderDescriptor?
     get() = walletProviderDisplayName.trim().takeIf(String::isNotEmpty)?.let { name ->

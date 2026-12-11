@@ -136,7 +136,6 @@ object MdocCryptoHelper {
             docType = docType,
             namespaces = namespaces
         )
-        log.trace { "Built DeviceAuthentication: $deviceAuth" }
 
         // 1. Encode the DeviceAuthentication object into its raw CBOR array bytes.
         // This produces the bytes starting with 0x84...

@@ -1,7 +1,8 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
 
 plugins {
-    id("waltid.mobile.library")
+    id("waltid.mobile.base")
+    id("waltid.mobile.android")
     id("waltid.mobile.sdk.documentation")
 }
 

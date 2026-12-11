@@ -1,20 +1,56 @@
 package id.walt.wallet2.mobile
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-
+import android.graphics.Bitmap
+import androidx.credentials.DigitalCredential
+import androidx.credentials.ExperimentalDigitalCredentialApi
 import androidx.credentials.registry.digitalcredentials.mdoc.MdocEntry
 import androidx.credentials.registry.digitalcredentials.openid4vp.OpenId4VpRegistry
 import androidx.credentials.registry.digitalcredentials.sdjwt.SdJwtEntry
+import androidx.credentials.registry.provider.ClearCredentialRegistryRequest
 import androidx.credentials.registry.provider.digitalcredentials.VerificationEntryDisplayProperties
 import androidx.credentials.registry.provider.digitalcredentials.VerificationFieldDisplayProperties
 import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.examples.MdocsExamples
-import id.walt.credentials.formats.MdocsCredential
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.elements.IssuerSignedItem
 import id.walt.mdoc.parser.MdocParser
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.wallet2.mobile.digitalcredentials.mdocRegistryFields
+import id.walt.credentials.CredentialDetectorTypes
+import id.walt.credentials.formats.MdocsCredential
+import id.walt.credentials.formats.SdJwtCredential
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.mobile.digitalcredentials.AndroidAnnexCCredentialDatabase
+import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialRegistry
+import id.walt.wallet2.mobile.digitalcredentials.CardArt
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialFormat
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequestProtection
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponseProtection
+import id.walt.wallet2.mobile.digitalcredentials.OPENID4VCI_CREATE_PROTOCOLS
+import id.walt.wallet2.mobile.digitalcredentials.RegistryEntry
+import id.walt.wallet2.mobile.digitalcredentials.RegistryEntryDisplay
+import id.walt.wallet2.mobile.digitalcredentials.RegistryField
+import id.walt.wallet2.mobile.digitalcredentials.decodeRegistryIcon
+import id.walt.wallet2.mobile.digitalcredentials.loadApplicationIcon
+import id.walt.wallet2.mobile.digitalcredentials.matchesRegistrySelection
+import id.walt.wallet2.mobile.digitalcredentials.registryRecords
+import id.walt.wallet2.mobile.digitalcredentials.solidColorPng
+import id.walt.wallet2.mobile.digitalcredentials.toPngBytes
+import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborArray
 import kotlinx.serialization.cbor.CborByteString
@@ -23,30 +59,184 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.runner.RunWith
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import id.walt.wallet2.data.Wallet as CoreWallet
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidDigitalCredentialRegistryTest {
-    private val registry = AndroidDigitalCredentialRegistry(RuntimeEnvironment.getApplication())
+    private val context = RuntimeEnvironment.getApplication()
+    private val registry = AndroidDigitalCredentialRegistry(context, includeClaimValues = true)
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Test
+    fun pickerPayloadsAndArtworkRequestsRespectIndependentChoices() = runTest {
+        val portrait = solidColorPng(0xCC0011)
+        val artwork = solidColorPng(0x0011CC)
+        val uri = "https://issuer.example/card.png"
+        val namespace = "org.iso.18013.5.1"
+        val card = StoredCredential(
+            id = "mdl",
+            credential = MdocsCredential(
+                credentialData = buildJsonObject {
+                    putJsonObject(namespace) {
+                        put("document_number", "PRIVATE_NUMBER")
+                        put("portrait", Base64.encode(portrait))
+                    }
+                },
+                signed = null,
+                docType = "$namespace.mDL",
+            ),
+            metadata = buildJsonObject {
+                putJsonObject("credentialDisplay") { putJsonObject("logo") { put("uri", uri) } }
+            },
+        )
+        val store = InMemoryCredentialStore()
+        store.addCredential(card)
+        store.addCredential(StoredCredential(
+            id = "pid",
+            label = "PRIVATE_LABEL",
+            credential = SdJwtCredential(
+                dmtype = CredentialDetectorTypes.SDJWTVCSubType.sdjwtvc,
+                credentialData = buildJsonObject {
+                    put("vct", "urn:example:pid")
+                    put("sub", "PRIVATE_SUB")
+                    putJsonObject("address") { put("locality", "PRIVATE_CITY") }
+                },
+                signature = null,
+                signed = null,
+            ),
+        ))
+        val wallet = CoreWallet(id = "registry-wallet", credentialStores = listOf(store))
+        val appIcon = loadApplicationIcon(context).toPngBytes()
+        for (values in listOf(false, true)) for (remote in listOf(false, true)) {
+            val adapter = if (!values && !remote) AndroidDigitalCredentialRegistry(context)
+                else AndroidDigitalCredentialRegistry(context, includeClaimValues = values, fetchRemoteArtwork = remote)
+            val records = wallet.registryRecords(emptyList(), adapter.projection)
+            val mdl = records.single { it.credentialId == "mdl" }
+            assertNull(mdl.display.cardArt.fallbackPng)
+            if (!values) assertTrue(records.flatMap { it.fields }.all { it.valueJson == "null" })
+            val selected = with(adapter) { mdl.toAndroidEntry() }.id
+            assertEquals(values, matchesRegistrySelection(wallet.id, selected, card))
+            val requests = mutableListOf<String>()
+            val openId = mutableListOf<String>()
+            val annex = mutableListOf<AndroidAnnexCCredentialDatabase>()
+            val result = adapter.replace(
+                registryId = "wallet",
+                records = records,
+                publish = { request ->
+                    val bytes = request.credentials
+                    when (request.id) {
+                        "wallet" -> {
+                            val offset = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).int
+                            openId += bytes.copyOfRange(offset, bytes.size).decodeToString()
+                        }
+                        "wallet-annex-c" -> annex += coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(bytes)
+                        else -> error("Unexpected registry")
+                    }
+                },
+                fetchIcon = { requests += it; artwork },
+            )
+            assertEquals(CredentialRegistrationResult.Applied(2), result)
+            assertEquals(if (remote) listOf(uri) else emptyList(), requests)
+            assertEquals(if (remote) 2 else 1, openId.size)
+            assertEquals(openId.size, annex.size)
+            for (payload in openId) {
+                listOf("sub", "address", "locality", "portrait", "document_number").forEach { assertTrue(it in payload) }
+                listOf("PRIVATE_SUB", "PRIVATE_CITY", "PRIVATE_NUMBER").forEach { assertEquals(values, it in payload) }
+                assertFalse("PRIVATE_LABEL" in payload || uri in payload || Base64.encode(portrait) in payload)
+            }
+            val initial = annex.first().credentials.single()
+            assertContentEquals(appIcon, initial.bitmap)
+            assertFalse(initial.bitmap.contentEquals(portrait))
+            for (database in annex) {
+                val entry = database.credentials.single()
+                assertEquals("Mobile Driving License", entry.title)
+                assertEquals("$namespace.mDL", entry.subtitle)
+                val fields = entry.mdoc.namespaces.getValue(namespace)
+                val number = if (values) "PRIVATE_NUMBER" else ""
+                assertEquals(listOf("Document number", number, number), fields.getValue("document_number"))
+                assertEquals(listOf("Portrait", "", ""), fields.getValue("portrait"))
+            }
+            if (remote) {
+                assertFalse(initial.bitmap.contentEquals(annex.last().credentials.single().bitmap))
+                var writes = 0
+                val refreshed = adapter.replace("wallet", records, publish = {
+                    if (++writes == 3) error("Optional artwork replacement failed")
+                }, fetchIcon = { artwork })
+                assertEquals(3, writes)
+                assertEquals(result, refreshed)
+                assertTrue(adapter.capabilities.registrationAvailable)
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalSerializationApi::class)
+    fun defaultAdapterRestrictsValuesAndNetworkEvenForCallerSuppliedRecords() = runTest {
+        val adapter = AndroidDigitalCredentialRegistry(context)
+        val stable = "dc-" + "a".repeat(32)
+        val record = RegistryEntry(
+            registryEntryId = "$stable." + "b".repeat(28),
+            credentialId = "local",
+            format = DigitalCredentialFormat.MDOC,
+            type = "example",
+            display = RegistryEntryDisplay("Example", cardArt = CardArt(listOf("https://example.org/logo.png"))),
+            fields = listOf(RegistryField(listOf("example", "name"), "\"Ada\"", false)),
+        )
+        val published = mutableListOf<String>()
+        var fetches = 0
+        val result = adapter.replace(
+            "wallet", listOf(record),
+            publish = {
+                published += it.id
+                if (it.id == "wallet-annex-c") {
+                    val database = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(it.credentials)
+                    assertTrue(database.credentials.isEmpty())
+                }
+            },
+            fetchIcon = { fetches++; null },
+            annexCEnabled = false,
+        )
+        assertEquals(CredentialRegistrationResult.Applied(1), result)
+        assertEquals(listOf("wallet", "wallet-annex-c"), published)
+        val entry = with(adapter) { record.toAndroidEntry() } as MdocEntry
+        assertEquals(stable, entry.id)
+        assertNull(entry.fields.single().fieldValue)
+        assertEquals(0, fetches)
+    }
+
+    @OptIn(ExperimentalDigitalCredentialApi::class)
+    @Test
+    fun withdrawalTargetsOnlyBothWalletPresentationRegistriesAndSurfacesProviderErrors() = runTest {
+        val requests = mutableListOf<ClearCredentialRegistryRequest>()
+        val failed = registry.withdraw("wallet") { error("Unavailable") }
+        assertEquals(CredentialRegistrationResult.Unavailable("Unavailable"), failed)
+        val cleared = registry.withdraw("wallet") { requests += it }
+        assertEquals(CredentialRegistrationResult.Applied(0), cleared)
+        val request = requests.single()
+        assertFalse(request.isDeleteAll)
+        val scoped = requireNotNull(request.deletePerTypeConfig)
+        assertFalse(scoped.isDeleteAll)
+        assertEquals(DigitalCredential.TYPE_DIGITAL_CREDENTIAL, scoped.type)
+        assertEquals(listOf("wallet", "wallet-annex-c"), scoped.registryIds)
+    }
 
     @Test
     fun oneCredentialCanBeIndexedUnderLeafAndAncestorWithoutRewritingItsId() {
-        val record = MobileWalletCredentialRegistryRecord(
-            registryEntryId = "one-id", credentialId = "stored-id", format = MobileWalletDigitalCredentialFormat.SD_JWT_VC,
-            type = "https://issuer.example/leaf", displayName = "Attestation",
-            fields = listOf(MobileWalletCredentialRegistryField(listOf("given_name"), "\"Ada\"", false)),
+        val record = RegistryEntry(
+            registryEntryId = "one-id", credentialId = "stored-id", format = DigitalCredentialFormat.SD_JWT_VC,
+            type = "https://issuer.example/leaf", display = RegistryEntryDisplay("Attestation"),
+            fields = listOf(RegistryField(listOf("given_name"), "\"Ada\"", false)),
         )
         val entries = with(registry) { listOf(record.toAndroidEntry(), record.copy(type = "https://types.example/parent").toAndroidEntry()) }
         val bytes = OpenId4VpRegistry(entries, "registry").credentials
@@ -64,17 +254,17 @@ class AndroidDigitalCredentialRegistryTest {
         assertTrue(capabilities.platformAvailable)
         assertFalse(capabilities.registrationAvailable)
         val unsigned = capabilities.capabilities.single {
-            it.protocol == MobileWalletDigitalCredentialProtocols.OPENID4VP_UNSIGNED
+            it.protocol == DigitalCredentialProtocols.OPENID4VP_UNSIGNED
         }
         assertFalse(unsigned.supported)
         assertTrue(unsigned.unsupportedReason?.contains("registration") == true)
         val openId4Vci = capabilities.capabilities.single {
-            it.protocol == MobileWalletDigitalCredentialProtocols.OPENID4VCI_V1
+            it.protocol == DigitalCredentialProtocols.OPENID4VCI_V1
         }
         assertFalse(openId4Vci.supported)
         assertTrue(openId4Vci.unsupportedReason?.contains("creation registration") == true)
         val signed = capabilities.capabilities.single {
-            it.protocol == MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED
+            it.protocol == DigitalCredentialProtocols.OPENID4VP_SIGNED
         }
         // Unsupported here only because registration has not run; signed itself is always implemented.
         assertFalse(signed.supported)
@@ -82,15 +272,15 @@ class AndroidDigitalCredentialRegistryTest {
         // Both DC API response modes: dc_api and dc_api.jwt.
         assertEquals(
             listOf(
-                MobileWalletDigitalCredentialResponseProtection.UNENCRYPTED,
-                MobileWalletDigitalCredentialResponseProtection.JWE,
+                DigitalCredentialResponseProtection.UNENCRYPTED,
+                DigitalCredentialResponseProtection.JWE,
             ),
             signed.responseProtection,
         )
         assertEquals(
             listOf(
-                MobileWalletDigitalCredentialResponseProtection.UNENCRYPTED,
-                MobileWalletDigitalCredentialResponseProtection.JWE,
+                DigitalCredentialResponseProtection.UNENCRYPTED,
+                DigitalCredentialResponseProtection.JWE,
             ),
             unsigned.responseProtection,
         )
@@ -102,13 +292,13 @@ class AndroidDigitalCredentialRegistryTest {
             registry.advertisedOpenId4VpProtocols(),
         )
         val multisigned = capabilities.capabilities.single {
-            it.protocol == MobileWalletDigitalCredentialProtocols.OPENID4VP_MULTISIGNED
+            it.protocol == DigitalCredentialProtocols.OPENID4VP_MULTISIGNED
         }
         assertFalse(multisigned.supported)
         assertTrue(multisigned.unsupportedReason?.contains("JWS JSON Serialization") == true)
         assertTrue(
             capabilities.capabilities.filter { it.supported }.none { capability ->
-                MobileWalletDigitalCredentialRequestProtection.MULTISIGNED in capability.requestProtection
+                DigitalCredentialRequestProtection.MULTISIGNED in capability.requestProtection
             },
             "a multisigned request protection must never be advertised as supported",
         )
@@ -117,20 +307,19 @@ class AndroidDigitalCredentialRegistryTest {
     @Test
     fun mapsMdocMetadataWithoutRawCredentialsOrKeys() {
         val entry = with(registry) {
-            MobileWalletCredentialRegistryRecord(
+            RegistryEntry(
                 registryEntryId = "opaque-id",
                 credentialId = "wallet-private-id",
-                format = MobileWalletDigitalCredentialFormat.MDOC,
+                format = DigitalCredentialFormat.MDOC,
                 type = "org.iso.18013.5.1.mDL",
                 fields = listOf(
-                    MobileWalletCredentialRegistryField(
+                    RegistryField(
                         path = listOf("org.iso.18013.5.1", "given_name"),
                         valueJson = "\"Ada\"",
                         selectivelyDisclosable = true,
                     )
                 ),
-                displayName = "Driving licence",
-                subtitle = "D-123-456",
+                display = RegistryEntryDisplay("Driving licence", "D-123-456"),
             ).toAndroidEntry()
         } as MdocEntry
 
@@ -146,20 +335,19 @@ class AndroidDigitalCredentialRegistryTest {
     @Test
     fun mapsSdJwtClaimPathAndSelectiveDisclosure() {
         val entry = with(registry) {
-            MobileWalletCredentialRegistryRecord(
+            RegistryEntry(
                 registryEntryId = "opaque-id",
                 credentialId = "wallet-private-id",
-                format = MobileWalletDigitalCredentialFormat.SD_JWT_VC,
+                format = DigitalCredentialFormat.SD_JWT_VC,
                 type = "https://credentials.example/pid",
                 fields = listOf(
-                    MobileWalletCredentialRegistryField(
+                    RegistryField(
                         path = listOf("address", "locality"),
                         valueJson = "\"Vienna\"",
                         selectivelyDisclosable = true,
                     )
                 ),
-                displayName = "PID",
-                subtitle = "Personal ID",
+                display = RegistryEntryDisplay("PID", "Personal ID"),
             ).toAndroidEntry()
         } as SdJwtEntry
 
@@ -179,15 +367,15 @@ class AndroidDigitalCredentialRegistryTest {
         val work = listOf("work_address", "city")
         val qualifications = listOf("qualifications")
         val entry = with(registry) {
-            MobileWalletCredentialRegistryRecord(
-                registryEntryId = "nested", credentialId = "stored", format = MobileWalletDigitalCredentialFormat.SD_JWT_VC,
+            RegistryEntry(
+                registryEntryId = "nested", credentialId = "stored", format = DigitalCredentialFormat.SD_JWT_VC,
                 type = "example.credential",
                 fields = listOf(
-                    MobileWalletCredentialRegistryField(home, "\"Vienna\"", true),
-                    MobileWalletCredentialRegistryField(work, "\"Berlin\"", false),
-                    MobileWalletCredentialRegistryField(qualifications, """[{"title":"Private title"},["A","B"]]""", true),
+                    RegistryField(home, "\"Vienna\"", true),
+                    RegistryField(work, "\"Berlin\"", false),
+                    RegistryField(qualifications, """[{"title":"Private title"},["A","B"]]""", true),
                 ),
-                displayName = "Example",
+                display = RegistryEntryDisplay("Example"),
             ).toAndroidEntry()
         } as SdJwtEntry
 
@@ -254,6 +442,7 @@ class AndroidDigitalCredentialRegistryTest {
 
     @Test
     @Config(qualifiers = "en")
+    @OptIn(ExperimentalSerializationApi::class)
     fun registryRetainsMediaPathsWithoutEmbeddingPayloadsAndPreservesScalarMatching() {
         val mediaValues = mapOf(
             "arbitrary_binary" to List(50_000) { it % 128 }.joinToString(prefix = "[", postfix = "]"),
@@ -267,18 +456,20 @@ class AndroidDigitalCredentialRegistryTest {
             "null_text" to "\"null\"",
             "age" to "42",
             "eligible" to "false",
+            "short" to JsonPrimitive("S".repeat(127)).toString(),
+            "limit" to JsonPrimitive("L".repeat(128)).toString(),
             "description" to "\"${"D".repeat(300)}\"",
         )
-        val records = MobileWalletDigitalCredentialFormat.entries.map { format ->
-            MobileWalletCredentialRegistryRecord(
+        val records = DigitalCredentialFormat.entries.map { format ->
+            RegistryEntry(
                 registryEntryId = "entry-$format",
                 credentialId = "credential-$format",
                 format = format,
                 type = "example.credential",
                 fields = (mediaValues + scalarValues).map { (name, value) ->
-                    MobileWalletCredentialRegistryField(listOf("namespace", name), value, true)
+                    RegistryField(listOf("namespace", name), value, true)
                 },
-                displayName = "Example",
+                display = RegistryEntryDisplay("Example"),
             )
         }
         val entries = records.map { record -> with(registry) { record.toAndroidEntry() } }
@@ -314,6 +505,13 @@ class AndroidDigitalCredentialRegistryTest {
         assertEquals("1 stored field", summaries.getValue("structured_value"))
         assertEquals("Stored list", summaries.getValue("arbitrary_binary"))
         listOf("arbitrary_attachment", "raw_image", "null_value").forEach { assertNull(summaries.getValue(it)) }
+        assertTrue("S".repeat(127) in jsonText && "L".repeat(128) in jsonText && "D".repeat(300) in jsonText)
+        val annex = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(
+            registry.encodeAnnexCCredentialDatabase(records)
+        ).credentials.single().mdoc.namespaces.getValue("namespace")
+        assertEquals(listOf("Short", "S".repeat(127), "S".repeat(127)), annex.getValue("short"))
+        assertEquals(listOf("Limit", "L".repeat(128), ""), annex.getValue("limit"))
+        assertEquals(listOf("Description", "D".repeat(127) + "…", ""), annex.getValue("description"))
     }
 
     @OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
@@ -335,11 +533,11 @@ class AndroidDigitalCredentialRegistryTest {
             signed = coseCompliantCbor.encodeToByteArray(example.copy(issuerSigned = issuerSigned)).encodeToBase64Url(),
             docType = example.docType,
         )
-        val record = MobileWalletCredentialRegistryRecord(
+        val record = RegistryEntry(
             registryEntryId = "opaque-id", credentialId = "private-id",
-            format = MobileWalletDigitalCredentialFormat.MDOC, type = credential.docType,
-            fields = credential.mdocRegistryFields(omitByteStrings = true),
-            displayName = "Example",
+            format = DigitalCredentialFormat.MDOC, type = credential.docType,
+            fields = credential.mdocRegistryFields(registry.projection),
+            display = RegistryEntryDisplay("Example"),
         )
 
         val openId = with(registry) { record.toAndroidEntry() } as MdocEntry
@@ -366,20 +564,20 @@ class AndroidDigitalCredentialRegistryTest {
     @Config(qualifiers = "en")
     fun annexCCompoundAndMediaFieldsRemainSelectableWithoutFakeMatchValues() {
         val bytes = registry.encodeAnnexCCredentialDatabase(listOf(
-            MobileWalletCredentialRegistryRecord(
+            RegistryEntry(
                 registryEntryId = "opaque-id", credentialId = "private-id",
-                format = MobileWalletDigitalCredentialFormat.MDOC, type = "example.credential",
+                format = DigitalCredentialFormat.MDOC, type = "example.credential",
                 fields = listOf(
-                    MobileWalletCredentialRegistryField(
+                    RegistryField(
                         listOf("namespace", "arbitrary_attachment"),
                         "\"data:application/pdf;base64,${"A".repeat(100_000)}\"", true,
                     ),
-                    MobileWalletCredentialRegistryField(
+                    RegistryField(
                         listOf("namespace", "driving_privileges"),
                         """[{"category":"private"}]""", true,
                     ),
                 ),
-                displayName = "Example",
+                display = RegistryEntryDisplay("Example"),
             ),
         ))
         val database = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(bytes)
@@ -414,7 +612,7 @@ class AndroidDigitalCredentialRegistryTest {
         )
         assertEquals(Json.parseToJsonElement("{\"Pass\":{}}"), json["filter"])
         val expectedCreateProtocols = listOf(
-            MobileWalletDigitalCredentialProtocols.OPENID4VCI_V1,
+            DigitalCredentialProtocols.OPENID4VCI_V1,
             "openid4vci1.0",
             "openid4vci-1.0",
             "openid4vci1.1",
@@ -436,34 +634,25 @@ class AndroidDigitalCredentialRegistryTest {
 
     @OptIn(ExperimentalSerializationApi::class)
     @Test
-    @Config(qualifiers = "en")
-    fun annexCMatcherDatabaseUsesOpaqueIdsAndMdocNamespaces() {
-        val bytes = registry.encodeAnnexCCredentialDatabase(
-            listOf(
-                MobileWalletCredentialRegistryRecord(
-                    registryEntryId = "opaque-id",
-                    credentialId = "wallet-private-id",
-                    format = MobileWalletDigitalCredentialFormat.MDOC,
-                    type = "org.iso.18013.5.1.mDL",
-                    fields = listOf(
-                        MobileWalletCredentialRegistryField(
-                            path = listOf("org.iso.18013.5.1", "given_name"),
-                            valueJson = "\"Ada\"",
-                            selectivelyDisclosable = true,
-                        )
-                    ),
-                    displayName = "Driving licence",
-                    subtitle = "D-123-456",
-                )
-            )
-        )
+    fun openIdUsesTheCardVersionWhileAnnexCKeepsItsDocumentIdAndMdocNamespaces() = runTest {
+        val store = InMemoryCredentialStore()
+        store.addCredential(registryMdoc("Ada"))
+        val wallet = CoreWallet(id = "registry-wallet", credentialStores = listOf(store))
+        val record = wallet.registryRecords(emptyList()).single()
+            .copy(display = RegistryEntryDisplay("Driving licence", "D-123-456"))
+        val documentId = "dc-kvvhi0Yw1AFaKZoHYXahfxWjZ_Blm1X3"
+        val openId = with(registry) { record.toAndroidEntry() }.id
+        assertEquals(record.registryEntryId, openId)
+        assertTrue(openId != documentId && openId.length <= 64)
+
+        val bytes = registry.encodeAnnexCCredentialDatabase(listOf(record))
         val database = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(bytes)
         val credential = database.credentials.single()
 
         assertEquals("Driving licence", credential.title)
         assertEquals("D-123-456", credential.subtitle)
         assertEquals(listOf("org-iso-mdoc"), database.protocols)
-        assertEquals("opaque-id", credential.mdoc.documentId)
+        assertEquals(documentId, credential.mdoc.documentId)
         assertEquals("org.iso.18013.5.1.mDL", credential.mdoc.docType)
         assertEquals(
             listOf("Given name", "Ada", "Ada"),
@@ -473,37 +662,62 @@ class AndroidDigitalCredentialRegistryTest {
 
     @OptIn(ExperimentalSerializationApi::class)
     @Test
-    fun annexCMatcherDatabaseUsesPerRecordIconWhenPresent() {
-        val customIcon = byteArrayOf(7, 8, 9, 10)
+    fun annexCMatcherDatabaseNeverForwardsRejectedIconBytes() {
+        val customIcon = Bitmap.createBitmap(2049, 2049, Bitmap.Config.ARGB_8888).toPngBytes()
+        assertNull(customIcon.decodeRegistryIcon())
         val bytes = registry.encodeAnnexCCredentialDatabase(
             listOf(
-                MobileWalletCredentialRegistryRecord(
+                RegistryEntry(
                     registryEntryId = "opaque-id",
                     credentialId = "wallet-private-id",
-                    format = MobileWalletDigitalCredentialFormat.MDOC,
+                    format = DigitalCredentialFormat.MDOC,
                     type = "org.iso.18013.5.1.mDL",
                     fields = listOf(
-                        MobileWalletCredentialRegistryField(
+                        RegistryField(
                             path = listOf("org.iso.18013.5.1", "given_name"),
                             valueJson = "\"Ada\"",
                             selectivelyDisclosable = true,
                         )
                     ),
-                    displayName = "Driving licence",
-                    iconPng = customIcon,
+                    display = RegistryEntryDisplay("Driving licence", iconPng = customIcon),
                 )
             )
         )
         val database = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(bytes)
 
-        assertEquals(customIcon.toList(), database.credentials.single().bitmap.toList())
+        assertContentEquals(loadApplicationIcon(context).toPngBytes(), database.credentials.single().bitmap)
     }
 
     @Test
-    fun bestEffortRefreshDoesNotClearSuccessfulInitialRegistration() {
-        assertTrue(registrationAvailableAfterRefresh(initialSucceeded = true, refreshSucceeded = true))
-        assertTrue(registrationAvailableAfterRefresh(initialSucceeded = true, refreshSucceeded = false))
-        assertTrue(registrationAvailableAfterRefresh(initialSucceeded = false, refreshSucceeded = true))
-        assertFalse(registrationAvailableAfterRefresh(initialSucceeded = false, refreshSucceeded = false))
+    fun tracksEachAcknowledgedWriteThroughPartialFailureCancellationAndWithdrawal() = runTest {
+        fun supported() = registry.capabilities.capabilities.filter { it.supported }.map { it.protocol }.toSet()
+        val openId = setOf(DigitalCredentialProtocols.OPENID4VP_UNSIGNED, DigitalCredentialProtocols.OPENID4VP_SIGNED)
+        val issuance = DigitalCredentialProtocols.OPENID4VCI_V1
+        val annex = DigitalCredentialProtocols.ISO_MDOC_ANNEX_C
+        suspend fun replace(write: suspend (String) -> Unit) = registry.replace(
+            "wallet", emptyList(), publish = { write(it.id) }, fetchIcon = { error("No artwork") }
+        )
+
+        assertEquals("Android 11 (API 30)", registry.capabilities.minimumOsVersion)
+        assertEquals(CredentialRegistrationResult.Applied(0), replace {})
+        assertEquals(openId + annex, supported())
+        assertTrue(registry.capabilities.registrationAvailable)
+        assertEquals(CredentialRegistrationResult.Applied(1), registry.registerCreationOptions {})
+        assertEquals(openId + annex + issuance, supported())
+        assertEquals(listOf(DigitalCredentialRequestProtection.UNSIGNED, DigitalCredentialRequestProtection.READER_AUTHENTICATED),
+            registry.capabilities.capabilities.single { it.protocol == annex }.requestProtection)
+        assertFalse(registry.forWallet(false).capabilities.capabilities.single { it.protocol == annex }.supported)
+
+        assertFalse(replace { if (it.endsWith("-annex-c")) error("Unavailable") }.available)
+        assertFalse(registry.capabilities.registrationAvailable)
+        assertEquals(openId + issuance, supported())
+        assertFailsWith<CancellationException> { registry.registerCreationOptions { throw CancellationException() } }
+        assertEquals(openId, supported())
+        assertFailsWith<CancellationException> { replace { throw CancellationException() } }
+        assertTrue(supported().isEmpty())
+        registry.registerCreationOptions {}
+        replace {}
+        registry.withdraw("wallet") {}
+        assertEquals(setOf(issuance), supported())
     }
 }

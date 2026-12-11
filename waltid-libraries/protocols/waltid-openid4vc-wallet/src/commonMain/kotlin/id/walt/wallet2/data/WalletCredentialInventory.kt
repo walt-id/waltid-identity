@@ -8,27 +8,48 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-/** A list row. [typeMetadataJson] contains only format-specific type fields used to title a card. */
+/**
+ * A list row without the signed payload. Do not use its display fields to authorize a presentation.
+ *
+ * @constructor Keep the original ID and format with display hints from the same stored record.
+ */
 data class WalletCredentialSummary(
+    /** Wallet-local record ID. Scope it to the owning wallet and store. */
     val id: String,
+    /** Credential format identifier, for example `dc+sd-jwt`. */
     val format: String,
+    /** Issuer identifier when available. Displaying it does not establish trust. */
     val issuer: String?,
+    /** Credential subject identifier, if available. Treat it as personal data. */
     val subject: String?,
+    /** Optional display label. Labels can repeat or change. */
     val label: String?,
+    /** Time the wallet stored this record, if known. */
     val addedAt: String?,
+    /** Short JSON type hints such as `vct`, `docType`, `type` and `vc.type`. Use an empty object when absent. */
     val typeMetadataJson: String,
+    /** Optional stored metadata JSON. It can include localized displays, claim descriptions and app fields. */
     val metadataJson: String?,
 )
 
 /** Optional capability for stores that can read a wallet inventory without loading signed credentials. */
 interface WalletCredentialInventory {
+    /**
+     * Return one row per visible record in [WalletCredentialStore.listCredentials] order. Keep the index
+     * consistent on replacement and deletion. Propagate read or backfill failures.
+     */
     suspend fun credentialSummaries(): List<WalletCredentialSummary>
 }
 
+/**
+ * Use the optional inventory or enumerate and project every full record. Both paths preserve store order and
+ * may perform blocking storage work.
+ */
 suspend fun WalletCredentialStore.readCredentialSummaries(): List<WalletCredentialSummary> =
     if (this is WalletCredentialInventory) credentialSummaries()
     else listCredentials().map { it.toCredentialSummary() }.toList()
 
+/** Extract local display hints from an already loaded record. No issuer requests or signature checks are made. */
 fun StoredCredential.toCredentialSummary(): WalletCredentialSummary = WalletCredentialSummary(
     id, credential.format, credential.issuer, credential.subject, label, addedAt?.toString(),
     credential.credentialData.credentialTypeMetadata().toString(), metadata?.toString(),

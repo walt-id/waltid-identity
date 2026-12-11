@@ -39,7 +39,7 @@ internal fun PresentTab(
     state: WalletDemoUiState,
     onPreview: () -> Unit,
     onToggleCredential: (WalletDemoPresentationCredentialSelection) -> Unit,
-    onToggleDisclosure: (WalletDemoPresentationDisclosureSelection) -> Unit,
+    onToggleDisclosures: (Set<WalletDemoPresentationDisclosureSelection>) -> Unit,
     onSubmit: (WalletDemoPresentationSubmission) -> Unit,
     onReject: () -> Unit,
     onCancel: () -> Unit,
@@ -80,14 +80,16 @@ internal fun PresentTab(
     if (preview != null) {
         val information by rememberSharingInformation(preview.credentialOptions, state.claimReview is WalletDemoClaimReview.Legacy)
         val statuses = LocalCredentialStatusUi.current
+        val reviewedStatuses = (state.claimReview as? WalletDemoClaimReview.Ready)?.review?.retained?.statuses
         val refresh = state.presentationStatusRefresh
         val isPayment = preview.transactionData.any { it.isPaymentTransaction }
         val submission = rememberSharingSubmission(
             reviewKey = listOf(preview, state.claimReview, state.presentationNavigationResetKey,
                 state.selectedPresentationCredentialOptions, state.selectedPresentationDisclosureOptions),
             credentialStatuses = selectedReviewStatuses(information,
-                state.selectedPresentationCredentialOptions, state.credentialStatuses),
+                state.selectedPresentationCredentialOptions, reviewedStatuses ?: state.credentialStatuses),
             paymentReview = state.paymentReview, isPayment = isPayment,
+            paymentTransactions = (state.claimReview as? WalletDemoClaimReview.Ready)?.review?.transactions ?: preview.transactionData,
             enabled = state.presentationReviewEnabled && refresh == null,
             selectionComplete = information != null && state.claimReview.canConfirm && state.presentationCredentialSelectionComplete(),
             onSubmit = { revisions -> state.presentationSubmission(revisions)?.let(onSubmit) },
@@ -103,8 +105,11 @@ internal fun PresentTab(
                     actions.check(id, preview.previewHandle, navigationKey)
             } },
             checking = statuses.checking || refresh != null || !submission.refreshAllowed || !state.presentationReviewEnabled,
-            snapshot = statuses.snapshot.copy(refreshing = statuses.snapshot.refreshing +
-                listOfNotNull(refresh?.takeIf { it.phase == WalletDemoReviewStatusRefresh.Phase.Checking }?.credentialId)),
+            snapshot = statuses.snapshot.copy(
+                credentials = statuses.snapshot.credentials + reviewedStatuses?.credentials.orEmpty(),
+                refreshing = statuses.snapshot.refreshing +
+                    listOfNotNull(refresh?.takeIf { it.phase == WalletDemoReviewStatusRefresh.Phase.Checking }?.credentialId),
+            ),
         )) {
         ReviewScaffold(
             fillViewport = fillViewport,
@@ -135,7 +140,7 @@ internal fun PresentTab(
                 enabled = state.presentationReviewEnabled,
                 readOnly = false,
                 onToggleCredential = onToggleCredential,
-                onToggleDisclosure = onToggleDisclosure,
+                onToggleDisclosures = onToggleDisclosures,
                 compact = false,
             )
         }

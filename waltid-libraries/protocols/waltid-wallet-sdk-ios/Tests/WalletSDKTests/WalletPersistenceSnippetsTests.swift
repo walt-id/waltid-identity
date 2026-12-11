@@ -2,6 +2,9 @@
 import Foundation
 import XCTest
 @testable import WalletSDK
+#if canImport(WalletCore) && os(iOS)
+import class WalletCore.WalletBridgeStoredCredential
+#endif
 
 final class WalletPersistenceSnippetsTests: XCTestCase {
     // The examples share an app wallet ID but demonstrate incompatible database-key owners.
@@ -12,15 +15,96 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         #endif
     }
 
+    #if canImport(WalletCore) && os(iOS)
+    func testCustomSwiftStoreReturnsTheOpaqueHolderBindingThroughANewAdapter() async throws {
+        let personal = AppCredentialStore()
+        let work = AppCredentialStore()
+        let persistence = WalletPersistence(credentialStore: { $0 == "personal" ? personal : work })
+        let writer = try XCTUnwrap(persistence.toKMPPersistence().credentialStore)("personal")
+        let binding = #"{"schemaVersion":1,"keyReference":"fixture"}"#
+        try await writer.addCredential(entry: WalletBridgeStoredCredential(
+            id: "mdoc", serializedCredential: "fixture", format: "mso_mdoc", label: nil,
+            addedAt: nil, metadataJson: nil, holderKeyBindingJson: binding
+        ))
+        let select = try XCTUnwrap(persistence.toKMPPersistence().credentialStore)
+        let unrelated = try await select("work").listCredentials()
+        XCTAssertTrue(unrelated.isEmpty)
+        let reader = select("personal")
+        let row = try await reader.getCredential(id: "mdoc")
+        XCTAssertEqual(row?.holderKeyBindingJson, binding)
+        let rows = try await reader.listCredentials()
+        XCTAssertEqual(rows.first?.holderKeyBindingJson, binding)
+    }
+
+    func testErasureRetriesByIDWhenPayloadsAreUnreadable() async throws {
+        let credentials = AppCredentialStore(failAfterRemoval: true)
+        let dids = AppDidStore()
+        let wallet = try await Wallet(configuration: .init(
+            walletID: "erase-by-id-\(UUID())",
+            persistence: WalletPersistence(credentialStore: { _ in credentials }, didStore: { _ in dids })
+        ))
+        try await credentials.addCredential(.init(
+            id: "broken", serializedCredential: "damaged", format: "mso_mdoc", holderKeyBindingJSON: "{"
+        ))
+        try await dids.addDid(.init(did: "did:example:broken", documentJSON: "{"))
+        try await dids.addDid(.init(did: "did:example:other", documentJSON: "{}"))
+
+        do {
+            try await wallet.deleteLocalData()
+            XCTFail("The store failed after removing the credential")
+        } catch is WalletError { }
+        let remaining = try await credentials.credentialIDs()
+        XCTAssertTrue(remaining.isEmpty)
+        let pending = try await dids.didStrings()
+        XCTAssertEqual(Set(pending), ["did:example:broken", "did:example:other"])
+
+        try await wallet.deleteLocalData()
+        let erased = try await dids.didStrings()
+        XCTAssertTrue(erased.isEmpty)
+    }
+
+    func testReadAndRegistrationRetryAfterTheStoreFailsFollowingRemoval() async throws {
+        let store = AppCredentialStore(failAfterRemoval: true)
+        let wallet = try await Wallet(configuration: .init(
+            walletID: "delete-interrupted-\(UUID())",
+            persistence: WalletPersistence(credentialStore: { _ in store }),
+            registersDigitalCredentials: true
+        ))
+        deleteAfterTest(wallet)
+        // Removing by ID does not require decoding the stored payload.
+        try await store.addCredential(.init(id: "row", serializedCredential: "damaged", format: "mso_mdoc"))
+        do {
+            _ = try await wallet.deleteCredential(id: "row")
+            XCTFail("Expected the interrupted write to have no Boolean result")
+        } catch WalletError.storage(let message) {
+            XCTAssertEqual(message, "Could not access the wallet credential store.")
+        }
+        let current = try await wallet.credential(id: "row")
+        XCTAssertNil(current)
+        let registration = try await wallet.refreshDigitalCredentialRegistration()
+        guard case .unavailable = registration else { return XCTFail("The App Group is still unavailable") }
+    }
+
+    func testRegistrationRetryReportsMissingAppGroup() async throws {
+        let wallet = try await Wallet(configuration: .init(walletID: "test-registry-retry", registersDigitalCredentials: true))
+        deleteAfterTest(wallet)
+        let result = try await wallet.refreshDigitalCredentialRegistration()
+        guard case let .unavailable(reason) = result else { return XCTFail("Expected unavailable registration") }
+        XCTAssertTrue(reason.contains("App Group"))
+        let withdrawal = try await wallet.withdrawDigitalCredentialRegistration()
+        XCTAssertEqual(withdrawal, result)
+    }
+    #endif
+
     func testProvidedDatabaseKeySnippetCompiles() async throws {
         // doc-snippet:start swift-provided-database-key
-        struct KMSDatabaseKeyProvider: WalletDatabaseKeyProvider {
-            func databaseKey(walletID: String, databaseName: String) async throws -> WalletDatabaseKey {
+        struct KMSDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
+            func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
                 let keyData = try await loadOrCreateKeyData(walletID: walletID, databaseName: databaseName)
-                return WalletDatabaseKey(keyID: "\(walletID):\(databaseName)", material: keyData)
+                return DatabaseEncryptionKey(material: keyData)
             }
 
-            func deleteDatabaseKey(walletID: String, databaseName: String) async throws {
+            func deleteKey(walletID: String, databaseName: String) async throws {
                 try await deleteKeyData(walletID: walletID, databaseName: databaseName)
             }
         }
@@ -29,7 +113,7 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
             configuration: WalletConfiguration(
                 walletID: "consumer-wallet",
                 persistence: WalletPersistence(
-                    databaseKey: .provided(KMSDatabaseKeyProvider())
+                    databaseKeySource: .provided(KMSDatabaseKeyProvider())
                 )
             )
         )
@@ -37,36 +121,16 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
 
         deleteAfterTest(wallet)
         let configuration = await wallet.configuration
-        XCTAssertTrue(configuration.persistence.databaseKey.isProvided)
+        XCTAssertTrue(configuration.persistence.databaseKeySource.isProvided)
     }
 
     func testCustomCredentialStoreSnippetCompiles() async throws {
         // doc-snippet:start swift-custom-credential-store
-        actor AppCredentialStore: WalletCredentialStore {
-            private var entries: [String: StoredCredential] = [:]
-
-            func credential(id: String) async throws -> StoredCredential? {
-                entries[id]
-            }
-
-            func credentials() async throws -> [StoredCredential] {
-                Array(entries.values)
-            }
-
-            func addCredential(_ credential: StoredCredential) async throws {
-                entries[credential.id] = credential
-            }
-
-            func removeCredential(id: String) async throws -> Bool {
-                entries.removeValue(forKey: id) != nil
-            }
-        }
-
         let wallet = try await Wallet(
             configuration: WalletConfiguration(
                 walletID: "consumer-wallet",
                 persistence: WalletPersistence(
-                    credentialStore: AppCredentialStore()
+                    credentialStore: { appStores.credentials(for: $0) }
                 )
             )
         )
@@ -78,17 +142,17 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
     }
 
     func testCredentialAndDidStoreOverridesSnippetCompiles() async throws {
-        // doc-snippet:start swift-full-store-overrides
+        // doc-snippet:start swift-credential-and-did-overrides
         let wallet = try await Wallet(
             configuration: WalletConfiguration(
                 walletID: "consumer-wallet",
                 persistence: WalletPersistence(
-                    credentialStore: AppCredentialStore(),
-                    didStore: AppDidStore()
+                    credentialStore: { appStores.credentials(for: $0) },
+                    didStore: { appStores.dids(for: $0) }
                 )
             )
         )
-        // doc-snippet:end swift-full-store-overrides
+        // doc-snippet:end swift-credential-and-did-overrides
 
         deleteAfterTest(wallet)
         let configuration = await wallet.configuration
@@ -97,40 +161,60 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
     }
 
     func testCombinedProvidedDatabaseKeyAndOverridesSnippetCompiles() async throws {
-        // doc-snippet:start swift-combined-persistence
         let wallet = try await Wallet(
             configuration: WalletConfiguration(
                 walletID: "consumer-wallet",
                 persistence: WalletPersistence(
-                    databaseKey: .provided(KMSDatabaseKeyProvider()),
-                    credentialStore: AppCredentialStore(),
-                    didStore: AppDidStore()
+                    databaseKeySource: .provided(KMSDatabaseKeyProvider()),
+                    credentialStore: { appStores.credentials(for: $0) },
+                    didStore: { appStores.dids(for: $0) }
                 )
             )
         )
-        // doc-snippet:end swift-combined-persistence
 
         deleteAfterTest(wallet)
         let configuration = await wallet.configuration
-        XCTAssertTrue(configuration.persistence.databaseKey.isProvided)
+        XCTAssertTrue(configuration.persistence.databaseKeySource.isProvided)
         XCTAssertNotNil(configuration.persistence.credentialStore)
         XCTAssertNotNil(configuration.persistence.didStore)
     }
 }
 
-private struct KMSDatabaseKeyProvider: WalletDatabaseKeyProvider {
-    func databaseKey(walletID: String, databaseName: String) async throws -> WalletDatabaseKey {
+private struct KMSDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
+    func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
         let keyData = try await loadOrCreateKeyData(walletID: walletID, databaseName: databaseName)
-        return WalletDatabaseKey(keyID: "\(walletID):\(databaseName)", material: keyData)
+        return DatabaseEncryptionKey(material: keyData)
     }
 
-    func deleteDatabaseKey(walletID: String, databaseName: String) async throws {
+    func deleteKey(walletID: String, databaseName: String) async throws {
         try await deleteKeyData(walletID: walletID, databaseName: databaseName)
+    }
+}
+
+private let appStores = AppStores()
+
+private struct AppStores: Sendable {
+    private let credentials = AppCredentialStore()
+    private let dids = AppDidStore()
+
+    func credentials(for walletID: String) -> AppCredentialStore {
+        precondition(walletID == "consumer-wallet")
+        return credentials
+    }
+
+    func dids(for walletID: String) -> AppDidStore {
+        precondition(walletID == "consumer-wallet")
+        return dids
     }
 }
 
 private actor AppCredentialStore: WalletCredentialStore {
     private var entries: [String: StoredCredential] = [:]
+    private let failAfterRemoval: Bool
+
+    init(failAfterRemoval: Bool = false) {
+        self.failAfterRemoval = failAfterRemoval
+    }
 
     func credential(id: String) async throws -> StoredCredential? {
         entries[id]
@@ -145,7 +229,9 @@ private actor AppCredentialStore: WalletCredentialStore {
     }
 
     func removeCredential(id: String) async throws -> Bool {
-        entries.removeValue(forKey: id) != nil
+        guard entries.removeValue(forKey: id) != nil else { return false }
+        if failAfterRemoval { throw CocoaError(.fileWriteUnknown) }
+        return true
     }
 }
 
@@ -180,7 +266,7 @@ private func deleteKeyData(walletID: String, databaseName: String) async throws 
     precondition(!databaseName.isEmpty)
 }
 
-private extension WalletDatabaseKeyConfiguration {
+private extension DatabaseKeySource {
     var isProvided: Bool {
         switch self {
         case .managed:

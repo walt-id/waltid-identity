@@ -153,7 +153,7 @@ final class WalletViewModelPinTests: XCTestCase {
         let provider = try XCTUnwrap(DemoWalletProvider(name: "Demo", origin: "https://provider.example", service: "org.demo.wallet"))
         let store = DemoProviderStore(walletID: id)
         defer {
-            try? store.beginReset()
+            try? store.setResetting(true)
             try? store.finishReset {}
         }
         try store.stage(.custom(provider), token: "temporary")
@@ -164,11 +164,30 @@ final class WalletViewModelPinTests: XCTestCase {
                             identityDocumentRegistrationUpdate: {}, pinStore: pin)
         }
 
+        let refusal = MockWalletClient(deleteLocalDataError: WalletError.storageInUse("busy"))
+        let busy = reopen(store, client: refusal)
+        busy.updatePin("1234")
+        busy.submitPin()
+        try await waitUntil { busy.isReady }
+        busy.resetWallet()
+        try await waitUntil { busy.isError }
+        XCTAssertNil(busy.resetState)
+        XCTAssertTrue(busy.isReady)
+        XCTAssertTrue(pin.hasPin)
+        XCTAssertFalse(store.isResetting)
+        XCTAssertEqual(try oldConnection.bearerToken(), "temporary")
+
         let interrupted = reopen(store, client: MockWalletClient(deleteLocalDataError: CocoaError(.fileWriteUnknown)))
         interrupted.resetWallet()
         try await waitUntil { interrupted.isError }
         XCTAssertTrue(store.isResetting)
         XCTAssertThrowsError(try store.connection())
+
+        let stillBusy = reopen(store, client: refusal)
+        try await waitUntil { stillBusy.isError }
+        XCTAssertNotNil(stillBusy.resetState)
+        XCTAssertTrue(store.isResetting)
+        XCTAssertThrowsError(try oldConnection.bearerToken())
 
         let first = reopen(DemoProviderStore(walletID: id, saveSession: { _, _ in false }))
         try await waitUntil { first.isError }
@@ -190,7 +209,7 @@ final class WalletViewModelPinTests: XCTestCase {
         XCTAssertEqual(recovered.auth, .setup)
         XCTAssertFalse(pin.hasPin)
         XCTAssertFalse(store.hasRecord)
-        XCTAssertNil(try oldConnection.bearerToken())
+        XCTAssertThrowsError(try oldConnection.bearerToken())
         XCTAssertThrowsError(try store.connection())
     }
 

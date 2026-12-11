@@ -75,6 +75,10 @@ object IsoIaCaRootX509CertificateProfile : X509CertificateProfile, X509Certifica
 
     override val id: String = ID
 
+    /**
+     * Configures this builder for an ISO issuing authority CA root certificate. Builds the
+     * distinguished name from the supplied attributes. Signing is a separate step.
+     */
     fun X509CertificateDataBuilder.profileIaCaRootCertificate(
         issuerDnCountryCode: String,
         issuerDnStateOrProvinceName: String? = null,
@@ -104,6 +108,10 @@ object IsoIaCaRootX509CertificateProfile : X509CertificateProfile, X509Certifica
         profileIaCaRootCertificate(issuerDn, issuerEmailAddress, issuerUri)
     }
 
+    /**
+     * Configures this builder for an ISO issuing authority CA root certificate. Uses the supplied
+     * distinguished name. Signing is a separate step.
+     */
     fun X509CertificateDataBuilder.profileIaCaRootCertificate(
         issuerDn: String,
         issuerEmailAddress: String?,
@@ -118,6 +126,10 @@ object IsoIaCaRootX509CertificateProfile : X509CertificateProfile, X509Certifica
         }
     }
 
+    /**
+     * Applies the shared ISO issuing authority CA root profile defaults to this builder. Supply
+     * certificate-specific values separately and review existing fields before signing.
+     */
     fun X509CertificateDataBuilder.profileIaCaRootCertificate() {
         subjectPublicKeySelfSigned()
         val now = Clock.System.now()

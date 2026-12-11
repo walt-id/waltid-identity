@@ -18,19 +18,37 @@ import id.walt.crypto2.keys.Key
 import kotlinx.io.bytestring.ByteString
 import id.walt.crypto.keys.Key as Crypt1Key
 
-sealed class X509CertificateUtil(val services: X509CertificateServices) {
+/**
+ * Parses, signs and validates with the selected platform services. Use the default instance for platform
+ * defaults. Supply explicit anchors when an application needs a narrower trust policy.
+ */
+sealed class X509CertificateUtil(
+    /** Providers and chain policy used by this instance. */
+    val services: X509CertificateServices,
+) {
 
+    /**
+     * Draws a serial number from the configured generator. The issuing authority owns uniqueness across
+     * certificates.
+     */
     fun nextSerialNumber(): ByteString = services.serialNumberGenerator.next()
 
+    /** Normalizes and decodes a PEM certification request. Verify the signature before using its fields. */
     fun parseCsrPem(pem: String): Pkcs10CertificateSigningRequest =
         services.csrParser.parseCertificateSigningRequestPem(normalizePem(pem))
 
+    /** Normalizes and decodes a PEM certificate. Parsing can fail and does not establish trust. */
     fun parseCertificatePem(pem: String): X509Certificate =
         services.certificateParser.parseCertificatePem(normalizePem(pem))
 
+    /** Decodes a single DER certificate. Malformed input can throw. Validate the resulting chain separately. */
     fun parseCertificateDerEncoded(derEncoded: ByteString): X509Certificate =
         services.certificateParser.parseCertificateDerEncoded(derEncoded)
 
+    /**
+     * Sets up a request and signs it with a compatible holder key. Replace the example subject in the
+     * builder and request only the extensions you need. Use DER for ECDSA.
+     */
     suspend fun createCsr(
         holderKey: Key,
         signatureAlgorithm: SignatureAlgorithm,
@@ -42,6 +60,7 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
         return services.csrSigner.signCsr(holderKey, signatureAlgorithm, builder)
     }
 
+    /** Builds and signs a request with a legacy holder key. Set the real subject before signing. */
     @Deprecated("Use crypto2 key method instead")
     suspend fun createCsr(
         holderKey: Crypt1Key,
@@ -52,6 +71,10 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
         return services.csrSigner.signCsr(holderKey, builder)
     }
 
+    /**
+     * Builds a self-signed certificate. Replace the example subject and review the default CA constraint,
+     * validity and key usage. ECDSA requires DER. Trust anchors remain a separate decision.
+     */
     suspend fun createSelfSignedCertificate(
         issuerKey: Key,
         signatureAlgorithm: SignatureAlgorithm,
@@ -76,6 +99,10 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
         return services.certificateSigner.signCertificate(issuerKey, signatureAlgorithm, builder)
     }
 
+    /**
+     * Uses a legacy signing key. Replace the example subject and review the default CA constraint and
+     * validity before signing.
+     */
     suspend fun createSelfSignedCertificate(
         issuerKey: Crypt1Key,
         block: suspend X509CertificateDataBuilder.() -> Unit
@@ -95,6 +122,11 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
         return services.certificateSigner.signCertificate(issuerKey, builder)
     }
 
+    /**
+     * Signs for an explicit subject key or public key information using the issuer certificate’s name. Set
+     * the actual subject and extensions. Supply the matching issuer key even if the issuer certificate
+     * lacks a key identifier.
+     */
     suspend fun createCertificate(
         issuerKey: Key,
         issuerCert: X509Certificate,
@@ -130,6 +162,10 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
     }
 
 
+    /**
+     * Signs with a legacy issuer key. Set the subject name and supply either a legacy subject key or its
+     * public key information. The issuer name comes from the issuer certificate.
+     */
     suspend fun createCertificate(
         issuerKey: Crypt1Key,
         issuerCert: X509Certificate,
@@ -162,6 +198,8 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
     }
 
     /**
+     * Decodes a PEM chain and runs the configured validators. Parsing or chain construction can throw.
+     *
      * @param trustOverride if given, used *instead of* this util's configured trust store for this
      *   call - not merged with it. See [X509CertificateChainValidator.validate].
      */
@@ -176,9 +214,17 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
         return validateCertificateChain(certificates, trustOverride)
     }
 
+    /**
+     * Verifies the request signature with the submitted public key. Independently authorize the subject and
+     * each requested extension. Unsupported requests can throw.
+     */
     suspend fun validateCsrSignature(csr: Pkcs10CertificateSigningRequest): Boolean =
         services.signatureValidator.validateCsrSignature(services.cryptoRuntime, csr)
 
+    /**
+     * Runs the configured chain checks with the supplied certificate as the sole initial trust anchor.
+     * Choose that anchor independently of the presented chain. Invalid chain structure can throw.
+     */
     suspend fun validateCertificateChain(
         certificateChain: Collection<X509Certificate>,
         trustedRootCert: X509Certificate
@@ -186,6 +232,8 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
         validateCertificateChain(certificateChain, InMemoryTrustStore(listOf(trustedRootCert)))
 
     /**
+     * Runs the configured validators on one chain. Inspect the result and handle malformed chains separately.
+     *
      * @param trustOverride if given, used *instead of* this util's configured trust store for this
      *   call - not merged with it. See [X509CertificateChainValidator.validate].
      */
@@ -195,6 +243,11 @@ sealed class X509CertificateUtil(val services: X509CertificateServices) {
     ): ValidationResult =
         services.certificateChainValidator.validate(services.cryptoRuntime, certificateChain, trustOverride)
 
+    /**
+     * Platform defaults for parsing, signing and validation. The Android validator starts with the
+     * platform trust store. The iOS validator starts with an empty in-memory store. Supply the anchors
+     * your application accepts when validating a chain.
+     */
     companion object Default : X509CertificateUtil(platformDefaultServices())
 
 }

@@ -246,7 +246,9 @@
       "id": "settings.provider.default",
       "composeTest": "walletProviderSettings",
       "swiftTest": "testWalletProviderSettings",
-      "requirements": ["Provider destination and controls to replace or remove the session"],
+      "requirements": [
+        "Provider destination and controls to replace or remove the session"
+      ],
       "title": "Settings — Wallet Provider session"
     },
     {
@@ -514,6 +516,16 @@
       "note": "SDK-shaped synthetic options; summary-first setup and focused customization. Real key creation and compatibility have separate behavior tests."
     },
     {
+      "id": "sharing.remote.review",
+      "title": "OpenID4VP request review",
+      "composeTest": "remoteSharingReview",
+      "swiftTest": "testRemoteSharingReview",
+      "requirements": [
+        "Verifier, reply destination and distinct actions to share, send a refusal or close"
+      ],
+      "note": "Expand the verifier to inspect the full address, request signature and source of the displayed details."
+    },
+    {
       "id": "sharing.provider.review",
       "requirements": [
         "Provider sharing review and actions"
@@ -613,6 +625,131 @@
       "swiftTest": "testProviderPreparing",
       "note": "Compose captures the actual modal-sheet window; native captures the bounded shared provider content. Neither proves OS-owned Credential Manager or IdentityDocumentServices chrome.",
       "composeTest": "providerPreparing"
+    },
+    {
+      "id": "sharing.verifier.warning.closed",
+      "title": "Verifier warning, collapsed",
+      "requirements": [
+        "One warning icon on the collapsed verifier row"
+      ],
+      "composeTest": "consentDisclosure",
+      "swiftTest": "testVerifierWarningCollapsed"
+    },
+    {
+      "id": "sharing.verifier.warning.open",
+      "title": "Verifier warning, expanded",
+      "requirements": [
+        "Expanded verifier shows the exact reply address and explains the warning"
+      ],
+      "composeTest": "consentDisclosure",
+      "swiftTest": "testVerifierWarningExpanded"
+    },
+    {
+      "id": "sharing.verifier.warning.compact_dark_large_text",
+      "title": "Expanded verifier warning at large text",
+      "requirements": [
+        "The verifier warning and full reply address remain readable in a narrow sheet"
+      ],
+      "composeTest": "compactVerifierWarning",
+      "configuration": {
+        "android": {
+          "viewport": [
+            320,
+            568
+          ],
+          "theme": "dark",
+          "fontScale": 1.5
+        },
+        "compose-ios": {
+          "viewport": [
+            320,
+            568
+          ],
+          "theme": "dark",
+          "fontScale": 1.5
+        }
+      }
+    },
+    {
+      "id": "sharing.information.retention_sign_in",
+      "title": "Mixed retention and additional sign-in identifier",
+      "requirements": [
+        "Retention is scoped to shared fields and the additional sign-in identifier follows the selected credentials"
+      ],
+      "composeTest": "consentDisclosure",
+      "swiftTest": "testRetentionAndSignInIdentifier"
+    },
+    {
+      "id": "reader.mixed.closed",
+      "title": "Trusted and untrusted reader signatures, collapsed",
+      "requirements": [
+        "Reader identity and trust remain distinguishable"
+      ],
+      "composeTest": "readerMixed",
+      "swiftTest": "testReaderMixedCollapsed"
+    },
+    {
+      "id": "reader.mixed.open",
+      "title": "Trusted and untrusted reader signatures, expanded",
+      "requirements": [
+        "Reader identity and trust remain distinguishable"
+      ],
+      "composeTest": "readerMixed",
+      "swiftTest": "testReaderMixedExpanded"
+    },
+    {
+      "id": "reader.unsigned.closed",
+      "title": "Unsigned reader, collapsed",
+      "requirements": [
+        "Reader identity and trust remain distinguishable"
+      ],
+      "composeTest": "readerUnsigned",
+      "swiftTest": "testReaderUnsignedCollapsed"
+    },
+    {
+      "id": "reader.unsigned.open",
+      "title": "Unsigned reader, expanded",
+      "requirements": [
+        "Reader identity and trust remain distinguishable"
+      ],
+      "composeTest": "readerUnsigned",
+      "swiftTest": "testReaderUnsignedExpanded"
+    },
+    {
+      "id": "reader.untrusted.closed",
+      "title": "Named untrusted reader, collapsed",
+      "requirements": [
+        "Reader identity and trust remain distinguishable"
+      ],
+      "composeTest": "readerUntrusted",
+      "swiftTest": "testReaderUntrustedCollapsed"
+    },
+    {
+      "id": "delivery.previous",
+      "title": "Earlier response sent",
+      "requirements": [
+        "Declining a subsequent request preserves the count of earlier sends"
+      ],
+      "composeTest": "deliveryPrevious",
+      "swiftTest": "testDeliveryPrevious"
+    },
+    {
+      "id": "delivery.uncertain",
+      "title": "Delivery uncertain",
+      "requirements": [
+        "The reader may have received the response; the holder can finish or retry"
+      ],
+      "composeTest": "deliveryUncertain",
+      "swiftTest": "testDeliveryUncertain"
+    },
+    {
+      "id": "delivery.both",
+      "title": "Earlier send and uncertain delivery",
+      "requirements": [
+        "The uncertain attempt is excluded from the count of earlier sends"
+      ],
+      "composeTest": "deliveryBoth",
+      "swiftTest": "testDeliveryBoth"
     },
     {
       "id": "sharing.provider.failure",
@@ -931,19 +1068,25 @@
     },
     {
       "id": "settings.dc_api.enabled",
+      "title": "Android developer settings — wallet review enabled",
       "requirements": [
-        "The wallet shows credential status during Digital Credentials API review"
+        "Wallet review after the system picker is on by default"
       ],
       "composeTest": "settingsDcApiEnabled",
-      "swiftTest": "testSettingsDcApiEnabled"
+      "renderers": [
+        "android"
+      ]
     },
     {
       "id": "settings.dc_api.disabled",
+      "title": "Android developer settings — wallet review skipped",
       "requirements": [
-        "Status checks are skipped; iOS still requires Share for each request"
+        "The developer override explains that the picker can omit information in the submitted selection"
       ],
       "composeTest": "settingsDcApiDisabled",
-      "swiftTest": "testSettingsDcApiDisabled"
+      "renderers": [
+        "android"
+      ]
     },
     {
       "id": "settings.nearby.default",
@@ -1237,7 +1380,7 @@
       ],
       "composeTest": "accessBiometricUnavailable",
       "swiftTest": "testAccessBiometricUnavailable",
-      "note": "Configured Face ID is unavailable: PIN fallback and a supported Open Settings action. Synthetic wallet UI; no OS permission dialog is imitated."
+      "note": "The wallet offers PIN fallback when biometrics are unavailable. The iOS examples show Face ID. The system permission dialog is outside the wallet."
     },
     {
       "id": "wallet.opening.loading",
@@ -1460,9 +1603,15 @@
       "composeTest": "credentialStatusHomeNoticeDark",
       "swiftTest": "testCredentialStatusHomeNoticeDark",
       "configuration": {
-        "android": { "theme": "dark" },
-        "compose-ios": { "theme": "dark" },
-        "swiftui": { "theme": "dark" }
+        "android": {
+          "theme": "dark"
+        },
+        "compose-ios": {
+          "theme": "dark"
+        },
+        "swiftui": {
+          "theme": "dark"
+        }
       }
     },
     {
@@ -1534,6 +1683,7 @@
     }
   ],
   "galleryPreview": [
+    "sharing.remote.review",
     "status.settings.background_off",
     "status.settings.background_paused",
     "status.home.notice",

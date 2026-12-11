@@ -268,8 +268,12 @@ class KeySetupNavigationAndroidTest {
         onAllNodesWithText("Signing protection").assertCountEquals(0)
         runOnUiThread {
             state.value = state.value.copy(identityDetails = WalletDemoIdentityDetailsState.Available(
-                WalletDemoIdentityDetails("Hardware", "Generated", "No signing prompt", "No backup", emptyList())))
+                WalletDemoIdentityDetails("Hardware", "Generated", "No signing prompt", "No backup", emptyList(),
+                    earlierRecovery = listOf("Deletion at Example is uncertain."))))
         }
+        onAllNodesWithText("Deletion at Example is uncertain.").assertCountEquals(0)
+        onNodeWithText("Backup details").performScrollToContent(this).performClick()
+        onNodeWithText("Deletion at Example is uncertain.").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Key storage").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Unknown").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithText("Changing signing protection creates a new wallet key and DID.").assertCountEquals(0)
@@ -335,11 +339,13 @@ class KeySetupNavigationAndroidTest {
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
         onNodeWithText("Connection method").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
-        onNodeWithText("Digital Credentials API").performScrollToContent(this).performClick()
+        onNodeWithText("Developer settings").performScrollToContent(this).performClick()
         onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOff().performClick().assertIsOn()
         restoration.emulateSaveAndRestore()
         onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOn()
+        onNodeWithText("without another review", substring = true).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
+        onNodeWithText("Developer settings").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Signing key").performScrollToContent(this).performClick()
         runOnUiThread { state.value = state.value.copy(identityError = "Backup provider unavailable") }
         onNodeWithText("Backup provider unavailable").performScrollToContent(this).assertIsDisplayed()

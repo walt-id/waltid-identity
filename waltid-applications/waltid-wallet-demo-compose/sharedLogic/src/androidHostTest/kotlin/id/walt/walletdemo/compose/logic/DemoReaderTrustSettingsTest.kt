@@ -1,13 +1,15 @@
 package id.walt.walletdemo.compose.logic
 
-import id.walt.wallet2.mobile.ProximityReaderPolicy
-import id.walt.wallet2.mobile.ProximityReaderTrustSettings
-import id.walt.wallet2.mobile.ProximityStoredReaderTrustAnchor
+import id.walt.wallet2.mobile.proximity.ProximityReaderPolicy
+import id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustSettings
+import id.walt.wallet2.mobile.proximity.trust.ProximityStoredReaderTrustAnchor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -53,21 +55,67 @@ class DemoReaderTrustSettingsTest {
     }
 
     @Test
-    fun `corrupt persisted settings fail safely to defaults with a visible error`() = runTest {
-        val store = PersistentDemoReaderTrustSettingsStore(
-            read = { "not-json" },
-            write = {},
-        )
-        val controller = DemoReaderTrustSettingsController(
-            store = store,
-            scope = this,
-            dispatcher = StandardTestDispatcher(testScheduler),
-            workerDispatcher = StandardTestDispatcher(testScheduler),
-        )
-
+    fun `failed loads stay blocked after dismissal until reload or confirmed reset`() = runTest {
+        var encoded = "not-json"
+        val store = PersistentDemoReaderTrustSettingsStore({ encoded }, { encoded = it })
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val controller = DemoReaderTrustSettingsController(store, this, dispatcher, dispatcher)
+        controller.setReaderPolicy(ProximityReaderPolicy.AllowAnonymousOrUntrusted)
         advanceUntilIdle()
-        assertEquals(ProximityReaderTrustSettings(), controller.state.value.settings)
-        assertTrue(controller.state.value.error.orEmpty().contains("invalid", ignoreCase = true))
+        assertTrue(controller.state.value.needsRecovery)
+        controller.dismissError()
+        assertFailsWith<IllegalStateException> { controller.sessionSnapshot() }
+        assertEquals("not-json", encoded)
+        val strict = ProximityReaderTrustSettings(readerPolicy = ProximityReaderPolicy.RequireTrusted)
+        store.save(strict)
+        controller.reload()
+        advanceUntilIdle()
+        assertEquals(strict, controller.sessionSnapshot())
+
+        encoded = "{}"
+        val recovery = DemoReaderTrustSettingsController(store, this, dispatcher, dispatcher)
+        advanceUntilIdle()
+        assertFailsWith<IllegalStateException> { recovery.sessionSnapshot() }
+        recovery.reset()
+        advanceUntilIdle()
+        assertEquals(ProximityReaderTrustSettings(), recovery.sessionSnapshot())
+        assertEquals(recovery.sessionSnapshot(), store.load())
+    }
+
+    @Test
+    fun `a cancelled settings read keeps sessions blocked without reporting corrupt data`() = runTest {
+        var cancelled = true
+        val store = PersistentDemoReaderTrustSettingsStore(
+            read = { if (cancelled) throw CancellationException("Interrupted") else null },
+            write = { error("No write expected") },
+        )
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val controller = DemoReaderTrustSettingsController(store, this, dispatcher, dispatcher)
+        advanceUntilIdle()
+        assertNull(controller.state.value.error)
+        assertFailsWith<IllegalStateException> { controller.sessionSnapshot() }
+        cancelled = false
+        controller.reload()
+        advanceUntilIdle()
+        assertEquals(ProximityReaderTrustSettings(), controller.sessionSnapshot())
+    }
+
+    @Test
+    fun `a stale controller cannot restore a removed authority`() = runTest {
+        val store = InMemoryDemoReaderTrustSettingsStore(ProximityReaderTrustSettings(
+            trustAnchors = listOf(ProximityStoredReaderTrustAnchor("public-certificate", "Reader CA"))
+        ))
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val controller = DemoReaderTrustSettingsController(store, this, dispatcher, dispatcher)
+        advanceUntilIdle()
+        store.save(ProximityReaderTrustSettings())
+        controller.setReaderPolicy(ProximityReaderPolicy.RequireTrusted)
+        advanceUntilIdle()
+        assertTrue(store.load().trustAnchors.isEmpty())
+        assertFailsWith<IllegalStateException> { controller.sessionSnapshot() }
+        controller.reload()
+        advanceUntilIdle()
+        assertEquals(store.load(), controller.sessionSnapshot())
     }
 
     @Test

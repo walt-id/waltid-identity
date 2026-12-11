@@ -30,14 +30,14 @@ internal object WalletVisualFixtures {
     private val credential get() = data.getValue("credential").jsonObject
     private val offered get() = data.getValue("offer").jsonObject
 
-    val readerTrustImport: id.walt.wallet2.mobile.ProximityReaderTrustImportPreview get() {
+    val readerTrustImport: id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustImportPreview get() {
         val value = data.getValue("readerTrust").jsonObject
-        return id.walt.wallet2.mobile.ProximityReaderTrustImportPreview(
-            id.walt.wallet2.mobile.ProximityReaderTrustImportKind.ReaderCa, value.text("sourceName"),
-            listOf(id.walt.wallet2.mobile.ProximityReaderTrustAnchorPreview(value.text("displayName"),
+        return id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustImportPreview(
+            id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustImportKind.ReaderCa, value.text("sourceName"),
+            listOf(id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustAnchorPreview(value.text("displayName"),
                 value.text("subject"), value.text("issuer"), value.text("fingerprint"),
                 kotlin.time.Instant.parse(value.text("validFrom")), kotlin.time.Instant.parse(value.text("validUntil")))),
-            emptyList(), id.walt.wallet2.mobile.ProximityReaderTrustSettings(id.walt.wallet2.mobile.ProximityReaderPolicy.RequireTrusted),
+            emptyList(), id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustSettings(id.walt.wallet2.mobile.proximity.ProximityReaderPolicy.RequireTrusted),
         )
     }
 
@@ -173,8 +173,12 @@ internal object WalletVisualFixtures {
         }
 
     val providerReview: WalletDemoSharingReview get() =
-        WalletDemoSharingReviewFixtures.annexCReview(WalletDemoReaderTrust.PendingVerification,
-            listOf(sharingCredentials.first()))
+        WalletDemoSharingReviewFixtures.annexCReview(
+            WalletDemoReaderTrust.NotAuthenticated,
+            listOf(sharingCredentials.first().let { card ->
+                card.copy(disclosures = card.disclosures.map { it.copy(intentToRetain = true) })
+            }),
+        )
 
     val paymentReview: WalletDemoSharingReview get() {
         val options = sharingCredentials
@@ -183,6 +187,7 @@ internal object WalletVisualFixtures {
             request = base.request.copy(transactionData = listOf(ClaimGroup(
                 id = "transaction:0",
                 title = "Payment", items = emptyList(), transactionType = "urn:eudi:sca:payment:1",
+                authorizer = options.single { it.queryId == "payment" }.selection,
             ))),
             credentialRequirements = options.map {
                 WalletDemoPresentationCredentialRequirement(options = listOf(listOf(it.queryId)))

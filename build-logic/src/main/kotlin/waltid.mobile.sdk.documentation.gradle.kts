@@ -11,7 +11,6 @@ dokka {
         outputDirectory.set(layout.buildDirectory.dir("dokka/html"))
         failOnWarning.set(true)
         suppressObviousFunctions.set(true)
-        includes.from("README.md")
     }
 
     dokkaSourceSets.configureEach {

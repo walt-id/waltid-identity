@@ -144,6 +144,7 @@ final class WalletIdentityScreenModel: ObservableObject {
     @Published private(set) var progress = ""
     @Published private(set) var loadFailed = false
     @Published private(set) var recoveryUnavailableReasons: [String] = []
+    @Published private(set) var recoveryProviderNames: [String: String] = [:]
     private let service: SigningIdentityManager
     private let onActivated: @MainActor () -> Void
 
@@ -155,6 +156,12 @@ final class WalletIdentityScreenModel: ObservableObject {
         providerDraft = ProviderDraft(choice: choice, needsReview: choice != .none)
         self.requestedApproval = Self.approvalChoice(preferredAuthorization)
         self.onActivated = onActivated
+    }
+
+    private func providerNames() async throws -> [String: String] {
+        do { return Dictionary(uniqueKeysWithValues: try await service.recoveryProviderStatuses().map { ($0.id, Self.providerTitle($0.displayName)) }) }
+        catch is CancellationError { throw CancellationError() }
+        catch { return [:] } // A retained receipt still identifies the destination when the provider is unavailable.
     }
 
     func refresh() async {
@@ -185,30 +192,43 @@ final class WalletIdentityScreenModel: ObservableObject {
             switch try await service.state() {
             case .active(let identity):
                 self.identity = identity
+                recoveryProviderNames = try await providerNames()
+                let previousProviders = ([identity.recovery] + identity.earlierRecovery).compactMap(\.providerID)
                 for option in try await service.backupOptions(identityID: identity.id) {
+                    let detail = previousProviders.contains(option.providerID)
+                        ? "A copy may already exist at \(Self.providerTitle(option.providerName)) (\(option.providerID)). Continuing sends the signing key there again."
+                        : "Saves a backup of your signing key. Credentials are not included."
                     choices.append(Choice(title: "Back up with \(Self.providerTitle(option.providerName))",
-                        detail: "Saves a backup of your signing key. Credentials are not included.", destructive: false, progress: "Backing up signing key…") { [service] in
+                        detail: detail, destructive: false, progress: "Backing up signing key…") { [service] in
                         try Self.check(await service.backup(option))
                     })
                 }
                 let discovery = try await service.discoverRecovery()
                 recoveryUnavailableReasons = discovery.failures.map { "\(Self.providerTitle($0.providerName)): \($0.message)" }
                 for candidate in discovery.candidates where candidate.reference.recordID == identity.id {
-                    choices.append(Choice(title: "Delete key backup", detail: Self.providerTitle(candidate.providerName), destructive: true, progress: "Deleting key backup…") { [service] in
-                        _ = try await service.deleteRecovery(candidate)
+                    choices.append(Choice(title: "Delete key backup", detail: "\(Self.providerTitle(candidate.providerName)) (\(candidate.reference.providerID))", destructive: true, progress: "Deleting key backup…") { [service] in
+                        do { _ = try await service.deleteRecovery(candidate) }
+                        catch WalletError.signingIdentity(let reason) { throw KeyOperationError(errorDescription: reason.explanation) }
                     })
                 }
-            case .pending(let id, let reason):
+            case .pending(let id, let action):
                 forgetDraftSession()
                 identity = nil
-                message = reason.explanation
-                if reason.canRetry {
-                    choices.append(Choice(title: "Retry setup", detail: "Continues setup with the same signing key.", destructive: false, progress: "Resuming setup…") { [service] in
-                        try Self.check(await service.resumePending(identityID: id))
-                    })
+                switch action {
+                case .cleanUp:
+                    message = "Cancel interrupted setup to remove provisional local keys and return to the previous state."
+                case .retryBackup(let reference, _, _, let reason):
+                    let names = try await providerNames()
+                    let destination = names[reference.providerID].map { "\($0) (\(reference.providerID))" } ?? reference.providerID
+                    message = [reason?.explanation, "A copy may already exist at \(destination). Cancelling leaves that copy there."].compactMap { $0 }.joined(separator: "\n")
+                    if reason?.canRetry != false {
+                        choices.append(Choice(title: "Retry setup", detail: "This can send your signing key again to \(destination). Check that account first.", destructive: false, progress: "Resuming setup…") { [service] in
+                            try Self.check(await service.resumePending(identityID: id))
+                        })
+                    }
                 }
                 choices.append(Choice(title: "Cancel pending setup", detail: "Removes pending local setup; submitted key backups remain.", destructive: false, progress: "Cancelling setup…") { [service] in
-                    try await service.cancelPending(identityID: id)
+                    _ = try await service.cancelPending(identityID: id)
                 })
             case .absent:
                 try providerStore?.discardStagedSession()
@@ -216,11 +236,11 @@ final class WalletIdentityScreenModel: ObservableObject {
                 var unavailableReasons: [String] = []
                 for intent in [SigningIdentityIntent.withoutRecovery, .recoverable] {
                     switch try await service.creationOptions(intent: intent) {
-                    case .unavailable(let reasons): unavailableReasons += reasons
+                    case .unavailable(let reasons): unavailableReasons += reasons.map(\.explanation)
                     case .available(let recommended, let alternatives):
                         for option in [recommended] + alternatives {
-                            let recovery = option.recoveryProviderName.map { provider in
-                                Selection(id: "backup:\(provider)", title: "Back up with \(Self.providerTitle(provider))",
+                            let recovery = option.providerID.map { id in
+                                Selection(id: "backup:\(id)", title: "Back up with \(Self.providerTitle(option.recoveryProviderName ?? id))",
                                     detail: "Save a backup of your signing key. Credentials are not included. Saving on this device does not confirm cloud delivery.")
                             } ?? Selection(id: "new", title: "Without a backup",
                                 detail: "No recovery backup is created. If the key is lost, credentials using it may need to be issued again.")
@@ -283,6 +303,10 @@ final class WalletIdentityScreenModel: ObservableObject {
             let options: [SigningIdentityRestorationOption]
             do { options = try await service.restorationOptions(candidate) }
             catch is CancellationError { throw CancellationError() }
+            catch WalletError.signingIdentity(let reason) {
+                recoveryUnavailableReasons.append("\(candidate.reference.providerID): \(reason.explanation)")
+                continue
+            }
             catch {
                 recoveryUnavailableReasons.append("\(candidate.providerName): Could not read this key backup. Try again.")
                 continue
@@ -371,6 +395,10 @@ private extension SigningIdentityFailure {
         case .unsupportedPolicy: "This device cannot use the selected protection. Choose another supported option."
         case .staleOption: "The available options have changed. Check the options again before continuing."
         case .keyUnavailable: "The signing key is unavailable."
+        case .recoveryRecordMissing: "This backup is no longer available. Check the account and refresh."
+        case .biometricUnavailable: "Check biometric availability on this device."
+        case .biometricNotEnrolled: "Enroll a biometric before selecting this option."
+        case .deviceCredentialNotSet: "Set a passcode before selecting this option."
         case .invalidRecoveryRecord: "This backup could not be validated. Choose another backup; no replacement key was created."
         case .authorizationNotCompleted: "Signing approval was not completed. Try again and approve the system prompt."
         case .nativeOperationFailed: "The device could not complete the key operation. Try again; protection has not been reduced."
@@ -380,6 +408,16 @@ private extension SigningIdentityFailure {
         case .providerRejected: "The backup provider rejected this request. Check its access and storage settings, or choose another backup option."
         case .providerConflict: "A different backup already uses this identifier. Choose another backup destination. The existing backup has not been overwritten."
         case .providerConfirmationPending: "The backup provider has not confirmed the backup yet. Check again later to continue setup with the same key."
+        }
+    }
+}
+
+extension SigningIdentityRecoveryState {
+    var providerID: String? {
+        switch self {
+        case .disabled: nil
+        case let .submitted(reference, _), let .removalRequested(reference, _),
+             let .submissionUncertain(reference), let .recovered(reference): reference.providerID
         }
     }
 }

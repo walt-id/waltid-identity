@@ -74,6 +74,11 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
 
     override val id: String = ID
 
+    /**
+     * Configures an mdoc document signer certificate using a Crypto2 key.
+     * Builds the subject name from the supplied attributes. The country code must have two characters.
+     * Sets the public key and CRL location. Sign the certificate separately.
+     */
     fun X509CertificateDataBuilder.profileDocumentSignerCertificate(
         crlDistributionPointUri: String,
         issuerEmailAddress: String? = null,
@@ -106,6 +111,11 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
     }
 
 
+    /**
+     * Configures an mdoc document signer certificate using a legacy Crypto key.
+     * Builds the subject name from the supplied attributes. The country code must have two characters.
+     * Sets the public key and CRL location. Sign the certificate separately.
+     */
     fun X509CertificateDataBuilder.profileDocumentSignerCertificate(
         crlDistributionPointUri: String,
         issuerEmailAddress: String? = null,
@@ -137,6 +147,11 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
         )
     }
 
+    /**
+     * Configures an mdoc document signer certificate using a Crypto2 key.
+     * Uses the supplied distinguished name as the subject.
+     * Sets the public key and CRL location. Sign the certificate separately.
+     */
     fun X509CertificateDataBuilder.profileDocumentSignerCertificate(
         crlDistributionPointUri: String,
         issuerEmailAddress: String? = null,
@@ -169,6 +184,11 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
     }
 
 
+    /**
+     * Configures an mdoc document signer certificate using a legacy Crypto key.
+     * Uses the supplied distinguished name as the subject.
+     * Sets the public key and CRL location. Sign the certificate separately.
+     */
     fun X509CertificateDataBuilder.profileDocumentSignerCertificate(
         crlDistributionPointUri: String,
         issuerEmailAddress: String? = null,
@@ -200,6 +220,10 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
         }
     }
 
+    /**
+     * Applies the shared ISO mdoc document signer profile defaults to this builder. Supply
+     * certificate-specific values separately and review existing fields before signing.
+     */
     fun X509CertificateDataBuilder.profileDocumentSignerCertificate() {
         val now = Clock.System.now()
         validity = X509Certificate.Validity(

@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.android
 
+import id.walt.wallet2.mobile.WalletFailure
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -7,8 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.credentials.ExperimentalDigitalCredentialApi
-import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateProvider
-import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateResponse
+import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
+import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialCreateProvider
 import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.WalletDemoOfferCreateUiState
 import id.walt.walletdemo.compose.ui.WalletDemoOfferDraft
@@ -27,10 +28,11 @@ internal class DigitalCredentialCreateModel(
     client: DigitalCredentialCreateClient? = null,
 ) : DigitalCredentialActivityModel() {
     private val context = context.applicationContext
-    private val client = client ?: MobileDigitalCredentialCreateClient(context, ::interactionActivity)
+    private val client = client ?: WalletDigitalCredentialCreateClient(context, ::interactionActivity)
     private var session: WalletDemoIssuanceSession? = null
+    private var pendingAuthorizationId: IssuanceAuthorizationId? = null
     private var holder: WalletDemoHolderBinding? = null
-    private var protocol: String? = null
+    private var offer: DigitalCredentialCreateClient.Offer? = null
     private var completion: Intent? = null
     // Cancellation must not discard SDK recovery handles after a remote operation has begun.
     private var preserveContinuations = false
@@ -38,9 +40,9 @@ internal class DigitalCredentialCreateModel(
     var state by mutableStateOf<WalletDemoOfferCreateUiState>(WalletDemoOfferCreateUiState.Loading)
         private set
 
-    override suspend fun prepare(intent: Intent) {
-        val prepared = client.prepare(intent)
-        protocol = prepared.protocol
+    override suspend fun prepare() {
+        val prepared = client.prepare()
+        offer = prepared
         holder = prepared.holder
         val started = prepared.session
         session = started
@@ -48,7 +50,7 @@ internal class DigitalCredentialCreateModel(
         if (result != null || released) return
         prefetchOfferCardArt(context, started.preview)
         currentCoroutineContext().ensureActive()
-        if (result == null && !released) state = WalletDemoOfferCreateUiState.Review(started.preview)
+        if (result == null && !released) state = WalletDemoOfferCreateUiState.Review(started.preview, requestingOrigin = prepared.origin)
     }
 
     fun accept(txCode: String?, copies: Map<String, Int>) {
@@ -71,11 +73,12 @@ internal class DigitalCredentialCreateModel(
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
                     val authorization = client.authorize(started.id, selections)
                     currentCoroutineContext().ensureActive()
-                    DigitalCredentialCreateAuthHandoff.register(context, started.id, authorization.state, authorization.redirectUri) { uri ->
+                    pendingAuthorizationId = authorization.id
+                    DigitalCredentialCreateAuthHandoff.register(context, authorization.id.value, authorization.request.state, authorization.request.redirectUri) { uri ->
                         scope.launch { awaitCurrentOperation(); continueAuthorization(uri) }
                     }
                     state = WalletDemoOfferCreateUiState.WaitingForAuthorization()
-                    DigitalCredentialCreateAuthHandoff.openExternalBrowser(context, authorization.url)
+                    DigitalCredentialCreateAuthHandoff.openExternalBrowser(context, authorization.request.url)
                 }
             }
         }
@@ -83,7 +86,7 @@ internal class DigitalCredentialCreateModel(
 
     private fun continueAuthorization(callback: String) {
         val waiting = state as? WalletDemoOfferCreateUiState.WaitingForAuthorization ?: return
-        val id = session?.id ?: return
+        val id = pendingAuthorizationId ?: return
         if (waiting.completing || result != null || released) return
         state = waiting.copy(completing = true)
         // The callback trampoline can be in a different task from the Credential Manager caller.
@@ -95,8 +98,15 @@ internal class DigitalCredentialCreateModel(
         }
         preserveContinuations = true
         perform {
-            try { completeOutcome(client.continueAuthorization(id, callback)) }
-            finally { DigitalCredentialCreateAuthHandoff.clear(context, id) }
+            val outcome = client.completeAuthorization(id, callback)
+            if (outcome.retainsBrowserAuthorization) {
+                preserveContinuations = false
+                state = waiting
+                DigitalCredentialCreateAuthHandoff.release(id.value)
+            } else {
+                clearAuthorization()
+                completeOutcome(outcome)
+            }
         }
     }
 
@@ -113,7 +123,7 @@ internal class DigitalCredentialCreateModel(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    error.message ?: "Could not decline signing."
+                    error.issuanceMessage("Could not decline signing. Check the request in your wallet.")
                 }
                 currentCoroutineContext().ensureActive()
                 if (failure == null) finish(Intent().also { AndroidDigitalCredentialCreateProvider.setCancellation(it) })
@@ -151,7 +161,7 @@ internal class DigitalCredentialCreateModel(
         receiptOperation(previous) {
             val pending = client.continuations()
                 .filter { it.id in previous.receipt.pendingIds }
-            val saved = previous.receivedIds.mapNotNull { client.credential(it) }
+            val saved = readSaved(previous.receivedIds, previous.saved)
             currentCoroutineContext().ensureActive()
             state = previous.copy(saved = saved, pending = pending, refreshError = null)
         }
@@ -162,7 +172,7 @@ internal class DigitalCredentialCreateModel(
         perform {
             try { action() }
             catch (cause: CancellationException) { throw cause }
-            catch (cause: Exception) { state = previous.copy(refreshError = cause.message ?: "Could not refresh this result.") }
+            catch (cause: Exception) { state = previous.copy(refreshError = cause.issuanceMessage()) }
         }
     }
 
@@ -178,17 +188,20 @@ internal class DigitalCredentialCreateModel(
         val latest = try { client.continuations() }
         catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
-            refreshError = "Could not refresh pending credentials. Check the wallet before starting another request."
+            val reason = cause.issuanceMessage("Could not refresh pending credentials.")
+            refreshError = "$reason Check the wallet before starting another request."
             null
         }
-        val outcome = mapped.withContinuations(latest, resumingId, signingReview)
+        val outcome = mapped.withContinuations(latest, resumingId, signingReview).withRevocationMessage(session?.preview, draft.copies)
         if (previous == null && outcome is WalletDemoIssuanceOutcome.Failed && !outcome.offerConsumed &&
-            (outcome.signingApprovalRequired || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
+            (outcome.signing != null || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
             val review = outcome.signingReviewAfter(signingReview, latest)
             preserveContinuations = review != null
             val preview = requireNotNull(session).preview.copy(signingReview = review)
-            state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (review ?: outcome).messageWithProgress())
+            state = WalletDemoOfferCreateUiState.Review(
+                preview, errorMessage = (review ?: outcome).messageWithProgress(), requestingOrigin = checkNotNull(offer).origin,
+            )
             return
         }
         val newIds: List<String>
@@ -208,24 +221,40 @@ internal class DigitalCredentialCreateModel(
         }
         val ids = previous?.receivedIds.orEmpty() + newIds
         val pending = previous?.pending.orEmpty().filterNot { it.id == resumingId } + newPending
-        val saved = try { ids.mapNotNull { client.credential(it) } }
+        val saved = try { readSaved(ids, previous?.saved.orEmpty()) }
         catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
             // The confirmed IDs keep missing details visible and recoverable in the receipt.
             previous?.saved.orEmpty()
         }
         currentCoroutineContext().ensureActive()
-        if (completion == null) completion = Intent().also { data ->
-            if (outcome is WalletDemoIssuanceOutcome.Failed) AndroidDigitalCredentialCreateProvider.setFailure(data)
-            else AndroidDigitalCredentialCreateProvider.setResponse(data, AndroidDigitalCredentialCreateResponse.acknowledgment(
-                protocol ?: AndroidDigitalCredentialCreateResponse.acknowledgment().protocol,
-            ))
+        if (completion == null) completion = if (outcome is WalletDemoIssuanceOutcome.Failed) {
+            Intent().also(AndroidDigitalCredentialCreateProvider::setFailure)
+        } else {
+            checkNotNull(offer).acknowledge()
         }
         state = WalletDemoOfferCreateUiState.Receipt(
             receipt = WalletDemoIssuanceReceipt(session?.preview?.issuer, pending.map { it.id }.toSet(), previous?.receipt?.problem ?: problem),
             saved = saved, pending = pending.distinctBy { it.id }, receivedIds = ids,
             refreshError = refreshError,
         )
+    }
+
+    private suspend fun readSaved(ids: Set<String>, previous: List<WalletDemoCredential>): List<WalletDemoCredential> {
+        var failure: Exception? = null
+        var readAny = false
+        val saved = ids.mapNotNull { id ->
+            try {
+                client.credential(id).also { readAny = true }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (cause: Exception) {
+                failure = cause
+                previous.find { it.id == id }
+            }
+        }
+        if (!readAny) failure?.let { throw it }
+        return saved
     }
 
     private fun busy(): Boolean = when (val current = state) {
@@ -235,21 +264,31 @@ internal class DigitalCredentialCreateModel(
         else -> false
     }
 
+    private fun Exception.issuanceMessage(fallback: String = WalletFailure.classify(this).userMessage): String =
+        if (this is WalletDemoProviderActionRequired) instruction else fallback
+
     override fun showFailure(cause: Exception) {
-        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${cause::class.simpleName})", cause)
-        session?.id?.let { DigitalCredentialCreateAuthHandoff.clear(context, it) }
-        state = WalletDemoOfferCreateUiState.Failure(cause.message ?: "The request could not be completed.")
+        val failure = WalletFailure.classify(cause)
+        val category = if (cause is WalletDemoProviderActionRequired) "providerSetup" else failure.name
+        Log.e("WaltDigitalCredentials", "Digital credential issuance failed ($category)")
+        clearAuthorization()
+        state = WalletDemoOfferCreateUiState.Failure(if (session == null) offerPreparationMessage(cause) else cause.issuanceMessage())
     }
 
     override suspend fun releaseRequest() {
         try {
+            clearAuthorization()
             session?.id?.let { id ->
-                DigitalCredentialCreateAuthHandoff.clear(context, id)
                 // Leave both completed and interrupted remote work for the SDK continuation path.
                 if (!preserveContinuations) runCatching { client.cancel(id) }
             }
         } finally {
             withContext(NonCancellable) { client.close() }
         }
+    }
+
+    private fun clearAuthorization() {
+        pendingAuthorizationId?.let { DigitalCredentialCreateAuthHandoff.clear(context, it.value) }
+        pendingAuthorizationId = null
     }
 }

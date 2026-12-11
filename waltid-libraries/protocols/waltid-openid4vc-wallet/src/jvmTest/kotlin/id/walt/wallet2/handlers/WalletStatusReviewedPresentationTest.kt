@@ -1,5 +1,8 @@
 package id.walt.wallet2.handlers
 
+import id.walt.wallet2.consent.PaymentConsentPolicy
+import id.walt.wallet2.consent.PaymentConsentResolver
+import kotlin.test.assertFailsWith
 import com.sun.net.httpserver.HttpServer
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.status.CredentialStatusKind
@@ -16,6 +19,7 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.WalletSessionEvent
 import id.walt.wallet2.status.CredentialStatusRefreshMode
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.status.WalletCredentialStatusService
@@ -35,6 +39,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.jupiter.api.Timeout
@@ -49,7 +54,66 @@ import kotlin.time.Instant
 class WalletStatusReviewedPresentationTest {
     @Test
     @Timeout(30)
-    fun callerCannotAdoptANewStatusWhileTheHolderSignatureIsPending() = runBlocking {
+    fun callerCannotAdoptANewStatusWhileTheHolderSignatureIsPending() = runBlocking { exercisePendingSignature(false) }
+
+    @Test
+    @Timeout(30)
+    fun retainedReviewRejectsForeignAndSupersededDecisionsAndRechecksAfterSigning() = runBlocking { exercisePendingSignature(true) }
+
+    @Test
+    @Timeout(30)
+    fun aTransientReplacementCannotSupplyTheProofBetweenTwoSuccessfulStoreChecks() = runBlocking<Unit> {
+        val fixture = batchTestFixture(true)
+        val wallet = fixture.wallet.isolatePresentationPreviews()
+        val holder = fixture.keys.first().requireCrypto2Key()
+        val publicKey = Json.parseToJsonElement(requireNotNull(holder.capabilities.publicKeyExporter)
+            .exportPublicKey().toPublicJwk(holder.spec).data.toByteArray().decodeToString())
+        val issuer = StatusTestIssuer.create()
+        val vct = "urn:test:replacement"
+        suspend fun card(name: String): StoredCredential {
+            val signed = issuer.sign(buildJsonObject {
+                put("iss", issuer.did)
+                put("vct", vct)
+                put("given_name", name)
+                putJsonObject("cnf") { put("jwk", publicKey) }
+            }, "dc+sd-jwt")
+            return StoredCredential("resident", CredentialParser.detectAndParse("$signed~").second)
+        }
+        val original = card("Ada")
+        val replacement = card("Grace")
+        fixture.store.addCredential(original)
+        val request = AuthorizationRequest(
+            clientId = "redirect_uri:https://verifier.example/callback",
+            redirectUri = "https://verifier.example/callback",
+            nonce = "replacement", responseType = OpenID4VPResponseType.VP_TOKEN,
+            responseMode = OpenID4VPResponseMode.FRAGMENT,
+            dcqlQuery = DcqlQuery(listOf(CredentialQuery("identity", CredentialFormat.DC_SD_JWT, meta = SdJwtVcMeta(listOf(vct))))),
+        )
+        val registry = TransactionDataTypeRegistry()
+        try {
+            val preview = assertIs<PreviewPresentationResult.Ready>(WalletPresentationHandler.previewPresentation(
+                wallet, PreviewPresentationRequest(Url("https://verifier.example/request")),
+                executionKey = { fixture.keys.first() }, onEvent = {}, transactionDataTypeRegistry = registry,
+                resolveAuthorizationRequest = { ResolvedAuthorizationRequest.Plain(request) },
+            ))
+            val selection = SubmitPresentationRequest(preview.handle, listOf(PresentationCredentialSelection("identity", "resident")))
+            val policy = PaymentConsentPolicy(PaymentConsentResolver(emptyList()), emptyList())
+            val review = WalletPresentationHandler.retainPresentationReview(wallet, selection, policy)
+            assertEquals("Ada", review.claims.credentials.single().claims["given_name"]?.jsonPrimitive?.content)
+            assertFailsWith<PresentationReviewChangedException> {
+                WalletPresentationHandler.submitReviewedPresentation(wallet, review, registry, null) { event ->
+                    // Only the input captured for execution changes. Later reads see the original again.
+                    if (event == WalletSessionEvent.presentation_request_parsed) fixture.store.addCredential(replacement)
+                    if (event == WalletSessionEvent.presentation_credentials_selected) fixture.store.addCredential(original)
+                }
+            }
+        } finally {
+            WalletPresentationHandler.clearPreviews(wallet)
+            wallet.closeCredentialStatusService()
+        }
+    }
+
+    private suspend fun exercisePendingSignature(retain: Boolean) = kotlinx.coroutines.coroutineScope {
         val fixture = batchTestFixture(true)
         val holder = fixture.keys.first().requireCrypto2Key()
         val signing = CompletableDeferred<Unit>()
@@ -75,12 +139,13 @@ class WalletStatusReviewedPresentationTest {
         }, "dc+sd-jwt") + "~"
         fixture.store.addCredential(StoredCredential("resident", CredentialParser.detectAndParse(credential).second))
         var at = Instant.fromEpochSeconds(1_800_000_000)
-        var value = 0u
+        // The retained review must catch a changed application code even with an identical headline.
+        var value = if (retain) 3u else 0u
         val client = HttpClient(MockEngine {
-            respond(issuer.list(value), headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
+            respond(issuer.list(value, bits = if (retain) 4 else 1), headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
         })
         val service = WalletCredentialStatusService(fixture.wallet, client, now = { at }, parentScope = this)
-        fixture.wallet.attachCredentialStatusService(service)
+        fixture.wallet.isolatePresentationPreviews().attachCredentialStatusService(service)
         val delivered = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/response") { exchange ->
@@ -92,7 +157,8 @@ class WalletStatusReviewedPresentationTest {
         try {
             service.refresh(mode = CredentialStatusRefreshMode.FORCE)
             val initial = service.snapshot().credentials.single().presentation
-            assertEquals(CredentialStatusKind.CHECKED, initial.kind)
+            assertEquals(if (retain) CredentialStatusKind.NEEDS_REVIEW else CredentialStatusKind.CHECKED, initial.kind,
+                "Initial status issue: ${initial.issue}, discovery: ${initial.discoveryProblem}, failure: ${initial.failure}")
             val reviewed = mutableMapOf("resident" to initial.advisoryRevision)
             val request = AuthorizationRequest(
                 clientId = "redirect_uri:https://verifier.example/callback",
@@ -107,11 +173,29 @@ class WalletStatusReviewedPresentationTest {
                 executionKey = { fixture.keys.first() }, onEvent = {}, transactionDataTypeRegistry = registry,
                 resolveAuthorizationRequest = { ResolvedAuthorizationRequest.Plain(request) },
             ))
+            val selection = SubmitPresentationRequest(preview.handle, listOf(PresentationCredentialSelection("identity", "resident")))
+            val policy = PaymentConsentPolicy(PaymentConsentResolver(emptyList()), emptyList())
+            val receipt = if (retain) {
+                val first = WalletPresentationHandler.retainPresentationReview(fixture.wallet, selection, policy)
+                val latest = WalletPresentationHandler.retainPresentationReview(fixture.wallet, selection, policy)
+                assertEquals("resident", latest.claims.credentials.single().credentialId)
+                assertEquals(initial.advisoryRevision, latest.status.credentials.single().presentation.advisoryRevision)
+                assertFailsWith<PresentationReviewChangedException> {
+                    WalletPresentationHandler.submitReviewedPresentation(fixture.wallet, first, registry, null)
+                }
+                assertFailsWith<IllegalArgumentException> {
+                    WalletPresentationHandler.submitReviewedPresentation(fixture.wallet.copy(), latest, registry, null)
+                }
+                val other = fixture.wallet.copy()
+                assertFailsWith<PreviewSessionException> { WalletPresentationHandler.discardPreview(other, preview.handle) }
+                assertFailsWith<PreviewSessionException> { WalletPresentationHandler.rejectPresentation(other, RejectPresentationRequest(preview.handle)) }
+                WalletPresentationHandler.clearPreviews(other)
+                latest
+            } else null
             val result = async {
                 runCatching {
-                    WalletPresentationHandler.submitStatusReviewedPresentation(fixture.wallet,
-                        SubmitPresentationRequest(preview.handle, listOf(PresentationCredentialSelection("identity", "resident"))),
-                        reviewed, registry)
+                    if (receipt == null) WalletPresentationHandler.submitStatusReviewedPresentation(fixture.wallet, selection, reviewed, registry)
+                    else WalletPresentationHandler.submitReviewedPresentation(fixture.wallet, receipt, registry, null)
                 }
             }
             select<Unit> {
@@ -121,10 +205,11 @@ class WalletStatusReviewedPresentationTest {
                     fail("Presentation completed before reaching holder signing")
                 }
             }
-            at += 1.seconds; value = 1u
+            at += 1.seconds
+            value = if (retain) 12u else 1u
             service.refresh(mode = CredentialStatusRefreshMode.FORCE)
             val changed = service.snapshot().credentials.single().presentation
-            assertEquals(CredentialStatusKind.INVALID, changed.kind)
+            assertEquals(if (retain) initial.kind else CredentialStatusKind.INVALID, changed.kind)
             assertNotEquals(initial.advisoryRevision, changed.advisoryRevision)
             reviewed["resident"] = changed.advisoryRevision
             resumeSigning.complete(Unit)

@@ -18,12 +18,8 @@ struct WaltIdentityDocumentProvider: IdentityDocumentProvider {
         ISO18013MobileDocumentRequestScene { context in
             AnnexCReviewView(
                 context: context,
-                showDcApiPresentationPreview: DemoSharingSettings.showDcApiPresentationPreview(
-                    appGroupIdentifier: Self.namespace.appGroupIdentifier
-                )
-            ) {
-                try await Self.namespace.providerWallet()
-            }
+                namespace: Self.namespace
+            )
         }
     }
 

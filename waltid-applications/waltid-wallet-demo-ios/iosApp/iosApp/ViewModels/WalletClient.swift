@@ -1,14 +1,27 @@
 import Foundation
 import WalletSDK
 
+struct ReviewedIssuanceOffer: Sendable {
+    let id: IssuanceSessionID
+    let offer: IssuanceOfferPreview
+}
+
+struct RestoredIssuanceReview: Sendable {
+    let offer: IssuanceOfferPreview
+    let copyCounts: [String: Int]
+}
+
+struct ReviewedOfferUnavailable: Error {}
+struct ReviewedOfferReadFailure: Error { let failure: WalletError }
+
+struct BrowserIssuanceRequest: Sendable {
+    let id: IssuanceAuthorizationID
+    let request: IssuanceAuthorization
+}
+
+
 protocol WalletClient {
-    var supportsClaimReview: Bool { get }
-    func reviewPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PreparedPresentationReview
+    func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview
     func credentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error>
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot?
     func reconcileBackgroundStatus(automaticChecks: Bool, resumePaused: Bool) async throws -> CredentialStatusMaintenanceEnrollment?
@@ -16,50 +29,24 @@ protocol WalletClient {
     func invalidateCredentialStatusSnapshot() async throws
     func refreshCredentialStatuses(ids: [String]?, force: Bool) async throws -> [CredentialStatusRefreshResult]
     func acknowledgeCredentialStatusNotice(credentialID: String, version: String) async throws
-    func submitStatusReviewedPresentation(
-        previewHandle: PresentationPreviewHandle, selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String],
-        did: String?, paymentConsentRevision: String?
-    ) async throws -> PresentationResult
-
     func signingIdentityManager() async throws -> SigningIdentityManager?
     func bootstrap(signingProtection: WalletDemoSigningProtection) async throws -> WalletDemoBootstrapResult
     func signingProtectionAvailability(
         _ signingProtection: WalletDemoSigningProtection
     ) async throws -> WalletDemoSigningProtectionAvailability
-    func credentials() async throws -> [Credential]
     func credentialSummaries() async throws -> [CredentialSummary]
     func credential(id: String) async throws -> Credential?
     func listDeferredIssuance() async throws -> [DeferredCredential]
-    func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession
-    func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization
-    func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
-    func continueAuthorizationIssuance(sessionID: String, callbackURI: URL) async throws -> IssuanceOutcome
-    func approveSigning(sessionID: String) async throws -> IssuanceOutcome
-    func declineSigning(sessionID: String) async throws -> IssuanceOutcome
-    func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome
-    func rejectIssuedCredential(
-        notificationID: String,
-        accessToken: String,
-        credentialIssuerBaseURL: URL?,
-        notificationEndpoint: URL?,
-        eventDescription: String?
-    ) async throws
-    func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome
+    func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer
+    func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest
+    func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
+    func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome
+    func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview?
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
+    func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
+    func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome
     func previewPresentation(request: URL) async throws -> PresentationPreviewResult
-    func preparePaymentConsent(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PaymentConsent?
-    func submitPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
-        paymentConsentRevision: String?
-    ) async throws -> PresentationResult
     func rejectPresentation(previewHandle: PresentationPreviewHandle) async throws -> PresentationResult
     func discardPresentationPreview(_ previewHandle: PresentationPreviewHandle) async throws
     func deleteCredential(id: String) async throws -> Bool
@@ -67,66 +54,52 @@ protocol WalletClient {
 }
 
 extension WalletClient {
-    func approveSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
-    func declineSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
-    func credentialSummaries() async throws -> [CredentialSummary] { try await credentials().map(CredentialSummary.init) }
-    func credential(id: String) async throws -> Credential? { try await credentials().first { $0.id == id } }
-
+    func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? { nil }
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
     func reconcileBackgroundStatus(automaticChecks: Bool, resumePaused: Bool) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
     func setBackgroundStatusPreference(_ preference: CredentialStatusMaintenancePreference) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
     func invalidateCredentialStatusSnapshot() async throws {}
 
-    var supportsClaimReview: Bool { false }
-    func reviewPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PreparedPresentationReview {
-        throw WalletError.invalidInput("Effective review is unavailable")
-    }
     func credentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error> { AsyncThrowingStream { $0.finish() } }
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot? { nil }
     func refreshCredentialStatuses(ids: [String]?, force: Bool) async throws -> [CredentialStatusRefreshResult] { [] }
     func acknowledgeCredentialStatusNotice(credentialID: String, version: String) async throws {}
-    func submitStatusReviewedPresentation(
-        previewHandle: PresentationPreviewHandle, selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String],
-        did: String?, paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
-        if let snapshot = try await credentialStatusSnapshot(), !selectedCredentialOptions.allSatisfy({ selection in
-            snapshot.credentials.first { $0.credentialID == selection.credentialID }?.value.presentation.advisoryRevision == reviewedStatus[selection.credentialID]
-        }) { throw WalletError.credentialStatusReviewChanged }
-        return try await submitPresentation(previewHandle: previewHandle, selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions, did: did, paymentConsentRevision: paymentConsentRevision)
-    }
-
     func signingIdentityManager() async throws -> SigningIdentityManager? { nil }
-    func rejectIssuedCredential(
-        notificationID: String,
-        accessToken: String,
-        credentialIssuerBaseURL: URL?,
-        notificationEndpoint: URL?,
-        eventDescription: String?
-    ) async throws {}
 }
 
+@MainActor
 final class SDKWalletClient: WalletClient {
-    var supportsClaimReview: Bool { true }
-    func reviewPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PreparedPresentationReview {
-        try await wallet().reviewPresentation(previewHandle: previewHandle, selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions, did: did)
-    }
-    private var configuration: WalletConfiguration
-    private var cachedWallet: Wallet?
-
-    init(configuration: WalletConfiguration) {
+    init(configuration: Result<WalletConfiguration, Error>) {
         self.configuration = configuration
+    }
+
+    deinit {
+        guard let wallet = cachedWallet else { return }
+        // A scene can disappear while a borrowed signing manager finishes an operation.
+        // Keep this handle until close is admitted so a replacement scene can reset the wallet.
+        Task {
+            while true {
+                do {
+                    try await wallet.close()
+                    return
+                } catch WalletError.storageInUse {
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                } catch {
+                    NSLog("Could not close the demo wallet after scene teardown.")
+                    return
+                }
+            }
+        }
+    }
+
+    func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
+        let wallet = try await wallet()
+        let review = try await wallet.reviewPresentation(previewHandle: handle, selection: selection, did: did)
+        return DemoPresentationReview(claims: review.claims, statuses: review.statuses,
+                                      transactions: review.transactions) {
+            try await wallet.submitPresentation(review)
+        }
     }
 
     func signingIdentityManager() async throws -> SigningIdentityManager? { try await wallet().signingIdentity }
@@ -143,7 +116,7 @@ final class SDKWalletClient: WalletClient {
     func signingProtectionAvailability(
         _ signingProtection: WalletDemoSigningProtection
     ) async throws -> WalletDemoSigningProtectionAvailability {
-        switch try await wallet().keyUseAuthorizationPreflight(policy: signingProtection.authorizationPolicy) {
+        switch try await wallet().keyUseAuthorizationPreflight(policy: .explicit(signingProtection.authorizationPolicy)) {
         case .supported: .available
         case .unsupported(.biometricNotEnrolled): .biometricNotEnrolled
         case .unsupported(.deviceCredentialNotSet): .deviceCredentialNotSet
@@ -166,81 +139,77 @@ final class SDKWalletClient: WalletClient {
         try await cachedWallet?.invalidateCredentialStatusSnapshot()
     }
 
-    func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot? { try await wallet().credentialStatusSnapshot() }
-    func refreshCredentialStatuses(ids: [String]?, force: Bool) async throws -> [CredentialStatusRefreshResult] { try await wallet().refreshCredentialStatuses(ids: ids, force: force) }
     func acknowledgeCredentialStatusNotice(credentialID: String, version: String) async throws {
         try await cachedWallet?.acknowledgeCredentialStatusNotice(credentialID: credentialID, version: version)
     }
-    func submitStatusReviewedPresentation(
-        previewHandle: PresentationPreviewHandle, selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String],
-        did: String?, paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
-        try await wallet().submitStatusReviewedPresentation(previewHandle: previewHandle,
-            selectedCredentialOptions: selectedCredentialOptions, selectedDisclosureOptions: selectedDisclosureOptions,
-            reviewedStatus: reviewedStatus, did: did, paymentConsentRevision: paymentConsentRevision)
-    }
+
+    func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot? { try await wallet().credentialStatusSnapshot() }
+    func refreshCredentialStatuses(ids: [String]?, force: Bool) async throws -> [CredentialStatusRefreshResult] { try await wallet().refreshCredentialStatuses(ids: ids, force: force) }
 
     func credentialSummaries() async throws -> [CredentialSummary] { try await wallet().credentialSummaries() }
     func credential(id: String) async throws -> Credential? { try await wallet().credential(id: id) }
 
-    func credentials() async throws -> [Credential] {
-        try await wallet().credentials()
+    func listDeferredIssuance() async throws -> [DeferredCredential] { try await wallet().listDeferredIssuance() }
+    func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer {
+        let session = try await wallet().startIssuance(request)
+        return .init(id: session.id, offer: session.offer)
+    }
+    func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest {
+        let registration = IssuanceClientRegistration(clientID: "eudiw-abca", redirectURI: URL(string: "openid://")!)
+        guard case .authorizationCode(let offer) = try await wallet().resumeIssuance(sessionID)?.grant else {
+            throw ReviewedOfferUnavailable()
+        }
+        let pending = try await offer.beginAuthorization(using: registration, credentials: credentials)
+        return .init(id: pending.id, request: pending.request)
     }
 
-    func listDeferredIssuance() async throws -> [DeferredCredential] { try await wallet().listDeferredIssuance() }
-    func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession { try await wallet().startIssuance(request) }
-    func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization { try await wallet().beginAuthorizationIssuance(sessionID: sessionID, credentials: credentials) }
-    func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome { try await wallet().continuePreAuthorizedIssuance(sessionID: sessionID, transactionCode: transactionCode, credentials: credentials) }
-    func continueAuthorizationIssuance(sessionID: String, callbackURI: URL) async throws -> IssuanceOutcome { try await wallet().continueAuthorizationIssuance(sessionID: sessionID, callbackURI: callbackURI) }
-    func approveSigning(sessionID: String) async throws -> IssuanceOutcome { try await wallet().retryIssuanceSigning(sessionID: sessionID) }
-    func declineSigning(sessionID: String) async throws -> IssuanceOutcome { try await wallet().declineIssuanceSigning(sessionID: sessionID) }
-    func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome { try await wallet().cancelIssuance(sessionID: sessionID) }
-    func rejectIssuedCredential(
-        notificationID: String,
-        accessToken: String,
-        credentialIssuerBaseURL: URL?,
-        notificationEndpoint: URL?,
-        eventDescription: String?
-    ) async throws {
-        try await wallet().rejectIssuedCredential(
-            notificationID: notificationID,
-            accessToken: accessToken,
-            credentialIssuerBaseURL: credentialIssuerBaseURL,
-            notificationEndpoint: notificationEndpoint,
-            eventDescription: eventDescription
+    func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
+        let session: IssuanceSession?
+        do {
+            session = try await wallet().resumeIssuance(sessionID)
+        } catch WalletError.storage(let detail) {
+            throw ReviewedOfferReadFailure(failure: .storage(detail))
+        }
+        guard case .preAuthorized(let offer) = session?.grant else {
+            throw ReviewedOfferUnavailable()
+        }
+        return try await offer.accept(transactionCode: transactionCode, credentials: credentials,
+                                      clientID: offer.requiresClientID(credentials: credentials) ? "eudiw-abca" : nil)
+    }
+
+    func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome {
+        try await wallet().completeAuthorization(authorizationID, callback: callback)
+    }
+
+    func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? {
+        if retry == .offer {
+            guard let session = try await wallet().resumeIssuance(id),
+                  let accepted = session.acceptedCredentials else { return nil }
+            var counts = Dictionary(uniqueKeysWithValues: session.offer.credentials.map { ($0.configurationID, 0) })
+            for selection in accepted {
+                switch selection.holders {
+                case .existing(let bindings): counts[selection.configurationID] = bindings.count
+                case .newKeys(let count): counts[selection.configurationID] = count
+                }
+            }
+            return RestoredIssuanceReview(offer: session.offer, copyCounts: counts)
+        }
+        guard let review = try await wallet().pendingIssuanceSigning(id) else { return nil }
+        return RestoredIssuanceReview(
+            offer: review.offer,
+            copyCounts: Dictionary(review.remaining.map { ($0.target.configurationID, $0.copies) }, uniquingKeysWith: max)
         )
     }
-    func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome { try await wallet().resumeDeferredIssuance(deferredCredentialID: deferredCredentialID) }
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { try await wallet().retryIssuanceSigning(sessionID: sessionID) }
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { try await wallet().declineIssuanceSigning(sessionID: sessionID) }
+    func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome {
+        try await wallet().cancelIssuance(sessionID: sessionID)
+    }
+
+    func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome { try await wallet().resumeDeferredIssuance(id) }
 
     func previewPresentation(request: URL) async throws -> PresentationPreviewResult {
-        try await wallet().previewPresentationForClaimReview(request: request)
-    }
-
-    func preparePaymentConsent(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PaymentConsent? {
-        try await wallet().preparePaymentConsent(previewHandle: previewHandle, selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions, did: did)
-    }
-
-    func submitPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
-        paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
-        try await wallet().submitPresentation(
-            previewHandle: previewHandle,
-            selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions,
-            did: did,
-            paymentConsentRevision: paymentConsentRevision
-        )
+        try await wallet().previewPresentation(request: request)
     }
 
     func rejectPresentation(previewHandle: PresentationPreviewHandle) async throws -> PresentationResult {
@@ -256,19 +225,29 @@ final class SDKWalletClient: WalletClient {
     }
 
     func deleteLocalData() async throws {
-        try await wallet().deleteLocalData()
-        if configuration.walletProviderSource != nil { configuration.attestation = nil }
-        cachedWallet = nil
+        let opened = try await wallet()
+        try await opened.deleteLocalData()
+        if cachedWallet === opened { cachedWallet = nil }
     }
+
+    private let configuration: Result<WalletConfiguration, Error>
+    private var cachedWallet: Wallet?
+    private var opening: Task<Wallet, Error>?
 
     private func wallet() async throws -> Wallet {
         if let cachedWallet {
             return cachedWallet
         }
 
-        let wallet = try await Wallet(configuration: configuration)
-        cachedWallet = wallet
-        return wallet
+        if let opening { return try await opening.value }
+        let task = Task {
+            defer { opening = nil }
+            let opened = try await Wallet(configuration: configuration.get())
+            cachedWallet = opened
+            return opened
+        }
+        opening = task
+        return try await task.value
     }
 }
 

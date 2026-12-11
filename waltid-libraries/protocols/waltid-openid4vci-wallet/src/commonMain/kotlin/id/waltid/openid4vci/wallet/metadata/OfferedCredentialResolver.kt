@@ -48,14 +48,12 @@ object OfferedCredentialResolver {
             val configuration = supportedConfigurations[configId]
 
             if (configuration == null) {
-                log.error { "Credential configuration ID '$configId' not found in issuer metadata" }
                 throw IllegalArgumentException(
                     "Credential configuration ID '$configId' is not supported by the issuer. " +
                             "Supported IDs: ${supportedConfigurations.keys.joinToString()}"
                 )
             }
 
-            log.debug { "Resolved credential configuration: $configId -> ${configuration.format}" }
             ResolvedCredentialOffer(configId, configuration)
         }
     }
@@ -78,7 +76,6 @@ object OfferedCredentialResolver {
                         "Supported IDs: ${metadata.credentialConfigurationsSupported.keys.joinToString()}"
             )
 
-        log.debug { "Resolved credential configuration: $configurationId" }
         return configuration
     }
 

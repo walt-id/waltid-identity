@@ -42,6 +42,7 @@
 		A1000004AAAA000100000004 /* PresentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000004AAAA000000000004 /* PresentView.swift */; };
 		A1000006AAAA000100000006 /* StatusBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000006AAAA000000000006 /* StatusBannerView.swift */; };
 		A1000420AAAA000100000020 /* WalletClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000420AAAA000000000020 /* WalletClient.swift */; };
+		B7301865AAAA000100000020 /* DemoPresentationReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7301865AAAA000000000020 /* DemoPresentationReview.swift */; };
 		A1000421AAAA000100000021 /* MockWalletClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000421AAAA000000000021 /* MockWalletClient.swift */; };
 		A1753000AAAA000100000021 /* MockAnnexCScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1753000AAAA000000000021 /* MockAnnexCScene.swift */; };
 		A1000422AAAA000100000022 /* CredentialsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000422AAAA000000000022 /* CredentialsTabView.swift */; };
@@ -104,7 +105,6 @@
 		F2CD24C2B36AF60F7B2A6301 /* ProximityReaderDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB6839D9409AAF08CC1AC680 /* ProximityReaderDetails.swift */; };
 		1CACFE637B0E59CF2642A5BF /* ProximityStatusContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A8122C18703A339DAD642D0 /* ProximityStatusContent.swift */; };
 		ACE2F185C850D1F871BA51F3 /* ProximityScreenPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43D2995C89B11C6E173D6BE7 /* ProximityScreenPolicy.swift */; };
-		800619A4865746A58B033223 /* DigitalCredentialsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 218A1C4A90404CA396529810; };
 		26A4B42DE64E46929A0EDA80 /* ReaderTrustImportReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCE0424B41224532B09D4962; };
 /* End PBXBuildFile section */
 
@@ -218,6 +218,7 @@
 		A1000004AAAA000000000004 /* PresentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentView.swift; sourceTree = "<group>"; };
 		A1000006AAAA000000000006 /* StatusBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBannerView.swift; sourceTree = "<group>"; };
 		A1000420AAAA000000000020 /* WalletClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletClient.swift; sourceTree = "<group>"; };
+		B7301865AAAA000000000020 /* DemoPresentationReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DemoPresentationReview.swift; path = Presentation/DemoPresentationReview.swift; sourceTree = "<group>"; };
 		A1000421AAAA000000000021 /* MockWalletClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockWalletClient.swift; sourceTree = "<group>"; };
 		A1753000AAAA000000000021 /* MockAnnexCScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockAnnexCScene.swift; sourceTree = "<group>"; };
 		A1000422AAAA000000000022 /* CredentialsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialsTabView.swift; sourceTree = "<group>"; };
@@ -274,7 +275,6 @@
 		BB6839D9409AAF08CC1AC680 /* ProximityReaderDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProximityReaderDetails.swift; sourceTree = "<group>"; };
 		7A8122C18703A339DAD642D0 /* ProximityStatusContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProximityStatusContent.swift; sourceTree = "<group>"; };
 		43D2995C89B11C6E173D6BE7 /* ProximityScreenPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProximityScreenPolicy.swift; sourceTree = "<group>"; };
-		218A1C4A90404CA396529810 /* DigitalCredentialsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigitalCredentialsSettingsView.swift; sourceTree = "<group>"; };
 		FCE0424B41224532B09D4962 /* ReaderTrustImportReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderTrustImportReviewView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -370,6 +370,7 @@
 				A1000463AAAA000000000063 /* DemoClientIdTrust.swift */,
 				A1000450AAAA000000000050 /* WalletSigningProtection.swift */,
 				A1000420AAAA000000000020 /* WalletClient.swift */,
+				B7301865AAAA000000000020 /* DemoPresentationReview.swift */,
 				A1000421AAAA000000000021 /* MockWalletClient.swift */,
 				A1753000AAAA000000000021 /* MockAnnexCScene.swift */,
 				A1000443AAAA000000000043 /* DemoPinStore.swift */,
@@ -406,7 +407,6 @@
 				BB7490000000000000000003 /* TechnicalDetailsView.swift */,
 				FCE0424B41224532B09D4962 /* ReaderTrustImportReviewView.swift */,
 				BB7490000000000000000002 /* ReaderTrustSettingsView.swift */,
-				218A1C4A90404CA396529810 /* DigitalCredentialsSettingsView.swift */,
 				BB7490000000000000000001 /* NearbySettingsView.swift */,
 				B14400000000000000000005 /* WalletAccessSettingsView.swift */,
 				A1000442AAAA000000000042 /* PinView.swift */,
@@ -824,6 +824,7 @@
 				A1000462AAAA000100000062 /* DemoReaderTrustSettings.swift in Sources */,
 				A1000463AAAA000100000063 /* DemoClientIdTrust.swift in Sources */,
 				A1000420AAAA000100000020 /* WalletClient.swift in Sources */,
+				B7301865AAAA000100000020 /* DemoPresentationReview.swift in Sources */,
 				A1000421AAAA000100000021 /* MockWalletClient.swift in Sources */,
 				A1753000AAAA000100000021 /* MockAnnexCScene.swift in Sources */,
 				A1000002AAAA000100000002 /* HomeView.swift in Sources */,
@@ -854,7 +855,6 @@
 				BB7491000000000000000003 /* TechnicalDetailsView.swift in Sources */,
 				26A4B42DE64E46929A0EDA80 /* ReaderTrustImportReviewView.swift in Sources */,
 				BB7491000000000000000002 /* ReaderTrustSettingsView.swift in Sources */,
-				800619A4865746A58B033223 /* DigitalCredentialsSettingsView.swift in Sources */,
 				BB7491000000000000000001 /* NearbySettingsView.swift in Sources */,
 				B14400000000000000000004 /* WalletAccessScaffold.swift in Sources */,
 				D1359347622C4BE98C5735D6 /* SettingsDestinationRow.swift in Sources */,

@@ -26,7 +26,13 @@ data class WalletDemoIssuanceSession(
     val preview: WalletDemoOfferPreview,
 )
 
+data class WalletDemoIssuanceReview(
+    val session: WalletDemoIssuanceSession,
+    val copyCounts: Map<String, Int>,
+)
+
 data class WalletDemoIssuanceAuthorization(
+    val id: String,
     val url: String,
 )
 
@@ -48,7 +54,7 @@ enum class WalletDemoContinuationStatus {
 fun WalletDemoDeferredCredential.credentialDisplay(preferredLocales: List<String> = platformPreferredLocales()): WalletDemoMetadataDisplay? =
     StoredCredentialMetadataParser.credentialDisplay(displayMetadataJson, preferredLocales)
 
-enum class WalletDemoIssuanceFailureKind { General, RemoteOutcomeUncertain, StorageOutcomeUncertain }
+enum class WalletDemoIssuanceFailureKind { General, IssuerTrust, InvalidCallback, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain, WalletUnitRevoked }
 
 data class WalletDemoIssuanceProblem(
     val message: String,
@@ -63,9 +69,21 @@ data class WalletDemoIssuanceReceipt(
     val pendingIds: Set<String> = emptySet(),
     val problem: WalletDemoIssuanceProblem? = null,
     val detailsError: String? = null,
+    val pendingReview: WalletDemoIssuanceOutcome.Failed? = null,
 )
 
+sealed interface WalletDemoIssuanceRetry {
+    val sessionId: String
+    data class Offer(override val sessionId: String) : WalletDemoIssuanceRetry
+    data class Signing(override val sessionId: String, val targets: List<String> = emptyList()) : WalletDemoIssuanceRetry
+}
+
 sealed interface WalletDemoIssuanceOutcome {
+    /** An unrelated reply or failed session read can leave the original browser return pending. */
+    val retainsBrowserAuthorization: Boolean
+        get() = this is Failed && (kind == WalletDemoIssuanceFailureKind.InvalidCallback ||
+            (kind == WalletDemoIssuanceFailureKind.Storage && retry == null && storedCredentialIds.isEmpty() && deferredCredentials.isEmpty()))
+
     data class Stored(val credentialIds: List<String>) : WalletDemoIssuanceOutcome
     data class Deferred(
         val storedCredentialIds: List<String>,
@@ -76,13 +94,24 @@ sealed interface WalletDemoIssuanceOutcome {
         val message: String,
         val storedCredentialIds: List<String> = emptyList(),
         val deferredCredentials: List<WalletDemoDeferredCredential> = emptyList(),
-        val offerConsumed: Boolean = false,
-        val signingApprovalRequired: Boolean = false,
-        val remainingSigningTargets: List<String> = emptyList(),
+        val retry: WalletDemoIssuanceRetry? = null,
         val failedTargetCount: Int = 0,
         val notAttemptedTargetCount: Int = 0,
         val kind: WalletDemoIssuanceFailureKind = WalletDemoIssuanceFailureKind.General,
-    ) : WalletDemoIssuanceOutcome
+        val failedConfigurationId: String? = null,
+    ) : WalletDemoIssuanceOutcome {
+        val offerConsumed: Boolean get() = retry == null
+        val signing: WalletDemoIssuanceRetry.Signing? get() = retry as? WalletDemoIssuanceRetry.Signing
+        val remainingSigningTargets: List<String> get() = signing?.targets.orEmpty()
+    }
+}
+
+fun WalletDemoIssuanceOutcome.withRevocationMessage(preview: WalletDemoOfferPreview?, copies: Map<String, Int>): WalletDemoIssuanceOutcome {
+    if (this !is WalletDemoIssuanceOutcome.Failed || kind != WalletDemoIssuanceFailureKind.WalletUnitRevoked) return this
+    val offered = preview?.offeredCredentials.orEmpty()
+    val credential = if (failedConfigurationId != null) offered.firstOrNull { it.configurationId == failedConfigurationId }
+        else offered.singleOrNull { (copies[it.configurationId] ?: 1) > 0 }
+    return copy(message = WalletDisplayText.walletUnitRevoked(credential?.display?.name?.trim()?.takeIf(String::isNotEmpty)))
 }
 
 /** A failed read before approval can leave the existing review in place without new target details. */
@@ -90,7 +119,7 @@ fun WalletDemoIssuanceOutcome.Failed.signingReviewAfter(
     previous: WalletDemoIssuanceOutcome.Failed?,
     latest: List<WalletDemoDeferredCredential>?,
 ): WalletDemoIssuanceOutcome.Failed? = when {
-    !signingApprovalRequired -> null
+    signing == null -> null
     remainingSigningTargets.isNotEmpty() -> this
     else -> previous?.withPendingDeliveries(latest)?.copy(message = message)
 }
@@ -146,3 +175,10 @@ fun WalletDemoIssuanceOutcome.withContinuations(
         else -> this
     }
 }
+
+// Only a failed lookup proves that this attempt never reached acceptance.
+internal class ReviewedOfferReadFailure(message: String) : Exception(message)
+
+internal class ReviewedOfferUnavailable(
+    val outcome: WalletDemoIssuanceOutcome.Failed = WalletDemoIssuanceOutcome.Failed("The offer is no longer available."),
+) : Exception(outcome.message)

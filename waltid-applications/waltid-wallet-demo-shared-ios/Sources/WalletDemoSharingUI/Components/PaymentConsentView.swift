@@ -4,12 +4,17 @@ import WalletSDK
 /// Presentation state for instructions validated and localized by the shared wallet core.
 public enum PaymentReviewState: Equatable {
     case notRequired
+    case mdoc(unsigned: Bool)
     case loading
     case ready(PaymentConsent)
     case blocked(String)
 
     public var canConfirm: Bool {
-        switch self { case .notRequired, .ready: true; case .loading, .blocked: false }
+        switch self { case .notRequired, .mdoc, .ready: true; case .loading, .blocked: false }
+    }
+    var unsigned: Bool {
+        if case .mdoc(let unsigned) = self { return unsigned }
+        return consent?.requiresUnsignedRequestWarning == true
     }
     public var consent: PaymentConsent? { if case .ready(let consent) = self { consent } else { nil } }
 }
@@ -81,9 +86,16 @@ private struct PaymentReviewContent: View {
             let other = main.filter { $0.group == .other }
             if !other.isEmpty { PaymentCard { PaymentFields(fields: other) } }
             let details = remaining.filter { $0.placement == .details }
-            if !details.isEmpty {
+            if !details.isEmpty || payment.signingProof != nil {
                 PaymentDetailsCard(title: String(localized: "Payment details", bundle: .module),
                     initiallyExpanded: detailsInitiallyExpanded, identifier: "payment-details-toggle") {
+                    if payment.signingProof == .mdoc {
+                        Text("Approve with a fresh biometric check. The signature does not report the biometric check.", bundle: .module)
+                        Text("The wallet labels these terms. The recipient can verify the device signature and the payment details it covers.", bundle: .module)
+                    } else if payment.signingProof == .issuerInstructed {
+                        Text("Sign with a fresh biometric check.", bundle: .module)
+                        Text("The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.", bundle: .module)
+                    }
                     let provider = details.filter { $0.group == .provider }
                     if !provider.isEmpty {
                         Text("Payment service provider", bundle: .module).font(.headline)

@@ -12,41 +12,82 @@ import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** One notice version and acknowledgement alongside a credential's current evidence. */
+/**
+ * One protected notice and its acknowledgement alongside current evidence.
+ *
+ * @constructor Use a new [version] for a new adverse transition. Only revoked, invalid and suspended are
+ * permitted.
+ */
 @Serializable
 data class CredentialStatusNoticeState(
+    /** Opaque notice identity. Return this exact version when the holder dismisses the warning. */
     val version: String,
+    /** Opaque identity of the status reference within this credential. */
     val referenceId: String,
+    /** The adverse meaning that prompted the warning. */
     val kind: StatusMeaning,
+    /** Time the warning was first recorded for this notice version. */
     val checkedAt: Instant,
+    /** True once this version has been dismissed. Keep that decision while the same warning persists. */
     val acknowledged: Boolean = false,
-    // An opaque evidence fence immediately before this retainable notice first appeared.
+    /**
+     * Revision immediately before the notice first became retainable. It protects acknowledgement across that
+     * transition.
+     */
     val previousEvidenceRevision: String? = null,
 ) {
     init { require(kind in adverseNoticeKinds) }
 }
 
-/** Holder-facing data, read after wallet unlock. The version fences acknowledgement. */
+/**
+ * A change to display after unlock. Acknowledge the exact version the holder saw.
+ *
+ * @constructor Pair the affected record with the warning, source time and current historical flag.
+ */
 @Serializable
 data class PendingCredentialStatusNotice(
+    /** Identifies one wallet-local record and its configured store. */
     val reference: WalletCredentialReference,
+    /** Opaque notice identity. Return this exact version when the holder dismisses the warning. */
     val version: String,
+    /** The adverse meaning that prompted the warning. */
     val kind: StatusMeaning,
+    /** Time the warning was first recorded for this notice version. */
     val checkedAt: Instant,
+    /** True when no matching observation still confirms this warning as fresh. */
     val historical: Boolean,
 )
 
-enum class CredentialStatusCommit { LOST, COMMITTED, NOTICE_CREATED }
+/** Atomic evidence and notice write result. */
+enum class CredentialStatusCommit {
+    /** A precondition changed. Neither evidence nor notice was written. */
+    LOST,
+    /** Both changes committed without introducing an unacknowledged notice version. */
+    COMMITTED,
+    /** Both changes committed with a new unacknowledged notice. Recheck authorization before alerting. */
+    NOTICE_CREATED,
+}
 
 /** Durable holder notices with consistent reads and conditional writes alongside status evidence. */
 interface CredentialStatusNoticeStore : CredentialStatusSnapshotStore {
-    /** Reads the signed credential, stored evidence and current notice from one consistent view. */
+    /**
+     * Read signed bytes, revision and notice consistently. Return null for absence,
+     * [CredentialStatusInput.Unreadable] for damaged bytes and throw on storage failure.
+     */
     suspend fun readStatusInput(id: String): CredentialStatusInput?
 
-    /** Acknowledges only the version displayed to the holder. */
+    /**
+     * Atomically acknowledge only the current, unacknowledged [version] for [credentialId] under an active
+     * authorization. Return true only on a change. Preserve newer notices and the evidence revision.
+     */
     suspend fun acknowledgeStatusNotice(credentialId: String, version: String): Boolean
 
-    /** Runs the transition in the same guarded transaction that commits the permitted evidence. */
+    /**
+     * Apply the same atomic preconditions as [compareAndSetCredentialStatus]. Run [transition] against the
+     * current notice, including any concurrent acknowledgement, inside that transaction. Store its result
+     * (null clears the notice) together with [updated]. Report [CredentialStatusCommit.NOTICE_CREATED] only
+     * after committing a new unacknowledged version. Roll back on error and propagate storage failures.
+     */
     suspend fun compareAndSetCredentialStatusAndNotice(
         credential: StoredCredential,
         expected: CredentialStatusStoredRecord?,

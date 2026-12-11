@@ -8,6 +8,8 @@ import id.walt.openid4vci.metadata.issuer.claimDescriptionConflicts
 import id.walt.openid4vci.metadata.issuer.claimDescriptionsToProcess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,6 +29,13 @@ class CredentialConfigurationClaimConflictsTest {
 
     private fun assertConsistent(format: CredentialFormat, vararg paths: String) =
         assertEquals(emptyList(), conflictingPaths(format, *paths))
+
+    @Test
+    fun `a long flat claim path still checks conflicting children`() {
+        val prefix = List(12_000) { JsonPrimitive("address") }
+        val claims = listOf(JsonNull, JsonPrimitive(0)).map { ClaimDescription(prefix + it) }
+        assertEquals(1, claims.claimDescriptionConflicts(CredentialFormat.SD_JWT_VC).size)
+    }
 
     // JSON-based credentials
 

@@ -192,6 +192,7 @@ class PublicDemoBackendE2ETest {
         WalletGalleryEvidence.request("presentation", session.authorizationRequestUri)
         sendDeepLink(context, session.authorizationRequestUri)
         assertReview(device, "wallet.presentationSubmitButton")
+        WalletGalleryEvidence.capture(device, "initial-review")
         assertTextVisibleAfterScrolling(device, listOf("Information to share"), "Shared information section missing")
         captureHost(device, "requested-information")
         assertTextVisibleAfterScrolling(device, listOf("Given name", "Family name"), "Requested fields missing from consent")

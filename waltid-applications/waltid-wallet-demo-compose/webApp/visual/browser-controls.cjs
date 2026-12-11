@@ -13,7 +13,7 @@ async function fillControl(page, locator, value, inputMode) {
   await clickControl(page, locator);
   // ARIA textboxes are contenteditable mirrors. Filling them can race the
   // canvas focus change without delivering text to Compose's backing editor.
-  const editor = page.locator('input.compose-backing-field');
+  const editor = page.locator('.compose-backing-field');
   await expect(editor).toHaveAttribute('inputmode', inputMode);
   await expect(editor).toBeFocused();
   await editor.fill(value);

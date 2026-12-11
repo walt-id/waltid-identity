@@ -41,3 +41,10 @@ private val mdocTitles = mapOf(
     "org.iso.23220.photoid.1" to "Photo ID",
     "org.iso.23220.1" to "Photo ID",
 )
+
+actual fun CredentialSummary.toCardDisplayData(preferredLocales: List<String>): CredentialCardDisplayData =
+    cardDisplayData(
+        this,
+        StoredCredentialMetadataParser.issuerDisplay(metadataJson, preferredLocales),
+        StoredCredentialMetadataParser.credentialDisplay(metadataJson, preferredLocales),
+    )

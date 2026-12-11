@@ -43,6 +43,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
@@ -58,20 +59,20 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import id.walt.wallet2.mobile.ProximityAction
-import id.walt.wallet2.mobile.ProximityActionResult
-import id.walt.wallet2.mobile.ProximityCapabilities
-import id.walt.wallet2.mobile.ProximityConfiguration
-import id.walt.wallet2.mobile.ProximityEngagementMethod
-import id.walt.wallet2.mobile.ProximityHostActionResult
-import id.walt.wallet2.mobile.ProximitySessionConfiguration
-import id.walt.wallet2.mobile.ProximityEngagement
+import id.walt.wallet2.mobile.proximity.ProximityAction
+import id.walt.wallet2.mobile.proximity.ProximityActionResult
+import id.walt.wallet2.mobile.proximity.ProximityCapabilities
+import id.walt.wallet2.mobile.proximity.ProximityConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityEngagementMethod
+import id.walt.wallet2.mobile.proximity.ProximityHostActionResult
+import id.walt.wallet2.mobile.proximity.ProximitySessionConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityEngagement
 import id.walt.walletdemo.compose.logic.ProximityPresentationBackend
-import id.walt.wallet2.mobile.ProximityRuntimeObservation
-import id.walt.wallet2.mobile.ProximitySession
-import id.walt.wallet2.mobile.ProximityState
-import id.walt.wallet2.mobile.ProximityTransportCapability
-import id.walt.wallet2.mobile.ProximityReaderPolicy
+import id.walt.wallet2.mobile.proximity.ProximityRuntimeObservation
+import id.walt.wallet2.mobile.proximity.ProximitySession
+import id.walt.wallet2.mobile.proximity.ProximityState
+import id.walt.wallet2.mobile.proximity.ProximityTransportCapability
+import id.walt.wallet2.mobile.proximity.ProximityReaderPolicy
 import id.walt.walletdemo.compose.logic.DemoBiometricAuthenticator
 import id.walt.walletdemo.compose.logic.DemoBiometricResult
 import id.walt.walletdemo.compose.logic.InMemoryDemoSharingSettingsStore
@@ -86,7 +87,6 @@ import id.walt.walletdemo.compose.logic.WalletDemoIdentitySetup
 import id.walt.walletdemo.compose.logic.WalletDemoIdentityDetails
 import id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen
 import id.walt.walletdemo.compose.logic.DemoWallet
-import id.walt.walletdemo.compose.logic.DemoWalletInventory
 import id.walt.walletdemo.compose.logic.CredentialContent
 import id.walt.walletdemo.compose.logic.InMemoryDemoPinStore
 import id.walt.walletdemo.compose.logic.InMemoryDemoReaderTrustSettingsStore
@@ -104,7 +104,9 @@ import id.walt.walletdemo.compose.logic.WalletDemoMetadataDisplay
 import id.walt.walletdemo.compose.logic.WalletDemoOperationResult
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceAuthorization
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceGrant
+import id.walt.walletdemo.compose.logic.WalletDemoIssuanceFailureKind
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceOutcome
+import id.walt.walletdemo.compose.logic.WalletDemoIssuanceRetry
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceSession
 import id.walt.walletdemo.compose.logic.WalletDemoOfferPreview
 import id.walt.walletdemo.compose.logic.WalletDemoOfferedCredentialMetadata
@@ -118,6 +120,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreview
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreviewResult
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreviewHandle
 import id.walt.walletdemo.compose.logic.WalletDemoProximityTransportProfile
+import id.walt.walletdemo.compose.logic.WalletDemoRequestEvidence
 import id.walt.walletdemo.compose.logic.WalletDemoResponseEncryption
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtection
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionAvailability
@@ -804,8 +807,7 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { controller.state.value.offerPreview != null }
 
         onNodeWithTag(WalletUiTestTags.OfferAuthorizationSection).performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("Issuer sign-in").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("Continuing opens your browser to sign in with the issuer before the credential is issued.")
+        onNodeWithText("Sign in with the issuer in your browser.")
             .performScrollToContent(this)
             .assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.OfferAcceptButton)
@@ -1005,10 +1007,13 @@ class WalletDemoAppTestScenarios(
     }
 
     fun invalidPresentationCanBeDismissedLocallyOrReportedToVerifier() = runComposeUiTest {
+        val destination = "https://errors.example:8443/notify?request=" + "abc%2F".repeat(18)
         val error = WalletDemoPresentationError(
+            requestEvidence = WalletDemoRequestEvidence(signatureVerified = false, detailsFromRegistration = false),
             previewHandle = samplePresentationPreview.previewHandle,
             verifierMetadata = samplePresentationPreview.verifierMetadata,
-            clientId = samplePresentationPreview.clientId,
+            clientId = "redirect_uri:$destination",
+            responseUri = destination,
             responseEncryption = samplePresentationPreview.responseEncryption,
             errorCode = "invalid_transaction_data",
             message = "Unsupported transaction data type",
@@ -1027,8 +1032,16 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { controller.state.value.presentationError == error }
 
         onNodeWithTag(WalletUiTestTags.PresentationError).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Request not authenticated").assertDoesNotExist()
         onNodeWithText("Example Verifier").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Unsupported transaction data type").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performScrollToContent(this).performClick()
+        onNodeWithText("Request not authenticated").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("The reply destination differs from the verifier’s website.").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText(destination).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Encrypted").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Supplied by requester").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("The verifier can link a reported error to this request.").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("OpenID4VP error: invalid_transaction_data").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag("wallet.presentationInput").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.PresentationErrorNotifyButton).assertIsEnabled()
@@ -1056,11 +1069,14 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.ScanButton).assertIsDisplayed()
     }
 
-    fun presentTabPreviewsCredentialsAndCanStartNewFlowAfterSuccess() = runComposeUiTest {
+    internal fun ComposeUiTest.openSignedPresentation(): Pair<WalletUiTestWallet, WalletDemoController> {
         val wallet = WalletUiTestWallet(
             credentials = listOf(sampleCredential),
             presentationResult = WalletDemoOperationResult.Success("Presentation sent"),
-            presentationPreview = samplePresentationPreview,
+            presentationPreview = samplePresentationPreview.copy(
+                clientId = "x509_san_dns:verifier.example",
+                requestEvidence = WalletDemoRequestEvidence(signatureVerified = true, detailsFromRegistration = false),
+            ),
         )
         val controller = WalletDemoController(wallet, InMemoryDemoPinStore())
 
@@ -1069,8 +1085,12 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { controller.state.value.session is WalletSessionState.Ready }
 
         openWalletLink("openid4vp://example")
-
         awaitSharingInformation(controller)
+        return wallet to controller
+    }
+
+    fun presentTabPreviewsCredentialsAndCanStartNewFlowAfterSuccess() = runComposeUiTest {
+        val (wallet, controller) = openSignedPresentation()
         assertPresentationActionsFollowReviewContent()
         onAllNodesWithTag("wallet.presentationInput").assertCountEquals(0)
         onNodeWithTag("wallet.presentationSubmitButton").assertIsDisplayed()
@@ -1078,6 +1098,13 @@ class WalletDemoAppTestScenarios(
         onNodeWithText("Example Verifier").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.PresentationTechnicalDetailsSection).assertCountEquals(0)
+        onNodeWithText("Full reply address").assertDoesNotExist()
+        onNodeWithText("https://verifier.example/response").assertDoesNotExist()
+        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performClick()
+        onNodeWithText("https://verifier.example/response").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Request signature verified").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Closing the request sends no response.", substring = true).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Sign-in identifier").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.presentationCredential(samplePresentationCredentialOption.selection.id), useUnmergedTree = true).performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.presentationCredentialToggle(samplePresentationCredentialOption.selection.id)).performScrollToContent(this).assertIsDisplayed()
 
@@ -1116,13 +1143,13 @@ class WalletDemoAppTestScenarios(
         openWalletLink("openid4vp://example")
         awaitSharingInformation(controller)
 
-        onNodeWithTag("wallet.external.close").performClick()
+        onNodeWithContentDescription("Close without replying").performClick()
         onNodeWithTag(WalletUiTestTags.ScanButton).assertIsDisplayed()
         assertEquals(null, wallet.rejectedRequestUrl)
         openWalletLink("openid4vp://example")
         awaitSharingInformation(controller)
 
-        onNodeWithTag(WalletUiTestTags.PresentationRejectButton).performClick()
+        onNodeWithTag(WalletUiTestTags.PresentationRejectButton).assertTextEquals("Reject").performClick()
         waitUntil(timeoutMillis = 5_000) { controller.state.value.statusText == "Presentation declined" }
 
         assertEquals("openid4vp://example", wallet.rejectedRequestUrl)
@@ -1149,7 +1176,9 @@ class WalletDemoAppTestScenarios(
         awaitSharingInformation(controller)
 
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
-        onAllNodesWithText("Not requested").assertCountEquals(0)
+        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performScrollToContent(this).performClick()
+        onNodeWithText("Message-level encryption").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("None").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithText("Key management algorithm").assertCountEquals(0)
         onAllNodesWithText("Verifier key thumbprint").assertCountEquals(0)
     }
@@ -1192,6 +1221,8 @@ class WalletDemoAppTestScenarios(
             presentationPreview = samplePresentationPreview.copy(
                 verifierMetadata = null,
                 clientId = sampleDidClientId,
+                responseUri = null,
+                responseEncryption = WalletDemoResponseEncryption.Unreported,
             ),
         )
         val controller = WalletDemoController(wallet, InMemoryDemoPinStore())
@@ -1206,6 +1237,9 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.PresentationVerifierSection).performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithText(sampleDidClientId).assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performClick()
+        onNodeWithText("The reply address is unavailable.").assertIsDisplayed()
+        onNode(hasText("Unknown") and hasAnyAncestor(hasTestTag(WalletUiTestTags.PresentationResponseProtectionSection)))
+            .performScrollToContent(this).assertIsDisplayed()
         onNodeWithText(sampleDidClientId).performScrollToContent(this).assertIsDisplayed()
     }
 
@@ -1382,13 +1416,50 @@ class WalletDemoAppTestScenarios(
         onAllNodesWithTag("wallet.external.flow").assertCountEquals(0)
     }
 
+    fun revokedWalletUnitShowsProviderRecoveryAndDone() = runComposeUiTest {
+        val backing = WalletUiTestWallet(credentials = listOf(sampleCredential))
+        val wallet = object : DemoWallet by backing {
+            override suspend fun continuePreAuthorizedIssuance(
+                sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>,
+            ): WalletDemoIssuanceOutcome = WalletDemoIssuanceOutcome.Failed(
+                message = "private provider diagnostic",
+                storedCredentialIds = listOf(sampleCredential.id),
+                kind = WalletDemoIssuanceFailureKind.WalletUnitRevoked,
+                failedConfigurationId = "ExampleCredential",
+            )
+        }
+        val controller = WalletDemoController(wallet, InMemoryDemoPinStore())
+        setWalletContent { WalletDemoApp(controller) }
+        unlockWithPin()
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.session is WalletSessionState.Ready }
+
+        openWalletLink("openid-credential-offer://example")
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.offerPreview != null }
+        onNodeWithTag(WalletUiTestTags.OfferAcceptButton).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.operation is WalletOperationState.Failed }
+
+        val recovery = "Cannot receive Example Credential. Your provider deactivated this wallet on this device. Contact them to set it up again."
+        onNodeWithText(recovery).performScrollToContent(this).assertIsDisplayed()
+        onAllNodesWithText(recovery, substring = true).assertCountEquals(1)
+        onAllNodesWithText("private provider diagnostic", substring = true).assertCountEquals(0)
+        onAllNodesWithTag(WalletUiTestTags.OfferAcceptButton).assertCountEquals(0)
+        onNodeWithTag("issuance-saved-${sampleCredential.id}").assertExists()
+        onNodeWithTag("issuance-done").assertTextContains("Done").performClick()
+        awaitTaggedNode(WalletUiTestTags.credentialCard(sampleCredential.id))
+    }
+
     fun externalOfferFailureRemainsVisibleAndCanBeCorrected() = runComposeUiTest {
         val backing = WalletUiTestWallet(transactionCodeRequired = true, credentialsAfterReceive = listOf(sampleCredential))
         val wallet = object : DemoWallet by backing {
             override suspend fun continuePreAuthorizedIssuance(
                 sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>,
             ): WalletDemoIssuanceOutcome {
-                check(transactionCode == "123456") { "The transaction code is incorrect" }
+                if (transactionCode != "123456") {
+                    return WalletDemoIssuanceOutcome.Failed(
+                        message = "The transaction code is incorrect",
+                        retry = WalletDemoIssuanceRetry.Offer(sessionId),
+                    )
+                }
                 return backing.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials)
             }
         }
@@ -1486,7 +1557,7 @@ class WalletDemoAppTestScenarios(
         val proximity = WalletDemoProximityController(backend, approvalModeProvider = settings::proximityApprovalMode,
             profileProvider = settings::proximityTransportProfile, scope = CoroutineScope(Dispatchers.Unconfined), dispatcher = Dispatchers.Unconfined)
         val trust = DemoReaderTrustSettingsController(InMemoryDemoReaderTrustSettingsStore())
-        setWalletContent { MobileWalletDemoApp(controller, proximity, trust) }
+        setWalletContent { WalletDemoHost(controller, proximity, trust) }
         unlockWithPin()
         waitUntil(timeoutMillis = 5_000) { controller.state.value.session is WalletSessionState.Ready }
         onNodeWithTag(WalletUiTestTags.ProximityStartButton).assertIsDisplayed().assertIsEnabled().performClick()
@@ -1575,22 +1646,26 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.SettingsCredentialSharing)
             .performScrollToContent(this)
             .assertIsDisplayed()
-        onNodeWithText("Digital Credentials API").performScrollToContent(this).performClick()
-        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview)
-            .performScrollToContent(this)
-            .assertIsDisplayed()
-            .assertIsOff()
-        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).performClick()
-        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOn()
-        assertEquals(false, controller.state.value.showDcApiPresentationPreview)
-        onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
+        if (supportsPickerReviewOverride) {
+            onNodeWithText("Developer settings").performScrollToContent(this).performClick()
+            onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview)
+                .performScrollToContent(this)
+                .assertIsDisplayed()
+                .assertIsOff()
+            onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).performClick()
+            onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOn()
+            assertEquals(false, controller.state.value.showDcApiPresentationPreview)
+            onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
+        } else onNodeWithTag(WalletUiTestTags.SettingsDigitalCredentialsApi).assertDoesNotExist()
         onNodeWithText("Signing key").performScrollToContent(this).performClick()
         onAllNodesWithTag(WalletUiTestTags.SettingsCredentialSharing).assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.SettingsReset).assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
-        onNodeWithText("Digital Credentials API").performScrollToContent(this).performClick()
-        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).performScrollToContent(this).assertIsOn()
-        onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
+        if (supportsPickerReviewOverride) {
+            onNodeWithText("Developer settings").performScrollToContent(this).performClick()
+            onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).performScrollToContent(this).assertIsOn()
+            onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
+        } else onNodeWithTag(WalletUiTestTags.SettingsDigitalCredentialsApi).assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.SettingsProximityPresentation)
             .performScrollToContent(this)
             .assertIsDisplayed()
@@ -1858,6 +1933,23 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { !controller.state.value.importInProgress }
         assertTrue(store.load().trustAnchors.isEmpty())
         assertEquals(ProximityReaderPolicy.AllowAnonymousOrUntrusted, store.load().readerPolicy)
+
+        // Another controller tightens the policy while this holder is reviewing a genuine import.
+        runOnIdle { controller.prepareImport("reader.der", Base64.Default.decode(TestReaderCaDerBase64)) }
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithTag(WalletUiTestTags.SettingsReaderTrustImportConfirm).fetchSemanticsNodes().size == 1
+        }
+        val strict = store.load().copy(readerPolicy = ProximityReaderPolicy.RequireTrusted)
+        store.save(strict)
+        onNodeWithTag(WalletUiTestTags.SettingsReaderTrustImportConfirm).performClick()
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.needsRecovery && !controller.state.value.importInProgress }
+        assertEquals(strict, store.load())
+        onAllNodesWithTag(WalletUiTestTags.SettingsReaderTrustImportReview).assertCountEquals(0)
+        onAllNodesWithTag(WalletUiTestTags.SettingsReaderPolicyAllowUntrusted).assertCountEquals(0)
+        onNodeWithTag(WalletUiTestTags.SettingsReaderTrustError).performScrollToContent(this).assertIsDisplayed()
+        runOnIdle { controller.reload() }
+        waitUntil(timeoutMillis = 5_000) { !controller.state.value.loading }
+        assertEquals(strict, controller.sessionSnapshot())
     }
 
     fun newUnlockAttemptPromptsBiometricsOnceAfterLock() = runComposeUiTest {
@@ -1931,7 +2023,7 @@ class WalletDemoAppTestScenarios(
     fun credentialDetailsCanCopyAndDelete() = runComposeUiTest {
         val wallet = WalletUiTestWallet(credentials = listOf(sampleCredential))
         val summary = sampleCredential.copy(content = CredentialContent.Inventory("{}"))
-        val inventory = object : DemoWallet by wallet, DemoWalletInventory {
+        val inventory = object : DemoWallet by wallet {
             override suspend fun listCredentialSummaries() = wallet.credentials.map { summary }
             override suspend fun credential(id: String) = wallet.credentials.singleOrNull { it.id == id }
         }
@@ -2164,7 +2256,7 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag("wallet.presentationActions").assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.PresentationTechnicalDetailsSection).assertCountEquals(0)
-        onAllNodesWithTag(WalletUiTestTags.PresentationReaderTrustSection).assertCountEquals(0)
+        onAllNodesWithTag(WalletUiTestTags.PresentationReaderTrustSection, useUnmergedTree = true).assertCountEquals(0)
     }
 
     private fun ComposeUiTest.assertVerifierTechnicalDetailsCollapsedUntilRequested() {
@@ -2436,7 +2528,9 @@ internal class WalletUiTestWallet(
         signingProtection: WalletDemoSigningProtection,
     ): WalletDemoSigningProtectionAvailability = signingProtectionAvailability
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> {
+    override suspend fun credential(id: String): WalletDemoCredential? = credentials.firstOrNull { it.id == id }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> {
         credentialsGate?.await()
         return credentials
     }
@@ -2474,8 +2568,8 @@ internal class WalletUiTestWallet(
         )
     }
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
-        WalletDemoIssuanceAuthorization("https://issuer.example/authorize")
+    override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
+        WalletDemoIssuanceAuthorization(sessionId, "https://issuer.example/authorize")
 
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
@@ -2491,8 +2585,8 @@ internal class WalletUiTestWallet(
 
     var receivedSelections: List<WalletDemoCredentialSelection>? = null
 
-    override suspend fun continueAuthorizationIssuance(
-        sessionId: String,
+    override suspend fun completeAuthorization(
+        authorizationId: String,
         callbackUri: String,
     ): WalletDemoIssuanceOutcome = WalletDemoIssuanceOutcome.Failed("Authorization code is not configured")
 

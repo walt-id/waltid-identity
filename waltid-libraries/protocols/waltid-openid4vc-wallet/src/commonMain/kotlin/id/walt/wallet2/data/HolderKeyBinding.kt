@@ -20,9 +20,14 @@ import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** Versioned record connecting a stored credential to the key that can present it. */
+/**
+ * Versioned record connecting a stored credential to the key that can present it.
+ *
+ * @constructor Keep the reference, thumbprint and provenance together. Construction checks shape. Resolution checks the actual key and credential.
+ */
 @Serializable
 data class HolderKeyBinding(
+    /** Encoding version of this record. Preserve it when persisting a binding. */
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     /**
@@ -33,8 +38,11 @@ data class HolderKeyBinding(
     val keyReference: String,
     /** Semantic public-key identity used to detect stale or changed provider references. */
     val publicKeyThumbprint: PublicKeyThumbprint,
+    /** How the wallet first associated this credential with a key. */
     val origin: HolderKeyBindingOrigin,
+    /** Time of the local association, independent of credential issuance and validity. */
     val createdAt: Instant,
+    /** Version of the rules used to read the holder key from the signed credential. */
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val extractorVersion: Int = CURRENT_EXTRACTOR_VERSION,
 ) {
@@ -44,17 +52,26 @@ data class HolderKeyBinding(
         require(extractorVersion > 0) { "Holder-key extractor version must be positive" }
     }
 
+    /** Versions written when the wallet creates a binding. */
     companion object {
+        /** Current persisted binding layout. */
         const val CURRENT_SCHEMA_VERSION: Int = 1
+        /** Current holder-key extraction rules. */
         const val CURRENT_EXTRACTOR_VERSION: Int = 1
     }
 }
 
-/** Algorithm-qualified public-key identity. */
+/**
+ * Algorithm-qualified public-key identity.
+ *
+ * @constructor Supply the algorithm identifier and encoded digest. Comparing thumbprints requires matching algorithms.
+ */
 @Serializable
 data class PublicKeyThumbprint(
+    /** Digest scheme used to identify the public key. The resolver supports RFC 7638 with SHA-256. */
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val algorithm: String = RFC7638_SHA256,
+    /** Encoded digest. For RFC 7638 SHA-256 this is unpadded base64url. */
     val value: String,
 ) {
     init {
@@ -62,16 +79,21 @@ data class PublicKeyThumbprint(
         require(value.isNotBlank()) { "Public-key thumbprint value must not be blank" }
     }
 
+    /** Supported public-key digest identifier. */
     companion object {
+        /** SHA-256 over the canonical public JWK members defined by [RFC 7638 §3](https://www.rfc-editor.org/rfc/rfc7638#section-3). */
         const val RFC7638_SHA256: String = "rfc7638-sha256"
     }
 }
 
+/** Where the association was established. Each presentation still checks the key. */
 @Serializable
 enum class HolderKeyBindingOrigin {
+    /** The wallet checked the issued credential against its proof key. */
     @SerialName("issuance")
     ISSUANCE,
 
+    /** The wallet matched an imported credential to a local key. */
     @SerialName("import")
     IMPORT,
 }
@@ -79,33 +101,63 @@ enum class HolderKeyBindingOrigin {
 /** Stable machine-readable reason why a credential cannot use a holder key. */
 @Serializable
 enum class HolderKeyBindingErrorCode {
+    /** An operation specific to mobile documents received another credential format. */
     NOT_AN_MDOC,
+    /** The reader cannot interpret this binding or its extraction rules. Preserve the original record. */
     UNSUPPORTED_BINDING_VERSION,
+    /** The resolver does not support the stored public-key digest algorithm. */
     UNSUPPORTED_THUMBPRINT_ALGORITHM,
+    /** The wallet could not read the required holder public key from the credential. */
     CREDENTIAL_KEY_EXTRACTION_FAILED,
+    /** The requested ID is absent from the configured credential stores. */
     CREDENTIAL_NOT_FOUND,
+    /** This operation needs a saved association. Presentation cannot choose a replacement key. */
     BINDING_MISSING,
+    /** The stored association is malformed or inconsistent. Check persistence and import. */
     BINDING_INVALID,
+    /** The signed credential does not identify the saved public key. Stop presentation. */
     BINDING_DOES_NOT_MATCH_CREDENTIAL,
+    /** The wallet cannot interpret the stored provider reference. Check store configuration and order. */
     KEY_REFERENCE_INVALID,
+    /** The referenced location has no such key. Check the original account and provider. */
     KEY_NOT_FOUND,
+    /** The provider now resolves the reference to a different public key. */
     KEY_DOES_NOT_MATCH_BINDING,
+    /** The provider cannot supply the public material needed to check this association. */
     KEY_PUBLIC_MATERIAL_UNAVAILABLE,
+    /** The key exists but cannot perform the required operation, such as signing or key agreement. */
     KEY_USAGE_UNSUPPORTED,
+    /** The provider failed during lookup. Restore access before deciding that a key is missing. */
     KEY_PROVIDER_UNAVAILABLE,
+    /** No eligible local key matches the holder public key during association. */
     NO_MATCHING_LOCAL_KEY,
+    /** Several local keys match and the wallet cannot safely choose a provider. */
     MULTIPLE_MATCHING_LOCAL_KEYS,
 }
 
+/**
+ * A credential could not be associated with or used by its holder key. Branch on `code` and keep diagnostics private.
+ *
+ * @constructor Report the affected credential, failure category and optional underlying cause.
+ */
 class HolderKeyBindingException(
+    /** Stable reason for the failure. */
     val code: HolderKeyBindingErrorCode,
+    /** Wallet-local ID of the affected credential. */
     val credentialId: String,
     message: String,
     cause: Throwable? = null,
 ) : IllegalStateException(message, cause)
 
+/**
+ * The provider entry and association returned by holder-key resolution. Resolve again before a later operation.
+ *
+ * @constructor Pair the selected entry with its binding. Creating this value does not verify either input.
+ */
 data class ResolvedHolderKey(
+    /** Operational key handles available from the selected provider. Keep them private. */
     val keyMaterial: WalletKeyStoreEntry,
+    /** Stored association used to select the key. */
     val binding: HolderKeyBinding,
 )
 
@@ -156,6 +208,11 @@ suspend fun Wallet.resolveHolderKey(
     return ResolvedHolderKey(candidate.material, existing)
 }
 
+/**
+ * Look up the credential by wallet-local ID and verify its saved association for every requested key usage.
+ *
+ * @throws HolderKeyBindingException if the credential is missing or the bound key cannot be used.
+ */
 suspend fun Wallet.resolveHolderKey(
     credentialId: String,
     requiredUsages: Set<KeyUsage>,

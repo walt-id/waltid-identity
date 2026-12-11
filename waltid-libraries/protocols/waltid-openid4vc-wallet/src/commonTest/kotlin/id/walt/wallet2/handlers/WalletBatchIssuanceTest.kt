@@ -6,6 +6,7 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.data.*
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
@@ -71,7 +72,8 @@ class WalletBatchIssuanceTest {
     private suspend fun assertListedContinuation(service: WalletIssuanceSessionService,
         reference: WalletIssuanceContinuation, status: WalletIssuanceContinuationStatus) {
         val listed = service.listIssuanceContinuations().single()
-        assertEquals(reference.copy(status = status, displayMetadataJson = listed.displayMetadataJson), listed)
+        assertNotNull(listed.retention)
+        assertEquals(reference.copy(status = status, displayMetadataJson = listed.displayMetadataJson, retention = listed.retention), listed)
     }
 
     @Test fun batchReviewAndEveryStoredCopyKeepTheSameLocalizedClaimDefinitions() = runTest {
@@ -315,7 +317,7 @@ class WalletBatchIssuanceTest {
                 val authorization = WalletIssuanceHandler.generateBatchAuthorizationUrl(fixture.wallet,
                     GenerateBatchAuthorizationUrlRequest(
                         credentialIssuer = BATCH_TEST_ISSUER.takeUnless { withOffer },
-                        offerJson = batchTestOffer().takeIf { withOffer },
+                        offerJson = batchTestBrowserOffer().takeIf { withOffer },
                         credentialConfigurationIds = listOf("identity")), httpClient = http)
                 assertAutomaticParameters(Url(authorization.authorizationUrl.toString()).parameters, detailsSupported)
             }
@@ -362,7 +364,7 @@ class WalletBatchIssuanceTest {
             assertEquals(1, tokenCalls)
             assertFailsWith<IllegalArgumentException> {
                 WalletIssuanceHandler.generateBatchAuthorizationUrl(fixture.wallet,
-                    GenerateBatchAuthorizationUrlRequest(offerJson = batchTestOffer()), httpClient = http)
+                    GenerateBatchAuthorizationUrlRequest(offerJson = batchTestBrowserOffer()), httpClient = http)
             }
         }
     }
@@ -434,6 +436,47 @@ class WalletBatchIssuanceTest {
                 assertEquals(key.keyId, fixture.wallet.resolveHolderKey(credential, setOf(KeyUsage.SIGN)).keyMaterial.keyId)
             }
         }
+    }
+
+    @Test fun liveResultsMatchGrantedDatasetsToActualCopiesWithoutAddingThemToHistoryOrSharedJson() = runTest {
+        val fixture = batchTestFixture(true)
+        val root = Json.parseToJsonElement(batchTestMetadata()).jsonObject
+        val configs = root.getValue("credential_configurations_supported").jsonObject
+        val metadata = JsonObject(root + ("credential_configurations_supported" to JsonObject(configs +
+            ("other" to configs.getValue("identity")))))
+        val offer = JsonObject(batchTestOffer() + ("credential_configuration_ids" to buildJsonArray {
+            add("identity")
+            add("other")
+        }))
+        val records = InMemoryIssuanceSessionStore()
+        val http = batchTestClient(metadata = metadata.toString(), token = { negotiatedToken(true) }, credential = { body ->
+            val proofs = body.batchProofs().reversed()
+            when (body.getValue("credential_identifier").jsonPrimitive.content) {
+                "dataset-a" -> batchTestResponse(proofs)
+                "dataset-b" -> batchTestResponse(proofs.take(1))
+                else -> error("The other configuration was not granted")
+            }
+        })
+        val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http,
+            runtimeState = WalletIssuanceSessionState(fixture.wallet.id, records, retainResults = true))
+        val session = service.start(WalletIssuanceSessionRequest(offerJson = offer))
+        assertEquals(setOf("identity", "other"), session.offer.credentials.map { it.configurationId }.toSet())
+        val stored = assertIs<WalletIssuanceOutcome.Stored>(service.continuePreAuthorized(session.id,
+            credentials = listOf(fixture.selection(2), WalletCredentialSelection("other"))))
+        val cards = fixture.store.listCredentials().toList().associateBy { it.id }
+        assertEquals(cards.keys, stored.storedTargets.keys)
+        val targets = stored.credentialIds.map { stored.storedTargets.getValue(it) }
+        assertTrue(targets.all { it.credentialConfigurationId == "identity" })
+        assertEquals(listOf("dataset-a", "dataset-a", "dataset-b"), targets.map { it.credentialIdentifier })
+        assertEquals(listOf(1, 0, 1).map { fixture.keys[it].keyId }, stored.credentialIds.map {
+            fixture.wallet.resolveHolderKey(cards.getValue(it), setOf(KeyUsage.SIGN)).keyMaterial.keyId
+        })
+        val copy = stored.copy(credentialIds = stored.credentialIds.take(1))
+        assertEquals(copy.credentialIds.toSet(), copy.storedTargets.keys)
+        assertFalse("dataset-" in stored.toString())
+        assertFalse("dataset-" in Json.encodeToString(stored))
+        assertEquals(stored.credentialIds, service.recentResults(session.id).single().storedCredentialIds)
+        assertTrue(records.list().none { "dataset-" in it.payload })
     }
 
     @Test fun acceptsFewerCredentialsWithoutAssigningTheFirstProofsKey() = runTest {
@@ -777,7 +820,8 @@ class WalletBatchIssuanceTest {
         val preview = WalletIssuanceHandler.previewOffer(fixture.wallet, ResolveOfferRequest(offerJson = batchTestOffer()), httpClient = http)
         val request = ReceiveCredentialFromPreviewRequest(preview.previewHandle, credentials = listOf(fixture.selection(2)))
         val result = WalletIssuanceHandler.receiveCredentials(fixture.wallet, request, httpClient = http,
-            onCredentialStored = { error("Observer unavailable") })
+            // An observer's own trust decision must not discard the unfinished local save.
+            onCredentialStored = { throw IssuerNotTrustedException("Observer rejected the issuer") })
         assertEquals(CredentialIssuanceStage.OBSERVER, assertNotNull(result.failure).stage)
         assertEquals(1, result.credentialIds.size)
         assertEquals(result.credentialIds.single(), fixture.store.listCredentials().toList().single().id)
@@ -1113,7 +1157,10 @@ class WalletBatchIssuanceTest {
             val failed = assertIs<WalletIssuanceOutcome.Failed>(restored.resumeWhenDue(handle))
             assertEquals(WalletIssuanceErrorCode.STORAGE, failed.error.code)
             assertEquals(1, failed.storedCredentialIds.size)
-            assertEquals(listOf(public.copy(intervalSeconds = null, status = WalletIssuanceContinuationStatus.UNRESOLVED, displayMetadataJson = null)), failed.deferredCredentials)
+            assertEquals(WalletIssuanceContinuation.Retention(null, true), public.retention)
+            assertEquals(listOf(public.copy(intervalSeconds = null, status = WalletIssuanceContinuationStatus.UNRESOLVED,
+                displayMetadataJson = null, retention = null)), failed.deferredCredentials)
+            assertEquals("identity", failed.storedTargets.getValue(failed.storedCredentialIds.single()).credentialConfigurationId)
             val restarted = wallet.copy().attachIssuanceSessionState(WalletIssuanceSessionState(fixture.wallet.id, records)).issuanceSessions(http)
             val stored = assertIs<WalletIssuanceOutcome.Stored>(restarted.resumeWhenDue(handle))
             assertEquals(2, stored.credentialIds.size)
@@ -1157,7 +1204,7 @@ class WalletBatchIssuanceTest {
         }
     }
 
-    @Test fun deferredFailureRetainsTransientContinuationButConsumesExplicitDenial() = runTest {
+    @Test fun deferredFailureKeepsAnUncertainClaimButConsumesExplicitDenial() = runTest {
         for (error in listOf("temporarily_unavailable", "invalid_transaction_id", "credential_request_denied")) {
             val fixture = batchTestFixture(true)
             val records = InMemoryIssuanceSessionStore()
@@ -1170,7 +1217,7 @@ class WalletBatchIssuanceTest {
             val preview = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
             val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(preview.id)).credentials.single()
             val failed = assertIs<WalletIssuanceOutcome.Failed>(service.resumeWhenDue(pending.id))
-            assertEquals(WalletIssuanceErrorCode.ISSUER_RESPONSE, failed.error.code)
+            assertEquals(if (terminal) WalletIssuanceErrorCode.ISSUER_RESPONSE else WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, failed.error.code)
             assertEquals(if (terminal) emptyList() else listOf(WalletIssuanceContinuation(pending)), failed.deferredCredentials)
             assertEquals(if (terminal) 0 else 1, records.list().size)
         }
@@ -1345,6 +1392,9 @@ class WalletBatchIssuanceTest {
             beforeCredentialsStored = { error("Must checkpoint before quota or writes") })
         val pending = assertIs<WalletIssuanceOutcome.Failed>(result.storageOutcome).deferredCredentials.single()
         assertTrue(fixture.store.listCredentials().toList().isEmpty())
+        val live = wallet.issuanceSessions().listIssuanceContinuations().single()
+        assertEquals(WalletIssuanceContinuation.Retention(null, false), live.retention)
+        assertTrue(records.list().isEmpty())
         unavailable = false
         val completed = assertIs<WalletIssuanceOutcome.Stored>(wallet.issuanceSessions().resumeWhenDue(pending.id))
         assertEquals(1, completed.credentialIds.size)
@@ -1496,8 +1546,14 @@ class WalletBatchIssuanceTest {
         val failed = assertIs<WalletIssuanceOutcome.Failed>(first.resumeWhenDue(pending.id))
         assertEquals(WalletIssuanceErrorCode.STORAGE, failed.error.code)
         assertTrue(fixture.store.listCredentials().toList().isEmpty())
+        val local = first.listIssuanceContinuations().single()
+        assertEquals(WalletIssuanceContinuationStatus.AWAITING_LOCAL_SAVE, local.status)
+        assertEquals(WalletIssuanceContinuation.Retention(review.id, false), local.retention)
         failWrites = false
         val restarted = newSessionService(fixture.wallet, sessionStore = failingStore, httpClient = http)
+        val predecessor = restarted.listIssuanceContinuations().single()
+        assertEquals(WalletIssuanceContinuationStatus.REMOTE_OUTCOME_UNCERTAIN, predecessor.status)
+        assertEquals(WalletIssuanceContinuation.Retention(review.id, true), predecessor.retention)
         assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN,
             assertIs<WalletIssuanceOutcome.Failed>(restarted.resumeWhenDue(pending.id)).error.code)
         val next = fixture.wallet.copy().attachIssuanceSessionState(state).issuanceSessions(http)
@@ -1723,7 +1779,12 @@ class WalletBatchIssuanceTest {
             for (engine in listOf(service, restarted)) {
                 val result = assertIs<WalletIssuanceOutcome.Failed>(engine.resumeWhenDue(pending.id))
                 assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, result.error.code)
-                assertEquals(listOf(WalletIssuanceContinuation(pending)), result.deferredCredentials)
+                assertEquals(review.id, result.sessionId)
+                val reference = WalletDeferredCredential(pending.id, pending.credentialConfigurationId, intervalSeconds = null)
+                assertEquals(listOf(reference), engine.listDeferredCredentials())
+                assertEquals(listOf(WalletIssuanceContinuation(reference)), result.deferredCredentials)
+                assertEquals(WalletIssuanceContinuationStatus.REMOTE_OUTCOME_UNCERTAIN,
+                    engine.listIssuanceContinuations().single().status)
             }
             assertFailsWith<IllegalStateException> { restarted.clearSessions() }
             restarted.closeSessions()
@@ -2002,7 +2063,7 @@ class WalletBatchIssuanceTest {
         val config = Json.decodeFromString<id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata>(batchTestMetadata())
         val selected = fixture.wallet.resolveCredentialSelections(listOf(fixture.selection(5)), listOf("identity"),
             config, fixture.keys.first(), null).single()
-        WalletIssuanceHandler.requestCredentialWithNonceRetry(
+        exchangeCredentialWithNonceRetry(
             FetchCredentialRequest(Url("$BATCH_TEST_ISSUER/credential"), "access", "identity"), "$BATCH_TEST_ISSUER/nonce", http,
             buildProof = { WalletIssuanceHandler.buildProofCollection(fixture.wallet, selected.bindings, config.credentialConfigurationsSupported.getValue("identity"), BATCH_TEST_ISSUER, it, null) })
         assertEquals(listOf(5, 5), collections.map { it.size })

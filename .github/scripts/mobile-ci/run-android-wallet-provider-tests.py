@@ -18,7 +18,7 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True).strip()
 
 
-def run(fixture):
+def run(fixture, api_port):
     if adb("shell", "getprop", "ro.kernel.qemu") != "1":
         raise RuntimeError("Use a disposable emulator")
     installed = adb("shell", "pm", "list", "packages").splitlines()
@@ -39,7 +39,8 @@ def run(fixture):
             print(f"Running {CLASS}#{method}", flush=True)
             adb("shell", "am", "force-stop", APP)
             result = adb("shell", "am", "instrument", "-w", "-r", "-e", "capture", str(bool(captures)).lower(),
-                         "-e", "enterprise_fixture_base_url", fixture, "-e", "class", f"{CLASS}#{method}",
+                         "-e", "enterprise_fixture_base_url", fixture, "-e", "enterprise_issuance_ports", api_port,
+                         "-e", "class", f"{CLASS}#{method}",
                          APP + ".test/androidx.test.runner.AndroidJUnitRunner")
             case = ET.SubElement(suite, "testcase", classname=CLASS, name=method)
             # A skip can also print OK (1 test). Require exactly one successful terminal status.
@@ -64,4 +65,4 @@ def run(fixture):
 
 
 if __name__ == "__main__":
-    run(sys.argv[1])
+    run(sys.argv[1], sys.argv[2])

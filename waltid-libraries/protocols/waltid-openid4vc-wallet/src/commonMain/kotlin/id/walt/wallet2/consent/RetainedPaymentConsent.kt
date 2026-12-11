@@ -5,25 +5,46 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.jose.Jwk
+import id.walt.crypto2.keys.Key
+import id.walt.crypto2.keys.Signer
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.RawDcqlCredential
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.transactiondata.decodeList
+import id.walt.verifier.openid.transactiondata.singleAuthorizer
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.handlers.PresentationCredentialSelection
 import id.walt.wallet2.handlers.PresentationDisclosureSelection
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
 
-/** Mobile consent policy; kept outside protocol presenters and stateless HTTP APIs. */
-class PaymentConsentPolicy(val resolver: PaymentConsentResolver, preferredLocales: List<String>) {
+/**
+ * Issuer trust, display languages and signing policy for stateful payment review.
+ *
+ * @constructor Enable mdoc payments only by supplying a signer that requires fresh biometric
+ * approval for the selected key. The mdoc response binds the transaction without a KB-JWT.
+ * Leave the signer null for SD-JWT payments only.
+ */
+class PaymentConsentPolicy(
+    /** Authenticates the selected SD-JWT credential and resolves issuer instructions. */
+    val resolver: PaymentConsentResolver,
+    preferredLocales: List<String>,
+    internal val mdocPaymentSigner: ((Key) -> Signer)?,
+) {
+    /** Review SD-JWT payments using these languages in preference order. */
+    constructor(resolver: PaymentConsentResolver, preferredLocales: List<String>) : this(resolver, preferredLocales, null)
+
+    /** Ordered language preferences captured at configuration time. */
     val preferredLocales: List<String> = preferredLocales.toList()
 }
 
-/** Opaque acknowledgment of one immutable review. A host must display [payment] before submission. */
+/** One immutable review. Display the payment and applicable warnings before asking for approval. */
 class PreparedPaymentConsent internal constructor(
-    val revision: String, val payment: PaymentConsent,
+    /** Return this opaque value only for the exact review the holder approved. */
+    val revision: String,
+    /** Authenticated instructions and values to show together. */
+    val payment: PaymentConsent,
     /** Wallet-owned warning must remain visible even when the issuer supplies no security hint. */
     val requiresUnsignedRequestWarning: Boolean,
 )
@@ -61,10 +82,11 @@ internal class RetainedPaymentConsent {
         key: WalletKeyStoreEntry,
         policy: PaymentConsentPolicy,
         holderDid: String? = null,
+        consume: Boolean = true,
     ) {
         if (selectedPayment(request, selection) == null) return
         val snapshot = prepared
-        prepared = null // Every attempt needs a fresh review after cancellation or failure.
+        if (consume) prepared = null
         if (revision == null || snapshot == null) consentFailure(PaymentConsentFailure.CONSENT_REQUIRED)
         if (revision != snapshot.second.revision || snapshot.first != binding(request, selection, credentials, disclosures, key, policy, holderDid)) {
             consentFailure(PaymentConsentFailure.STALE_CONSENT)
@@ -80,17 +102,16 @@ private fun selectedPayment(
     typeMetadataSnapshots: Map<String, JsonObject> = emptyMap(),
 ): SelectedPayment? {
     val payments = decodeList(request.transactionData.orEmpty()).filter { it.transactionData.type == TS12_PAYMENT_TYPE }
-    val paymentEntries = payments.flatMap { payment -> payment.transactionData.credentialIds.flatMap { query ->
-        selection[query].orEmpty().map { it.credential as RawDcqlCredential }
-    } }
-    val paymentCredentials = paymentEntries.map { it.originalCredential as DigitalCredential }
-    if (paymentCredentials.none { it is SdJwtCredential }) return null // Legacy mdoc retains generic mandatory review.
-    if (payments.size != 1 || paymentCredentials.size != 1) consentFailure(PaymentConsentFailure.UNSUPPORTED_PAYMENT)
-    val details = payments.single().details
-    if (details.keys != setOf("payload")) consentFailure(PaymentConsentFailure.UNSUPPORTED_PAYMENT)
-    return SelectedPayment(paymentCredentials.single() as SdJwtCredential,
-        details["payload"] as? JsonObject ?: consentFailure(PaymentConsentFailure.INVALID_PAYMENT),
-        typeMetadataSnapshots[paymentEntries.single().id])
+    if (payments.isEmpty()) return null
+    val payment = payments.singleOrNull() ?: consentFailure(PaymentConsentFailure.UNSUPPORTED_PAYMENT)
+    val match = payment.singleAuthorizer(selection) { consentFailure(PaymentConsentFailure.UNSUPPORTED_PAYMENT) }
+    val authorizer = match.credential as RawDcqlCredential
+    // The retained review checks mdoc opt-in. Only SD-JWT uses issuer display metadata.
+    val credential = authorizer.originalCredential as? SdJwtCredential ?: return null
+    if (payment.details.keys != setOf("payload")) consentFailure(PaymentConsentFailure.UNSUPPORTED_PAYMENT)
+    return SelectedPayment(credential,
+        payment.details["payload"] as? JsonObject ?: consentFailure(PaymentConsentFailure.INVALID_PAYMENT),
+        typeMetadataSnapshots[authorizer.id])
 }
 
 private data class PaymentConsentBinding(

@@ -12,6 +12,21 @@ class TransactionDataRequestValidatorTest {
     private val registry = TransactionDataTypeRegistry(TransactionDataTestFixtures.SUPPORTED_TRANSACTION_DATA_TYPE)
 
     @Test
+    fun copiedRegistryKeepsLocalSchemaRulesAndCannotFetchExternalReferences() {
+        val type = TransactionDataTestFixtures.SUPPORTED_TRANSACTION_DATA_TYPE
+        val schema = """{"properties":{"amount":{"const":"42.00"}}}"""
+        val original = TransactionDataTypeRegistry(setOf(type), mapOf(type to schema))
+        val copied = original.copy(types = setOf(type, "another"))
+        validateRequestTransactionData(listOf(TransactionDataTestFixtures.transactionData()), copied)
+        assertFailsWith<IllegalArgumentException> {
+            validateRequestTransactionData(listOf(TransactionDataTestFixtures.transactionData(amount = "1.00")), copied)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            TransactionDataTypeRegistry(setOf(type), mapOf(type to """{"${'$'}ref":"https://example.invalid/schema"}"""))
+        }
+    }
+
+    @Test
     fun `accepts supported payment data`() {
         val encoded = TransactionDataTestFixtures.transactionData()
 

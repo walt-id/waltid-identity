@@ -11,6 +11,7 @@ import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import kotlin.io.encoding.Base64
 import id.walt.crypto.keys.Key as Crypto1Key
 
+/** JVM access to Bouncy Castle public key structures. */
 object BouncyPublicKeyInfoUtil {
 
     suspend fun publicKeyInfoOfKey(publicKey: Key): PublicKeyInfo {
@@ -33,11 +34,16 @@ object BouncyPublicKeyInfoUtil {
         return BouncyPublicKeyInfo(keyInfo)
     }
 
+    /**
+     * Bouncy Castle algorithm identifier for the public key, including its algorithm parameters when
+     * available.
+     */
     val PublicKeyInfo.bouncyCastleAlgorithmIdentifier: AlgorithmIdentifier
         get() = AlgorithmIdentifier(
             ASN1ObjectIdentifier(algorithmOid),
             ellipticCurveOid?.let { ASN1ObjectIdentifier(it) })
 
+    /** Public key and its algorithm encoded as a Bouncy Castle SubjectPublicKeyInfo. */
     val PublicKeyInfo.bouncyCastleSubjectPublicKeyInfo: SubjectPublicKeyInfo
         get() = SubjectPublicKeyInfo(
             bouncyCastleAlgorithmIdentifier,

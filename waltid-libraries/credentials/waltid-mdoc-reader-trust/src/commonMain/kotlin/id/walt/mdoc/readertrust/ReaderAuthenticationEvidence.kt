@@ -9,6 +9,9 @@ import kotlinx.io.bytestring.ByteString
  * Evidence handed to a [ReaderTrustEvaluator] belongs to a statement whose signature has already
  * been verified with the leaf key. Its chain is still exactly what the reader sent: neither the
  * certification path nor revocation has been checked, so it must not be treated as trusted input.
+ *
+ * @constructor Copies the supplied chain. Direct construction does not verify a request or establish provenance.
+ * @param certificateChainDer Reader-supplied DER certificates, signing leaf first. May be empty before verification.
  */
 class ReaderAuthenticationEvidence(
     /** Which part of the request the statement authenticates: one document request or the whole request. */

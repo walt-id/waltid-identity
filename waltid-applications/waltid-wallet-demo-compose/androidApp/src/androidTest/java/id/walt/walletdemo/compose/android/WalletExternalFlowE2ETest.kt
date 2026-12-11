@@ -35,7 +35,11 @@ class WalletExternalFlowE2ETest {
         assertNotNull("Caller did not open", launch)
         launch.click()
         unlock(device, initializeSigningIdentity = false)
-        assertNotNull("External offer did not prepare after unlock", waitForResource(device, "wallet.offerReview", UI_ELEMENT_TIMEOUT))
+        if (waitForResource(device, "wallet.offerReview", UI_ELEMENT_TIMEOUT) == null) {
+            val visible = listOf("pinInput", "scanButton", "external.flow", "external.unavailable", "external.retry", "offerInput")
+                .filter { device.hasObject(By.res("wallet.$it")) }
+            fail("External offer did not open after unlock. Foreground: ${device.currentPackageName}, visible: $visible")
+        }
         assertFalse(device.hasObject(By.res("wallet.offerInput")))
         recreateActivity(MainActivity::class.java, device)
         assertNotNull("Review was lost on recreation", waitForResource(device, "wallet.offerReview", UI_ELEMENT_TIMEOUT))

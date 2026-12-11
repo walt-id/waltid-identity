@@ -32,7 +32,7 @@ class EnterpriseIdentityKeyCustodianTest {
             respond("""{"key":{"type":"jwk","jwk":$jwk}}""", HttpStatusCode.Created)
         })
         try {
-            EnterpriseIdentityKeyCustodian(client, url).use { adapter ->
+            EnterpriseIdentityKeyCustodian(client, url, "fixture-account").use { adapter ->
                 repeat(2) {
                     val receipt = adapter.importKey(identity, key)
                     assertEquals("https://enterprise.example/v1/org.kms.key-1", receipt.keyReference)
@@ -54,7 +54,7 @@ class EnterpriseIdentityKeyCustodianTest {
                 respond("private response must not escape", HttpStatusCode.fromValue(status), headersOf(HttpHeaders.Location, "https://elsewhere.example"))
             })
             try {
-                EnterpriseIdentityKeyCustodian(client, url).use { adapter ->
+                EnterpriseIdentityKeyCustodian(client, url, "fixture-account").use { adapter ->
                     val error = assertFailsWith<IdentityProviderException> { adapter.importKey(identity, key) }
                     assertEquals(expected, error.failure)
                     assertFalse(error.message.orEmpty().contains("private response"))
@@ -87,7 +87,7 @@ class EnterpriseIdentityKeyCustodianTest {
     private suspend fun assertResponseFailure(body: String, expected: IdentityProviderFailure) {
         val client = HttpClient(MockEngine { respond(body) })
         try {
-            EnterpriseIdentityKeyCustodian(client, url).use { adapter ->
+            EnterpriseIdentityKeyCustodian(client, url, "fixture-account").use { adapter ->
                 assertEquals(expected, assertFailsWith<IdentityProviderException> { adapter.importKey(identity, key) }.failure)
             }
         } finally { client.close() }
@@ -98,9 +98,9 @@ class EnterpriseIdentityKeyCustodianTest {
         try {
             for (invalid in listOf("http://enterprise.example/v1/kms", "https://user:secret@enterprise.example/v1/kms",
                 "https://enterprise.example/v1/kms?token=x", "https://enterprise.example/v1/kms/")) {
-                assertFailsWith<IllegalArgumentException> { EnterpriseIdentityKeyCustodian(client, Url(invalid)) }
+                assertFailsWith<IllegalArgumentException> { EnterpriseIdentityKeyCustodian(client, Url(invalid), "fixture-account") }
             }
-            EnterpriseIdentityKeyCustodian(client, url).close()
+            EnterpriseIdentityKeyCustodian(client, url, "fixture-account").close()
             assertEquals(HttpStatusCode.OK, client.get("https://enterprise.example/health").status)
         } finally { client.close() }
     }
@@ -108,7 +108,7 @@ class EnterpriseIdentityKeyCustodianTest {
     @Test fun cancellationIsNotConvertedToRetryableProviderFailure() = runTest {
         val client = HttpClient(MockEngine { throw CancellationException("test cancellation") })
         try {
-            EnterpriseIdentityKeyCustodian(client, url).use { adapter ->
+            EnterpriseIdentityKeyCustodian(client, url, "fixture-account").use { adapter ->
                 assertFailsWith<CancellationException> { adapter.importKey(identity, key) }
             }
         } finally { client.close() }

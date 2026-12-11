@@ -36,12 +36,16 @@ public struct SharingReviewModel: Equatable {
 /// said something it never said - a fabricated `client_id` for an unsigned Digital Credentials
 /// request, or an OpenID4VP `state` for an Annex C `DeviceRequest`.
 public struct SharingRequest: Equatable {
-    /// Who is asking, or `nil` when the transport proves nothing about the caller.
+    /// Requester details to display, when available. Their source is described separately.
     public let requester: SharingRequester?
+    /// Signature and source of verifier details, when the transport reports them.
+    public let requestEvidence: SharingRequestEvidence?
     /// Reader-authentication state, or `nil` when the protocol has no reader authentication.
     public let readerTrust: SharingReaderTrust?
     /// Protection applied to the response the wallet is about to produce.
     public let responseProtection: SharingResponseProtection
+    /// Address shown before replying to a remote request. Platform and nearby requests have no such address.
+    public let responseDestination: URL?
     /// Transactions this presentation will authorize, already display-grouped.
     public let transactionData: [ClaimGroup]
     /// Protocol-level values shown behind a disclosure for inspection.
@@ -50,16 +54,84 @@ public struct SharingRequest: Equatable {
     /// Creates a sharing request description.
     public init(
         requester: SharingRequester?,
+        requestEvidence: SharingRequestEvidence? = nil,
         readerTrust: SharingReaderTrust? = nil,
-        responseProtection: SharingResponseProtection = .none,
+        responseProtection: SharingResponseProtection = .unknown,
+        responseDestination: URL? = nil,
         transactionData: [ClaimGroup] = [],
         technicalDetails: [SharingDetail] = []
     ) {
         self.requester = requester
+        self.requestEvidence = requestEvidence
         self.readerTrust = readerTrust
         self.responseProtection = responseProtection
+        self.responseDestination = responseDestination
         self.transactionData = transactionData
         self.technicalDetails = technicalDetails
+    }
+
+    var replyDestination: SharingReplyDestination? {
+        guard let responseDestination else { return nil }
+        let website = requester?.verifiedOrigin.flatMap { URL(string: $0) } ?? requester?.website
+        return SharingReplyDestination(address: responseDestination, verifierWebsite: website)
+    }
+}
+
+public struct SharingRequestEvidence: Equatable {
+    public enum Authentication: Equatable { case signatureVerified, unauthenticated }
+    public enum MetadataSource: Equatable { case registration, requester }
+
+    public let authentication: Authentication
+    public let metadataSource: MetadataSource?
+
+    public init(authentication: Authentication, metadataSource: MetadataSource? = nil) {
+        self.authentication = authentication
+        self.metadataSource = metadataSource
+    }
+}
+
+struct SharingReplyDestination: Equatable {
+    let address: URL
+    let httpsOrigin: String?
+    let differsFromVerifierWebsite: Bool
+
+    var usesHTTPS: Bool { address.scheme?.lowercased() == "https" }
+    var summary: String {
+        if differsFromVerifierWebsite { return address.absoluteString }
+        return httpsOrigin ?? address.absoluteString
+    }
+
+    init(address: URL, verifierWebsite: URL?) {
+        self.address = address
+        let origin = Self.webOrigin(address)
+        httpsOrigin = address.scheme?.lowercased() == "https" ? origin?.label : nil
+        differsFromVerifierWebsite = origin.map { origin in
+            verifierWebsite.flatMap(Self.webOrigin).map { $0.key != origin.key } ?? false
+        } ?? false
+    }
+
+    // Compare display origins only. This never establishes a verifier's identity or authorization.
+    private static func webOrigin(_ url: URL) -> (label: String, key: String)? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let spelling = parts.scheme, let host = parts.percentEncodedHost,
+              ["https", "http"].contains(spelling.lowercased()),
+              parts.user == nil, parts.password == nil,
+              host.count <= 253,
+              parts.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        let domains = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard domains.last?.range(of: #"^[a-zA-Z]"#, options: .regularExpression) != nil,
+              domains.allSatisfy({ !$0.lowercased().hasPrefix("xn--") &&
+                  $0.range(of: #"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$"#, options: .regularExpression) != nil }) else { return nil }
+        let authority = host + (parts.port.map { ":\($0)" } ?? "")
+        let prefix = "\(spelling)://"
+        let address = url.absoluteString
+        guard address.hasPrefix(prefix), !address.contains("\\"),
+              address.dropFirst(prefix.count).prefix(while: { !"/?#".contains($0) }) == authority else { return nil }
+        let scheme = spelling.lowercased()
+        let defaultPort = scheme == "https" ? 443 : 80
+        let port = parts.port == defaultPort ? nil : parts.port
+        let suffix = port.map { ":\($0)" } ?? ""
+        return (prefix + authority, "\(scheme)://\(host.lowercased())\(suffix)")
     }
 }
 
@@ -70,12 +142,14 @@ public struct SharingRequest: Equatable {
 /// platform or by request signing. A wallet that renders them identically invites the user to trust
 /// the wrong one.
 public struct SharingRequester: Equatable {
-    /// Self-asserted requester display metadata, when the request carried any.
+    /// Display metadata from the request or the wallet's registration, when available.
     public let display: MetadataDisplay?
     /// Name to show when ``display`` has none.
     public let fallbackName: String?
     /// Origin authenticated outside the request itself, when there is one.
     public let verifiedOrigin: String?
+    /// Website supplied with verifier metadata. It describes the requester and grants no trust.
+    public let website: URL?
     /// Additional requester-published links, such as privacy policy or terms.
     public let details: [SharingDetail]
 
@@ -84,11 +158,13 @@ public struct SharingRequester: Equatable {
         display: MetadataDisplay? = nil,
         fallbackName: String? = nil,
         verifiedOrigin: String? = nil,
+        website: URL? = nil,
         details: [SharingDetail] = []
     ) {
         self.display = display
         self.fallbackName = fallbackName
         self.verifiedOrigin = verifiedOrigin
+        self.website = website
         self.details = details
     }
 
@@ -177,6 +253,8 @@ public enum SharingReaderTrust: Equatable {
 
 /// Protection applied to the response the wallet is about to produce.
 public enum SharingResponseProtection: Equatable {
+    /// The transport did not supply message-level protection information.
+    case unknown
     /// The response is returned without message-level encryption.
     case none
     /// The response is encrypted to a key the request supplied.
@@ -233,9 +311,31 @@ public struct SharingSelection: Equatable {
     }
 }
 
+extension PresentationCredentialOption {
+    func selections(for paths: [String]) -> Set<PresentationDisclosureSelection> {
+        Set(paths.map { PresentationDisclosureSelection(queryID: queryID, credentialID: credential.id, path: $0) })
+    }
+
+    // A single optional claim with both choices available can use the ordinary checkbox.
+    var groupedChoices: Bool {
+        !disclosureChoices.isEmpty && disclosureChoices.map(\.count).sorted() != [0, 1]
+    }
+}
+
 public extension SharingReviewModel {
-    /// The selection a review opens with: one credential per query needed to satisfy the request.
+    /// Start each selected card with the first complete alternative the wallet can satisfy.
+    func initialSelection() -> SharingSelection {
+        let credentials = defaultCredentialSelection()
+        let choices = credentialOptions.filter { credentials.contains($0.selection) }
+            .flatMap { $0.selections(for: $0.disclosureChoices.first ?? []) }
+        return SharingSelection(credentials: credentials, disclosures: Set(choices))
+    }
+
+    private var onlyOptionalDocuments: Bool { request.readerTrust != nil && credentialRequirements.isEmpty }
+
+    /// Preselect required matches. Leave an entirely optional Annex C request for the holder to choose.
     func defaultCredentialSelection() -> Set<PresentationCredentialSelection> {
+        if onlyOptionalDocuments { return [] }
         var firstSelectionByQueryID: [String: PresentationCredentialSelection] = [:]
         var orderedQueryIDs: [String] = []
         for option in credentialOptions where firstSelectionByQueryID[option.queryID] == nil {
@@ -248,7 +348,7 @@ public extension SharingReviewModel {
         }
 
         var selectedQueryIDs: [String] = []
-        for requirement in credentialRequirements {
+        for requirement in credentialRequirements where requirement.required {
             let queryIDs = requirement.options.first { option in
                 !option.isEmpty && option.allSatisfy { firstSelectionByQueryID[$0] != nil }
             } ?? requirement.options.first?.filter { firstSelectionByQueryID[$0] != nil }
@@ -259,7 +359,7 @@ public extension SharingReviewModel {
         return Set(selectedQueryIDs.compactMap { firstSelectionByQueryID[$0] })
     }
 
-    /// Whether `selectedCredentialOptions` satisfies every credential requirement exactly once.
+    /// Whether the chosen cards cover the required sets and respect each query's return count.
     func hasCompleteCredentialSelection(
         _ selectedCredentialOptions: Set<PresentationCredentialSelection>
     ) -> Bool {
@@ -278,19 +378,25 @@ public extension SharingReviewModel {
 
         let selectedQueryIDs = Set(selectedOptions.map(\.queryID))
         if credentialRequirements.isEmpty { return true }
-        return credentialRequirements.allSatisfy { requirement in
+        return credentialRequirements.filter(\.required).allSatisfy { requirement in
             requirement.options.contains { option in
                 !option.isEmpty && option.allSatisfy { selectedQueryIDs.contains($0) }
             }
         }
     }
 
-    /// A sole required match is a fact; alternatives and optional credentials remain choices.
+    /// A query is mandatory when no available combination can satisfy a required set without it.
+    func requiresQuery(_ id: String) -> Bool {
+        let available = Set(credentialOptions.map(\.queryID))
+        if credentialRequirements.isEmpty { return !onlyOptionalDocuments && available == [id] }
+        return credentialRequirements.contains { requirement in
+            requirement.required && !requirement.options.contains { !$0.contains(id) && available.isSuperset(of: $0) }
+        }
+    }
+
+    /// A sole mandatory match has no selection control. Other cards remain choices.
     func allowsCredentialSelection(_ option: PresentationCredentialOption) -> Bool {
-        if credentialOptions.filter({ $0.queryID == option.queryID }).count > 1 { return true }
-        let withoutQuery = Dictionary(grouping: credentialOptions.filter { $0.queryID != option.queryID }, by: \.queryID)
-            .values.compactMap { $0.first?.selection }
-        return hasCompleteCredentialSelection(Set(withoutQuery))
+        !requiresQuery(option.queryID) || credentialOptions.filter { $0.queryID == option.queryID }.count > 1
     }
 
     /// Applies a credential toggle.
@@ -314,7 +420,7 @@ public extension SharingReviewModel {
             credentials.insert(selection)
         }
 
-        let retained: Set<PresentationDisclosureSelection>
+        var retained: Set<PresentationDisclosureSelection>
         if option?.multiple == true {
             retained = Set(current.disclosures.filter {
                 $0.queryID != selection.queryID || $0.credentialID != selection.credentialID
@@ -323,26 +429,23 @@ public extension SharingReviewModel {
             retained = Set(current.disclosures.filter { $0.queryID != selection.queryID })
         }
 
+        if let option, credentials.contains(selection) {
+            retained.formUnion(option.selections(for: option.disclosureChoices.first ?? []))
+        }
         return SharingSelection(
             credentials: credentials,
             disclosures: retained.forSelectedCredentials(credentials)
         )
     }
 
-    /// Applies a disclosure toggle, keeping only disclosures that belong to a selected credential.
+    /// Apply a complete choice at once so no intermediate combination becomes a review.
     func toggling(
-        disclosure selection: PresentationDisclosureSelection,
+        disclosures changes: Set<PresentationDisclosureSelection>,
         in current: SharingSelection
     ) -> SharingSelection {
-        var disclosures = current.disclosures
-        if disclosures.contains(selection) {
-            disclosures.remove(selection)
-        } else {
-            disclosures.insert(selection)
-        }
-        return SharingSelection(
+        SharingSelection(
             credentials: current.credentials,
-            disclosures: disclosures.forSelectedCredentials(current.credentials)
+            disclosures: current.disclosures.symmetricDifference(changes).forSelectedCredentials(current.credentials)
         )
     }
 }

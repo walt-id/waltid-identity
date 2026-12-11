@@ -1,0 +1,14 @@
+<resources>
+    <string name="issuance_saving">Nachweise werden gespeichert…</string>
+    <string name="issuance_browser_sign_in">Anmeldung im Browser abschließen</string>
+    <string name="issuance_sign_in">Melden Sie sich im Browser beim Aussteller an.</string>
+    <string name="issuance_original_result">Empfang unvollständig</string>
+    <string name="issuance_failed_offer">Bitten Sie den Aussteller um ein neues Angebot für die verbleibenden Nachweise.</string>
+    <string name="issuance_failed_offer_with_pending">Bitten Sie den Aussteller um ein neues Angebot für die fehlgeschlagenen und nicht versuchten Nachweise.</string>
+    <string name="issuance_remote_uncertain">Keine bestätigte Antwort. Fragen Sie beim Aussteller nach, bevor Sie den Nachweis erneut anfordern.</string>
+    <string name="issuance_storage_uncertain">Der Speichervorgang ist unbestätigt. Aktualisieren Sie den Status.</string>
+    <plurals name="issuance_missing_details">
+        <item quantity="one">Die Details für %1$d gespeicherten Nachweis konnten nicht geladen werden.</item>
+        <item quantity="other">Die Details für %1$d gespeicherte Nachweise konnten nicht geladen werden.</item>
+    </plurals>
+</resources>

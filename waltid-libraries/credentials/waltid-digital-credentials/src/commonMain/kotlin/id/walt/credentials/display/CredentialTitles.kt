@@ -2,16 +2,20 @@ package id.walt.credentials.display
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Format-aware display title for a stored credential when OpenID4VCI card art is not used.
  */
 object CredentialTitles {
+    /**
+     * Prefer a nonblank [displayName], then a title from the format’s string type hints in
+     * [credentialDataJson], then [fallback] or [format]. The JSON can be a short type projection.
+     * This local formatting step performs no validation of the credential or issuer.
+     */
     fun fromPayload(
         format: String,
         credentialDataJson: String?,
@@ -96,22 +100,17 @@ object CredentialTitles {
             runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
         }
 
-    private fun JsonObject?.string(key: String): String? =
-        this?.get(key)?.let { element ->
-            (element as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-        }
+    private fun JsonElement?.titleText(): String? =
+        (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun JsonObject?.string(key: String): String? = this?.get(key).titleText()
 
     private fun JsonObject?.obj(key: String): JsonObject? =
         this?.get(key) as? JsonObject
 
-    private fun JsonObject?.stringValues(key: String): List<String>? {
-        val element = this?.get(key) ?: return null
-        return when (element) {
-            is JsonArray -> element.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { value -> value.isNotBlank() } }
-                .takeIf { it.isNotEmpty() }
-            is JsonPrimitive -> element.contentOrNull?.trim()?.takeIf { it.isNotBlank() }?.let { listOf(it) }
-            else -> null
-        }
+    private fun JsonObject?.stringValues(key: String): List<String>? = when (val value = this?.get(key)) {
+        is JsonArray -> value.mapNotNull { it.titleText() }.takeIf { it.isNotEmpty() }
+        else -> value.titleText()?.let(::listOf)
     }
 
     private val wordSeparators = Regex("[_\\-. ]+")

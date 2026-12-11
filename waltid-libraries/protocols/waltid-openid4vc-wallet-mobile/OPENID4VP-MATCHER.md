@@ -107,7 +107,7 @@ Delete the asset, the notice, `AndroidOpenId4VpRegistry`, and its branch in
 `AndroidDigitalCredentialRegistry.replace`, as soon as a released
 `androidx.credentials.registry:registry-digitalcredentials-openid` embeds a matcher that reports a
 payment entry and a standard entry from one request. Test for that with
-`DigitalCredentialSharingE2ETest.sharesMdocWithScaPaymentTransactionDataAndSecondCredential`: drop the
+`DigitalCredentialSharingE2ETest.reviewsMdocPaymentWithSecondCredentialAndRejectsUnprotectedSigning`: drop the
 custom registry and see whether it still passes.
 
 Because the matcher is vendored rather than declared as a dependency, ordinary dependency-update
@@ -116,7 +116,10 @@ tooling will not detect upstream changes to it.
 ## Inherited VCT indexes
 
 The shared wallet revalidates pinned metadata snapshots before publishing an entry under its leaf
-and ancestor VCTs. These indexes retain one stable registry entry ID and the original credential ID.
+and ancestor VCTs. The indexes share one entry ID for that version of the card and retain the
+original credential ID. Refresh registration after a card changes. A recognized older OpenID4VP
+entry can still identify a candidate, but the wallet requires app review before sharing it.
+See the [provider integration guide](https://docs.walt.id/community-stack/mobile-wallet/digital-credentials-api#confirm-an-openid4vp-request).
 The local patch deduplicates successful candidates by that ID so a request naming both leaf and
 ancestor does not create duplicate picker entries. The credential returned to the verifier retains
 its issuer-signed leaf VCT. The patch includes the upstream-format regression case.

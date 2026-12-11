@@ -16,6 +16,9 @@ certificate authority trusted by the mdoc for this purpose, and every certificat
 be validated according to ISO/IEC 18013-5. A reader-supplied certificate chain is a path input only
 and never becomes an implicit trust anchor.
 
+For wallet apps, follow [Require a trusted reader and current status](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status).
+The [shared Kotlin reader contracts](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#shared-kotlin-reader-integrations) cover independent integrations. The evaluator here checks certificate profiles and paths. Add any required revocation and consent policy at the host boundary.
+
 ## Getting started
 
 Within the coordinated source build, add the module to the consuming source set:

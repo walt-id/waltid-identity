@@ -1,14 +1,46 @@
 @preconcurrency import CoreBluetooth
 import Combine
 import Foundation
+import Security
 import UIKit
 import WalletSDK
 import WalletDemoIdentityDocumentSupport
+
+/// Keep the leaf subject available for display without changing the configured policy’s trust decision.
+private struct DemoReaderNameEvaluator: ProximityReaderTrustEvaluator {
+    let policy: (any ProximityReaderTrustEvaluator)?
+
+    func evaluate(_ evidence: ProximityReaderEvidence) async throws -> ProximityReaderTrustDecision {
+        let decision = try await policy?.evaluate(evidence) ?? ProximityReaderTrustDecision(
+            state: .validButUntrusted, reason: "No reader trust policy is configured")
+        guard decision.state == .validButUntrusted, decision.displayName == nil,
+              let leaf = evidence.certificateChainDER.first,
+              let certificate = SecCertificateCreateWithData(nil, leaf as CFData) else { return decision }
+        var commonName: CFString?
+        guard SecCertificateCopyCommonName(certificate, &commonName) == errSecSuccess,
+              let name = (commonName as String?)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return decision }
+        return try ProximityReaderTrustDecision(state: decision.state, certificatePath: decision.certificatePath,
+            revocation: decision.revocation, rical: decision.rical, displayName: name,
+            reason: decision.reason, authorityName: decision.authorityName)
+    }
+}
+
+extension ProximityConfiguration {
+    func displayingReaderName() throws -> ProximityConfiguration {
+        try ProximityConfiguration(profile: profile, session: session, readerPolicy: readerPolicy,
+            deviceAuthenticationPolicy: deviceAuthenticationPolicy,
+            readerTrustEvaluator: DemoReaderNameEvaluator(policy: readerTrustEvaluator),
+            credentialStatusEvaluator: credentialStatusEvaluator, applicationProfiles: applicationProfiles,
+            maximumMessageBytes: maximumMessageBytes, approval: approval)
+    }
+}
 
 protocol DemoProximityPresentationSession: Sendable {
     var systemPresentationActive: Bool { get }
     var connectedRoute: ProximityConnectedRoute? { get }
     var sharingPlan: ProximitySharingPlan? { get }
+    var delivery: ProximityDelivery { get throws }
     var states: AsyncStream<ProximityState> { get }
     func presentNfc() async
     func dispatch(_ action: ProximityAction) async throws -> ProximityActionResult
@@ -54,6 +86,8 @@ final class ProximityPresentationViewModel: ObservableObject {
     @Published private(set) var closing = false
     @Published private(set) var pendingReviewID: ProximityReviewID?
     @Published private(set) var sessionState: ProximityState?
+    @Published private(set) var sentResponses = 0
+    @Published private(set) var deliveryUncertain = false
     @Published private(set) var selections: [ProximityDocumentSelection] = []
     @Published private(set) var continueAfterResponse = false
     @Published private(set) var hostActionInProgress: ProximityRemediationAction?
@@ -131,6 +165,11 @@ final class ProximityPresentationViewModel: ObservableObject {
         case .preparationRequired(let plan, _): return plan.review
         default: return nil
         }
+    }
+
+    var displayedReview: ProximityReview? {
+        if case .completed(_, _, let receipt) = sessionState { return receipt?.review }
+        return review ?? preparedSharing?.review
     }
 
     var displayedCredentialIDs: Set<String> {
@@ -501,10 +540,34 @@ final class ProximityPresentationViewModel: ObservableObject {
                 }
             }
             guard active, sessionGeneration == generation else { return }
-            dismiss(resetUI: false)
-            let closingGeneration = sessionGeneration
+            finishClose(reportDelivery: !isTerminal)
+        }
+    }
+
+    private func finishClose(reportDelivery: Bool) {
+        let terminal = isTerminal ? sessionState : nil
+        let shown = (sentResponses, deliveryUncertain)
+        let currentSession = session
+        closing = true
+        dismiss(resetUI: false)
+        let closingGeneration = sessionGeneration
+        Task { [weak self] in
+            guard let self else { return }
             await cleanupTask?.value
             guard sessionGeneration == closingGeneration else { return }
+            if let currentSession {
+                readDelivery(currentSession, terminal: true)
+                let changed = (sentResponses, deliveryUncertain) != shown
+                if (reportDelivery || changed) && (sentResponses > 0 || deliveryUncertain) {
+                    closing = false
+                    preparedSharing = nil
+                    recentPlan = nil
+                    hostActionInProgress = nil
+                    actionErrorMessage = nil
+                    sessionState = terminal ?? .cancelled
+                    return
+                }
+            }
             closing = false
             active = false
         }
@@ -541,7 +604,8 @@ final class ProximityPresentationViewModel: ObservableObject {
         // background the host application while HCE is active, so the protocol session must stay
         // alive until CardSession, the reader, the user, or the protocol timeout closes it.
         guard session?.systemPresentationActive != true else { return }
-        if preparedSharing != nil { dismiss(); return }
+        guard !closing else { return }
+        if preparedSharing != nil { finishClose(reportDelivery: true); return }
         guard hostActionInProgress == nil else { return }
         guard case .checkingPrerequisites = sessionState else {
             cancel()
@@ -597,6 +661,8 @@ final class ProximityPresentationViewModel: ObservableObject {
         automaticPermissionAttempted = false
         engagementLaunched = false
         sessionState = nil
+        sentResponses = 0
+        deliveryUncertain = false
         selections = []
         continueAfterResponse = false
         hostActionInProgress = nil
@@ -674,6 +740,8 @@ final class ProximityPresentationViewModel: ObservableObject {
         pendingEngagementChoices = []
         automaticPermissionAttempted = false
         sessionState = nil
+        sentResponses = 0
+        deliveryUncertain = false
         selections = []
         continueAfterResponse = false
         preferredEngagement = preserveEngagement ? previousMethod : (preparedSharing != nil ? connectedRoute?.engagement : nil)
@@ -743,6 +811,16 @@ final class ProximityPresentationViewModel: ObservableObject {
         }
     }
 
+    private func readDelivery(_ session: any DemoProximityPresentationSession, terminal: Bool) {
+        do {
+            let delivery = try session.delivery
+            sentResponses = delivery.receipts.count
+            deliveryUncertain = terminal && delivery.unconfirmedExchange != nil
+        } catch {
+            deliveryUncertain = true
+        }
+    }
+
     private func publish(_ state: ProximityState) {
         if closing {
             deferredClosingState = state
@@ -750,6 +828,7 @@ final class ProximityPresentationViewModel: ObservableObject {
         }
         let previousReviewID = review?.reviewID
         sessionState = state
+        if let session { readDelivery(session, terminal: state.isTerminal) }
         if review?.reviewID != pendingReviewID { pendingReviewID = nil }
         actionErrorMessage = nil
         switch state {

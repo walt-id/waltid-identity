@@ -2,12 +2,22 @@ package id.walt.wallet2.handlers
 
 import kotlinx.serialization.Serializable
 
-/** Kind of sensitive continuation record retained by an issuance session. */
+/**
+ * What the wallet keeps under a record key. Before enabling receipt retention or sharing a
+ * store with a wallet that writes receipts, update and recompile exhaustive `when` expressions
+ * to handle [RESULT]. Older readers can fail on this value. A receipt cannot resume an exchange.
+ * [WalletIssuanceSessionState] defaults to retention off. Mobile wallets enable it.
+ */
 @Serializable
 enum class WalletIssuanceSessionRecordKind {
+    /** Offer review, browser return, signing decision or an in-flight claim. */
     ACTIVE_SESSION,
+    /** One collection request or received batch awaiting local storage. */
     DEFERRED_CREDENTIAL,
+    /** Replay protection for client-attestation challenges scoped to an authorization flow. */
     CLIENT_ATTESTATION_FRESHNESS,
+    /** Short-lived outcome and local identifiers. Never a resumable protocol request. */
+    RESULT,
 }
 
 /**
@@ -16,13 +26,20 @@ enum class WalletIssuanceSessionRecordKind {
  * [payload] can contain authorization codes, PKCE material, access tokens, and deferred
  * transaction identifiers and received credentials awaiting local storage. Implementations must
  * protect its confidentiality and integrity at rest.
+ *
+ * @constructor Preserve the complete opaque value and timestamp for conditional updates.
  */
 @Serializable
 data class WalletIssuanceSessionRecord(
+    /** Opaque primary key within this wallet. Use the entire record for conditional replacement. */
     val id: String,
+    /** Owning session or isolated operation reference. Keep distinct from the record key. */
     val sessionId: String,
+    /** Payload category. Preserve unknown or unreadable records until the owner can safely handle them. */
     val kind: WalletIssuanceSessionRecordKind,
+    /** Private engine data. Preserve exactly, encrypt and authenticate at rest, and omit from logs. */
     val payload: String,
+    /** UTC write time in milliseconds since the Unix epoch. Preserve it on reads. */
     val updatedAtEpochMilliseconds: Long,
 )
 
@@ -36,12 +53,16 @@ data class WalletIssuanceSessionRecord(
  * process-local continuation semantics.
  */
 interface WalletIssuanceSessionStore {
+    /** Returns the exact record or null when absent. Propagate unreadable or unauthenticated data as a failure. */
     suspend fun get(id: String): WalletIssuanceSessionRecord?
 
+    /** Returns all records for this wallet. Do not silently omit unreadable entries or update their timestamps. */
     suspend fun list(): List<WalletIssuanceSessionRecord>
 
+    /** Writes or replaces the entire record under its ID. Return only after committing the write. */
     suspend fun put(record: WalletIssuanceSessionRecord)
 
+    /** Removes only the named record and returns whether it existed. Propagate storage failures. */
     suspend fun remove(id: String): Boolean
 }
 

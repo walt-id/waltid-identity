@@ -6,5 +6,6 @@ package id.walt.wallet2.handlers
  * rejects that issuance; providers are never inferred from the returned attestation.
  */
 fun interface KeyAttestationProviderResolver {
+    /** Select a trusted provider for the exact issuer identifier. Return null to stop, and propagate cancellation. */
     suspend fun resolve(credentialIssuer: String): KeyAttestationProvider?
 }

@@ -24,15 +24,19 @@ Compose Multiplatform demo app for the mobile wallet SDK. It demonstrates OpenID
 
 For setup, IDE guidance, and mobile integration test commands, see the [Mobile Wallet Development Guide](../../docs/mobile-wallet-development.md).
 
-The Compose iOS demo uses Kotlin direct Xcode integration and a local SwiftPM linkage package for native iOS linkage.
+On iOS, Xcode embeds the Kotlin `sharedUI` framework for the Compose UI. The app and its Identity Document Provider extension link [`WalletSDKShared`](../../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md#choosing-swift-package-products) for native provider calls.
 
 ## Local wallet loading
 
-The Compose Android and iOS hosts publish locally stored cards after identity setup and the local
-credential read. Platform credential registration runs separately in the controller's host-owned
-scope, so optional registry artwork and platform failures do not hold up the wallet. Unlock and
-foreground refresh retry registration from the current store. Lock cancels pending loading and
-registration; wallet reset and signing-key replacement wait for their cleanup before deleting data.
+Both demo hosts explicitly enable system picker registration. Android includes scalar claim
+values for matching and the simple picker confirmation flow. It keeps the app icon and does
+not download picker artwork. The iOS host publishes eligible mdoc identifiers and types.
+The SDK leaves registration off by default.
+
+The controller retries registration from the current store on unlock and foreground refresh.
+This runs separately in the host's scope so platform failures do not hold up the wallet. Lock
+cancels pending loading and registration. Wallet reset and signing-key replacement wait for
+their cleanup before deleting data.
 Android provider entry points still await their explicit registration step.
 
 ## Navigation and visual system
@@ -58,6 +62,19 @@ it also shows the failed and not-attempted target counts. A target can yield mul
 copies, so pending/failed counts are not credential-copy counts. Mixed deferred-resume
 outcomes refresh saved credentials and retain the remaining handles.
 
+## Sharing credentials
+
+Check who will receive the reply. Expand the verifier to inspect the full address and
+request details. A refusal or error can identify the request even when it contains no
+credentials. Close the request to leave without replying. The browser marks encryption
+as unknown when the server omits it.
+
+On Android and iOS, the review groups mdoc fields with the same retention intent.
+When the verifier gives no retention information, the details say so.
+If the verifier also asks for a signed ID token, the review includes the exact identifier and
+signing key reference or public key. Reusing that identity can link presentations. Changing
+the selection or a reviewed advisory requires a fresh decision.
+
 ### Android Digital Credentials providers
 
 The create and share activities use the same compact review content as the app. A retained request
@@ -65,6 +82,13 @@ model owns the SDK session, selection and consent preparation across activity re
 returns are matched against the registered state and redirect before being claimed; an unrelated or
 duplicate callback cannot consume another request. Process restoration does not automatically replay
 an interrupted remote operation.
+
+Android shows a wallet review after Credential Manager by default. In the demo’s developer settings,
+**Skip wallet review** submits the default selection for OpenID4VP and ISO 18013-7 Annex C. The
+selection can include information the picker did not display, such as a sign-in identifier.
+Invalid selections, reader policy and signing requirements still apply, including fresh biometric
+approval for supported payments. The demo permits anonymous or untrusted Annex C readers and
+rejects invalid signatures.
 
 Create shows a receipt before returning to the caller. Saved credentials, pending work and failures
 remain distinct; **Refresh** reads retained state, while a pending action resumes only when the SDK
@@ -187,14 +211,14 @@ Android offers encrypted-cloud backup and device transfer separately. Cloud back
 
 On iOS, choose Without a backup under Create a new key to use Secure Enclave. Recoverable keys use Keychain or the encrypted wallet database because existing keys cannot be imported into Secure Enclave.
 
-Settings → Signing key shows the storage policy, observed key protection, key origin, signing approval, and key backup status. The Technical details page shows the wallet DID, key ID, and public key (JWK), with copy controls. Nearby sharing groups sharing approval, connection methods, and reader authentication. Reader-trust imports are reviewed before saving; resets and removals require confirmation. The Digital Credentials API page controls the additional wallet review, while Lock wallet and Reset wallet remain on the Settings root. To replace a key or its signing policy, use Reset wallet and repeat setup; this removes local credentials, which must be issued again.
+Settings → Signing key shows the storage policy, observed key protection, key origin, signing approval, and key backup status. The Technical details page shows the wallet DID, key ID, and public key (JWK), with copy controls. Nearby sharing groups sharing approval, connection methods, and reader authentication. Reader-trust imports are reviewed before saving; resets and removals require confirmation. On Android, the developer setting **Skip wallet review** controls the review after the system picker. On iOS, the wallet always shows the review with available credential status. Lock wallet and Reset wallet are on the Settings root. To replace a key or its signing policy, use Reset wallet and repeat setup; this removes local credentials, which must be issued again.
 
 
 The web demo uses account sign-in instead of a local PIN. Its Settings root retains Technical details, Sign out, and Reset wallet; device-only signing and sharing controls are hidden.
 
 ## Wallet Provider setup
 
-After PIN confirmation, the fourth row of **Set up your wallet** offers **No Wallet Provider**, the deployment preset when configured, and **Add a Wallet Provider**. To add a provider, enter its display name, API origin, and `organization.tenant.service` path. Creating or restoring the signing key saves that choice per wallet and restores it for issuance links and Android Credential Manager. Resetting the wallet clears the choice and its session. Existing wallets without a saved choice keep the previous default.
+After PIN confirmation, the fourth row of **Set up your wallet** offers **No Wallet Provider**, the deployment preset when configured, and **Add a Wallet Provider**. To add a provider, enter its display name, API origin, and `organization.tenant.service` path. Creating or restoring the signing key saves that choice per wallet and restores it for issuance links and Android Credential Manager. Resetting the wallet clears the choice and its session.
 
 The service must support the [Wallet Units API](https://docs.walt.id/enterprise-stack/services/wallet-provider-service/wallet-units) and combined wallet-instance and key attestations (`wia_ka`). The provider assigns the wallet-unit ID. Selecting it does not activate a unit or sign you in.
 
@@ -210,7 +234,9 @@ Loopback HTTP is available for local fixtures. On iOS, scheme environment variab
 
 If authentication is required, obtain a short-lived session from the deployment. Enter the token without the `Bearer` prefix. Android keeps encrypted session data outside backups and protects it with Android Keystore. iOS uses device-only Keychain storage. Replace or remove the session in Settings. The next provider request reads the change. After a rejection, obtain a new offer. Never put a real session into the app build, test data or screenshots.
 
-Existing wallets without a choice keep legacy configuration. New wallets use the onboarding choice. They never retry rejected provider authentication via the legacy direct attester. See the [SDK examples](../../docs/mobile-wallet-development.md#wallet-provider) and [controlled issuance tests](../mobile-e2e-fixtures/README.md#wallet-provider).
+Use a fresh installation with storage, keys and App Groups separate from preview builds. A saved PIN alone cannot authorize issuance. If the choice is missing, confirm the destination or opt out in Settings. Explicitly clearing a session allows anonymous requests. Lost or unreadable session data stops the request until you save the session again.
+
+The demo uses its issuer-specific test attesters for ITB and EUDI. Other issuers that require key attestation use the selected Wallet Provider. A failed attestation never switches services. See the [SDK examples](../../docs/mobile-wallet-development.md#wallet-provider) and [controlled issuance tests](../mobile-e2e-fixtures/README.md#wallet-provider).
 
 ## Automatic test key attestations
 
@@ -221,9 +247,9 @@ for the exact issuer allowlist, configuration, test reuse and assurance limits.
 
 ## Local wallet data
 
-Android and iOS demo targets use the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in platform-protected storage. During local development, reset wallet state through `MobileWallet.deleteWallet()`, by uninstalling the app, or by deleting the app's local data.
+Android and iOS demo targets use the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in platform-protected storage. Use **Settings → Reset wallet** for a holder-approved local reset. Uninstalling can leave Keychain items, shared data and external copies behind. See the [erasure procedure](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#close-or-erase-a-wallet) and [preview installation limits](https://docs.walt.id/community-stack/mobile-wallet/troubleshooting#install-or-upgrade).
 
-The demo unlock PIN is stored separately as a salted PBKDF2-SHA256 verifier in app-private preferences. The PIN itself is never persisted. Clearing app data or uninstalling the app resets the PIN setup flow together with the local wallet data.
+The demo unlock PIN is stored separately as a salted PBKDF2-SHA256 verifier in app-private preferences. The PIN itself is never persisted.
 
 The UI stays focused on the production default. Non-default persistence options, including provided database keys and custom stores, are documented and tested at the SDK layer.
 
@@ -259,7 +285,7 @@ Clean demo installs use the public walt.id demo profile endpoint for OpenID4VP t
 https://wallet2.demo.walt.id/transaction-data-profiles
 ```
 
-Android builds can override it with `-PtransactionDataProfiles.url=...`. Compose iOS can override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Only legacy wallets without a saved provider choice use direct client-attestation overrides through `attestation.*` Gradle properties on Android and `ATTESTATION_*` environment/UserDefaults values on iOS; no bearer token is defaulted.
+Android builds can override it with `-PtransactionDataProfiles.url=...`. Compose iOS can override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key.
 
 ## Target status
 
@@ -302,7 +328,7 @@ QR scanning, Digital Credentials API, and hardware-backed keys are not available
 
 ## Release APK
 
-Each GitHub release attaches a debug-signed `waltid-wallet-demo-compose-<version>.apk`, built with `assembleProductionDebug`. Because CI signs with a fresh, throwaway debug key per release, a release APK **cannot upgrade a previously installed one** — uninstall the existing app first, then install the new one. Uninstalling resets local wallet data (see [Local wallet data](#local-wallet-data)).
+Each GitHub release attaches a debug-signed `waltid-wallet-demo-compose-<version>.apk`, built with `assembleProductionDebug`. Because CI signs with a fresh, throwaway debug key per release, a release APK **cannot upgrade a previously installed one** — uninstall the existing app first, then install the new one. Before uninstalling, check [Local wallet data](#local-wallet-data) and preserve any test data you need.
 
 ## Common commands
 
@@ -361,12 +387,12 @@ implementation, and is unrelated to Credential Manager Digital Credentials issua
 
 Android builds register with Credential Manager for:
 
-- **Presentation (`GET_CREDENTIAL`)** — OpenID4VP unsigned and ISO 18013-7 Annex C, via `DigitalCredentialProviderActivity` and the shared review in a modal sheet.
+- **Presentation (`GET_CREDENTIAL`)** — OpenID4VP and ISO 18013-7 Annex C via `DigitalCredentialProviderActivity`. See [Android Digital Credentials providers](#android-digital-credentials-providers) for review behavior.
 - **Issuance (`CREATE_CREDENTIAL`)** — OpenID4VCI (`openid4vci-v1` and historical aliases), via `DigitalCredentialCreateActivity`.
 
 Issuance uses a translucent create Activity and a Material bottom sheet for offer review, credential inclusion, supported copy counts and transaction-code entry. Both pre-authorized and authorization-code grants forward the same explicit batch selection as in-app receiving. Authorization-code offers open the external browser and return through the dedicated `walt-wallet-create://authorize` callback, keeping browser `CLEAR_TOP` flags away from the provider request stack. `DigitalCredentialCreateAuthHandoff` correlates the callback and resumes the original create Activity (or queues wallet-side recovery after process loss). Issuers that require pre-registered redirect URIs must allow `walt-wallet-create://authorize` for provider authorization-code issuance; ordinary in-app receiving retains its existing redirect. The Credential Manager create-option picker remains system-owned; the sheet is wallet fulfillment UI after the user selects this wallet.
 
-Wallet-owned receiving, sharing and recovery tasks use one modal sheet over Home. Scan and manual links advance through resolution, review and result in that sheet; external links open the app and use the same host after unlock/setup. Choices, transaction-code drafts and payment-consent revisions stay with the request owner. Long pages expand and scroll; short entry menus fit their measured content. Busy reviews block Back, swipe and outside-tap dismissal. Closing an ordinary task returns to Home. Credential Manager fulfillment remains in separate translucent provider activities, with explicit Decline and returning to the selector kept distinct; provider result handling and authorization callbacks are unchanged.
+Wallet-owned receiving, sharing and recovery tasks use one modal sheet over Home. Scan and manual links advance through resolution, review and result in that sheet; external links open the app and use the same host after unlock/setup. The request owner keeps choices, transaction-code drafts and the reviewed presentation. Long pages expand and scroll; short entry menus fit their measured content. Busy reviews block Back, swipe and outside-tap dismissal. Closing an ordinary task returns to Home. Credential Manager fulfillment remains in separate translucent provider activities, with explicit Decline and returning to the selector kept distinct; provider result handling and authorization callbacks are unchanged.
 
 ### Manual Chrome origin-trial check
 
@@ -394,7 +420,6 @@ Chrome acts as the authorization browser and the test Activity calls Credential 
 ## Related modules
 
 - [waltid-openid4vc-wallet-mobile](../../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md)
-- [waltid-openid4vc-wallet-persistence-mobile](../../waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/README.md)
 - [waltid-mobile-test-utils](../../waltid-libraries/protocols/waltid-mobile-test-utils/README.md)
 
 ## SD-JWT SCA payment demo

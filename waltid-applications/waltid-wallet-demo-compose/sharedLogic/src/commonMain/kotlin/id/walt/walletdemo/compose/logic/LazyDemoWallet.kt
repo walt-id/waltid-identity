@@ -1,19 +1,51 @@
 package id.walt.walletdemo.compose.logic
 
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Release the host's storage handle only after its controllers finish cancellation cleanup. */
+fun DemoWallet.sessionScope(owner: CoroutineScope): CoroutineScope {
+    val work = SupervisorJob(owner.coroutineContext.job)
+    owner.launch(start = CoroutineStart.UNDISPATCHED) {
+        withContext(NonCancellable + Dispatchers.Default) {
+            work.join()
+            close()
+        }
+    }
+    return CoroutineScope(owner.coroutineContext + work)
+}
 
 internal open class LazyDemoWallet<Wallet : DemoWallet>(
     private val createWallet: suspend () -> Wallet,
-) : DemoWallet, DemoWalletInventory {
+) : DemoWallet {
     private val mutex = Mutex()
     private var wallet: Wallet? = null
+    private var closed = false
 
-    protected suspend fun wallet(): Wallet = wallet ?: mutex.withLock { openIfNeeded() }
+    protected suspend fun wallet(): Wallet = mutex.withLock { openIfNeeded() }
 
-    private suspend fun openIfNeeded(): Wallet = wallet ?: createWallet().also { wallet = it }
+    private suspend fun openIfNeeded(): Wallet {
+        check(!closed) { "Wallet session has ended" }
+        return wallet ?: createWallet().also { wallet = it }
+    }
+
+    override suspend fun close() {
+        mutex.withLock {
+            closed = true
+            wallet?.close()
+            wallet = null
+        }
+    }
 
     override val supportsClaimReview: Boolean get() = wallet?.supportsClaimReview == true
     override suspend fun reviewPresentation(
@@ -63,15 +95,13 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
 
     override suspend fun listCredentialSummaries() = wallet().listCredentialSummaries()
     override suspend fun credential(id: String) = wallet().credential(id)
-    override suspend fun listCredentials(): List<WalletDemoCredential> =
-        wallet().listCredentials()
-
     override suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?) =
         wallet().startIssuance(offerUrl, redirectUri, did)
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>) =
-        wallet().beginAuthorizationIssuance(sessionId, credentials)
+    override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>) =
+        wallet().beginAuthorizationIssuance(sessionId, redirectUri, credentials)
 
+    override suspend fun pendingReview(retry: WalletDemoIssuanceRetry) = wallet().pendingReview(retry)
     override suspend fun approveSigning(sessionId: String) = wallet().approveSigning(sessionId)
     override suspend fun declineSigning(sessionId: String) = wallet().declineSigning(sessionId)
     override suspend fun listDeferredIssuance() = wallet().listDeferredIssuance()
@@ -79,24 +109,10 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
     override suspend fun continuePreAuthorizedIssuance(sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>) =
         wallet().continuePreAuthorizedIssuance(sessionId, transactionCode, credentials)
 
-    override suspend fun continueAuthorizationIssuance(sessionId: String, callbackUri: String) =
-        wallet().continueAuthorizationIssuance(sessionId, callbackUri)
+    override suspend fun completeAuthorization(authorizationId: String, callbackUri: String) =
+        wallet().completeAuthorization(authorizationId, callbackUri)
 
     override suspend fun cancelIssuance(sessionId: String) = wallet().cancelIssuance(sessionId)
-
-    override suspend fun rejectIssuedCredential(
-        notificationId: String,
-        accessToken: String,
-        credentialIssuerBaseUrl: String?,
-        notificationEndpoint: String?,
-        eventDescription: String?,
-    ) = wallet().rejectIssuedCredential(
-        notificationId = notificationId,
-        accessToken = accessToken,
-        credentialIssuerBaseUrl = credentialIssuerBaseUrl,
-        notificationEndpoint = notificationEndpoint,
-        eventDescription = eventDescription,
-    )
 
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =
         wallet().resumeDeferredIssuance(deferredCredentialId)

@@ -6,6 +6,7 @@ import id.walt.cose.CoseHeaders
 import id.walt.cose.CoseSign1
 import id.walt.cose.acceptsCoseAlgorithm
 import id.walt.cose.coseCompliantCbor
+import kotlinx.coroutines.currentCoroutineContext
 import id.walt.cose.createAndSignDetached
 import id.walt.cose.protectedAlgorithm
 import id.walt.cose.selectCoseSignatureAlgorithm
@@ -48,6 +49,7 @@ import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.resolveHashAlgorithm
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
 import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
+import id.waltid.openid4vp.wallet.httpDestination
 import id.waltid.openid4vp.wallet.supportedPresentationAlgorithms
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -136,20 +138,16 @@ object MdocPresenter {
             jwkThumbprint = verifierJwkThumbprint,
             responseUri = responseUri
         )
-        log.trace { "Client side session transaction openid4vp handover info: $handoverInfo" }
 
         val handoverInfoCbor = coseCompliantCbor.encodeToByteArray(handoverInfo)
-        log.trace { "Client side Handover info cbor: ${handoverInfoCbor.toHexString()}" }
 
         val handoverInfoHash = handoverInfoCbor.sha256()
-        log.trace { "Client side Handover info hash: ${handoverInfoHash.toHexString()}" }
 
         val handover = OpenID4VPHandover(
             identifier = "OpenID4VPHandover",
             infoHash = handoverInfoHash
         )
         val sessionTranscript = SessionTranscript.forOpenId(handover)
-        log.trace { "Client side Session transcript: $sessionTranscript" }
 
         return sessionTranscript
     }
@@ -218,14 +216,16 @@ object MdocPresenter {
         require(allowedAlgorithms == null || allowedAlgorithms.acceptsCoseAlgorithm(algorithm, p256Key)) {
             "Verifier does not support mdoc device authentication algorithm $algorithm"
         }
+        val paymentReview = currentCoroutineContext()[PresentationReviewGuard]
+            ?.takeIf { TS12_PAYMENT_TYPE in disclosedDeviceNamespaces.entries }
+        paymentReview?.check()
         val deviceSignature = CoseSign1.createAndSignDetached(
             protectedHeaders = CoseHeaders(algorithm = algorithm),
             detachedPayload = deviceAuthBytes,
-            key = crypto2Key,
+            key = paymentReview?.paymentKey(crypto2Key) ?: crypto2Key,
         )
-        val deviceAuth = DeviceAuth(deviceSignature = deviceSignature)
-
-        return deviceAuth
+        paymentReview?.check()
+        return DeviceAuth(deviceSignature = deviceSignature)
     }
 
     /** Fail closed before signing when a caller supplies a wallet default or stale key. */
@@ -333,12 +333,7 @@ object MdocPresenter {
         log.debug { "Handling mso_mdoc credential" }
 
         val mdocsCredential = digitalCredential as MdocsCredential
-        val responseUri = when (authorizationRequest.responseMode) {
-            OpenID4VPResponseMode.DIRECT_POST, OpenID4VPResponseMode.DIRECT_POST_JWT ->
-                authorizationRequest.responseUri
-            OpenID4VPResponseMode.DC_API, OpenID4VPResponseMode.DC_API_JWT -> null
-            else -> authorizationRequest.redirectUri
-        }
+        val responseUri = authorizationRequest.httpDestination()
 
         val document: Document = mdocsCredential.document
         val issuerSigned: IssuerSigned = document.issuerSigned
@@ -397,7 +392,6 @@ object MdocPresenter {
             allowedDeviceAlgorithms,
             null,
         )
-        log.trace { "Wallet-created device auth: $deviceAuth" }
 
         val issuerSignedWithSelectedNamespaceItems = prepareIssuerSigned(mdocsCredential, matchResult)
 
@@ -464,12 +458,10 @@ object MdocPresenter {
                         selectedNamespace.entries.find { it.value.elementIdentifier == sdElementIdentifier }
                             ?: throw IllegalArgumentException("Could not find item for DCQL query: namespace = $sdNamespace, element = $sdElementIdentifier")
 
-                    log.trace { "Mapped sd claim $claimsQuery to ${matchedIssuerSignedItem.value.elementIdentifier} of namespace $sdNamespace" }
 
                     matchedIssuerSignedItem
                 }.distinctBy { it.value.elementIdentifier } // 3. Prevent duplicate disclosures if multiple deep paths hit the same element
             }
-        log.trace { "Selected disclosures: ${matchResult.selectedDisclosures}" }
 
         return IssuerSigned.fromIssuerSignedLists(
             namespaces = selectedIssuerSignedItems.mapValues { IssuerSignedList(it.value) },

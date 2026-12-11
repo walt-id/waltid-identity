@@ -3,27 +3,14 @@ package id.walt.mdoc.readertrust
 /**
  * Trust outcome for one mdoc reader authentication statement (ISO/IEC 18013-5 `ReaderAuth`).
  *
- * Reader authentication is judged in two independent steps:
- * 1. **Signature:** the statement's COSE signature is verified with the leaf key of the reader-supplied
- *    `x5chain`. This proves only that whoever holds that key signed the request.
- * 2. **Trust:** a [ReaderTrustEvaluator] decides whether that key belongs to a reader the holder
- *    trusts. It checks certification paths against configured anchors or lists such as a RICAL, the
- *    certificate profile, and revocation.
+ * Verify the COSE signature first. [ReaderTrustEvaluator] then applies the configured trust policy.
+ * That policy decides which paths, constraints and status checks are required. The shared
+ * [MdocReaderAuthenticationTrustEvaluator] does no revocation lookup.
  *
- * This state is the result of step 2, or [NOT_EVALUATED] when step 2 never ran. It is the
- * evaluator-neutral contract: every [ReaderTrustEvaluator] reports one of these values, and
- * implementation-specific detail (for example why a reader is untrusted) goes into
- * [ReaderTrustDecision.reason] or into the implementation's own detailed result type.
- *
- * How callers should act:
- * - Only [TRUSTED] identifies the reader. Present [ReaderTrustDecision.displayName] as the reader's
- *   identity only then.
- * - [REVOKED] fails closed: do not answer the request.
- * - [VALID_BUT_UNTRUSTED] and [NOT_EVALUATED] are anonymous readers. Whether they may still be
- *   answered, for example after explicit user consent, is the caller's policy.
- * - When a request carries several statements (one per document request and/or one for the whole
- *   request, see [ReaderAuthenticationScope]), a single [REVOKED] rejects the whole request, and the
- *   reader is identified only if the statements covering the disclosed documents are all [TRUSTED].
+ * Reject malformed signatures, failed verification and revocation independently of consent.
+ * Only identify a trusted reader within the authenticated scope. A whole-request signature can
+ * cover multiple documents. Keep distinct signers separate even when their names match.
+ * Apply the deployment's coverage policy before seeking approval for the exact disclosure.
  */
 enum class ReaderTrustState {
     /**
@@ -42,7 +29,7 @@ enum class ReaderTrustState {
      * certificate that violates the ISO/IEC 18013-5 profile or is outside its validity period, a
      * chain that does not reach a configured anchor or RICAL authority, unmet RICAL constraints, an
      * unavailable or invalid trust source, a policy that records evidence without establishing
-     * trust, and an evaluator that failed or threw. [ReaderTrustDecision.reason] says which.
+     * trust, and an evaluator that failed or threw. [ReaderTrustDecision.reason] can explain why.
      *
      * The reader must be treated as anonymous; any [ReaderTrustDecision.displayName] is evidence
      * only and must not be presented as a verified identity.

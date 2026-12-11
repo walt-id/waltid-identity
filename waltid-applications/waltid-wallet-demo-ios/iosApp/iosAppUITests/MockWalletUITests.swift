@@ -2,59 +2,61 @@ import CryptoKit
 import XCTest
 import notify
 
+private extension XCTestCase {
+    @MainActor func captureScreen(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
 @MainActor
 final class MockWalletUITests: XCTestCase {
-    func testDirectAnnexCFailureRequiresAnExplicitReviewedShare() throws {
-        guard #available(iOS 26.0, *) else { throw XCTSkip("Identity document presentation requires iOS 26") }
-        let app = XCUIApplication()
+    func testReviewedAnnexCFailureRequiresANewRequest() throws {
+        let app = try openReviewedAnnexCRequest(scenario: "failure")
         defer { app.terminate() }
-        WalletE2EUI(app: app).launch(environment: [
-            "E2E_ANNEX_C_SCENARIO": "retry", "E2E_MOCK_WALLET": "1", "E2E_MOCK_STATUS": "revoked_current",
-        ], unlock: false)
 
         let share = app.buttons["wallet.presentationSubmitButton"]
-        XCTAssertTrue(share.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Response calls: 0"].exists)
         share.tap()
-        XCTAssertTrue(app.staticTexts["Direct response failed"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Revoked"].exists)
-        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].exists)
+        app.alerts["Share with status issues?"].buttons["credential-status-confirm"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["The document could not be shared. Start a new request."].waitForExistence(timeout: 5))
+        XCTAssertFalse(share.exists)
+        XCTAssertFalse(app.buttons["Close"].exists)
+        XCTAssertTrue(app.staticTexts["Response calls: 1"].exists)
         XCTAssertTrue(app.staticTexts["Delivered responses: 0"].exists)
-        share.tap()
-        let confirm = app.alerts["Share with status issues?"].buttons["credential-status-confirm"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Delivered responses: 0"].exists)
-        confirm.tap()
-        XCTAssertTrue(app.staticTexts["Delivered responses: 1"].waitForExistence(timeout: 5))
-        XCTAssertFalse(share.isEnabled)
     }
 
-    func testDirectAnnexCRequiresShareForThisRequest() throws {
-        let app = try openDirectAnnexCRequest()
+    func testReviewedAnnexCRequiresShareForThisRequest() throws {
+        let app = try openReviewedAnnexCRequest()
         defer { app.terminate() }
         app.buttons["wallet.presentationSubmitButton"].tap()
+        let alert = app.alerts["Share with status issues?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Response calls: 0"].exists)
+        alert.buttons["credential-status-confirm"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Delivered responses: 1"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Response calls: 1"].exists)
     }
 
-    func testCancellingDirectAnnexCReleasesNothing() throws {
-        let app = try openDirectAnnexCRequest()
+    func testCancellingReviewedAnnexCReleasesNothing() throws {
+        let app = try openReviewedAnnexCRequest()
         defer { app.terminate() }
         app.buttons["wallet.presentationCancelButton"].tap()
         XCTAssertTrue(app.staticTexts["Cancelled: yes"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Response calls: 0"].exists)
     }
 
-    private func openDirectAnnexCRequest() throws -> XCUIApplication {
+    private func openReviewedAnnexCRequest(scenario: String = "direct") throws -> XCUIApplication {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Identity document presentation requires iOS 26") }
         let app = XCUIApplication()
         WalletE2EUI(app: app).launch(environment: [
-            "E2E_ANNEX_C_SCENARIO": "direct", "E2E_MOCK_WALLET": "1", "E2E_MOCK_STATUS": "revoked_current",
+            "E2E_ANNEX_C_SCENARIO": scenario, "E2E_MOCK_WALLET": "1", "E2E_MOCK_STATUS": "revoked_current",
         ], unlock: false)
         XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "reader.example")).firstMatch.exists)
+        assertVerifierSummaryContains("reader.example", in: app)
         XCTAssertTrue(app.staticTexts["Family name"].exists)
-        XCTAssertFalse(app.staticTexts["Revoked"].exists)
+        XCTAssertTrue(app.staticTexts["Revoked"].exists)
         XCTAssertTrue(app.staticTexts["Response calls: 0"].exists)
         return app
     }
@@ -152,7 +154,7 @@ final class MockWalletUITests: XCTestCase {
         share.tap()
         let alert = app.alerts["Share with status issues?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example Credential")).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Mobile Driving Licence (Example Issuer): revoked")).firstMatch.exists)
         alert.buttons["credential-status-back"].firstMatch.tap()
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationResult"].exists)
@@ -174,13 +176,37 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.switches["issuance-select-ExampleCredential"].exists)
         XCTAssertFalse(app.buttons["wallet.offerAcceptButton"].isEnabled)
-        ui.replaceText(in: ui.textInput(identifier: "wallet.txCodeInput", fallbackLabel: "Code"), value: "123456")
+        let code = ui.textInput(identifier: "wallet.txCodeInput", fallbackLabel: "Code")
+        let footer = app.otherElements["wallet.footer"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        for _ in 0..<4 where !code.isHittable || code.frame.maxY > footer.frame.minY { app.swipeUp() }
+        XCTAssertLessThanOrEqual(code.frame.maxY, footer.frame.minY)
+        captureScreen("transaction-code-keyboard-closed")
+        print("Transaction code with keyboard closed: input \(code.frame), footer \(footer.frame)")
+        code.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        code.typeText("123456")
+        let visibleKeyboard = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            keyboard.frame.intersects(app.frame)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visibleKeyboard], timeout: 5), .completed)
+        XCTAssertLessThanOrEqual(code.frame.maxY, footer.frame.minY)
+        captureScreen("transaction-code-keyboard-open")
+        print("Transaction code with keyboard open: input \(code.frame), footer \(footer.frame), keyboard \(keyboard.frame)")
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].isEnabled)
         ui.openDeepLink("openid-credential-offer://mock")
         XCTAssertTrue(app.buttons["wallet.external.close"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].isEnabled)
-        let retained = XCTAttachment(screenshot: app.screenshot())
-        retained.name = "external-offer-sheet-with-transaction-code"; retained.lifetime = .keepAlways; add(retained)
+        let visibleCode = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            code.isHittable && code.frame.maxY <= footer.frame.minY
+        }, object: nil)
+        let settled = XCTWaiter.wait(for: [visibleCode], timeout: 5)
+        XCTAssertEqual(settled, .completed,
+            "After reopening: code \(code.frame), footer \(footer.frame), keyboard \(keyboard.frame)")
+        XCTAssertTrue(keyboard.frame.intersects(app.frame))
+        captureScreen("external-offer-sheet-with-transaction-code")
+        print("Repeated transaction-code offer: input \(code.frame), footer \(footer.frame), keyboard visible \(keyboard.exists)")
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
         waitForIdleResultDismissal(app)
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 10))
@@ -261,8 +287,14 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["txn-1"].exists)
         XCTAssertFalse(app.staticTexts["bound-but-hidden"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["payment-security-hint"].exists)
-        ui.tapElement(identifier: "payment-details-toggle")
-        XCTAssertTrue(app.staticTexts["txn-1"].waitForExistence(timeout: 5))
+        let toggle = app.buttons["payment-details-toggle"]
+        revealReviewElement(toggle, in: app)
+        toggle.tap()
+        let transaction = app.staticTexts["txn-1"]
+        XCTAssertTrue(transaction.waitForExistence(timeout: 5))
+        revealReviewElement(transaction, in: app)
+        XCTAssertTrue(app.staticTexts["Transaktions-ID"].exists)
+        XCTAssertEqual(app.buttons["wallet.presentationSubmitButton"].label, "Zahlen")
         let details = XCTAttachment(screenshot: app.screenshot())
         details.name = "payment-localized-details"
         details.lifetime = .keepAlways
@@ -270,8 +302,9 @@ final class MockWalletUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.presentationSubmitButton", fallbackLabel: "Zahlen")
         let alert = app.alerts["Unsigned payment request"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example Credential")).firstMatch.waitForExistence(timeout: 5),
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Mobile Driving Licence (Example Issuer): revoked")).firstMatch.waitForExistence(timeout: 5),
                       app.debugDescription)
+        XCTAssertEqual(alert.buttons["payment-unsigned-confirm"].firstMatch.label, "Pay €11.56")
         let warning = XCTAttachment(screenshot: app.screenshot())
         warning.name = "payment-unsigned-confirmation"
         warning.lifetime = .keepAlways
@@ -865,7 +898,12 @@ final class MockWalletUITests: XCTestCase {
         ui.openDeepLink("openid4vp://mock")
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
 
-        ui.tapButton(identifier: "wallet.presentationRejectButton", fallbackLabel: "Reject")
+        assertVerifierSummaryContains("Example Verifier", in: app)
+        assertVerifierSummaryContains("Warning", in: app)
+        XCTAssertFalse(app.staticTexts["No message-level encryption"].exists)
+        XCTAssertFalse(app.buttons["review-sign-in-identifier"].exists)
+        captureScreen("consent-encrypted")
+        ui.tapButton(identifier: "wallet.presentationRejectButton", fallbackLabel: "Decline payment")
         XCTAssertEqual(
             ui.waitForStatus(prefixes: ["Presentation rejected", "Reject failed"], timeout: 10),
             "Presentation rejected"
@@ -964,6 +1002,31 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
     }
 
+    func testRevokedWalletUnitShowsProviderRecoveryAndDone() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_REVOKE_WALLET_UNIT_AFTER_ISSUANCE": "1"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        receiveMockCredential(app: app, ui: ui)
+        ui.tapButton(identifier: "issuance-done", fallbackLabel: "Done")
+
+        ui.openWalletLink("openid-credential-offer://mock-fresh")
+        ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
+        let done = app.buttons["issuance-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertEqual(done.label, "Done")
+        let recovery = "This wallet can’t receive Example. Your wallet provider has deactivated this wallet on this device. " +
+            "Contact your wallet provider for help setting it up again."
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", recovery)).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Contact the issuer about a new offer")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "private provider diagnostic")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["wallet.offerAcceptButton"].exists)
+        captureScreen("receiving-revoked-result")
+        done.tap()
+        XCTAssertTrue(app.buttons["wallet.credentialCard.cred-1"].waitForExistence(timeout: 5))
+    }
+
     func testOpenReceiptDetailReloadsWhenRefreshReplacesTheSameCredential() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -1004,17 +1067,15 @@ final class MockWalletUITests: XCTestCase {
         card.tap()
         ui.assertExists(identifier: "wallet.credentialDetailsScreen", timeout: 10)
         ui.assertExists(identifier: "wallet.claim.given_name")
-        ui.assertExists(identifier: ui.claimImageIdentifier(path: "portrait"), timeout: 10)
-        ui.assertExists(identifier: ui.claimImageIdentifier(path: "signature_usual_mark"), timeout: 10)
-        let artifactImageIdentifier = ui.claimImageIdentifier(path: "verification_artifact")
-        ui.assertExists(identifier: artifactImageIdentifier, timeout: 10)
-        ui.tapElement(identifier: artifactImageIdentifier)
+        ui.assertClaimImage("portrait")
+        ui.assertClaimImage("signature_usual_mark")
+        ui.assertClaimImage("verification_artifact").tap()
         ui.assertExists(identifierPrefix: "wallet.claimImageViewer.", timeout: 10)
         XCTAssertTrue(app.images["Full-screen credential image"].waitForExistence(timeout: 10))
         ui.tapElement(identifierPrefix: "wallet.claimImageViewerClose.")
         XCTAssertFalse(app.images["Full-screen credential image"].waitForExistence(timeout: 1))
         ui.assertExists(identifier: "wallet.credentialDetailsScreen", timeout: 10)
-        ui.assertExists(identifier: artifactImageIdentifier, timeout: 10)
+        ui.assertClaimImage("verification_artifact")
         ui.tapButton(identifier: "credential-technical-details", fallbackLabel: "Technical details")
         XCTAssertTrue(app.navigationBars["Technical details"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
@@ -1107,7 +1168,7 @@ final class MockWalletUITests: XCTestCase {
         // Observe the untouched success returning Home; do not close it through a helper.
         waitForIdleResultDismissal(app)
         ui.assertExists(identifierPrefix: "wallet.credentialCard.")
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
         let credentialCard = app.buttons["wallet.credentialCard.cred-1"]
         XCTAssertTrue(credentialCard.waitForExistence(timeout: 10), "Mock credential card was not shown")
         ui.tapElement(identifierPrefix: "wallet.credentialCard.")
@@ -1115,8 +1176,8 @@ final class MockWalletUITests: XCTestCase {
         let personal = app.buttons["wallet.claimGroupDisclosure.Personal_details"]
         XCTAssertTrue(personal.waitForExistence(timeout: 10))
         XCTAssertEqual(personal.value as? String, "Expanded")
-        ui.assertExists(identifier: ui.claimImageIdentifier(path: "portrait"), timeout: 10)
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        ui.assertClaimImage("portrait")
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Issuer: Example Issuer"].waitForExistence(timeout: 10))
         ui.assertExists(identifier: "wallet.claim.given_name")
         ui.assertExists(identifierPrefix: "wallet.claimImage.", timeout: 10)
@@ -1126,7 +1187,7 @@ final class MockWalletUITests: XCTestCase {
         ui.assertExists(identifier: "wallet.claim.system_format")
         XCTAssertTrue(app.staticTexts["wallet.claimGroup.About_this_credential"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["No credential details available"].exists)
-        XCTAssertTrue(app.staticTexts["jwt_vc_json"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["dc+sd-jwt"].waitForExistence(timeout: 10))
 
         ui.openScanner()
         let resetOfferInput = ui.textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request")
@@ -1137,14 +1198,14 @@ final class MockWalletUITests: XCTestCase {
 
         ui.returnToWallet()
         ui.assertExists(identifierPrefix: "wallet.credentialCard.")
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
 
         ui.openWalletLink("openid4vp://mock")
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
         XCTAssertFalse(ui.textInput(identifier: "wallet.presentationInput", fallbackLabel: "OpenID4VP request URL").exists)
         XCTAssertTrue(app.staticTexts["Example Verifier"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["wallet.presentationRequesterDetailsToggle"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Required"].exists)
+        XCTAssertFalse(app.staticTexts["Message-level encryption"].exists)
         XCTAssertFalse(app.staticTexts["ECDH-ES"].exists)
         XCTAssertTrue(app.staticTexts["Review payment"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Amount"].waitForExistence(timeout: 10))
@@ -1156,7 +1217,7 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.buttons["wallet.verifierTechnicalDetailsToggle"].exists)
         assertPresentationActionsFollowReviewContent(app: app)
 
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Information to share"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Given name"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Ada"].waitForExistence(timeout: 10))
@@ -1207,6 +1268,68 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.buttons["wallet.scanContinue"].isEnabled)
     }
 
+    func testInvalidRequestShowsTheErrorDestinationBeforeNotification() {
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        ui.openDeepLink("openid4vp://mock-invalid")
+        let notify = app.buttons["wallet.presentationErrorNotifyButton"]
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        assertVerifierSummaryContains("Example Verifier", in: app)
+        XCTAssertTrue(app.buttons["wallet.presentationErrorDismissButton"].exists)
+        captureScreen("consent-invalid")
+        let verifier = app.buttons["wallet.presentationRequesterDetailsToggle"]
+        verifier.tap()
+        XCTAssertTrue(app.staticTexts["https://verifier.example/report?session=a%2Fb"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Request signature verified"].exists)
+        XCTAssertTrue(app.staticTexts["From the wallet’s registration"].exists)
+        XCTAssertTrue(app.staticTexts["Required"].exists)
+        XCTAssertTrue(app.staticTexts["The verifier can link a reported error to this request."].exists)
+        verifier.tap()
+        notify.tap()
+        XCTAssertEqual(ui.waitForStatus(prefixes: ["Verifier notified", "Reject failed"], timeout: 10), "Verifier notified")
+    }
+
+    func testMdocReviewShowsTheVerifiersStatedRetentionForEachElement() {
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_PAYMENT": "none", "E2E_MOCK_MDOC_METADATA": "1"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        ui.openDeepLink("openid4vp://mock")
+        for notice in [" · intends to keep", " · does not intend to keep"] {
+            let row = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", notice)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            revealReviewElement(row, in: app)
+        }
+        XCTAssertTrue(app.buttons["wallet.presentationSubmitButton"].isEnabled)
+        captureScreen("consent-retention")
+    }
+
+    func testCombinedPresentationShowsTheIdentifierAndKeyBeforeSharing() {
+        for (syntax, subject, key) in [
+            ("did", "did:example:holder", "did:example:holder#signing"),
+            ("jwk", "urn:ietf:params:oauth:jwk-thumbprint:sha-256:xx0BcA-wMohw8atYDJOe6peGModklG2wRHBlXHMvl0M",
+             #"{"crv":"P-256","kty":"EC","x":"axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY","y":"T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"}"#),
+        ] {
+            let app = XCUIApplication()
+            let ui = WalletE2EUI(app: app)
+            ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_PAYMENT": "none", "E2E_MOCK_ID_TOKEN": syntax])
+            XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+            ui.openDeepLink("openid4vp://mock")
+            let identifier = app.buttons["review-sign-in-identifier"]
+            revealReviewElement(identifier, in: app)
+            XCTAssertTrue(identifier.label.contains(subject))
+            XCTAssertTrue(identifier.label.contains("The verifier can use this identifier to recognize you again."))
+            XCTAssertFalse(app.staticTexts[key].exists)
+            identifier.tap()
+            revealReviewElement(app.staticTexts[key], in: app)
+            XCTAssertTrue(app.buttons["wallet.presentationSubmitButton"].isEnabled)
+            captureScreen("consent-\(syntax)")
+            app.terminate()
+        }
+    }
+
     func testPresentationShowsUnencryptedResponseState() {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
@@ -1222,15 +1345,61 @@ final class MockWalletUITests: XCTestCase {
         ui.openDeepLink("openid4vp://mock")
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
 
+        assertVerifierSummaryContains("Warning", in: app)
+        captureScreen("consent-unencrypted")
         XCTAssertFalse(app.staticTexts["Not requested"].exists)
         XCTAssertFalse(app.staticTexts["Key management algorithm"].exists)
         XCTAssertFalse(app.staticTexts["Verifier key thumbprint"].exists)
 
         ui.tapButton(identifier: "wallet.presentationRequesterDetailsToggle", fallbackLabel: "Show Verifier details")
-        XCTAssertTrue(app.staticTexts["Not requested"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Required"].exists)
-        XCTAssertFalse(app.staticTexts["Key management algorithm"].exists)
-        XCTAssertFalse(app.staticTexts["Verifier key thumbprint"].exists)
+        let protection = app.descendants(matching: .any)["wallet.presentationResponseProtectionSection"].firstMatch
+        XCTAssertTrue(protection.staticTexts["Not requested"].waitForExistence(timeout: 10))
+        XCTAssertFalse(protection.staticTexts["Required"].exists)
+        XCTAssertFalse(protection.staticTexts["Key management algorithm"].exists)
+        XCTAssertFalse(protection.staticTexts["Verifier key thumbprint"].exists)
+    }
+
+    func testOrdinaryAndDifferentReplyAddressesRemainReviewable() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_PAYMENT": "none"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        ui.openDeepLink("openid4vp://mock-signed")
+        XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
+        assertVerifierSummaryContains("Example Verifier", in: app)
+        XCTAssertEqual(app.buttons["wallet.presentationRejectButton"].label, "Reject")
+        XCTAssertTrue(app.staticTexts["Ada"].waitForExistence(timeout: 10))
+        let verifier = app.buttons["wallet.presentationRequesterDetailsToggle"]
+        XCTAssertFalse(verifier.label.contains("Warning"))
+        XCTAssertEqual(verifier.value as? String, "Collapsed")
+        captureScreen("consent-ordinary")
+
+        verifier.tap()
+        XCTAssertTrue(app.staticTexts["https://verifier.example/response"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reject sends a refusal to the verifier. Closing sends no response."].exists)
+        captureScreen("consent-verifier-details")
+        XCTAssertEqual(app.buttons["wallet.external.close"].label, "Close without replying")
+        ui.tapButton(identifier: "wallet.external.close", fallbackLabel: "Close without replying")
+        XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
+
+        ui.openDeepLink("openid4vp://mock-different-destination")
+        XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
+        assertVerifierSummaryContains("Warning", in: app)
+        let differentAddress = app.staticTexts["https://response.processor.example:8443/wallet/presentation/receive?transaction=partner%2Fsession"]
+        XCTAssertFalse(differentAddress.exists)
+        XCTAssertTrue(verifier.label.contains("Warning"))
+        XCTAssertEqual(verifier.value as? String, "Collapsed")
+        captureScreen("consent-different-destination")
+        verifier.tap()
+        XCTAssertTrue(differentAddress.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Different reply destination"].exists)
+    }
+
+    private func assertVerifierSummaryContains(_ text: String, in app: XCUIApplication) {
+        let verifier = app.buttons["wallet.presentationRequesterDetailsToggle"]
+        XCTAssertTrue(verifier.waitForExistence(timeout: 5))
+        XCTAssertTrue(verifier.label.contains(text) || app.staticTexts[text].exists, "Verifier summary should include \(text)")
     }
 
     func testPresentationWithoutVerifierDisplayKeepsClientIDInTechnicalDetails() {
@@ -1331,11 +1500,8 @@ final class MockWalletUITests: XCTestCase {
             credential.frame.minY,
             "Credential should follow verifier name"
         )
-        XCTAssertLessThan(
-            credential.frame.minY,
-            share.frame.minY,
-            "Share action should be below shared credential details so the credential is reviewed before consent"
-        )
+        // Longer requests can start the card below the viewport. The whole card must scroll clear of the fixed actions.
+        revealReviewElement(credential, in: app)
     }
 
     private func receiveMockCredential(app: XCUIApplication, ui: WalletE2EUI) {
@@ -1373,7 +1539,12 @@ final class WalletIdentitySetupUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(did.hasPrefix("did:jwk:"))
         app.buttons["wallet.settingsSigningKey"].tap()
-        XCTAssertTrue(app.staticTexts["Saved on this device. Delivery to another device is not confirmed."].waitForExistence(timeout: 10))
+        let accepted = " accepted a local copy. Delivery to another device is unconfirmed."
+        let receipt = app.staticTexts.matching(NSPredicate(
+            format: "label == %@", "iCloud Keychain" + accepted
+        )).firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        let provider = "iCloud Keychain"
         capture("backup-receipt", app: app)
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
@@ -1432,8 +1603,11 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete key backup"].exists)
         app.buttons["Delete key backup"].tap()
         app.alerts.buttons["Delete key backup"].firstMatch.tap()
-        let removed = app.staticTexts["Backup deletion requested. Keys already restored on other devices are not deleted."]
+        let removed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
+            "\(provider) accepted the deletion locally. Other devices may still hold copies.")).firstMatch
         XCTAssertTrue(removed.waitForExistence(timeout: 20))
+        app.buttons["Backup details"].tap()
+        XCTAssertTrue(app.staticTexts["Signing key restored from \(provider)."].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")
@@ -1442,10 +1616,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = "wal749-\(name)"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        captureScreen("wal749-\(name)")
     }
 
     func testSigningKeyCustomizationReturnsToSummaryWithoutCreatingAKey() {
@@ -1475,6 +1646,8 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let row = app.buttons["wallet.keySetupEdit.Provider"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
+        XCTAssertTrue(app.buttons["wallet.provider.none"].waitForExistence(timeout: 10))
+        capture("native-provider-choices", app: app)
         ui.tapButton(identifier: "wallet.provider.add", fallbackLabel: "Add a Wallet Provider")
         for (key, value) in [("name", "Example Provider"), ("origin", "https://provider.example"), ("service", "org.demo.provider")] {
             let field = app.textFields["wallet.provider.\(key)"]
@@ -1485,6 +1658,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.provider.saveCustom", fallbackLabel: "Done")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(row.label.contains("Example Provider"))
+        capture("native-provider-summary", app: app)
         row.tap()
         ui.tapButton(identifier: "wallet.provider.edit", fallbackLabel: "Edit Wallet Provider")
         let name = app.textFields["wallet.provider.name"]
@@ -1518,7 +1692,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let details = app.buttons["wallet.settingsSigningKey"]
         XCTAssertTrue(details.waitForExistence(timeout: 10))
         details.tap()
-        XCTAssertTrue(app.staticTexts["No key backup submitted."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["No key backup recorded here."].waitForExistence(timeout: 10))
         let active = XCTAttachment(screenshot: app.screenshot())
         active.name = "wal749-native-ios-identity-details"
         active.lifetime = .keepAlways
@@ -1537,10 +1711,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["wallet.settingsPublicJwk"].waitForExistence(timeout: 3))
         capture("technical-expanded", app: app)
         app.navigationBars.buttons.firstMatch.tap()
-        ui.tapButton(identifier: "wallet.settingsDigitalCredentialsApi", fallbackLabel: "Digital Credentials API")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.settingsShowDcApiPreview"].waitForExistence(timeout: 5))
-        capture("digital-credentials-api", app: app)
-        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.settingsDigitalCredentialsApi"].exists)
         ui.tapButton(identifier: "wallet.settingsProximityPresentation", fallbackLabel: "Nearby sharing")
         capture("nearby-sharing", app: app)
         ui.tapButton(identifier: "wallet.settingsReaderAuthentication", fallbackLabel: "Reader authentication")

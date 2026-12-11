@@ -85,11 +85,26 @@ class WalletPresentationHandlerRequirementsTest {
             )
         )
 
-        val requirements = WalletPresentationHandler.run { query.requiredCredentialRequirements() }
+        val requirements = query.requiredCredentialRequirements()
 
         assertEquals(listOf(PresentationCredentialRequirement(options = listOf(listOf("pid", "age")))), requirements)
-        assertTrue(WalletPresentationHandler.run { requirements.satisfiedBy(setOf("pid", "age")) })
-        assertFalse(WalletPresentationHandler.run { requirements.satisfiedBy(setOf("pid")) })
+        assertTrue(requirements.satisfiedBy(setOf("pid", "age")))
+        assertFalse(requirements.satisfiedBy(setOf("pid")))
+    }
+
+    @Test
+    fun aSelectionCanShareAQueryAcrossRequirementsButCannotIncludeHalfAnOptionalSet() {
+        val query = DcqlQuery(
+            credentials = listOf("id", "address", "photo").map { credentialQuery(it) },
+            credentialSets = listOf(
+                CredentialSetQuery(options = listOf(listOf("id"))),
+                CredentialSetQuery(required = false, options = listOf(listOf("id", "address", "photo"))),
+            ),
+        )
+        assertTrue(query.acceptsSelection(setOf("id")))
+        assertTrue(query.acceptsSelection(setOf("id", "address", "photo")))
+        assertFalse(query.acceptsSelection(setOf("id", "address")))
+        assertFalse(query.acceptsSelection(setOf("address", "photo")))
     }
 
     @Test
@@ -114,7 +129,7 @@ class WalletPresentationHandlerRequirementsTest {
             )
         )
 
-        val requirements = WalletPresentationHandler.run { query.requiredCredentialRequirements() }
+        val requirements = query.requiredCredentialRequirements()
 
         assertEquals(
             listOf(
@@ -127,8 +142,8 @@ class WalletPresentationHandlerRequirementsTest {
             ),
             requirements,
         )
-        assertTrue(WalletPresentationHandler.run { requirements.satisfiedBy(setOf("photo-id")) })
-        assertFalse(WalletPresentationHandler.run { requirements.satisfiedBy(setOf("address")) })
+        assertTrue(requirements.satisfiedBy(setOf("photo-id")))
+        assertFalse(requirements.satisfiedBy(setOf("address")))
     }
 
     @Test
@@ -149,18 +164,16 @@ class WalletPresentationHandlerRequirementsTest {
             )
         )
 
-        val requirements = WalletPresentationHandler.run { query.requiredCredentialRequirements() }
+        val requirements = query.requiredCredentialRequirements()
 
         assertEquals(emptyList(), requirements)
-        assertTrue(WalletPresentationHandler.run { requirements.satisfiedBy(emptySet()) })
+        assertTrue(requirements.satisfiedBy(emptySet()))
     }
 
     @Test
     fun presentationSelectionRequiresAtLeastOneCredentialOption() {
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                emptyList<PresentationCredentialSelection>().requireValidPresentationCredentialSelection()
-            }
+            emptyList<PresentationCredentialSelection>().requireValidPresentationCredentialSelection()
         }
     }
 
@@ -732,9 +745,7 @@ class WalletPresentationHandlerRequirementsTest {
             query = { queryId -> credentialQuery(queryId, multiple = true) },
         )
 
-        val selected = WalletPresentationHandler.run {
-            matched.selectCredentialOptions(selections)
-        }
+        val selected = matched.selectCredentialOptions(selections)
 
         assertEquals(listOf("cred-1", "cred-2"), selected.getValue("pid").map { it.credential.id })
     }
@@ -747,14 +758,12 @@ class WalletPresentationHandlerRequirementsTest {
         )
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matched.selectCredentialOptions(
-                    listOf(
-                        PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1"),
-                        PresentationCredentialSelection(queryId = "pid", credentialId = "cred-2"),
-                    )
+            matched.selectCredentialOptions(
+                listOf(
+                    PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1"),
+                    PresentationCredentialSelection(queryId = "pid", credentialId = "cred-2"),
                 )
-            }
+            )
         }
     }
 
@@ -765,9 +774,7 @@ class WalletPresentationHandlerRequirementsTest {
         )
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                selections.requireValidPresentationCredentialSelection()
-            }
+            selections.requireValidPresentationCredentialSelection()
         }
     }
 
@@ -778,9 +785,7 @@ class WalletPresentationHandlerRequirementsTest {
             PresentationCredentialSelection(queryId = "age", credentialId = "cred-1"),
         )
 
-        WalletPresentationHandler.run {
-            selections.requireValidPresentationCredentialSelection()
-        }
+        selections.requireValidPresentationCredentialSelection()
     }
 
     @Test
@@ -788,48 +793,40 @@ class WalletPresentationHandlerRequirementsTest {
         val matched = matchResult("pid" to "cred-1")
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matched.selectCredentialOptions(
-                    listOf(PresentationCredentialSelection(queryId = "unknown", credentialId = "cred-1"))
-                )
-            }
+            matched.selectCredentialOptions(
+                listOf(PresentationCredentialSelection(queryId = "unknown", credentialId = "cred-1"))
+            )
         }
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matched.selectCredentialOptions(
-                    selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                    selectedDisclosureOptions = listOf(
-                        PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = "$.unknown"),
-                    ),
-                )
-            }
+            matched.selectCredentialOptions(
+                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+                selectedDisclosureOptions = listOf(
+                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = "$.unknown"),
+                ),
+            )
         }
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matchResult(
-                    "pid" to "cred-1",
-                    "pid" to "cred-2",
-                    selectedDisclosures = mapOf("$.given_name" to DcqlDisclosure("given_name", JsonPrimitive("Ada"))),
-                ).selectCredentialOptions(
-                    selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                    selectedDisclosureOptions = listOf(
-                        PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-2", path = "$.given_name"),
-                    ),
-                )
-            }
+            matchResult(
+                "pid" to "cred-1",
+                "pid" to "cred-2",
+                selectedDisclosures = mapOf("$.given_name" to DcqlDisclosure("given_name", JsonPrimitive("Ada"))),
+            ).selectCredentialOptions(
+                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+                selectedDisclosureOptions = listOf(
+                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-2", path = "$.given_name"),
+                ),
+            )
         }
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matchResult("pid" to "cred-1").selectCredentialOptions(
-                    selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                    selectedDisclosureOptions = listOf(
-                        PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = "$.given_name"),
-                    ),
-                )
-            }
+            matchResult("pid" to "cred-1").selectCredentialOptions(
+                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+                selectedDisclosureOptions = listOf(
+                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = "$.given_name"),
+                ),
+            )
         }
     }
 
@@ -838,11 +835,9 @@ class WalletPresentationHandlerRequirementsTest {
         val matched = matchResult("pid" to "cred-1")
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matched.selectCredentialOptions(
-                    listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "missing-cred"))
-                )
-            }
+            matched.selectCredentialOptions(
+                listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "missing-cred"))
+            )
         }
     }
 
@@ -853,11 +848,9 @@ class WalletPresentationHandlerRequirementsTest {
             "photo-id" to "cred-photo",
         )
 
-        val selected = WalletPresentationHandler.run {
-            matched.selectCredentialOptions(
-                listOf(PresentationCredentialSelection(queryId = "photo-id", credentialId = "cred-photo"))
-            )
-        }
+        val selected = matched.selectCredentialOptions(
+            listOf(PresentationCredentialSelection(queryId = "photo-id", credentialId = "cred-photo"))
+        )
 
         assertEquals(setOf("photo-id"), selected.keys)
         assertEquals(listOf("cred-photo"), selected.getValue("photo-id").map { it.credential.id })
@@ -884,14 +877,12 @@ class WalletPresentationHandlerRequirementsTest {
             },
         )
 
-        val selected = WalletPresentationHandler.run {
-            matched.selectCredentialOptions(
-                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                selectedDisclosureOptions = listOf(
-                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = givenName),
-                ),
-            )
-        }
+        val selected = matched.selectCredentialOptions(
+            selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+            selectedDisclosureOptions = listOf(
+                PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = givenName),
+            ),
+        )
 
         assertEquals(
             setOf(givenName, ageOver18),
@@ -927,14 +918,12 @@ class WalletPresentationHandlerRequirementsTest {
             },
         )
 
-        val selected = WalletPresentationHandler.run {
-            matched.selectCredentialOptions(
-                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                selectedDisclosureOptions = listOf(
-                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = givenName),
-                ),
-            )
-        }
+        val selected = matched.selectCredentialOptions(
+            selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+            selectedDisclosureOptions = listOf(
+                PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = givenName),
+            ),
+        )
 
         val disclosures = selected.getValue("pid").single().selectedDisclosures.orEmpty()
         assertEquals(setOf(givenName, vct), disclosures.keys)
@@ -959,9 +948,7 @@ class WalletPresentationHandlerRequirementsTest {
             query = ::optionalBirthDateCredentialQuery,
         )
 
-        val disclosures = WalletPresentationHandler.run {
-            matched.getValue("pid").single().toPresentationDisclosures()
-        }
+        val disclosures = matched.getValue("pid").single().toPresentationDisclosures()
 
         assertEquals(listOf(givenName, familyName, birthDate), disclosures.map { it.path })
         assertEquals(listOf(true, true, false), disclosures.map { it.required })
@@ -987,14 +974,12 @@ class WalletPresentationHandlerRequirementsTest {
             query = ::optionalBirthDateCredentialQuery,
         )
 
-        val selected = WalletPresentationHandler.run {
-            matched.selectCredentialOptions(
-                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                selectedDisclosureOptions = listOf(
-                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = birthDate),
-                ),
-            )
-        }
+        val selected = matched.selectCredentialOptions(
+            selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+            selectedDisclosureOptions = listOf(
+                PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = birthDate),
+            ),
+        )
 
         assertEquals(
             setOf(givenName, familyName, birthDate),
@@ -1014,12 +999,10 @@ class WalletPresentationHandlerRequirementsTest {
             ),
         )
 
-        val selected = WalletPresentationHandler.run {
-            matched.selectCredentialOptions(
-                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                selectedDisclosureOptions = emptyList(),
-            )
-        }
+        val selected = matched.selectCredentialOptions(
+            selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+            selectedDisclosureOptions = emptyList(),
+        )
 
         val disclosures = selected.getValue("pid").single().selectedDisclosures.orEmpty()
         assertEquals(setOf(vct), disclosures.keys)
@@ -1054,14 +1037,12 @@ class WalletPresentationHandlerRequirementsTest {
         )
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matched.selectCredentialOptions(
-                    selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                    selectedDisclosureOptions = listOf(
-                        PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = givenName),
-                    ),
-                )
-            }
+            matched.selectCredentialOptions(
+                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+                selectedDisclosureOptions = listOf(
+                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = givenName),
+                ),
+            )
         }
     }
 
@@ -1076,14 +1057,12 @@ class WalletPresentationHandlerRequirementsTest {
         )
 
         assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                matched.selectCredentialOptions(
-                    selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-                    selectedDisclosureOptions = listOf(
-                        PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = "$.vct"),
-                    ),
-                )
-            }
+            matched.selectCredentialOptions(
+                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+                selectedDisclosureOptions = listOf(
+                    PresentationDisclosureSelection(queryId = "pid", credentialId = "cred-1", path = "$.vct"),
+                ),
+            )
         }
     }
 
@@ -1097,11 +1076,9 @@ class WalletPresentationHandlerRequirementsTest {
             ),
         )
 
-        val selected = WalletPresentationHandler.run {
-            matched.selectCredentialOptions(
-                selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
-            )
-        }
+        val selected = matched.selectCredentialOptions(
+            selectedCredentialOptions = listOf(PresentationCredentialSelection(queryId = "pid", credentialId = "cred-1")),
+        )
 
         assertEquals(
             setOf("$.given_name", "$.age_over_18"),
@@ -1110,38 +1087,14 @@ class WalletPresentationHandlerRequirementsTest {
     }
 
     @Test
-    fun transactionDataSelectionRejectsMoreThanOneReferencedCredential() {
-        val transactionData = transactionDataForCredentialIds("identity", "payment")
-
-        assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                validateSelectedTransactionDataCredentials(
-                    transactionData = listOf(transactionData),
-                    selectedQueryIds = setOf("identity", "payment"),
-                )
-            }
-        }
-
-        WalletPresentationHandler.run {
-            validateSelectedTransactionDataCredentials(
-                transactionData = listOf(transactionData),
-                selectedQueryIds = setOf("identity"),
-            )
-        }
-    }
-
-    @Test
-    fun transactionDataSelectionRejectsMissingReferencedCredential() {
-        val transactionData = transactionDataForCredentialIds("identity", "payment")
-
-        assertFailsWith<IllegalArgumentException> {
-            WalletPresentationHandler.run {
-                validateSelectedTransactionDataCredentials(
-                    transactionData = listOf(transactionData),
-                    selectedQueryIds = setOf("profile"),
-                )
-            }
-        }
+    fun eachTransactionNeedsOneAuthorizerAndAllowsUnrelatedSelections() {
+        val items = listOf(transactionDataForCredentialIds("identity", "payment"))
+        val identity = PresentationCredentialSelection("identity", "identity-card")
+        val payment = PresentationCredentialSelection("payment", "payment-card")
+        val unrelated = PresentationCredentialSelection("profile", "profile-card")
+        assertFailsWith<IllegalArgumentException> { selectedTransactions(items, listOf(identity, payment)) }
+        assertFailsWith<IllegalArgumentException> { selectedTransactions(items, listOf(unrelated)) }
+        assertEquals(payment, selectedTransactions(items, listOf(payment, unrelated)).single().authorizer)
     }
 
     @Test

@@ -75,7 +75,6 @@ Libraries implementing identity and credential protocols:
 - **[🟢 waltid-openid4vc-wallet](./protocols/waltid-openid4vc-wallet)**: Wallet SDK for OpenID4VCI 1.0 issuance and OpenID4VP 1.0 presentation
 - **[🟢 waltid-openid4vc-wallet-mobile](./protocols/waltid-openid4vc-wallet-mobile)**: Android/iOS wallet SDK facade
 - **[🟢 waltid-wallet-sdk-ios](./protocols/waltid-wallet-sdk-ios)**: Swift API for native iOS wallets
-- **[🟢 waltid-openid4vc-wallet-persistence-mobile](./protocols/waltid-openid4vc-wallet-persistence-mobile)**: SQLDelight and SQLCipher-backed storage for mobile wallets
 - **[🟢 waltid-openid4vc-wallet-persistence-server](./protocols/waltid-openid4vc-wallet-persistence-server)**: Exposed-based server persistence (SQLite, PostgreSQL)
 - **[🟢 waltid-openid4vc-wallet-server](./protocols/waltid-openid4vc-wallet-server)**: Ktor HTTP route handlers for the Wallet SDK
 
@@ -106,7 +105,8 @@ Standalone libraries providing core functionality:
 
 Each library has its own README with detailed documentation. For quick reference:
 
-- **Building a wallet?** Start with [waltid-openid4vc-wallet](./protocols/waltid-openid4vc-wallet) for the new Wallet SDK supporting OpenID4VCI 1.0 and OpenID4VP 1.0
+- **Building a mobile wallet?** Start with the [Kotlin and Swift integration guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started).
+- **Embedding wallet protocols in a service?** Use [waltid-openid4vc-wallet](./protocols/waltid-openid4vc-wallet) for OpenID4VCI 1.0 and OpenID4VP 1.0.
 - **Working with credentials?** See [waltid-digital-credentials](./credentials/waltid-digital-credentials) for the unified abstraction
 - **Need cryptography?** Check [waltid-crypto](./crypto/waltid-crypto) for key management and operations
 - **Building authentication?** See [waltid-ktor-authnz](./auth/waltid-ktor-authnz) for flexible auth systems

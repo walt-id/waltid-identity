@@ -20,18 +20,31 @@ import id.walt.wallet2.status.CredentialStatusReviewChangedException
 
 /** Why a reviewed preview session can no longer be used. */
 public enum class PreviewSessionFailureReason {
+    /** No live entry or recent termination record. Obtain a fresh preview. */
     UNKNOWN,
+    /** The original deadline passed. Preparing a review never extends it. */
     EXPIRED,
+    /** The holder or host dismissed this request. Do not send a reply. */
     DISCARDED,
+    /** A one-shot action already took the entry. Reconcile any possible delivery before retrying. */
     CONSUMED,
+    /** A newer preview displaced this idle entry. Start again. */
     EVICTED,
+    /** The token belongs to another wallet scope. Use the original open wallet. */
     WRONG_WALLET,
+    /** Another operation owns this entry. Wait for it to finish before acting again. */
     IN_USE,
+    /** Every slot is busy. Finish an operation before requesting another preview. */
     CAPACITY_EXCEEDED,
 }
 
-/** Raised when a reviewed preview handle is not valid for the requested action. */
+/**
+ * Raised when a reviewed preview handle is not valid for the requested action.
+ *
+ * @constructor Identify the session failure and provide a safe local diagnostic.
+ */
 public class PreviewSessionException(
+    /** Why the operation failed. Check whether a new preview or completion of the active operation is needed. */
     public val reason: PreviewSessionFailureReason,
     message: String,
 ) : IllegalStateException(message)
@@ -39,8 +52,10 @@ public class PreviewSessionException(
 /**
  * Small process-local storage primitive for resolved previews.
  *
- * Entries are wallet-bound, expire after [timeToLive], and are evicted in insertion order. A
+ * Entries are wallet-bound, expire after the configured lifetime, and are evicted in insertion order. A
  * bounded tombstone set preserves useful failure reasons without retaining resolved protocol data.
+ *
+ * @constructor Set positive entry, lifetime and termination-history limits. Use a private wallet scope and unpredictable tokens.
  */
 public class PreviewSessionStore<T>(
     private val sessionName: String,
@@ -76,6 +91,7 @@ public class PreviewSessionStore<T>(
         require(tombstoneCapacity > 0) { "Preview session tombstone capacity must be positive" }
     }
 
+    /** Retains [value] in [walletId] until consumption, dismissal, expiry or eviction and returns its private token. */
     suspend fun create(walletId: String, value: T): String = mutex.withLock {
         require(walletId.isNotBlank()) { "Preview session wallet ID must not be blank" }
         val currentTime = now()
@@ -141,8 +157,12 @@ public class PreviewSessionStore<T>(
         }
     }
 
-    /** Presentation submission with cancellation/expiry checks after preparing consent. */
-    internal suspend fun <R> usePreparedRetainingOnFailure(walletId: String, id: String, block: suspend (T) -> R): R =
+    /**
+     * Runs a presentation under an exclusive, cancellable lease. Success consumes the preview.
+     * Discard or expiry cancels the operation and prevents its result from escaping. Other failures
+     * retain the preview. The caller must guard irreversible work, such as an attempted signature.
+     */
+    public suspend fun <R> usePreparedRetainingOnFailure(walletId: String, id: String, block: suspend (T) -> R): R =
         use(walletId, id, consumeOnSuccess = true, consumeOnFailure = false, block = block)
 
     /** Replaces an unfinished preparation, retaining the pending submission. Signing is never interrupted. */
@@ -163,9 +183,9 @@ public class PreviewSessionStore<T>(
     suspend fun <R> useOnce(walletId: String, id: String, validate: (T) -> Unit = {}, block: suspend (T) -> R): R =
         use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true, validate = validate, block = block)
 
-    internal suspend fun <R> useStatusReviewedOnce(walletId: String, id: String, block: suspend (T) -> R): R =
+    internal suspend fun <R> useStatusReviewedOnce(walletId: String, id: String, validate: (T) -> Unit = {}, block: suspend (T) -> R): R =
         use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true,
-            retainOnFailure = { it is CredentialStatusReviewChangedException }, block = block)
+            retainOnFailure = { it is CredentialStatusReviewChangedException || it is PresentationReviewChangedException }, validate = validate, block = block)
 
     private suspend fun <R> use(
         walletId: String,

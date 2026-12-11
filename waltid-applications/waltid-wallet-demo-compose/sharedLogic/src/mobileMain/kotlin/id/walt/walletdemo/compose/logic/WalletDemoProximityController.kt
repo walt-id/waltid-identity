@@ -1,38 +1,45 @@
 package id.walt.walletdemo.compose.logic
 
-import id.walt.wallet2.mobile.ProximityConnectedRoute
-import id.walt.wallet2.mobile.ProximityEngagement
-import id.walt.wallet2.mobile.ProximityEngagementMethod
-import id.walt.wallet2.mobile.ProximityAction
-import id.walt.wallet2.mobile.ProximityActionResult
-import id.walt.wallet2.mobile.ProximityActionType
-import id.walt.wallet2.mobile.ProximityApproval
-import id.walt.wallet2.mobile.ProximityPreparationResult
-import id.walt.wallet2.mobile.ProximityPreparedSharing
-import id.walt.wallet2.mobile.ProximitySharingPlan
-import id.walt.wallet2.mobile.ProximityCapabilities
-import id.walt.wallet2.mobile.ProximityBleBearerPolicy
-import id.walt.wallet2.mobile.ProximityBleConfiguration
-import id.walt.wallet2.mobile.ProximityBleRoles
-import id.walt.wallet2.mobile.ProximityConfiguration
-import id.walt.wallet2.mobile.ProximityDocumentSubmission
-import id.walt.wallet2.mobile.ProximityElementReference
-import id.walt.wallet2.mobile.ProximityError
-import id.walt.wallet2.mobile.ProximityErrorCategory
-import id.walt.wallet2.mobile.ProximityHostActionResult
-import id.walt.wallet2.mobile.ProximitySessionConfiguration
-import id.walt.wallet2.mobile.ProximityNfcHandover
-import id.walt.wallet2.mobile.ProximityNfcRetrievalConfiguration
-import id.walt.wallet2.mobile.ProximityRemediationAction
-import id.walt.wallet2.mobile.ProximityRetrievalOptions
-import id.walt.wallet2.mobile.ProximityReview
-import id.walt.wallet2.mobile.ProximityReviewId
-import id.walt.wallet2.mobile.ProximityRecovery
-import id.walt.wallet2.mobile.ProximityReaderTrustSettings
-import id.walt.wallet2.mobile.ProximitySession
-import id.walt.wallet2.mobile.ProximityState
-import id.walt.wallet2.mobile.ProximitySubmission
-import id.walt.wallet2.mobile.legalActions
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.dn.DistinguishedName
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustEvaluator
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
+import kotlinx.io.bytestring.ByteString
+import kotlin.io.encoding.Base64
+
+import id.walt.wallet2.mobile.proximity.ProximityConnectedRoute
+import id.walt.wallet2.mobile.proximity.ProximityEngagement
+import id.walt.wallet2.mobile.proximity.ProximityEngagementMethod
+import id.walt.wallet2.mobile.proximity.ProximityAction
+import id.walt.wallet2.mobile.proximity.ProximityActionResult
+import id.walt.wallet2.mobile.proximity.ProximityActionType
+import id.walt.wallet2.mobile.proximity.ProximityApproval
+import id.walt.wallet2.mobile.proximity.ProximityPreparationResult
+import id.walt.wallet2.mobile.proximity.ProximityPreparedSharing
+import id.walt.wallet2.mobile.proximity.ProximitySharingPlan
+import id.walt.wallet2.mobile.proximity.ProximityCapabilities
+import id.walt.wallet2.mobile.proximity.ProximityBleBearerPolicy
+import id.walt.wallet2.mobile.proximity.ProximityBleConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityBleRoles
+import id.walt.wallet2.mobile.proximity.ProximityConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityDocumentSubmission
+import id.walt.wallet2.mobile.proximity.ProximityElementReference
+import id.walt.wallet2.mobile.proximity.ProximityError
+import id.walt.wallet2.mobile.proximity.ProximityErrorCategory
+import id.walt.wallet2.mobile.proximity.ProximityHostActionResult
+import id.walt.wallet2.mobile.proximity.ProximitySessionConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityNfcHandover
+import id.walt.wallet2.mobile.proximity.ProximityNfcRetrievalConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityRemediationAction
+import id.walt.wallet2.mobile.proximity.ProximityRetrievalOptions
+import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.wallet2.mobile.proximity.ProximityReviewId
+import id.walt.wallet2.mobile.proximity.ProximityRecovery
+import id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustSettings
+import id.walt.wallet2.mobile.proximity.ProximitySession
+import id.walt.wallet2.mobile.proximity.ProximityState
+import id.walt.wallet2.mobile.proximity.ProximitySubmission
+import id.walt.wallet2.mobile.proximity.legalActions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +73,8 @@ data class WalletDemoProximityUiState(
     val active: Boolean = false,
     val closing: Boolean = false,
     val sessionState: ProximityState? = null,
+    val sentResponses: Int = 0,
+    val deliveryUncertain: Boolean = false,
     val selections: List<WalletDemoProximityDocumentSelection> = emptyList(),
     val continueAfterResponse: Boolean = false,
     val hostActionInProgress: ProximityRemediationAction? = null,
@@ -109,6 +118,9 @@ data class WalletDemoProximityUiState(
             else -> null
         }
 
+    val displayedReview: ProximityReview?
+        get() = review ?: (sessionState as? ProximityState.Completed)?.receipt?.review ?: preparedSharing?.review
+
     val displayedCredentialIds: Set<String>
         get() {
             if (review != null) return selections.mapTo(mutableSetOf()) { it.credentialId }
@@ -148,19 +160,25 @@ data class WalletDemoProximityUiState(
         get() = sessionState.isTerminal()
 }
 
-/** Resolves the stored values displayed in a nearby review or receipt. */
+/** Render the approved snapshot. A later store read may supply optional display metadata only. */
 suspend fun loadProximityCredentialDetails(
+    review: ProximityReview,
     ids: Set<String>,
     read: suspend (String) -> WalletDemoCredential?,
 ): Map<String, CredentialDetails> = buildMap {
+    val options = review.documents.flatMap { it.credentialOptions }.associateBy { it.credentialId }
     for (id in ids) {
-        try {
-            read(id)?.let { put(id, it.toCredentialDetails()) }
+        val option = options[id] ?: continue
+        val claims = review.issuerClaimsJson[id] ?: continue
+        val metadata = try {
+            read(id)?.metadataJson
         } catch (cause: CancellationException) {
             throw cause
         } catch (_: Exception) {
-            // Other candidates can still be reviewed when this credential is unavailable.
+            null
         }
+        put(id, WalletDemoCredential(id, "mso_mdoc", option.issuer, label = option.label ?: "mDL",
+            credentialDataJson = claims, metadataJson = metadata).toCredentialDetails())
     }
 }
 
@@ -199,12 +217,43 @@ class WalletDemoProximityController(
     private var generation: Long = 0
     private var engagementLaunched = false
 
+    private fun readConfiguration(): ProximityConfiguration? = try {
+        val configured = readerTrustSettingsProvider().applyTo(profileProvider().configuration())
+        configured.copy(readerTrustEvaluator = ProximityReaderTrustEvaluator { evidence ->
+            val decision = configured.readerTrustEvaluator.evaluate(evidence)
+            if (decision.state != ProximityReaderTrustState.ValidButUntrusted || decision.displayName != null) decision
+            else {
+                // A verified signing leaf may supply a name even when its issuer is not trusted.
+                val name = runCatching {
+                    val der = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(evidence.certificateChainDerBase64Url.first())
+                    val leaf = X509CertificateUtil.parseCertificateDerEncoded(ByteString(der))
+                    DistinguishedName.ofString(leaf.data.subjectDn).rdnList.flatten().singleOrNull { it.type.name == "cn" }?.value
+                }.getOrNull()?.takeIf(String::isNotBlank)
+                decision.copy(displayName = name)
+            }
+        })
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        val error = ProximityError(
+            category = ProximityErrorCategory.Trust,
+            code = "reader_settings_unavailable",
+            message = "Check Reader authentication in Settings before starting nearby sharing.",
+            recovery = ProximityRecovery.StartNewSession,
+        )
+        if (session == null) {
+            dismiss()
+            mutableState.value = initialUiState().copy(active = true, sessionState = ProximityState.Failed(error), actionError = error)
+        } else {
+            mutableState.update { it.copy(actionError = error) }
+        }
+        null
+    }
+
     fun start() {
         if (mutableState.value.active) return
         val mode = approvalModeProvider()
-        val configuration = readerTrustSettingsProvider().applyTo(
-            profileProvider().configuration()
-        ).copy(approval = mode.toApproval())
+        val configuration = readConfiguration()?.copy(approval = mode.toApproval()) ?: return
         generation += 1
         val startGeneration = generation
         pendingConfiguration = configuration
@@ -443,10 +492,29 @@ class WalletDemoProximityController(
                 mutableState.update { it.copy(closing = false, actionError = result.error) }
                 return@launch
             }
-            dismiss(resetUi = false)
-            val closingGeneration = generation
+            finishClose(reportDelivery = !current.isTerminal)
+        }
+    }
+
+    private fun finishClose(reportDelivery: Boolean) {
+        val shown = mutableState.value
+        val terminal = shown.takeIf { it.isTerminal }?.sessionState
+        val currentSession = session
+        dismiss(resetUi = false)
+        val closingGeneration = generation
+        scope.launch(dispatcher) {
             withContext(NonCancellable) { closingJob?.join() }
-            if (generation == closingGeneration) mutableState.value = initialUiState()
+            if (generation != closingGeneration) return@launch
+            val delivery = currentSession?.delivery
+            val sent = delivery?.receipts?.size ?: 0
+            val uncertain = delivery?.unconfirmedExchange != null
+            val changed = sent != shown.sentResponses || uncertain != shown.deliveryUncertain
+            mutableState.value = if ((reportDelivery || changed) && (sent > 0 || uncertain)) {
+                initialUiState().copy(
+                    active = true, sessionState = terminal ?: ProximityState.Cancelled,
+                    sentResponses = sent, deliveryUncertain = uncertain,
+                )
+            } else initialUiState()
         }
     }
 
@@ -469,7 +537,8 @@ class WalletDemoProximityController(
     fun handleLifecycleInterruption() {
         if (systemPresentationActive()) return
         val current = mutableState.value
-        if (current.preparedSharing != null) { dismiss(); return }
+        if (current.closing) return
+        if (current.preparedSharing != null) { finishClose(reportDelivery = true); return }
         if (current.hostActionInProgress == null &&
             current.sessionState !is ProximityState.CheckingPrerequisites
         ) {
@@ -516,7 +585,7 @@ class WalletDemoProximityController(
         if (!mutableState.value.isTerminal) return
         if (effectiveConfiguration?.approval is ProximityApproval.Prepared && reviewRecentRequest()) return
         val mode = approvalModeProvider()
-        val configuration = readerTrustSettingsProvider().applyTo(profileProvider().configuration())
+        val configuration = readConfiguration() ?: return
         mutableState.update { it.copy(approvalMode = mode) }
         replaceSession(configuration.copy(approval = mode.toApproval()))
     }
@@ -542,8 +611,7 @@ class WalletDemoProximityController(
         if (!current.active || current.closing || current.preparedSharing != null || current.hostActionInProgress != null ||
             (current.sessionState != null && current.sessionState !is ProximityState.EngagementReady &&
                 !awaitingChoiceOrPrerequisite && !current.refreshingEngagement)) return
-        val configuration = readerTrustSettingsProvider().applyTo(profileProvider().configuration())
-            .copy(approval = mode.toApproval())
+        val configuration = readConfiguration()?.copy(approval = mode.toApproval()) ?: return
         val sameTransport = previous.session == configuration.session
         if (sameTransport && current.approvalMode == mode) return
         mutableState.update { it.copy(approvalMode = mode) }
@@ -674,6 +742,7 @@ class WalletDemoProximityController(
         currentCoroutineContext().isActive && generation == expectedGeneration && mutableState.value.active
 
     private fun publish(sessionState: ProximityState) {
+        val delivery = session?.delivery
         mutableState.update { current ->
             val reviewForNewExchange = when (sessionState) {
                 is ProximityState.ReviewRequired -> sessionState.review
@@ -682,6 +751,8 @@ class WalletDemoProximityController(
             }?.takeIf { current.review?.reviewId != it.reviewId }
             current.copy(
                 sessionState = sessionState,
+                sentResponses = delivery?.receipts?.size ?: 0,
+                deliveryUncertain = delivery?.unconfirmedExchange != null && sessionState.isTerminal(),
                 pendingReviewId = current.pendingReviewId.takeIf {
                     (sessionState as? ProximityState.ReviewRequired)?.review?.reviewId == it
                 },

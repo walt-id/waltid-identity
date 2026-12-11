@@ -705,13 +705,22 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
 
         XCTAssertTrue(app.buttons["issuance-done"].waitForExistence(timeout: credentialOperationTimeout), app.debugDescription)
+        // A first-use registration prompt can otherwise interrupt the next launch.
+        allowIdentityDocumentRegistrationIfRequested()
+        waitForIdleResultDismissal(app)
+        let cards = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 20))
+        let savedID = cards.firstMatch.identifier
         XCTAssertFalse(app.staticTexts["No credentials"].exists)
 
         app.terminate()
-        try await Task.sleep(nanoseconds: 2_000_000_000)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
 
         ui.launchExpectingLoginAndUnlock(environment: environment, walletReadyTimeout: walletReadyTimeout)
         XCTAssertFalse(app.staticTexts["No credentials"].exists, "Credentials did not persist across app restart")
+        XCTAssertTrue(cards.matching(identifier: savedID).firstMatch.waitForExistence(timeout: 20),
+            "The same credential must be available after restart")
     }
 
     private func publicDemoScenario() throws -> DemoCredentialScenario {
@@ -758,9 +767,13 @@ final class WalletIdentitySetupUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
         XCTAssertTrue(did.hasPrefix("did:jwk:"))
         app.buttons["wallet.settingsSigningKey"].tap()
-        let receipt = app.staticTexts["Saved on this device. Delivery to another device is not confirmed."]
+        let accepted = " accepted a local copy. Delivery to another device is unconfirmed."
+        let receipt = app.staticTexts.matching(NSPredicate(
+            format: "label == %@", "iCloud Keychain" + accepted
+        )).firstMatch
         for _ in 0..<5 where !receipt.isHittable { app.swipeUp() }
         XCTAssertTrue(receipt.exists)
+        let provider = "iCloud Keychain"
         capture("backup-receipt", app: app)
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
@@ -844,8 +857,13 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(delete.exists)
         delete.tap()
         app.buttons["Delete key backup"].tap()
-        let removed = app.staticTexts["Backup deletion requested. Keys already restored on other devices are not deleted."]
+        let removed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
+            "\(provider) accepted the deletion locally. Other devices may still hold copies.")).firstMatch
         XCTAssertTrue(removed.waitForExistence(timeout: 20))
+        let earlier = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Backup details")).firstMatch
+        for _ in 0..<5 where !earlier.isHittable { app.swipeDown() }
+        earlier.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Signing key restored from \(provider).")).firstMatch.waitForExistence(timeout: 5))
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")
@@ -886,7 +904,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 30), "Wallet ready")
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsSigningKey"].tap()
-        let recovery = app.staticTexts["No key backup submitted."]
+        let recovery = app.staticTexts["No key backup recorded here."]
         for _ in 0..<4 where !recovery.isHittable { app.swipeUp() }
         XCTAssertTrue(recovery.waitForExistence(timeout: 10))
         let active = XCTAttachment(screenshot: app.screenshot())
@@ -915,10 +933,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["wallet.settingsPublicJwk"].waitForExistence(timeout: 3))
         capture("technical-expanded", app: app)
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
-        ui.tapButton(identifier: "wallet.settingsDigitalCredentialsApi", fallbackLabel: "Digital Credentials API")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.settingsShowDcApiPreview"].waitForExistence(timeout: 5))
-        capture("digital-credentials-api", app: app)
-        ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.settingsDigitalCredentialsApi"].exists)
         ui.tapButton(identifier: "wallet.settingsProximityPresentation", fallbackLabel: "Nearby sharing")
         capture("nearby-sharing", app: app)
         ui.tapButton(identifier: "wallet.settingsReaderAuthentication", fallbackLabel: "Reader authentication")

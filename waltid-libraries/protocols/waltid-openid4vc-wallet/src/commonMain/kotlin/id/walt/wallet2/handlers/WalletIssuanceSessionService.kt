@@ -3,7 +3,6 @@ package id.walt.wallet2.handlers
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
-import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.selectJwsAlgorithm
 import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.KeyUseAuthorizationException
@@ -11,47 +10,39 @@ import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
-import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
+import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationSigningAlgorithms
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.wallet2.walletprovider.WalletProviderAuthenticationException
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
-import id.walt.openid4vci.offers.CredentialOffer
-import id.walt.openid4vci.proofs.ProofType
 import id.walt.openid4vci.requests.notification.NotificationEvent
-import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.wallet2.data.*
 import id.walt.wallet2.trust.IssuerNotTrustedException
-import id.walt.webdatafetching.WebDataFetcher
-import id.walt.webdatafetching.WebDataFetcherId
+import id.walt.wallet2.handlers.WalletIssuanceOfferReview.PreparedCredential
+import id.walt.wallet2.walletprovider.WalletProviderHttpClient
+import id.walt.wallet2.issuance.receiptOrigin
+import id.walt.wallet2.walletprovider.WalletUnitRevokedException
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
-import id.waltid.openid4vci.wallet.attestation.ClientAttestationHeaders
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext
+import id.waltid.openid4vci.wallet.attestation.ClientAttestationHeaders
 import id.waltid.openid4vci.wallet.attestation.WalletAttestationChallengeRequestError
 import id.waltid.openid4vci.wallet.attestation.WalletAttestationChallengeRequestException
 import id.waltid.openid4vci.wallet.authorization.AuthorizationRequestBuilder
-import id.waltid.openid4vci.wallet.authorization.PushedAuthorizationRequestExecutor
-import id.waltid.openid4vci.wallet.authorization.RetryablePushedAuthorizationRequestException
 import id.waltid.openid4vci.wallet.authorization.AuthorizationResponseParser
-import id.waltid.openid4vci.wallet.dpop.DPOP_HEADER
-import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_ATTEMPTS
-import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE
+import id.waltid.openid4vci.wallet.authorization.PushedAuthorizationRequestExecutor
+import id.waltid.openid4vci.wallet.credential.CredentialEncryption
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
+import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
+import id.waltid.openid4vci.wallet.credential.validateCredentialResponse
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_HEADER
-import id.waltid.openid4vci.wallet.dpop.USE_DPOP_NONCE
-import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver
-import id.waltid.openid4vci.wallet.metadata.LocalizedMetadata
-import id.waltid.openid4vci.wallet.metadata.MetadataSignerTrustType
-import id.waltid.openid4vci.wallet.metadata.OfferedCredentialResolver
-import id.waltid.openid4vci.wallet.metadata.ResolvedCredentialIssuerMetadata
+import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.waltid.openid4vci.wallet.nonce.NonceRequestError
 import id.waltid.openid4vci.wallet.nonce.NonceRequestException
 import id.waltid.openid4vci.wallet.oauth.ClientConfiguration
 import id.waltid.openid4vci.wallet.oauth.PKCEManager
-import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
-import id.waltid.openid4vci.wallet.offer.CredentialOfferResolver
 import id.waltid.openid4vci.wallet.token.DPoPProofFactory
 import id.waltid.openid4vci.wallet.token.TokenRequestBuilder
 import id.waltid.openid4vci.wallet.token.TokenRequestException
@@ -61,402 +52,47 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
-import id.waltid.openid4vci.wallet.credential.CredentialEncryption
-import id.waltid.openid4vci.wallet.credential.acceptCredentialResponse
-import id.waltid.openid4vci.wallet.credential.isApplicationJwt
-import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
-import id.waltid.openid4vci.wallet.credential.validateCredentialResponse
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
-import kotlin.time.Clock
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 private val log = KotlinLogging.logger {}
 private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
-
-/** Grant selected for a resolved issuance session. */
-@Serializable
-enum class WalletIssuanceGrant {
-    PRE_AUTHORIZED_CODE,
-    AUTHORIZATION_CODE,
-}
-
-/** Typed transaction-code requirement from a pre-authorized offer. */
-@Serializable
-data class WalletIssuanceTransactionCode(
-    val inputMode: String?,
-    val length: Int?,
-    val descriptionText: String?,
-)
-
-/** Issuer display information safe for an app review screen. */
-@Serializable
-data class WalletIssuanceIssuerPreview(
-    val identifier: String,
-    val name: String?,
-    val locale: String?,
-    val logoUri: String?,
-    val logoAltText: String?,
-    /** Whether the issuer metadata was unsigned or verified signed metadata. */
-    val metadataProvenance: WalletIssuanceMetadataProvenance,
-)
-
-/** Verification provenance of issuer metadata retained by an issuance session. */
-@Serializable
-sealed interface WalletIssuanceMetadataProvenance {
-    /** Metadata was received as an unsigned JSON document. */
-    @Serializable
-    data object Unsigned : WalletIssuanceMetadataProvenance
-
-    /** Metadata was received in a JWS verified by the configured trust resolver. */
-    @Serializable
-    data class Signed(
-        /** Exact compact JWS returned by the issuer. */
-        val compactJwt: String,
-        /** JWS algorithm verified by the configured trust resolver. */
-        val algorithm: String,
-        /** Identifier of the trusted verification key, as reported by the trust resolver. */
-        val keyId: String?,
-        /** Authority relationship established by the trust resolver. */
-        val trustType: MetadataSignerTrustType,
-    ) : WalletIssuanceMetadataProvenance
-}
-
-/** Offered credential information safe for an app review screen. */
-@Serializable
-data class WalletIssuanceCredentialPreview(
-    val configurationId: String,
-    val format: String,
-    val name: String?,
-    val descriptionText: String?,
-    val logoUri: String?,
-    val logoAltText: String? = null,
-    val backgroundColor: String? = null,
-    val backgroundImageUri: String? = null,
-    val textColor: String? = null,
-    val vct: String? = null,
-    val doctype: String? = null,
-)
-
-/** Typed offer preview retained by the issuance session. */
-@Serializable
-data class WalletIssuanceOfferPreview(
-    val grant: WalletIssuanceGrant,
-    val issuer: WalletIssuanceIssuerPreview,
-    val credentials: List<WalletIssuanceCredentialPreview>,
-    val transactionCode: WalletIssuanceTransactionCode?,
-)
-
-/** Non-secret PKCE metadata bound to an authorization-code session. */
-@Serializable
-data class WalletIssuancePkceState(
-    val codeChallenge: String,
-    val codeChallengeMethod: String,
-)
-
-/** Browser request and callback binding for an authorization-code session. */
-@Serializable
-data class WalletIssuanceAuthorization(
-    val url: String,
-    val state: String,
-    val redirectUri: String,
-    val pkce: WalletIssuancePkceState,
-    val pushedAuthorizationRequestUsed: Boolean,
-    val requestUriExpiresAtEpochMilliseconds: Long? = null,
-)
-
-/** Public handle returned by [WalletIssuanceSessionService.start]. */
-@Serializable
-data class WalletIssuanceSession(
-    val id: String,
-    val offer: WalletIssuanceOfferPreview,
-)
-
-/** Batch-aware review of a session, sharing the released offer preview. */
-@Serializable
-data class WalletIssuanceBatchSession(
-    val id: String,
-    val offer: WalletIssuanceOfferPreview,
-    val batchSize: Int? = null,
-    /** Ordered/localized display metadata by configuration ID, using the stored credential sidecar shape. */
-    val credentialDisplayMetadata: Map<String, String> = emptyMap(),
-)
-
-/** Input used to start either supported grant from one offer. */
-@Serializable
-data class WalletIssuanceSessionRequest(
-    override val offerUrl: Url? = null,
-    override val offerJson: JsonObject? = null,
-    val key: DirectSerializedKey? = null,
-    val keyId: String? = null,
-    val did: String? = null,
-    val clientId: String = "eudiw-abca",
-    val redirectUri: Url = Url("openid://"),
-    /**
-     * Manual token authentication; see [ReceiveCredentialRequest.tokenRequestHeaders]. Validated
-     * before session creation. PAR authenticates independently; issuer refusals retain the session
-     * outcome contract. A static manual PoP cannot be regenerated for automatic recovery.
-     */
-    val tokenRequestHeaders: Map<String, String> = emptyMap(),
-    val credentialIssuer: String? = null,
-    val credentialConfigurationIds: List<String>? = null,
-) : CredentialOfferSource {
-    /** Retains the released constructor contract. */
-    constructor(
-        offerUrl: Url? = null,
-        offerJson: JsonObject? = null,
-        key: DirectSerializedKey? = null,
-        keyId: String? = null,
-        did: String? = null,
-        clientId: String = "eudiw-abca",
-        redirectUri: Url = Url("openid://"),
-        tokenRequestHeaders: Map<String, String> = emptyMap(),
-    ) : this(
-        offerUrl, offerJson, key, keyId, did, clientId, redirectUri, tokenRequestHeaders, credentialIssuer = null,
-        credentialConfigurationIds = null,
-    )
-
-    /** Retains the released copy contract and preserves the added fields. */
-    fun copy(
-        offerUrl: Url? = this.offerUrl,
-        offerJson: JsonObject? = this.offerJson,
-        key: DirectSerializedKey? = this.key,
-        keyId: String? = this.keyId,
-        did: String? = this.did,
-        clientId: String = this.clientId,
-        redirectUri: Url = this.redirectUri,
-        tokenRequestHeaders: Map<String, String> = this.tokenRequestHeaders,
-    ): WalletIssuanceSessionRequest = WalletIssuanceSessionRequest(
-        offerUrl, offerJson, key, keyId, did, clientId, redirectUri, tokenRequestHeaders,
-        credentialIssuer = this.credentialIssuer, credentialConfigurationIds = this.credentialConfigurationIds,
-    )
-
-    init {
-        if (credentialIssuer == null) checkOfferSource() else {
-            require(offerUrl == null && offerJson == null)
-            require(credentialIssuer.isNotBlank() && !credentialConfigurationIds.isNullOrEmpty())
-        }
-        require(clientId.isNotBlank()) { "clientId cannot be blank" }
-    }
-
-}
-
-/** Callback continuation supplied after the browser returns to the wallet. */
-@Serializable
-data class WalletIssuanceAuthorizationCallback(
-    val sessionId: String,
-    val callbackUri: String,
-)
-
-/** Wallet-local retention policy for uncompleted issuance sessions. */
-@Serializable
-data class WalletIssuanceSessionPolicy(
-    val reviewTtl: Duration = 10.minutes,
-    val authorizationCallbackTtl: Duration = 10.minutes,
-)
-
-/** Released public reference for a credential with a known requested configuration. */
-@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-@Serializable
-data class WalletDeferredCredential(
-    val id: String,
-    val credentialConfigurationId: String,
-    val intervalSeconds: Long?,
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
-    val credentialIdentifier: String? = null,
-) {
-    constructor(id: String, credentialConfigurationId: String, intervalSeconds: Long?) :
-        this(id, credentialConfigurationId, intervalSeconds, credentialIdentifier = null)
-
-    /** Retains the released copy contract without discarding the dataset identifier. */
-    fun copy(
-        id: String = this.id,
-        credentialConfigurationId: String = this.credentialConfigurationId,
-        intervalSeconds: Long? = this.intervalSeconds,
-    ): WalletDeferredCredential = WalletDeferredCredential(id, credentialConfigurationId, intervalSeconds, credentialIdentifier)
-
-    constructor(continuation: WalletIssuanceContinuation) : this(
-        continuation.id,
-        continuation.credentialConfigurationId ?: throw WalletIssuanceContinuationException(listOf(continuation)),
-        continuation.intervalSeconds,
-        continuation.credentialIdentifier,
-    )
-}
-
-/** Retained issuance work, including local-save recovery whose original configuration may be unknown. */
-@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-@Serializable
-data class WalletIssuanceContinuation(
-    val id: String,
-    val credentialConfigurationId: String? = null,
-    val intervalSeconds: Long? = null,
-    val credentialIdentifier: String? = null,
-    /** Current retained state when returned by [WalletIssuanceSessionService.listIssuanceContinuations]. */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
-    val status: WalletIssuanceContinuationStatus = WalletIssuanceContinuationStatus.UNRESOLVED,
-    /** Issuer display metadata only; never credential values or protocol continuation secrets. */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
-    val displayMetadataJson: String? = null,
-) {
-    constructor(deferred: WalletDeferredCredential) : this(
-        deferred.id, deferred.credentialConfigurationId, deferred.intervalSeconds, deferred.credentialIdentifier,
-    )
-}
-
-/** A presentation hint, not permission to bypass the checks performed by resumeDeferred. */
-@Serializable
-enum class WalletIssuanceContinuationStatus {
-    UNRESOLVED,
-    AWAITING_ISSUER,
-    AWAITING_LOCAL_SAVE,
-    REMOTE_OUTCOME_UNCERTAIN,
-    STORAGE_OUTCOME_UNCERTAIN,
-}
-
-/** The released configured-only listing cannot describe every retained local-save handle. */
-class WalletIssuanceContinuationException(val continuations: List<WalletIssuanceContinuation>) : Exception(
-    "Retained local-save work has no configuration metadata; use listIssuanceContinuations."
-)
-
-/** Stable failure categories returned without protocol secrets or response bodies. */
-@Serializable
-enum class WalletIssuanceErrorCode {
-    INVALID_SESSION,
-    INVALID_CALLBACK,
-    INVALID_INPUT,
-    AUTHORIZATION_FAILED,
-    ISSUER_METADATA,
-    ISSUER_RESPONSE,
-    NETWORK,
-    REMOTE_OUTCOME_UNCERTAIN,
-    STORAGE_OUTCOME_UNCERTAIN,
-    CRYPTO,
-    STORAGE,
-    PROTOCOL,
-
-    /** The wallet's issuance trust refused the issuer of a received credential. No credentials from this issuer response were stored. */
-    ISSUER_NOT_TRUSTED,
-
-    /**
-     * The wallet's issuance trust could not judge the issuer: its trust source is not configured, failed or gave no
-     * answer. No credentials from this issuer response were stored.
-     */
-    ISSUER_TRUST_UNAVAILABLE,
-}
-
-@Serializable
-data class WalletIssuanceError(
-    val code: WalletIssuanceErrorCode,
-    val message: String,
-    /** Whether the caller may submit the same reviewed offer again after this transition. */
-    val canRetryOffer: Boolean = false,
-) {
-    constructor(code: WalletIssuanceErrorCode, message: String) : this(code, message, false)
-
-    /** Preserves the released copy signature and the session's retry decision. */
-    fun copy(code: WalletIssuanceErrorCode = this.code, message: String = this.message): WalletIssuanceError =
-        WalletIssuanceError(code, message, canRetryOffer)
-}
-
-/** Terminal or pending result of an issuance-session transition. */
-@Serializable
-sealed interface WalletIssuanceOutcome {
-    val sessionId: String
-
-    @Serializable
-    @kotlinx.serialization.SerialName("stored")
-    data class Stored(
-        override val sessionId: String,
-        val credentialIds: List<String>,
-    ) : WalletIssuanceOutcome
-
-    @Serializable
-    @kotlinx.serialization.SerialName("deferred")
-    data class Deferred(
-        override val sessionId: String,
-        val storedCredentialIds: List<String>,
-        val credentials: List<WalletDeferredCredential>,
-    ) : WalletIssuanceOutcome
-
-    @Serializable
-    @kotlinx.serialization.SerialName("cancelled")
-    data class Cancelled(
-        override val sessionId: String,
-    ) : WalletIssuanceOutcome
-
-    @Serializable
-    @kotlinx.serialization.SerialName("failed")
-    data class Failed(
-        override val sessionId: String,
-        val error: WalletIssuanceError,
-        val storedCredentialIds: List<String> = emptyList(),
-        val deferredCredentials: List<WalletIssuanceContinuation> = emptyList(),
-        val failure: CredentialIssuanceFailure? = null,
-        /** Whether the holder can explicitly retry signing with this session ID. */
-        @OptIn(ExperimentalSerializationApi::class)
-        @EncodeDefault(EncodeDefault.Mode.NEVER)
-        val signingApprovalRequired: Boolean = false,
-    ) : WalletIssuanceOutcome {
-        init {
-            require(!signingApprovalRequired || !error.canRetryOffer) {
-                "An issuance offer cannot be resubmitted while signing approval is required"
-            }
-        }
-
-        constructor(
-            sessionId: String,
-            error: WalletIssuanceError,
-            storedCredentialIds: List<String> = emptyList(),
-            deferredCredentials: List<WalletIssuanceContinuation> = emptyList(),
-            failure: CredentialIssuanceFailure? = null,
-        ) : this(sessionId, error, storedCredentialIds, deferredCredentials, failure, signingApprovalRequired = false)
-
-        constructor(
-            sessionId: String,
-            error: WalletIssuanceError,
-            storedCredentialIds: List<String> = emptyList(),
-        ) : this(sessionId, error, storedCredentialIds, deferredCredentials = emptyList(), failure = null)
-
-        /** Retains the released copy contract and all newly retained progress. */
-        fun copy(
-            sessionId: String = this.sessionId,
-            error: WalletIssuanceError = this.error,
-            storedCredentialIds: List<String> = this.storedCredentialIds,
-        ): Failed = copy(sessionId, error, storedCredentialIds, deferredCredentials, failure, signingApprovalRequired)
-
-        fun copy(
-            sessionId: String = this.sessionId,
-            error: WalletIssuanceError = this.error,
-            storedCredentialIds: List<String> = this.storedCredentialIds,
-            deferredCredentials: List<WalletIssuanceContinuation> = this.deferredCredentials,
-            failure: CredentialIssuanceFailure? = this.failure,
-        ): Failed = copy(sessionId, error, storedCredentialIds, deferredCredentials, failure, signingApprovalRequired)
-    }
-}
 
 /**
  * Stateful OpenID4VCI 1.0 engine shared by pre-authorized and authorization-code grants.
  *
  * Protocol secrets stay behind the engine. Public handles contain review data and callback state,
  * while transitions are validated against an authoritative single-use record. A configured
- * [WalletIssuanceSessionStore] makes active and deferred continuations process-durable.
+ * [WalletIssuanceSessionStore] can retain active sessions and pending deliveries across restarts.
+ * Protect its contents and check the latest delivery listing for progress that remains in memory.
+ *
+ * @constructor Create a wallet-bound engine. Share `runtimeState` across callers coordinating the same wallet.
+ * If you also pass `sessionStore`, it must be the same instance held by that state.
+ * @param clientAttestation supplies client authentication lazily so local recovery can run before onboarding.
+ * @param canDelegateKeyAttestation reports whether a selected proof key could use a Wallet Provider unit.
+ * The review then asks for the unit's wallet client ID before the issuer-specific decision runs.
+ * @param metadataTrustResolver verifies signed issuer metadata. Apply the app's unsigned metadata policy at review.
+ * @param onEvent receives progress. Reconcile saved IDs and pending deliveries from the returned outcome.
+ * @param httpClient caller-owned transport. Close it after all engines using it finish.
+ * @param sessionPolicy sets the review and browser callback deadlines.
+ * @param now clock used for expiry and deferred polling.
+ * @param checkKeyPolicy validates any retained signing restriction against the current key.
+ * @param developmentHttpOrigins exact test origins allowed to use HTTP. Empty requires HTTPS. Null leaves transport policy to the caller.
  */
 class WalletIssuanceSessionService(
     private val wallet: Wallet,
-    private val attestationAssembler: ClientAttestationAssembler? = null,
+    clientAttestation: () -> ClientAttestationAssembler?,
     private val metadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
     private val onEvent: suspend (WalletSessionEvent) -> Unit = {},
     sessionStore: WalletIssuanceSessionStore? = null,
@@ -464,8 +100,27 @@ class WalletIssuanceSessionService(
     private val sessionPolicy: WalletIssuanceSessionPolicy = WalletIssuanceSessionPolicy(),
     private val now: () -> Instant = { Clock.System.now() },
     runtimeState: WalletIssuanceSessionState?,
+    /** Checks the host's retained restriction against the current key. Must reject unknown policies. */
+    private val checkKeyPolicy: (suspend (keyId: String, policy: String) -> Unit)? = null,
+    /** Mobile hosts pass an empty set for HTTPS only. Null preserves transport selection for server wallets. */
+    developmentHttpOrigins: Set<String>? = null,
+    /** Request a wallet client ID for attested targets when an issuer-specific decision can delegate to a unit. */
+    private val canDelegateKeyAttestation: () -> Boolean = { false },
 ) : AutoCloseable {
-    /** Creates an engine with its own runtime state; retains the released constructor contract. */
+    /** Shares the supplied runtime with other engines for this wallet. A null state creates a private runtime. */
+    constructor(
+        wallet: Wallet,
+        attestationAssembler: ClientAttestationAssembler? = null,
+        metadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
+        onEvent: suspend (WalletSessionEvent) -> Unit = {},
+        sessionStore: WalletIssuanceSessionStore? = null,
+        httpClient: HttpClient? = null,
+        sessionPolicy: WalletIssuanceSessionPolicy = WalletIssuanceSessionPolicy(),
+        now: () -> Instant = { Clock.System.now() },
+        runtimeState: WalletIssuanceSessionState?,
+    ) : this(wallet, { attestationAssembler }, metadataTrustResolver, onEvent, sessionStore, httpClient, sessionPolicy, now, runtimeState)
+
+    /** Creates an engine with a private runtime. Pass the same protected store on reopen to recover persisted work. */
     constructor(
         wallet: Wallet,
         attestationAssembler: ClientAttestationAssembler? = null,
@@ -477,10 +132,81 @@ class WalletIssuanceSessionService(
         now: () -> Instant = { Clock.System.now() },
     ) : this(wallet, attestationAssembler, metadataTrustResolver, onEvent, sessionStore, httpClient, sessionPolicy, now, null)
 
+    private val attestationAssembler by lazy(clientAttestation)
     private val runtime = (runtimeState ?: WalletIssuanceSessionState(wallet.id, sessionStore)).also {
         require(sessionStore == null || sessionStore === it.store) { "Conflicting issuance stores" }
     }
     private val sessionStore = runtime.store
+    private val resultStore = runtime.store?.takeIf { runtime.retainResults }
+
+    /**
+     * Reads the original grant result and the latest result of each separately resumed delivery.
+     * Results expire 24 hours after their last update. An empty list can mean no recorded attempt,
+     * expiry or disabled retention. Reading never invokes the issuer or replays a local save.
+     */
+    suspend fun recentResults(sessionId: String): List<WalletIssuanceReceipt> {
+        ensureOpen()
+        val records = resultStore?.list() ?: return emptyList()
+        val cutoff = nowEpochMilliseconds() - receiptLifetime.inWholeMilliseconds
+        val deliveries = records.filter {
+            it.sessionId == sessionId && it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL
+        }.associateBy { it.id }
+        val results = mutableListOf<WalletIssuanceReceipt>()
+        for (record in records) {
+            if (record.kind != WalletIssuanceSessionRecordKind.RESULT) continue
+            if (record.updatedAtEpochMilliseconds <= cutoff) {
+                runtime.compareAndSet(record, null)
+            } else if (record.sessionId == sessionId) {
+                results += reconcileLocalWrite(record, deliveries)
+            }
+        }
+        return results.sortedBy { it.deliveryId }
+    }
+
+    // A store can commit and then throw, or the process can stop before the ID checkpoint.
+    private suspend fun reconcileLocalWrite(
+        record: WalletIssuanceSessionRecord,
+        deliveries: Map<String, WalletIssuanceSessionRecord>,
+        finish: Boolean = false,
+    ): WalletIssuanceReceipt {
+        val checkpoint = json.decodeFromString<StoredIssuanceResult>(record.payload)
+        val receipt = checkpoint.receipt
+        val id = checkpoint.writing ?: return receipt
+        val delivery = deliveries[deferredRecordId(id)] ?: return receipt
+        val content = json.decodePersistedDeferred(delivery).content as? PersistedDeferredContent.Received ?: return receipt
+        val saved = receipt.storedCredentialIds.toMutableSet()
+        // A conflicting card prevents retry, but must not prevent explicit abandonment.
+        for (entry in content.credentials) if (alreadyStored(entry, requireMatch = !finish)) saved += entry.id
+        val result = receipt.copy(storedCredentialIds = saved.toList())
+        if (finish || result != receipt) {
+            val updated = StoredIssuanceResult(result, id.takeUnless { finish })
+            // Readback must neither extend retention nor overwrite a newer owner's result.
+            check(resultStore?.get(delivery.id) == delivery) { "Delivery changed during recovery" }
+            check(runtime.compareAndSet(record, record.copy(payload = json.encodeToString(updated)))) {
+                "Issuance result changed during recovery"
+            }
+        }
+        return result
+    }
+
+    // Freeze the previous operation's known IDs before discarding its evidence or writing under a new owner.
+    private suspend fun finishLocalWrite(id: String, delivery: WalletIssuanceSessionRecord) {
+        val store = resultStore ?: return
+        val cutoff = nowEpochMilliseconds() - receiptLifetime.inWholeMilliseconds
+        for (owner in listOf(null, id)) {
+            val record = store.get(resultRecordId(delivery.sessionId, owner)) ?: continue
+            if (record.updatedAtEpochMilliseconds > cutoff) {
+                reconcileLocalWrite(record, mapOf(delivery.id to delivery), finish = true)
+            }
+        }
+    }
+
+    private suspend fun alreadyStored(expected: StoredCredential, requireMatch: Boolean = true): Boolean {
+        val found = wallet.findCredential(expected.id) ?: return false
+        val matches = found.boundContent() == expected.boundContent()
+        check(matches || !requireMatch) { "Stored credential differs from this delivery" }
+        return matches
+    }
 
     init {
         require(runtime.walletId == wallet.id) { "Issuance state belongs to a different wallet" }
@@ -490,11 +216,14 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private val ownedFetcher = if (httpClient == null) WebDataFetcher(WebDataFetcherId.WALLET2_ISSUANCE_HANDLER) else null
-    private val httpClient = httpClient ?: requireNotNull(ownedFetcher).httpClient
+    private val endpoints = developmentHttpOrigins?.let(::IssuanceEndpointPolicy)
+    private val ownedFetcher = if (httpClient == null) newIssuanceFetcher() else null
+    private val baseClient = httpClient ?: requireNotNull(ownedFetcher).httpClient
+    private val httpClient = endpoints?.client(baseClient) ?: baseClient
 
     /** Releases the transport created by this service. Persisted continuations can be reopened by another wallet. */
     override fun close() {
+        if (httpClient !== baseClient) httpClient.close()
         ownedFetcher?.close()
     }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -512,36 +241,76 @@ class WalletIssuanceSessionService(
     suspend fun start(
         request: WalletIssuanceSessionRequest,
         preferredLocales: List<String> = emptyList(),
-    ): WalletIssuanceSession = startSession(request, preferredLocales).public
+    ): WalletIssuanceSession = startSession(request.offerRequest(), preferredLocales, request.clientId, request.redirectUri.toString()).public
 
     /** Starts the same retained session and also exposes the issuer's batch capability. */
     suspend fun startBatch(
         request: WalletIssuanceSessionRequest,
         preferredLocales: List<String> = emptyList(),
-    ): WalletIssuanceBatchSession = startSession(request, preferredLocales).toBatchSession()
+    ): WalletIssuanceBatchSession = startSession(request.offerRequest(), preferredLocales, request.clientId, request.redirectUri.toString()).toBatchSession()
 
-    private fun ActiveSession.toBatchSession(): WalletIssuanceBatchSession = WalletIssuanceBatchSession(
-        public.id, public.offer, resolved.issuerMetadata.metadata.batchCredentialIssuance?.batchSize,
-        credentialDisplayMetadata = resolved.offeredCredentials.mapNotNull { credential ->
-            storedCredentialDisplayMetadata(resolved.issuerMetadata.metadata, credential.credentialConfigurationId)
-                ?.let { credential.credentialConfigurationId to it.toString() }
-        }.toMap(),
+    /** Resolves the offer without requiring a browser registration or a pre-authorized client identity. */
+    suspend fun startBatch(
+        request: WalletIssuanceOfferRequest,
+        preferredLocales: List<String> = emptyList(),
+    ): WalletIssuanceBatchSession = startSession(request, preferredLocales, null, null).toBatchSession()
+
+    /** Resolves the selected authorization server and effective client identification before acceptance. */
+    suspend fun startOffer(
+        request: WalletIssuanceOfferRequest,
+        preferredLocales: List<String> = emptyList(),
+    ): WalletIssuanceOfferReview = startSession(request, preferredLocales, null, null).review()
+
+    private fun ActiveSession.review() = toOfferReview(
+        attestationAssembler != null,
+        canDelegateKeyAttestation() || wallet.attachedKeyAttestationProvider() is WalletProviderHttpClient,
     )
 
+    /** Returns the retained offer while it still awaits the holder's acceptance. */
+    suspend fun reviewBatch(sessionId: String): WalletIssuanceBatchSession? = reviewOffer(sessionId)?.session
+
+    /** Reopens the offer and evaluates client identification using this wallet's configured authentication. */
+    suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? {
+        val active = try {
+            loadActive(sessionId)
+        } catch (error: IssuanceStageException) {
+            if (error.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) throw IssuanceOutcomeUncertainException()
+            throw error
+        } ?: return null
+        return mutex.withLock {
+            if (sessions[sessionId] !== active) return@withLock null
+            if (active.state == SessionState.PROCESSING) throw IssuanceOutcomeUncertainException()
+            active.takeIf { it.state == SessionState.AWAITING_ACCEPTANCE }?.review()
+        }
+    }
+
+    /** Restores display context without consuming approval or making the offer acceptable again. */
+    suspend fun pendingSigning(sessionId: String): WalletIssuanceSigningReview? {
+        val active = loadActive(sessionId) ?: return null
+        return mutex.withLock {
+            if (sessions[sessionId] !== active || active.state != SessionState.AWAITING_SIGNATURE) return@withLock null
+            val proof = requireNotNull(active.pendingProof)
+            WalletIssuanceSigningReview(active.toBatchSession(), active.remainingTargets(proof.token).map {
+                PendingIssuanceTarget(it.target, it.selection.bindings.size)
+            })
+        }
+    }
+
     private suspend fun startSession(
-        request: WalletIssuanceSessionRequest,
+        request: WalletIssuanceOfferRequest,
         preferredLocales: List<String>,
+        clientId: String?,
+        redirectUri: String?,
     ): ActiveSession {
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         ensureOpen()
         val keyMaterial = resolveIssuanceKeyMaterial(request.key, request.keyId)
-        val resolved = resolve(request, preferredLocales, keyMaterial)
-        val grant = resolved.grantType
-            ?: error("Credential offer does not contain a supported grant")
+        checkPolicy(keyMaterial.keyId, request.requiredKeyPolicy)
+        val resolved = request.resolveSessionOffer(httpClient, metadataTrustResolver, preferredLocales, endpoints)
         val sessionId = Uuid.random().toString()
         val publicSession = WalletIssuanceSession(
             id = sessionId,
-            offer = resolved.toPreview(grant, preferredLocales),
+            offer = resolved.toPreview(preferredLocales),
         )
         val selectedKeyId = request.keyId ?: if (request.key == null) {
             keyMaterial.keyId.takeIf { it.isNotBlank() }
@@ -551,8 +320,12 @@ class WalletIssuanceSessionService(
             keyMaterial.keyId.takeIf { it.isNotBlank() }
         }
         val active = ActiveSession(
+            requiresReceiptTrust = wallet.receiptTrust != null,
+            requiresKeyAttestationResolver = wallet.hasKeyAttestationResolver(),
             public = publicSession,
             request = request,
+            clientId = clientId,
+            redirectUri = redirectUri,
             resolved = resolved,
             keyMaterial = keyMaterial,
             keyId = selectedKeyId,
@@ -617,14 +390,33 @@ class WalletIssuanceSessionService(
         sessionId: String,
         prepareCredentials: suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
         onCredentialsAccepted: () -> Unit,
+    ): WalletIssuanceAuthorization = beginAuthorization(sessionId, null, adaptPreparation(prepareCredentials), onCredentialsAccepted)
+
+    /** Binds the exact registered redirect and client at the accepted browser grant. */
+    suspend fun beginAuthorization(
+        sessionId: String,
+        registration: ClientConfiguration?,
+        prepareCredentials: suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>?,
+        onCredentialsAccepted: () -> Unit,
+        dedicatedAuthorizationServer: String? = null,
     ): WalletIssuanceAuthorization {
-        check(loadActive(sessionId)?.public?.offer?.grant == WalletIssuanceGrant.AUTHORIZATION_CODE) {
-            "Issuance session does not use the authorization-code grant"
-        }
-        val active = beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE)
-            ?: throw IllegalStateException("Issuance session is not awaiting acceptance")
+        val active = beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE, WalletIssuanceGrant.AUTHORIZATION_CODE)
+            ?: throw IllegalStateException("Issuance session is not awaiting browser acceptance")
+        val retry = active.selections != null
         try {
-            acceptSelections(active, prepareCredentials(active.toBatchSession(), active.selections?.map { it.selection }))
+            val client = registration ?: active.clientConfiguration()
+            val redirect = client.primaryRedirectUri
+            AuthorizationResponseParser.validateRedirectUri(redirect)
+            endpoints?.checkAuthorizationQuery(requireNotNull(active.resolved.authorizationServerMetadata.authorizationEndpoint))
+            require(dedicatedAuthorizationServer == null || dedicatedAuthorizationServer == active.resolved.authorizationServerMetadata.issuer) {
+                "The registered redirect belongs to a different authorization server"
+            }
+            if (registration != null && dedicatedAuthorizationServer == null) active.sharedRedirect = true
+            check(active.clientId == null || active.clientId == client.clientId) { "Issuance client changed" }
+            check(active.redirectUri == null || active.redirectUri == redirect) { "Issuance redirect changed" }
+            active.clientId = client.clientId
+            active.redirectUri = redirect
+            acceptSelections(active, prepareCredentials(active.review()))
             onCredentialsAccepted()
             persistActive(active)
             val authorization = buildAuthorization(active)
@@ -643,7 +435,7 @@ class WalletIssuanceSessionService(
             invalidateActiveSessionBestEffort(sessionId)
             throw error
         } catch (error: IllegalArgumentException) {
-            removeSession(sessionId)
+            if (retry) rollbackAuthorizationStart(active) else removeSession(sessionId)
             throw error
         } catch (error: Exception) {
             withContext(NonCancellable) {
@@ -667,21 +459,38 @@ class WalletIssuanceSessionService(
         transactionCode: String?,
         prepareCredentials: suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
         onCredentialsAccepted: () -> Unit,
+    ): WalletIssuanceOutcome = continuePreAuthorized(sessionId, transactionCode, null, adaptPreparation(prepareCredentials), onCredentialsAccepted)
+
+    /** Accepts a pre-authorized grant with the registered client when the server requires one. */
+    suspend fun continuePreAuthorized(
+        sessionId: String,
+        transactionCode: String?,
+        clientId: String?,
+        prepareCredentials: suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>?,
+        onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceOutcome {
         val active = try {
-            beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE)
+            beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE, WalletIssuanceGrant.PRE_AUTHORIZED_CODE)
         } catch (error: CancellationException) {
             throw error
-        } catch (_: ActiveSessionReadException) {
+        } catch (_: IssuanceSessionStorageException) {
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE, retry = IssuanceRetry.OFFER)
         } catch (error: IssuanceStageException) {
-            return failed(sessionId, error.code)
+            return failed(sessionId, error.code, message = error.publicMessage)
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance session '$sessionId' for pre-authorized issuance" }
+            log.error { "Could not load issuance session for pre-authorized issuance" }
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE)
         } ?: return invalidSession(sessionId)
         val grant = active.resolved.offer?.grants?.preAuthorizedCode
             ?: return failAndRemove(active, WalletIssuanceErrorCode.INVALID_SESSION)
+        if (clientId != null && (clientId.isBlank() || active.clientId?.let { it != clientId } == true)) {
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
+        }
+        val effectiveClientId = clientId ?: active.clientId
+        if (active.tokenRequiresClientId(attestationAssembler != null) && effectiveClientId == null) {
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
+        }
+        active.clientId = effectiveClientId
         val requirement = grant.txCode
         if (requirement != null && transactionCode.isNullOrBlank()) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
@@ -689,12 +498,14 @@ class WalletIssuanceSessionService(
         // OpenID4VCI 1.0 §6.3: a tx_code may only be sent when the offer's grant requested one.
         // Issuers now reject an unsolicited tx_code, so never forward one the offer did not ask for.
         val effectiveTransactionCode = transactionCode?.takeIf { requirement != null }
-        try {
-            acceptSelections(active, prepareCredentials(active.toBatchSession(), active.selections?.map { it.selection }))
-            onCredentialsAccepted()
+        val provider = try {
+            acceptSelections(active, prepareCredentials(active.review()))
+                .also { onCredentialsAccepted() }
         } catch (error: CancellationException) {
             withContext(NonCancellable) { restoreOffer(active) }
             throw error
+        } catch (_: WalletProviderRequiredException) {
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, WALLET_PROVIDER_REQUIRED_RECOVERY)
         } catch (_: IllegalArgumentException) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
         } catch (_: Exception) {
@@ -706,48 +517,54 @@ class WalletIssuanceSessionService(
             withContext(NonCancellable) { restoreOffer(active) }
             throw error
         } catch (error: Exception) {
-            log.error(error) { "Could not persist accepted issuance session '$sessionId'" }
+            log.error { "Could not persist accepted issuance session" }
             return failAndRemove(active, WalletIssuanceErrorCode.STORAGE)
         }
-        return complete(active, retryTokenRejection = requirement != null) {
-            tokenForPreAuthorized(active, grant.preAuthorizedCode, effectiveTransactionCode)
+        return complete(active, provider, retryTokenRejection = requirement != null) {
+            tokenForPreAuthorized(active, grant.preAuthorizedCode, effectiveTransactionCode, it)
         }
     }
 
-    /** Strictly validates and consumes an authorization callback before exchanging its code. */
+    /** Only a matching browser reply can claim this session. Invalid replies leave it available. */
     suspend fun continueAuthorization(callback: WalletIssuanceAuthorizationCallback): WalletIssuanceOutcome {
-        val active = try {
-            beginTransition(callback.sessionId, SessionState.AWAITING_CALLBACK)
+        val (active, response) = try {
+            claim(callback.sessionId, SessionState.AWAITING_CALLBACK) { it.validateCallback(callback.callbackUri) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: IssuanceStageException) {
-            return failed(callback.sessionId, error.code)
+            return failed(callback.sessionId, error.code, message = error.publicMessage)
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance session '${callback.sessionId}' for authorization callback" }
+            log.error { "Could not load issuance session for authorization callback" }
             return failed(callback.sessionId, WalletIssuanceErrorCode.STORAGE)
         } ?: return invalidSession(callback.sessionId)
-        val authorization = active.authorization
-            ?: return failAndRemove(active, WalletIssuanceErrorCode.INVALID_SESSION)
-        val parsed = try {
-            AuthorizationResponseParser.parseAuthorizationResponse(
-                redirectUri = callback.callbackUri,
-                expectedState = authorization.public.state,
-                expectedRedirectUri = active.request.redirectUri.toString(),
-                expectedIssuer = active.resolved.authorizationServerMetadata.issuer,
-                requireIssuer = active.resolved.authorizationServerMetadata.authorizationResponseIssParameterSupported == true,
-            )
-        } catch (error: AuthorizationResponseParser.AuthorizationErrorException) {
-            return if (error.authError.error == "access_denied") {
+        val code = response.getOrElse { error ->
+            if (error is AuthorizationResponseParser.AuthorizationErrorException && error.authError.error == "access_denied") {
                 removeSession(callback.sessionId)
-                WalletIssuanceOutcome.Cancelled(callback.sessionId)
-            } else {
-                failAndRemove(active, WalletIssuanceErrorCode.AUTHORIZATION_FAILED)
+                return WalletIssuanceOutcome.Cancelled(callback.sessionId)
             }
-        } catch (_: Exception) {
-            return failAndRemove(active, WalletIssuanceErrorCode.INVALID_CALLBACK)
+            return failAndRemove(active, WalletIssuanceErrorCode.AUTHORIZATION_FAILED)
         }
         return complete(active) {
-            tokenForAuthorizationCode(active, parsed.code, authorization.pkce.codeVerifier)
+            tokenForAuthorizationCode(active, code, requireNotNull(active.authorization).pkce.codeVerifier, it)
+        }
+    }
+
+    private fun ActiveSession.validateCallback(uri: String): Result<String> {
+        val expected = authorization?.public ?: throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_SESSION)
+        val server = resolved.authorizationServerMetadata
+        return try {
+            Result.success(AuthorizationResponseParser.parseAuthorizationResponse(
+                redirectUri = uri,
+                expectedState = expected.state,
+                expectedRedirectUri = expected.redirectUri,
+                expectedIssuer = server.issuer,
+                requireIssuer = sharedRedirect || server.authorizationResponseIssParameterSupported == true,
+            ).code)
+        } catch (error: AuthorizationResponseParser.AuthorizationErrorException) {
+            // A matching denial or error consumes the callback just like a success.
+            Result.failure(error)
+        } catch (_: IllegalArgumentException) {
+            throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_CALLBACK)
         }
     }
 
@@ -757,11 +574,11 @@ class WalletIssuanceSessionService(
             beginTransition(sessionId, SessionState.AWAITING_SIGNATURE)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: ActiveSessionReadException) {
+        } catch (_: IssuanceSessionStorageException) {
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE, retry = IssuanceRetry.SIGNING,
                 message = "Could not read the issuance session. Try approving signing again.")
         } catch (error: IssuanceStageException) {
-            return failed(sessionId, error.code)
+            return failed(sessionId, error.code, message = error.publicMessage)
         } catch (_: Exception) {
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE)
         } ?: return invalidSession(sessionId)
@@ -769,16 +586,26 @@ class WalletIssuanceSessionService(
     }
 
     /** Declines only signing, even after the approval expired or the original key became unavailable. */
-    suspend fun declineSigning(sessionId: String): WalletIssuanceOutcome = try {
+    suspend fun declineSigning(sessionId: String): WalletIssuanceOutcome =
+        cancelDecision(sessionId) { it == null || it == SessionState.AWAITING_SIGNATURE }
+
+    /** Cancels only a pending offer or browser handoff. Retained deliveries remain available. */
+    suspend fun cancelOffer(sessionId: String): WalletIssuanceOutcome =
+        cancelDecision(sessionId) { it == SessionState.AWAITING_ACCEPTANCE || it == SessionState.AWAITING_CALLBACK }
+
+    private suspend fun cancelDecision(
+        sessionId: String,
+        accepts: (SessionState?) -> Boolean,
+    ): WalletIssuanceOutcome = try {
         mutex.withLock {
             val cached = sessions[sessionId]
             val record = sessionStore?.get(activeRecordId(sessionId))
             val state = when {
                 cached != null && (!cached.persistable || sessionStore == null || cached.persistedSnapshot == record) -> cached.state
-                record != null -> json.decodeFromString<PersistedActiveSession>(record.payload).state
+                record != null -> record.pendingActive()?.state ?: SessionState.PROCESSING
                 else -> null
             }
-            if (state != null && state != SessionState.AWAITING_SIGNATURE) return@withLock invalidSession(sessionId)
+            if (!accepts(state)) return@withLock invalidSession(sessionId)
             if (record != null && !removeUnchangedRecord(record)) return@withLock invalidSession(sessionId)
             sessions.remove(sessionId)
             WalletIssuanceOutcome.Cancelled(sessionId)
@@ -786,19 +613,22 @@ class WalletIssuanceSessionService(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        failed(sessionId, WalletIssuanceErrorCode.STORAGE, message = "Could not save the signing decision. Try declining again.")
+        failed(sessionId, WalletIssuanceErrorCode.STORAGE, message = "Could not save the issuance decision. Try again.")
     }
 
-    /** Cancels idle work. A transition already processing a remote response must finish first. */
+    /**
+     * Cancels all idle work for this session, including deferred replies and unsaved credentials.
+     * Use [cancelOffer] for a pending decision and [discardDeferred] to abandon a specific delivery.
+     */
     suspend fun cancel(sessionId: String): WalletIssuanceOutcome {
         val active = try {
             loadActive(sessionId)
         } catch (error: CancellationException) {
             throw error
         } catch (error: IssuanceStageException) {
-            return failed(sessionId, error.code)
+            return failed(sessionId, error.code, message = error.publicMessage)
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance session '$sessionId' for cancellation" }
+            log.error { "Could not load issuance session for cancellation" }
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE)
         }
         return try {
@@ -806,12 +636,12 @@ class WalletIssuanceSessionService(
                 val persisted = sessionStore?.list().orEmpty().filter { it.sessionId == sessionId }
                 val deferredIds = deferred.values.filter { it.sessionId == sessionId }.map { it.public.id } +
                     persisted.filter { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
-                        .map { decodePersistedDeferred(it).public.id }
+                        .map { json.decodePersistedDeferred(it).public.id }
                 if (active?.state == SessionState.PROCESSING || deferredIds.any { it in pollingDeferred } ||
                     persisted.any { it.kind == WalletIssuanceSessionRecordKind.ACTIVE_SESSION &&
-                        json.decodeFromString<PersistedActiveSession>(it.payload).state == SessionState.PROCESSING } ||
+                        it.pendingActive() == null } ||
                     persisted.any { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL &&
-                        decodePersistedDeferred(it).claimed }) {
+                        json.decodePersistedDeferred(it).claimed }) {
                     return@withLock invalidSession(sessionId)
                 }
                 for (record in persisted) {
@@ -825,7 +655,7 @@ class WalletIssuanceSessionService(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            log.error(error) { "Could not cancel issuance session '$sessionId'" }
+            log.error { "Could not cancel issuance session" }
             failed(sessionId, WalletIssuanceErrorCode.STORAGE)
         }
     }
@@ -875,13 +705,12 @@ class WalletIssuanceSessionService(
                 sessionStore?.let { store ->
                     val records = store.list()
                     check(close || records.none { it.kind == WalletIssuanceSessionRecordKind.ACTIVE_SESSION &&
-                        runCatching { json.decodeFromString<PersistedActiveSession>(it.payload) }
-                            .getOrNull()?.state == SessionState.PROCESSING }) {
+                        runCatching { it.pendingActive() == null }.getOrDefault(false) }) {
                         "Cannot clear an issuance session with an unresolved operation"
                     }
                     check(close || records.none { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL &&
                         // Unreadable records cannot be resumed, but wallet deletion must still remove them.
-                        runCatching { decodePersistedDeferred(it) }
+                        runCatching { json.decodePersistedDeferred(it) }
                             .getOrNull()?.claimed == true }) {
                         "Cannot clear an issuance continuation with an unresolved operation"
                     }
@@ -904,21 +733,27 @@ class WalletIssuanceSessionService(
         return continuations.map(::WalletDeferredCredential)
     }
 
-    /** Lists retained work after cancellation, partial failure or process recreation without polling. */
+    /**
+     * Lists outstanding work without polling. Match the owner by wallet and offer session. Check
+     * [WalletIssuanceContinuation.retention] before closing the wallet. A failed checkpoint can leave
+     * the latest reply available only to this runtime. A custom store controls its own durability.
+     */
     suspend fun listIssuanceContinuations(): List<WalletIssuanceContinuation> {
         val results = linkedMapOf<String, WalletIssuanceContinuation>()
         val persistedRecords = sessionStore?.list().orEmpty().associateBy { it.id }
         persistedRecords.values
             .filter { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
             .forEach { record ->
-                val persisted = decodePersistedDeferred(record)
+                val persisted = json.decodePersistedDeferred(record)
                 require(record.id == deferredRecordId(persisted.public.id) && record.sessionId == persisted.sessionId) {
                     "Stored deferred credential binding is invalid"
                 }
                 results[persisted.public.id] = persisted.public.withPresentation(
-                    remote = persisted.content is PersistedDeferredContent.Remote,
+                    sessionId = persisted.sessionId, checkpointed = true,
+                    remote = persisted.content !is PersistedDeferredContent.Received,
                     claimed = persisted.claimed,
                     metadata = when (val content = persisted.content) {
+                        PersistedDeferredContent.Polling -> null
                         is PersistedDeferredContent.Remote -> content.request.metadata?.displayMetadata()
                         is PersistedDeferredContent.Received -> content.credentials.commonDisplayMetadata()
                     },
@@ -931,9 +766,11 @@ class WalletIssuanceSessionService(
                     persistedRecords[deferredRecordId(record.public.id)] == record.persistedSnapshot
             }.forEach { record ->
                 results[record.public.id] = record.public.withPresentation(
-                    remote = record.content is DeferredContent.Remote,
+                    sessionId = record.sessionId, checkpointed = record.checkpointed,
+                    remote = record.content !is DeferredContent.Received,
                     claimed = record.claimed,
                     metadata = when (val content = record.content) {
+                        DeferredContent.Polling -> null
                         is DeferredContent.Remote -> content.request.metadata?.displayMetadata()
                         is DeferredContent.Received -> content.credentials.commonDisplayMetadata()
                     },
@@ -943,7 +780,10 @@ class WalletIssuanceSessionService(
         return results.values.toList()
     }
 
-    private fun WalletIssuanceContinuation.withPresentation(remote: Boolean, claimed: Boolean, metadata: JsonObject?) = copy(
+    private fun WalletIssuanceContinuation.withPresentation(
+        sessionId: String, checkpointed: Boolean, remote: Boolean, claimed: Boolean, metadata: JsonObject?,
+    ) = copy(
+        retention = WalletIssuanceContinuation.Retention(sessionId.takeUnless { it == id }, checkpointed),
         status = when {
             remote && claimed -> WalletIssuanceContinuationStatus.REMOTE_OUTCOME_UNCERTAIN
             remote -> WalletIssuanceContinuationStatus.AWAITING_ISSUER
@@ -963,9 +803,33 @@ class WalletIssuanceSessionService(
     /**
      * Polls one deferred result, or finishes saving an already received response.
      * Storage callbacks apply only to credentials not already committed by an earlier attempt.
+     * Retrying a local write can send an authenticated issuer notification. An early poll preserves
+     * any newly required receipt verification and returns the remaining wait without contacting the issuer.
      */
     suspend fun resumeDeferred(deferredCredentialId: String): WalletIssuanceOutcome =
         resumeDeferred(deferredCredentialId, beforeCredentialsStored = {}, onCredentialStored = {})
+
+    /**
+     * Permanently drops one idle delivery, including any unsaved credential. An absent ID is a no-op.
+     * Stored credentials survive. Refuses an in-flight claim or a concurrent change.
+     */
+    suspend fun discardDeferred(deferredCredentialId: String) {
+        val record = sessionStore?.get(deferredRecordId(deferredCredentialId))
+        if (record != null) {
+            val retained = json.decodePersistedDeferred(record)
+            check(record.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL &&
+                retained.public.id == deferredCredentialId && retained.sessionId == record.sessionId && !retained.claimed
+            ) { "Delivery is in progress, uncertain or invalid" }
+            if (retained.content is PersistedDeferredContent.Received) finishLocalWrite(deferredCredentialId, record)
+        }
+        mutex.withLock {
+            check(!runtime.closed && deferredCredentialId !in pollingDeferred) { "Delivery unavailable or in progress" }
+            check(deferred[deferredCredentialId]?.claimed != true) { "Delivery is in progress or uncertain" }
+            if (record != null) check(removeUnchangedRecord(record)) { "Delivery changed before removal" }
+            else check(sessionStore?.get(deferredRecordId(deferredCredentialId)) == null) { "Delivery changed before removal" }
+            deferred.remove(deferredCredentialId)
+        }
+    }
 
     /** Resumes retained work with callbacks for newly committed credentials. */
     suspend fun resumeDeferred(
@@ -973,7 +837,7 @@ class WalletIssuanceSessionService(
         beforeCredentialsStored: suspend (Int) -> Unit = {},
         onCredentialStored: suspend (StoredCredential) -> Unit = {},
     ): WalletIssuanceOutcome {
-        if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(deferredCredentialId)
+        if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(sessionId = "")
         try {
             return resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored).also {
                 if (it is WalletIssuanceOutcome.Stored) emitEvent(WalletSessionEvent.issuance_completed)
@@ -987,53 +851,75 @@ class WalletIssuanceSessionService(
         id: String,
         beforeCredentialsStored: suspend (Int) -> Unit,
         onCredentialStored: suspend (StoredCredential) -> Unit,
+        grant: IssuanceProgress? = null,
     ): WalletIssuanceOutcome {
         var record = try {
             loadDeferred(id)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            log.error(error) { "Could not load issuance continuation '$id'" }
-            return failed(id, WalletIssuanceErrorCode.STORAGE)
-        } ?: return invalidSession(id)
+            log.error { "Could not load issuance continuation" }
+            return failed(sessionId = "", code = WalletIssuanceErrorCode.STORAGE)
+        } ?: return invalidSession(sessionId = "")
+        fun targets(ids: List<String>): Map<String, CredentialIssuanceTarget> {
+            val configuration = record.public.credentialConfigurationId ?: return emptyMap()
+            val target = CredentialIssuanceTarget(configuration, record.public.credentialIdentifier)
+            return ids.associateWith { target }
+        }
         // Observing another writer must never enter cleanup that can release its claim.
-        if (record.claimed) when (val content = record.content) {
-            is DeferredContent.Remote -> return failed(record.sessionId,
-                WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, deferredCredentials = listOf(record.public))
-            is DeferredContent.Received -> {
-                val committedIds = try {
-                    content.credentials.filter {
-                        wallet.findCredential(it.id) != null
-                    }.map { it.id }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    log.error(error) { "Could not check stored credentials for issuance session '${record.sessionId}'" }
-                    return failed(record.sessionId, WalletIssuanceErrorCode.STORAGE,
-                        deferredCredentials = listOf(record.public))
-                }
-                return failed(record.sessionId, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN,
-                    committedIds, listOf(record.public))
+        val policy = wallet.receiptTrust
+        if (record.claimed || (record.requiresReceiptTrust && policy == null)) {
+            val received = record.content as? DeferredContent.Received
+            val committedIds = try {
+                received?.credentials.orEmpty().filter { alreadyStored(it) }.map { it.id }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                return failed(record.sessionId, WalletIssuanceErrorCode.STORAGE, deferredCredentials = listOf(record.public))
             }
+            val code = when {
+                !record.claimed -> WalletIssuanceErrorCode.INVALID_INPUT
+                received == null -> WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN
+                else -> WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN
+            }
+            return failed(record.sessionId, code, committedIds, listOf(record.public),
+                message = MISSING_RECEIPT_TRUST.takeUnless { record.claimed }, storedTargets = targets(committedIds))
+        }
+        val addedTrust = policy != null && !record.requiresReceiptTrust
+        if (addedTrust) record = record.copy(requiresReceiptTrust = true)
+        val progress = grant ?: resultStore?.let {
+            IssuanceProgress(it, record.sessionId, id, ::nowEpochMilliseconds, pending = listOf(id))
         }
         val storedIds = mutableListOf<String>()
         var stage = WalletIssuanceErrorCode.NETWORK
+        suspend fun rejectIssuer(error: IssuerNotTrustedException, notification: IssuerNotificationTarget? = null): WalletIssuanceOutcome.Failed {
+            // Only the owner of the consumed delivery may record a refusal or notify the issuer.
+            stage = WalletIssuanceErrorCode.STORAGE
+            removeDeferred(record)
+            progress?.answered()
+            val reason = error.errorCode()
+            val code = progress?.failure(reason) ?: reason
+            if (notification != null) deliverCredentialNotification(httpClient, notification, NotificationEvent.CREDENTIAL_FAILURE)
+            return failed(record.sessionId, code, storedIds, storedTargets = targets(storedIds))
+        }
         return try {
             val remote = record.content as? DeferredContent.Remote
             if (remote != null) {
                 val request = remote.request
+                // The host can withdraw a development origin between opens. Leave blocked work unclaimed.
+                if (endpoints?.allows(request.endpoint) == false ||
+                    request.credentialIssuer?.let { endpoints?.allows(it) } == false
+                ) return failed(record.sessionId, WalletIssuanceErrorCode.INVALID_INPUT, deferredCredentials = listOf(record.public))
                 val current = nowEpochMilliseconds()
                 if (current < request.nextPollAtEpochMilliseconds) {
+                    // A later reopen must still enforce the policy even when this call cannot poll yet.
+                    if (addedTrust) retainDeferred(record)
                     val remaining = (Instant.fromEpochMilliseconds(request.nextPollAtEpochMilliseconds) -
                         Instant.fromEpochMilliseconds(current)).inWholeMilliseconds
                     val seconds = remaining / 1000 + if (remaining % 1000 == 0L) 0 else 1
                     return WalletIssuanceOutcome.Deferred(record.sessionId, emptyList(),
                         listOf(WalletDeferredCredential(record.public.copy(intervalSeconds = seconds))))
                 }
-                // Claim before contacting the issuer. A lost response must never become an automatic repoll.
-                val claimed = record.copy(claimed = true)
-                retainDeferred(claimed, preserveOnFailure = false)
-                record = claimed
                 val deferredPayload = buildJsonObject { put("transaction_id", request.transactionId) }
                 // Reuse the metadata resolved when the session started. A fresh fetch would drop the
                 // original Accept-Language and can change the negotiated encryption profile.
@@ -1049,39 +935,59 @@ class WalletIssuanceSessionService(
                 } catch (error: Exception) {
                     throw IssuanceStageException(WalletIssuanceErrorCode.PROTOCOL, error)
                 }
-                val response = postProtected(
-                    endpoint = request.endpoint, accessToken = request.accessToken, tokenType = request.tokenType,
-                    dpop = request.dpop, keyMaterial = request.keyMaterial, dpopNonce = request.dpopNonce,
-                    body = preparedRequest.body, contentType = preparedRequest.contentType,
-                )
+                val response = httpClient.pollDeferredCredential(request, preparedRequest) {
+                    // A dismissed DPoP prompt can still be retried. Once dispatch is possible,
+                    // persist only the local claim so a crash cannot expose secrets or allow replay.
+                    val claim = DeferredRecord(
+                        requiresReceiptTrust = record.requiresReceiptTrust,
+                        content = DeferredContent.Polling,
+                        claimed = true,
+                        persistedSnapshot = record.persistedSnapshot,
+                        public = WalletIssuanceContinuation(id, record.public.credentialConfigurationId),
+                        sessionId = record.sessionId,
+                        persistable = record.persistable,
+                    )
+                    retainDeferred(claim, preserveOnFailure = false)
+                    // A failed checkpoint before dispatch can restore only the claim we just acquired.
+                    record = record.copy(persistedSnapshot = claim.persistedSnapshot)
+                    progress?.begin(IssuanceReceiptStage.COLLECTION)
+                    currentCoroutineContext().ensureActive()
+                    record = record.copy(claimed = true)
+                }
                 ensureContinuationOwned(record.persistedSnapshot)
                 val updatedRequest = request.copy(dpopNonce = response.dpopNonce)
                 record = record.copy(content = DeferredContent.Remote(updatedRequest))
                 stage = WalletIssuanceErrorCode.PROTOCOL
-                val legacyPending = response.response.status == HttpStatusCode.BadRequest && response.oauthError == "issuance_pending"
-                if (response.response.status == HttpStatusCode.Accepted || legacyPending) {
-                    val pendingBody = response.response.credentialResponse(preparedRequest.responseDecryptionKey, legacyPending)
+                val legacyPending = response.status == HttpStatusCode.BadRequest && response.oauthError == "issuance_pending"
+                if (response.status == HttpStatusCode.Accepted || legacyPending) {
+                    val pendingBody = response.readCredential(legacyPending)
                     val pending = if (legacyPending) pendingBody.validateLegacyDeferredPendingResponse(request.transactionId)
-                        else pendingBody.validateCredentialResponse(response.response.status.value, request.transactionId)
+                        else pendingBody.validateCredentialResponse(response.status.value, request.transactionId)
                     record = record.copy(
                         public = record.public.copy(intervalSeconds = pending.interval),
                         content = DeferredContent.Remote(updatedRequest.copy(
-                            nextPollAtEpochMilliseconds = nextDeferredPoll(requireNotNull(pending.interval)))),
+                            nextPollAtEpochMilliseconds = nextDeferredPoll(requireNotNull(pending.interval), nowEpochMilliseconds()))),
                         claimed = false,
                     )
+                    progress?.finish(IssuanceReceiptStatus.PENDING)
                     retainDeferred(record)
                     return WalletIssuanceOutcome.Deferred(record.sessionId, emptyList(), listOf(WalletDeferredCredential(record.public)))
                 }
-                if (response.response.status != HttpStatusCode.OK) {
-                    // An explicit terminal denial consumes the continuation; transient failures retain it.
+                if (response.status != HttpStatusCode.OK) {
+                    // A gateway error can follow successful collection. Keep the claim even if
+                    // an intermediary included an OAuth-shaped body or a nonce challenge.
+                    if (!isCredentialRejection(response.status.value, response.oauthError)) {
+                        throw IssuanceStageException(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN)
+                    }
                     val terminal = response.oauthError in setOf("invalid_transaction_id", "credential_request_denied", "invalid_token")
                     record = record.copy(claimed = false)
+                    progress?.finish(IssuanceReceiptStatus.FAILED)
                     if (terminal) removeDeferred(record) else retainDeferred(record)
                     return failed(record.sessionId, WalletIssuanceErrorCode.ISSUER_RESPONSE,
                         deferredCredentials = if (terminal) emptyList() else listOf(record.public))
                 }
-                val issued = response.response.credentialResponse(preparedRequest.responseDecryptionKey, legacyPending = false)
-                    .validateCredentialResponse(response.response.status.value, request.transactionId)
+                val issued = response.readCredential()
+                    .validateCredentialResponse(response.status.value, request.transactionId)
                 val credentials = requireNotNull(issued.credentials)
                 val configured = request.validation as? DeferredResponseValidation.Configured
                 // 1.1.0 stored one key for the whole returned array, without configuration/proof metadata.
@@ -1093,14 +999,10 @@ class WalletIssuanceSessionService(
                         val value = it.credential
                         if (value is JsonPrimitive) value.content else value.toString()
                     }, bindings, request.label, request.metadata, configured?.proofRequired ?: false,
-                        expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient)
+                        expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient,
+                        credentialIssuer = request.credentialIssuer)
                 } catch (error: IssuerNotTrustedException) {
-                    // The issuer has answered its transaction and the wallet refused it, so nothing is left to poll.
-                    // Remove the continuation first: only its owner may tell the issuer that the credential failed.
-                    removeDeferred(record)
-                    deliverCredentialNotification(httpClient, record.copy(notificationId = issued.notificationId).notificationTarget(),
-                        NotificationEvent.CREDENTIAL_FAILURE)
-                    return failed(record.sessionId, error.errorCode())
+                    return rejectIssuer(error, record.copy(notificationId = issued.notificationId).notificationTarget())
                 }
                 record = record.copy(
                     content = DeferredContent.Received(prepared),
@@ -1123,8 +1025,17 @@ class WalletIssuanceSessionService(
             currentCoroutineContext().ensureActive()
             val pendingWrites = mutableListOf<StoredCredential>()
             for (credential in received.credentials) {
-                if (wallet.findCredential(credential.id) == null) pendingWrites += credential
+                if (!alreadyStored(credential)) pendingWrites += credential
                 else storedIds += credential.id
+            }
+            if (grant == null && remote == null) record.persistedSnapshot?.let { finishLocalWrite(id, it) }
+            progress?.saving(id, storedIds)
+            if (policy != null) {
+                try {
+                    received.credentials.forEach { policy.verify(it.receiptOrigin(), it.credential) }
+                } catch (error: IssuerNotTrustedException) {
+                    return rejectIssuer(error)
+                }
             }
             val notificationTarget = record.notificationTarget()
             var runningStorageObserver = false
@@ -1138,6 +1049,7 @@ class WalletIssuanceSessionService(
                     ensureContinuationOwned(record.persistedSnapshot)
                     wallet.addCredential(credential)
                     storedIds += credential.id
+                    progress?.stored(credential.id)
                     ensureContinuationOwned(record.persistedSnapshot)
                     emitEvent(WalletSessionEvent.issuance_credential_stored)
                     runningStorageObserver = true
@@ -1148,7 +1060,18 @@ class WalletIssuanceSessionService(
                 throw error
             } catch (error: Exception) {
                 val event = when {
-                    !runningStorageObserver -> NotificationEvent.CREDENTIAL_FAILURE
+                    !runningStorageObserver -> {
+                        // A custom store can commit and then lose its acknowledgement. Leave notification
+                        // to local-save recovery if all cards are present or readback is unavailable.
+                        val missing = try {
+                            received.credentials.any { !alreadyStored(it) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (missing) NotificationEvent.CREDENTIAL_FAILURE else null
+                    }
                     storedIds.size == received.credentials.size -> NotificationEvent.CREDENTIAL_ACCEPTED
                     // A partially stored batch interrupted by a callback can still finish on resume.
                     else -> null
@@ -1157,29 +1080,31 @@ class WalletIssuanceSessionService(
                 throw error
             }
             deliverCredentialNotification(httpClient, notificationTarget, NotificationEvent.CREDENTIAL_ACCEPTED)
+            progress?.savedDelivery(id)
             removeDeferred(record)
-            WalletIssuanceOutcome.Stored(record.sessionId, storedIds)
+            WalletIssuanceOutcome.Stored(record.sessionId, storedIds, targets(storedIds))
         } catch (error: CancellationException) {
             retainInterruptedDeferred(record)
             throw error
         } catch (error: Exception) {
             val errorCode = (error as? IssuanceStageException)?.code ?: stage
             if (errorCode == WalletIssuanceErrorCode.STORAGE) {
-                log.error(error) { "Could not store issued credentials for issuance session '${record.sessionId}'" }
+                log.error { "Could not store issued credentials" }
             }
             retainInterruptedDeferred(record)
             val code = if (errorCode == WalletIssuanceErrorCode.NETWORK && record.claimed && record.content is DeferredContent.Remote)
                 WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN else errorCode
             failed(record.sessionId, code,
-                storedIds, if (code == WalletIssuanceErrorCode.INVALID_SESSION) emptyList() else listOf(record.public))
+                storedIds, if (code == WalletIssuanceErrorCode.INVALID_SESSION) emptyList() else listOf(record.public),
+                storedTargets = targets(storedIds))
         }
     }
 
     private suspend fun retainInterruptedDeferred(record: DeferredRecord) {
         // A returned/throwing local write is finished. Keep the prepared response for replay with the
         // same IDs. A lost remote response remains claimed because its issuer side effect is unknown.
-        val retained = if (record.claimed && record.content is DeferredContent.Received)
-            record.copy(claimed = false) else record
+        if (record.claimed && record.content !is DeferredContent.Received) return
+        val retained = if (record.claimed) record.copy(claimed = false) else record
         withContext(NonCancellable) {
             try {
                 retainDeferred(retained)
@@ -1190,7 +1115,8 @@ class WalletIssuanceSessionService(
     }
 
     private fun DeferredRecord.notificationTarget() = IssuerNotificationTarget(
-        notificationEndpoint = notificationEndpoint ?: (content as? DeferredContent.Remote)?.request?.notificationEndpoint,
+        notificationEndpoint = (notificationEndpoint ?: (content as? DeferredContent.Remote)?.request?.notificationEndpoint)
+            ?.takeUnless { endpoints?.allows(it) == false },
         notificationId = notificationId,
         accessToken = accessToken
             ?: (content as? DeferredContent.Remote)?.request?.accessToken
@@ -1217,15 +1143,43 @@ class WalletIssuanceSessionService(
 
     private suspend fun complete(
         active: ActiveSession,
+        acceptedProvider: KeyAttestationProvider? = null,
         retryTokenRejection: Boolean = false,
-        obtainToken: (suspend () -> TokenRequestBuilder.TokenResponse)? = null,
+        obtainToken: (suspend (suspend () -> Unit) -> TokenRequestBuilder.TokenResponse)? = null,
     ): WalletIssuanceOutcome {
         val pending = active.pendingProof
         val storedIds = pending?.storedIds.orEmpty().toMutableList()
+        val storedTargets = pending?.storedTargets.orEmpty().toMutableMap()
         val deferredResults = mutableListOf<WalletIssuanceContinuation>()
+        val progress = resultStore?.let {
+            IssuanceProgress(it, active.public.id, null, ::nowEpochMilliseconds, storedIds, pending?.deferredIds.orEmpty())
+        }
+        // A retained signing continuation has already redeemed the grant. Never reopen it as an offer.
+        var tokenSubmitted = pending != null
+        suspend fun failure(code: WalletIssuanceErrorCode) = progress?.failure(code) ?: code
         return try {
+            // Browser callbacks and signing continuations can run in a newly opened wallet.
+            val provider = if (pending != null || active.authorization != null) {
+                val selected = requireNotNull(active.selections)
+                try {
+                    verifyKeyPolicy(active, selected)
+                    resolveProvider(active, selected)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (pending != null) deferredResults += remainingDeliveries(pending.deferredIds)
+                    throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
+                }
+            } else acceptedProvider
             val advertisedDpop = active.dpopAlgorithms()
-            val token = pending?.token ?: checkNotNull(obtainToken).invoke()
+            val token = pending?.token ?: checkNotNull(obtainToken).invoke {
+                currentCoroutineContext().ensureActive()
+                if (!tokenSubmitted) {
+                    progress?.begin(IssuanceReceiptStage.TOKEN)
+                    tokenSubmitted = true
+                }
+            }
+            progress?.preparingCredential()
             val dpop = dpopAlgorithmsForToken(token.token_type, advertisedDpop)
             val deadline = pending?.expiresAt ?: minOf(
                 active.expiresAtEpochMilliseconds,
@@ -1233,63 +1187,79 @@ class WalletIssuanceSessionService(
             )
             if (pending == null) emitEvent(WalletSessionEvent.issuance_token_obtained)
             try {
-                issueCredentials(active, token, dpop, storedIds, deferredResults)
+                issueCredentials(active, token, dpop, storedIds, storedTargets, deferredResults, progress, provider)
             } catch (dismissed: SigningDismissed) {
                 val proof = PendingIssuanceProof(token.copy(refresh_token = null), active.tokenRequestAnonymous,
-                    deadline, dismissed.failure.target, storedIds.toList(), deferredResults.map { it.id })
+                    deadline, dismissed.failure.target, storedIds.toList(), deferredResults.map { it.id }, storedTargets)
+                progress?.finish(IssuanceReceiptStatus.PENDING)
                 val retained = retainProof(active, proof)
+                if (!retained) progress?.finish(IssuanceReceiptStatus.FAILED)
                 return failed(active.public.id, WalletIssuanceErrorCode.CRYPTO, storedIds, deferredResults,
-                    dismissed.failure, retry = IssuanceRetry.SIGNING.takeIf { retained },
+                    dismissed.failure, retry = IssuanceRetry.SIGNING.takeIf { retained }, storedTargets = storedTargets,
                     message = "Signing approval was not completed. Approve signing to continue this issuance.".takeIf { retained })
             }
+            progress?.finish(if (deferredResults.isEmpty()) IssuanceReceiptStatus.STORED else IssuanceReceiptStatus.PENDING)
             removeSession(active.public.id)
             if (deferredResults.any { it.credentialConfigurationId == null }) {
                 return failed(active.public.id, WalletIssuanceErrorCode.STORAGE, storedIds, deferredResults,
-                    message = "Could not confirm an earlier delivery. Refresh pending credentials to check its status.")
+                    storedTargets = storedTargets, message = "Could not confirm an earlier delivery. Refresh pending credentials to check its status.")
             }
             if (deferredResults.isNotEmpty()) {
-                WalletIssuanceOutcome.Deferred(active.public.id, storedIds, deferredResults.map(::WalletDeferredCredential))
+                WalletIssuanceOutcome.Deferred(active.public.id, storedIds, deferredResults.map(::WalletDeferredCredential), storedTargets)
             } else {
                 emitEvent(WalletSessionEvent.issuance_completed)
-                WalletIssuanceOutcome.Stored(active.public.id, storedIds)
+                WalletIssuanceOutcome.Stored(active.public.id, storedIds, storedTargets)
             }
         } catch (error: CancellationException) {
             withContext(NonCancellable) {
-                removeSession(active.public.id)
+                try {
+                    if (tokenSubmitted) removeSession(active.public.id)
+                    else restoreOffer(active, active.expiresAtEpochMilliseconds)
+                } catch (cleanup: Exception) {
+                    error.addSuppressed(cleanup)
+                }
             }
             throw error
-        } catch (error: TokenRequestException) {
-            log.warn {
-                "Issuance token request failed: status=${error.statusCode}, " +
-                        "oauthError=${error.oauthError}, grant=${active.public.offer.grant}, " +
-                        "clientId=${active.request.clientId}, dpopAdvertised=${active.dpopAlgorithms() != null}"
+        } catch (error: KeyUseAuthorizationException) {
+            if (!tokenSubmitted && error.failure == KeyUseAuthorizationFailure.AuthorizationNotCompleted) {
+                restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO, deadline = active.expiresAtEpochMilliseconds)
+            } else {
+                failAndRemove(active, failure(WalletIssuanceErrorCode.CRYPTO), storedIds, deferredResults, storedTargets = storedTargets)
             }
-            val code = if (error.statusCode == 0) WalletIssuanceErrorCode.NETWORK else WalletIssuanceErrorCode.ISSUER_RESPONSE
-            if (retryTokenRejection && storedIds.isEmpty() && error.oauthError == "invalid_grant") {
+        } catch (error: TokenRequestException) {
+            log.warn { "Issuance token request failed with status ${error.statusCode} for ${active.public.offer.grant}" }
+            // RFC 6749 §5.2 allows 401 for client authentication. Only a 400 invalid_grant
+            // can offer the holder another transaction-code attempt.
+            if ((error.statusCode == 400 && !error.oauthError.isNullOrBlank()) ||
+                (error.statusCode == 401 && error.oauthError in setOf("invalid_client", "use_dpop_nonce"))
+            ) progress?.answered()
+            val code = failure(if (error.statusCode == 0) WalletIssuanceErrorCode.NETWORK else WalletIssuanceErrorCode.ISSUER_RESPONSE)
+            if (retryTokenRejection && storedIds.isEmpty() && error.statusCode == 400 && error.oauthError == "invalid_grant") {
                 restoreOfferAfterFailure(active, code)
             } else {
                 val providerRequired = error.oauthError == "invalid_client" && attestationAssembler == null &&
                     active.resolved.authorizationServerMetadata.tokenEndpointAuthMethodsSupported
                         ?.singleOrNull() == ClientAuthenticationMethods.ATTEST_JWT_CLIENT_AUTH &&
                     parseManualClientAttestationHeaders(active.request.tokenRequestHeaders) == null
-                failAndRemove(active, code, storedIds,
+                failAndRemove(active, code, storedIds, storedTargets = storedTargets,
                     message = WALLET_PROVIDER_REQUIRED_RECOVERY.takeIf { providerRequired })
             }
         } catch (error: WalletProviderAuthenticationException) {
-            failAndRemove(active, WalletIssuanceErrorCode.AUTHORIZATION_FAILED, storedIds, deferredResults,
-                message = error.message)
+            failAndRemove(active, failure(WalletIssuanceErrorCode.AUTHORIZATION_FAILED), storedIds, deferredResults,
+                storedTargets = storedTargets, message = error.message)
         } catch (error: IssuanceStageException) {
-            val providerError = (error.cause as? CredentialIssuanceException)?.cause
-            val recovery = when (providerError) {
+            val cause = (error.cause as? CredentialIssuanceException)?.cause ?: error.cause
+            val recovery = when (cause) {
                 is WalletProviderRequiredException -> WALLET_PROVIDER_REQUIRED_RECOVERY
-                is WalletProviderAuthenticationException -> providerError.message
+                is WalletProviderAuthenticationException -> cause.message
                 else -> null
             }
-            failAndRemove(active, error.code, storedIds, deferredResults, error.failure, message = recovery)
+            failAndRemove(active, failure(error.code), storedIds, deferredResults, error.failure,
+                storedTargets, message = recovery)
         } catch (_: IllegalArgumentException) {
-            failAndRemove(active, WalletIssuanceErrorCode.PROTOCOL, storedIds, deferredResults)
-        } catch (_: Exception) {
-            failAndRemove(active, WalletIssuanceErrorCode.ISSUER_RESPONSE, storedIds, deferredResults)
+            failAndRemove(active, failure(WalletIssuanceErrorCode.PROTOCOL), storedIds, deferredResults, storedTargets = storedTargets)
+        } catch (error: Exception) {
+            failAndRemove(active, failure(error.walletProviderFailureCode() ?: WalletIssuanceErrorCode.ISSUER_RESPONSE), storedIds, deferredResults, storedTargets = storedTargets)
         }
     }
 
@@ -1300,7 +1270,7 @@ class WalletIssuanceSessionService(
                 val persisted = sessionStore?.get(deferredRecordId(id))
                 when {
                     cached != null && (!cached.persistable || sessionStore == null || cached.persistedSnapshot == persisted) -> cached.public
-                    persisted != null -> decodePersistedDeferred(persisted).public
+                    persisted != null -> json.decodePersistedDeferred(persisted).public
                     else -> null
                 }
             } catch (cancelled: CancellationException) {
@@ -1349,40 +1319,56 @@ class WalletIssuanceSessionService(
         }
     }
 
+    private fun ActiveSession.remainingTargets(token: TokenRequestBuilder.TokenResponse): List<ResolvedCredentialIssuanceTarget> {
+        val metadata = resolved.issuerMetadata.metadata
+        val targets = grantedCredentialSelections(metadata, requireNotNull(selections), token.authorization_details, token.scope)
+        val startIndex = pendingProof?.target?.let { target -> targets.indexOfFirst { it.target == target } } ?: 0
+        require(startIndex in targets.indices)
+        return targets.drop(startIndex)
+    }
+
     private suspend fun issueCredentials(
         active: ActiveSession,
         token: TokenRequestBuilder.TokenResponse,
         dpopAlgorithms: Set<String>?,
         storedIds: MutableList<String>,
+        storedTargets: MutableMap<String, CredentialIssuanceTarget>,
         deferredResults: MutableList<WalletIssuanceContinuation>,
+        progress: IssuanceProgress?,
+        provider: KeyAttestationProvider?,
     ) {
         val metadata = active.resolved.issuerMetadata.metadata
-        val targets = grantedCredentialSelections(metadata, requireNotNull(active.selections), token.authorization_details, token.scope)
-        val startIndex = active.pendingProof?.target?.let { target -> targets.indexOfFirst { it.target == target } } ?: 0
-        require(startIndex in targets.indices)
+        val targets = active.remainingTargets(token)
         try {
             executeCredentialTargets(
                 wallet, httpClient, metadata,
-                targets.drop(startIndex),
+                targets,
                 CredentialIssuanceAccess(token.access_token, active.keyMaterial, dpopAlgorithms,
-                    active.request.clientId.takeUnless { active.tokenRequestAnonymous },
-                    walletClientId = active.request.clientId),
-                sessions = this, sessionId = active.public.id,
+                    active.clientId.takeUnless { active.tokenRequestAnonymous },
+                    walletClientId = active.clientId, keyAttestationProvider = provider),
+                sessions = this, sessionId = active.public.id, progress = progress,
                 labelFor = { active.public.offer.credentialName(it) },
                 ensureOwned = { ensureContinuationOwned(active.persistedSnapshot) },
+                beforeProof = { checkPolicy(active.keyMaterial.keyId, active.request.requiredKeyPolicy) },
                 onEvent = ::emitEvent,
-                onCredentialStored = { storedIds += it.id },
+                onCredentialStored = { entry, target ->
+                    storedIds += entry.id
+                    storedTargets[entry.id] = target
+                },
                 onDeferredCredential = { deferredResults += WalletIssuanceContinuation(
                     requireNotNull(it.deferredCredentialId), it.credentialConfigurationId, it.intervalSeconds, it.credentialIdentifier) },
             )
         } catch (error: CredentialIssuanceException) {
             error.storageOutcome?.let { deferredResults += it.deferredCredentials }
             val cause = error.cause
+            if (cause is CredentialEndpointException && isCredentialRejection(cause.statusCode, cause.credentialError?.error)) {
+                progress?.answered()
+            }
             if (error.failure.stage == CredentialIssuanceStage.PROOF &&
                 cause is KeyUseAuthorizationException && cause.failure == KeyUseAuthorizationFailure.AuthorizationNotCompleted) {
                 throw SigningDismissed(error.failure)
             }
-            val code = error.storageOutcome?.error?.code ?: (cause as? IssuanceStageException)?.code ?: when {
+            val code = error.storageOutcome?.error?.code ?: (cause as? IssuanceStageException)?.code ?: cause.walletProviderFailureCode() ?: when {
                 cause is NonceRequestException -> when (cause.error) {
                     NonceRequestError.INVALID_ENDPOINT -> WalletIssuanceErrorCode.ISSUER_METADATA
                     NonceRequestError.NETWORK -> WalletIssuanceErrorCode.NETWORK
@@ -1398,7 +1384,7 @@ class WalletIssuanceSessionService(
             }
             // Credential storage failures are already logged when converted to an outcome.
             if (code == WalletIssuanceErrorCode.STORAGE && error.storageOutcome == null) {
-                log.error(error) { "Could not store issuance progress for session '${active.public.id}'" }
+                log.error { "Could not store issuance progress" }
             }
             throw IssuanceStageException(code, error, error.failure)
         } finally {
@@ -1407,10 +1393,19 @@ class WalletIssuanceSessionService(
         }
     }
 
+    // OpenID4VCI §§8.3.1 and 9.3 use a request error or an RFC 6750 authorization error.
+    private fun isCredentialRejection(status: Int, error: String?): Boolean = when (status) {
+        400 -> !error.isNullOrBlank()
+        401 -> error in setOf("invalid_token", "invalid_dpop_proof", "use_dpop_nonce", "invalid_client")
+        403 -> error == "insufficient_scope"
+        else -> false
+    }
+
     private suspend fun tokenForPreAuthorized(
         active: ActiveSession,
         preAuthorizedCode: String,
         transactionCode: String?,
+        beforeSubmission: suspend () -> Unit,
     ): TokenRequestBuilder.TokenResponse {
         val metadata = active.resolved.authorizationServerMetadata
         val tokenEndpoint = requireNotNull(metadata.tokenEndpoint) { "Authorization server has no token endpoint" }
@@ -1420,7 +1415,7 @@ class WalletIssuanceSessionService(
         val anonymous = metadata.preAuthorizedGrantAnonymousAccessSupported == true &&
             active.request.tokenRequestHeaders.isEmpty() && attestationJwt == null
         active.tokenRequestAnonymous = anonymous
-        val token = TokenRequestBuilder(active.clientConfiguration(), httpClient).exchangePreAuthorizedCode(
+        val token = TokenRequestBuilder.forPreAuthorizedGrant(active.clientId, httpClient).beforeSubmission(beforeSubmission).exchangePreAuthorizedCode(
             tokenEndpoint = tokenEndpoint,
             preAuthorizedCode = preAuthorizedCode,
             txCode = transactionCode,
@@ -1449,6 +1444,7 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         code: String,
         codeVerifier: String,
+        beforeSubmission: suspend () -> Unit,
     ): TokenRequestBuilder.TokenResponse {
         val metadata = active.resolved.authorizationServerMetadata
         val tokenEndpoint = requireNotNull(metadata.tokenEndpoint) { "Authorization server has no token endpoint" }
@@ -1456,7 +1452,7 @@ class WalletIssuanceSessionService(
             obtainAttestationJwt(active)
         } else null
         active.tokenRequestAnonymous = false
-        val token = TokenRequestBuilder(active.clientConfiguration(), httpClient).exchangeAuthorizationCode(
+        val token = TokenRequestBuilder(active.clientConfiguration(), httpClient).beforeSubmission(beforeSubmission).exchangeAuthorizationCode(
             tokenEndpoint = tokenEndpoint,
             code = code,
             codeVerifier = codeVerifier,
@@ -1500,25 +1496,75 @@ class WalletIssuanceSessionService(
                     )
                 } catch (error: CancellationException) {
                     throw error
+                } catch (error: KeyUseAuthorizationException) {
+                    throw error
                 } catch (error: Exception) {
                     throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
                 }
             }
         }
 
-    private suspend fun acceptSelections(active: ActiveSession, credentials: List<WalletCredentialSelection>?) {
-        active.selections = wallet.resolveCredentialSelections(credentials,
-            active.resolved.offeredCredentials.map { it.credentialConfigurationId },
-            active.resolved.issuerMetadata.metadata, active.keyMaterial, active.did)
+    private fun adaptPreparation(
+        prepare: suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+    ): suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>? = { review ->
+        prepare(review.session, review.acceptedCredentials?.map { it.selection })?.map { PreparedCredential(it) }
     }
 
-    @Serializable
-    private data class PersistedHolderBinding(val keyId: String?, val did: String?, val publicJwk: String)
-    @Serializable
-    private data class PersistedCredentialSelection(
-        val selection: WalletCredentialSelection,
-        val bindings: List<PersistedHolderBinding>,
-    )
+    private suspend fun acceptSelections(
+        active: ActiveSession,
+        credentials: List<PreparedCredential>?,
+    ): KeyAttestationProvider? {
+        val previous = active.selections
+        val selected = if (previous != null) {
+            require(credentials == null || credentials == previous.map { PreparedCredential(it.selection, it.generatedForOffer) }
+                || credentials == active.acceptedCredentials()) {
+                "Cannot change accepted holders. Start a new issuance session."
+            }
+            previous
+        } else wallet.resolveCredentialSelections(
+            credentials?.map { it.selection.copy(holderBindings = it.selection.holderBindings.toList()) },
+            active.resolved.offeredCredentials.map { it.credentialConfigurationId },
+            active.resolved.issuerMetadata.metadata, active.keyMaterial, active.did,
+        ).mapIndexed { index, selection -> selection.copy(generatedForOffer = credentials?.get(index)?.generatedForOffer == true) }
+        verifyKeyPolicy(active, selected)
+        val provider = resolveProvider(active, selected)
+        active.selections = selected
+        return provider
+    }
+
+    private suspend fun checkPolicy(keyId: String, policy: String?) {
+        if (policy != null) {
+            val check = requireNotNull(checkKeyPolicy) { "The selected key needs a host policy check" }
+            check(keyId, policy)
+        }
+    }
+
+    private suspend fun verifyKeyPolicy(active: ActiveSession, selected: List<ResolvedWalletCredentialSelection>) {
+        val policy = active.request.requiredKeyPolicy ?: return
+        checkPolicy(active.keyMaterial.keyId, policy)
+        val expected = active.keyMaterial.exportPublicJwkObject()
+        require(selected.all { target -> target.bindings.all { binding ->
+            binding.material.keyId == active.keyMaterial.keyId &&
+                publicJwkMatches(binding.material.exportPublicJwkObject(), expected)
+        } }) { "The required key policy limits issuance to the selected identity" }
+    }
+
+    private suspend fun resolveProvider(
+        active: ActiveSession,
+        selected: List<ResolvedWalletCredentialSelection>,
+    ): KeyAttestationProvider? {
+        if (selected.none { active.requiresKeyAttestation(it.selection.credentialConfigurationId) }) return null
+        require(!active.requiresKeyAttestationResolver || wallet.hasKeyAttestationResolver()) {
+            "Reopen the wallet with its issuer-specific key attestation resolver"
+        }
+        val provider = wallet.keyAttestationProviderFor(active.resolved.issuerMetadata.metadata.credentialIssuer)
+            ?: throw WalletProviderRequiredException(WALLET_PROVIDER_REQUIRED_RECOVERY)
+        require(provider !is WalletProviderHttpClient || !active.clientId.isNullOrBlank()) {
+            "The Wallet Provider needs the wallet OAuth client ID"
+        }
+        return provider
+    }
+
     private suspend fun persistBindings(bindings: List<ResolvedCredentialHolderBinding>): List<PersistedHolderBinding> =
         bindings.map { PersistedHolderBinding(it.material.keyId, it.did, it.material.exportPublicJwkObject().toString()) }
     private suspend fun restoreBindings(bindings: List<PersistedHolderBinding>): List<ResolvedCredentialHolderBinding> =
@@ -1526,15 +1572,13 @@ class WalletIssuanceSessionService(
 
     private suspend fun buildAuthorization(active: ActiveSession): AuthorizationState {
         val resolved = active.resolved
-        val request = active.request
+        val client = active.clientConfiguration()
         val keyMaterial = active.keyMaterial
         val metadata = resolved.authorizationServerMetadata
         val endpoint = requireNotNull(metadata.authorizationEndpoint) {
             "Authorization server has no authorization endpoint"
         }
-        val builder = AuthorizationRequestBuilder(
-            ClientConfiguration(request.clientId, listOf(request.redirectUri.toString()))
-        )
+        val builder = AuthorizationRequestBuilder(client)
         val credentialConfigurationIds = requireNotNull(active.selections).map { it.selection.credentialConfigurationId }.distinct()
         val issuerState = resolved.offer?.grants?.authorizationCode?.issuerState
         val parEndpoint = metadata.pushedAuthorizationRequestEndpoint
@@ -1554,7 +1598,7 @@ class WalletIssuanceSessionService(
                 issuerState = issuerState,
                 usePKCE = true,
                 metadata = metadata,
-                redirectUri = request.redirectUri.toString(),
+                redirectUri = client.primaryRedirectUri,
                 dpopJkt = dpopJkt,
             )
             val attestationJwt = obtainAttestationJwt(active)
@@ -1573,7 +1617,7 @@ class WalletIssuanceSessionService(
                 },
             )
             val browserUrl = URLBuilder(endpoint).apply {
-                parameters.append("client_id", request.clientId)
+                parameters.append("client_id", client.clientId)
                 parameters.append("request_uri", par.requestUri)
             }.buildString()
             val pkce = requireNotNull(pushed.pkceData)
@@ -1581,7 +1625,7 @@ class WalletIssuanceSessionService(
                 public = WalletIssuanceAuthorization(
                     url = browserUrl,
                     state = pushed.state,
-                    redirectUri = request.redirectUri.toString(),
+                    redirectUri = client.primaryRedirectUri,
                     pkce = WalletIssuancePkceState(
                         codeChallenge = pkce.codeChallenge,
                         codeChallengeMethod = pkce.codeChallengeMethod.value,
@@ -1603,7 +1647,7 @@ class WalletIssuanceSessionService(
             issuerState = issuerState,
             usePKCE = true,
             metadata = metadata,
-            redirectUri = request.redirectUri.toString(),
+            redirectUri = client.primaryRedirectUri,
             dpopJkt = dpopJkt,
         )
         val pkce = requireNotNull(direct.pkceData)
@@ -1611,7 +1655,7 @@ class WalletIssuanceSessionService(
             public = WalletIssuanceAuthorization(
                 url = direct.url,
                 state = direct.state,
-                redirectUri = request.redirectUri.toString(),
+                redirectUri = client.primaryRedirectUri,
                 pkce = WalletIssuancePkceState(
                     codeChallenge = pkce.codeChallenge,
                     codeChallengeMethod = pkce.codeChallengeMethod.value,
@@ -1634,119 +1678,6 @@ class WalletIssuanceSessionService(
         return algorithms
     }
 
-    private suspend fun resolve(
-        request: WalletIssuanceSessionRequest,
-        preferredLocales: List<String>,
-        keyMaterial: WalletKeyStoreEntry,
-    ): ResolvedOffer {
-        val offer = if (request.credentialIssuer != null) null else if (request.offerJson != null) {
-            val inline = json.decodeFromString<CredentialOffer>(request.offerJson.toString())
-            CredentialOfferResolver(httpClient).resolveCredentialOffer(inline, null)
-        } else {
-            val parsed = CredentialOfferParser.parseCredentialOfferUrl(request.getEffectiveOfferString())
-            CredentialOfferResolver(httpClient).resolveCredentialOffer(parsed.credentialOffer, parsed.credentialOfferUri)
-        }
-        val resolver = IssuerMetadataResolver(httpClient, metadataTrustResolver)
-        // Operational metadata is always resolved from issuer-derived well-known endpoints.
-        // Unrecognized offer parameters are caller-controlled and must not select network
-        // endpoints for issuance.
-        val issuerMetadata = resolver.resolveCredentialIssuerMetadata(
-            credentialIssuerUrl = request.credentialIssuer ?: requireNotNull(offer).credentialIssuer,
-            preferredLocales = preferredLocales,
-        )
-        require(issuerMetadata.metadata.credentialIssuer == (request.credentialIssuer ?: requireNotNull(offer).credentialIssuer)) {
-            "Credential issuer metadata identifier does not match the offer"
-        }
-        val grantAuthorizationServer = when (offer?.getGrantType()) {
-            is GrantType.AuthorizationCode -> offer.grants?.authorizationCode?.authorizationServer
-            is GrantType.PreAuthorizedCode -> offer.grants?.preAuthorizedCode?.authorizationServer
-            else -> null
-        }
-        val selectedAuthorizationServer = selectAuthorizationServer(issuerMetadata.metadata, grantAuthorizationServer)
-        val asResolution = resolver.resolveAuthorizationServerMetadataDetailed(selectedAuthorizationServer)
-        val authorizationServerMetadata = asResolution.metadata
-        require(authorizationServerMetadata.issuer == selectedAuthorizationServer) {
-            "Authorization server metadata issuer does not match the selected server"
-        }
-
-        val offered = if (offer != null) OfferedCredentialResolver.resolveOfferedCredentials(offer, issuerMetadata.metadata)
-            else requireNotNull(request.credentialConfigurationIds).map {
-                OfferedCredentialResolver.ResolvedCredentialOffer(it, issuerMetadata.metadata.credentialConfigurationsSupported.getValue(it))
-            }
-        require(offered.isNotEmpty()) { "Credential offer resolved no supported credentials" }
-        return ResolvedOffer(offer, issuerMetadata, authorizationServerMetadata, offered, asResolution.headers)
-    }
-
-    private fun selectAuthorizationServer(
-        issuerMetadata: CredentialIssuerMetadata,
-        grantAuthorizationServer: String?,
-    ): String {
-        val declared = issuerMetadata.authorizationServerIssuers()
-        if (grantAuthorizationServer == null) return declared.first()
-        require(issuerMetadata.authorizationServers?.size?.let { it > 1 } == true) {
-            "Offer authorization_server is only valid when issuer metadata declares multiple servers"
-        }
-        require(grantAuthorizationServer in declared) {
-            "Offer authorization_server is not declared by the credential issuer"
-        }
-        return grantAuthorizationServer
-    }
-
-    private fun ResolvedOffer.toPreview(
-        grant: GrantType,
-        preferredLocales: List<String>,
-    ): WalletIssuanceOfferPreview {
-        val issuerDisplay = LocalizedMetadata.select(issuerMetadata.metadata.display, preferredLocales) { it.locale }
-        val txCode = offer?.grants?.preAuthorizedCode?.txCode
-        return WalletIssuanceOfferPreview(
-            grant = when (grant) {
-                is GrantType.AuthorizationCode -> WalletIssuanceGrant.AUTHORIZATION_CODE
-                is GrantType.PreAuthorizedCode -> WalletIssuanceGrant.PRE_AUTHORIZED_CODE
-                else -> error("Unsupported credential offer grant")
-            },
-            issuer = WalletIssuanceIssuerPreview(
-                identifier = issuerMetadata.metadata.credentialIssuer,
-                name = issuerDisplay?.name,
-                locale = issuerDisplay?.locale,
-                logoUri = issuerDisplay?.logo?.uri,
-                logoAltText = issuerDisplay?.logo?.altText,
-                metadataProvenance = issuerMetadata.toPreviewProvenance(),
-            ),
-            credentials = offeredCredentials.map { offered ->
-                val display = LocalizedMetadata.select(
-                    offered.configuration.credentialMetadata?.display,
-                    preferredLocales,
-                ) { it.locale }
-                WalletIssuanceCredentialPreview(
-                    configurationId = offered.credentialConfigurationId,
-                    format = offered.configuration.format.value,
-                    name = display?.name,
-                    descriptionText = display?.description,
-                    logoUri = display?.logo?.uri,
-                    logoAltText = display?.logo?.altText,
-                    backgroundColor = display?.backgroundColor,
-                    backgroundImageUri = display?.backgroundImage?.uri,
-                    textColor = display?.textColor,
-                    vct = offered.configuration.vct,
-                    doctype = offered.configuration.doctype,
-                )
-            },
-            transactionCode = txCode?.let {
-                WalletIssuanceTransactionCode(it.inputMode, it.length, it.description)
-            },
-        )
-    }
-
-    private fun ResolvedCredentialIssuerMetadata.toPreviewProvenance(): WalletIssuanceMetadataProvenance = when (this) {
-        is ResolvedCredentialIssuerMetadata.Unsigned -> WalletIssuanceMetadataProvenance.Unsigned
-        is ResolvedCredentialIssuerMetadata.Signed -> WalletIssuanceMetadataProvenance.Signed(
-            compactJwt = compactJwt,
-            algorithm = signer.algorithm,
-            keyId = signer.keyId,
-            trustType = signer.trustType,
-        )
-    }
-
     private fun WalletIssuanceOfferPreview.credentialName(configurationId: String): String? =
         credentials.firstOrNull { it.configurationId == configurationId }?.name
 
@@ -1760,77 +1691,6 @@ class WalletIssuanceSessionService(
             else -> return false
         }
         return fields.all { field -> first[field] != null && first[field] == second[field] }
-    }
-
-    private suspend fun postProtected(
-        endpoint: String,
-        accessToken: String,
-        tokenType: String,
-        dpop: Set<String>?,
-        keyMaterial: WalletKeyStoreEntry,
-        dpopNonce: String?,
-        body: String,
-        contentType: ContentType = ContentType.Application.Json,
-    ): ProtectedResponse {
-        var nonce = dpopNonce
-        repeat(DPOP_NONCE_ATTEMPTS) { attempt ->
-            val proof = try {
-                dpop?.let { algorithms ->
-                    buildDpopProof(
-                        keyMaterial = keyMaterial,
-                        algorithms = algorithms,
-                        endpoint = endpoint,
-                        accessToken = accessToken,
-                        nonce = nonce,
-                    )
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
-            }
-            val response = try {
-                httpClient.post(endpoint) {
-                    header(HttpHeaders.Authorization, "${authorizationScheme(tokenType)} $accessToken")
-                    proof?.let { header(DPOP_HEADER, it) }
-                    if (contentType.isApplicationJwt()) acceptCredentialResponse()
-                    contentType(contentType)
-                    setBody(body)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                throw IssuanceStageException(WalletIssuanceErrorCode.NETWORK, error)
-            }
-            val oauthError = response.oauthErrorCode()
-            val suppliedNonce = response.headers[DPOP_NONCE_HEADER]
-            if (
-                attempt == 0 &&
-                proof != null &&
-                oauthError == USE_DPOP_NONCE &&
-                !suppliedNonce.isNullOrBlank()
-            ) {
-                nonce = suppliedNonce
-                return@repeat
-            }
-            return ProtectedResponse(response, suppliedNonce ?: nonce, oauthError)
-        }
-        error("DPoP nonce retry exhausted")
-    }
-
-    private suspend fun HttpResponse.credentialResponse(
-        responseDecryptionKey: Key?,
-        legacyPending: Boolean,
-    ): CredentialResponse {
-        if (responseDecryptionKey != null && !legacyPending && status.isSuccess()) {
-            require(contentType().isApplicationJwt()) {
-                "Encrypted deferred credential response must use application/jwt"
-            }
-            return json.decodeFromString(
-                CredentialEncryption.decryptResponse(bodyAsText(), responseDecryptionKey),
-            )
-        }
-        return body()
     }
 
     private suspend fun obtainAttestationJwt(active: ActiveSession): String? {
@@ -1848,7 +1708,7 @@ class WalletIssuanceSessionService(
             }
         }
         val crypto2Key = active.keyMaterial.requireCrypto2SigningKey()
-        return assembler.obtainAttestationJwt(crypto2Key, active.request.clientId).also { attestationJwt ->
+        return assembler.obtainAttestationJwt(crypto2Key, requireNotNull(active.clientId)).also { attestationJwt ->
             advertisedAttestationAlgorithms?.let { advertised ->
                 validateClientAttestationAlgorithm(attestationJwt, advertised)
             }
@@ -1878,7 +1738,7 @@ class WalletIssuanceSessionService(
             throw IssuanceStageException(code, error)
         }
         val crypto2Key = active.keyMaterial.requireCrypto2SigningKey()
-        val popJwt = assembler.buildPopJwt(crypto2Key, active.request.clientId, metadata.issuer, context.challenge)
+        val popJwt = assembler.buildPopJwt(crypto2Key, requireNotNull(active.clientId), metadata.issuer, context.challenge)
         return ClientAttestationHeaders(attestationJwt, popJwt)
     }
 
@@ -1898,7 +1758,7 @@ class WalletIssuanceSessionService(
 
     private suspend fun challengeContext(active: ActiveSession): ClientAttestationChallengeContext =
         active.challengeContext ?: runtime.challengeContext(
-            active.resolved.authorizationServerMetadata.issuer, active.request.clientId,
+            active.resolved.authorizationServerMetadata.issuer, active.clientId,
             active.keyMaterial.jwkThumbprint(),
             active.attestationChallenge, active.authorizationServerDpopNonce, flowId = active.public.id,
         ).also { active.challengeContext = it }
@@ -1918,19 +1778,33 @@ class WalletIssuanceSessionService(
     }
 
     private fun ActiveSession.clientConfiguration() =
-        ClientConfiguration(request.clientId, listOf(request.redirectUri.toString()))
+        ClientConfiguration(checkNotNull(clientId), listOf(checkNotNull(redirectUri)))
 
     private suspend fun beginTransition(
-        sessionId: String, expected: SessionState,
-    ): ActiveSession? {
+        sessionId: String, expected: SessionState, grant: WalletIssuanceGrant? = null,
+    ): ActiveSession? = claim(sessionId, expected, grant) { Unit }?.first
+
+    // Validate against the very record being claimed. A mismatched callback must not change state,
+    // refresh keys or write a processing marker that blocks the rightful return after restart.
+    private suspend fun <T : Any> claim(
+        sessionId: String, expected: SessionState, grant: WalletIssuanceGrant? = null, validate: (ActiveSession) -> T,
+    ): Pair<ActiveSession, T>? {
         val active = loadActive(sessionId) ?: return null
-        val marked = mutex.withLock {
+        val checked = mutex.withLock {
             if (sessions[sessionId] !== active || active.state != expected ||
-                active.expiresAtEpochMilliseconds <= nowEpochMilliseconds()) return@withLock false
+                active.expiresAtEpochMilliseconds <= nowEpochMilliseconds() ||
+                (grant != null && active.resolved.grant != grant)
+            ) return null
+            val result = validate(active)
+            // Policy keys can rotate between opens. Remember the requirement, never the old keys.
+            if (active.requiresReceiptTrust && wallet.receiptTrust == null) {
+                throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_INPUT, publicMessage = MISSING_RECEIPT_TRUST)
+            }
+            active.requiresReceiptTrust = wallet.receiptTrust != null
+            active.requiresKeyAttestationResolver = active.requiresKeyAttestationResolver || wallet.hasKeyAttestationResolver()
             active.state = SessionState.PROCESSING
-            true
+            result
         }
-        if (!marked) return null
         try {
             refreshActiveKeys(active)
             persistActive(active)
@@ -1939,13 +1813,13 @@ class WalletIssuanceSessionService(
             throw error
         } catch (error: Exception) {
             if (error !is IssuanceStageException) {
-                log.error(error) { "Could not claim issuance session '$sessionId'" }
+                log.error { "Could not claim issuance session" }
             }
             invalidateActiveSessionBestEffort(sessionId)
             if (error is IssuanceStageException) throw error
             throw IssuanceStageException(WalletIssuanceErrorCode.STORAGE, error)
         }
-        return active
+        return active to checked
     }
 
     private suspend fun refreshActiveKeys(active: ActiveSession) {
@@ -1962,8 +1836,6 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private class ActiveSessionReadException(cause: Exception) : Exception(cause)
-
     private suspend fun loadActive(sessionId: String): ActiveSession? {
         if (mutex.withLock { runtime.closed }) return null
         val cached = mutex.withLock { sessions[sessionId] }
@@ -1973,7 +1845,7 @@ class WalletIssuanceSessionService(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            throw ActiveSessionReadException(error)
+            throw IssuanceSessionStorageException(error)
         }
         val record = readRecord()
         if (cached != null && (!cached.persistable || store == null || record == cached.persistedSnapshot)) {
@@ -1991,39 +1863,29 @@ class WalletIssuanceSessionService(
         require(record.kind == WalletIssuanceSessionRecordKind.ACTIVE_SESSION && record.sessionId == sessionId) {
             "Stored issuance session binding is invalid"
         }
-        val persisted = json.decodeFromString<PersistedActiveSession>(record.payload)
+        val persisted = record.pendingActive()
+            ?: throw IssuanceStageException(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN)
         require(persisted.public.id == sessionId) { "Stored issuance session identifier is invalid" }
-        if (persisted.state == SessionState.PROCESSING) {
-            // Another runtime may still own the grant, or its remote response may have been lost.
-            // Keep the marker: loading it must never release another runtime's claim.
-            throw IssuanceStageException(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN)
-        }
         if (persisted.expiresAtEpochMilliseconds <= nowEpochMilliseconds()) {
             mutex.withLock { removeUnchangedRecord(record) }
             return null
         }
 
-        val offer = persisted.offer?.let { json.decodeFromString<CredentialOffer>(it) }
-        // The store is an integrity-protected persistence boundary. Restore the resolution snapshot
-        // established when the session started, then revalidate its protocol bindings below.
-        val issuerMetadata = json.decodeFromString<ResolvedCredentialIssuerMetadata>(persisted.issuerMetadata)
-        val authorizationServerMetadata =
-            json.decodeFromString<AuthorizationServerMetadata>(persisted.authorizationServerMetadata)
-        val offeredCredentials = if (offer != null) OfferedCredentialResolver.resolveOfferedCredentials(offer, issuerMetadata.metadata)
-            else persisted.public.offer.credentials.map { OfferedCredentialResolver.ResolvedCredentialOffer(it.configurationId,
-                issuerMetadata.metadata.credentialConfigurationsSupported.getValue(it.configurationId)) }
-        val resolved = ResolvedOffer(offer, issuerMetadata, authorizationServerMetadata, offeredCredentials)
-        validatePersistedResolution(persisted.public, resolved)
-
-        val request = WalletIssuanceSessionRequest(
+        val resolved = persisted.restoreOffer(json)
+        try {
+            endpoints?.check(resolved.issuerMetadata.metadata)
+            endpoints?.check(resolved.authorizationServerMetadata)
+        } catch (error: IllegalArgumentException) {
+            throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_INPUT, error)
+        }
+        val request = WalletIssuanceOfferRequest(
             offerJson = persisted.offer?.let { Json.parseToJsonElement(it).jsonObject },
-            credentialIssuer = issuerMetadata.metadata.credentialIssuer.takeIf { offer == null },
-            credentialConfigurationIds = offeredCredentials.map { it.credentialConfigurationId }.takeIf { offer == null },
+            credentialIssuer = resolved.issuerMetadata.metadata.credentialIssuer.takeIf { resolved.offer == null },
+            credentialConfigurationIds = resolved.offeredCredentials.map { it.credentialConfigurationId }.takeIf { resolved.offer == null },
             keyId = persisted.request.keyId,
             did = persisted.request.did,
-            clientId = persisted.request.clientId,
-            redirectUri = Url(persisted.request.redirectUri),
             tokenRequestHeaders = persisted.request.tokenRequestHeaders,
+            requiredKeyPolicy = persisted.request.requiredKeyPolicy,
         )
         val keyMaterial = resolvePersistedKeyMaterial(persisted.request.keyId, persisted.selectedPublicJwk)
         require((persisted.authorization != null) == (persisted.codeVerifier != null)) {
@@ -2046,6 +1908,9 @@ class WalletIssuanceSessionService(
             SessionState.PROCESSING -> Unit
         }
         val authorization = persisted.authorization?.let { public ->
+            require(!persisted.request.clientId.isNullOrBlank() && persisted.request.redirectUri == public.redirectUri) {
+                "Stored browser registration does not match the authorization"
+            }
             val codeVerifier = requireNotNull(persisted.codeVerifier)
             val method = requireNotNull(PKCEManager.CodeChallengeMethod.fromString(public.pkce.codeChallengeMethod)) {
                 "Stored issuance session contains an unsupported PKCE method"
@@ -2063,8 +1928,13 @@ class WalletIssuanceSessionService(
             )
         }
         val active = ActiveSession(
+            requiresReceiptTrust = persisted.requiresReceiptTrust,
+            requiresKeyAttestationResolver = persisted.request.requiresKeyAttestationResolver,
+            sharedRedirect = persisted.request.sharedRedirect,
             public = persisted.public,
             request = request,
+            clientId = persisted.request.clientId,
+            redirectUri = persisted.request.redirectUri,
             resolved = resolved,
             keyMaterial = keyMaterial,
             keyId = persisted.request.keyId,
@@ -2078,8 +1948,8 @@ class WalletIssuanceSessionService(
             authorizationServerDpopNonce = persisted.authorizationServerDpopNonce,
             persistedSnapshot = record,
             selections = persisted.selections?.let { accepted ->
-                val remaining = persisted.pendingProof?.remainingSelections(accepted, issuerMetadata.metadata) { it.selection } ?: accepted
-                remaining.map { ResolvedWalletCredentialSelection(it.selection, restoreBindings(it.bindings)) }
+                val remaining = persisted.pendingProof?.remainingSelections(accepted, resolved.issuerMetadata.metadata) { it.selection } ?: accepted
+                remaining.map { ResolvedWalletCredentialSelection(it.selection, restoreBindings(it.bindings), it.generatedForOffer) }
             },
         )
         return mutex.withLock {
@@ -2088,31 +1958,6 @@ class WalletIssuanceSessionService(
                 active.also { sessions[sessionId] = it }
             } else null
         }
-    }
-
-    private fun validatePersistedResolution(
-        public: WalletIssuanceSession,
-        resolved: ResolvedOffer,
-    ) {
-        require(resolved.issuerMetadata.metadata.credentialIssuer == public.offer.issuer.identifier) {
-            "Stored issuance session issuer binding is invalid"
-        }
-        require(resolved.offer == null || resolved.issuerMetadata.metadata.credentialIssuer == resolved.offer.credentialIssuer) {
-            "Stored credential issuer metadata binding is invalid"
-        }
-        require(resolved.authorizationServerMetadata.issuer in resolved.issuerMetadata.metadata.authorizationServerIssuers()) {
-            "Stored authorization server binding is invalid"
-        }
-        require(
-            resolved.offeredCredentials.map { it.credentialConfigurationId } ==
-                    public.offer.credentials.map { it.configurationId }
-        ) { "Stored offered credential binding is invalid" }
-        val resolvedGrant = when (resolved.grantType) {
-            is GrantType.AuthorizationCode -> WalletIssuanceGrant.AUTHORIZATION_CODE
-            is GrantType.PreAuthorizedCode -> WalletIssuanceGrant.PRE_AUTHORIZED_CODE
-            else -> error("Stored issuance grant is unsupported")
-        }
-        require(public.offer.grant == resolvedGrant) { "Stored issuance grant binding is invalid" }
     }
 
     private suspend fun resolvePersistedKeyMaterial(
@@ -2127,6 +1972,12 @@ class WalletIssuanceSessionService(
         return keyMaterial
     }
 
+    // Only the caller that owns the claim can finish it. Other runtimes need no grant or PKCE secret.
+    // Released shared stores can also contain a full session in PROCESSING.
+    private fun WalletIssuanceSessionRecord.pendingActive(): PersistedActiveSession? =
+        if (payload == PROCESSING_MARKER) null
+        else json.decodeFromString<PersistedActiveSession>(payload).takeUnless { it.state == SessionState.PROCESSING }
+
     private suspend fun persistActive(active: ActiveSession) {
         val store = sessionStore ?: return
         if (!active.persistable) {
@@ -2138,34 +1989,14 @@ class WalletIssuanceSessionService(
             }
             return
         }
-        val payload = PersistedActiveSession(
-            selections = active.selections?.map { PersistedCredentialSelection(it.selection.copy(holderBindings = it.bindings.map { binding -> CredentialHolderBinding(binding.material.keyId, binding.did) }), persistBindings(it.bindings)) },
-            public = active.public,
-            request = PersistedRequest(
-                keyId = active.keyId,
-                did = active.did,
-                clientId = active.request.clientId,
-                redirectUri = active.request.redirectUri.toString(),
-                tokenRequestHeaders = active.request.tokenRequestHeaders,
-            ),
-            offer = active.resolved.offer?.let { json.encodeToString(it) },
-            issuerMetadata = json.encodeToString(active.resolved.issuerMetadata),
-            authorizationServerMetadata = json.encodeToString(active.resolved.authorizationServerMetadata),
-            selectedPublicJwk = active.keyMaterial.exportPublicJwkObject().toString(),
-            authorization = active.authorization?.public,
-            codeVerifier = active.authorization?.pkce?.codeVerifier,
-            state = active.state,
-            pendingProof = active.pendingProof.takeIf { active.state == SessionState.AWAITING_SIGNATURE },
-            expiresAtEpochMilliseconds = active.expiresAtEpochMilliseconds,
-            attestationChallenge = active.attestationChallenge,
-            authorizationServerDpopNonce = active.authorizationServerDpopNonce,
-        )
+        val payload = if (active.state == SessionState.PROCESSING) PROCESSING_MARKER
+            else json.encodeToString(active.snapshot())
         val expected = active.persistedSnapshot
         val replacement = WalletIssuanceSessionRecord(
             id = activeRecordId(active.public.id),
             sessionId = active.public.id,
             kind = WalletIssuanceSessionRecordKind.ACTIVE_SESSION,
-            payload = json.encodeToString(payload),
+            payload = payload,
             // Monotonic per-record updates also prevent identical state from creating an ABA race.
             updatedAtEpochMilliseconds = maxOf(Clock.System.now().toEpochMilliseconds(),
                 expected?.updatedAtEpochMilliseconds?.plus(1) ?: Long.MIN_VALUE),
@@ -2176,6 +2007,33 @@ class WalletIssuanceSessionService(
         }
         active.persistedSnapshot = replacement
     }
+
+    private suspend fun ActiveSession.snapshot() = PersistedActiveSession(
+        requiresReceiptTrust = requiresReceiptTrust,
+        selections = selections?.map { PersistedCredentialSelection(it.selection, persistBindings(it.bindings), it.generatedForOffer) },
+        public = public,
+        request = PersistedRequest(
+            keyId = keyId,
+            did = did,
+            clientId = clientId,
+            redirectUri = redirectUri,
+            tokenRequestHeaders = request.tokenRequestHeaders,
+            requiredKeyPolicy = request.requiredKeyPolicy,
+            requiresKeyAttestationResolver = requiresKeyAttestationResolver,
+            sharedRedirect = sharedRedirect,
+        ),
+        offer = resolved.offer?.let { json.encodeToString(it) },
+        issuerMetadata = json.encodeToString(resolved.issuerMetadata),
+        authorizationServerMetadata = json.encodeToString(resolved.authorizationServerMetadata),
+        selectedPublicJwk = keyMaterial.exportPublicJwkObject().toString(),
+        authorization = authorization?.public,
+        codeVerifier = authorization?.pkce?.codeVerifier,
+        state = state,
+        pendingProof = pendingProof.takeIf { state == SessionState.AWAITING_SIGNATURE },
+        expiresAtEpochMilliseconds = expiresAtEpochMilliseconds,
+        attestationChallenge = attestationChallenge,
+        authorizationServerDpopNonce = authorizationServerDpopNonce,
+    )
 
     private suspend fun removePersistedActive(active: ActiveSession) {
         val expected = active.persistedSnapshot
@@ -2200,11 +2058,11 @@ class WalletIssuanceSessionService(
         val records = store.list()
         val now = nowEpochMilliseconds()
         val expired = records.filter {
+            if (it.kind == WalletIssuanceSessionRecordKind.RESULT) {
+                return@filter it.updatedAtEpochMilliseconds <= now - receiptLifetime.inWholeMilliseconds
+            }
             it.kind == WalletIssuanceSessionRecordKind.ACTIVE_SESSION &&
-                    runCatching { json.decodeFromString<PersistedActiveSession>(it.payload).let { active ->
-                        active.state != SessionState.PROCESSING && active.expiresAtEpochMilliseconds <= now
-                    } }
-                        .getOrDefault(false)
+                it.pendingActive()?.let { active -> active.expiresAtEpochMilliseconds <= now } == true
         }
         expired.forEach { record ->
             mutex.withLock { removeUnchangedRecord(record) }
@@ -2212,7 +2070,7 @@ class WalletIssuanceSessionService(
         val stale = records
             .filterNot { expired.any { removed -> removed.id == it.id } }
             .filter { it.kind == WalletIssuanceSessionRecordKind.ACTIVE_SESSION &&
-                json.decodeFromString<PersistedActiveSession>(it.payload).state != SessionState.PROCESSING }
+                it.pendingActive() != null }
             .sortedByDescending { it.updatedAtEpochMilliseconds }
             .drop(MAX_ACTIVE_SESSIONS)
         stale.forEach { record ->
@@ -2222,6 +2080,7 @@ class WalletIssuanceSessionService(
 
     private suspend fun retainDeferred(record: DeferredRecord, preserveOnFailure: Boolean = true): Unit = mutex.withLock {
         check(!runtime.closed) { "Wallet issuance is closed" }
+        record.checkpointed = false
         // Keep accepted remote progress available even if durable storage temporarily fails.
         if (preserveOnFailure) deferred[record.public.id] = record
         val store = sessionStore?.takeIf { record.persistable } ?: run {
@@ -2238,7 +2097,9 @@ class WalletIssuanceSessionService(
                 !record.notificationId.isNullOrBlank() &&
                 !notificationEndpoint.isNullOrBlank()
             val payload = PersistedDeferredRecord(
+                requiresReceiptTrust = record.requiresReceiptTrust,
                 content = when (val content = record.content) {
+                    DeferredContent.Polling -> PersistedDeferredContent.Polling
                     is DeferredContent.Received -> PersistedDeferredContent.Received(content.credentials)
                     is DeferredContent.Remote -> content.request.let { request ->
                         PersistedDeferredContent.Remote(PersistedDeferredRequest(
@@ -2284,12 +2145,15 @@ class WalletIssuanceSessionService(
                 sessionId = record.sessionId,
                 kind = WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL,
                 payload = json.encodeToString(payload),
-                updatedAtEpochMilliseconds = nowEpochMilliseconds(),
+                // Two polls can otherwise produce the same marker within one clock tick.
+                updatedAtEpochMilliseconds = maxOf(nowEpochMilliseconds(),
+                    record.persistedSnapshot?.updatedAtEpochMilliseconds?.plus(1) ?: Long.MIN_VALUE),
             )
             val expected = record.persistedSnapshot
             if (expected == null) store.put(replacement)
             else check(runtime.compareAndSet(expected, replacement)) { "Issuance continuation changed during the operation" }
             record.persistedSnapshot = replacement
+            record.checkpointed = true
             deferred[record.public.id] = record
         } catch (error: CancellationException) {
             throw error
@@ -2313,10 +2177,12 @@ class WalletIssuanceSessionService(
         tokenType: String? = null,
         dpop: Set<String>? = null,
         keyMaterial: WalletKeyStoreEntry? = null,
+        progress: IssuanceProgress? = null,
     ): WalletIssuanceOutcome {
         require(credentials.isNotEmpty())
         val public = WalletIssuanceContinuation(Uuid.random().toString(), configurationId, credentialIdentifier = credentialIdentifier)
         val record = DeferredRecord(
+            requiresReceiptTrust = wallet.receiptTrust != null,
             content = DeferredContent.Received(credentials),
             public = public,
             sessionId = sessionId ?: public.id,
@@ -2333,11 +2199,12 @@ class WalletIssuanceSessionService(
             try {
                 withContext(NonCancellable) {
                     retainDeferred(record)
+                    progress?.deferred(public.id)
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                log.error(error) { "Could not checkpoint received credentials for issuance session '${record.sessionId}'" }
+                log.error { "Could not checkpoint received credentials" }
                 deliverCredentialNotification(
                     httpClient = httpClient,
                     target = record.notificationTarget(),
@@ -2346,7 +2213,7 @@ class WalletIssuanceSessionService(
                 return failed(record.sessionId, WalletIssuanceErrorCode.STORAGE, deferredCredentials = listOf(public))
             }
             currentCoroutineContext().ensureActive()
-            return resumeDeferredClaimed(public.id, beforeCredentialsStored, onCredentialStored)
+            return resumeDeferredClaimed(public.id, beforeCredentialsStored, onCredentialStored, progress)
         } finally {
             withContext(NonCancellable) { mutex.withLock { pollingDeferred.remove(public.id) } }
         }
@@ -2375,6 +2242,7 @@ class WalletIssuanceSessionService(
         notificationEndpoint: String? = null,
     ) {
         retainDeferred(DeferredRecord(
+            requiresReceiptTrust = wallet.receiptTrust != null,
             public = public,
             sessionId = sessionId,
             persistable = persistable,
@@ -2398,7 +2266,7 @@ class WalletIssuanceSessionService(
                 label = label,
                 metadata = metadata,
                 notificationEndpoint = notificationEndpoint,
-                nextPollAtEpochMilliseconds = nextDeferredPoll(requireNotNull(public.intervalSeconds)),
+                nextPollAtEpochMilliseconds = nextDeferredPoll(requireNotNull(public.intervalSeconds), nowEpochMilliseconds()),
                 credentialIssuer = credentialIssuer,
                 issuerMetadataJson = issuerMetadataSnapshot?.let { json.encodeToString(it) },
             )),
@@ -2411,6 +2279,7 @@ class WalletIssuanceSessionService(
         val record = sessionStore?.get(deferredRecordId(id))
         if (cached != null && (sessionStore == null || record == cached.persistedSnapshot)) {
             return cached.copy(content = when (val content = cached.content) {
+                DeferredContent.Polling -> content
                 is DeferredContent.Received -> content
                 is DeferredContent.Remote -> content.request.let {
                     DeferredContent.Remote(it.copy(keyMaterial = resolvePersistedKeyMaterial(it.keyId, it.selectedPublicJwk),
@@ -2425,11 +2294,12 @@ class WalletIssuanceSessionService(
         require(record.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL) {
             "Stored deferred credential binding is invalid"
         }
-        val persisted = decodePersistedDeferred(record)
+        val persisted = json.decodePersistedDeferred(record)
         require(persisted.public.id == id && persisted.sessionId == record.sessionId) {
             "Stored deferred credential binding is invalid"
         }
         val content = when (val content = persisted.content) {
+            PersistedDeferredContent.Polling -> DeferredContent.Polling
             is PersistedDeferredContent.Received -> DeferredContent.Received(content.credentials)
             is PersistedDeferredContent.Remote -> content.request.let {
                 val bindings = restoreBindings(it.bindings)
@@ -2460,9 +2330,11 @@ class WalletIssuanceSessionService(
             )
         }
         return DeferredRecord(
+            requiresReceiptTrust = persisted.requiresReceiptTrust,
             content = content,
             claimed = persisted.claimed,
             persistedSnapshot = record,
+            checkpointed = true,
             public = persisted.public,
             sessionId = persisted.sessionId,
             persistable = true,
@@ -2478,7 +2350,7 @@ class WalletIssuanceSessionService(
     private suspend fun removeDeferred(record: DeferredRecord) {
         mutex.withLock {
             record.persistedSnapshot?.let {
-                check(removeUnchangedRecord(it)) { "Issuance continuation changed before completion" }
+                if (!removeUnchangedRecord(it)) throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_SESSION)
             }
             deferred.remove(record.public.id)
         }
@@ -2488,7 +2360,7 @@ class WalletIssuanceSessionService(
     private suspend fun removeUnchangedRecord(record: WalletIssuanceSessionRecord): Boolean {
         if (!runtime.compareAndSet(record, null)) return false
         when (record.kind) {
-            WalletIssuanceSessionRecordKind.CLIENT_ATTESTATION_FRESHNESS -> Unit
+            WalletIssuanceSessionRecordKind.CLIENT_ATTESTATION_FRESHNESS, WalletIssuanceSessionRecordKind.RESULT -> Unit
             WalletIssuanceSessionRecordKind.ACTIVE_SESSION -> {
                 sessions.remove(record.sessionId)
                 removeFlowFreshnessBestEffort(record.sessionId)
@@ -2521,27 +2393,38 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private suspend fun restoreOffer(active: ActiveSession): Boolean = mutex.withLock {
+    private suspend fun restoreOffer(active: ActiveSession, deadline: Long = Long.MAX_VALUE): Boolean = mutex.withLock {
         if (sessions[active.public.id] !== active || active.state != SessionState.PROCESSING) return@withLock false
+        val current = nowEpochMilliseconds()
+        if (deadline <= current) {
+            sessions.remove(active.public.id)
+            removePersistedActive(active)
+            return@withLock false
+        }
         val restored = active.copy(
             state = SessionState.AWAITING_ACCEPTANCE,
             authorization = null,
-            expiresAtEpochMilliseconds = nowEpochMilliseconds() + sessionPolicy.reviewTtl.inWholeMilliseconds,
+            expiresAtEpochMilliseconds = minOf(deadline, current + sessionPolicy.reviewTtl.inWholeMilliseconds),
         )
         persistActive(restored)
         sessions[active.public.id] = restored
         true
     }
 
-    private suspend fun restoreOfferAfterFailure(active: ActiveSession, code: WalletIssuanceErrorCode): WalletIssuanceOutcome.Failed {
+    private suspend fun restoreOfferAfterFailure(
+        active: ActiveSession,
+        code: WalletIssuanceErrorCode,
+        message: String? = null,
+        deadline: Long = Long.MAX_VALUE,
+    ): WalletIssuanceOutcome.Failed {
         val canRetry = try {
-            restoreOffer(active)
+            restoreOffer(active, deadline)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             return failAndRemove(active, (error as? IssuanceStageException)?.code ?: WalletIssuanceErrorCode.STORAGE)
         }
-        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry })
+        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message)
     }
 
     private suspend fun rollbackAuthorizationStart(active: ActiveSession) {
@@ -2565,13 +2448,13 @@ class WalletIssuanceSessionService(
         storedIds: List<String> = emptyList(),
         deferredCredentials: List<WalletIssuanceContinuation> = emptyList(),
         failure: CredentialIssuanceFailure? = null,
+        storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
         message: String? = null,
     ): WalletIssuanceOutcome.Failed {
         invalidateActiveSessionBestEffort(active.public.id, expected = active)
-        return failed(active.public.id, code, storedIds, deferredCredentials, failure, message = message)
+        return failed(active.public.id, code, storedIds, deferredCredentials, failure,
+            storedTargets = storedTargets, message = message)
     }
-
-    private enum class IssuanceRetry { OFFER, SIGNING }
 
     private suspend fun failed(
         sessionId: String,
@@ -2581,15 +2464,21 @@ class WalletIssuanceSessionService(
         failure: CredentialIssuanceFailure? = null,
         retry: IssuanceRetry? = null,
         message: String? = null,
+        storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
     ): WalletIssuanceOutcome.Failed {
         emitEvent(WalletSessionEvent.issuance_failed)
         return WalletIssuanceOutcome.Failed(
             sessionId = sessionId,
-            error = WalletIssuanceError(code, message ?: code.publicDescription(), canRetryOffer = retry == IssuanceRetry.OFFER),
+            error = WalletIssuanceError(
+                code = code,
+                message = message ?: code.publicDescription(),
+                canRetryOffer = retry == IssuanceRetry.OFFER,
+            ),
             storedCredentialIds = storedIds.toList(),
             deferredCredentials = deferredCredentials.toList(),
             failure = failure,
             signingApprovalRequired = retry == IssuanceRetry.SIGNING,
+            storedTargets = storedTargets,
         )
     }
 
@@ -2612,42 +2501,35 @@ class WalletIssuanceSessionService(
             ),
         )
 
+    private fun Throwable?.walletProviderFailureCode(): WalletIssuanceErrorCode? =
+        when (this) {
+            is WalletUnitRevokedException -> WalletIssuanceErrorCode.WALLET_UNIT_REVOKED
+            is WalletProviderAuthenticationException -> WalletIssuanceErrorCode.AUTHORIZATION_FAILED
+            else -> null
+        }
+
     private fun WalletIssuanceErrorCode.publicDescription(): String = when (this) {
         WalletIssuanceErrorCode.INVALID_SESSION -> "The issuance session is unknown, expired, or already consumed."
-        WalletIssuanceErrorCode.INVALID_CALLBACK -> "The authorization callback did not match the issuance session."
+        WalletIssuanceErrorCode.INVALID_CALLBACK -> "This reply did not match. Keep the pending authorization for the correct callback."
         WalletIssuanceErrorCode.INVALID_INPUT -> "The issuance continuation input is incomplete or invalid."
-        WalletIssuanceErrorCode.AUTHORIZATION_FAILED -> "The authorization server rejected the authorization request."
+        WalletIssuanceErrorCode.AUTHORIZATION_FAILED -> "Authorization for this issuance was rejected."
         WalletIssuanceErrorCode.ISSUER_METADATA -> "The issuer metadata is incomplete or inconsistent."
         WalletIssuanceErrorCode.ISSUER_RESPONSE -> "The issuer returned an invalid or unsuccessful response."
         WalletIssuanceErrorCode.NETWORK -> "The issuer could not be reached."
-        WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN -> "A deferred request is still in progress or its response was lost. The wallet will not automatically repeat it."
+        WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN -> "The issuer may have processed this request. Check the wallet and contact the issuer before starting another exchange."
         WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN -> "Saving this credential batch is still in progress or was interrupted. Another writer cannot safely take over automatically."
         WalletIssuanceErrorCode.CRYPTO -> "The selected holder key could not create the required proof."
         WalletIssuanceErrorCode.STORAGE -> "The issued credential could not be stored."
         WalletIssuanceErrorCode.PROTOCOL -> "The issuance response did not satisfy OpenID4VCI 1.0 requirements."
-        WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted. No credentials from this issuer response were stored."
-        WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The trust of the credential issuer could not be established. No credentials from this issuer response were stored."
+        WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted."
+        WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The configured trust source could not verify the issuer."
+        WalletIssuanceErrorCode.WALLET_UNIT_REVOKED -> "Your wallet provider has deactivated this wallet on this device. Contact your wallet provider for help setting it up again."
     }
 
     private fun IssuerNotTrustedException.errorCode(): WalletIssuanceErrorCode =
         if (trustSourceUnavailable) WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE else WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED
 
-    private fun nextDeferredPoll(intervalSeconds: Long, current: Long = nowEpochMilliseconds()): Long {
-        val delay = intervalSeconds.seconds.inWholeMilliseconds
-        return if (current > Long.MAX_VALUE - delay) Long.MAX_VALUE else current + delay
-    }
-
     private fun nowEpochMilliseconds(): Long = now().toEpochMilliseconds()
-
-    internal data class ResolvedOffer(
-        val offer: CredentialOffer?,
-        val issuerMetadata: ResolvedCredentialIssuerMetadata,
-        val authorizationServerMetadata: AuthorizationServerMetadata,
-        val offeredCredentials: List<OfferedCredentialResolver.ResolvedCredentialOffer>,
-        val discoveryHeaders: io.ktor.http.Headers = io.ktor.http.Headers.Empty,
-    ) {
-        val grantType: GrantType? get() = if (offer == null) GrantType.AuthorizationCode else offer.getGrantType()
-    }
 
     internal data class AuthorizationState(
         val public: WalletIssuanceAuthorization,
@@ -2655,9 +2537,14 @@ class WalletIssuanceSessionService(
     )
 
     internal data class ActiveSession(
+        var requiresReceiptTrust: Boolean,
+        var requiresKeyAttestationResolver: Boolean,
+        var sharedRedirect: Boolean = false,
         val public: WalletIssuanceSession,
-        val request: WalletIssuanceSessionRequest,
-        val resolved: ResolvedOffer,
+        val request: WalletIssuanceOfferRequest,
+        var clientId: String?,
+        var redirectUri: String?,
+        val resolved: ResolvedSessionOffer,
         var keyMaterial: WalletKeyStoreEntry,
         val keyId: String?,
         val did: String?,
@@ -2676,10 +2563,19 @@ class WalletIssuanceSessionService(
         var persistedSnapshot: WalletIssuanceSessionRecord? = null,
         var selections: List<ResolvedWalletCredentialSelection>? = null,
     ) {
+        fun acceptedCredentials(): List<PreparedCredential>? = selections?.map { resolved ->
+            // Show the exact key even when the caller chose the default. Keep the requested DID choice.
+            val bindings = resolved.selection.holderBindings.mapIndexed { index, holder ->
+                holder.copy(keyId = resolved.bindings[index].material.keyId)
+            }
+            PreparedCredential(resolved.selection.copy(holderBindings = bindings), resolved.generatedForOffer)
+        }
+
         val persistable: Boolean get() = keyMaterial.keyReference != null
     }
 
     internal sealed interface DeferredContent {
+        data object Polling : DeferredContent
         data class Remote(val request: DeferredRequest) : DeferredContent
         data class Received(val credentials: List<StoredCredential>) : DeferredContent {
             init { require(credentials.isNotEmpty()) }
@@ -2687,10 +2583,13 @@ class WalletIssuanceSessionService(
     }
 
     internal data class DeferredRecord(
+        val requiresReceiptTrust: Boolean,
         val content: DeferredContent,
         /** A remote claim cannot be replayed; a received claim cannot be stolen by another writer. */
         val claimed: Boolean = false,
         var persistedSnapshot: WalletIssuanceSessionRecord? = null,
+        // A failed checkpoint can leave a valid predecessor for compare-and-set while only memory has the latest reply.
+        var checkpointed: Boolean = false,
         val public: WalletIssuanceContinuation,
         val sessionId: String,
         val persistable: Boolean,
@@ -2702,6 +2601,7 @@ class WalletIssuanceSessionService(
         val keyMaterial: WalletKeyStoreEntry? = null,
     ) {
         init {
+            require(content != DeferredContent.Polling || claimed)
             require(content !is DeferredContent.Remote || public.credentialConfigurationId != null) {
                 "A remote deferred credential must identify its requested configuration"
             }
@@ -2728,49 +2628,6 @@ class WalletIssuanceSessionService(
         val notificationEndpoint: String? = null,
     )
 
-    private data class ProtectedResponse(
-        val response: HttpResponse,
-        val dpopNonce: String?,
-        val oauthError: String?,
-    )
-
-    @Serializable
-    private data class PersistedRequest(
-        val keyId: String?,
-        val did: String?,
-        val clientId: String,
-        val redirectUri: String,
-        val tokenRequestHeaders: Map<String, String>,
-    )
-
-    @Serializable
-    private data class PersistedActiveSession(
-        val selections: List<PersistedCredentialSelection>? = null,
-        val public: WalletIssuanceSession,
-        val request: PersistedRequest,
-        val offer: String? = null,
-        val issuerMetadata: String,
-        val authorizationServerMetadata: String,
-        val selectedPublicJwk: String,
-        val authorization: WalletIssuanceAuthorization? = null,
-        val codeVerifier: String? = null,
-        val state: SessionState,
-        val expiresAtEpochMilliseconds: Long,
-        val attestationChallenge: String? = null,
-        val authorizationServerDpopNonce: String? = null,
-        val pendingProof: PendingIssuanceProof? = null,
-    )
-
-    @Serializable
-    internal class PendingIssuanceProof(
-        val token: TokenRequestBuilder.TokenResponse,
-        val anonymous: Boolean,
-        val expiresAt: Long,
-        val target: CredentialIssuanceTarget,
-        val storedIds: List<String>,
-        val deferredIds: List<String>,
-    )
-
     @Serializable
     internal sealed interface DeferredResponseValidation {
         @Serializable
@@ -2782,100 +2639,6 @@ class WalletIssuanceSessionService(
         @kotlinx.serialization.SerialName("released-single-key")
         data object ReleasedSingleKey : DeferredResponseValidation
     }
-
-    /** Exact flat shape published in 1.1.0; confined to the persistence decoder. */
-    @Serializable
-    private data class ReleasedDeferredRecord(
-        val public: WalletDeferredCredential,
-        val sessionId: String,
-        val endpoint: String,
-        val transactionId: String,
-        val accessToken: String,
-        val tokenType: String,
-        val dpop: Set<String>?,
-        val dpopNonce: String?,
-        val keyId: String?,
-        val selectedPublicJwk: String,
-        val label: String?,
-        val metadata: JsonObject? = null,
-    )
-
-    private fun decodePersistedDeferred(record: WalletIssuanceSessionRecord): PersistedDeferredRecord {
-        val payload = json.parseToJsonElement(record.payload).jsonObject
-        if ("content" in payload) return json.decodeFromJsonElement<PersistedDeferredRecord>(payload)
-        require("claimed" !in payload) { "A claimed continuation must contain its current-format content" }
-        val released = json.decodeFromJsonElement<ReleasedDeferredRecord>(payload)
-        val interval = released.public.intervalSeconds ?: 0
-        require(interval >= 0) { "Stored deferred credential interval is invalid" }
-        return PersistedDeferredRecord(
-            public = WalletIssuanceContinuation(released.public),
-            sessionId = released.sessionId,
-            content = PersistedDeferredContent.Remote(PersistedDeferredRequest(
-                validation = DeferredResponseValidation.ReleasedSingleKey,
-                bindings = listOf(PersistedHolderBinding(released.keyId, null, released.selectedPublicJwk)),
-                nextPollAtEpochMilliseconds = nextDeferredPoll(interval, record.updatedAtEpochMilliseconds),
-                endpoint = released.endpoint, transactionId = released.transactionId,
-                accessToken = released.accessToken, tokenType = released.tokenType,
-                dpop = released.dpop, dpopNonce = released.dpopNonce,
-                keyId = released.keyId, selectedPublicJwk = released.selectedPublicJwk,
-                label = released.label, metadata = released.metadata,
-            )),
-        )
-    }
-
-    @Serializable
-    private data class PersistedDeferredRecord(
-        val content: PersistedDeferredContent,
-        val claimed: Boolean = false,
-        val public: WalletIssuanceContinuation,
-        val sessionId: String,
-        val notificationEndpoint: String? = null,
-        val notificationId: String? = null,
-        val accessToken: String? = null,
-        val tokenType: String? = null,
-        val dpop: Set<String>? = null,
-        val keyId: String? = null,
-        val selectedPublicJwk: String? = null,
-    ) {
-        init {
-            require(content !is PersistedDeferredContent.Remote || public.credentialConfigurationId != null) {
-                "A remote deferred credential must identify its requested configuration"
-            }
-        }
-    }
-
-    @Serializable
-    private sealed interface PersistedDeferredContent {
-        @Serializable
-        @kotlinx.serialization.SerialName("remote")
-        data class Remote(val request: PersistedDeferredRequest) : PersistedDeferredContent
-
-        @Serializable
-        @kotlinx.serialization.SerialName("received")
-        data class Received(val credentials: List<StoredCredential>) : PersistedDeferredContent {
-            init { require(credentials.isNotEmpty()) }
-        }
-    }
-
-    @Serializable
-    private data class PersistedDeferredRequest(
-        val validation: DeferredResponseValidation,
-        val nextPollAtEpochMilliseconds: Long,
-        val bindings: List<PersistedHolderBinding>,
-        val endpoint: String,
-        val transactionId: String,
-        val accessToken: String,
-        val tokenType: String,
-        val dpop: Set<String>?,
-        val dpopNonce: String?,
-        val keyId: String?,
-        val selectedPublicJwk: String,
-        val label: String?,
-        val metadata: JsonObject? = null,
-        val credentialIssuer: String? = null,
-        val issuerMetadataJson: String? = null,
-        val notificationEndpoint: String? = null,
-    )
 
     private suspend fun resolveIssuanceKeyMaterial(
         inlineKey: DirectSerializedKey?,
@@ -2896,17 +2659,12 @@ class WalletIssuanceSessionService(
         return legacy.getPublicKey().exportJWKObject()
     }
 
-
-    private class IssuanceStageException(
-        val code: WalletIssuanceErrorCode,
-        cause: Throwable? = null,
-        val failure: CredentialIssuanceFailure? = null,
-    ) : Exception(code.name, cause)
-
     @Serializable
     internal enum class SessionState { AWAITING_ACCEPTANCE, AWAITING_CALLBACK, PROCESSING, AWAITING_SIGNATURE }
 
     private companion object {
+        const val MISSING_RECEIPT_TRUST = "Reopen this wallet with issuer receipt authorities before continuing issuance."
+        const val PROCESSING_MARKER = """{"state":"PROCESSING"}"""
         const val MAX_ACTIVE_SESSIONS = 32
         const val ACTIVE_RECORD_PREFIX = "active:"
         const val DEFERRED_RECORD_PREFIX = "deferred:"

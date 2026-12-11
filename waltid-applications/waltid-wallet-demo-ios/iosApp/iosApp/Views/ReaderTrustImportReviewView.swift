@@ -45,6 +45,13 @@ struct ReaderTrustImportReviewView: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(provider.providerName).font(.headline)
                                 reviewDetail("Provider ID", provider.providerID)
+                                Text("Check every root fingerprint, accepted type and signer policy through an independent trusted source before importing.")
+                                ForEach(provider.providerRootFingerprints, id: \.self) { fingerprint in
+                                    reviewDetail("Provider root SHA-256 fingerprint", fingerprint)
+                                        .textSelection(.enabled)
+                                }
+                                reviewDetail("Signer policy OIDs", provider.acceptedSignerCertificatePolicyOIDs.sorted().joined(separator: ", "))
+                                reviewDetail("Accepted list types", provider.acceptedTypes.sorted().joined(separator: ", "))
                                 reviewDate("Issued at", provider.issuedAt)
                                 if let nextUpdate = provider.nextUpdate { reviewDate("Next update", nextUpdate) }
                                 else { reviewDetail("Next update", String(localized: "Not specified")) }

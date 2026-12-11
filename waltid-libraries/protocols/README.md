@@ -74,7 +74,7 @@ OpenID4VP 1.0 verifier implementation. Provides integration-ready components for
 
 ### Wallet Libraries
 
-Learn more about mobile development with walt.id in our [Mobile Development Guide](../../docs/mobile-wallet-development.md) and check out our example applications for [Compose](../../waltid-applications/waltid-wallet-demo-compose) and [iOS](../../waltid-applications/waltid-wallet-demo-ios) Wallets.
+For Android or iOS apps, start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started), [Kotlin reference](https://sdk.docs.walt.id/wallet-mobile/) and [Swift reference](https://ios-sdk.docs.walt.id/documentation/walletsdk/). The [contributor guide](../../docs/mobile-wallet-development.md) covers building the SDK and the [Compose](../../waltid-applications/waltid-wallet-demo-compose) and [iOS](../../waltid-applications/waltid-wallet-demo-ios) demos.
 
 #### Core Wallet Libraries
 
@@ -108,7 +108,7 @@ SQL-backed persistence for the Wallet Server. Provides Exposed ORM-based impleme
 
 ### [🟢 waltid-openid4vc-wallet-mobile](./waltid-openid4vc-wallet-mobile)
 
-Kotlin Multiplatform SDK for the walt.id mobile wallet. See the [Compose wallet demo](../../waltid-applications/waltid-wallet-demo-compose) for Android and iOS integration.
+Kotlin Multiplatform SDK for the walt.id mobile wallet, including platform signing, encrypted storage and custom store integration. See the [Compose wallet demo](../../waltid-applications/waltid-wallet-demo-compose) for Android and iOS integration.
 
 **Use when:** Building Kotlin Multiplatform Compose wallets and native Android Wallets.
 
@@ -117,12 +117,6 @@ Kotlin Multiplatform SDK for the walt.id mobile wallet. See the [Compose wallet 
 Swift facade for the walt.id mobile wallet. See the [native iOS wallet demo](../../waltid-applications/waltid-wallet-demo-ios) for SwiftUI integration.
 
 **Use when:** Building native iOS Wallets.
-
-### [🟢 waltid-openid4vc-wallet-persistence-mobile](./waltid-openid4vc-wallet-persistence-mobile)
-
-SQLDelight-based persistence for the Wallet SDK, with SQLCipher-encrypted SQLite storage on Android and iOS.
-
-**Use when:** You need persistent storage for wallet data (keys, credentials, DIDs) that survives application restarts on mobile.
 
 ### Helper Libraries:
 

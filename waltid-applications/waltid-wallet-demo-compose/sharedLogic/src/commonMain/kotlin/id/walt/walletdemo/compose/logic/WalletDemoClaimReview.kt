@@ -1,7 +1,26 @@
 package id.walt.walletdemo.compose.logic
 
 /** SDK-owned effective values. Received paths describe the payload; source paths own metadata/controls. */
-data class WalletDemoPreparedClaimReview(val credentials: List<WalletDemoCredentialClaims>)
+data class WalletDemoPreparedClaimReview(
+    val credentials: List<WalletDemoCredentialClaims>,
+    val retained: WalletDemoRetainedPresentation? = null,
+    val signInIdentity: WalletDemoSignInIdentity? = null,
+    val transactions: List<ClaimGroup>? = null,
+    val payment: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
+)
+
+/** Additional identity in a signed ID token. Keep the full values available for review. */
+sealed interface WalletDemoSignInIdentity {
+    val subject: String
+    class Did(override val subject: String, val keyId: String) : WalletDemoSignInIdentity
+    class JwkThumbprint(override val subject: String, val publicKeyJwk: String) : WalletDemoSignInIdentity
+}
+
+/** The mobile SDK owns the decision and rechecks it after native authorization. */
+class WalletDemoRetainedPresentation(
+    val statuses: WalletDemoCredentialStatuses,
+    val submit: suspend () -> WalletDemoOperationResult,
+)
 data class WalletDemoCredentialClaims(
     val queryId: String,
     val credentialId: String,
@@ -16,6 +35,7 @@ data class WalletDemoClaimLocation(
     val sharedBy: List<String>,
     val alwaysCarried: Boolean,
     val isBinary: Boolean = false,
+    val intentToRetain: Boolean? = null,
 )
 
 sealed interface WalletDemoClaimReview {

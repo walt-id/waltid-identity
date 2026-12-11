@@ -1,3 +1,30 @@
+/* Remote presentation consent */
+"Intends to keep" = "Speicherung beabsichtigt";
+"Does not intend to keep" = "Keine Speicherung beabsichtigt";
+"Not specified" = "Keine Angabe";
+"Retention details" = "Speicherabsicht";
+"Retention not specified" = "Keine Angaben zur Speicherung";
+"Verifier retention: %@" = "Speicherabsicht der prüfenden Stelle: %@";
+"Includes fields the verifier intends to keep" = "Enthält Felder, die die prüfende Stelle speichern möchte";
+"Reply destination" = "Empfängeradresse";
+"Reply to %@" = "Antwort an %@";
+"Verified website: %@" = "Verifizierte Website: %@";
+"Different reply destination" = "Abweichende Empfängeradresse";
+"Check reply destination" = "Empfängeradresse prüfen";
+"Reply does not use HTTPS" = "Die Antwort nutzt kein HTTPS";
+"No message-level encryption" = "Keine Verschlüsselung auf Nachrichtenebene";
+"Message encryption unknown" = "Nachrichtenverschlüsselung unbekannt";
+"Unknown" = "Unbekannt";
+"Send refusal" = "Ablehnung senden";
+"The verifier may link a refusal to this request. Closing sends no reply." = "Die prüfende Stelle kann die Ablehnung dieser Anfrage zuordnen. Beim Schließen wird keine Antwort gesendet.";
+"The verifier may link the error to this request. Dismissing sends no reply." = "Die prüfende Stelle kann die Fehlermeldung dieser Anfrage zuordnen. Beim Verwerfen wird keine Antwort gesendet.";
+"Self-Issued ID Token" = "Selbst ausgestelltes ID-Token";
+"Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations." = "Beim Teilen werden auch diese Kennung und Angaben zum Signaturschlüssel gesendet. Die prüfende Stelle kann Sie damit bei weiteren Vorlagen wiedererkennen.";
+"Holder DID" = "DID des Inhabers";
+"Signing key ID" = "ID des Signaturschlüssels";
+"Key thumbprint URI" = "URI des Schlüsselfingerabdrucks";
+"Public signing key (JWK)" = "Öffentlicher Signaturschlüssel (JWK)";
+
 "Payee details" = "Empfängerdetails";
 "Payment timing" = "Zahlungszeitpunkt";
 "Payment service provider" = "Zahlungsauslösedienstleister";
@@ -94,7 +121,8 @@
 "Not selected" = "Nicht ausgewählt";
 "Partly checked" = "Teilweise geprüft";
 "Refresh status" = "Status aktualisieren";
-"Reject" = "Ablehnen";
+"Technical details" = "Technische Details";
+"Namespace" = "Namensraum";
 "Reserved status value" = "Reservierter Statuswert";
 "Retry available from" = "Erneuter Versuch möglich ab";
 "Selected" = "Ausgewählt";
@@ -118,3 +146,39 @@
 "This wallet cannot check this status proof." = "Diese Wallet kann diesen Statusnachweis nicht prüfen.";
 "Unsigned payment request" = "Unsignierte Zahlungsanfrage";
 "Loading status…" = "Status wird geladen…";
+"Authorizing credential · %@" = "Berechtigungsnachweis · %@";
+"Selected credential" = "Ausgewählter Nachweis";
+"%@, card %lld" = "%@, Karte %lld";
+"Card %lld" = "Karte %lld";
+"Query ID" = "Abfrage-ID";
+"Wallet credential ID" = "Nachweis-ID in der Wallet";
+"Sign with a fresh biometric check." = "Zum Signieren ist eine erneute biometrische Prüfung erforderlich.";
+"Approve with a fresh biometric check. The signature does not report the biometric check." = "Bestätigen Sie mit einer erneuten biometrischen Prüfung. Die Signatur enthält keine Angabe zur biometrischen Prüfung.";
+"Signature details" = "Signaturdetails";
+"The wallet labels these terms. The recipient can verify the device signature and the payment details it covers." = "Die Wallet benennt diese Angaben. Der Empfänger kann die Gerätesignatur und die signierten Zahlungsdaten prüfen.";
+"The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method." = "Der Aussteller gibt die Bezeichnungen vor. Der Empfänger kann die signierten Angaben prüfen. Die Wallet meldet, dass Sie einen Gegenstand in Ihrem Besitz und ein persönliches Merkmal verwendet haben. Das biometrische Verfahren wird nicht genannt.";
+
+/* Annex C consent */
+"Required document" = "Erforderliches Dokument";
+"Optional document" = "Optionales Dokument";
+"Reader retention: %@" = "Speicherabsicht der prüfenden Stelle: %@";
+"Reader not verified yet" = "Prüfende Stelle noch nicht verifiziert";
+"The wallet checks any reader signature before sharing." = "Die Wallet prüft vor der Freigabe eine vorhandene Signatur der prüfenden Stelle.";
+"Request signature verified" = "Anfragesignatur verifiziert";
+"Request not authenticated" = "Anfrage nicht authentifiziert";
+"Verifier details come from the wallet’s registration." = "Die Angaben zur anfragenden Stelle stammen aus der Registrierung in der Wallet.";
+"The requester supplied the verifier details." = "Die anfragende Stelle hat diese Angaben selbst übermittelt.";
+
+/* Receiving receipt */
+"Receiving incomplete" = "Empfang nicht abgeschlossen";
+"Failed · %d" = "Fehlgeschlagen · %d";
+"Not attempted · %d" = "Nicht versucht · %d";
+"Ask the issuer for a new offer for the remaining items." = "Bitten Sie den Aussteller um ein neues Angebot für die verbleibenden Nachweise.";
+"Ask the issuer for a new offer for the failed and unattempted items." = "Bitten Sie den Aussteller um ein neues Angebot für die fehlgeschlagenen und nicht versuchten Nachweise.";
+"Details for %d saved credential couldn’t be loaded." = "Die Details für %d gespeicherten Nachweis konnten nicht geladen werden.";
+"Details for %d saved credentials couldn’t be loaded." = "Die Details für %d gespeicherte Nachweise konnten nicht geladen werden.";
+"No confirmed reply. Check with the issuer before requesting again." = "Keine bestätigte Antwort. Fragen Sie beim Aussteller nach, bevor Sie den Nachweis erneut anfordern.";
+"Saving is unconfirmed. Refresh status." = "Der Speichervorgang ist unbestätigt. Aktualisieren Sie den Status.";
+
+"Pay %@ %@" = "%@ %@ bezahlen";
+"Pay €%@" = "%@ € bezahlen";

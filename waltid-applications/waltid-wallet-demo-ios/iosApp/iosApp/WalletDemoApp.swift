@@ -71,19 +71,21 @@ private struct WalletForegroundRoot: View {
             let imageCredential = Self.mockImageCredential(environment: env)
             let statusSnapshot = MockWalletClient.uiTestCredentialStatusSnapshot(env["E2E_MOCK_STATUS_JSON"])
             var seededCredentials = env["E2E_MOCK_STATUS_NOTIFICATION"] == "1" ? [
-                Credential(id: "cred-1", format: "jwt_vc_json", issuer: "Example Issuer",
-                    subject: nil, label: "Travel credential", addedAt: nil, credentialDataJSON: #"{"given_name":"Ada"}"#)
+                Credential(id: "cred-1", format: "jwt_vc_json",
+                    credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: "Example Issuer", label: "Travel credential")
             ] : []
             if env["E2E_MOCK_STATUS_NOTIFICATION"] == "1", env["E2E_MOCK_STATUS_QUEUE"] == "1" {
-                seededCredentials.append(Credential(id: "photo-id-1", format: "jwt_vc_json", issuer: "Example Issuer",
-                    subject: nil, label: "Access credential", addedAt: nil, credentialDataJSON: #"{"given_name":"Ada"}"#))
+                seededCredentials.append(Credential(id: "photo-id-1", format: "jwt_vc_json",
+                    credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: "Example Issuer", label: "Access credential"))
             }
             let registrationUpdate: (@Sendable () async throws -> Void)? = {}
+            let revokeWalletUnitAfterIssuance = env["E2E_MOCK_REVOKE_WALLET_UNIT_AFTER_ISSUANCE"] == "1"
             #else
             let imageCredential: (dataJSON: String, portraitValueJSON: String)? = nil
             let statusSnapshot: CredentialStatusSnapshot? = nil
             let seededCredentials: [Credential] = []
             let registrationUpdate: (@Sendable () async throws -> Void)? = nil
+            let revokeWalletUnitAfterIssuance = false
             #endif
             return WalletViewModel(
                 walletID: walletID,
@@ -97,6 +99,7 @@ private struct WalletForegroundRoot: View {
                     emptyPresentationOptions: env["E2E_MOCK_NO_MATCHES"] == "1",
                     transactionCodeRequired: env["E2E_MOCK_TX_CODE_REQUIRED"] == "1",
                     dismissSigningOnce: env["E2E_MOCK_SIGNING_DISMISSED"] == "1",
+                    revokeWalletUnitAfterIssuance: revokeWalletUnitAfterIssuance,
                     paymentConsent: {
                         #if DEBUG
                         return try await MockWalletClient.uiTestPaymentConsent(env["E2E_MOCK_PAYMENT"])
@@ -104,8 +107,9 @@ private struct WalletForegroundRoot: View {
                         return nil
                         #endif
                     },
-                    paymentTransaction: env["E2E_MOCK_PAYMENT"] != "none",
+                    paymentTransaction: .init(scenario: env["E2E_MOCK_PAYMENT"]),
                     responseEncryptionRequired: env["E2E_MOCK_UNENCRYPTED_RESPONSE"] != "1",
+                    idTokenSubject: Self.mockIDTokenSubject(env["E2E_MOCK_ID_TOKEN"]),
                     mdocMetadata: env["E2E_MOCK_MDOC_METADATA"] == "1",
                     sampleCredentialDataJSON: imageCredential?.dataJSON,
                     samplePortraitDisclosureValueJSON: imageCredential?.portraitValueJSON,
@@ -114,20 +118,7 @@ private struct WalletForegroundRoot: View {
                 identityDocumentRegistrationUpdate: registrationUpdate
             )
         }
-        let baseUrl = env["ATTESTATION_BASE_URL"] ?? defaults.string(forKey: "ATTESTATION_BASE_URL") ?? DemoBackendDefaults.attestationBaseURL
         let transactionDataProfilesUrl = env["TRANSACTION_DATA_PROFILES_URL"] ?? defaults.string(forKey: "TRANSACTION_DATA_PROFILES_URL") ?? DemoBackendDefaults.transactionDataProfilesURL
-        if !baseUrl.isEmpty {
-            return WalletViewModel(
-                walletID: walletID,
-                attestationBaseUrl: baseUrl,
-                attestationAttesterPath: env["ATTESTATION_ATTESTER_PATH"] ?? defaults.string(forKey: "ATTESTATION_ATTESTER_PATH") ?? DemoBackendDefaults.attestationAttesterPath,
-                attestationBearerToken: env["ATTESTATION_BEARER_TOKEN"] ?? defaults.string(forKey: "ATTESTATION_BEARER_TOKEN") ?? DemoBackendDefaults.attestationBearerToken,
-                attestationHostHeader: env["ATTESTATION_HOST_HEADER"] ?? defaults.string(forKey: "ATTESTATION_HOST_HEADER") ?? DemoBackendDefaults.attestationHostHeader,
-                transactionDataProfilesUrl: transactionDataProfilesUrl,
-                signingProtectionMode: signingProtectionMode,
-                backgroundStatusScheduler: .shared
-            )
-        }
         return WalletViewModel(
             walletID: walletID,
             transactionDataProfilesUrl: transactionDataProfilesUrl,
@@ -190,6 +181,16 @@ private struct WalletForegroundRoot: View {
         guard let url = pendingURL else { return }
         pendingURL = nil
         viewModel.handleDeepLink(url)
+    }
+
+    private static func mockIDTokenSubject(_ syntax: String?) -> SelfIssuedIDTokenSubject? {
+        switch syntax {
+        case "did": return .did(subject: "did:example:holder", keyID: "did:example:holder#signing")
+        case "jwk":
+            return .jwkThumbprint(subject: "urn:ietf:params:oauth:jwk-thumbprint:sha-256:xx0BcA-wMohw8atYDJOe6peGModklG2wRHBlXHMvl0M",
+                publicJWK: #"{"crv":"P-256","kty":"EC","x":"axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY","y":"T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"}"#)
+        default: return nil
+        }
     }
 
     private static func mockVerifierStyle(environment: [String: String]) -> MockWalletClient.VerifierStyle {
@@ -326,9 +327,5 @@ private func walletSigningProtectionMode(
 }
 
 private enum DemoBackendDefaults {
-    static let attestationBaseURL = ""
-    static let attestationAttesterPath = ""
-    static let attestationBearerToken = ""
-    static let attestationHostHeader = ""
     static let transactionDataProfilesURL = "https://wallet2.demo.walt.id/transaction-data-profiles"
 }

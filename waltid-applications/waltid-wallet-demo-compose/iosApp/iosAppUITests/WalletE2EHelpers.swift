@@ -29,10 +29,6 @@ final class WalletE2EUI {
         if initializeSigningIdentity { completeKeySetupIfNeeded() }
     }
 
-    func launch(attestation: [String: String]) {
-        launch(environment: attestation)
-    }
-
     func launchExpectingLoginAndUnlock(
         environment: [String: String],
         walletReadyTimeout: TimeInterval = 60

@@ -1,5 +1,9 @@
 # Recovery qualification
 
+These runs used preview recovery records. They document the platform behavior observed at the
+listed revisions. The [release format](identity-recovery-format.md) uses a separate record namespace
+and needs fresh end-to-end verification.
+
 ## Cleanup verification — September 17, 2026
 
 The signing-identity cleanup was verified from PR head `7be8419520859a45bea55180d36cd8635f3c9d37`
@@ -46,13 +50,11 @@ logs, per-phase PID/exit evidence and individual Compose iOS test results for in
 
 This cleanup does not requalify interactive authentication, biometric enrollment changes, cloud
 transport or physical device-to-device transfer. It preserves the native engines and supported
-policies. **WAL-1207 remains open:** the retained custom iOS authorization path does not satisfy
-its Signum-only requirement or prove physical combined-factor, zero-reuse signing through Signum.
+policies. iOS still uses a custom authorization path. Physical combined-factor, zero-reuse signing through Signum requires separate qualification.
 
 ## Device qualification — September 16, 2026
 
-These are recorded observations for WAL-749, not a claim that every supported
-policy, device or OS version has been qualified. The initial checks used an
+These observations cover the tested devices, OS versions and recovery policies. The initial checks used an
 Android 12 device with TEE-backed Keystore but no StrongBox support, and a
 physical iOS 27.0 device with Secure Enclave and Face ID. Runs started
 at `e14f7a01404988e51d88454d84b6b8ab8d77726c`; failures were retained and

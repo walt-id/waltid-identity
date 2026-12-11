@@ -9,6 +9,11 @@ import id.walt.credentials.status.StatusTestIssuer
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
+import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceResult
+import id.walt.wallet2.mobile.credentials.StatusMaintenanceEnrollmentStore
+import id.walt.wallet2.mobile.credentials.managedCredentialStatusTrustPolicy
+import id.walt.wallet2.mobile.credentials.runCredentialStatusMaintenance
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.stores.SqlDelightCredentialStore
 import id.walt.wallet2.persistence.stores.SqlDelightStatusMaintenanceStore
@@ -71,6 +76,19 @@ class StatusMaintenanceIntegrationTest {
         assertNull(store.readCredentialStatus("a"))
         assertNotNull(store.readCredentialStatus("b"))
         assertNull(assertIs<CredentialStatusInput.Signed>(store.readStatusInput("a")).notice)
+    }
+
+    @Test
+    fun anAttemptLimitAllowsScanningPastFreshEntries() = withWallet {
+        add("a")
+        add("b")
+        assertEquals(2, assertIs<CredentialStatusMaintenanceResult.Finished>(wake()).checked)
+        // Finish a rotation at the third record, then wrap to the already fresh first two.
+        add("c")
+        assertEquals(1, assertIs<CredentialStatusMaintenanceResult.Finished>(wake()).checked)
+        store.removeCredential("c")
+        add("c")
+        assertEquals(CredentialStatusMaintenanceResult.Finished(1, 2, 0), wake(1))
     }
 
     @Test
@@ -177,6 +195,34 @@ class StatusMaintenanceIntegrationTest {
             }
             assertTrue(foreground.snapshot().pendingNotices.isEmpty())
             assertEquals(3, inventory.parses, "Reading the new acknowledgement must not require parsing")
+        }
+    }
+
+    @Test
+    fun clearingEvidenceOnASecondConnectionInvalidatesTheForegroundReview() = withWallet {
+        val issuer = add("a", value = 0u)
+        val policy = managedCredentialStatusTrustPolicy()
+        service(policy).use { foreground ->
+            foreground.refresh()
+            val clear = foreground.snapshot().credentials.single().presentation
+            assertEquals(CredentialStatusFreshness.FRESH, clear.freshness)
+            val guard = foreground.reviewGuard(setOf("a"), mapOf("a" to clear.advisoryRevision))
+            guard.check()
+            setList(issuer, value = 1u, cache = "no-store")
+            open().use { other ->
+                val credentials = SqlDelightCredentialStore(WalletPersistenceDatabase(other).walletPersistenceQueries)
+                service(policy, credentials).use { writer ->
+                    writer.refresh(mode = CredentialStatusRefreshMode.FORCE)
+                }
+                assertNull(assertNotNull(credentials.readCredentialStatusRecord("a")).snapshot)
+            }
+            assertFailsWith<CredentialStatusReviewChangedException> { guard.check() }
+            assertEquals(CredentialStatusFreshness.UNKNOWN, foreground.snapshot().credentials.single().presentation.freshness)
+            assertEquals(2, requests.size)
+            foreground.refresh()
+            assertEquals(3, requests.size)
+            assertEquals(StatusMeaning.INVALID, foreground.snapshot().pendingNotices.single().kind)
+            assertNull(store.readCredentialStatus("a"))
         }
     }
 
@@ -584,6 +630,35 @@ class StatusMaintenanceIntegrationTest {
             assertFalse(assertIs<CredentialStatusMaintenanceResult.Finished>(wake()).hasNewNotice)
             assertEquals(notice.version, foreground.snapshot().pendingNotices.single().version)
         }
+    }
+
+    @Test
+    fun cancellingTheWorkerAfterACommitLeavesItsVersionedNoticeForUnlock() = withWallet {
+        add("a", value = 2u)
+        val second = add("b")
+        val requested = CompletableDeferred<Unit>()
+        beforeResponse = { uri ->
+            if (uri == second.uri) {
+                requested.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        coroutineScope {
+            val worker = async { wake() }
+            withTimeout(5.seconds) { requested.await() }
+            worker.cancel()
+            worker.join()
+            assertTrue(worker.isCancelled)
+        }
+        service(managedCredentialStatusTrustPolicy()).use { foreground ->
+            val notice = foreground.snapshot().pendingNotices.single()
+            assertEquals("a", notice.reference.credentialId)
+            foreground.acknowledgeNotice(notice.reference, "stale")
+            assertEquals(notice, foreground.snapshot().pendingNotices.single())
+            foreground.acknowledgeNotice(notice.reference, notice.version)
+            assertTrue(foreground.snapshot().pendingNotices.isEmpty())
+        }
+        assertNull(store.readCredentialStatus("b"))
     }
 
     @Test

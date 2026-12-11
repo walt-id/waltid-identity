@@ -90,10 +90,21 @@ class WalletVisualAndroidTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h568dp-notnight-mdpi")
     fun nearbyReview() = scenario(fontScale = 1.5f) { nearbyState("review") }
+    @Test fun readerMixed() = scenario { nearbyState("reader.mixed") }
+    @Test fun readerUntrusted() = scenario { nearbyState("reader.untrusted") }
+    @Test fun readerUnsigned() = scenario { nearbyState("reader.unsigned") }
+    @Test fun deliveryPrevious() = scenario { nearbyState("delivery.previous") }
+    @Test fun deliveryUncertain() = scenario { nearbyState("delivery.uncertain") }
+    @Test fun deliveryBoth() = scenario { nearbyState("delivery.both") }
+    @Test fun consentDisclosure() = scenario(sheetHost = true) { consentDisclosure() }
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h568dp-night-mdpi")
+    fun compactVerifierWarning() = scenario(fontScale = 1.5f, sheetHost = true) { consentDisclosure(compact = true) }
     @Test fun nearbyExpired() = scenario { nearbyState("expired") }
     @Test fun nearbyReceipt() = scenario { nearbyState("receipt") }
     @Test fun externalReceiving() = scenario(sheetHost = true) { externalReceiving() }
     @Test fun externalUnavailableCallback() = scenario(sheetHost = true) { externalReceiving(unavailable = true) }
+    @Test fun remoteSharingReview() = scenario(sheetHost = true) { remoteSharingReview() }
     @Test fun providerSharingReview() = scenario(sheetHost = true) { providerSharingReview() }
     @Test fun sharingInformationSelected() = scenario(sheetHost = true) { sharingInformation() }
     @Test fun sharingInformationDates() = scenario(sheetHost = true) { sharingInformation(dates = true) }

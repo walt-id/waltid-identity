@@ -68,14 +68,14 @@ class WalletDemoOfferReviewTestScenarios {
                 })
         }
         onNodeWithText("Saved · 2").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithTag("issuance-missing-details").assertIsDisplayed()
+        onNodeWithTag("issuance-missing-details").performScrollToContent(this).assertTextEquals("Details for 2 saved credentials couldn’t be loaded.")
         onNodeWithTag("issuance-refresh").assertIsEnabled().performClick()
         onNodeWithTag("issuance-refresh").assertIsNotEnabled()
         onNodeWithTag("wallet.provider.done").assertIsNotEnabled()
         runOnIdle { state.value = state.value.copy(saved = listOf(saved), busy = false) }
         onNodeWithText("Saved · 2").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithTag("issuance-saved-${saved.id}").assertIsDisplayed()
-        onNodeWithTag("issuance-missing-details").assertIsDisplayed()
+        onNodeWithTag("issuance-saved-${saved.id}").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithTag("issuance-missing-details").performScrollToContent(this).assertTextEquals("Details for 1 saved credential couldn’t be loaded.")
         onNodeWithTag("issuance-refresh").assertIsEnabled().performClick()
         runOnIdle { state.value = state.value.copy(saved = listOf(saved, second), busy = false) }
         onNodeWithText("Saved · 2").performScrollToContent(this).assertIsDisplayed()
@@ -98,7 +98,7 @@ class WalletDemoOfferReviewTestScenarios {
             WalletDemoTransactionCodeRequirement(WalletDemoTransactionCodeInputMode.Numeric, 4, null),
             batchSize = 3,
         )
-        val state = mutableStateOf(WalletDemoOfferCreateUiState.Review(preview))
+        val state = mutableStateOf(WalletDemoOfferCreateUiState.Review(preview, requestingOrigin = "https://requester.example"))
         val visible = mutableStateOf(true)
         val draft = WalletDemoOfferDraft()
         val accepted = mutableListOf<Pair<String?, Map<String, Int>>>()
@@ -110,6 +110,7 @@ class WalletDemoOfferReviewTestScenarios {
                     state.value = state.value.copy(submitting = true)
                 }, onDecline = {}, onDismiss = { dismissed++ }, onCancelAuthorization = {})
         }
+        onNodeWithText("Requested by https://requester.example").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.OfferAcceptButton).assertIsNotEnabled()
         onNodeWithTag("issuance-select-mdl").performScrollToContent(this).performClick()
         onNodeWithTag("issuance-select-pid").performScrollToContent(this).performClick()
@@ -136,7 +137,7 @@ class WalletDemoOfferReviewTestScenarios {
         assertEquals(1, accepted.size)
 
         val failure = WalletDemoIssuanceOutcome.Failed(
-            "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid", "pid"),
+            "Signing dismissed", retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("pid", "pid")),
         )
         runOnIdle { state.value = WalletDemoOfferCreateUiState.Review(preview.copy(signingReview = failure)) }
         onNodeWithTag("issuance-details-pid").performScrollToContent(this).assertIsDisplayed()
@@ -163,7 +164,7 @@ class WalletDemoOfferReviewTestScenarios {
         onNodeWithTag("issuance-large-art-pid").performScrollToContent(this).assertIsDisplayed()
         runOnIdle {
             val failure = WalletDemoIssuanceOutcome.Failed(
-                "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid"),
+                "Signing dismissed", retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("pid")),
             )
             state.value = WalletDemoOfferCreateUiState.Review(preview.copy(signingReview = failure))
         }

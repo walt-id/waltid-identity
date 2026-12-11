@@ -12,11 +12,9 @@
     <string name="settings_connection">Connection method</string>
     <string name="settings_reader_authentication">Reader authentication</string>
     <string name="settings_reader_subtitle">Reader policy and trust material</string>
-    <string name="settings_dc_api">Digital Credentials API</string>
-    <string name="settings_skip_review">Skip credential status checks</string>
-    <string name="settings_review_on">Review and status checks on</string>
-    <string name="settings_review_off">Status checks off</string>
-    <string name="settings_review_description">When enabled, the wallet skips warnings about suspended or revoked credentials.</string>
+    <string name="settings_dc_api">Developer settings</string>
+    <string name="settings_skip_review_android">Skip wallet review</string>
+    <string name="settings_review_description_android">After the Android picker, the demo submits its default selection without another review, even if it includes information the picker didn’t show.</string>
     <string name="settings_lock">Lock wallet</string>
     <string name="settings_reset">Reset wallet</string>
     <string name="settings_reset_question">Reset wallet?</string>
@@ -28,6 +26,9 @@
     <string name="settings_key_origin">Key origin</string>
     <string name="settings_signing_approval">Signing approval</string>
     <string name="settings_key_backup">Key backup</string>
+    <string name="settings_backup_details">Backup details</string>
+    <string name="settings_backup_provider_id">Provider identifier</string>
+    <string name="settings_earlier_recovery">Earlier backup activity</string>
     <string name="settings_backup_status">Backup status</string>
     <string name="settings_change_key_notice">Reset the wallet to change key storage or signing approval. This removes local credentials. Restoring a signing key does not restore credentials.</string>
     <string name="settings_delete_backup">Delete key backup</string>
@@ -95,7 +96,7 @@
     <string name="reader_trust_no_providers">No RICAL providers configured</string>
     <string name="reader_trust_provider_trusted">RICAL provider · Establishes reader trust</string>
     <string name="reader_trust_provider_evidence">RICAL provider · Evidence only</string>
-    <string name="reader_trust_formats">Import a reader CA certificate in DER or PEM format, or a versioned walt.id JSON trust bundle. Private keys and PKCS#12 files are not supported.</string>
+    <string name="reader_trust_formats">Import a reader CA certificate (DER or PEM) or a walt.id trust bundle (JSON).</string>
     <string name="reader_trust_reset_question">Reset reader trust?</string>
     <string name="reader_trust_reset_notice">This removes all imported reader CAs and RICAL providers and allows anonymous or untrusted readers again.</string>
     <string name="reader_trust_remove_question">Remove %1$s?</string>
@@ -108,6 +109,11 @@
     <string name="reader_trust_issuer">Issuer</string>
     <string name="reader_trust_valid_from">Valid from</string>
     <string name="reader_trust_valid_until">Valid until</string>
+    <string name="reader_trust_recovery">Nearby sharing is blocked. Try loading the saved reader settings again.</string>
+    <string name="reader_trust_check_provider">Check every root fingerprint, accepted type and signer policy through an independent trusted source before importing.</string>
+    <string name="reader_trust_provider_root">Provider root SHA-256 fingerprint</string>
+    <string name="reader_trust_signer_policies">Signer policy OIDs</string>
+    <string name="reader_trust_accepted_types">Accepted list types</string>
     <string name="reader_trust_fingerprint">SHA-256 fingerprint</string>
     <string name="reader_trust_copy_fingerprint">Copy fingerprint for %1$s</string>
     <string name="reader_trust_provider_id">Provider ID</string>
@@ -117,9 +123,6 @@
     <string name="reader_trust_bundle">Trust bundle</string>
     <string name="reader_trust_role">Role</string>
     <string name="reader_trust_anchor">Reader trust anchor</string>
-    <string name="settings_dc_requirements_android">When enabled, you share from the system picker. Your device may ask you to approve signing. Requires Google Play services and a compatible app or browser.</string>
-    <string name="settings_dc_requirements_ios">Review the requester and requested data, then tap Share. Requires iOS 26 or later and a compatible app or browser.</string>
-    <string name="settings_dc_requirements_web">System credential sharing is not available in this web demo.</string>
     <string name="settings_show_tooltip">Show tooltip</string>
     <string name="settings_sign_out">Sign out</string>
 </resources>

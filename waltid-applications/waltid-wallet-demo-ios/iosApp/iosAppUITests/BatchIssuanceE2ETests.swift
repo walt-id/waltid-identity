@@ -9,13 +9,15 @@ final class BatchIssuanceE2ETests: XCTestCase {
         guard let fixtureURL = ProcessInfo.processInfo.environment["ENTERPRISE_MOBILE_FIXTURE_BASE_URL"] else {
             throw XCTSkip("Start enterpriseMobileFixtureServer and supply ENTERPRISE_MOBILE_FIXTURE_BASE_URL")
         }
-        let fixture = EnterpriseMobileFixture(baseURL: try XCTUnwrap(URL(string: fixtureURL)))
+        let base = try XCTUnwrap(URL(string: fixtureURL))
+        let issuer = "http://\(try XCTUnwrap(base.host)):33334"
+        let fixture = EnterpriseMobileFixture(baseURL: base)
         let scenarios = try await fixture.scenarios()
         let scenario = try XCTUnwrap(scenarios.first { $0.id == "enterprise-mdl" })
         let offer = try await fixture.createOffer(scenario: scenario, platform: .ios)
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
-        ui.launch(environment: ["ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""])
+        ui.launch(environment: ["WALLET_TEST_HTTP_ORIGIN": issuer, "TRANSACTION_DATA_PROFILES_URL": ""])
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
 
         ui.openWalletLink(offer.offerUrl)
@@ -40,7 +42,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
 
         app.terminate()
         ui.launch(
-            environment: ["ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""],
+            environment: ["WALLET_TEST_HTTP_ORIGIN": issuer, "TRANSACTION_DATA_PROFILES_URL": ""],
             initializeSigningIdentity: false
         )
         let walletReadyDeadline = Date().addingTimeInterval(60)

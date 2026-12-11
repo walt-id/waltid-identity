@@ -35,10 +35,10 @@ public enum CredentialDisplayNormalizer {
         for option: PresentationCredentialOption, includeDisclosures: Bool, preferredLocales: [String] = Locale.preferredLanguages
     ) -> CredentialDetails {
         CredentialDetails(
-            id: option.selection.id, title: option.label ?? option.format, issuer: option.issuer,
-            subject: option.subject, format: option.format, addedAt: nil,
+            id: option.selection.id, title: option.credential.label ?? option.credential.format, issuer: option.credential.issuer,
+            subject: option.credential.subject, format: option.credential.format, addedAt: nil,
             groups: includeDisclosures ? requestedDisclosureGroups(for: option, preferredLocales: preferredLocales) : [],
-            metadataJSON: option.metadataJSON, credentialDataJSON: option.credentialDataJSON, preferredLocales: preferredLocales
+            metadataJSON: option.credential.metadataJSON, credentialDataJSON: option.credential.typeMetadataJSON, preferredLocales: preferredLocales
         )
     }
 
@@ -72,10 +72,10 @@ public enum CredentialDisplayNormalizer {
 
     private static func requestedDisclosureGroups(for option: PresentationCredentialOption, preferredLocales: [String]) -> [ClaimGroup] {
         guard !option.disclosures.isEmpty else { return [] }
-        let metadata = StoredCredentialMetadataParser.claims(from: option.metadataJSON, preferredLocales: preferredLocales, format: option.format)
+        let metadata = StoredCredentialMetadataParser.claims(from: option.credential.metadataJSON, preferredLocales: preferredLocales, format: option.credential.format)
         let items = option.disclosures.enumerated().map { index, disclosure in
-            disclosureItem(disclosure, index: index, format: option.format)
-                .applyingClaimMetadata(metadata, format: option.format, expression: disclosurePathExpression(disclosure.path, format: option.format))
+            disclosureItem(disclosure, index: index, format: option.credential.format)
+                .applyingClaimMetadata(metadata, format: option.credential.format, expression: disclosurePathExpression(disclosure.path, format: option.credential.format))
         }
         return [ClaimGroup(id: "requested", title: CredentialDisplayVocabulary.requestedDisclosuresTitle, items: items)]
     }
@@ -85,18 +85,31 @@ public enum CredentialDisplayNormalizer {
         return ClaimItem(
             path: path.itemPath,
             pathComponents: path.components,
-            label: CredentialDisplayVocabulary.disclosureLabel(name: disclosure.name, path: disclosure.path),
+            label: format == "mso_mdoc" && disclosure.name?.presentableValue == nil
+                ? path.components.last ?? disclosure.path
+                : CredentialDisplayVocabulary.disclosureLabel(name: disclosure.name, path: disclosure.path),
             value: disclosureValue(for: disclosure, path: path, format: format),
             rawValue: disclosure.valueJSON,
             roles: CredentialDisplayVocabulary.roles(for: path.components), labelSource: .request
         )
     }
 
-    public static func transactionDataGroups(for request: PresentationRequestInfo) -> [ClaimGroup] {
+    public static func transactionDataGroups(for request: PresentationRequest) -> [ClaimGroup] {
         transactionDataGroups(for: request.transactionData)
     }
 
     public static func transactionDataGroups(for transactionData: [PresentationTransactionData]) -> [ClaimGroup] {
+        transactionGroups(transactionData.map { ($0.type, $0.displayName, $0.credentialQueryIDs, $0.detailsJSON, nil) })
+    }
+
+    static func reviewedTransactions(_ items: [ReviewedTransaction]) -> [ReviewedTransactionSection] {
+        let groups = transactionGroups(items.map { ($0.type, $0.displayName, [], $0.payment == nil ? $0.detailsJSON : "{}", $0.authorizer) })
+        return zip(groups, items).map(ReviewedTransactionSection.init)
+    }
+
+    private static func transactionGroups(_ transactionData: [
+        (type: String, displayName: String, credentialQueryIDs: [String], detailsJSON: String, authorizer: PresentationCredentialSelection?)
+    ]) -> [ClaimGroup] {
         let baseTitles = transactionData.map { item in
             item.displayName.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
                 ?? CredentialDisplayVocabulary.transactionDataTitle
@@ -147,7 +160,7 @@ public enum CredentialDisplayNormalizer {
                 )
             }
 
-            return ClaimGroup(id: "transaction:\(index)", title: title, items: items, transactionType: item.type)
+            return ClaimGroup(id: "transaction:\(index)", title: title, items: items, transactionType: item.type, authorizer: item.authorizer)
         }
     }
 
@@ -188,6 +201,7 @@ public enum CredentialDisplayNormalizer {
         }
 
         let displayMembers = members
+        let isEudiPID = members.stringValue(for: "vct") == "urn:eudi:pid:1"
         let multipleNamespaces = format == mdocFormat && members.filter {
             if case .object = $0.value { return true }; return false
         }.count > 1
@@ -205,6 +219,8 @@ public enum CredentialDisplayNormalizer {
                     if format == mdocFormat, row.path.components.count == 1, case .object(let entries) = row.item.value {
                         group = entries.map { CredentialDisplayVocabulary.groupKind(for: $0.pathComponents, format: format) }
                             .min { $0.order < $1.order } ?? group
+                    } else if isEudiPID && member.key == "address" {
+                        group = .address
                     }
                     return (group, row)
                 }

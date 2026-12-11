@@ -1,6 +1,5 @@
 package id.walt.walletdemo.compose.ui
 
-import kotlinx.io.bytestring.ByteString
 import android.R as AndroidR
 import android.graphics.Bitmap
 import android.view.View
@@ -14,11 +13,35 @@ import id.walt.walletdemo.compose.ui.components.CredentialStatusUiContext
 import id.walt.walletdemo.compose.ui.components.LocalCredentialStatusUi
 import android.graphics.Canvas
 import androidx.compose.material3.Surface
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
-import id.walt.wallet2.mobile.*
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import id.walt.wallet2.mobile.proximity.ProximityApprovalTiming
+import id.walt.wallet2.mobile.proximity.ProximityCredentialOption
+import id.walt.wallet2.mobile.proximity.ProximityDeviceAuthenticationMethod
+import id.walt.wallet2.mobile.proximity.ProximityDocumentReview
+import id.walt.wallet2.mobile.proximity.ProximityDocumentSubmission
+import id.walt.wallet2.mobile.proximity.ProximityElementReference
+import id.walt.wallet2.mobile.proximity.ProximityEngagement
+import id.walt.wallet2.mobile.proximity.ProximityEngagementMethod
+import id.walt.wallet2.mobile.proximity.ProximityHostActionResult
+import id.walt.wallet2.mobile.proximity.ProximityPreparationResult
+import id.walt.wallet2.mobile.proximity.ProximityProfile
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthentication
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationOutcome
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
+import id.walt.wallet2.mobile.proximity.ProximityReaderCertificatePathState
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustDecision
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
+import id.walt.wallet2.mobile.proximity.ProximityRequestedElement
+import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.wallet2.mobile.proximity.ProximityReviewId
+import id.walt.wallet2.mobile.proximity.ProximityReviewReason
+import id.walt.wallet2.mobile.proximity.ProximitySharingPlan
+import id.walt.wallet2.mobile.proximity.ProximitySharingReceipt
+import id.walt.wallet2.mobile.proximity.ProximityState
+import id.walt.wallet2.mobile.proximity.ProximitySubmission
 import id.walt.walletdemo.compose.logic.WalletDemoProximityDocumentSelection
 import id.walt.walletdemo.compose.logic.WalletDemoProximityHostActionExecutor
 import id.walt.walletdemo.compose.logic.WalletDemoProximityUiState
@@ -29,6 +52,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.io.bytestring.ByteString
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -55,7 +79,8 @@ class PreparedProximitySharingAndroidTest {
             outcome = ProximityReaderAuthenticationOutcome.Valid(ProximityReaderTrustDecision(
                 ProximityReaderTrustState.Trusted, ProximityReaderCertificatePathState.Valid,
                 displayName = "City service desk",
-            )))), emptyList(), emptyList())
+            )))), emptyList(), emptyList(), mapOf("credential" to
+            """{"org.iso.18013.5.1":{"given_name":"Ada","family_name":"Example","birth_date":"1990-01-01"}}"""))
         val plan = fixturePlan(review)
         val submission = ProximitySubmission(listOf(ProximityDocumentSubmission(0, "credential", setOf(field, secondField))))
         val state = mutableStateOf(WalletDemoProximityUiState(active = true,
@@ -86,7 +111,7 @@ class PreparedProximitySharingAndroidTest {
         details.value = emptyMap()
         onNodeWithText("Credential details unavailable").performScrollTo().assertIsDisplayed()
         onNodeWithText("Approve and get ready").assertIsNotEnabled()
-        details.value = loadProximityCredentialDetails(state.value.displayedCredentialIds) { id ->
+        details.value = loadProximityCredentialDetails(review, state.value.displayedCredentialIds) { id ->
             WalletDemoCredential(id, "mso_mdoc", "Example issuer", label = "Credential",
                 credentialDataJson = """{"org.iso.18013.5.1":{"given_name":"Ada","family_name":"Example"}}""")
         }
@@ -153,7 +178,7 @@ class PreparedProximitySharingAndroidTest {
     /** Only creates display fixtures. Signed-request SDK tests prove authorization and matching. */
     private fun fixturePlan(review: ProximityReview): ProximitySharingPlan {
         val digest = ByteString(ByteArray(32))
-        val scope = Class.forName("id.walt.wallet2.mobile.ProximityApprovalScope")
+        val scope = Class.forName("id.walt.wallet2.mobile.proximity.ProximityApprovalScope")
             .declaredConstructors.single().apply { isAccessible = true }.newInstance(
                 ProximityProfile.Iso180135Edition2Dis2026, "fixture-certificate", digest,
                 mapOf("credential" to digest), emptyList<Any>())
