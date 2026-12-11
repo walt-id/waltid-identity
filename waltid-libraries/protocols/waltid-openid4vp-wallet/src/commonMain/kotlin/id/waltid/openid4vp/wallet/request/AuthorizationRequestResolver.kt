@@ -26,6 +26,7 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.webdatafetching.WebDataFetcher
 import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
+import id.waltid.openid4vp.wallet.isDirectPostModeValue
 import io.github.oshai.kotlinlogging.KotlinLogging
 import id.waltid.openid4vp.wallet.walletResponseMode
 import io.ktor.client.request.*
@@ -455,7 +456,7 @@ object AuthorizationRequestResolver {
         if (client is RedirectUri) {
             val embeddedUri = client.rawValue.substringAfter(':')
             val responseMode = parameters["response_mode"]
-            val deliveryParameter = if (responseMode in setOf("direct_post", "direct_post.jwt")) {
+            val deliveryParameter = if (responseMode.isDirectPostModeValue()) {
                 "response_uri"
             } else {
                 "redirect_uri"
@@ -720,11 +721,13 @@ object AuthorizationRequestResolver {
                 .getOrElse { error -> throw IllegalArgumentException("Could not parse client metadata", error) }
         }
 
+        val directPost = payload["response_mode"]?.jsonPrimitive?.contentOrNull.isDirectPostModeValue()
         val context = RequestContext(
             clientId = clientId,
             clientMetadata = clientMetadata,
             requestObjectJws = requestObject,
-            redirectUri = payload["redirect_uri"]?.jsonPrimitive?.contentOrNull,
+            // The signed response_uri is the only destination relevant to direct post authentication.
+            redirectUri = if (directPost) null else payload["redirect_uri"]?.jsonPrimitive?.contentOrNull,
             responseUri = payload["response_uri"]?.jsonPrimitive?.contentOrNull,
         )
 

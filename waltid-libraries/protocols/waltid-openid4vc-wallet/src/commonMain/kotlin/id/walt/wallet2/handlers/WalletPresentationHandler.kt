@@ -1287,7 +1287,6 @@ object WalletPresentationHandler {
                 "The error code for an invalid presentation request is determined by the wallet"
             }
         }
-        val authorizationRequest = preview.resolvedAuthorizationRequest.authorizationRequest
         val detectedError = (preview as? PreviewedPresentation.Invalid)?.error
         val errorCode = detectedError?.code?.code ?: request.errorCode
             ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code
@@ -1295,7 +1294,7 @@ object WalletPresentationHandler {
         onEvent(WalletSessionEvent.presentation_request_parsed)
 
         val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = authorizationRequest,
+            resolvedAuthorizationRequest = preview.resolvedAuthorizationRequest,
             error = errorCode,
             errorDescription = request.errorDescription.takeIf { detectedError == null },
         )
@@ -1327,7 +1326,7 @@ object WalletPresentationHandler {
         val errorCode = request.errorCode
             ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code
         val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = resolvedAuthorizationRequest.authorizationRequest,
+            resolvedAuthorizationRequest = resolvedAuthorizationRequest,
             error = errorCode,
             errorDescription = request.errorDescription,
         )
