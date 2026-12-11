@@ -1,5 +1,6 @@
 package id.walt.verifier2.data
 
+import id.walt.sdjwt.SDJwtVerificationException
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.presentations.formats.VerifiablePresentation
 import id.walt.crypto.keys.DirectSerializedKey
@@ -279,18 +280,40 @@ data class Verification2Session(
         setup = setup.publicView(),
         notifications = notifications?.withoutCredentials(),
         policies = policies.publicView(),
+        presentationValidationResults = presentationValidationResults?.publicPolicyResults(),
         policyResults = policyResults?.let { results ->
             results.copy(
-                vcPolicies = results.vcPolicies.map { it.copy(policy = it.policy.publicView()) },
+                vpPolicies = results.vpPolicies.publicPolicyResults(),
+                vcPolicies = results.vcPolicies.map { it.publicPolicyResult() },
                 specificVcPolicies = results.specificVcPolicies.mapValues { (_, policies) ->
-                    policies.map { it.copy(policy = it.policy.publicView()) }
+                    policies.map { it.publicPolicyResult() }
                 },
             )
         },
         failure = when (val failure = failure) {
             is SessionFailure.VcPolicyViolations -> failure.copy(
-                violations = failure.violations.map { it.copy(policy = it.policy.publicView()) },
+                reason = if (setup is ExternalReaderFlowSetup) "Configured credential policies failed"
+                    else "${failure.violations.size} credential policy violation(s)",
+                violations = failure.violations.map { it.publicPolicyResult() },
             )
+            is SessionFailure.PresentationValidation -> if (failure.failedPolicies.isEmpty()) {
+                when {
+                    setup is ExternalReaderFlowSetup -> failure.copy(reason = "Mdoc verification failed")
+                    // These historical writers appended the underlying exception message verbatim.
+                    failure.reason.startsWith("Internal verification error:") -> failure.copy(reason = "Internal verification error")
+                    failure.reason.startsWith("Self-Issued ID Token validation failed:") -> failure.copy(reason = "Self-Issued ID Token validation failed")
+                    failure.reason.startsWith("Presentation could not be parsed: ") &&
+                        SDJwtVerificationException.Reason.entries.none { failure.reason == "Presentation could not be parsed: ${it.description}" } ->
+                        failure.copy(reason = "Presentation could not be parsed")
+                    else -> failure
+                }
+            } else {
+                val policies = failure.failedPolicies.publicPolicyResults()
+                val firstError = policies.values.firstNotNullOfOrNull { results ->
+                    results.values.firstNotNullOfOrNull { it.errors.firstOrNull()?.message }
+                }
+                failure.copy(reason = firstError ?: "Presentation policy validation failed", failedPolicies = policies)
+            }
             else -> failure
         },
         ephemeralDecryptionKey = null,
@@ -298,7 +321,11 @@ data class Verification2Session(
         responseCode = null,
         responseCodeExpiresAt = null,
     ).let { view ->
-        if (setup !is SameDeviceFlowSetup || includeSameDeviceResult) view else {
+        if (setup !is SameDeviceFlowSetup || includeSameDeviceResult) {
+            if (view.statusReason != null && (failure is SessionFailure.VcPolicyViolations || failure is SessionFailure.PresentationValidation)) {
+                view.copy(statusReason = view.failure?.reason)
+            } else view
+        } else {
             val failed = status == VerificationSessionStatus.FAILED
             val diagnostics = failure?.takeIf { failed }?.diagnosticView()
             view.copy(

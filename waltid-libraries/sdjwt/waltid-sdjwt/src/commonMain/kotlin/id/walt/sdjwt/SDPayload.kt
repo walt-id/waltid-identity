@@ -86,7 +86,8 @@ data class SDPayload internal constructor(
             when (entry.key) {
                 SDJwt.DIGESTS_KEY -> {
                     val digestArray = entry.value as? JsonArray
-                        ?: throw SDJwtVerificationException("${SDJwt.DIGESTS_KEY} must be a JSON array")
+                        ?: throw SDJwtVerificationException(SDJwtVerificationException.Reason.INVALID_DIGEST_ARRAY.description,
+                            publicReason = SDJwtVerificationException.Reason.INVALID_DIGEST_ARRAY)
                     digestArray.forEach { unveilObjectDisclosure(digestString(it), select, state, this, topLevel) }
                 }
                 ARRAY_ELEMENT_WRAPPER_KEY ->
@@ -229,7 +230,10 @@ data class SDPayload internal constructor(
         private fun requireSupportedHashAlgorithm(fullPayload: JsonObject) {
             fullPayload[HASH_ALGORITHM_KEY]?.let { algorithm ->
                 if ((algorithm as? JsonPrimitive)?.takeIf { it.isString }?.content != HASH_ALGORITHM_SHA_256) {
-                    throw SDJwtVerificationException("$HASH_ALGORITHM_KEY $algorithm is not supported, disclosures are digested with $HASH_ALGORITHM_SHA_256")
+                    throw SDJwtVerificationException(
+                        "$HASH_ALGORITHM_KEY $algorithm is not supported, disclosures are digested with $HASH_ALGORITHM_SHA_256",
+                        publicReason = SDJwtVerificationException.Reason.UNSUPPORTED_HASH_ALGORITHM,
+                    )
                 }
             }
         }

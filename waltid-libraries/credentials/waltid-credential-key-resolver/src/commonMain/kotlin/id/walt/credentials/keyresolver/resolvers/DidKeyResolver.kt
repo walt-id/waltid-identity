@@ -15,7 +15,7 @@ object DidKeyResolver : BaseKeyResolver {
         ),
     )
     suspend fun resolveKeyFromDid(issuerId: String, kid: String? = null): Key {
-        log.debug { "Resolving key via DID: $issuerId (kid=$kid)" }
+        log.debug { "Resolving key via DID" }
         val keys = DidService.resolveToKeys(issuerId).getOrThrow()
 
         if (keys.isEmpty()) throw Exception("No valid key found in DID document for $issuerId")
@@ -32,7 +32,7 @@ object DidKeyResolver : BaseKeyResolver {
             }
             val matched = findMatchingKey(keys, kid)
             if (matched != null) {
-                log.debug { "Matched key by kid '$kid' in DID document for $issuerId" }
+                log.debug { "Matched key by kid in the DID document" }
                 return matched
             }
             throw NoSuchElementException("No key with kid '$kid' found in DID document for $issuerId")
@@ -54,11 +54,7 @@ object DidKeyResolver : BaseKeyResolver {
         }
         val methodKid = "$did#0"
         if (!kid.isNullOrBlank() && kid != methodKid) {
-            log.warn {
-                "did:jwk verification is ignoring non-spec kid '$kid' for '$did'; " +
-                    "the method verification method is '$methodKid'. " +
-                    "did:jwk documents contain exactly one key."
-            }
+            log.warn { "Using the sole did:jwk verification method for a non-standard kid" }
         }
         return keys.first()
     }

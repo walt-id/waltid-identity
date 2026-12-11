@@ -181,10 +181,14 @@ private suspend fun jwtTrustMaterial(
 }
 
 /** Whether the leaf certificate of [x5c] holds [key], compared by RFC 7638 JWK thumbprint. */
-private suspend fun x5cLeafHoldsKey(x5c: JsonArray, key: Key): Boolean = runCatching {
+private suspend fun x5cLeafHoldsKey(x5c: JsonArray, key: Key): Boolean = try {
     val leafKey = X5CKeyResolver.restoreKeyFromX5c(x5c, runtime)
     Jwk.sha256Thumbprint(exportIssuerJwk(leafKey)) == Jwk.sha256Thumbprint(exportIssuerJwk(key))
-}.getOrDefault(false)
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    false
+}
 
 private suspend fun exportIssuerJwk(key: Key): EncodedKey.Jwk {
     val exporter = key.capabilities.publicKeyExporter

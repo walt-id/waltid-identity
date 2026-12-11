@@ -142,16 +142,16 @@ class SdJwtVcCredentialHandler(
     } catch (cause: CredentialProofValidationException) {
         CredentialResponseResult.Failure(CredentialError(cause.errorCode, cause.message))
     } catch (cause: TypeMetadataValidationException) {
-        logger.debug { "Credential type validation failed: ${cause.message}" }
+        logger.debug { "Credential type validation failed" }
         CredentialResponseResult.Failure(CredentialError(
             CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, "Credential does not satisfy its type metadata",
         ))
     } catch (cause: SDJwtVerificationException) {
         CredentialResponseResult.Failure(CredentialError(
-            CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, "Credential data breaks SD-JWT processing: ${cause.message}",
+            CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, cause.publicReason?.description ?: "Credential data is invalid for SD-JWT processing",
         ))
     } catch (cause: TypeMetadataException) {
-        logger.error(cause) { "SD-JWT type metadata preparation failed" }
+        logger.error { "SD-JWT type metadata preparation failed (${cause::class.simpleName})" }
         CredentialResponseResult.Failure(CredentialError(OAuthErrorCodes.SERVER_ERROR, "Credential type metadata preparation failed"))
     }
 

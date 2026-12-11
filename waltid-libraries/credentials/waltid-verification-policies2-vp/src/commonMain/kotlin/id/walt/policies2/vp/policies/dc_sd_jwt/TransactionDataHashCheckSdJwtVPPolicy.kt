@@ -44,7 +44,8 @@ class TransactionDataHashCheckSdJwtVPPolicy : DcSdJwtVPPolicy() {
         addResult("presentation_transaction_data_hashes_alg", presentation.transactionDataHashesAlg)
 
         if (verificationContext == null) {
-            require(presentation.transactionDataHashes == null && presentation.transactionDataHashesAlg == null) {
+            presentationRequire(presentation.transactionDataHashes == null && presentation.transactionDataHashesAlg == null,
+                DcSdJwtPresentationValidationError.UNEXPECTED_TRANSACTION_DATA_HASHES) {
                 "transaction_data_hashes must be omitted when verification context is not provided"
             }
             return success()

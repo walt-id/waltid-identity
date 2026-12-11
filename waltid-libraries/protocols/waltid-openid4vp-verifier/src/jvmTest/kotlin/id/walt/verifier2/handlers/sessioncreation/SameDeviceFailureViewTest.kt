@@ -5,6 +5,7 @@ import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vp.policies.NonceCheckJwtVcJsonVPPolicy
 import id.walt.policies2.vp.policies.VPPolicy2
 import id.walt.verifier2.data.CrossDeviceFlowSetup
+import id.walt.verifier2.data.DcApiAnnexDFlowSetup
 import id.walt.verifier2.data.DcqlFulfillmentFailure
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.SameDeviceFlowSetup
@@ -81,6 +82,24 @@ class SameDeviceFailureViewTest {
     }
 
     @Test
+    fun `retained presentation failures redact old exception messages in public flows`() = runTest {
+        val historical = mapOf(
+            "Internal verification error: StoreException: $secret" to "Internal verification error",
+            "Self-Issued ID Token validation failed: $secret" to "Self-Issued ID Token validation failed",
+        )
+        val setups = listOf(
+            CrossDeviceFlowSetup(GeneralFlowConfig()),
+            DcApiAnnexDFlowSetup(GeneralFlowConfig(), expectedOrigins = listOf("https://verifier.example")),
+        )
+        for (setup in setups) for ((reason, expected) in historical) {
+            val stored = session().copy(setup = setup, failure = SessionFailure.PresentationValidation(reason, emptyMap()), statusReason = reason)
+            val view = Json.decodeFromString<Verification2Session>(Json.encodeToString(stored)).publicView()
+            assertEquals(expected, view.failure?.reason)
+            assertEquals(expected, view.statusReason)
+        }
+    }
+
+    @Test
     fun `successful and in-progress views still hide outcome details`() = runTest {
         for (status in listOf(Verification2Session.VerificationSessionStatus.SUCCESSFUL,
             Verification2Session.VerificationSessionStatus.PROCESSING_FLOW)) {
@@ -91,7 +110,22 @@ class SameDeviceFailureViewTest {
             assertNull(view.presentationValidationResults)
         }
         val crossDevice = session().apply { setup = CrossDeviceFlowSetup(GeneralFlowConfig()) }.publicView()
-        assertEquals(secret, crossDevice.failure!!.reason)
-        assertEquals(secret, crossDevice.policyResults!!.vcPolicies.single().error)
+        assertEquals("1 credential policy violation(s)", crossDevice.failure!!.reason)
+        assertEquals(crossDevice.failure!!.reason, crossDevice.statusReason)
+        assertEquals("Credential did not pass the '${vc.policy.id}' policy", crossDevice.policyResults!!.vcPolicies.single().error)
+        assertFalse(secret in Json.encodeToString(crossDevice.policyResults))
+        assertFalse(secret in Json.encodeToString(crossDevice.failure))
+        val policyError = crossDevice.presentationValidationResults!!.getValue("credential").getValue(vpPolicy.id).errors.single()
+        assertEquals("Presentation policy validation failed", policyError.message)
+        assertNull(policyError.cause)
+        assertFalse(secret in Json.encodeToString(crossDevice.presentationValidationResults))
+        val legacy = session().apply {
+            setup = CrossDeviceFlowSetup(GeneralFlowConfig())
+            failure = SessionFailure.PresentationValidation(secret, mapOf("credential" to mapOf(vpPolicy.id to vp)))
+        }
+        val restored = Json.decodeFromString<Verification2Session>(Json.encodeToString(legacy)).publicView()
+        assertFalse(secret in Json.encodeToString(restored.failure))
+        assertEquals(restored.failure!!.reason, restored.statusReason)
+        assertNotNull(restored.presentedRawData)
     }
 }

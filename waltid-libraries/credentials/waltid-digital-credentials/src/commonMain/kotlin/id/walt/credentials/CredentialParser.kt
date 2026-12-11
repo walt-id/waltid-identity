@@ -161,7 +161,7 @@ object CredentialParser {
     }
 
     suspend fun handleMdocs(credential: String, base64: Boolean = false): Pair<CredentialDetectionResult, MdocsCredential> {
-        log.trace { "Handle mdocs, string: $credential" }
+
 
         // --- New mdocs handling ---
 
@@ -193,7 +193,7 @@ object CredentialParser {
             log.trace { "Mdoc could not be parsed as document, trying as IssuerSigned (OID4VCI credential response format)" }
             val issuerSigned = coseCompliantCbor.decodeFromByteArray<IssuerSigned>(deviceResponseBytes)
             val docType = issuerSigned.decodeMobileSecurityObject().docType
-            log.trace { "Mdoc parsed (from IssuerSigned), docType=$docType" }
+            log.trace { "Mdoc parsed (from IssuerSigned)" }
             Document(docType = docType, issuerSigned = issuerSigned)
         }.getOrThrow()
 
@@ -226,7 +226,7 @@ object CredentialParser {
                 putJsonObject(namespace) {
                     val issuerSignedItems = issuerSignedList.entries.map { it.value }
                     issuerSignedItems.forEach { item: IssuerSignedItem ->
-                        log.trace { "$namespace - ${item.elementIdentifier} -> ${item.elementValue} (${item.elementValue::class.simpleName})" }
+
 
                         val serialized = runCatching {
                             item.elementValue.toSerializedJsonElement()
@@ -241,11 +241,10 @@ object CredentialParser {
                         val serialized: JsonElement = MdocsCborSerializer.lookupSerializer(namespace, item.elementIdentifier)
                             ?.runCatching {
                                 Json.encodeToJsonElement(this as KSerializer<Any?>, item.elementValue)
-                            }?.getOrElse { log.warn { "Error encoding with custom serializer: ${it.stackTraceToString()}" }; null }
+                            }?.getOrElse { log.warn { "Error encoding with custom serializer (${it::class.simpleName})" }; null }
                             ?: item.elementValue.toJsonElement()
                         */
 
-                        log.trace { "-> as JsonElement: $serialized" }
                         put(item.elementIdentifier, serialized)
                     }
 
@@ -668,7 +667,7 @@ object CredentialParser {
             credential.matchesHex() -> handleMdocs(credential, base64 = false)
             credential.matchesBase64Url() -> handleMdocs(credential, base64 = true)
 
-            else -> throw NotImplementedError("CredentialParser - Unknown credential, cannot parse: $credential")
+            else -> throw IllegalArgumentException("Unsupported credential format")
         }
     }
 }

@@ -1,7 +1,10 @@
 package id.walt.policies2.vp.policies
 
 import id.walt.crypto.utils.JsonUtils.toJsonElement
-import korlibs.io.lang.portableSimpleName
+import id.walt.credentials.presentations.DcSdJwtPresentationValidationError
+import id.walt.credentials.presentations.DcqlValidationError
+import id.walt.credentials.presentations.PresentationValidationException
+import id.walt.credentials.presentations.W3CPresentationValidationError
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -11,6 +14,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Duration
 import kotlin.time.measureTimedValue
@@ -35,11 +39,26 @@ sealed class VPPolicy2() {
         val message: String?,
         val cause: PolicyRunError? = null
     ) {
-        constructor(ex: Throwable) : this(
-            error = ex::class.simpleName ?: ex::class.portableSimpleName,
-            message = ex.message,
-            cause = ex.cause?.let { PolicyRunError(it) }
-        )
+        constructor(ex: Throwable) : this("presentation_invalid", publicMessage((ex as? PresentationValidationException)?.error?.errorMessage))
+
+        /** Only authored descriptions are safe in stored policy results, including older verifier sessions. */
+        fun publicView(): PolicyRunError = PolicyRunError("presentation_invalid", publicMessage(message))
+
+        companion object {
+            private val publicValidationMessages = (
+                W3CPresentationValidationError.entries.map { it.errorMessage } +
+                    DcSdJwtPresentationValidationError.entries.map { it.errorMessage } + DcqlValidationError.entries.map { it.errorMessage }
+            ).toSet()
+
+            private fun publicMessage(message: String?): String =
+                message?.takeIf { it in publicValidationMessages } ?: "Presentation policy validation failed"
+
+            internal fun fromFailure(cause: Throwable): PolicyRunError {
+                if (cause is CancellationException) throw cause
+                if (cause is Error) throw cause
+                return PolicyRunError(cause)
+            }
+        }
     }
 
     @Serializable
@@ -65,7 +84,7 @@ sealed class VPPolicy2() {
                 block.invoke(policyContext)
             } catch (cause: CancellationException) {
                 throw cause
-            } catch (cause: Throwable) {
+            } catch (cause: Exception) {
                 Result.failure(cause)
             }
         }
@@ -75,14 +94,18 @@ sealed class VPPolicy2() {
             policyContext.addError(runResult.exceptionOrNull()!!)
         }
 
+        val success = runResult.isSuccess && policyContext.errors.isEmpty()
         return PolicyRunResult(
             policyExecuted = this,
-            success = runResult.isSuccess && policyContext.errors.isEmpty(),
-            results = policyContext.results.mapValues { v ->
-                runCatching { v.value.toJsonElement() }.recoverCatching { ex -> JsonPrimitive(v.value.toString()) }
-                    .getOrElse { JsonPrimitive("?") }
-            },
-            errors = policyContext.errors.map { PolicyRunError(it) },
+            success = success,
+            results = if (success) policyContext.results.mapValues { (_, value) ->
+                try {
+                    value.toJsonElement()
+                } catch (_: IllegalArgumentException) {
+                    JsonNull
+                }
+            } else emptyMap(),
+            errors = policyContext.errors.map { PolicyRunError.fromFailure(it) },
             executionTime = timedRunResult.duration
         )
     }

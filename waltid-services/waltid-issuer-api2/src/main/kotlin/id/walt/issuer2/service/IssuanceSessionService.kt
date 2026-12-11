@@ -1,5 +1,6 @@
 package id.walt.issuer2.service
 
+import id.walt.errors.ClientStateConflictException
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceSessionFailure
 import id.walt.issuer2.domain.IssuanceSessionStatus
@@ -137,7 +138,7 @@ class IssuanceSessionService(
         while (true) {
             currentCoroutineContext().ensureActive()
             val current = getSession(session.sessionId)
-            check(current.issuanceClaimId == null) { "Issuance session is being processed" }
+            if (current.issuanceClaimId != null) throw ClientStateConflictException("Issuance session is being processed")
             val state = current.deferredState
             val denied = state?.status == DeferredStatus.DENIED
             val patches = current.deferredCompletion?.resolve(current.issuanceRequests).orEmpty()
@@ -174,7 +175,7 @@ class IssuanceSessionService(
                 require(identifiers.all { it in selected }) { "Token exceeds the established issuance selection" }
                 return current
             }
-            check(current.issuanceClaimId == null) { "Issuance session is being processed" }
+            if (current.issuanceClaimId != null) throw ClientStateConflictException("Issuance session is being processed")
             val selected = current.issuanceRequests.map { it.credentialIdentifier }.filter { it in identifiers }
             require(identifiers.all { it in selected }) { "Token exceeds the established issuance selection" }
             val replacement = current.copy(authorizedCredentialIdentifiers = selected)
@@ -205,7 +206,7 @@ class IssuanceSessionService(
         val claimId = requireNotNull(session.issuanceClaimId)
         while (true) {
             val current = getSession(session.sessionId)
-            check(current.issuanceClaimId == claimId) { "Issuance session claim has changed" }
+            if (current.issuanceClaimId != claimId) throw ClientStateConflictException("Issuance session claim has changed")
             val replacement = session.copy(
                 issuanceResults = current.issuanceResults + session.issuanceResults,
                 issuanceClaimId = null,

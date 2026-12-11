@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -96,6 +97,25 @@ class RequestBodyErrorMessagesTest {
     }
 
     @Test
+    fun `submitted JSON excerpts do not supply diagnostic metadata`() {
+        val diagnostic = "Class discriminator was missing.\nJSON input: {\"note\":\"expected type: PRIVATE_INPUT\"}"
+        val error = BadRequestException("Malformed body", JsonConvertException(diagnostic))
+        val response = exceptionMap(error, HttpStatusCode.BadRequest)
+        assertFalse("PRIVATE_INPUT" in response.toString())
+        assertNull(response["details"]?.jsonObject?.get("expectedType"))
+    }
+
+    @Test
+    fun `invalid field values stay out of the HTTP response and its public message`() {
+        val cause = BadRequestException("Failed to convert request body to class example.SomeRequest",
+            JsonConvertException("Invalid enum value PRIVATE_INPUT at offset 2"))
+        val body = exceptionMap(cause, HttpStatusCode.BadRequest, "fixture-id")
+        assertEquals("Failed to parse request body as SomeRequest", body["message"]!!.jsonPrimitive.content)
+        assertEquals(body["message"]!!.jsonPrimitive.content, clientVisibleMessage(cause))
+        assertFalse("PRIVATE_INPUT" in body.toString())
+    }
+
+    @Test
     fun `ignores unrelated IllegalArgumentException`() {
         assertNull(humanizeRequestBodyError(IllegalArgumentException("wallet id is required")))
     }
@@ -143,5 +163,42 @@ class RequestBodyErrorMessagesTest {
         assertEquals(HttpStatusCode.InternalServerError, statusCodeForException(RuntimeException("broken")))
         assertEquals(HttpStatusCode.NotFound, statusCodeForException(NotFoundException("absent")))
         assertEquals(HttpStatusCode.BadRequest, statusCodeForException(BadRequestException("bad")))
+    }
+
+    @Test
+    fun `a standalone decoder failure retains 400 and omits the submitted value`() {
+        val error = SerializationException("PRIVATE_DECODER_VALUE")
+        val status = statusCodeForException(error)
+        assertEquals(HttpStatusCode.BadRequest, status)
+        assertEquals("Invalid request data", clientVisibleMessage(error))
+        assertFalse("PRIVATE_DECODER_VALUE" in exceptionMap(error, status).toString())
+    }
+
+
+    @Test
+    fun `5xx hides message, class name and causes`() {
+        val cause = IllegalStateException(
+            "mongo://secret-host:27017 timeout\n\tat id.walt.Foo.bar(Foo.kt:42)",
+            RuntimeException("inner secret"),
+        )
+        val json = exceptionMap(cause, HttpStatusCode.InternalServerError, "fixed-id")
+        val text = json.toString()
+
+        assertEquals("Internal server error", json["message"]!!.jsonPrimitive.content)
+        assertEquals("fixed-id", json["errorId"]!!.jsonPrimitive.content)
+        assertNull(json["id"])
+        listOf("secret-host", "IllegalStateException", "inner secret", "\\tat ", ".kt:")
+            .forEach { assertFalse(it in text, "leaked: $it") }
+    }
+
+    @Test
+    fun `4xx keeps message but drops the cause chain`() {
+        val cause = IllegalArgumentException("wallet id is required", RuntimeException("db detail"))
+        val json = exceptionMap(cause, HttpStatusCode.BadRequest, "fixed-id")
+
+        assertEquals("wallet id is required", json["message"]!!.jsonPrimitive.content)
+        assertEquals("fixed-id", json["errorId"]!!.jsonPrimitive.content)
+        assertTrue(json.keys.none { it.startsWith("cause") })
+        assertFalse("db detail" in json.toString())
     }
 }

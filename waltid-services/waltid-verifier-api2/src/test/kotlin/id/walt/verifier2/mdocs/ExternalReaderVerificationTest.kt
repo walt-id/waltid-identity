@@ -98,6 +98,8 @@ import kotlin.io.encoding.Base64
 import kotlin.io.path.deleteIfExists
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import io.ktor.client.statement.bodyAsText
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -338,6 +340,18 @@ class ExternalReaderVerificationTest {
     }
 
     @Test
+    fun `events for an unknown verification session are a readable 404, not an empty stream`() = testApplication {
+        startup()
+        routes()
+
+        val response = client.get("/verification-session/missing-session/events")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertTrue(response.contentType()?.match(ContentType.Text.EventStream) != true, "${response.contentType()}")
+        assertTrue("Verification session 'missing-session' was not found" in response.bodyAsText(), response.bodyAsText())
+    }
+
+    @Test
     fun `malformed responses private reader keys and encrypted SessionData return 400 without sessions`() = testApplication {
         startup()
         val repository = InMemoryVerificationSessionRepository()
@@ -350,18 +364,30 @@ class ExternalReaderVerificationTest {
             request.copy(deviceResponse = Base64.encode(byteArrayOf(0xbf.toByte()) + encoded.copyOfRange(1, end) +
                 key.hexToByteArray() + byteArrayOf(0xff.toByte())))
         }
+        val privateKeyRequest = request.copy(eReaderKey = Base64.encode(coseCompliantCbor.encodeToByteArray(
+            coseCompliantCbor.decodeFromByteArray<CoseKey>(Base64.decode(request.eReaderKey)).copy(d = byteArrayOf(1)),
+        )))
         val invalid = duplicateVersions + listOf(
             request.copy(deviceResponse = "not base64"),
             request.copy(deviceResponse = Base64.encode(coseCompliantCbor.encodeToByteArray(mapOf("data" to "encrypted", "status" to "0")))),
             request.copy(deviceResponse = Base64.encode(byteArrayOf(0xff.toByte()))),
-            request.copy(eReaderKey = Base64.encode(coseCompliantCbor.encodeToByteArray(
-                coseCompliantCbor.decodeFromByteArray<CoseKey>(Base64.decode(request.eReaderKey)).copy(d = byteArrayOf(1)),
-            ))),
             request.copy(core = GeneralFlowConfig(sessionId = "must-not-exist")),
         )
         for (body in invalid) {
             assertEquals(HttpStatusCode.BadRequest, http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(body) }.status)
         }
+        // A rejection of the submission itself keeps the verifier's reason, so the reader can fix it.
+        val privateKeyRejection = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(privateKeyRequest) }
+        assertEquals(HttpStatusCode.BadRequest, privateKeyRejection.status)
+        assertTrue("eReaderKey must contain public key material only" in privateKeyRejection.bodyAsText(), privateKeyRejection.bodyAsText())
+        val malformed = http.post(ENDPOINT) {
+            contentType(ContentType.Application.Json)
+            setBody(request.copy(handover = JsonPrimitive("private-reader-input")))
+        }
+        assertEquals(HttpStatusCode.BadRequest, malformed.status)
+        val errorBody = malformed.bodyAsText()
+        assertTrue("Malformed reader submission" in errorBody, errorBody)
+        assertFalse("private-reader-input" in errorBody)
         assertNull(repository.get("must-not-exist"))
         assertEquals(0, repository.size)
     }

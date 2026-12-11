@@ -136,7 +136,7 @@ class IssuerSignedDataMdocVpPolicyTest {
 
         assertFalse(result.success)
         assertTrue(result.errors.isNotEmpty())
-        assertEquals("IllegalArgumentException", result.errors.first().error)
+        assertEquals("Presentation policy validation failed", result.errors.single().message)
     }
 
     @Test

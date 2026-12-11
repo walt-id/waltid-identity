@@ -34,6 +34,7 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateBundledJsonLdContexts.flatMap { it.outputDir })
             dependencies {
+                implementation(project(":waltid-libraries:waltid-library-commons"))
                 // JSON
                 implementation(identityLibs.kotlinx.serialization.json)
 
