@@ -91,6 +91,8 @@ after merging the two parallel proof jobs:
 3. OpenID4VCI Wallet
 4. OpenID4VCI Issuer
 
+Verifier conformance sessions use Verifier2’s default policies. For local mDL runs, the suite wallet needs an ISO 18013-5 document-signer leaf and its issuing IACA. The hosted walt.id suite supplies this fixture. An unmodified upstream build at `db1080a` signs mDLs with the IACA certificate itself and fails issuer authentication.
+
 GitHub-hosted CI points the wallet suites at `conformance.waltid.cloud`. Each
 role job exposes only its own listener through a Cloudflare tunnel: the verifier
 on port 7003, the OpenID4VP adapter on port 7006, and the OpenID4VCI adapter on

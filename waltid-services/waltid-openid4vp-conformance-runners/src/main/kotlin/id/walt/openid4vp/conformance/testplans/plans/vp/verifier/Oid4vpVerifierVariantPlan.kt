@@ -114,7 +114,6 @@ class Oid4vpVerifierVariantPlan(
         verificationSessionSetup = CrossDeviceFlowSetup(
             core = GeneralFlowConfig(
                 dcqlQuery = Json.decodeFromString(dcqlQuery),
-                policies = ConformanceVerifierPolicies.withoutMdocCertificateProfile(),
 
                 signedRequest = variant.signedRequest,
                 encryptedResponse = variant.encryptedResponse,
