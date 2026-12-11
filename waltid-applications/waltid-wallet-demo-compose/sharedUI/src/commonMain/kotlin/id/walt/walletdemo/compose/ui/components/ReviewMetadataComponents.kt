@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
@@ -65,9 +67,12 @@ internal fun ExpandableMetadataCard(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     toggleTestTag: String? = null,
+    warning: Boolean = false,
+    summaryDescription: String? = null,
     summary: @Composable () -> Unit,
     details: @Composable () -> Unit,
 ) {
+    val action = if (expanded) "Hide $title details" else "Show $title details"
     val rotation by animateFloatAsState(if (expanded) 180f else 0f,
         WalletMotion.disclosure(LocalWalletVisualPreferences.current.reduceMotion), label = "metadata-chevron")
     ReviewMetadataSection(title = title, modifier = modifier) {
@@ -76,8 +81,12 @@ internal fun ExpandableMetadataCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (toggleTestTag != null) Modifier.testTag(toggleTestTag) else Modifier)
-                    .clickable(role = Role.Button, onClick = onToggle)
-                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                    .clickable(role = Role.Button, onClickLabel = action, onClick = onToggle)
+                    .semantics(mergeDescendants = true) {
+                        if (summaryDescription != null) contentDescription = "$summaryDescription. $action"
+                        stateDescription = listOfNotNull("Warning".takeIf { warning },
+                            if (expanded) "Expanded" else "Collapsed").joinToString(", ")
+                    }
                     .heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -85,10 +94,12 @@ internal fun ExpandableMetadataCard(
                 Column(modifier = Modifier.weight(1f)) {
                     summary()
                 }
+                if (warning) Icon(Icons.Filled.Warning, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error)
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     modifier = Modifier.rotate(rotation),
-                    contentDescription = if (expanded) "Hide $title details" else "Show $title details",
+                    contentDescription = action.takeIf { summaryDescription == null },
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }

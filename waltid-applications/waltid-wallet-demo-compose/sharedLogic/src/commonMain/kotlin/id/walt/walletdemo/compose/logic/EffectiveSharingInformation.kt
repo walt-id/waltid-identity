@@ -52,9 +52,6 @@ val List<EffectiveSharingGroup>.namespaceInDetails: SharingClaimNode?
             !it.technical && it.reason == null && it.choice == null
     }
 
-val List<EffectiveSharingGroup>.retentionUnspecified: Boolean
-    get() = flatMap { it.contributions }.flatMap { it.retention }.toSet() == setOf(RetentionIntent.Unspecified)
-
 /** Partition actual values, retaining every ancestor and its original typed identity in each section. */
 fun List<SharingClaimNode>.sharingSection(alwaysShared: Boolean): List<SharingClaimNode> = mapNotNull { node ->
     // Offered values remain visibly Not shared under their one SDK control, including their typed children.
@@ -151,10 +148,12 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                 val source = concreteClaimPath(location.sourcePathJson)
                 val path = source.claimPath()
                 val match = bestClaimMetadata(metadata, source, option.format)
-                val title = match?.value?.displayName ?: fallbackLabel
                 val causes = controls(contribution, location)
                 val exact = option.disclosures.filter { it.requested && reviewedDisclosurePathExpression(it.path, option.format).matches(source) }
                 val own = exact.firstOrNull { WalletDemoPresentationDisclosureSelection(option.queryId, credentialId, it.path) in causes }
+                val title = match?.value?.displayName ?: if (option.format == "mso_mdoc" && source.segments.size == 2) {
+                    own?.label?.takeIf(String::isNotBlank) ?: fallbackLabel
+                } else fallbackLabel
                 val coveredByRequestedParent = causes.any { cause ->
                     val parent = reviewedDisclosurePathExpression(cause.path, option.format)
                     parent.segments.size < source.segments.size &&

@@ -83,18 +83,12 @@ returns are matched against the registered state and redirect before being claim
 duplicate callback cannot consume another request. Process restoration does not automatically replay
 an interrupted remote operation.
 
-By default the wallet asks for confirmation after Credential Manager. **Finish sharing in the picker** lets an OpenID4VP request finish there when the SDK can match one unambiguous set
-of simple mdoc fields to the registered credential. This relies on the system showing the origin
-and values. Credential Manager can put the values behind **View details**. The wallet cannot
-tell whether the holder opened it. Leave this shortcut off to show every value in the wallet.
-Choices, extra disclosures, plans to keep data, sign-in identity, transactions,
-status warnings or an uncertain match require wallet review. Both paths submit the same SDK
-review that supplies the claims, status and payment terms. Native signing approval can still
-be required.
-
-ISO 18013-7 Annex C always opens wallet review on Android. Check the reader decision, each
-document choice, the reader’s retention intentions and status warnings before sharing. This demo
-permits anonymous and untrusted readers. An invalid signature still stops the response.
+Android shows a wallet review after Credential Manager by default. In the demo’s developer settings,
+**Skip wallet review** submits the default selection for OpenID4VP and ISO 18013-7 Annex C. The
+selection can include information the picker did not display, such as a sign-in identifier.
+Invalid selections, reader policy and signing requirements still apply, including fresh biometric
+approval for supported payments. The demo permits anonymous or untrusted Annex C readers and
+rejects invalid signatures.
 
 Create shows a receipt before returning to the caller. Saved credentials, pending work and failures
 remain distinct; **Refresh** reads retained state, while a pending action resumes only when the SDK
@@ -217,7 +211,7 @@ Android offers encrypted-cloud backup and device transfer separately. Cloud back
 
 On iOS, choose Without a backup under Create a new key to use Secure Enclave. Recoverable keys use Keychain or the encrypted wallet database because existing keys cannot be imported into Secure Enclave.
 
-Settings → Signing key shows the storage policy, observed key protection, key origin, signing approval, and key backup status. The Technical details page shows the wallet DID, key ID, and public key (JWK), with copy controls. Nearby sharing groups sharing approval, connection methods, and reader authentication. Reader-trust imports are reviewed before saving; resets and removals require confirmation. The Digital Credentials API page controls the additional wallet review, while Lock wallet and Reset wallet remain on the Settings root. To replace a key or its signing policy, use Reset wallet and repeat setup; this removes local credentials, which must be issued again.
+Settings → Signing key shows the storage policy, observed key protection, key origin, signing approval, and key backup status. The Technical details page shows the wallet DID, key ID, and public key (JWK), with copy controls. Nearby sharing groups sharing approval, connection methods, and reader authentication. Reader-trust imports are reviewed before saving; resets and removals require confirmation. On Android, the developer setting **Skip wallet review** controls the review after the system picker. On iOS, the wallet always shows the review with available credential status. Lock wallet and Reset wallet are on the Settings root. To replace a key or its signing policy, use Reset wallet and repeat setup; this removes local credentials, which must be issued again.
 
 
 The web demo uses account sign-in instead of a local PIN. Its Settings root retains Technical details, Sign out, and Reset wallet; device-only signing and sharing controls are hidden.

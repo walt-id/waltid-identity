@@ -39,17 +39,19 @@ public struct IssuanceResultContent: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let issuer = receipt?.issuer { IssuanceIssuerSection(issuer: issuer) }
-            if missingSavedCount > 0 || receipt?.detailsError != nil {
-                let retryMessage = receipt?.pendingReview == nil ? nil : receipt?.detailsError
-                Text(retryMessage ?? String(localized: "Saved credential details are unavailable. Refresh status to check your wallet.", bundle: .module))
-                    .foregroundStyle(.red).accessibilityIdentifier("issuance-missing-details")
-            }
             if !saved.isEmpty || missingSavedCount > 0 {
                 WalletSection(String(format: String(localized: "Saved · %d", bundle: .module), saved.count + missingSavedCount)) {
                     VStack(spacing: 0) {
                         ForEach(saved, id: \.id) { credential in
                             SavedCredentialRow(credential: credential, revision: credentialRevision, loadCredential: loadCredential)
-                            if credential.id != saved.last?.id { Divider() }
+                            if credential.id != saved.last?.id || missingSavedCount > 0 { Divider() }
+                        }
+                        if missingSavedCount > 0 {
+                            Text(String(format: missingSavedCount == 1
+                                ? String(localized: "Details for %d saved credential couldn’t be loaded.", bundle: .module)
+                                : String(localized: "Details for %d saved credentials couldn’t be loaded.", bundle: .module), missingSavedCount))
+                                .foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                                .accessibilityIdentifier("issuance-missing-details")
                         }
                     }
                 }
@@ -64,30 +66,46 @@ public struct IssuanceResultContent: View {
                     }
                 }
             }
-            if let problem = receipt?.problem {
+            if let problem = receipt?.problem,
+               !isShownInPending(problem) || !(problem.targetFailure?.notAttempted.isEmpty ?? true) {
                 WalletSection(String(localized: "Receiving incomplete", bundle: .module)) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(problem.message)
+                        if !isShownInPending(problem) {
+                            Text(problem.code == .remoteOutcomeUncertain ? String(localized: "No confirmed reply. Check with the issuer before requesting again.", bundle: .module)
+                            : problem.code == .storageOutcomeUncertain ? String(localized: "Saving is unconfirmed. Refresh status.", bundle: .module) : problem.message)
+                        }
                         if let failure = problem.targetFailure {
+                            if problem.code != .remoteOutcomeUncertain && problem.code != .storageOutcomeUncertain {
+                                Text(String(format: String(localized: "Failed · %d", bundle: .module), 1))
+                            }
                             if !failure.notAttempted.isEmpty {
-                                Text(String(format: String(localized: "Not attempted: %d", bundle: .module), failure.notAttempted.count))
+                                Text(String(format: String(localized: "Not attempted · %d", bundle: .module), failure.notAttempted.count))
                             }
                         }
                         if shouldAskIssuer(problem) {
-                            Text("Contact the issuer about a new offer for failed or unattempted items.", bundle: .module)
+                            Text(pending.isEmpty ? String(localized: "Ask the issuer for a new offer for the remaining items.", bundle: .module)
+                                 : String(localized: "Ask the issuer for a new offer for the failed and unattempted items.", bundle: .module))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if receipt?.pendingReview != nil, let message = receipt?.detailsError {
+                Text(message).foregroundStyle(.red)
+            }
             if busy { ProgressView().accessibilityIdentifier("issuance-progress") }
         }
+    }
+
+    private func isShownInPending(_ problem: IssuanceFailure) -> Bool {
+        (problem.code == .remoteOutcomeUncertain && pending.contains { $0.status == .remoteOutcomeUncertain })
+            || (problem.code == .storageOutcomeUncertain && pending.contains { $0.status == .storageOutcomeUncertain })
     }
 
     private func shouldAskIssuer(_ problem: IssuanceFailure) -> Bool {
         guard problem.targetFailure != nil, problem.retry == nil else { return false }
         switch problem.code {
-        case .authorizationFailed, .issuerResponse, .issuerMetadata, .invalidInput, .invalidSession, .protocol:
+        case .network, .crypto, .authorizationFailed, .issuerResponse, .issuerMetadata, .invalidInput, .invalidSession, .protocol:
             return true
         default:
             return false
@@ -184,8 +202,8 @@ private struct PendingCredentialRow: View {
         switch credential.status {
         case .awaitingIssuer: return String(localized: "The issuer is preparing your credential.", bundle: .module)
         case .awaitingLocalSave: return String(localized: "Received. Finish saving it to this wallet.", bundle: .module)
-        case .remoteOutcomeUncertain: return String(localized: "The request is still running or its response was lost. It cannot safely be repeated.", bundle: .module)
-        case .storageOutcomeUncertain: return String(localized: "Saving is in progress or was interrupted. Another operation cannot safely take over.", bundle: .module)
+        case .remoteOutcomeUncertain: return String(localized: "No confirmed reply. Check with the issuer before requesting again.", bundle: .module)
+        case .storageOutcomeUncertain: return String(localized: "Saving is unconfirmed. Refresh status.", bundle: .module)
         case .unresolved: return String(localized: "Receiving was paused. The wallet will check how to continue.", bundle: .module)
         }
     }

@@ -147,7 +147,7 @@ class PreparedProximitySharingAndroidTest {
         val receipt = ProximitySharingReceipt::class.java.declaredConstructors.single()
             .apply { isAccessible = true }.newInstance(review, submission, ProximityApprovalTiming.BeforeConnection) as ProximitySharingReceipt
         runOnIdle { state.value = state.value.copy(sessionState = ProximityState.Completed(1, false, receipt)) }
-        onNodeWithText("Sent to reader").assertIsDisplayed()
+        onNodeWithText("Presentation complete").assertIsDisplayed()
         onNodeWithText("What was shared").assertIsDisplayed()
         onNodeWithText("Done").assertIsDisplayed()
         // Receipts disclose the sent fields immediately; opening another group is unnecessary.

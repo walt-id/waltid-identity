@@ -7,6 +7,7 @@ struct ReceiveView: View {
     var onBack: (() -> Void)? = nil
     @Environment(\.openURL) private var openURL
     @Environment(\.walletSheetLayoutReady) private var sheetLayoutReady
+    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var transactionCodeFocused: Bool
 
     var body: some View {
@@ -59,6 +60,11 @@ struct ReceiveView: View {
         )
         if preview.transactionCode != nil && signingTargets.isEmpty {
             ScrollViewReader { scroll in
+                let revealCode = {
+                    if transactionCodeFocused {
+                        scroll.scrollTo(WalletAccessibilityID.offerTransactionCodeSection, anchor: .bottom)
+                    }
+                }
                 VStack(spacing: 0) {
                     WalletReviewScaffold(showsActions: false) {
                         content
@@ -67,14 +73,13 @@ struct ReceiveView: View {
                     }
                     .background {
                         GeometryReader { viewport in
-                            // The scroll viewport changes once the sheet fits above the keyboard.
-                            Color.clear.onChange(of: viewport.size.height) { _ in
-                                if transactionCodeFocused { scroll.scrollTo(WalletAccessibilityID.txCodeInput, anchor: .bottom) }
-                            }
+                            Color.clear.onChange(of: viewport.size.height) { _ in revealCode() }
                         }
                     }
                     WalletFooter { actions }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in revealCode() }
+                .onChange(of: scenePhase) { phase in if phase == .active { revealCode() } }
             }
         } else {
             WalletReviewScaffold {
@@ -109,7 +114,9 @@ struct ReceiveView: View {
 
     private var resultContent: some View {
         WalletReviewScaffold {
-            WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
+            if viewModel.statusIsError(for: .receive) {
+                WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
+            }
             IssuanceResultContent(receipt: viewModel.issuanceReceipt, summaries: viewModel.receivedCredentials,
                 credentialRevision: viewModel.credentialRevision, pending: pendingCredentials,
                 busy: viewModel.isLoading, missingSavedCount: viewModel.missingReceivedCredentialIDs.count,

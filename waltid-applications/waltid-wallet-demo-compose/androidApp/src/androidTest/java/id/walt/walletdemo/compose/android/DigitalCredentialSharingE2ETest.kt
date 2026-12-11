@@ -359,7 +359,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             // the issuer-scoped URL ending in the configuration id.
             candidateText = scenario.credentialConfigurationId,
             beforeShare = { device ->
-                listOf("Authorizing credential", "Review payment", "42.00", "EUR", "ACME Corp").forEach { expected ->
+                listOf("Requested credentials", "Review payment", "42.00", "EUR", "ACME Corp").forEach { expected ->
                     assertTextContainingVisibleAfterScrolling(
                         device = device,
                         substring = expected,
@@ -418,7 +418,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
 
     /** Both preview settings retain native SCA authorization; ordinary fixture keys must never sign. */
     @Test
-    fun scaSdJwtAlwaysRequiresAppReviewAndRejectsUnprotectedSigning() = runBlocking {
+    fun scaPaymentRejectsUnprotectedSigningWithOrWithoutWalletReview() = runBlocking {
         val fixture = fixture()
         val scenario = DemoTestBackend.scaPaymentSdJwtScenario
         val paymentIds = issueFromDemoIssuer(wallet, scenario)
@@ -434,27 +434,35 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     transactionData = listOf(DemoTestBackend.scaPaymentTransactionData("sca_payment")),
                 )
                 val request = fixture.startCredentialRequest(session.requestJson)
-                fixture.enterProviderReview(request, scenario.credentialConfigurationId) { device ->
+                val checkPrompt: (UiDevice) -> Unit = { device ->
                     listOf(DemoTestBackend.SCA_PAYMENT_PAYEE_NAME, SCA_AMOUNT_TEXT).forEach { value ->
                         assertTextContainingVisibleInForegroundWindow(device, value, "Platform payment prompt is missing '$value'")
                     }
                 }
-                assertResourceVisibleAfterScrolling(fixture.device, "payment-consent", "Payment review did not render")
-                listOf(DemoTestBackend.SCA_PAYMENT_PAYEE_NAME, "merchant-001", "EUR", SCA_AMOUNT_TEXT).forEach { value ->
-                    assertTextContainingVisibleAfterScrolling(fixture.device, value, "Payment review is missing '$value'")
+                if (showPreview) {
+                    fixture.enterProviderReview(request, scenario.credentialConfigurationId, checkPrompt)
+                    assertResourceVisibleAfterScrolling(fixture.device, "payment-consent", "Payment review did not render")
+                    listOf(DemoTestBackend.SCA_PAYMENT_PAYEE_NAME, "merchant-001", "EUR", SCA_AMOUNT_TEXT).forEach { value ->
+                        assertTextContainingVisibleAfterScrolling(fixture.device, value, "Payment review is missing '$value'")
+                    }
+                    listOf("Confirm this payment", "Payee", "Payee ID", "Amount",
+                        "Check the payee, amounts, timing and recurring terms before confirming.", "Confirm payment", "Cancel payment").forEach { label ->
+                        WalletComposeE2EHelper.assertTextVisibleAfterScrolling(fixture.device, listOf(label),
+                            "Payment review is missing issuer instruction '$label'")
+                    }
+                    clickByTag(fixture.device, WALLET_SHARE_BUTTON_TAG)
+                    assertNotNull(
+                        "Unsigned payment confirmation did not open",
+                        waitForResource(fixture.device, "payment-unsigned-confirm", UI_ELEMENT_TIMEOUT),
+                    )
+                    assertFalse("Unsigned payment submitted before explicit confirmation", request.isComplete)
+                    clickByTag(fixture.device, "payment-unsigned-confirm")
+                } else {
+                    fixture.chooseFromPicker(request, scenario.credentialConfigurationId, checkPrompt) {
+                        assertFalse("Developer override unexpectedly opened wallet review", fixture.walletReviewVisible())
+                        fixture.device.hasObject(By.pkg(fixture.context.packageName).text("Unable to share"))
+                    }
                 }
-                listOf("Confirm this payment", "Payee", "Payee ID", "Amount",
-                    "Check the payee, amounts, timing and recurring terms before confirming.", "Confirm payment", "Cancel payment").forEach { label ->
-                    WalletComposeE2EHelper.assertTextVisibleAfterScrolling(fixture.device, listOf(label),
-                        "Payment review is missing issuer instruction '$label'")
-                }
-                clickByTag(fixture.device, WALLET_SHARE_BUTTON_TAG)
-                assertNotNull(
-                    "Unsigned payment confirmation did not open",
-                    waitForResource(fixture.device, "payment-unsigned-confirm", UI_ELEMENT_TIMEOUT),
-                )
-                assertFalse("Unsigned payment submitted before explicit confirmation", request.isComplete)
-                clickByTag(fixture.device, "payment-unsigned-confirm")
                 fixture.dismissProviderFailure(request, UNPROTECTED_PAYMENT_FAILURE)
                 val outcome = withTimeout(CREDENTIAL_OPERATION_TIMEOUT) { request.await() }
                 assertTrue("Unprotected payment signing must fail (showPreview=$showPreview), got $outcome",
@@ -517,7 +525,8 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 },
             )
             val device = fixture.device
-            assertTextContainingVisibleAfterScrolling(device, "Authorizing credential", "Missing selected card")
+            assertTextContainingVisibleAfterScrolling(device, "Authorizes this payment", "Missing selected authorizing card")
+            clickByTag(device, "payment-details-toggle")
             assertTextContainingVisibleAfterScrolling(device, "does not report the biometric check", "Missing mdoc limitation")
             // Labels as well as values: an unqualified "Name" row is the regression this guards.
             assertClaimValueVisibleAfterScrolling(
@@ -738,15 +747,12 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
 
         // The mDL can only have come from requests[1]: requests[0] is a protocol no registered matcher
         // claims, so nothing it contains can produce a candidate.
-        val credential = fixture.share(
-            request = fixture.startCredentialRequest(envelope),
-            candidateText = MDL_DOC_TYPE,
-            beforeShare = { device ->
-                assertTextContainingVisibleAfterScrolling(device, "Reader not authenticated", "Missing anonymous reader warning")
-                assertTextContainingVisibleAfterScrolling(device, "Required document", "Missing document requirement")
-                assertTextContainingVisibleAfterScrolling(device, "Does not intend to keep", "Missing retention statement")
-            },
-        )
+        val request = fixture.startCredentialRequest(envelope)
+        fixture.chooseFromPicker(request, MDL_DOC_TYPE) {
+            assertFalse("Unexpected wallet review for Annex C", fixture.walletReviewVisible())
+            request.isComplete
+        }
+        val credential = requireNotNull(request.await().getOrThrow().credential as? DigitalCredential)
         val responseJson = Json.parseToJsonElement(credential.credentialJson).jsonObject
         assertEquals("org-iso-mdoc", responseJson["protocol"]?.jsonPrimitive?.content)
         val encryptedResponse = requireNotNull(
@@ -801,8 +807,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
     @Test
     fun cancellingTheProviderReviewCancelsTheCallersRequest() = runBlocking {
         val fixture = fixture()
-        // The same two names as the shortcut test, but the verifier intends to keep one of them.
-        createAndroidDemoSharingSettingsStore(fixture.context).setShowDcApiPresentationPreview(false)
+        // The default wallet review includes mixed retention intent.
         val query = DemoTestBackend.presentationScenarios.first { it.id == "iso-mdl" }.verifierCredentialQuery
         val claims = buildJsonArray {
             query.getValue("claims").jsonArray.forEachIndexed { index, claim ->
@@ -816,10 +821,11 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
 
         val request = fixture.startCredentialRequest(session.requestJson)
         fixture.enterProviderReview(request, candidateText = MDL_DOC_TYPE)
-        assertTextContainingVisibleAfterScrolling(fixture.device, "Intends to keep",
+        assertTextContainingVisibleAfterScrolling(fixture.device, "intends to keep",
             "The verifier's retention request must appear before sharing")
-        assertTextContainingVisibleAfterScrolling(fixture.device, "Does not intend to keep",
+        assertTextContainingVisibleAfterScrolling(fixture.device, "does not intend to keep",
             "The other element has a different retention statement")
+        WalletGalleryEvidence.capture(fixture.device, "mixed-retention")
         clickByTag(fixture.device, WalletDemoSharingReviewTestTags.CancelButton)
 
         val outcome = fixture.awaitCancellationOutcome(request, MDL_DOC_TYPE)

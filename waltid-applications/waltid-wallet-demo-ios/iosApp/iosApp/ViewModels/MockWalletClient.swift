@@ -7,6 +7,18 @@ import WalletSDK
 #endif
 
 actor MockWalletClient: WalletClient {
+    enum PaymentTransaction {
+        case none, legacy, issuerInstructed
+
+        init(scenario: String?) {
+            switch scenario {
+            case nil: self = .legacy
+            case "none": self = .none
+            default: self = .issuerInstructed
+            }
+        }
+    }
+
     enum VerifierStyle {
         case named
         case did
@@ -37,7 +49,7 @@ actor MockWalletClient: WalletClient {
     private let claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)?
     private(set) var submittedClaimSelections: [[PresentationDisclosureSelection]] = []
     private let paymentConsent: @Sendable () async throws -> PaymentConsent?
-    private let paymentTransaction: Bool
+    private let paymentTransaction: [PresentationTransactionData]
     private(set) var submittedPaymentConsentRevisions: [String?] = []
     private let rejectionResult: PresentationResult
     private let responseEncryptionRequired: Bool
@@ -64,7 +76,7 @@ actor MockWalletClient: WalletClient {
         presentationPreviewResult: PresentationPreviewResult? = nil,
         claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)? = nil,
         paymentConsent: @escaping @Sendable () async throws -> PaymentConsent? = { nil },
-        paymentTransaction: Bool = true,
+        paymentTransaction: PaymentTransaction = .legacy,
         rejectionResult: PresentationResult = .acknowledged(verifierResponseJSON: "{}"),
         responseEncryptionRequired: Bool = true,
         idTokenSubject: SelfIssuedIDTokenSubject? = nil,
@@ -91,7 +103,11 @@ actor MockWalletClient: WalletClient {
         self.presentationPreviewResultOverride = presentationPreviewResult
         self.claimPreparation = claimPreparation
         self.paymentConsent = paymentConsent
-        self.paymentTransaction = paymentTransaction
+        switch paymentTransaction {
+        case .none: self.paymentTransaction = []
+        case .legacy: self.paymentTransaction = [Self.paymentAuthorizationTransactionData]
+        case .issuerInstructed: self.paymentTransaction = [Self.scaPaymentTransaction]
+        }
         self.rejectionResult = rejectionResult
         self.responseEncryptionRequired = responseEncryptionRequired
         self.idTokenSubject = idTokenSubject
@@ -464,7 +480,7 @@ actor MockWalletClient: WalletClient {
                 )
             },
             state: "state-123",
-            transactionData: paymentTransaction ? [Self.paymentAuthorizationTransactionData] : []
+            transactionData: paymentTransaction
         )
     }
 
@@ -495,6 +511,12 @@ actor MockWalletClient: WalletClient {
     }
 
     private static let didClientID = "decentralized_identifier:did:jwk:abc"
+
+    private static let scaPaymentTransaction = try! PresentationTransactionData(
+        type: "urn:eudi:sca:payment:1", displayName: "Payment", credentialQueryIDs: ["pid"],
+        rawJSON: #"{"type":"urn:eudi:sca:payment:1","credential_ids":["pid"],"payload":{"amount":"11.56","currency":"EUR"}}"#,
+        detailsJSON: #"{"payload":{"amount":"11.56","currency":"EUR"}}"#
+    )
 
     private static let paymentAuthorizationTransactionData = try! PresentationTransactionData(
         type: "org.waltid.transaction-data.payment-authorization",

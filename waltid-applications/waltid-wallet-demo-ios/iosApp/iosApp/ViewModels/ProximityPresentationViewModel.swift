@@ -1,9 +1,40 @@
 @preconcurrency import CoreBluetooth
 import Combine
 import Foundation
+import Security
 import UIKit
 import WalletSDK
 import WalletDemoIdentityDocumentSupport
+
+/// Keep the leaf subject available for display without changing the configured policy’s trust decision.
+private struct DemoReaderNameEvaluator: ProximityReaderTrustEvaluator {
+    let policy: (any ProximityReaderTrustEvaluator)?
+
+    func evaluate(_ evidence: ProximityReaderEvidence) async throws -> ProximityReaderTrustDecision {
+        let decision = try await policy?.evaluate(evidence) ?? ProximityReaderTrustDecision(
+            state: .validButUntrusted, reason: "No reader trust policy is configured")
+        guard decision.state == .validButUntrusted, decision.displayName == nil,
+              let leaf = evidence.certificateChainDER.first,
+              let certificate = SecCertificateCreateWithData(nil, leaf as CFData) else { return decision }
+        var commonName: CFString?
+        guard SecCertificateCopyCommonName(certificate, &commonName) == errSecSuccess,
+              let name = (commonName as String?)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return decision }
+        return try ProximityReaderTrustDecision(state: decision.state, certificatePath: decision.certificatePath,
+            revocation: decision.revocation, rical: decision.rical, displayName: name,
+            reason: decision.reason, authorityName: decision.authorityName)
+    }
+}
+
+extension ProximityConfiguration {
+    func displayingReaderName() throws -> ProximityConfiguration {
+        try ProximityConfiguration(profile: profile, session: session, readerPolicy: readerPolicy,
+            deviceAuthenticationPolicy: deviceAuthenticationPolicy,
+            readerTrustEvaluator: DemoReaderNameEvaluator(policy: readerTrustEvaluator),
+            credentialStatusEvaluator: credentialStatusEvaluator, applicationProfiles: applicationProfiles,
+            maximumMessageBytes: maximumMessageBytes, approval: approval)
+    }
+}
 
 protocol DemoProximityPresentationSession: Sendable {
     var systemPresentationActive: Bool { get }

@@ -72,15 +72,10 @@
 "Pending · %d" = "Pending · %d";
 "Original request" = "Original request";
 "Receiving incomplete" = "Receiving incomplete";
-"Not attempted: %d" = "Not attempted: %d";
-"Contact the issuer about a new offer for failed or unattempted items." = "Contact the issuer about a new offer for failed or unattempted items.";
-"Saved credential details are unavailable. Refresh status to check your wallet." = "Saved credential details are unavailable. Refresh status to check your wallet.";
 "Pending credential" = "Pending credential";
 "Allow %lld seconds between checks." = "Allow %lld seconds between checks.";
 "The issuer is preparing your credential." = "The issuer is preparing your credential.";
 "Received. Finish saving it to this wallet." = "Received. Finish saving it to this wallet.";
-"The request is still running or its response was lost. It cannot safely be repeated." = "The request is still running or its response was lost. It cannot safely be repeated.";
-"Saving is in progress or was interrupted. Another operation cannot safely take over." = "Saving is in progress or was interrupted. Another operation cannot safely take over.";
 "Receiving was paused. The wallet will check how to continue." = "Receiving was paused. The wallet will check how to continue.";
 "Check with issuer" = "Check with issuer";
 "Finish saving" = "Finish saving";
@@ -108,7 +103,6 @@
 "Expanded" = "Expanded";
 "Receive" = "Receive";
 "Collapsed" = "Collapsed";
-"Some saved credential details could not be loaded. Refresh status to check your wallet before starting another request." = "Some saved credential details could not be loaded. Refresh status to check your wallet before starting another request.";
 
 "Payee details" = "Payee details";
 "Payment timing" = "Payment timing";
@@ -240,3 +234,14 @@
 "Request not authenticated" = "Request not authenticated";
 "Verifier details come from the wallet’s registration." = "Verifier details come from the wallet’s registration.";
 "The requester supplied the verifier details." = "The requester supplied the verifier details.";
+"Failed · %d" = "Failed · %d";
+"Not attempted · %d" = "Not attempted · %d";
+"Ask the issuer for a new offer for the remaining items." = "Ask the issuer for a new offer for the remaining items.";
+"Ask the issuer for a new offer for the failed and unattempted items." = "Ask the issuer for a new offer for the failed and unattempted items.";
+"Details for %d saved credential couldn’t be loaded." = "Details for %d saved credential couldn’t be loaded.";
+"Details for %d saved credentials couldn’t be loaded." = "Details for %d saved credentials couldn’t be loaded.";
+"No confirmed reply. Check with the issuer before requesting again." = "No confirmed reply. Check with the issuer before requesting again.";
+"Saving is unconfirmed. Refresh status." = "Saving is unconfirmed. Refresh status.";
+
+"Pay %@ %@" = "Pay %@ %@";
+"Pay €%@" = "Pay €%@";

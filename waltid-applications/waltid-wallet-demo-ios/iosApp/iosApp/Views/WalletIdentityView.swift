@@ -77,9 +77,23 @@ struct WalletIdentityView: View {
         List {
             if let identity = model.identity {
                 Section {
-                    SigningKeySummary(recovery: ([recoveryDescription(identity.recovery)] + identity.earlierRecovery.map { "Earlier: \(recoveryDescription($0))" }).joined(separator: "\n"),
+                    SigningKeySummary(recovery: recoveryDescription(identity.recovery),
                         storage: WalletIdentityScreenModel.storage(identity.storage),
                         approval: WalletIdentityScreenModel.authorization(identity.authorization))
+                    if identity.recovery.providerID != nil || !identity.earlierRecovery.isEmpty {
+                        DisclosureGroup("Backup details") {
+                            if let id = identity.recovery.providerID { detailRow("Provider identifier", id) }
+                            if !identity.earlierRecovery.isEmpty {
+                                Text("Earlier backup activity").font(.caption).foregroundStyle(.secondary)
+                                ForEach(Array(identity.earlierRecovery.enumerated()), id: \.offset) { _, state in
+                                    VStack(alignment: .leading) {
+                                        Text(recoveryDescription(state))
+                                        if let id = state.providerID { Text(id).font(.footnote).foregroundStyle(.secondary) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     detailRow("Key protection", identity.securityLevel.displayName)
                     detailRow("Key origin", identity.origin.displayName)
                 } header: { Text("Signing key") } footer: {
@@ -154,16 +168,20 @@ struct WalletIdentityView: View {
     }
 
     private func recoveryDescription(_ state: SigningIdentityRecoveryState) -> String {
+        let provider = state.providerID.map { model.recoveryProviderNames[$0] ?? $0 } ?? ""
         switch state {
-        case .disabled: "No key backup recorded."
-        case .submissionUncertain(let reference): "A copy may have reached \(reference.providerID). Check before retrying."
-        case .submitted(let reference, let receipt): receipt == .acceptedLocally
-            ? "\(reference.providerID) accepted a local copy. Delivery to another device is unconfirmed."
-            : "\(reference.providerID) confirmed a backup."
-        case .recovered(let reference): "Signing key restored from \(reference.providerID)."
-        case .removalRequested(let reference, let receipt): receipt == nil
-            ? "Deletion at \(reference.providerID) is uncertain. Check the provider."
-            : "Requested deletion at \(reference.providerID). Other devices may still hold copies."
+        case .disabled: return "No key backup recorded here."
+        case .submissionUncertain: return "A copy may have reached \(provider). Check before retrying."
+        case .submitted(_, let receipt): return receipt == .acceptedLocally
+            ? "\(provider) accepted a local copy. Delivery to another device is unconfirmed."
+            : "\(provider) confirmed a backup."
+        case .recovered: return "Signing key restored from \(provider)."
+        case .removalRequested(_, let receipt):
+            switch receipt {
+            case nil: return "Deletion at \(provider) is uncertain. Check the provider."
+            case .acceptedLocally: return "\(provider) accepted the deletion locally. Other devices may still hold copies."
+            case .confirmedByProvider: return "\(provider) confirmed deletion. Keys already restored on other devices remain usable."
+            }
         }
     }
 }

@@ -292,7 +292,7 @@ class WalletDemoProximityTestScenarios {
                     onRemediate = { _, _ -> }, onCancel = {}, onDismiss = {}, onRestart = {})
             }
         }
-        onNodeWithText("Sent to reader").assertIsDisplayed()
+        onNodeWithText("Presentation complete").assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.ProximityDone).assertIsDisplayed()
         onAllNodesWithText("Connection settings").assertCountEquals(0)
         onAllNodesWithTag("proximity-show-Qr").assertCountEquals(0)
@@ -304,7 +304,7 @@ class WalletDemoProximityTestScenarios {
         ))) }
         onNodeWithText("Request could not be satisfied").assertIsDisplayed()
         onNodeWithText("No credential data was shared for this request.").assertIsDisplayed()
-        onAllNodesWithText("Sent to reader").assertCountEquals(0)
+        onAllNodesWithText("Presentation complete").assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.ProximityDone).assertIsDisplayed()
     }
 
@@ -369,7 +369,7 @@ class WalletDemoProximityTestScenarios {
         onAllNodesWithText("Valid")[0].performScrollTo().assertIsDisplayed()
         onAllNodesWithText("Valid but untrusted").assertCountEquals(2)
         onNodeWithText("Whole request").performScrollTo().assertIsDisplayed()
-        onAllNodesWithText("Example reader").assertCountEquals(0)
+        onNodeWithText("Example reader").performScrollTo().assertIsDisplayed()
         onNodeWithText("Document reader").performScrollTo().assertIsDisplayed()
         onNodeWithText("Reader authority: Shared authority").performScrollTo().assertIsDisplayed()
         onNodeWithText("Signing certificate 2 in this request").performScrollTo().assertIsDisplayed()
@@ -379,7 +379,7 @@ class WalletDemoProximityTestScenarios {
         onNodeWithText("A valid signature does not by itself make this reader trusted.")
             .performScrollTo()
             .assertIsDisplayed()
-        onNodeWithText("Reader intends to retain this data").performScrollTo().assertIsDisplayed()
+        onNodeWithText("The reader’s retention intent varies by field.").performScrollTo().assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.proximityCredential(0, "credential-1")).performScrollTo().assertIsDisplayed()
         onNodeWithText("Portrait").performScrollTo().assertIsDisplayed()
         onNodeWithText("Portrait available").performScrollTo().assertIsDisplayed()
@@ -474,11 +474,10 @@ class WalletDemoProximityTestScenarios {
         }
 
         onNodeWithTag(WalletUiTestTags.ProximityReaderSection).assertIsDisplayed()
-        onNodeWithText("Reader identity not provided").assertIsDisplayed()
-        onNodeWithText("This request was not signed by the reader.").assertIsDisplayed()
-        onAllNodesWithTag(WalletUiTestTags.ProximityReaderDetailsToggle).assertCountEquals(0)
-        onAllNodesWithText("Unnamed reader").assertCountEquals(0)
-        onAllNodesWithText("Absent").assertCountEquals(0)
+        onNodeWithText("Reader identity unavailable").assertIsDisplayed()
+        onNodeWithText("This request was not signed by the reader.").assertDoesNotExist()
+        onNodeWithTag(WalletUiTestTags.ProximityReaderDetailsToggle).performClick()
+        onNodeWithText("This request was not signed by the reader.").performScrollTo().assertIsDisplayed()
         onNodeWithText("Driving licence").performScrollTo().assertIsDisplayed()
     }
 }

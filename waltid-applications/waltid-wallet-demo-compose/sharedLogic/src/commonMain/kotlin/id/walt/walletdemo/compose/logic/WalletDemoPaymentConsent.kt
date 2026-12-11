@@ -112,6 +112,28 @@ fun WalletDemoPaymentReview.displays(transactions: List<ClaimGroup>): List<Walle
         }
 }
 
+/** A confirmation may name only the single payable amount the holder has actually reviewed. */
+fun WalletDemoPaymentReview.confirmationAmount(transactions: List<ClaimGroup>): String? {
+    val transactionsToPay = transactions.filter { it.isPaymentTransaction }
+    if (transactionsToPay.size > 1) return null
+    val payment = displays(transactionsToPay).singleOrNull() ?: return null
+    if (payment.fields.any { it.paymentPath.firstOrNull() == "recurrence" ||
+            (it.paymentPath == listOf("amount_estimated") && it.item.rawValue?.lowercase() !in setOf("false", "no", "nein")) }) return null
+    fun visibleField(key: String) = payment.fields.singleOrNull { field ->
+        field.paymentPath == listOf(key) &&
+            field.placement in setOf(WalletDemoPaymentFieldPlacement.Main, WalletDemoPaymentFieldPlacement.Prominent)
+    }?.let { field ->
+        when (val value = field.item.value) {
+            is DisplayValue.Text -> value.value
+            is DisplayValue.NumberValue -> value.value
+            else -> null
+        }?.takeIf(String::isNotBlank)
+    }
+    val amount = visibleField("amount") ?: return null
+    val currency = visibleField("currency") ?: return null
+    return if (currency == "EUR") "€$amount" else "$amount $currency"
+}
+
 private val paymentTimestampPaths = setOf(
     listOf("date_time"), listOf("execution_date"),
     listOf("recurrence", "start_date"), listOf("recurrence", "end_date"),

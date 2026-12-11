@@ -26,7 +26,7 @@ import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import id.walt.walletdemo.compose.ui.LocalWalletSheet
 import id.walt.walletdemo.compose.ui.LocalWalletVisualPreferences
 import id.walt.walletdemo.compose.logic.*
-import id.walt.walletdemo.compose.ui.digitalCredentialsSettings
+import id.walt.walletdemo.compose.ui.supportsPickerReviewOverride
 import id.walt.walletdemo.compose.ui.SystemBackHandler
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
 import id.walt.walletdemo.compose.ui.components.*
@@ -86,7 +86,7 @@ internal fun SettingsScreen(
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var path by rememberSaveable(initialDestination, stateSaver = listSaver(
         save = { entries: List<SettingsDestination> -> entries.map { it.name } },
-        restore = { entries -> entries.map(SettingsDestination::valueOf).takeIf { it.firstOrNull() == initialDestination } ?: listOf(initialDestination) },
+        restore = { entries -> entries.map(SettingsDestination::valueOf).filter { supportsPickerReviewOverride || it != SettingsDestination.DigitalCredentialsApi }.takeIf { it.firstOrNull() == initialDestination } ?: listOf(initialDestination) },
     )) { mutableStateOf(listOf(initialDestination)) }
     val back = {
         if (currentState.access.pinChange != null) onCancelPinChange()
@@ -181,21 +181,22 @@ internal fun SettingsScreen(
                                             { open(SettingsDestination.Technical) }, Modifier.testTag(WalletUiTestTags.SettingsTechnicalDetails), summary = stringResource(Res.string.settings_technical_subtitle),
                                             icon = { SettingsSymbol(Res.drawable.settings_code) })
                                     }
-                                    if (currentState.pinLockEnabled) {
+                                    if (currentState.pinLockEnabled && onProximityTransportProfileChange != null) {
                                         WalletSection(stringResource(Res.string.settings_sharing),
                                             modifier = Modifier.testTag(WalletUiTestTags.SettingsCredentialSharing)) {
-                                            if (onProximityTransportProfileChange != null) {
-                                                WalletNavigationRow(stringResource(Res.string.settings_nearby),
-                                                    { open(SettingsDestination.Nearby) },
-                                                    Modifier.testTag(WalletUiTestTags.SettingsProximityPresentation),
-                                                    summary = stringResource(currentState.proximityTransportProfile.titleResource),
-                                                    icon = { SettingsSymbol(Res.drawable.settings_nearby) })
-                                                SettingsDivider()
-                                            }
+                                            WalletNavigationRow(stringResource(Res.string.settings_nearby),
+                                                { open(SettingsDestination.Nearby) },
+                                                Modifier.testTag(WalletUiTestTags.SettingsProximityPresentation),
+                                                summary = stringResource(currentState.proximityTransportProfile.titleResource),
+                                                icon = { SettingsSymbol(Res.drawable.settings_nearby) })
+                                        }
+                                    }
+                                    if (currentState.pinLockEnabled && supportsPickerReviewOverride) {
+                                        WalletSection {
                                             WalletNavigationRow(stringResource(Res.string.settings_dc_api),
-                                                { open(SettingsDestination.DigitalCredentialsApi) }, Modifier.testTag(WalletUiTestTags.SettingsDigitalCredentialsApi),
-                                                summary = stringResource(if (currentState.showDcApiPresentationPreview) digitalCredentialsSettings.reviewOn else digitalCredentialsSettings.reviewOff),
-                                                icon = { SettingsSymbol(Res.drawable.settings_id_card) })
+                                                { open(SettingsDestination.DigitalCredentialsApi) },
+                                                Modifier.testTag(WalletUiTestTags.SettingsDigitalCredentialsApi),
+                                                icon = { SettingsSymbol(Res.drawable.settings_code) })
                                         }
                                     }
                                     WalletSection {
@@ -239,9 +240,11 @@ internal fun SettingsScreen(
                                             WalletSection(stringResource(Res.string.setup_summary),
                                                 footer = stringResource(Res.string.settings_change_key_notice)) {
                                                 SigningKeySummary(identity.recovery, identity.storage, identity.authorization)
-                                                if (identity.earlierRecovery.isNotEmpty()) {
-                                                    MetadataDisclosure(stringResource(Res.string.settings_earlier_recovery), initiallyExpanded = false,
+                                                if (identity.recoveryProviderId != null || identity.earlierRecovery.isNotEmpty()) {
+                                                    MetadataDisclosure(stringResource(Res.string.settings_backup_details), initiallyExpanded = false,
                                                         modifier = Modifier.padding(horizontal = 16.dp)) {
+                                                        identity.recoveryProviderId?.let { SettingsDetailRow(stringResource(Res.string.settings_backup_provider_id), it) }
+                                                        if (identity.earlierRecovery.isNotEmpty()) Text(stringResource(Res.string.settings_earlier_recovery), Modifier.padding(horizontal = 16.dp))
                                                         identity.earlierRecovery.forEach { Text(it, Modifier.padding(horizontal = 16.dp)) }
                                                     }
                                                 }
@@ -314,13 +317,12 @@ internal fun SettingsScreen(
                                 SettingsDestination.ReaderAuthentication -> readerTrustSettingsContent?.invoke()
                                 SettingsDestination.Server -> serverSettingsContent?.invoke()
                                 SettingsDestination.CredentialStatus -> CredentialStatusSettings(custodial = onSignOut != null)
-                                SettingsDestination.DigitalCredentialsApi -> {
-                                    WalletSection(footer = stringResource(digitalCredentialsSettings.description)) {
-                                        SettingsToggleRow(stringResource(digitalCredentialsSettings.skipReview), !currentState.showDcApiPresentationPreview,
+                                SettingsDestination.DigitalCredentialsApi -> if (supportsPickerReviewOverride) {
+                                    WalletSection(footer = stringResource(Res.string.settings_review_description_android)) {
+                                        SettingsToggleRow(stringResource(Res.string.settings_skip_review_android), !currentState.showDcApiPresentationPreview,
                                             { skipReview -> onShowDcApiPresentationPreviewChange(!skipReview) },
                                             Modifier.testTag(WalletUiTestTags.SettingsShowDcApiPreview))
                                     }
-                                    SettingsNotice(stringResource(digitalCredentialsSettings.requirements))
                                 }
                             }
                         }

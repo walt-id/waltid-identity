@@ -54,7 +54,7 @@ enum class WalletDemoContinuationStatus {
 fun WalletDemoDeferredCredential.credentialDisplay(preferredLocales: List<String> = platformPreferredLocales()): WalletDemoMetadataDisplay? =
     StoredCredentialMetadataParser.credentialDisplay(displayMetadataJson, preferredLocales)
 
-enum class WalletDemoIssuanceFailureKind { General, InvalidCallback, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain, WalletUnitRevoked }
+enum class WalletDemoIssuanceFailureKind { General, IssuerTrust, InvalidCallback, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain, WalletUnitRevoked }
 
 data class WalletDemoIssuanceProblem(
     val message: String,
@@ -104,6 +104,14 @@ sealed interface WalletDemoIssuanceOutcome {
         val signing: WalletDemoIssuanceRetry.Signing? get() = retry as? WalletDemoIssuanceRetry.Signing
         val remainingSigningTargets: List<String> get() = signing?.targets.orEmpty()
     }
+}
+
+fun WalletDemoIssuanceOutcome.withRevocationMessage(preview: WalletDemoOfferPreview?, copies: Map<String, Int>): WalletDemoIssuanceOutcome {
+    if (this !is WalletDemoIssuanceOutcome.Failed || kind != WalletDemoIssuanceFailureKind.WalletUnitRevoked) return this
+    val offered = preview?.offeredCredentials.orEmpty()
+    val credential = if (failedConfigurationId != null) offered.firstOrNull { it.configurationId == failedConfigurationId }
+        else offered.singleOrNull { (copies[it.configurationId] ?: 1) > 0 }
+    return copy(message = WalletDisplayText.walletUnitRevoked(credential?.display?.name?.trim()?.takeIf(String::isNotEmpty)))
 }
 
 /** A failed read before approval can leave the existing review in place without new target details. */

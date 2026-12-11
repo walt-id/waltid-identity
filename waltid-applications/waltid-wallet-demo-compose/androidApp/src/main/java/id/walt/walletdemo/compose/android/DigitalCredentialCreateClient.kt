@@ -57,7 +57,7 @@ internal class WalletDigitalCredentialCreateClient(
     override suspend fun prepare(): DigitalCredentialCreateClient.Offer {
         val allowlist = context.assets.open("privileged_apps.json").bufferedReader().use { it.readText() }
         val input = AndroidDigitalCredentialCreateProvider.extract(requireNotNull(activity()), credentialBrokers, allowlist)
-        preferences.providerForIssuance()
+        preferences.checkIssuanceSetup()
         val created = openAndroidDemoWallet(context, config, activity)
         wallet = created.wallet
         currentCoroutineContext().ensureActive()

@@ -30,7 +30,6 @@ struct EffectiveClaimNode: Equatable, Identifiable {
     var initiallyExpanded: Bool
     var choice: EffectiveClaimChoice? = nil
     var retentionIntent: ClaimRetentionIntent?
-    var hasDisplayLabel = false
     var id: ClaimItemPath { displayPath.itemPath }
     var displayPath: DisplayClaimPath { effectiveDisplayPath(path) }
     var usesCards: Bool { children.contains { $0.kind != .scalar } }
@@ -39,10 +38,10 @@ struct EffectiveClaimNode: Equatable, Identifiable {
     }
 }
 
-enum ClaimRetentionIntent: Hashable {
+public enum ClaimRetentionIntent: Hashable {
     case keep, doNotKeep, unspecified
 
-    init(_ value: Bool?) {
+    public init(_ value: Bool?) {
         switch value {
         case true?: self = .keep
         case false?: self = .doNotKeep
@@ -59,7 +58,7 @@ struct EffectiveClaimChoice: Equatable, Identifiable {
     let forcedReason: String?
     var id: String { selection.id }
     var status: String {
-        forcedReason ?? (selected ? "Included" : included ? "Not selected; some information is already shared" : "Not shared")
+        forcedReason ?? (included ? (selected ? "Shared" : "Shared with selected information") : "Not shared")
     }
 }
 
@@ -68,6 +67,7 @@ struct EffectiveClaimContribution: Equatable, Identifiable {
     let credentialID: String
     let title: String
     let wholeCredential: Bool
+    let isMdoc: Bool
     let separatesAlwaysShared: Bool
     var nodes: [EffectiveClaimNode]
     var detachedChoices: [EffectiveClaimChoice]
@@ -76,11 +76,24 @@ struct EffectiveClaimContribution: Equatable, Identifiable {
     }
 }
 
+struct ReviewedTransactionSection: Equatable, Identifiable {
+    let group: ClaimGroup
+    let payment: PaymentReviewState
+    var id: String { group.id }
+
+    init(group: ClaimGroup, transaction: ReviewedTransaction) {
+        self.group = group
+        if let consent = transaction.payment { payment = .ready(consent) }
+        else if transaction.isMdocPayment { payment = .mdoc(unsigned: transaction.requiresUnsignedRequestWarning) }
+        else { payment = .notRequired }
+    }
+}
+
 /// Layout is applied only to SDK-effective values. Off choices are explicitly holder-known candidates.
 public struct EffectivePresentationReview: Equatable {
     let contributions: [EffectiveClaimContribution]
     let idTokenSubject: SelfIssuedIDTokenSubject?
-    let transactions: [ClaimGroup]?
+    let transactions: [ReviewedTransactionSection]?
 
     public init(prepared: ReviewedPresentationClaims, model: SharingReviewModel,
                 selection: SharingSelection, transactions: [ReviewedTransaction]? = nil,
@@ -131,14 +144,14 @@ public struct EffectivePresentationReview: Equatable {
                 var forced: String?
                 if !wildcard {
                     for (other, location) in matches {
-                        if location.alwaysCarried { forced = "Always included by this credential"; break }
+                        if location.alwaysCarried { forced = "Always shared"; break }
                         let otherOption = try optionFor(other)
                         if let cause = location.sharedBy.first(where: { cause in
                             let same = other.queryID == key.queryID && cause == key.path
                             let required = otherOption.disclosures.contains { $0.path == cause && ($0.required || !$0.selectivelyDisclosable) }
                             return !same && (!selection.disclosures.contains(key) || required)
                         }) {
-                            forced = other.queryID == key.queryID ? "Included with \(label(cause, option: otherOption))" : "Included by another selected requirement"
+                            forced = other.queryID == key.queryID ? "Shared with \(label(cause, option: otherOption))" : "Shared by another selected requirement"
                             break
                         }
                     }
@@ -194,8 +207,8 @@ public struct EffectivePresentationReview: Equatable {
                 let reason: String?
                 if own?.required == true { reason = "Required" }
                 else if covered { reason = nil }
-                else if location.alwaysCarried { reason = exact.contains(where: \.required) ? "Required" : "Always included by this credential" }
-                else if let own, location.sharedBy.allSatisfy({ $0 == own.path }) { reason = "Included" }
+                else if location.alwaysCarried { reason = exact.contains(where: \.required) ? "Required" : "Always shared" }
+                else if let own, location.sharedBy.allSatisfy({ $0 == own.path }) { reason = "Shared" }
                 else if !location.sharedBy.isEmpty { reason = "Shared with " + Array(Set(location.sharedBy.map { label($0, option: option) })).sorted().joined(separator: ", ") }
                 else { reason = "Also shared with selected information" }
                 let fallbackLabel = disclosureLabel(own ?? matching.first) ?? fallback
@@ -236,7 +249,8 @@ public struct EffectivePresentationReview: Equatable {
                 for: option, includeDisclosures: false, preferredLocales: preferredLocales
             ).cardTitle
             rendered.append(EffectiveClaimContribution(id: option.selection.id, credentialID: option.credential.id, title: title,
-                wholeCredential: contribution.wholeCredential, separatesAlwaysShared: ["dc+sd-jwt", "vc+sd-jwt"].contains(option.credential.format),
+                wholeCredential: contribution.wholeCredential, isMdoc: option.credential.format == "mso_mdoc",
+                separatesAlwaysShared: ["dc+sd-jwt", "vc+sd-jwt"].contains(option.credential.format),
                 nodes: nodes, detachedChoices: []))
         }
         // Identical values may share a view only when original/received identities also agree.
@@ -393,7 +407,7 @@ private func reviewNode(_ value: CredentialDisplayJSONValue, path: [ClaimPathExp
     return EffectiveClaimNode(path: path, label: displayLabel ?? fallback,
         kind: kind, value: decoded, children: [], reason: nil, alwaysShared: false,
         contextOnly: true, technical: CredentialDisplayVocabulary.groupKind(for: displayPath.components, format: format) == .technical,
-        initiallyExpanded: true, hasDisplayLabel: displayLabel != nil)
+        initiallyExpanded: true)
 }
 
 private func offeredReviewNode(_ value: CredentialDisplayJSONValue, path: [ClaimPathExpression.Segment], fallback: String,

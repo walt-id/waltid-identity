@@ -57,7 +57,7 @@ struct ProximityDisclosureSummary: View {
                     }
                 }
             }
-            ProximityProofDetails(review: review, selectedIDs: submission.documents.map(\.credentialID))
+            ProximityApplicationAuthorizations(review: review, selectedIDs: submission.documents.map(\.credentialID))
         }
     }
 }

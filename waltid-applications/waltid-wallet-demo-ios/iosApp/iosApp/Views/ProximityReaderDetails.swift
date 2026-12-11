@@ -3,19 +3,28 @@ import WalletDemoSharingUI
 import WalletSDK
 import WalletDemoIdentityDocumentSupport
 
+extension ProximityReaderAuthentication {
+    var suppliedReaderName: String? {
+        guard case .valid(let decision) = outcome else { return nil }
+        return decision.displayName
+    }
+}
+
 extension ProximityReview {
     var readerLabel: String {
-        if let trustedReaderName { return trustedReaderName }
-        return Set(readerAuthentication.compactMap(\.readerIndex)).count > 1
-            ? String(localized: "Multiple reader identities")
-            : String(localized: "Reader identity unavailable")
+        let signed = readerAuthentication.filter { $0.validity != .absent }
+        let names = Set(signed.compactMap(\.suppliedReaderName))
+        if names.count > 1 || Set(signed.compactMap(\.readerIndex)).count > 1 {
+            return String(localized: "Multiple reader identities")
+        }
+        return names.first ?? String(localized: "Reader identity unavailable")
     }
 }
 
 struct ProximityReaderMetadataCard: View {
     let review: ProximityReview
     let credentialDetailsByID: [String: CredentialDetails]
-    @State private var isExpanded = false
+    @State var isExpanded = false
 
     private var suppliedAuthentications: [ProximityReaderAuthentication] {
         review.readerAuthentication.filter { $0.validity != .absent }
@@ -23,7 +32,7 @@ struct ProximityReaderMetadataCard: View {
 
     private var authenticationSummary: String {
         switch review.readerAuthenticationSummary {
-        case .absent: ProximityReaderAuthenticationValidity.absent.label
+        case .absent: String(localized: "Reader not authenticated")
         case .malformed: ProximityReaderAuthenticationValidity.malformed.label
         case .invalid: ProximityReaderAuthenticationValidity.invalid.label
         case .revoked: ProximityReaderTrustState.revoked.label
@@ -31,82 +40,76 @@ struct ProximityReaderMetadataCard: View {
         case .validButUntrusted: ProximityReaderTrustState.validButUntrusted.label
         case .trusted:
             suppliedAuthentications.contains { $0.trust != .trusted }
-                ? String(localized: "Trusted signatures cover the request. Some additional signatures are untrusted.")
+                ? String(localized: "Some signatures are untrusted")
                 : ProximityReaderTrustState.trusted.label
         }
     }
 
     var body: some View {
-        if suppliedAuthentications.isEmpty {
-            ReviewMetadataSection(
-                title: "Verifier",
-                titleAccessibilityIdentifier: WalletAccessibilityID.proximityReaderSection
-            ) {
-                Text("Reader not authenticated")
+        ExpandableMetadataCard(
+            title: "Verifier",
+            titleAccessibilityIdentifier: WalletAccessibilityID.proximityReaderSection,
+            toggleAccessibilityIdentifier: WalletAccessibilityID.proximityReaderDetailsToggle,
+            hasWarning: review.readerAuthenticationSummary != .trusted || suppliedAuthentications.contains { $0.trust != .trusted },
+            isExpanded: $isExpanded
+        ) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(review.readerLabel)
                     .font(.headline)
+                Text(authenticationSummary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-        } else {
-            ExpandableMetadataCard(
-                title: "Verifier",
-                titleAccessibilityIdentifier: WalletAccessibilityID.proximityReaderSection,
-                toggleAccessibilityIdentifier: WalletAccessibilityID.proximityReaderDetailsToggle,
-                isExpanded: $isExpanded
-            ) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(review.readerLabel)
-                        .font(.headline)
-                    Text(authenticationSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        } details: {
+            VStack(alignment: .leading, spacing: 8) {
+                if suppliedAuthentications.isEmpty {
+                    Text("This request was not signed by the reader.")
                 }
-            } details: {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(review.readerAuthentication.enumerated()), id: \.offset) { index, authentication in
-                        if index > 0 { Divider() }
-                        Text(authentication.displayName ?? String(localized: "Reader identity unavailable"))
-                            .font(.headline)
-                        if let authority = authentication.authorityName {
-                            Text("Reader authority: \(authority)")
-                        }
-                        if let signer = authentication.readerIndex,
-                           Set(suppliedAuthentications.compactMap(\.readerIndex)).count > 1 {
-                            Text("Signing certificate \(signer + 1) in this request")
-                        }
-                        MetadataDetailList(
-                            items: [
-                                MetadataDetailItem(
-                                    label: String(localized: "Applies to"),
-                                    value: scopeDescription(authentication)
-                                ),
-                                MetadataDetailItem(
-                                    label: String(localized: "Signature"),
-                                    value: authentication.validity.label
-                                ),
-                                MetadataDetailItem(
-                                    label: String(localized: "Certificate path"),
-                                    value: authentication.certificatePath.label
-                                ),
-                                MetadataDetailItem(
-                                    label: String(localized: "Revocation"),
-                                    value: authentication.revocation.label
-                                ),
-                                MetadataDetailItem(
-                                    label: String(localized: "RICAL evidence"),
-                                    value: authentication.rical.label
-                                ),
-                                MetadataDetailItem(
-                                    label: String(localized: "Trust"),
-                                    value: authentication.trust.label
-                                ),
-                            ]
-                        )
-                        if let reason = authentication.reason {
-                            Text(reason).font(.caption)
-                        }
+                ForEach(Array(review.readerAuthentication.enumerated()), id: \.offset) { index, authentication in
+                    if index > 0 { Divider() }
+                    Text(authentication.suppliedReaderName ?? String(localized: "Reader identity unavailable"))
+                        .font(.headline)
+                    if let authority = authentication.authorityName {
+                        Text("Reader authority: \(authority)")
+                    }
+                    if let signer = authentication.readerIndex,
+                       Set(suppliedAuthentications.compactMap(\.readerIndex)).count > 1 {
+                        Text("Signing certificate \(signer + 1) in this request")
+                    }
+                    MetadataDetailList(
+                        items: [
+                            MetadataDetailItem(
+                                label: String(localized: "Applies to"),
+                                value: scopeDescription(authentication)
+                            ),
+                            MetadataDetailItem(
+                                label: String(localized: "Signature"),
+                                value: authentication.validity.label
+                            ),
+                            MetadataDetailItem(
+                                label: String(localized: "Certificate path"),
+                                value: authentication.certificatePath.label
+                            ),
+                            MetadataDetailItem(
+                                label: String(localized: "Revocation"),
+                                value: authentication.revocation.label
+                            ),
+                            MetadataDetailItem(
+                                label: String(localized: "RICAL evidence"),
+                                value: authentication.rical.label
+                            ),
+                            MetadataDetailItem(
+                                label: String(localized: "Trust"),
+                                value: authentication.trust.label
+                            ),
+                        ]
+                    )
+                    if let reason = authentication.reason {
+                        Text(reason).font(.caption)
                     }
                 }
-                .accessibilityIdentifier(WalletAccessibilityID.proximityReaderDetails)
             }
+            .accessibilityIdentifier(WalletAccessibilityID.proximityReaderDetails)
         }
     }
 

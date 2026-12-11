@@ -176,22 +176,32 @@ internal abstract class DigitalCredentialSharingE2E {
         candidateText: String,
         onCredentialManagerPrompt: (UiDevice) -> Unit = {},
     ) {
+        chooseFromPicker(request, candidateText, onCredentialManagerPrompt) { walletReviewVisible() }
+    }
+
+    protected fun Fixture.chooseFromPicker(
+        request: DigitalCredentialRequestHandle,
+        candidateText: String,
+        onCredentialManagerPrompt: (UiDevice) -> Unit = {},
+        finished: () -> Boolean,
+    ) {
         val deadline = System.currentTimeMillis() + UI_ELEMENT_TIMEOUT
         var promptAsserted = false
         var candidateSelected = false
 
         // The last picker interaction can span the deadline. Check the resulting screen first.
-        while (!walletReviewVisible()) {
+        while (!finished()) {
             if (request.isComplete) {
+                if (finished()) return
                 fail(
-                    "Credential Manager completed the request before wallet provider review opened: " +
+                    "Credential Manager completed the request before the expected outcome: " +
                         request.completedResultDescription(),
                 )
             }
 
             if (System.currentTimeMillis() >= deadline) {
                 fail(
-                    "Credential Manager did not open wallet provider review.\n" +
+                    "Credential Manager did not reach the expected outcome.\n" +
                         pickerDiagnostic(request, candidateText, candidateSelected),
                 )
             }

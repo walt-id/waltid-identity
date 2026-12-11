@@ -22,8 +22,7 @@ final class WalletVisualTests: XCTestCase {
         tzset()
         NSTimeZone.resetSystemTimeZone()
         let defaults = UserDefaults(suiteName: IdentityDocumentSharedConfiguration.appGroupIdentifier)!
-        savedSharingPreferences = [DemoSharingSettings.showDcApiPresentationPreviewKey,
-            DemoSharingSettings.proximityTransportProfileKey, DemoSharingSettings.proximityApprovalModeKey]
+        savedSharingPreferences = [DemoSharingSettings.proximityTransportProfileKey, DemoSharingSettings.proximityApprovalModeKey]
             .map { ($0, defaults.object(forKey: $0)) }
         savedSharingPreferences.forEach { defaults.removeObject(forKey: $0.0) }
     }
@@ -472,14 +471,13 @@ final class WalletVisualTests: XCTestCase {
 
     func testSettingsRoot() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: IdentityDocumentSharedConfiguration.appGroupIdentifier))
-        let keys = [DemoSharingSettings.showDcApiPresentationPreviewKey, DemoSharingSettings.proximityTransportProfileKey,
+        let keys = [DemoSharingSettings.proximityTransportProfileKey,
                     DemoSharingSettings.proximityApprovalModeKey]
         let saved = keys.map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
         keys.forEach { defaults.removeObject(forKey: $0) }
         let model = makeModel()
         await model.readerTrustSettings.awaitPendingOperations()
-        XCTAssertTrue(model.showDcApiPresentationPreview)
         XCTAssertEqual(model.proximityTransportProfile, .defaultProfile)
         try capture(WalletNavigationContainer { SettingsView(viewModel: model) }, id: "settings.root.default")
     }
@@ -499,14 +497,6 @@ final class WalletVisualTests: XCTestCase {
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.timeZone, TimeZone(identifier: "UTC")!)
         try capture(WalletVisualHostingController(rootView: content), id: "settings.reader.import_review")
-    }
-
-    func testSettingsDcApiEnabled() throws { try dcApiSettings(enabled: true) }
-    func testSettingsDcApiDisabled() throws { try dcApiSettings(enabled: false) }
-
-    private func dcApiSettings(enabled: Bool) throws {
-        try capture(NavigationView { DigitalCredentialsSettingsView(showWalletReview: .constant(enabled)) }
-            .navigationViewStyle(.stack), id: enabled ? "settings.dc_api.enabled" : "settings.dc_api.disabled")
     }
 
     func testSettingsNearby() async throws {
@@ -603,27 +593,37 @@ final class WalletVisualTests: XCTestCase {
                     config: .iPhoneSe, colorScheme: .dark, sizeCategory: .accessibilityMedium)
     }
 
-    func testRemoteSharingReview() async throws {
+    func testRemoteSharingReview() async throws { try await remoteSharingReview() }
+    func testVerifierWarningCollapsed() async throws { try await remoteSharingReview(warning: true) }
+    func testVerifierWarningExpanded() async throws { try await remoteSharingReview(warning: true, expanded: true) }
+    func testRetentionAndSignInIdentifier() async throws { try await remoteSharingReview(retentionAndSignIn: true) }
+
+    private func remoteSharingReview(warning: Bool = false, expanded: Bool = false, retentionAndSignIn: Bool = false) async throws {
         let status = try WalletVisualFixtures().credentialStatus("not_provided")
         let snapshot = CredentialStatusSnapshot(evaluatedAt: Date(timeIntervalSince1970: 0), credentials: [
-            CredentialStatusRecord(credentialID: "cred-1", storeIndex: 0, value: status),
+            CredentialStatusRecord(credentialID: retentionAndSignIn ? "photo-id-1" : "cred-1", storeIndex: 0, value: status),
         ], refreshingCredentialIDs: [])
-        let model = makeModel(walletClient: MockWalletClient(paymentTransaction: false, credentialStatusSnapshot: snapshot))
+        let model = makeModel(walletClient: MockWalletClient(paymentTransaction: .none,
+            idTokenSubject: retentionAndSignIn ? .did(subject: "did:example:holder", keyID: "did:example:holder#signing") : nil,
+            mdocMetadata: retentionAndSignIn, credentialStatusSnapshot: snapshot))
         model.auth = .unlocked
         model.isReady = true
         model.handleApplicationBecameActive()
         defer { model.handleApplicationEnteredBackground() }
-        model.handleDeepLink(try XCTUnwrap(URL(string: "openid4vp://mock-signed")))
+        model.handleDeepLink(try XCTUnwrap(URL(string: warning ? "openid4vp://mock-different-destination" : "openid4vp://mock-signed")))
         model.prepareExternalFlow()
         var rendered = [PresentationCredentialOption]()
         let screen = PresentView(viewModel: model, onBack: { _ = model.closeExternalFlow() })
+            .environment(\.reviewVerifierInitiallyExpanded, expanded)
             .onPreferenceChange(SharingReviewReadinessKey.self) { rendered = $0 }
-        try await captureWhenReady(screen, id: "sharing.remote.review", isReady: {
+        let id = warning ? "sharing.verifier.warning." + (expanded ? "open" : "closed")
+            : retentionAndSignIn ? "sharing.information.retention_sign_in" : "sharing.remote.review"
+        try await captureWhenReady(screen, id: id, isReady: {
             model.credentialStatusAvailable && model.claimReview.canConfirm &&
                 !rendered.isEmpty && rendered == model.presentationSharingReview?.credentialOptions
         }, failure: "The remote request did not reach a review with the selected credential")
         XCTAssertEqual(model.presentationSharingReview?.request.requestEvidence,
-            .init(authentication: .signatureVerified, metadataSource: .requester))
+            .init(authentication: warning ? .unauthenticated : .signatureVerified, metadataSource: .requester))
     }
 
     func testProviderSharingReview() async throws { try await providerSharingReview() }
@@ -879,6 +879,15 @@ final class WalletVisualTests: XCTestCase {
     func testNearbyExpired() async throws { try await nearbyState("expired") }
     func testNearbyReceipt() async throws { try await nearbyState("receipt") }
 
+    func testReaderMixedCollapsed() async throws { try await nearbyState("reader.mixed.closed") }
+    func testReaderMixedExpanded() async throws { try await nearbyState("reader.mixed.open") }
+    func testReaderUnsignedCollapsed() async throws { try await nearbyState("reader.unsigned.closed") }
+    func testReaderUnsignedExpanded() async throws { try await nearbyState("reader.unsigned.open") }
+    func testReaderUntrustedCollapsed() async throws { try await nearbyState("reader.untrusted.closed") }
+    func testDeliveryPrevious() async throws { try await nearbyState("delivery.previous") }
+    func testDeliveryUncertain() async throws { try await nearbyState("delivery.uncertain") }
+    func testDeliveryBoth() async throws { try await nearbyState("delivery.both") }
+
     private func nearbyState(_ kind: String, showDisclosures: Bool = false) async throws {
         let model = try await makeWalletVisualProximityState(kind)
         defer { model.proximityPresentation.dismiss() }
@@ -896,6 +905,7 @@ final class WalletVisualTests: XCTestCase {
                     }
                 }
         }.navigationViewStyle(.stack)
+            .environment(\.reviewVerifierInitiallyExpanded, kind.hasSuffix(".open"))
             // Pin the receipt's hour cycle independently of the machine's 12/24-hour preference.
             .environment(\.locale, Locale(identifier: "en_US@hours=h23"))
             .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
@@ -906,13 +916,14 @@ final class WalletVisualTests: XCTestCase {
         if showDisclosures {
             let content = screen.environment(\.walletDemoBranding, .default).tint(WalletDemoBranding.default.primary)
                 .environment(\.locale, Locale(identifier: "en_US")).environment(\.sizeCategory, .accessibilityMedium)
-            // The final scroll position shows the device proof below the selected value and retention notice.
+            // Keep the selected fields and retention summary in the small viewport.
             try await captureWhenReady(
                 content, id: "nearby.review.disclosures", config: .iPhoneSe, sizeCategory: .accessibilityMedium,
                 isReady: { true }, failure: "Review not ready", scrollToBottom: true, scrollFraction: 0.52
             )
         } else {
-            try capture(screen, id: "nearby.\(kind)", config: kind == "review" ? .iPhoneSe : .iPhone13,
+            let id = kind.hasPrefix("reader.") || kind.hasPrefix("delivery.") ? kind : "nearby.\(kind)"
+            try capture(screen, id: id, config: kind == "review" ? .iPhoneSe : .iPhone13,
                 sizeCategory: kind == "review" ? .accessibilityMedium : .large)
         }
     }

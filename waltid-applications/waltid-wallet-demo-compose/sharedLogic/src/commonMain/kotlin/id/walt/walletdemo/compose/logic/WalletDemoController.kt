@@ -1227,6 +1227,7 @@ class WalletDemoController(
         receiveJob = scope.launch(dispatcher) {
             var startedSession: WalletDemoIssuanceSession? = null
             try {
+                walletProviderPreferences?.checkIssuanceSetup()
                 val session = wallet.startIssuance(
                     offerUrl = offerUrl,
                     redirectUri = issuanceRedirectUri,
@@ -1261,7 +1262,7 @@ class WalletDemoController(
                 }
                 updateIfCurrent(request, WalletOperationState.ResolvingOffer) {
                     it.withFailedOperation(
-                        WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error),
+                        WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, offerPreparationMessage(error)),
                         WalletDemoTab.Receive,
                     )
                 }
@@ -1419,18 +1420,7 @@ class WalletDemoController(
         val refreshed = rawOutcome.withContinuations(latest, signingReview = previousReview)
         val reviewed = _state.value
         val issuer = reviewed.offerPreview?.issuer
-        val outcome = if (refreshed is WalletDemoIssuanceOutcome.Failed &&
-            refreshed.kind == WalletDemoIssuanceFailureKind.WalletUnitRevoked
-        ) {
-            val offered = reviewed.offerPreview?.offeredCredentials.orEmpty()
-            val credential = if (refreshed.failedConfigurationId != null) {
-                offered.firstOrNull { it.configurationId == refreshed.failedConfigurationId }
-            } else {
-                offered.singleOrNull { (reviewed.issuanceCopyCounts[it.configurationId] ?: 1) > 0 }
-            }
-            val name = credential?.display?.name?.trim()?.takeIf(String::isNotEmpty)
-            refreshed.copy(message = WalletDisplayText.walletUnitRevoked(name))
-        } else refreshed
+        val outcome = refreshed.withRevocationMessage(reviewed.offerPreview, reviewed.issuanceCopyCounts)
         val ids = when (outcome) {
             is WalletDemoIssuanceOutcome.Stored -> outcome.credentialIds
             is WalletDemoIssuanceOutcome.Deferred -> {
@@ -1446,7 +1436,7 @@ class WalletDemoController(
                         receiveCompleted = false,
                     )
                 }
-                val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
+                val credentials = readReceiptSummaries(outcome.storedCredentialIds, ready.credentials)
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
@@ -1509,7 +1499,7 @@ class WalletDemoController(
                         receiveCompleted = false,
                     )
                 }
-                val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
+                val credentials = readReceiptSummaries(outcome.storedCredentialIds, ready.credentials)
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(session = it.sessionWithCredentials(credentials)).withReceiveFailure(
@@ -1525,8 +1515,11 @@ class WalletDemoController(
         val credentials = try { wallet.listCredentialSummaries() }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {
-            detailsError = WalletDisplayText.ReceivedCredentialsUnavailable
-            ready.credentials
+            readConfirmedRows(ids, ready.credentials).also { rows ->
+                if (ids.any { id -> rows.none { it.id == id } }) {
+                    detailsError = WalletDisplayText.ReceivedCredentialsUnavailable
+                }
+            }
         }
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
@@ -1601,8 +1594,11 @@ class WalletDemoController(
                         val credentials = try { wallet.listCredentialSummaries() }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) {
-                            detailsError = WalletDisplayText.ReceivedCredentialsUnavailable
-                            ready.credentials
+                            readConfirmedRows((priorIds + outcome.credentialIds).distinct(), ready.credentials).also { rows ->
+                                if ((priorIds + outcome.credentialIds).distinct().any { id -> rows.none { it.id == id } }) {
+                                    detailsError = WalletDisplayText.ReceivedCredentialsUnavailable
+                                }
+                            }
                         }
                         currentCoroutineContext().ensureActive()
                         updateIfCurrent(request, WalletOperationState.Receiving) {
@@ -1637,7 +1633,7 @@ class WalletDemoController(
                         }
                     }
                     is WalletDemoIssuanceOutcome.Deferred -> {
-                        val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
+                        val credentials = readReceiptSummaries(outcome.storedCredentialIds, ready.credentials)
                         currentCoroutineContext().ensureActive()
                         updateIfCurrent(request, WalletOperationState.Receiving) {
                             it.copy(
@@ -1671,7 +1667,7 @@ class WalletDemoController(
                                 issuanceReceipt = receipt(outcome.deferredCredentials, outcome.problem()),
                             )
                         }
-                        val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
+                        val credentials = readReceiptSummaries(outcome.storedCredentialIds, ready.credentials)
                         currentCoroutineContext().ensureActive()
                         updateIfCurrent(request, WalletOperationState.Receiving) {
                             it.copy(session = it.sessionWithCredentials(credentials)).withReceiveFailure(
@@ -1689,6 +1685,26 @@ class WalletDemoController(
                 }
             }
         }
+    }
+
+    private suspend fun readReceiptSummaries(ids: List<String>, previous: List<WalletDemoCredential>): List<WalletDemoCredential> {
+        if (ids.isEmpty()) return previous
+        return try { wallet.listCredentialSummaries() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { readConfirmedRows(ids, previous) }
+    }
+
+    private suspend fun readConfirmedRows(ids: List<String>, previous: List<WalletDemoCredential>): List<WalletDemoCredential> {
+        val remaining = previous.filterNot { it.id in ids }
+        val readable = ids.distinct().mapNotNull { id ->
+            try {
+                wallet.credential(id)?.let { row ->
+                    row.copy(label = row.toCardDisplayData().title, content = CredentialContent.Inventory("{}"))
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+        }
+        return remaining + readable
     }
 
     private suspend fun readContinuations(
@@ -1760,7 +1776,8 @@ class WalletDemoController(
                     return@launch
                 }
                 val pending = wallet.listDeferredIssuance()
-                val credentials = wallet.listCredentialSummaries()
+                val credentials = if (current.lastReceivedCredentialIds.isEmpty()) wallet.listCredentialSummaries()
+                    else readReceiptSummaries(current.lastReceivedCredentialIds, current.session.credentials)
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     val preview = it.offerPreview

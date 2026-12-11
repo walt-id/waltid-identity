@@ -18,9 +18,12 @@
     <string name="proximity_awaiting_next_request">Response sent. Waiting for another request…</string>
     <string name="proximity_awaiting_request">Connected. Waiting for the reader's request…</string>
     <string name="proximity_cancel">Cancel</string>
-    <string name="proximity_previous_sends">Earlier responses sent from this device (%1$d). Check the reader before sharing again.</string>
-    <string name="proximity_delivery_uncertain">A response may have been shared. Check the reader before trying again.</string>
-    <string name="proximity_proof">The reader also gets the issuer’s signed data, your device public key and proof that this wallet holds the matching key.</string>
+    <plurals name="proximity_previous_sends">
+        <item quantity="one">Your wallet sent %1$d earlier response in this session.</item>
+        <item quantity="other">Your wallet sent %1$d earlier responses in this session.</item>
+    </plurals>
+    <string name="proximity_delivery_uncertain_title">Delivery uncertain</string>
+    <string name="proximity_delivery_uncertain">The reader may have received this response. Check with the reader before sharing again.</string>
     <string name="proximity_cancelled_message">The nearby presentation was closed.</string>
     <string name="proximity_cancelled_title">Presentation cancelled</string>
     <string name="proximity_check_again">Check again</string>
@@ -64,9 +67,10 @@
     <string name="proximity_not_evaluated">Not evaluated</string>
     <string name="proximity_unknown_authority">Unknown authority</string>
     <string name="proximity_preparing">Preparing a secure presentation…</string>
-    <string name="proximity_presentation_complete">Sent to reader</string>
+    <string name="proximity_presentation_complete">Presentation complete</string>
+    <string name="proximity_presentation_complete_message">The approved credential data was sent to the reader.</string>
     <string name="proximity_qr_accessibility">Device engagement QR code</string>
-    <string name="proximity_reader_mixed_trust">Trusted signatures cover the request. Some additional signatures are untrusted.</string>
+    <string name="proximity_reader_mixed_trust">Some signatures are untrusted.</string>
     <string name="proximity_reader_authentication_partial">Authentication missing for part of the request</string>
     <string name="proximity_reader_detected">Reader detected</string>
     <string name="proximity_reader_identity_not_provided">Reader identity not provided</string>
@@ -205,8 +209,8 @@
     <string name="biometric_face_id_unavailable">Face ID is unavailable. Check this app’s Face ID access in Settings.</string>
     <string name="biometric_recovery_unavailable">Biometrics are unavailable. Check device settings or try again later.</string>
     <string name="biometric_signing_separate">Continuing with your PIN changes wallet unlock only. Signing approval is configured separately.</string>
-    <string name="setup_approval_unavailable">This approval method is unavailable. Check device settings or choose another method.</string>
-    <string name="setup_key_retained">Your signing key is unchanged. Restore access to continue.</string>
+    <string name="setup_approval_unavailable">The selected signing approval is unavailable for this configuration. Check device settings or explicitly choose another signing approval.</string>
+    <string name="setup_key_retained">Your existing signing key has not been changed. Restore its availability and try again.</string>
     <string name="proximity_unsatisfied_title">Request could not be satisfied</string>
     <string name="proximity_reader_not_evaluated">Reader authentication was not evaluated for this request.</string>
     <string name="proximity_more_requested_fields">Show more requested fields</string>
