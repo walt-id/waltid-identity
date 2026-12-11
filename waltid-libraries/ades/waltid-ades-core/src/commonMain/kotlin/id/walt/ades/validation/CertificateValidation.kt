@@ -13,7 +13,6 @@ import id.walt.certificate.x509.validation.validator.X509CertificateCaHasKeyCert
 import id.walt.certificate.x509.validation.validator.X509CertificateSignatureValidator
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /** Signature validation policy / constraints (subset of ETSI TS 119 172-1 validation constraints). */
@@ -25,8 +24,8 @@ class AdesValidationPolicy(
     /** Network access for missing issuers/OCSP/CRLs and sigD references; null = offline. */
     val transport: AdesTransport? = null,
     val fetchMissingValidationData: Boolean = transport != null,
-    /** Maximum age of OCSP responses and revocation evidence without nextUpdate; CRLs use their signed update interval. */
-    val revocationFreshness: Duration = 1.days,
+    /** Optional maximum age. By default CRLs with nextUpdate use their signed interval; other evidence uses one day. */
+    val revocationFreshness: Duration? = null,
     /**
      * EN 319 102-1 5.5.4 3b removes failing signature time-stamps and continues. When true, a present but
      * invalid signature/archive time-stamp propagates its validation indication/sub-indication to the signature.
@@ -113,7 +112,7 @@ class CertificateChainValidator(
             for (i in 0 until chain.size - 1) {
                 val cert = chain[i]
                 if (cert.hasOcspNoCheck && Oids.EKU_OCSP_SIGNING in cert.extendedKeyUsage) continue
-                statuses[cert] = resolver.revocationStatus(cert, chain[i + 1], time, policy.revocationFreshness, fresh)
+                statuses[cert] = resolver.revocationStatus(cert, chain[i + 1], time, policy.revocationFreshness, fresh = fresh)
             }
             val signingStatus = statuses[certificate]
             val revoked = statuses.entries.firstOrNull { (_, status) -> status is RevocationStatus.Revoked && status.revocationTime <= time }

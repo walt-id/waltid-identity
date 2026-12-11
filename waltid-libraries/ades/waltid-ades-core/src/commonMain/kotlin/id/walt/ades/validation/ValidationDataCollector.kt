@@ -25,7 +25,7 @@ class ValidationDataCollector(
 
     suspend fun collect(targets: Collection<X509Certificate>, available: ValidationData): Result {
         val pool = available.copy()
-        val resolver = ValidationDataResolver(pool, transport, trustAnchors, fetchOnline = transport != null)
+        val resolver = ValidationDataResolver(pool, transport, trustAnchors, requireOfflineCrlCoverage = true)
         val required = ValidationData()
         val missing = mutableListOf<String>()
         val queue = ArrayDeque(targets.distinct())
@@ -47,7 +47,9 @@ class ValidationDataCollector(
                 val c = chain[i]
                 if (c in visited && i > 0) continue
                 if (c.hasOcspNoCheck) continue
-                val status = resolver.revocationStatus(c, chain[i + 1], now, fresh = { it.issuedAt?.let { t -> t >= now - reuseWindow } ?: false })
+                val status = resolver.selectRevocationStatus(c, chain[i + 1], now, responderFreshness = null, reuseAfter = now - reuseWindow) {
+                    it is RevocationStatus.Good && it.isFreshAt(now, maximumAge = null) || it is RevocationStatus.Revoked
+                }
                 when (val source = status.source) {
                     is OcspResponse -> {
                         required.add(source)

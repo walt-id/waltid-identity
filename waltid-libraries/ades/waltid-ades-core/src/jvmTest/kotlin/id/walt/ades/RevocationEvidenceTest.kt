@@ -13,6 +13,7 @@ import id.walt.ades.validation.AdesValidationPolicy
 import id.walt.ades.validation.CertificateChainValidator
 import id.walt.ades.validation.Indication
 import id.walt.ades.validation.RevocationStatus
+import id.walt.ades.validation.SubIndication
 import id.walt.ades.validation.SignatureEvidence
 import id.walt.ades.validation.TimestampEvidence
 import id.walt.ades.validation.TimestampType
@@ -45,6 +46,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlin.time.toJavaInstant
@@ -77,6 +79,8 @@ class RevocationEvidenceTest {
         val currentCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 6.days))
         assertIs<RevocationStatus.Good>(ValidationDataResolver(ValidationData(crls = listOf(currentCrl)), null)
             .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
+        assertNull(ValidationDataResolver(ValidationData(crls = listOf(currentCrl)), null)
+            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate, responderFreshness = 1.hours))
         val staleCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 8.days))
         assertNull(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), null)
             .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
@@ -121,6 +125,9 @@ class RevocationEvidenceTest {
         val validator = CertificateChainValidator(ValidationDataResolver(data, null, anchors), AdesValidationPolicy(anchors))
         assertTrue(validator.validate(pki.signer.certificate, pki.now).passed,
             "An offline path must accept signed CRLs until their nextUpdate")
+        val strict = CertificateChainValidator(ValidationDataResolver(data, null, anchors),
+            AdesValidationPolicy(anchors, revocationFreshness = 1.hours))
+        assertEquals(SubIndication.TRY_LATER, strict.validate(pki.signer.certificate, pki.now).subIndication)
         val fresh = validator.freshAt(pki.now)
         assertTrue(fresh(RevocationStatus.Good(oldCrl, oldCrl.thisUpdate, oldCrl.nextUpdate)))
         assertFalse(fresh(RevocationStatus.Good(oldCrl, pki.now - 8.days, pki.now - 1.hours)))
@@ -196,6 +203,40 @@ class RevocationEvidenceTest {
             val result = ValidationDataResolver(ValidationData(), online).fetchCrl(restricted.certificate, pki.issuingCa.certificate)
             if (reasons.last() == null) assertIs<RevocationStatus.Good>(result) else assertNull(result)
         }
+    }
+
+    @Test
+    fun collectionRefreshesAndExportsUsableCrlEvidence() = runTest {
+        val signer = pki.signer.certificate
+        val issuer = pki.issuingCa.certificate
+        val crl = X509Crl(pki.crl(pki.issuingCa, pki.now - 1.hours))
+        var downloads = 0
+        val online = object : AdesTransport by pki.transport {
+            override suspend fun post(url: String, contentType: String, body: ByteArray, headers: Map<String, String>): ByteArray =
+                error("OCSP unavailable")
+
+            override suspend fun get(url: String): ByteArray {
+                downloads++
+                return crl.encoded
+            }
+        }
+        val data = ValidationData(certificates = listOf(issuer))
+        suspend fun verifyCollection(collector: ValidationDataCollector, available: ValidationData) {
+            val before = downloads
+            val result = collector.collect(listOf(signer), available)
+            assertTrue(downloads > before)
+            assertTrue(result.missing.isEmpty(), result.missing.toString())
+            assertIs<RevocationStatus.Good>(ValidationDataResolver(result.required, null).revocationStatus(signer, issuer, pki.now))
+        }
+        verifyCollection(ValidationDataCollector(online, listOf(issuer)), data)
+        verifyCollection(ValidationDataCollector(online, listOf(issuer), reuseWindow = Duration.ZERO),
+            data.copy().also { it.add(crl) })
+
+        val mixed = pki.issue("CN=Multiple distribution points", pki.issuingCa, withRevocationInfo = true,
+            crlReasons = listOf(ReasonFlags(ReasonFlags.keyCompromise), null)).certificate
+        val incomplete = ValidationDataCollector(online, listOf(issuer)).collect(listOf(mixed), data)
+        assertTrue(incomplete.missing.isNotEmpty())
+        assertTrue(incomplete.required.crls.isEmpty())
     }
 
     @Test
