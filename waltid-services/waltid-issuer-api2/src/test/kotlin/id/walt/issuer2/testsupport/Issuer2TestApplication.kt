@@ -10,6 +10,8 @@ import id.walt.issuer2.config.Issuer2ProfilesConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.issuer2Module
 import id.walt.issuer2.service.openid4vci.CredentialProofKeyAcceptance
+import id.walt.issuer2.service.openid4vci.CredentialProofKeyCommitment
+import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.web.plugins.issuer2AuthenticationPluginAmendment
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import io.ktor.server.application.Application
@@ -30,6 +32,7 @@ fun ApplicationTestBuilder.installIssuer2WithConfigFiles(
     configureMetadataConfig: (Issuer2MetadataConfig) -> Issuer2MetadataConfig = { it },
     configureAuthenticationConfig: (AuthenticationServiceConfig) -> AuthenticationServiceConfig = { it },
     preAuthorizedCodeRepository: PreAuthorizedCodeRepository? = null,
+    credentialProofKeyCommitment: CredentialProofKeyCommitment? = null,
     configureServiceConfig: (Issuer2ServiceConfig) -> Issuer2ServiceConfig = { it },
 ) {
     loadIssuer2ConfigFiles()
@@ -50,7 +53,7 @@ fun ApplicationTestBuilder.installIssuer2WithConfigFiles(
             json(json)
         }
         installIssuer2AuthenticationForTests()
-        if (preAuthorizedCodeRepository == null) {
+        if (preAuthorizedCodeRepository == null && credentialProofKeyCommitment == null) {
             issuer2Module(withPlugins = true, credentialProofKeyAcceptance = credentialProofKeyAcceptance)
         } else {
             configurePlugins()
@@ -59,7 +62,8 @@ fun ApplicationTestBuilder.installIssuer2WithConfigFiles(
                 metadataConfig = ConfigManager.getConfig(),
                 profilesConfig = ConfigManager.getConfig(),
                 credentialProofKeyAcceptance = credentialProofKeyAcceptance,
-                preAuthorizedCodeRepository = preAuthorizedCodeRepository,
+                credentialProofKeyCommitment = credentialProofKeyCommitment,
+                preAuthorizedCodeRepository = preAuthorizedCodeRepository ?: ConfiguredPreAuthorizedCodeRepository(),
             )
             monitor.subscribe(ApplicationStopped) { module.close() }
             routing {

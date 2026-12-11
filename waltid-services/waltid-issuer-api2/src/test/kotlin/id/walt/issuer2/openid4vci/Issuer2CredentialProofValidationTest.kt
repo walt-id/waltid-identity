@@ -20,7 +20,10 @@ import id.walt.issuer2.models.CredentialOfferRuntimeOverrides
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
 import id.walt.issuer2.testsupport.Issuer2CredentialScenario
 import id.walt.issuer2.testsupport.Issuer2CredentialFamily
+import id.walt.issuer2.notifications.IssuanceNotificationService
 import id.walt.issuer2.service.openid4vci.CredentialProofKeyAcceptance
+import id.walt.issuer2.service.openid4vci.IssuedCredentialCommitment
+import id.walt.ktornotifications.SseNotifier
 import id.walt.issuer2.testsupport.Issuer2CredentialScenarios
 import id.walt.issuer2.testsupport.Issuer2TxCodeMode
 import id.walt.issuer2.testsupport.Issuer2WalletFlowDriver
@@ -269,7 +272,11 @@ class Issuer2CredentialProofValidationTest {
 
     @Test
     fun `batch checks the public keys bound to the signed copies`() = testApplication {
-        installIssuer2WithConfigFiles()
+        val commitments = mutableListOf<Pair<List<JsonObject>, List<JsonElement>>>()
+        installIssuer2WithConfigFiles(credentialProofKeyCommitment = IssuedCredentialCommitment { _, keys, credentials ->
+            commitments += keys to credentials.map { it.credential }
+            true
+        })
         val flow = prepareFlow(apiClient())
         val first = JWKKey.generate(KeyType.secp256r1)
         val second = JWKKey.generate(KeyType.secp256r1)
@@ -283,10 +290,53 @@ class Issuer2CredentialProofValidationTest {
 
         val issued = flow.request(Proofs(jwt = listOf(firstProof, signedProof(second, "one"))))
         assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
-        assertEquals(listOf(first.getThumbprint(), second.getThumbprint()), issued.sdJwtHolderThumbprints())
+        val (keys, credentials) = commitments.single()
+        val committedKeys = keys.map { JWKKey.importJWK(it.toString()).getOrThrow().getThumbprint() }
+        assertEquals(listOf(first.getThumbprint(), second.getThumbprint()), committedKeys)
+        assertEquals(committedKeys, issued.sdJwtHolderThumbprints())
+        val walletBatch = issued.body<JsonObject>().getValue("credentials").jsonArray
+        assertEquals(credentials, walletBatch.map { it.jsonObject.getValue("credential") })
 
         val single = flow.request(Proofs(jwt = listOf(sameKey)))
         assertEquals(HttpStatusCode.OK, single.status, single.bodyAsText())
+    }
+
+    @Test
+    fun failedCommitmentHidesBackendDetailsAndAllowsRetry() = testApplication {
+        val attempts = AtomicInteger()
+        installIssuer2WithConfigFiles(credentialProofKeyCommitment = IssuedCredentialCommitment { _, _, _ ->
+            if (attempts.incrementAndGet() == 1) error("private expiry store failure")
+            true
+        })
+        val flow = prepareFlow(apiClient())
+        val key = JWKKey.generate(KeyType.secp256r1)
+        val events = SseNotifier.getSseFlow(IssuanceNotificationService.ISSUER_EVENT_STREAM_TARGET)
+        val response = flow.request(proof(key, flow.nonce()))
+        assertEquals(1, attempts.get())
+        assertEquals(HttpStatusCode.InternalServerError, response.status, response.bodyAsText())
+        assertEquals(buildJsonObject {
+            put("error", "server_error")
+            put("error_description", "Credential request processing failed")
+        }, response.body<JsonObject>())
+        val event = events.replayCache.single { it.target == flow.sessionId && it.error == "server_error" }
+        assertEquals("Credential request processing failed", event.errorDescription)
+
+        assertEquals(HttpStatusCode.OK, flow.request(proof(key, flow.nonce())).status)
+        assertEquals(2, attempts.get())
+    }
+
+    @Test
+    fun refusedCommitmentReturnsNoCredentials() = testApplication {
+        var refused = false
+        installIssuer2WithConfigFiles(credentialProofKeyCommitment = IssuedCredentialCommitment { _, _, credentials ->
+            refused = credentials.isNotEmpty()
+            false
+        })
+        val flow = prepareFlow(apiClient())
+        val response = flow.request(proof(JWKKey.generate(KeyType.secp256r1), flow.nonce()))
+        assertTrue(refused)
+        assertRejectedCredentialRequest(response)
+        assertFalse("credentials" in response.body<JsonObject>())
     }
 
     @Test
