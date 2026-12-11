@@ -15,6 +15,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             implementation(identityLibs.whyoleg.cryptography.random)
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.coroutines.core)

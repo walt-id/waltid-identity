@@ -13,7 +13,7 @@ import id.walt.credentials.presentations.PresentationValidationExceptionFunction
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto.utils.JwsUtils.decodeJws
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.dcql.DcqlMatcher.resolveClaimPath
 import id.walt.dcql.models.ClaimsQuery
 import id.walt.w3c.schemes.JwsSignatureScheme

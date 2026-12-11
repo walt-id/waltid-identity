@@ -1,5 +1,10 @@
+@file:OptIn(ExperimentalSerializationApi::class)
+
 package id.walt.issuer2.openid4vci
 
+import id.walt.cose.coseCompliantCbor
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.encodeToByteArray
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.WaltConfig
 import id.walt.commons.featureflag.FeatureManager
@@ -28,9 +33,9 @@ import id.walt.issuer2.issuer2Module
 import id.walt.issuer2.testsupport.listSessions
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.issuer2.web.plugins.issuer2AuthenticationPluginAmendment
-import id.walt.mdoc.dataelement.json.JsonElementToCborMappingConfig
-import id.walt.mdoc.dataelement.json.JsonStringToCborMappingConfig
-import id.walt.mdoc.dataelement.json.StringToCborTypeConversion
+import id.walt.mdoc.schema.JsonElementToCborMappingConfig
+import id.walt.mdoc.schema.JsonStringToCborMappingConfig
+import id.walt.mdoc.schema.StringToCborTypeConversion
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.offers.CredentialOfferValueMode
@@ -235,7 +240,7 @@ class Issuer2CredentialOfferEndpointTest {
                     assertEquals(timestamp, Instant.parse(timestamp).toString(), profileId)
                     assertContentEquals(
                         byteArrayOf(0xc0.toByte(), 0x74) + timestamp.encodeToByteArray(),
-                        captureMapping.executeMapping(value).toCBOR(),
+                        coseCompliantCbor.encodeToByteArray(captureMapping.executeMapping(value)),
                         "$profileId / $namespace",
                     )
                     checked++

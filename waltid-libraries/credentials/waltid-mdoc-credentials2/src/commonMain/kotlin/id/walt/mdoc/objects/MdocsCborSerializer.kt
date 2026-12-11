@@ -1,6 +1,6 @@
 package id.walt.mdoc.objects
 
-import id.walt.crypto.utils.JsonUtils.toSerializedJsonElement
+import id.walt.commons.util.JsonUtils.toSerializedJsonElement
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json

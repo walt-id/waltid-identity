@@ -22,7 +22,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
-import id.walt.crypto.utils.BASE64_BYTES_TYPE
+import id.walt.commons.util.BASE64_BYTES_TYPE
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.Key

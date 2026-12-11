@@ -10,7 +10,7 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.keyresolver.resolvers.X5cTrustAnchors
 import id.walt.credentials.signatures.JwtBasedSignature
 import id.walt.credentials.utils.JwtUtils
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.bytestring.ByteString

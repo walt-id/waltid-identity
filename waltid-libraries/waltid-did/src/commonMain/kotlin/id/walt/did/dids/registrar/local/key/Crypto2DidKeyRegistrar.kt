@@ -1,6 +1,6 @@
 package id.walt.did.dids.registrar.local.key
 
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.MultiBaseUtils.convertRawKeyToMultiBase58Btc
 import id.walt.crypto.utils.MultiCodecUtils
 import id.walt.crypto2.keys.EcCurve

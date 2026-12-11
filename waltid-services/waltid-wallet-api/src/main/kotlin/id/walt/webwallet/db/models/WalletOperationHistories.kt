@@ -1,7 +1,7 @@
 package id.walt.webwallet.db.models
 
-import id.walt.crypto.utils.JsonUtils.toJsonObject
-import id.walt.crypto.utils.UuidUtils.randomUUID
+import id.walt.commons.util.JsonUtils.toJsonObject
+import id.walt.commons.util.UuidUtils.randomUUID
 import id.walt.webwallet.db.kotlinxUuid
 import id.walt.webwallet.service.WalletService
 import kotlinx.serialization.Contextual

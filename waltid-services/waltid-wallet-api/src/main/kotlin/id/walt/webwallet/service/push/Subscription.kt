@@ -1,6 +1,6 @@
 package id.walt.webwallet.service.push
 
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import kotlinx.serialization.Serializable
 import org.bouncycastle.jce.ECNamedCurveTable
 import org.bouncycastle.jce.provider.BouncyCastleProvider

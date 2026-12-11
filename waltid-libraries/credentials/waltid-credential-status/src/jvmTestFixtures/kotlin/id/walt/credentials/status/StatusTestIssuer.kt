@@ -4,7 +4,7 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.did.dids.DidService
 import id.walt.statuslist.codec.TokenStatusListCodec
 import id.walt.statuslist.codec.BitstringStatusListCodec

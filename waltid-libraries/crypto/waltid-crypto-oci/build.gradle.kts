@@ -8,6 +8,7 @@ group = "id.walt.crypto"
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // JSON
             implementation(identityLibs.kotlinx.serialization.json)
 

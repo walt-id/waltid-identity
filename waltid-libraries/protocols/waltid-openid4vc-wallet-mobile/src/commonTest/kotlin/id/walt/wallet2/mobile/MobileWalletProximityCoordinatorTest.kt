@@ -5,7 +5,7 @@ package id.walt.wallet2.mobile
 import kotlinx.io.bytestring.ByteString
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.EncodedKey

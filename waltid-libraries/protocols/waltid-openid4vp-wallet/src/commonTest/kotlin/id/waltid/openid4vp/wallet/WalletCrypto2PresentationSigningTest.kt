@@ -4,8 +4,8 @@ package id.waltid.openid4vp.wallet
 
 import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.formats.SdJwtCredential
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.transactiondata.Ts12Payment
 import id.walt.verifier.openid.transactiondata.Ts12PaymentValidationException

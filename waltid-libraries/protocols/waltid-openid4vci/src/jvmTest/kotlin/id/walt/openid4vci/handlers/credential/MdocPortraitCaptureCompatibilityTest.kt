@@ -5,7 +5,7 @@ import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.verify
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
@@ -13,7 +13,7 @@ import id.walt.crypto2.algorithms.SignatureAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.openid4vci.proofs.VerifiedJwtProof

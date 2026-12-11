@@ -23,6 +23,12 @@
 
 `waltid-library-commons` is an internal multiplatform library infrastructure for shared utilities and common code used across walt.id libraries. It provides a foundation for code that needs to be shared between multiple walt.id libraries.
 
+## Shared utilities
+
+`id.walt.commons.util` contains Base64 encoding, SHA digests, UUID helpers, JSON/CBOR conversion, and bounded JSON views. These helpers were moved from `id.walt.crypto.utils` so callers do not need the legacy crypto library for format-neutral utilities. Import them from this module directly.
+
+The move preserves encoding, hashing and JSON conversion behavior, including the bulk-value limits and byte-array representation. It changes Kotlin/Java import paths and the owning published artifact.
+
 ## Main Purpose
 
 This library serves as:

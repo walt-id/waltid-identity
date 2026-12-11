@@ -2,8 +2,8 @@
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeyGenerationRequest
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.UuidUtils.randomUUID
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUID
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.issuer.issuance.openapi.issuerapi.IssuanceExamples
 import id.walt.test.integration.expectSuccess
 import id.walt.verifier.oidc.PresentationSessionInfo

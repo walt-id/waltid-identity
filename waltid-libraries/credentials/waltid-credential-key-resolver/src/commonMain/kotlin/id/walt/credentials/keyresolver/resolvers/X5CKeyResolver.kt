@@ -2,7 +2,7 @@ package id.walt.credentials.keyresolver.resolvers
 
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.Key
 import io.github.oshai.kotlinlogging.KotlinLogging

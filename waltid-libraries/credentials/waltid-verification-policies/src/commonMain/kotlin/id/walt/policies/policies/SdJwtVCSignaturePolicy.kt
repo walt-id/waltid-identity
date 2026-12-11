@@ -3,8 +3,8 @@ package id.walt.policies.policies
 import id.walt.crypto.exceptions.VerificationException
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.did.dids.DidService
 import id.walt.did.dids.DidUtils
 import id.walt.policies.JwtVerificationPolicy

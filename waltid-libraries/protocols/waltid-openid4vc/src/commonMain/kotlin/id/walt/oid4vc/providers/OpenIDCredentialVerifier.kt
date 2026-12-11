@@ -1,7 +1,7 @@
 package id.walt.oid4vc.providers
 
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.oid4vc.data.ClientIdScheme
 import id.walt.oid4vc.data.OpenId4VPProfile
 import id.walt.oid4vc.data.ResponseMode

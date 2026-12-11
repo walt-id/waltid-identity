@@ -1,6 +1,6 @@
 package id.walt.oid4vc.requests
 
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.oid4vc.util.JwtUtils
 import id.walt.oid4vc.util.http
 import io.ktor.client.call.*

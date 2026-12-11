@@ -15,9 +15,9 @@ import id.walt.credentials.keyresolver.JwtKeyResolutionSource
 import id.walt.credentials.keyresolver.ResolvedJwtVerificationKey
 import id.walt.credentials.signatures.CoseCredentialSignature
 import id.walt.credentials.signatures.JwtBasedSignature
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.ShaUtils
 import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.KeyEncodingFormat
 import kotlinx.coroutines.CancellationException

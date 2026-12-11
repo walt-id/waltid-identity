@@ -13,6 +13,7 @@ application {
 
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     implementation(project(":waltid-services:waltid-service-commons"))
 
     /* -- KTOR -- */

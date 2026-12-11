@@ -11,7 +11,7 @@ import id.walt.commons.featureflag.FeatureManager
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.TypedKeyGenerationRequest
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.did.dids.DidService
 import id.walt.wallet2.data.WalletKeyInfo
 import id.walt.wallet2.handlers.PreviewPresentationRequest

@@ -1,8 +1,8 @@
 package id.walt.oid4vc
 
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.oid4vc.data.*
 import id.walt.oid4vc.definitions.JWTClaims
 import id.walt.oid4vc.requests.AuthorizationRequest

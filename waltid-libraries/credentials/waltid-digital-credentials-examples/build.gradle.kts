@@ -35,7 +35,6 @@ kotlin {
             api(project(":waltid-libraries:crypto:waltid-crypto"))
             implementation(project(":waltid-libraries:credentials:waltid-digital-credentials"))
             api(project(":waltid-libraries:credentials:waltid-w3c-credentials"))
-            api(project(":waltid-libraries:credentials:waltid-mdoc-credentials"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))
             api(project(":waltid-libraries:credentials:waltid-dcql"))
             api(project(":waltid-libraries:sdjwt:waltid-sdjwt"))

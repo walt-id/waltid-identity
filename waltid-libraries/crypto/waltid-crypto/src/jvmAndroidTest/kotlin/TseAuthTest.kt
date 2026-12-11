@@ -1,9 +1,9 @@
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.tse.TSEAuth
 import id.walt.crypto.keys.tse.TSEKey
 import id.walt.crypto.keys.tse.TSEKeyMetadata
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import kotlinx.coroutines.test.runTest
 
 class TseAuthTest {

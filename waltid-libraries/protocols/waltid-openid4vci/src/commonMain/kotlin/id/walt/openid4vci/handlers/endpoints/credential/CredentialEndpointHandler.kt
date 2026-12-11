@@ -14,7 +14,7 @@ import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.CredentialDisplay
 import id.walt.openid4vci.metadata.issuer.SigningAlgId
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.sdjwt.SDMap
 import kotlinx.serialization.json.JsonObject
@@ -41,7 +41,7 @@ fun interface CredentialEndpointHandler {
         x5Chain: List<X509Certificate>?,
         display: List<CredentialDisplay>?,
         w3cVersion: String?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         validFrom: Instant?,
         validUntil: Instant?,
@@ -171,7 +171,7 @@ fun interface Crypto2CredentialEndpointHandler {
         x5Chain: List<X509Certificate>?,
         display: List<CredentialDisplay>?,
         w3cVersion: String?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         validFrom: Instant?,
         validUntil: Instant?,

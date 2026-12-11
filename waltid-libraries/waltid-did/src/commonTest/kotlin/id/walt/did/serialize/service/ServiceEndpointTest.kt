@@ -1,6 +1,6 @@
 package id.walt.did.serialize.service
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.did.dids.document.models.service.ServiceEndpoint
 import id.walt.did.dids.document.models.service.ServiceEndpointObject
 import id.walt.did.dids.document.models.service.ServiceEndpointURL

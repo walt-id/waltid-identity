@@ -1,7 +1,7 @@
 package id.walt.openid4vci.dpop
 
 import id.walt.crypto.utils.JwsUtils.decodeJws
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk

@@ -2,7 +2,7 @@ package id.walt.policies2.vc
 
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.examples.MdocsExamples
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import id.walt.policies2.vc.policies.VicalPolicy
 import kotlin.test.Test
 

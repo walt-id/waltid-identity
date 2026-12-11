@@ -1,7 +1,7 @@
 package id.walt.wallet2.persistence.stores
 
 import id.walt.credentials.CredentialParser
-import id.walt.crypto.utils.ShaUtils.sha256
+import id.walt.commons.util.ShaUtils.sha256
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.persistence.db.WalletPersistenceQueries
 import id.walt.wallet2.status.CredentialStatusCommit

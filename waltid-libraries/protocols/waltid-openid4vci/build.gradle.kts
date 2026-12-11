@@ -10,6 +10,7 @@ group = "id.walt.openid4vci"
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 
@@ -21,7 +22,6 @@ kotlin {
             implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
             implementation(project(":waltid-libraries:crypto:waltid-jose"))
             implementation(project(":waltid-libraries:crypto:waltid-x509"))
-            implementation(project(":waltid-libraries:credentials:waltid-mdoc-credentials"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))
             implementation(project(":waltid-libraries:credentials:waltid-credential-key-resolver"))
             implementation(project(":waltid-libraries:waltid-did"))

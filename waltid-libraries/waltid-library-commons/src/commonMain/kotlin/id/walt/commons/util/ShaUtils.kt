@@ -1,4 +1,4 @@
-package id.walt.crypto.utils
+package id.walt.commons.util
 
 import org.kotlincrypto.hash.sha1.SHA1
 import org.kotlincrypto.hash.sha2.SHA256

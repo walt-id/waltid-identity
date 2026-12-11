@@ -1,7 +1,7 @@
 
 package id.walt.webwallet.usecase.claim
 
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.webwallet.db.models.Notification
 import id.walt.webwallet.db.models.WalletCredential
 import id.walt.webwallet.seeker.Seeker

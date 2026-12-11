@@ -12,6 +12,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     testImplementation(kotlin("test"))
     implementation(identityLibs.kotlinx.coroutines.test)
 

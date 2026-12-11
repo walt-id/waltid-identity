@@ -13,6 +13,7 @@ kotlin {
 
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
 
     configurations.all {
         exclude(group = "io.ktor", module = "ktor-client-cio")

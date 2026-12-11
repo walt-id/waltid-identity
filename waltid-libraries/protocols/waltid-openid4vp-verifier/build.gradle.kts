@@ -12,6 +12,7 @@ kotlin {
     sourceSets {
         jvmTest.get().kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 

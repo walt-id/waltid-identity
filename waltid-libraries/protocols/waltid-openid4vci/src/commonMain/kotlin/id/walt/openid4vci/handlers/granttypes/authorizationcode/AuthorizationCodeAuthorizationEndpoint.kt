@@ -1,6 +1,6 @@
 package id.walt.openid4vci.handlers.granttypes.authorizationcode
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandler
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.Session

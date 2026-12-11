@@ -9,8 +9,8 @@ import kotlin.time.TimeSource
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.UuidUtils
-import id.walt.crypto.utils.ShaUtils.calculateSha256Base64Url
+import id.walt.commons.util.UuidUtils
+import id.walt.commons.util.ShaUtils.calculateSha256Base64Url
 import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.keys.toPublicJwk

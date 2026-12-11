@@ -16,12 +16,15 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            api(identityLibs.kotlinx.serialization.json)
+            api(identityLibs.kotlinx.serialization.cbor)
+            implementation(identityLibs.kotlincrypto.hash.sha1)
+            implementation(identityLibs.kotlincrypto.hash.sha2)
             // Needed by the suspend-transform compiler plugin of the multiplatform convention
             implementation(identityLibs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {
-            implementation(kotlin("test-common"))
-            implementation(kotlin("test-annotations-common"))
+            implementation(kotlin("test"))
             implementation(identityLibs.kotlinx.coroutines.test)
         }
         jvmMain.dependencies {

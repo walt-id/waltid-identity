@@ -6,7 +6,7 @@ import id.walt.cose.JWKKeyCoseTransform.getCosePublicKey
 import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.mdoc.objects.dcapi.DCAPIHandover
 import id.walt.mdoc.objects.sha256
 import kotlinx.coroutines.test.runTest

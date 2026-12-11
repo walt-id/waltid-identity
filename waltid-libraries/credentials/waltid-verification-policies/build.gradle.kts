@@ -19,6 +19,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             implementation(identityLibs.jsonpathkt)
             // JSON
             implementation(identityLibs.kotlinx.serialization.json)

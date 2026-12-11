@@ -2,7 +2,6 @@
 
 package id.walt.policies2.vp.policies
 
-import id.walt.crypto.keys.jwk.JWKKey.Companion.convertDerCertificateToPemCertificate
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.mdoc.objects.document.Document
@@ -49,8 +48,7 @@ class IssuerAuthMdocVpPolicy : MdocVPPolicy() {
             Jwk.parse(publicKey.toPublicJwk(issuerKey.spec))
         }
 
-        val firstCertDer = verification.certificateChain.first().encodedDer.toByteArray()
-        addOptionalResult("signer_pem") { convertDerCertificateToPemCertificate(firstCertDer) }
+        addOptionalResult("signer_pem") { verification.certificateChain.first().encodedPem }
         addResult("cose_algorithm", verification.coseAlgorithm)
         // Trust anchors are enforced separately by VICAL or trusted-list policies.
         if (verification.certificateChain.size > 1) {

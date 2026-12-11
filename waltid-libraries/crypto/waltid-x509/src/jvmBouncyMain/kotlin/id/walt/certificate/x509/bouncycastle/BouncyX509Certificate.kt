@@ -3,7 +3,7 @@ package id.walt.certificate.x509.bouncycastle
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.bouncycastle.extension.BouncyExtensionFactory
 import id.walt.certificate.x509.extension.Extension
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import kotlinx.io.bytestring.ByteString
 import org.bouncycastle.cert.X509CertificateHolder
 import kotlin.time.toKotlinInstant

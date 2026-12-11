@@ -1,6 +1,6 @@
 package id.walt.wallet2.consent
 
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.sdjwt.metadata.type.MetadataIntegrity
 import id.walt.sdjwt.metadata.type.TypeMetadataResolver

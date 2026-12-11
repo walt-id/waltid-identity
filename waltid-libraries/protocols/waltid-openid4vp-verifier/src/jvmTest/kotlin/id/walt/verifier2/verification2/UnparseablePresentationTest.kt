@@ -7,7 +7,7 @@ import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.handlers.vpresponse.Verifier2VPDirectPostHandler.PresentationRejectionException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import kotlin.io.encoding.Base64
 import kotlin.test.*
 import kotlin.time.Clock

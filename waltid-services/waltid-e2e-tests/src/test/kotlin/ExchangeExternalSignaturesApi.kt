@@ -6,9 +6,9 @@ import id.walt.commons.testing.utils.ServiceTestUtils.loadResource
 import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.issuer.issuance.IssuanceRequest
 import id.walt.issuer.issuance.openapi.issuerapi.IssuanceExamples
 import id.walt.issuer.issuance.openapi.issuerapi.MdocDocs

@@ -2,7 +2,7 @@
 package id.walt.test.integration.tests
 
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.test.integration.expectFailure
 import id.walt.test.integration.expectLooksLikeJwt
 import id.walt.test.integration.expectSuccess

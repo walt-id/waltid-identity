@@ -3,7 +3,7 @@
 import id.walt.cose.CoseHeaders
 import id.walt.cose.CoseSign1
 import id.walt.cose.coseCompliantCbor
-import id.walt.crypto.utils.JsonUtils.toSerializedJsonElement
+import id.walt.commons.util.JsonUtils.toSerializedJsonElement
 import id.walt.mdoc.credsdata.CredentialManager
 import id.walt.mdoc.objects.MdocsCborSerializer
 import id.walt.mdoc.objects.document.IssuerSigned

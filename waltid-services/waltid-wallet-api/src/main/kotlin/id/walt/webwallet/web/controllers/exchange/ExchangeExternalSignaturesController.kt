@@ -7,8 +7,8 @@ import com.nimbusds.jose.util.Base64URL
 import id.walt.crypto.keys.KeyGenerationRequest
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.oid4vc.data.CredentialFormat
 import id.walt.oid4vc.data.ResponseMode
 import id.walt.oid4vc.data.VpTokenParameter

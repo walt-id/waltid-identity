@@ -2,8 +2,8 @@ package id.walt.entrawallet.core.service.exchange
 
 import com.nimbusds.jose.jwk.ECKey
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.Base64Utils.encodeToBase64
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.oid4vc.data.CredentialOffer
 import id.walt.oid4vc.data.OfferedCredential
 import id.walt.oid4vc.data.ProofOfPossession

@@ -12,7 +12,7 @@ import com.sksamuel.hoplite.fp.flatMap
 import com.sksamuel.hoplite.fp.Validated
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.toJsonElement
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.proofs.attestation.KeyAttestationConfig

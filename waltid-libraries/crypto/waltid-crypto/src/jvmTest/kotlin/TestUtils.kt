@@ -1,4 +1,4 @@
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import java.io.File
 import java.net.URLDecoder
 

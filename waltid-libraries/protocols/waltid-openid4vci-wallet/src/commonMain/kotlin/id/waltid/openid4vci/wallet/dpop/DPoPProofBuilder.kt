@@ -1,6 +1,6 @@
 package id.waltid.openid4vci.wallet.dpop
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.selectJwsAlgorithm
 import id.walt.crypto2.keys.EncodedKey
