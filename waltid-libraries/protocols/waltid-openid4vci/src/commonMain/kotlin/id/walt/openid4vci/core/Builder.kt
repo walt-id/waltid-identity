@@ -7,6 +7,7 @@ import id.walt.openid4vci.handlers.granttypes.authorizationcode.AuthorizationCod
 import id.walt.openid4vci.handlers.granttypes.authorizationcode.AuthorizationCodeTokenEndpoint
 import id.walt.openid4vci.handlers.granttypes.preauthorizedcode.PreAuthorizedCodeTokenEndpoint
 import id.walt.openid4vci.handlers.par.PushedAuthorizationRequestEndpointHandler
+import id.walt.openid4vci.handlers.granttypes.refreshtoken.ensureGrantActive
 import id.walt.openid4vci.handlers.granttypes.refreshtoken.RefreshTokenTokenEndpoint
 import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.CredentialFormat
@@ -144,8 +145,9 @@ private fun registerDefaultGrantTypeHandlers(
             accessTokenIssuer = config.accessTokenIssuer,
             refreshTokenIssuer = config.refreshTokenIssuer,
             refreshTokenVerifier = config.refreshTokenVerifier,
-            codeRepository = config.authorizationCodeRepository,
-            clock = config.authorizationCodeConfig.clock,
+            ensureGrantActive = { id, retainThrough ->
+                ensureGrantActive(config.authorizationCodeRepository, config.authorizationCodeConfig.clock, id, retainThrough)
+            },
         )
         config.tokenEndpointHandlers.appendForGrant(
             grantType = GrantType.RefreshToken,

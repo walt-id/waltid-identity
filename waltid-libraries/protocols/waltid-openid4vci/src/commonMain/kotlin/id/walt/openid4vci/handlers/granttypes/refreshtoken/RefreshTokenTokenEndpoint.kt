@@ -35,13 +35,17 @@ import kotlin.time.Instant
 
 private const val REFRESH_TOKEN_ATTESTATION_KEY_THUMBPRINT = "walt_refresh_token_attestation_key_thumbprint"
 
+/**
+ * [ensureGrantActive] checks current grant activity on every call. When a deadline is supplied,
+ * it also retains the active grant through that deadline. Return false for a missing, expired
+ * or revoked grant, and propagate storage failures.
+ */
 class RefreshTokenTokenEndpoint(
     private val refreshTokenRepository: RefreshTokenRepository,
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenVerifier: RefreshTokenVerifier,
-    private val codeRepository: AuthorizationCodeRepository,
-    private val clock: Clock = Clock.System,
+    private val ensureGrantActive: suspend (id: String, retainThrough: Instant?) -> Boolean,
 ) : TokenEndpointHandler {
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
@@ -102,7 +106,7 @@ class RefreshTokenTokenEndpoint(
             val grantId = record.authorizationGrantId
             if (!record.active || Clock.System.now() >= record.expiresAt ||
                 grantId != verifiedRefreshToken.authorizationGrantId ||
-                (grantId != null && codeRepository.get(grantId)?.isActiveAt(clock.now()) != true)
+                (grantId != null && !ensureGrantActive(grantId, null))
             ) {
                 return AccessTokenResponseResult.Failure(
                     resolvedRequest,
@@ -221,7 +225,7 @@ class RefreshTokenTokenEndpoint(
             val sessionExpiresAt = session.expiresAt[TokenType.ACCESS_TOKEN]?.takeIf { it > now }
             val accessTokenExpiresAt = credentialAuthorization?.issuanceDeadline?.let { minOf(it, now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds) }
                 ?: (sessionExpiresAt ?: (now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds))
-            val activeAtMint = grantId == null || retainActiveGrant(grantId, accessTokenExpiresAt)
+            val activeAtMint = grantId == null || ensureGrantActive(grantId, accessTokenExpiresAt)
             if (!activeAtMint || Clock.System.now() >= minOf(record.expiresAt, verifiedRefreshToken.expiresAt)) {
                 return AccessTokenResponseResult.Failure(resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh grant is inactive"))
@@ -322,20 +326,20 @@ class RefreshTokenTokenEndpoint(
         }
     }
 
-    private suspend fun retainActiveGrant(id: String, expiresAt: Instant): Boolean {
-        var grant = codeRepository.get(id) ?: return false
-        while (true) {
-            if (!grant.isActiveAt(clock.now())) return false
-            if (expiresAt <= grant.retainUntil) return true
-            val extended = grant.copy(retainUntil = expiresAt, revision = grant.revision + 1)
-            if (codeRepository.save(extended, grant)) return true
-            val latest = codeRepository.get(id) ?: return false
-            if (latest.revision == grant.revision) return false
-            grant = latest
-        }
-    }
-
     private fun computeRemainingSeconds(expiresAt: Instant): Long =
         (expiresAt.epochSeconds - Clock.System.now().epochSeconds).coerceAtLeast(0)
 
+}
+
+internal suspend fun ensureGrantActive(repository: AuthorizationCodeRepository, clock: Clock, id: String, retainThrough: Instant?): Boolean {
+    var grant = repository.get(id) ?: return false
+    while (true) {
+        if (!grant.isActiveAt(clock.now())) return false
+        if (retainThrough == null || retainThrough <= grant.retainUntil) return true
+        val extended = grant.copy(retainUntil = retainThrough, revision = grant.revision + 1)
+        if (repository.save(extended, grant)) return true
+        val latest = repository.get(id) ?: return false
+        if (latest.revision == grant.revision) return false
+        grant = latest
+    }
 }

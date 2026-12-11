@@ -18,6 +18,8 @@ import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
+import id.walt.openid4vci.responses.token.TokenResponseOptions
+import id.walt.openid4vci.responses.token.TokenCredentialAuthorization
 import id.walt.openid4vci.responses.token.AccessTokenResponseResult
 import id.walt.openid4vci.deferred.DeferredCredentialRequestResult
 import id.walt.openid4vci.tokens.access.AccessTokenAuthorization
@@ -356,6 +358,30 @@ class AuthorizationGrantLifecycleTest {
         val missing = assertIs<DeferredCredentialRequestResult.OAuthFailure>(poll("tracked")).error
         assertEquals("invalid_token", missing.error)
         assertEquals(401, provider.writeDeferredCredentialError(missing).status)
+    }
+
+    @Test
+    fun replayBetweenRefreshChecksPreventsMinting() = runTest {
+        var minted = 0
+        val issuer = object : AccessTokenIssuer {
+            override suspend fun issue(claims: Map<String, Any?>): String = "token-${++minted}"
+        }
+        val provider = buildOAuth2Provider(createTestConfig(accessTokenIssuer = issuer))
+        val code = provider.authorize()
+        val original = assertIs<AccessTokenResponseResult.Success>(provider.exchange(code)).response
+        val request = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(mapOf(
+            "client_id" to listOf("wallet"), "grant_type" to listOf("refresh_token"),
+            "refresh_token" to listOf(assertNotNull(original.refreshToken)),
+        ))).request.withDpopJwkThumbprint("wallet-key")
+        val options = TokenResponseOptions(credentialAuthorizationResolver = { _, _ ->
+            // Refresh passed the first check. Complete a matching replay before the pre-mint check.
+            assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code)).error.error)
+            TokenCredentialAuthorization(emptyList(), false, Clock.System.now() + 1.minutes)
+        })
+        val failure = assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(request, options))
+        assertEquals(400, provider.writeAccessTokenError(failure.request, failure.error).status)
+        assertEquals("invalid_grant", failure.error.error)
+        assertEquals(1, minted)
     }
 
     @Test
