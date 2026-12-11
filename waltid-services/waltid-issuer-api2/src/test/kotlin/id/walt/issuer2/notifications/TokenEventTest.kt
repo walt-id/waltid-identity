@@ -22,6 +22,7 @@ import id.walt.openid4vci.Session
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
+import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
@@ -269,13 +270,22 @@ class TokenEventTest {
 
     @Test
     fun `issuance session write failure returns a generic pre-authorized token error`() = runTest {
-        val session = issuanceSession("token-session-write-failure")
+        val code = "session-write-failure-code"
+        val session = issuanceSession("token-session-write-failure").copy(
+            credentialOffer = CredentialOffer.withPreAuthorizedCodeGrant(
+                credentialIssuer = "https://issuer.example",
+                credentialConfigurationIds = listOf("identity_credential"),
+                preAuthorizedCode = code,
+            ),
+        )
+        var writeAttempts = 0
         val repository = object : IssuanceSessionRepository by InMemorySessionRepository(listOf(session)) {
-            override suspend fun compareAndSet(expected: IssuanceSession, replacement: IssuanceSession): Boolean =
+            override suspend fun compareAndSet(expected: IssuanceSession, replacement: IssuanceSession): Boolean {
+                writeAttempts++
                 error("Internal issuance store failure")
+            }
         }
         val grantType = GrantType.PreAuthorizedCode
-        val unresolvedRequest = tokenRequest(grantType)
         val service = protocolService(repository = repository) { delegate ->
             object : OAuth2Provider by delegate {
                 override suspend fun createAccessTokenRequest(
@@ -283,7 +293,7 @@ class TokenEventTest {
                     headers: Map<String, List<String>>,
                     session: Session?,
                     tokenEndpointUri: String?,
-                ) = AccessTokenRequestResult.Success(unresolvedRequest)
+                ) = AccessTokenRequestResult.Success(tokenRequest(grantType).copy(requestForm = parameters))
 
                 override suspend fun createAccessTokenResponse(
                     request: AccessTokenRequest,
@@ -300,10 +310,11 @@ class TokenEventTest {
         }
 
         val (response, events) = service.processTokenAndCaptureEvents(
-            parameters = tokenParameters(grantType),
+            parameters = tokenParameters(grantType) + ("pre-authorized_code" to listOf(code)),
             requestId = "token-session-write-failed-request",
         )
 
+        assertEquals(1, writeAttempts)
         assertEquals(500, response.status)
         assertEquals(OAuthErrorCodes.SERVER_ERROR, response.payload["error"]?.jsonPrimitive?.content)
         assertEquals("Token request processing failed", response.payload["error_description"]?.jsonPrimitive?.content)

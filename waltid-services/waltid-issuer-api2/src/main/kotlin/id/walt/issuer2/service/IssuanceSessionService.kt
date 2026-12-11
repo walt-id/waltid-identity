@@ -12,6 +12,7 @@ import id.walt.openid4vci.deferred.DeferredIssuanceStore
 import id.walt.openid4vci.deferred.DeferredSessionSnapshot
 import id.walt.openid4vci.deferred.DeferredIssuanceState
 import id.walt.openid4vci.deferred.DeferredStatus
+import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotificationChange
 import id.walt.issuer2.models.DeferredOfferCompletion
@@ -116,6 +117,18 @@ class IssuanceSessionService(
 
     suspend fun createSession(session: IssuanceSession): IssuanceSession = repository.save(session)
 
+    internal suspend fun publishInvitedOffer(
+        invitation: IssuanceSession,
+        offer: CredentialOffer,
+        expiresAt: Instant,
+    ): Boolean {
+        require(invitation.preAuthorizedInvitationId != null && invitation.credentialOffer == null)
+        return repository.compareAndSet(invitation, invitation.copy(
+            credentialOffer = offer,
+            invitedCodeExpiresAt = minOf(invitation.expiresAt, expiresAt),
+        ))
+    }
+
     internal suspend fun trySaveWalletNotification(
         current: IssuanceSession,
         change: IssuedCredentialNotificationChange,
@@ -177,7 +190,9 @@ class IssuanceSessionService(
             check(current.issuanceClaimId == null) { "Issuance session is being processed" }
             val selected = current.issuanceRequests.map { it.credentialIdentifier }.filter { it in identifiers }
             require(identifiers.all { it in selected }) { "Token exceeds the established issuance selection" }
-            val replacement = current.copy(authorizedCredentialIdentifiers = selected)
+            val deadline = current.invitedCodeExpiresAt ?: current.expiresAt
+            if (current.invitedCodeExpiresAt != null) check(deadline > now()) { "Invitation code has expired" }
+            val replacement = current.copy(authorizedCredentialIdentifiers = selected, expiresAt = deadline)
             if (repository.compareAndSet(current, replacement)) return replacement
         }
     }
@@ -402,6 +417,30 @@ class IssuanceSessionService(
             current = repository.get(session.sessionId) ?: return null
         }
         return null
+    }
+
+    suspend fun closeForPreAuthorizedCodeLockout(
+        sessionId: String,
+        code: String,
+        failure: IssuanceSessionFailure,
+    ): IssuanceSession? {
+        while (true) {
+            val current = repository.get(sessionId) ?: return null
+            if (current.isClosed || current.status != IssuanceSessionStatus.ACTIVE ||
+                current.credentialOffer?.grants?.preAuthorizedCode?.preAuthorizedCode != code
+            ) return null
+
+            val closed = current.copy(
+                status = IssuanceSessionStatus.UNSUCCESSFUL,
+                statusReason = "Transaction code attempt limit reached",
+                isClosed = true,
+                failure = failure,
+                credentialOffer = null,
+                deferredState = null,
+                deferredStatus = null,
+            )
+            if (repository.compareAndSet(current, closed)) return closed
+        }
     }
 
     suspend fun updateStatus(

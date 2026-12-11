@@ -51,6 +51,7 @@ import id.walt.credentials.issuance.MdlAgeValidation
 import id.walt.openid4vci.core.consumePushedAuthorization
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.repository.par.PARRepository
+import id.walt.openid4vci.preauthorized.PreAuthorizedCodeFailure
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.requests.authorization.toDefaultAuthorizationRequest
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
@@ -768,18 +769,25 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
 
         return when (result) {
             is AccessTokenResponseResult.Failure -> {
-                val correlatedSession = result.request.session?.subject
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { sessionId ->
-                        try {
-                            sessionService.getSessionOrNull(sessionId)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            logger.warn(e) { "Could not load issuance session $sessionId for token failure" }
-                            null
-                        }
+                val lockout = result.grantFailure as? PreAuthorizedCodeFailure.Locked
+                val sessionId = lockout?.issuanceSessionId ?: result.request.session?.subject?.takeIf(String::isNotBlank)
+                val closedSession = if (lockout != null && sessionId != null) {
+                    result.request.requestForm["pre-authorized_code"]?.firstOrNull()?.let { code ->
+                        sessionService.closeForPreAuthorizedCodeLockout(
+                            sessionId, code, IssuanceSessionFailure(result.error.error, result.error.description),
+                        )
                     }
+                } else null
+                val correlatedSession = closedSession ?: sessionId?.let {
+                    try {
+                        sessionService.getSessionOrNull(it)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.warn(e) { "Could not load issuance session $it for token failure" }
+                        null
+                    }
+                }
                 val response = oauth2Provider.writeAccessTokenError(result.request, result.error)
                 notificationService.notify(
                     requestId = requestId,
@@ -788,6 +796,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     error = result.error.error,
                     errorDescription = result.error.description,
                 )
+                closedSession?.let { notificationService.emitIssuanceStatus(requestId, it) }
                 response
             }
 
@@ -876,7 +885,10 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         }
         val session = sessionService.getSessionOrNull(sessionId)
             ?: throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
-        if (GrantType.AuthorizationCode.value in accessTokenRequest.grantTypes && session.expiresAt <= Clock.System.now()) {
+        val now = Clock.System.now()
+        if ((GrantType.AuthorizationCode.value in accessTokenRequest.grantTypes && session.expiresAt <= now) ||
+            session.invitedCodeExpiresAt?.let { it <= now } == true
+        ) {
             throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
         }
         if (session.isClosed && !(session.deferredStatus == DeferredStatus.DENIED && refreshGrant != null)) {
@@ -896,6 +908,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         } || session.authorizationRequest?.requestForm?.let(::credentialConfigurationIdsFromAuthorizationDetails)
             ?.isNotEmpty() == true
         return resolveTokenCredentialAuthorization(
+            currentOffer = session.credentialOffer,
             request = accessTokenRequest,
             candidates = session.issuanceRequests.map { it.toCredentialAuthorization() },
             grantConfigurationIds = authorizationConfigurations.ifEmpty {
@@ -907,9 +920,14 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             establishedSelection = session.authorizedCredentialIdentifiers,
             refreshGrant = refreshGrant,
             includeInResponse = includeDetails,
-        ).copy(issuanceDeadline = session.deferredState?.let {
-            it.deadline ?: (Clock.System.now() + deferredConfig.lifetimeSeconds.seconds)
-        })
+        ).copy(
+            issuanceDeadline = session.deferredState?.let {
+                it.deadline ?: (Clock.System.now() + deferredConfig.lifetimeSeconds.seconds)
+            },
+            accessTokenDeadline = (session.invitedCodeExpiresAt ?: session.expiresAt).takeIf {
+                session.authenticationMethod == AuthenticationMethod.PRE_AUTHORIZED && session.deferredState == null
+            },
+        )
     }
 
     suspend fun processNonceRequest(
