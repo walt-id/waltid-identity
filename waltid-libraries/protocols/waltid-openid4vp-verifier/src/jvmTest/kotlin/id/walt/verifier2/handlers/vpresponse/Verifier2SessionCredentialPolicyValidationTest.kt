@@ -2,6 +2,8 @@ package id.walt.verifier2.handlers.vpresponse
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
 import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.formats.DigitalCredential
@@ -18,12 +20,22 @@ import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.policies.ETSITrustListPolicy
+import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.PolicyServiceKey
+import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.TrustRegistryServiceResolver
+import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.X509TrustPolicy
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import id.walt.verifier2.data.Verification2Session
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -72,6 +84,87 @@ class Verifier2SessionCredentialPolicyValidationTest {
         assertFalse(results.vcPolicies.single { it.policy is X509TrustPolicy }.success)
     }
 
+    @Test
+    fun leafOnlyStatusSignerUsesTheEtsiDecisionForItsOwnCredential() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            val uri = "http://127.0.0.1:${server.address.port}/status"
+            val caKey = generateKey("issuing-ca")
+            val (ca, credential) = x5cSdJwtUnderRoot(caKey, uri)
+            val (otherCa, otherCredential) = x5cSdJwtUnderRoot(statusUri = uri)
+            val statusKey = generateKey("status-signer")
+            val statusLeaf = X509CertificateUtil.createCertificate(caKey, ca, sigAlg) {
+                subjectDn = "CN=Status signer"
+                subjectPublicKey(statusKey)
+                extensionExtendedKeyUsage { addKeyUsage("1.3.6.1.5.5.7.3.45") }
+            }
+            val token = CompactJws.sign(
+                payload = buildJsonObject {
+                    put("sub", uri)
+                    put("iat", 1_700_000_000)
+                    putJsonObject("status_list") {
+                        put("bits", 1)
+                        put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
+                    }
+                }.toString().encodeToByteArray(),
+                key = statusKey,
+                algorithm = JwsAlgorithm.ES256,
+                protectedHeader = buildJsonObject {
+                    put("typ", "statuslist+jwt")
+                    putJsonArray("x5c") { add(Base64.encode(statusLeaf.encodedDer.toByteArray())) }
+                },
+            ).encodeToByteArray()
+            server.createContext("/status") { exchange ->
+                exchange.responseHeaders.add("Content-Type", "application/statuslist+jwt")
+                exchange.sendResponseHeaders(200, token.size.toLong())
+                exchange.responseBody.use { it.write(token) }
+            }
+            server.start()
+
+            val registry = object : TrustRegistryServiceResolver {
+                override suspend fun resolveCertificateChain(
+                    certificateChainPem: List<String>, expectedEntityType: String?, expectedServiceType: String?,
+                ): ETSITrustListPolicy.TrustDecisionResponse {
+                    val leaf = X509CertificateUtil.parseCertificatePem(certificateChainPem.single())
+                    val issuer = listOf(ca, otherCa).single {
+                        X509CertificateUtil.validateCertificateChain(listOf(leaf), it).valid
+                    }
+                    return ETSITrustListPolicy.TrustDecisionResponse(
+                        decision = "TRUSTED",
+                        evidence = listOf(ETSITrustListPolicy.TrustEvidenceDto("DIRECT_ISSUING_CA", Base64.encode(issuer.encodedDer.toByteArray()))),
+                    )
+                }
+                override suspend fun resolveByPublicKey(
+                    publicKeyJwk: String, expectedEntityType: String?, expectedServiceType: String?,
+                ): ETSITrustListPolicy.TrustDecisionResponse = error("Expected a certificate chain")
+            }
+            val status = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
+            val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                Verification2Session.DefinedVerificationPolicies(
+                    vc_policies = VCPolicyList(listOf(status)),
+                    specific_vc_policies = mapOf(
+                        "pid" to VCPolicyList(listOf(ETSITrustListPolicy())),
+                        "unaccepted-source" to VCPolicyList(listOf(ETSITrustListPolicy(requireAuthenticated = true))),
+                    ),
+                ),
+                mapOf(
+                    "pid" to listOf(credential, otherCredential),
+                    "without-trust" to listOf(credential),
+                    "unaccepted-source" to listOf(credential),
+                ),
+                PolicyExecutionContext(mapOf(PolicyServiceKey.TRUST_REGISTRY_RESOLVER to registry)),
+            )
+            val issuerResults = results.specificVcPolicies.getValue("pid")
+            assertEquals(listOf(true, true), issuerResults.map { it.success }, issuerResults.toString())
+            assertFalse(results.specificVcPolicies.getValue("unaccepted-source").single().success)
+            val checks = results.vcPolicies
+            assertEquals(listOf(true, false, false, false), checks.map { it.success }, checks.toString())
+            checks.drop(1).forEach { assertContains(it.error.orEmpty(), "signer is not authorized") }
+        } finally {
+            server.stop(0)
+        }
+    }
+
     private suspend fun generateKey(id: String) = runtime.generateSoftwareKey(
         GenerateSoftwareKeyRequest(
             id = KeyId(id),
@@ -81,13 +174,17 @@ class Verifier2SessionCredentialPolicyValidationTest {
     )
 
     /** An SD-JWT VC signed by a leaf certificate in its `x5c`, issued under a fresh root CA (returned first). */
-    private suspend fun x5cSdJwtUnderRoot(): Pair<X509Certificate, DigitalCredential> {
-        val rootKey = generateKey("root-key")
-        val root = X509CertificateUtil.createSelfSignedCertificate(rootKey, sigAlg) {
+    private suspend fun x5cSdJwtUnderRoot(
+        rootKey: Key? = null,
+        statusUri: String? = null,
+    ): Pair<X509Certificate, DigitalCredential> {
+        val issuerKey = rootKey ?: generateKey("root-key")
+        val root = X509CertificateUtil.createSelfSignedCertificate(issuerKey, sigAlg) {
             subjectDn = "CN=Root CA"
+            extensionBasicConstraints { cA = true }
         }
         val key = generateKey("issuer-key")
-        val certificate = X509CertificateUtil.createCertificate(rootKey, root, sigAlg) {
+        val certificate = X509CertificateUtil.createCertificate(issuerKey, root, sigAlg) {
             subjectDn = "CN=Credential issuer"
             subjectPublicKey(key)
             extensionSan { addDnsName("issuer.example") }
@@ -96,6 +193,14 @@ class Verifier2SessionCredentialPolicyValidationTest {
             put("iss", "https://issuer.example")
             put("vct", "https://issuer.example/identity-credential")
             put("_sd_alg", "sha-256")
+            statusUri?.let {
+                putJsonObject("status") {
+                    putJsonObject("status_list") {
+                        put("idx", 0)
+                        put("uri", it)
+                    }
+                }
+            }
         }
         val signed = CompactJws.sign(
             payload = Json.encodeToString(payload).encodeToByteArray(),

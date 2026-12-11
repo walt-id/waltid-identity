@@ -34,21 +34,39 @@ actual object ETSITrustListInlineResolver {
         trustedSourceSignerCertificates: List<String>,
         publicKeyJwk: String?
     ): Result<JsonElement> {
+        val policy = ETSITrustListPolicy(
+            trustLists = trustLists,
+            expectedEntityType = expectedEntityType,
+            expectedServiceType = expectedServiceType,
+            allowStaleSource = allowStaleSource,
+            requireAuthenticated = requireAuthenticated,
+            validateSignatures = validateSignatures,
+            trustedSourceSignerCertificates = trustedSourceSignerCertificates,
+        )
+        return resolveWithIssuingCa(policy, certificateChain, publicKeyJwk) {}
+    }
+
+    internal actual suspend fun resolveWithIssuingCa(
+        policy: ETSITrustListPolicy,
+        certificateChain: List<String>,
+        publicKeyJwk: String?,
+        onVerifiedIssuingCa: (String) -> Unit,
+    ): Result<JsonElement> {
         // Create an ephemeral trust registry for this verification request
         val trustStore = InMemoryTrustStore()
         val trustService = DefaultTrustRegistryService(trustStore)
         val loadOptions = SourceLoadOptions(
             acceptancePolicy = when {
-                !validateSignatures -> SourceAcceptancePolicy.ALLOW_UNVERIFIED
-                trustedSourceSignerCertificates.isNotEmpty() -> SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
+                !policy.validateSignatures -> SourceAcceptancePolicy.ALLOW_UNVERIFIED
+                policy.trustedSourceSignerCertificates.isNotEmpty() -> SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                 else -> SourceAcceptancePolicy.ALLOW_UNSIGNED
             },
-            trustedSignerCertificates = trustedSourceSignerCertificates
+            trustedSignerCertificates = policy.trustedSourceSignerCertificates
         )
         
         // Load all trust lists, counting how many succeed
         var loadedCount = 0
-        for ((index, source) in trustLists.withIndex()) {
+        for ((index, source) in policy.trustLists.orEmpty().withIndex()) {
             val sourceId = "inline-source-$index"
 
             try {
@@ -84,13 +102,13 @@ actual object ETSITrustListInlineResolver {
         // configuration/network problem, not a negative trust decision.
         if (loadedCount == 0) {
             return Result.failure(ETSITrustListPolicyException(
-                "No trust list sources could be loaded (${trustLists.size} attempted, 0 succeeded). " +
+                "No trust list sources could be loaded (${policy.trustLists.orEmpty().size} attempted, 0 succeeded). " +
                 "Check trust list URLs and network connectivity."
             ))
         }
         
         // Parse expected entity type
-        val entityType = expectedEntityType?.let {
+        val entityType = policy.expectedEntityType?.let {
             runCatching { TrustedEntityType.valueOf(it) }.getOrNull()
         }
         
@@ -99,17 +117,22 @@ actual object ETSITrustListInlineResolver {
                 jwk = publicKeyJwk,
                 instant = Clock.System.now(),
                 expectedEntityType = entityType,
-                expectedServiceType = expectedServiceType
+                expectedServiceType = policy.expectedServiceType
             )
         } else {
             trustService.resolveCertificateChain(
                 certificateChainPemOrDer = certificateChain,
                 instant = Clock.System.now(),
                 expectedEntityType = entityType,
-                expectedServiceType = expectedServiceType
+                expectedServiceType = policy.expectedServiceType
             )
         }
-        return evaluateAndBuildResult(decision, allowStaleSource, requireAuthenticated)
+        return evaluateAndBuildResult(decision, policy.allowStaleSource, policy.requireAuthenticated).onSuccess {
+            if (publicKeyJwk == null && certificateChain.size == 1) {
+                decision.evidence.singleOrNull { it.type == ETSITrustListPolicy.DIRECT_ISSUING_CA }
+                    ?.let { onVerifiedIssuingCa(it.value) }
+            }
+        }
     }
     
     private fun isUrl(source: String): Boolean {

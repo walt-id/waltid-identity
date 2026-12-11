@@ -134,6 +134,13 @@ data class ETSITrustListPolicy(
     override suspend fun verify(
         credential: DigitalCredential,
         context: PolicyExecutionContext
+    ): Result<JsonElement> = verifyWithIssuingCa(credential, context) {}
+
+    /** Supplies the direct issuer only after this policy accepts the credential's certificate chain. */
+    suspend fun verifyWithIssuingCa(
+        credential: DigitalCredential,
+        context: PolicyExecutionContext,
+        onVerifiedIssuingCa: (String) -> Unit,
     ): Result<JsonElement> {
         log.debug { "Verifying credential with ETSI Trust List policy" }
 
@@ -157,19 +164,19 @@ data class ETSITrustListPolicy(
                 // 1. Remote service mode (explicit URL takes precedence)
                 trustRegistryUrl != null -> {
                     log.debug { "Using remote trust registry: $trustRegistryUrl" }
-                    resolveViaRemoteService(trustMaterial)
+                    resolveViaRemoteService(trustMaterial, onVerifiedIssuingCa)
                 }
 
                 // 2. Inline trust lists mode
                 !trustLists.isNullOrEmpty() -> {
                     log.debug { "Using inline trust lists (${trustLists.size} sources)" }
-                    resolveViaInlineTrustLists(trustMaterial)
+                    resolveViaInlineTrustLists(trustMaterial, onVerifiedIssuingCa)
                 }
 
                 // 3. Injected resolver mode (supplied via PolicyExecutionContext by e.g. the enterprise verifier)
                 injectedResolver != null -> {
                     log.debug { "Using injected trust registry service resolver" }
-                    resolveViaInjectedResolver(trustMaterial, injectedResolver)
+                    resolveViaInjectedResolver(trustMaterial, injectedResolver, onVerifiedIssuingCa)
                 }
 
                 // 4. No trust source configured
@@ -181,6 +188,8 @@ data class ETSITrustListPolicy(
                 }
             }
 
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
         } catch (e: ETSITrustListPolicyException) {
             // Return as-is — preserve the original message rather than re-wrapping.
             return Result.failure(e)
@@ -197,30 +206,31 @@ data class ETSITrustListPolicy(
     // Resolution Mode: Remote Service
     // ---------------------------------------------------------------------------
 
-    private suspend fun resolveViaRemoteService(trustMaterial: IssuerTrustMaterial): Result<JsonElement> {
+    private suspend fun resolveViaRemoteService(
+        trustMaterial: IssuerTrustMaterial,
+        onVerifiedIssuingCa: (String) -> Unit,
+    ): Result<JsonElement> {
         val decision = when (trustMaterial) {
             is IssuerTrustMaterial.CertificateChain -> queryTrustRegistry(trustMaterial.pemChain, trustRegistryUrl!!)
             is IssuerTrustMaterial.PublicKey -> queryTrustRegistryByPublicKey(trustMaterial.jwk, trustRegistryUrl!!)
         }
-        return evaluateDecision(decision)
+        return evaluateCertificateDecision(decision, trustMaterial, onVerifiedIssuingCa)
     }
 
     // ---------------------------------------------------------------------------
     // Resolution Mode: Inline Trust Lists (JVM only - uses waltid-trust-registry lib)
     // ---------------------------------------------------------------------------
 
-    private suspend fun resolveViaInlineTrustLists(trustMaterial: IssuerTrustMaterial): Result<JsonElement> {
+    private suspend fun resolveViaInlineTrustLists(
+        trustMaterial: IssuerTrustMaterial,
+        onVerifiedIssuingCa: (String) -> Unit,
+    ): Result<JsonElement> {
         // This uses expect/actual to delegate to JVM implementation
-        return ETSITrustListInlineResolver.resolve(
-            certificateChain = (trustMaterial as? IssuerTrustMaterial.CertificateChain)?.pemChain ?: emptyList(),
+        return ETSITrustListInlineResolver.resolveWithIssuingCa(
+            policy = this,
+            certificateChain = (trustMaterial as? IssuerTrustMaterial.CertificateChain)?.pemChain.orEmpty(),
             publicKeyJwk = (trustMaterial as? IssuerTrustMaterial.PublicKey)?.jwk,
-            trustLists = trustLists!!,
-            expectedEntityType = expectedEntityType,
-            expectedServiceType = expectedServiceType,
-            allowStaleSource = allowStaleSource,
-            requireAuthenticated = requireAuthenticated,
-            validateSignatures = validateSignatures,
-            trustedSourceSignerCertificates = trustedSourceSignerCertificates
+            onVerifiedIssuingCa = onVerifiedIssuingCa,
         )
     }
 
@@ -230,7 +240,8 @@ data class ETSITrustListPolicy(
 
     private suspend fun resolveViaInjectedResolver(
         trustMaterial: IssuerTrustMaterial,
-        resolver: TrustRegistryServiceResolver
+        resolver: TrustRegistryServiceResolver,
+        onVerifiedIssuingCa: (String) -> Unit,
     ): Result<JsonElement> {
         val decision = when (trustMaterial) {
             is IssuerTrustMaterial.CertificateChain -> resolver.resolveCertificateChain(
@@ -244,7 +255,7 @@ data class ETSITrustListPolicy(
                 expectedServiceType = expectedServiceType
             )
         }
-        return evaluateDecision(decision)
+        return evaluateCertificateDecision(decision, trustMaterial, onVerifiedIssuingCa)
     }
 
     // ---------------------------------------------------------------------------
@@ -300,6 +311,16 @@ data class ETSITrustListPolicy(
     // ---------------------------------------------------------------------------
     // Decision Evaluation
     // ---------------------------------------------------------------------------
+
+    private fun evaluateCertificateDecision(
+        decision: TrustDecisionResponse,
+        trustMaterial: IssuerTrustMaterial,
+        onVerifiedIssuingCa: (String) -> Unit,
+    ): Result<JsonElement> = evaluateDecision(decision).onSuccess {
+        if (trustMaterial is IssuerTrustMaterial.CertificateChain && trustMaterial.pemChain.size == 1) {
+            decision.evidence.singleOrNull { it.type == DIRECT_ISSUING_CA }?.let { onVerifiedIssuingCa(it.value) }
+        }
+    }
 
     internal fun evaluateDecision(decision: TrustDecisionResponse): Result<JsonElement> {
         val authenticity = decision.sourceAssurance?.authenticityState
@@ -498,6 +519,8 @@ data class ETSITrustListPolicy(
     )
 
     companion object {
+        internal const val DIRECT_ISSUING_CA = "DIRECT_ISSUING_CA"
+
         /**
          * Shared HTTP client for remote trust-registry queries.
          * Reused across calls to avoid repeated TLS setup overhead.
@@ -570,6 +593,13 @@ expect object ETSITrustListInlineResolver {
         validateSignatures: Boolean,
         trustedSourceSignerCertificates: List<String>,
         publicKeyJwk: String? = null
+    ): Result<JsonElement>
+
+    internal suspend fun resolveWithIssuingCa(
+        policy: ETSITrustListPolicy,
+        certificateChain: List<String>,
+        publicKeyJwk: String?,
+        onVerifiedIssuingCa: (String) -> Unit,
     ): Result<JsonElement>
 }
 

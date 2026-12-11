@@ -27,6 +27,17 @@ actual object ETSITrustListInlineResolver {
                 "Use remote service mode or provide a trust registry resolver instead."
         )
     )
+
+    internal actual suspend fun resolveWithIssuingCa(
+        policy: ETSITrustListPolicy,
+        certificateChain: List<String>,
+        publicKeyJwk: String?,
+        onVerifiedIssuingCa: (String) -> Unit,
+    ): Result<JsonElement> = resolve(
+        certificateChain, policy.trustLists.orEmpty(), policy.expectedEntityType, policy.expectedServiceType,
+        policy.allowStaleSource, policy.requireAuthenticated, policy.validateSignatures,
+        policy.trustedSourceSignerCertificates, publicKeyJwk,
+    )
 }
 
 actual fun validateCertificateChainToIndex(
