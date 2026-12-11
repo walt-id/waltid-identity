@@ -307,9 +307,11 @@ class ETSITrustListPolicyTest {
         val credential = CredentialParser.detectAndParse(x5cFixture("wal-1638", fixture)).second
         val policy = ETSITrustListPolicy(trustLists = listOf(x5cFixture("wal-1638", "lote-iaca-root.json")))
 
-        val result = policy.verify(credential, PolicyExecutionContext.Empty)
+        var issuingCa: String? = null
+        val result = policy.verifyWithStatusSignerTrust(credential, PolicyExecutionContext.Empty) { issuingCa = it.issuingCa }
 
         assertEquals(trusted, result.isSuccess, result.exceptionOrNull()?.message)
+        assertEquals(fixture == "sd-jwt-x5c-ds.txt" || fixture == "mdoc-x5chain-ds.txt", issuingCa != null)
     }
 
     // ---------------------------------------------------------------------------

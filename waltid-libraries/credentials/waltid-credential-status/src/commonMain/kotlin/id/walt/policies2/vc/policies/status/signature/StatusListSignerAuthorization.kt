@@ -4,6 +4,9 @@ package id.walt.policies2.vc.policies.status.signature
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
+import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.cose.CoseCertHash
 import id.walt.cose.CoseHeaders
@@ -34,6 +37,10 @@ suspend fun authorizeStatusListSigner(
     request: StatusListSignerAuthorizationRequest,
     authorizer: StatusListSignerAuthorizer?,
 ) {
+    if (authorizer is PidRevocationServiceAuthorizer) {
+        require(authorizer.authorize(request)) { "Status-list signer is not authorized by the PID provider's revocation service" }
+        return
+    }
     val referencedIssuer = referencedCredentialIssuer(request.referencedCredential)
     val directTrust = isDirectTrustAuthorized(request, referencedIssuer)
     val customAuthorized = authorizer?.authorize(request) == true
@@ -213,14 +220,54 @@ private suspend fun delegatedStatusIssuer(request: StatusListSignerAuthorization
     val credentialChain = referencedCredentialCertificateChain(request.referencedCredential)
     val credentialLeaf = credentialChain.firstOrNull()?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return false
     val credentialCa = credentialChain.getOrNull(1)?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return false
-    val statusLeaf = request.signer.certificateChain.firstOrNull()?.let(::decodeCertificateDer)?.let(::parseCertificate)
-        ?: return false
-    if (statusLeaf.encodedDer == credentialLeaf.encodedDer) return false
+    val statusLeaf = request.delegatedStatusCertificate(credentialLeaf) ?: return false
+    return signedBy(credentialLeaf, credentialCa) && signedBy(statusLeaf, credentialCa)
+}
+
+/** The German PID profile requires the status signer to chain to the provider's listed revocation service. */
+class PidRevocationServiceAuthorizer(
+    private val verifyRevocationChain: suspend (List<String>) -> Boolean,
+) : StatusListSignerAuthorizer {
+    override suspend fun authorize(request: StatusListSignerAuthorizationRequest): Boolean {
+        if (request.signer.source != JwtKeyResolutionSource.X5C) return false
+        val chain = request.signer.certificateChain.map { encoded ->
+            decodeCertificateDer(encoded)?.let(::parseCertificate) ?: return false
+        }
+        val leaf = chain.firstOrNull()?.data ?: return false
+        val now = Clock.System.now()
+        if (leaf.extensionBasicConstraints?.cA == true || now < leaf.validity.notBefore || now >= leaf.validity.notAfter ||
+            leaf.extensionKeyUsage?.keyPurposeIdList?.contains(KeyUsage.digitalSignature) == false ||
+            leaf.extensionExtendedKeyUsage?.keyPurposeIdList?.contains(OAUTH_STATUS_SIGNING_EKU) == false
+        ) return false
+        return verifyRevocationChain(chain.map { it.encodedPem })
+    }
+}
+
+/** An ETSI policy established this CA for the JWT credential's leaf-only certificate chain. */
+fun delegatedStatusSignerAuthorizer(verifiedIssuingCa: String): StatusListSignerAuthorizer {
+    val ca = decodeCertificateDer(verifiedIssuingCa)?.let(::parseCertificate)
+    return StatusListSignerAuthorizer { request ->
+        if (ca == null || ca.data.extensionBasicConstraints?.cA != true ||
+            ca.data.extensionKeyUsage?.keyPurposeIdList?.contains(KeyUsage.keyCertSign) == false ||
+            request.referencedCredential.signature !is JwtBasedSignature || request.signer.source != JwtKeyResolutionSource.X5C
+        ) return@StatusListSignerAuthorizer false
+        val leaf = referencedCredentialCertificateChain(request.referencedCredential).singleOrNull()
+            ?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return@StatusListSignerAuthorizer false
+        val statusLeaf = request.delegatedStatusCertificate(leaf) ?: return@StatusListSignerAuthorizer false
+        if (leaf.encodedDer == ca.encodedDer || statusLeaf.encodedDer == ca.encodedDer) return@StatusListSignerAuthorizer false
+        X509CertificateUtil.validateCertificateChain(listOf(leaf), ca).valid &&
+            X509CertificateUtil.validateCertificateChain(listOf(statusLeaf), ca).valid
+    }
+}
+
+private fun StatusListSignerAuthorizationRequest.delegatedStatusCertificate(credentialLeaf: X509Certificate): X509Certificate? {
+    val statusLeaf = signer.certificateChain.firstOrNull()?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return null
     val now = Clock.System.now()
-    if (now < statusLeaf.data.validity.notBefore || now >= statusLeaf.data.validity.notAfter) return false
-    if (!signedBy(credentialLeaf, credentialCa) || !signedBy(statusLeaf, credentialCa)) return false
-    val purposes = statusLeaf.data.extensionExtendedKeyUsage?.keyPurposeIdList ?: return false
-    return OAUTH_STATUS_SIGNING_EKU in purposes
+    return statusLeaf.takeIf {
+        it.encodedDer != credentialLeaf.encodedDer &&
+            now >= it.data.validity.notBefore && now < it.data.validity.notAfter &&
+            it.data.extensionExtendedKeyUsage?.keyPurposeIdList?.contains(OAUTH_STATUS_SIGNING_EKU) == true
+    }
 }
 
 internal fun embeddedKeyReference(

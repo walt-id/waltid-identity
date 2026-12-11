@@ -41,6 +41,10 @@ class Wal1186TrustRegistryTest {
 
         assertEquals(TrustDecisionCode.TRUSTED, decision.decision)
         assertTrue(decision.evidence.any { it.type == "CERTIFICATE_PATH" })
+        assertEquals(
+            TestCertificates.derBase64(chain.root),
+            decision.evidence.singleOrNull { it.type == "DIRECT_ISSUING_CA" }?.value,
+        )
     }
 
     @Test
@@ -60,6 +64,16 @@ class Wal1186TrustRegistryTest {
         )
 
         assertEquals(TrustDecisionCode.NOT_TRUSTED, decision.decision)
+    }
+
+    @Test
+    fun `a leaf pinned in the registry supplies no issuing CA`() = runTest {
+        val chain = TestCertificates.createChain()
+        val decision = loteService(chain.leaf).resolveCertificateChain(
+            listOf(TestCertificates.pem(chain.leaf)), Clock.System.now(),
+        )
+        assertEquals(TrustDecisionCode.TRUSTED, decision.decision)
+        assertTrue(decision.evidence.none { it.type == "DIRECT_ISSUING_CA" })
     }
 
     @Test
