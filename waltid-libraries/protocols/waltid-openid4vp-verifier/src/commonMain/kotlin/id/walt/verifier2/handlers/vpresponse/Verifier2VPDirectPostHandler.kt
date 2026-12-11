@@ -484,7 +484,11 @@ object Verifier2VPDirectPostHandler {
      * condition terminal.
      */
     class PresentationVerificationUnavailableException(val errorId: Uuid, cause: Throwable? = null) :
-        Exception("$VERIFICATION_TEMPORARILY_UNAVAILABLE (errorId=$errorId)", cause)
+        Exception("$VERIFICATION_TEMPORARILY_UNAVAILABLE (errorId=$errorId)", cause) {
+        /** Older callers supplied free-form dependency diagnostics. Give those failures a fresh support ID. */
+        @Suppress("UNUSED_PARAMETER")
+        constructor(message: String, cause: Throwable? = null) : this(Uuid.random(), cause)
+    }
 
     /**
      * Sealed (= limited option) interface to represent the different forms that

@@ -39,10 +39,10 @@ sealed class VPPolicy2() {
         val message: String?,
         val cause: PolicyRunError? = null
     ) {
+        constructor(ex: Throwable) : this("presentation_invalid", publicMessage((ex as? PresentationValidationException)?.error?.errorMessage))
+
         /** Only authored descriptions are safe in stored policy results, including older verifier sessions. */
-        fun publicView(): PolicyRunError =
-            if (message in publicValidationMessages) PolicyRunError("presentation_invalid", message)
-            else PolicyRunError("presentation_invalid", "Presentation policy validation failed")
+        fun publicView(): PolicyRunError = PolicyRunError("presentation_invalid", publicMessage(message))
 
         companion object {
             private val publicValidationMessages = (
@@ -50,10 +50,13 @@ sealed class VPPolicy2() {
                     DcSdJwtPresentationValidationError.entries.map { it.errorMessage } + DcqlValidationError.entries.map { it.errorMessage }
             ).toSet()
 
+            private fun publicMessage(message: String?): String =
+                message?.takeIf { it in publicValidationMessages } ?: "Presentation policy validation failed"
+
             internal fun fromFailure(cause: Throwable): PolicyRunError {
                 if (cause is CancellationException) throw cause
                 if (cause is Error) throw cause
-                return PolicyRunError("presentation_invalid", (cause as? PresentationValidationException)?.error?.errorMessage).publicView()
+                return PolicyRunError(cause)
             }
         }
     }
