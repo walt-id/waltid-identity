@@ -90,6 +90,10 @@ data class IssuanceSession(
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     internal val preAuthorizedInvitationId: String? = null,
+    /** An unused grant can expire before its invitation's renewal window closes. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val invitedCodeExpiresAt: Instant? = null,
     /** Accepted PAR visits, each with a one-use login reference and its own upstream OAuth state. */
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
