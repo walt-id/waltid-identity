@@ -39,6 +39,8 @@ dependencies {
     implementation(identityLibs.kotlinx.coroutines.core)
     implementation(identityLibs.kotlinx.datetime)
 
+    implementation(identityLibs.optimumcode.jsonschemavalidator)
+
     implementation(identityLibs.hoplite.core)
     implementation(identityLibs.hoplite.hocon)
     implementation(identityLibs.typesafe.config)

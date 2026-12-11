@@ -81,6 +81,7 @@ data class IssuanceSession(
     internal val issuanceClaimId: String? = null,
     /** Private checkpoints for immediate issuance with preallocated credential status. */
     val credentialStatusIssuance: CredentialStatusIssuanceState? = null,
+    val deferredCompletion: id.walt.issuer2.models.DeferredOfferCompletion? = null,
 ) {
     /** All items in a session must respect the same persistent processing fence. */
     val requiresCredentialStatusLease: Boolean

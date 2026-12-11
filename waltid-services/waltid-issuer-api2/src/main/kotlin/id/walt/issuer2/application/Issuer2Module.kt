@@ -57,7 +57,6 @@ class Issuer2Module @JvmOverloads constructor(
             statusConsumption = credentialStatusConsumptionRepository
                 ?: ConfiguredCredentialStatusConsumptionRepository(ownedStatusStorage.value)
             val parRepository = ConfiguredPARRepository()
-            val notificationService = IssuanceNotificationService()
 
             val openId4VciModule = OpenId4VciModule.create(
                 config = serviceConfig,
@@ -79,6 +78,7 @@ class Issuer2Module @JvmOverloads constructor(
                 repository = issuanceSessionRepository,
             )
 
+            val notificationService = IssuanceNotificationService(issuanceSessionService::getSessionOrNull)
             val metadataService = MetadataService(
                 pkceServiceConfig = openId4VciModule.pkceServiceConfig,
                 serviceConfig = serviceConfig,
@@ -118,6 +118,7 @@ class Issuer2Module @JvmOverloads constructor(
             )
 
             managementController = Issuer2ManagementController(
+                metadataService = metadataService,
                 profileService = credentialProfileService,
                 sessionService = issuanceSessionService,
                 offerService = credentialOfferService,

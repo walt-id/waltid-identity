@@ -5,6 +5,7 @@ import id.walt.commons.persistence.Persistence
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.crypto2.serialization.StoredKeyCodec
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
@@ -28,12 +29,13 @@ class ConfiguredIssuanceSessionRepository(
 ) : IssuanceSessionRepository {
     override suspend fun compareAndSet(expected: IssuanceSession, replacement: IssuanceSession): Boolean {
         require(expected.sessionId == replacement.sessionId)
-        // Deferred changes never replace credential keys. Keep the immutable sidecar through the deadline.
+        // The session document is authoritative. A rotated key is reconstructed on read.
         val current = sessions[expected.sessionId] ?: return false
         if (Json.encodeToString(current) != Json.encodeToString(expected)) return false
         val ttl = ttlUntil(replacement.expiresAt)
-        val sidecar = crypto2Keys[expected.sessionId]
-        if (sidecar != null) check(crypto2Keys.retainForAtLeast(expected.sessionId, ttl)) { "Credential key retention expired" }
+        if (replacement.expiresAt > current.expiresAt && crypto2Keys[expected.sessionId] != null) {
+            check(crypto2Keys.retainForAtLeast(expected.sessionId, ttl)) { "Credential key retention expired" }
+        }
         return sessions.compareAndSet(expected.sessionId, current, replacement, ttl)
     }
 
@@ -88,8 +90,10 @@ class ConfiguredIssuanceSessionRepository(
             } else {
                 Json.decodeFromString<Map<String, String>>(persisted)
             }
-            val attached = IssuanceSessionCrypto2Keys.attachStoredKeys(session, storedKeys)
-            if (backfill) {
+            val rotated = session.deferredCompletion?.resolve(session.issuanceRequests).orEmpty()
+                .filterValues { it["issuerKey"] is JsonObject }.keys
+            val attached = IssuanceSessionCrypto2Keys.attachStoredKeys(session, storedKeys - rotated)
+            if (backfill && rotated.isEmpty()) {
                 val normalizedKeys = IssuanceSessionCrypto2Keys.migrateLegacyKeys(attached)
                 if (legacySidecar || normalizedKeys != storedKeys) {
                     persistSidecars(session.sessionId, normalizedKeys, ttlUntil(session.expiresAt))

@@ -49,7 +49,7 @@ val multiIssuanceSessionDescriptor: SerialDescriptor =
         val session = IssuanceSession.serializer().descriptor
         for (index in 0 until session.elementsCount) {
             val name = session.getElementName(index)
-            if (name !in setOf("deferredState", "issuanceClaimId", "credentialStatusIssuance")) element(
+            if (name !in setOf("deferredCompletion", "deferredState", "issuanceClaimId", "credentialStatusIssuance")) element(
                 name,
                 when (name) {
                     "issuanceRequests" -> listSerialDescriptor(publicIssuanceRequestDescriptor)
@@ -67,7 +67,7 @@ val singleIssuanceSessionDescriptor: SerialDescriptor =
         val session = IssuanceSession.serializer().descriptor
         for (index in 0 until session.elementsCount) {
             val name = session.getElementName(index)
-            if (name !in setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers", "deferredState", "issuanceClaimId", "credentialStatusIssuance"))
+            if (name !in setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers", "deferredCompletion", "deferredState", "issuanceClaimId", "credentialStatusIssuance"))
                 element(name, session.getElementDescriptor(index), isOptional = session.isElementOptional(index))
         }
         val request = publicIssuanceRequestDescriptor
@@ -104,6 +104,7 @@ fun IssuanceSession.toPublicJson(json: Json = Json): JsonObject {
     }
     val publicSnapshot = copy(issuanceRequests = publicRequests, notifications = publicNotifications)
     val encoded = JsonObject(json.encodeToJsonElement(publicSnapshot).jsonObject - buildSet {
+        add("deferredCompletion")
         add("deferredState")
         add("issuanceClaimId")
         add("credentialStatusIssuance")
