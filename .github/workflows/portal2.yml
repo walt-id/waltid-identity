@@ -25,8 +25,40 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: '24'
       - run: npm ci
       - run: npm test
       - run: npm run build
       - run: npm run test:proxy
+
+  portal2-image:
+    name: Portal2 image (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build release image
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          docker build --platform "$PLATFORM" --tag portal2:ci \
+            --file waltid-applications/waltid-web-portal2/Dockerfile .
+      - name: Verify release image startup
+        run: |
+          container=$(docker run --detach --env PORT=7105 --publish 127.0.0.1:7105:7105 portal2:ci)
+          trap 'docker rm --force "$container" >/dev/null' EXIT
+          status=$(curl --silent --show-error --fail --retry 15 --retry-connrefused --retry-delay 1 \
+            --max-time 5 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:7105/) || {
+            docker logs "$container"
+            exit 1
+          }
+          test "$status" = 200
+          docker exec "$container" node --version
