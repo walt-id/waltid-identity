@@ -113,16 +113,16 @@ class DeferredAttestationStatusTest {
 
     @Test fun optionalAbsenceIsValidAndRequiredAbsenceFailsClosed() = runTest {
         val empty = JsonObject(emptyMap())
-        val optional = captureAttestationStatus(empty, null, AttestationStatusPolicy(), time)
+        val optional = captureAttestationStatus(empty, null, AttestationStatusPolicy(), time, AttestationStatusClaim.CLIENT_ATTESTATION)
         assertNull(optional.reference)
         val validator = AttestationStatusValidator(AttestationStatusResolver { error("No network request expected") })
         assertEquals(AttestationStatusOutcome.VALID, validator.validate(listOf(optional)).outcome)
         assertEquals(AttestationStatusOutcome.MISSING_EVIDENCE,
             validator.validate(listOf(optional.copy(policy = AttestationStatusPolicy(true)))).outcome)
-        assertFailsWith<IllegalArgumentException> { captureAttestationStatus(empty, null, AttestationStatusPolicy(true), time) }
+        assertFailsWith<IllegalArgumentException> { captureAttestationStatus(empty, null, AttestationStatusPolicy(true), time, AttestationStatusClaim.CLIENT_ATTESTATION) }
         for (status in listOf(JsonNull, JsonObject(emptyMap()), buildJsonObject {
             put("status_list", buildJsonObject { put("idx", -1); put("uri", uri) })
-        })) assertFails { captureAttestationStatus(buildJsonObject { put("status", status) }, null, AttestationStatusPolicy(), time) }
+        })) assertFails { captureAttestationStatus(buildJsonObject { put("status", status) }, null, AttestationStatusPolicy(), time, AttestationStatusClaim.CLIENT_ATTESTATION) }
     }
 
     @Test fun alreadyInvalidKeyAttestationIsRejectedAtInitialVerification() = runTest {

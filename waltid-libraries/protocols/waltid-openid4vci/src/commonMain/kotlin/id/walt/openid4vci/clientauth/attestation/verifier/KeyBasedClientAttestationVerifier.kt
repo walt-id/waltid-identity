@@ -1,6 +1,7 @@
 package id.walt.openid4vci.clientauth.attestation.verifier
 
 import id.walt.crypto.keys.Key
+import id.walt.openid4vci.attestation.AttestationStatusClaim
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
@@ -23,7 +24,7 @@ class KeyBasedClientAttestationVerifier(
 
         for (key in trustedKeys) {
             if (key.verifyJws(jwt).isSuccess) {
-                if ("status" !in payload) return ClientAttestationVerificationResult.Verified
+                if (!AttestationStatusClaim.CLIENT_ATTESTATION.presentIn(payload)) return ClientAttestationVerificationResult.Verified
                 return try {
                     ClientAttestationVerificationResult.VerifiedWithSigner(key.getPublicKey().exportJWKObject())
                 } catch (cancelled: CancellationException) {

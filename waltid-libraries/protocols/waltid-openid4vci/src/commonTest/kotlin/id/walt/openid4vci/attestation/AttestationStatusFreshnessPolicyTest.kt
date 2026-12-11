@@ -41,7 +41,7 @@ class AttestationStatusFreshnessPolicyTest {
     private suspend fun capture(signer: Key, policy: AttestationStatusPolicy = AttestationStatusPolicy()) =
         captureAttestationStatus(buildJsonObject {
             putJsonObject("status") { putJsonObject("status_list") { put("idx", 0); put("uri", uri) } }
-        }, signer.exportPublicJwkObject(), policy, now)
+        }, signer.exportPublicJwkObject(), policy, now, AttestationStatusClaim.CLIENT_ATTESTATION)
 
     private suspend fun validate(jwt: String, evidence: VerifiedAttestationStatus) =
         AttestationStatusValidator(AttestationStatusResolver { jwt }, now = { now })
