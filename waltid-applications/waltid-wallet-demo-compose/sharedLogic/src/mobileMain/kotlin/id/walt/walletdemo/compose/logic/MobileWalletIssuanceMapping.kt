@@ -1,6 +1,7 @@
 package id.walt.walletdemo.compose.logic
 
 import id.walt.wallet2.handlers.WalletIssuanceGrant
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceBatchSession
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
@@ -64,6 +65,12 @@ fun WalletIssuanceBatchSession.toDemoIssuanceSession(): WalletDemoIssuanceSessio
             batchSize = batchSize,
         ),
     )
+
+fun WalletIssuanceReviewState.toDemoReviewState(): IssuanceReviewState = when (this) {
+    WalletIssuanceReviewState.EDITABLE -> IssuanceReviewState.Editable
+    WalletIssuanceReviewState.ACCEPTED -> IssuanceReviewState.Accepted
+    WalletIssuanceReviewState.UNAVAILABLE -> IssuanceReviewState.Unavailable
+}
 
 fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
     when (this) {

@@ -136,6 +136,8 @@ public enum WalletRecoveryConfirmation: Sendable {
 
 /// Identity lifecycle configuration. Recovery integrations are disabled unless registered explicitly.
 public struct SigningIdentityConfiguration: Sendable {
+    /// Create a did:jwk for new identities and allow automatic use of an existing association.
+    public var enableHolderDid: Bool
     /// Retention of the additional local recovery record.
     public var localRecoveryMaterial: WalletLocalRecoveryMaterialRetention
     /// Minimum backup-delivery evidence required for activation and local-record disposal.
@@ -162,6 +164,7 @@ public struct SigningIdentityConfiguration: Sendable {
     ///   - keychain: Optional native signing-key settings.
     ///   - recoveryProviders: Trusted providers that receive recovery secrets.
     ///   - keyCustodians: Trusted destinations receiving additional private-key copies.
+    ///   - enableHolderDid: Opt into holder DIDs. Opening or restoring preserves the original association.
     public init(policy: SigningIdentityKeyPolicy = .generalPurpose,
                 recoveryConfirmation: WalletRecoveryConfirmation = .localAcceptance,
                 localRecoveryMaterial: WalletLocalRecoveryMaterialRetention = .retain,
@@ -169,7 +172,9 @@ public struct SigningIdentityConfiguration: Sendable {
                 alternativeAuthorizations: [WalletKeyUseAuthorizationPolicy] = [],
                 keychain: KeychainConfiguration? = nil,
                 recoveryProviders: [any IdentityRecoveryProvider] = [],
-                keyCustodians: [any IdentityKeyCustodian] = []) {
+                keyCustodians: [any IdentityKeyCustodian] = [],
+                enableHolderDid: Bool = false) {
+        self.enableHolderDid = enableHolderDid
         self.recoveryConfirmation = recoveryConfirmation
         self.localRecoveryMaterial = localRecoveryMaterial
         self.policy = policy
@@ -284,8 +289,8 @@ public struct SigningIdentity: Sendable {
     public let id: String
     /// Stable wallet key identifier preserved by recovery.
     public let keyID: String
-    /// Exact DID associated with this key; restoration never substitutes a DID.
-    public let did: String
+    /// Exact DID associated with this key, if any.
+    public let did: String?
     /// Public-only JSON Web Key; contains no recovery secret.
     public let publicJWK: String
     /// Selected signing-key storage requirement.
@@ -351,10 +356,12 @@ public struct SigningIdentityRecoveryCandidate: Sendable {
     public let providerName: String
     let handle: any SigningIdentityHandle
 }
-/// SDK-issued restoration destination after validating the original key and DID.
+/// SDK-issued restoration destination after validating the original key and optional DID.
 public struct SigningIdentityRestorationOption: Sendable {
-    /// Exact DID associated with this key; restoration never substitutes a DID.
-    public let did: String
+    /// Original signing key identifier, also available for key-only backups.
+    public let keyID: String
+    /// Exact DID associated with this key, if any.
+    public let did: String?
     /// Selected signing-key storage requirement.
     public let storage: SigningIdentityKeyStorage
     /// Native signing authorization policy.
@@ -485,7 +492,7 @@ public actor SigningIdentityManager {
     public func restorationOptions(_ candidate: SigningIdentityRecoveryCandidate) async throws -> [SigningIdentityRestorationOption] {
         try await core.restorationOptions(candidate)
     }
-    /// Restores the original key, key identifier, and DID using a validated option.
+    /// Restores the original key, key identifier, and optional DID using a validated option.
     /// - Parameter option: Restoration choice issued by this service.
     public func restore(_ option: SigningIdentityRestorationOption) async throws -> SigningIdentityOperationResult {
         try await core.restore(option)

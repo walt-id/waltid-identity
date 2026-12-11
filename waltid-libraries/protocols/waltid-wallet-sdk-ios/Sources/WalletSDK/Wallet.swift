@@ -150,14 +150,14 @@ public actor Wallet {
     /// - Parameters:
     ///   - count: Number of holder keys to create.
     ///   - keyType: Cryptographic key type supported by the issuer.
-    ///   - didMethod: DID method for the associated holder DIDs.
+    ///   - didMethod: Pass a method such as "key" to create holder DIDs. The default creates keys only.
     ///   - policy: Key authorization policy; omission uses the wallet configuration.
     /// - Returns: Bindings suitable for explicit credential selections.
     /// - Throws: ``WalletError`` if creation fails; the core cleans up a partially created batch.
     public func createIssuanceHolderKeys(
         count: Int,
         keyType: WalletKeyType = .secp256r1,
-        didMethod: String = "key",
+        didMethod: String? = nil,
         policy: WalletKeyUseAuthorizationPolicy? = nil
     ) async throws -> [IssuanceHolderBinding] {
         try await bridge.createIssuanceHolderKeys(count: count, keyType: keyType, didMethod: didMethod,
@@ -181,11 +181,18 @@ public actor Wallet {
     ///
     /// - Parameters:
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
-    ///   - credentials: Explicit selections and holder keys; omission requests one instance per offered configuration.
+    ///   - credentials: The reviewed choices. Omit only for a single-configuration offer using the default holder.
     /// - Returns: Browser authorization data, including the callback binding and PKCE state.
-    /// - Throws: ``WalletError`` when authorization initiation cannot be completed.
+    /// - Throws: The original setup error. Resend the same choices when retrying a retained review.
     public func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]? = nil) async throws -> IssuanceAuthorization {
         try await bridge.beginAuthorizationIssuance(sessionID: sessionID, credentials: credentials)
+    }
+
+    /// Reads the local review after a failed attempt or after reopening the wallet.
+    ///
+    /// - Parameter sessionID: Opaque identifier returned by ``startIssuance(_:)``.
+    public func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState {
+        try await bridge.issuanceReviewState(sessionID: sessionID)
     }
 
     /// Continues a reviewed pre-authorized issuance session.
@@ -193,7 +200,9 @@ public actor Wallet {
     /// - Parameters:
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
     ///   - transactionCode: Separately delivered transaction code when required by the offer.
-    ///   - credentials: Explicit selections and holder keys; omission requests one instance per offered configuration.
+    ///   - credentials: The reviewed choices. Resend them when the outcome allows an offer retry.
+    ///     The SDK reuses accepted keys and proof bindings. Omit only for a single-configuration
+    ///     offer using the default holder from the first attempt.
     /// - Returns: A typed stored, deferred, cancelled, or failed outcome.
     /// - Throws: ``WalletError`` when the SDK bridge cannot perform the transition.
     public func continuePreAuthorizedIssuance(
@@ -337,8 +346,8 @@ public actor Wallet {
     ///
     /// - Parameters:
     ///   - request: OpenID4VP authorization request URL received by the app.
-    ///   - did: Optional wallet DID to use for presentation. When omitted,
-    ///     wallet core selects an available DID.
+    ///   - did: Optional holder DID for this request. With automatic selection enabled,
+    ///     omit it to let each bound credential use its matching registered DID.
     ///   - runPolicies: Optional policy execution override for presentation.
     /// - Returns: Presentation outcome, including verifier redirect and raw
     ///   verifier response details when available.

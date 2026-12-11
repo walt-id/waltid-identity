@@ -375,7 +375,7 @@ final class id.walt.wallet2.persistence.db/WalletPersistenceQueries : app.cash.s
 
     final fun <#A1: kotlin/Any> firstStatusPage(kotlin/Long, kotlin/Function4<kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.firstStatusPage|firstStatusPage(kotlin.Long;kotlin.Function4<kotlin.String,kotlin.String,kotlin.String?,kotlin.String?,0:0>){0§<kotlin.Any>}[0]
     final fun <#A1: kotlin/Any> nextStatusPage(kotlin/String, kotlin/Long, kotlin/Function4<kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.nextStatusPage|nextStatusPage(kotlin.String;kotlin.Long;kotlin.Function4<kotlin.String,kotlin.String,kotlin.String?,kotlin.String?,0:0>){0§<kotlin.Any>}[0]
-    final fun <#A1: kotlin/Any> selectActiveIdentity(kotlin/String, kotlin/Function4<kotlin/String, kotlin/String, kotlin/String, kotlin/String, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectActiveIdentity|selectActiveIdentity(kotlin.String;kotlin.Function4<kotlin.String,kotlin.String,kotlin.String,kotlin.String,0:0>){0§<kotlin.Any>}[0]
+    final fun <#A1: kotlin/Any> selectActiveIdentity(kotlin/String, kotlin/Function4<kotlin/String, kotlin/String, kotlin/String, kotlin/String?, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectActiveIdentity|selectActiveIdentity(kotlin.String;kotlin.Function4<kotlin.String,kotlin.String,kotlin.String,kotlin.String?,0:0>){0§<kotlin.Any>}[0]
     final fun <#A1: kotlin/Any> selectAll(kotlin/Function3<kotlin/String, kotlin/Long, kotlin/String, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectAll|selectAll(kotlin.Function3<kotlin.String,kotlin.Long,kotlin.String,0:0>){0§<kotlin.Any>}[0]
     final fun <#A1: kotlin/Any> selectAllCredentials(kotlin/Function7<kotlin/String, kotlin/String, kotlin/String, kotlin/String?, kotlin/Long, kotlin/String?, kotlin/String?, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectAllCredentials|selectAllCredentials(kotlin.Function7<kotlin.String,kotlin.String,kotlin.String,kotlin.String?,kotlin.Long,kotlin.String?,kotlin.String?,0:0>){0§<kotlin.Any>}[0]
     final fun <#A1: kotlin/Any> selectAllDids(kotlin/Function2<kotlin/String, kotlin/String, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectAllDids|selectAllDids(kotlin.Function2<kotlin.String,kotlin.String,0:0>){0§<kotlin.Any>}[0]
@@ -434,16 +434,16 @@ final class id.walt.wallet2.persistence.db/WalletPersistenceQueries : app.cash.s
     final fun selectIdentityRecords(): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/Wallet_identity_records> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectIdentityRecords|selectIdentityRecords(){}[0]
     final fun selectIssuanceSessionRecordById(kotlin/String): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/Issuance_session_records> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectIssuanceSessionRecordById|selectIssuanceSessionRecordById(kotlin.String){}[0]
     final fun selectStatusInput(kotlin/String): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/SelectStatusInput> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectStatusInput|selectStatusInput(kotlin.String){}[0]
-    final fun setActiveIdentity(kotlin/String, kotlin/String, kotlin/String, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.setActiveIdentity|setActiveIdentity(kotlin.String;kotlin.String;kotlin.String;kotlin.String){}[0]
+    final fun setActiveIdentity(kotlin/String, kotlin/String, kotlin/String, kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.setActiveIdentity|setActiveIdentity(kotlin.String;kotlin.String;kotlin.String;kotlin.String?){}[0]
     final fun setCredentialStatusMaintenance(kotlin/String, kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.setCredentialStatusMaintenance|setCredentialStatusMaintenance(kotlin.String;kotlin.String?){}[0]
     final fun updateCredentialStatusNotice(kotlin/String?, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.updateCredentialStatusNotice|updateCredentialStatusNotice(kotlin.String?;kotlin.String){}[0]
 }
 
 final class id.walt.wallet2.persistence.db/Wallet_active_identity { // id.walt.wallet2.persistence.db/Wallet_active_identity|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String) // id.walt.wallet2.persistence.db/Wallet_active_identity.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String?) // id.walt.wallet2.persistence.db/Wallet_active_identity.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String?){}[0]
 
     final val did // id.walt.wallet2.persistence.db/Wallet_active_identity.did|{}did[0]
-        final fun <get-did>(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.did.<get-did>|<get-did>(){}[0]
+        final fun <get-did>(): kotlin/String? // id.walt.wallet2.persistence.db/Wallet_active_identity.did.<get-did>|<get-did>(){}[0]
     final val identity_id // id.walt.wallet2.persistence.db/Wallet_active_identity.identity_id|{}identity_id[0]
         final fun <get-identity_id>(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.identity_id.<get-identity_id>|<get-identity_id>(){}[0]
     final val key_id // id.walt.wallet2.persistence.db/Wallet_active_identity.key_id|{}key_id[0]
@@ -454,8 +454,8 @@ final class id.walt.wallet2.persistence.db/Wallet_active_identity { // id.walt.w
     final fun component1(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.component1|component1(){}[0]
     final fun component2(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.component2|component2(){}[0]
     final fun component3(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.component3|component3(){}[0]
-    final fun component4(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.component4|component4(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ...): id.walt.wallet2.persistence.db/Wallet_active_identity // id.walt.wallet2.persistence.db/Wallet_active_identity.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String){}[0]
+    final fun component4(): kotlin/String? // id.walt.wallet2.persistence.db/Wallet_active_identity.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String? = ...): id.walt.wallet2.persistence.db/Wallet_active_identity // id.walt.wallet2.persistence.db/Wallet_active_identity.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.persistence.db/Wallet_active_identity.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.persistence.db/Wallet_active_identity.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.toString|toString(){}[0]
@@ -737,5 +737,9 @@ sealed class id.walt.wallet2.persistence.encryption/WalletPersistenceException :
 
     final class EncryptionConfigurationFailed : id.walt.wallet2.persistence.encryption/WalletPersistenceException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException.EncryptionConfigurationFailed|null[0]
         constructor <init>(kotlin/String, kotlin/Throwable? = ...) // id.walt.wallet2.persistence.encryption/WalletPersistenceException.EncryptionConfigurationFailed.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+    }
+
+    final class RequiredHolderDidDatabase : id.walt.wallet2.persistence.encryption/WalletPersistenceException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException.RequiredHolderDidDatabase|null[0]
+        constructor <init>() // id.walt.wallet2.persistence.encryption/WalletPersistenceException.RequiredHolderDidDatabase.<init>|<init>(){}[0]
     }
 }

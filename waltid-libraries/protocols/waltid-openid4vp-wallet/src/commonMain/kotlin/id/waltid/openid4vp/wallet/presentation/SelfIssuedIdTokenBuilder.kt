@@ -13,6 +13,7 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.did.dids.DidService
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
+import id.waltid.openid4vp.wallet.WalletPresentationIntegrationApi
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
@@ -34,6 +35,24 @@ import kotlin.time.Duration.Companion.minutes
 object SelfIssuedIdTokenBuilder {
 
     private val log = KotlinLogging.logger { }
+
+    /** Returns the negotiated DID, or null for a JWK thumbprint. */
+    @WalletPresentationIntegrationApi
+    fun subjectDid(request: AuthorizationRequest, did: String?, preferThumbprint: Boolean = false): String? {
+        val metadata = requireNotNull(request.clientMetadata) { "Verifier metadata is required for a Self-Issued ID Token" }
+        val types = requireNotNull(metadata.subjectSyntaxTypesSupported) {
+            "Verifier metadata must contain subject_syntax_types_supported for a Self-Issued ID Token"
+        }
+        require(types.isNotEmpty()) { "Verifier subject_syntax_types_supported must not be empty" }
+        val thumbprint = JWK_THUMBPRINT_SUBJECT_SYNTAX_TYPE in types
+        if (preferThumbprint && thumbprint) return null
+        if (did != null && did.startsWith("did:")) {
+            val method = did.split(':', limit = 3).take(2).joinToString(":")
+            if ("did" in types || method in types) return did
+        }
+        require(thumbprint) { "Verifier and holder have no compatible subject syntax type" }
+        return null
+    }
 
     @Deprecated("Use the Crypto2Key overload")
     suspend fun build(
@@ -66,6 +85,7 @@ object SelfIssuedIdTokenBuilder {
         holderBindingAudience: String? = null,
     ): String = buildWithKey(authorizationRequest, holderKey, holderDid, holderCrypto2Key, holderBindingAudience)
 
+    @OptIn(WalletPresentationIntegrationApi::class)
     private suspend fun buildWithKey(
         authorizationRequest: AuthorizationRequest,
         holderKey: Key?,
@@ -82,39 +102,18 @@ object SelfIssuedIdTokenBuilder {
         }
         val publicKey = if (crypto2Key == null) requireNotNull(holderKey).getPublicKey() else null
 
-        // Determine Subject Syntax Type:
-        // - DID: `sub` = DID, no `sub_jwk`
-        // - JWK Thumbprint: `sub` = "urn:ietf:params:oauth:jwk-thumbprint:sha-256:<thumbprint>",
-        //                   `sub_jwk` = public key JWK
-        val clientMetadata = requireNotNull(authorizationRequest.clientMetadata) {
-            "Verifier metadata is required for a Self-Issued ID Token"
-        }
-        val supportedSubjectSyntaxTypes = requireNotNull(
-            clientMetadata.subjectSyntaxTypesSupported?.toSet()
-        ) { "Verifier metadata must contain subject_syntax_types_supported for a Self-Issued ID Token" }
-        require(supportedSubjectSyntaxTypes.isNotEmpty()) {
-            "Verifier subject_syntax_types_supported must not be empty"
-        }
-        val didSyntaxType = holderDid?.split(':')?.take(2)?.joinToString(":")
-        val useDidSubject = !holderDid.isNullOrEmpty() && holderDid.startsWith("did:") &&
-            ("did" in supportedSubjectSyntaxTypes || didSyntaxType in supportedSubjectSyntaxTypes)
-        require(useDidSubject || JWK_THUMBPRINT_SUBJECT_SYNTAX_TYPE in supportedSubjectSyntaxTypes) {
-            "Verifier and holder have no compatible subject syntax type"
-        }
-        val sub: String = when {
-            useDidSubject -> holderDid
-            else -> "urn:ietf:params:oauth:jwk-thumbprint:sha-256:${
-                publicJwk?.let { Jwk.sha256Thumbprint(it) } ?: requireNotNull(publicKey).getThumbprint()
-            }" // JWK Thumbprint Subject Syntax Type URI per RFC 7638 + SIOPv2 §4.1
-        }
-        val subJwk = if (!useDidSubject) {
+        val did = subjectDid(authorizationRequest, holderDid)
+        val sub = did ?: "${JWK_THUMBPRINT_SUBJECT_SYNTAX_TYPE}:sha-256:${
+            publicJwk?.let { Jwk.sha256Thumbprint(it) } ?: requireNotNull(publicKey).getThumbprint()
+        }"
+        val subJwk = if (did == null) {
             publicJwk?.let(Jwk::parse) ?: requireNotNull(publicKey).exportJWKObject()
         } else null
 
         val now = Clock.System.now()
         val exp = now + 5.minutes
         val signingAlgorithm = JwsAlgorithm.parse(
-            clientMetadata.idTokenSignedResponseAlg ?: ClientMetadata.DEFAULT_ID_TOKEN_SIGNED_RESPONSE_ALG
+            authorizationRequest.clientMetadata?.idTokenSignedResponseAlg ?: ClientMetadata.DEFAULT_ID_TOKEN_SIGNED_RESPONSE_ALG
         )
         if (crypto2Key != null) {
             require(crypto2Key.spec.supportsJwsAlgorithm(signingAlgorithm) &&
@@ -131,10 +130,10 @@ object SelfIssuedIdTokenBuilder {
         val headers = buildJsonObject {
             put("typ", "JWT")
             put("alg", signingAlgorithm.identifier)
-            if (useDidSubject) {
+            if (did != null) {
                 // Include kid for DID-based subject so verifier can find the correct key
                 val keyId = crypto2Key?.id?.value ?: requireNotNull(holderKey).getKeyId()
-                put("kid", DidService.resolveAuthenticationMethodId(holderDid, keyId))
+                put("kid", DidService.resolveAuthenticationMethodId(did, keyId))
             }
         }
 

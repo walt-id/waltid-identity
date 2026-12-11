@@ -453,7 +453,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.unlockForTests()
         try await waitUntil { viewModel.isReady }
 
-        XCTAssertEqual(viewModel.did, "did:key:mock")
+        XCTAssertNil(viewModel.did)
         XCTAssertEqual(viewModel.keyID, "mock-key-1")
         XCTAssertFalse(viewModel.publicJWK.isEmpty)
         XCTAssertFalse(viewModel.publicJWK.contains("\"d\""))
@@ -505,7 +505,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         try await waitUntil { viewModel.auth == .setup && !viewModel.isReady }
         viewModel.unlockForTests()
         try await waitUntil { viewModel.isReady && viewModel.credentials.isEmpty }
-        XCTAssertEqual(viewModel.did, "did:key:mock")
+        XCTAssertNil(viewModel.did)
         XCTAssertEqual(viewModel.keyID, "mock-key-1")
     }
 

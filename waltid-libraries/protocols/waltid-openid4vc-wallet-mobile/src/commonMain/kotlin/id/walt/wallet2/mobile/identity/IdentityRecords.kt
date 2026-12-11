@@ -85,7 +85,7 @@ internal data class RecoveryRecord(
     val version: Int = 1,
     val identityId: String,
     val keyId: String,
-    val did: String,
+    val did: String?,
     val publicJwk: String,
     val secret: RecoverySecret,
     val constraints: RecoveryConstraints,
@@ -98,11 +98,13 @@ internal data class RecoveryRecord(
 
     suspend fun privateKey(): EncodedKey.Jwk {
         require(format == "id.walt.identity-recovery") { "Unsupported recovery format" }
-        require(version == 1) { "Unsupported recovery version" }
+        require(version == 1 || version == 2) { "Unsupported recovery version" }
+        require((version == 1) == (did != null)) { "Recovery version does not match the DID field" }
         require(identityId.length in 1..128 && keyId.length in 1..256)
-        require(did.length in 1..2048 && (did.startsWith("did:jwk:") || did.startsWith("did:key:")))
+        require(did == null || did.length in 1..2048 && (did.startsWith("did:jwk:") || did.startsWith("did:key:")))
         val material = when (val source = secret) {
             is RecoverySecret.Derived -> {
+                requireNotNull(did) { "A derived recovery record requires its original DID" }
                 val seed = recoveryBase64.decode(source.seed)
                 try { LegacyRecoveryDerivation.derive(seed, source.domain, source.index) }
                 finally { seed.fill(0) }

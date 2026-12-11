@@ -69,7 +69,21 @@ internal class DigitalCredentialCreateModel(
                     completeOutcome(client.accept(started.id, txCode, selections))
                 }
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
-                    val authorization = client.authorize(started.id, selections)
+                    val authorization = try {
+                        client.authorize(started.id, selections)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val reviewState = readIssuanceReviewState { client.issuanceReviewState(started.id) }
+                        currentCoroutineContext().ensureActive()
+                        preserveContinuations = reviewState == null
+                        if (reviewState == IssuanceReviewState.Unavailable) throw error
+                        state = review.copy(
+                            preview = review.preview.copy(selectionLocked = reviewState != IssuanceReviewState.Editable),
+                            errorMessage = error.message,
+                        )
+                        return@perform
+                    }
                     currentCoroutineContext().ensureActive()
                     DigitalCredentialCreateAuthHandoff.register(context, started.id, authorization.state, authorization.redirectUri) { uri ->
                         scope.launch { awaitCurrentOperation(); continueAuthorization(uri) }
@@ -187,7 +201,13 @@ internal class DigitalCredentialCreateModel(
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
             val review = outcome.signingReviewAfter(signingReview, latest)
             preserveContinuations = review != null
-            val preview = requireNotNull(session).preview.copy(signingReview = review)
+            val prior = (state as? WalletDemoOfferCreateUiState.Review)?.preview ?: requireNotNull(session).preview
+            val reviewState = if (review == null) {
+                val id = requireNotNull(session).id
+                readIssuanceReviewState { client.issuanceReviewState(id) }
+            } else IssuanceReviewState.Editable
+            currentCoroutineContext().ensureActive()
+            val preview = prior.copy(signingReview = review, selectionLocked = reviewState != IssuanceReviewState.Editable)
             state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (review ?: outcome).messageWithProgress())
             return
         }

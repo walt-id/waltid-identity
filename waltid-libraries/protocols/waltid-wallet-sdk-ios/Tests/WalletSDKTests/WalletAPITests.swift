@@ -111,6 +111,7 @@ final class WalletAPITests: XCTestCase {
         XCTAssertTrue(configuration.persistence.databaseKey.isManaged)
         XCTAssertNil(configuration.persistence.credentialStore)
         XCTAssertNil(configuration.persistence.didStore)
+        XCTAssertFalse(configuration.signingIdentity.enableHolderDid)
         XCTAssertNil(configuration.attestation)
         XCTAssertNil(configuration.keyAttestationProvider)
         XCTAssertTrue(configuration.transactionDataProfiles.isEmpty)
@@ -694,6 +695,8 @@ final class WalletAPITests: XCTestCase {
         let selections = [try IssuanceCredentialSelection(configurationID: "identity", holders: .existing(bindings))]
 
         let session = try await wallet.startIssuance(request)
+        let reviewState = try await wallet.issuanceReviewState(sessionID: "retained")
+        XCTAssertEqual(reviewState, .accepted)
         let authorization = try await wallet.beginAuthorizationIssuance(sessionID: session.id, credentials: selections)
         let preAuthorizedOutcome = try await wallet.continuePreAuthorizedIssuance(
             sessionID: session.id,
@@ -1443,10 +1446,10 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
     var createdHolderKeyCounts: [Int] = []
     var deferredCredentialsResult: [DeferredCredential] = []
 
-    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding] {
+    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String?, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding] {
         if let error { throw error }
         createdHolderKeyCounts.append(count)
-        return (0..<count).map { IssuanceHolderBinding(keyID: "holder-\($0)", did: "did:key:holder-\($0)") }
+        return (0..<count).map { IssuanceHolderBinding(keyID: "holder-\($0)") }
     }
 
     func listDeferredIssuance() async throws -> [DeferredCredential] {
@@ -1460,6 +1463,10 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
         }
         issuanceRequests.append(request)
         return issuanceSessionResult
+    }
+
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState {
+        sessionID == "retained" ? .accepted : .unavailable
     }
 
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {

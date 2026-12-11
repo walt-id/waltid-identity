@@ -1,7 +1,12 @@
 package id.walt.wallet2.persistence.stores
 
+import app.cash.sqldelight.db.AfterVersion
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlSchema
+import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
+import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 
 /**
  * Platform factory for encrypted SQLDelight drivers used by the mobile wallet database.
@@ -26,4 +31,27 @@ public expect class DriverFactory {
      * Deletes the database file and SQLite sidecar files for [databaseName].
      */
     public fun deleteDatabase(databaseName: String)
+}
+
+internal fun SqlDriver.requireOptionalHolderDid() {
+    val optionalDid = executeQuery(
+        identifier = null,
+        sql = """SELECT 1 FROM pragma_table_info('wallet_active_identity') WHERE name = 'did' AND "notnull" = 0""",
+        mapper = { QueryResult.Value(it.next().value) },
+        parameters = 0,
+    ).value
+    if (!optionalDid) throw WalletPersistenceException.RequiredHolderDidDatabase()
+}
+
+internal object EncryptedWalletSchema : SqlSchema<QueryResult.Value<Unit>> by WalletPersistenceDatabase.Schema {
+    override fun migrate(
+        driver: SqlDriver,
+        oldVersion: Long,
+        newVersion: Long,
+        vararg callbacks: AfterVersion,
+    ): QueryResult.Value<Unit> {
+        // Refuse the required-DID layout before an upgrade can change the database.
+        driver.requireOptionalHolderDid()
+        return WalletPersistenceDatabase.Schema.migrate(driver, oldVersion, newVersion, *callbacks)
+    }
 }

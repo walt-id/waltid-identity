@@ -1,5 +1,19 @@
 package id.walt.walletdemo.compose.logic
 
+import kotlinx.coroutines.CancellationException
+
+enum class IssuanceReviewState { Editable, Accepted, Unavailable }
+
+/** A failed read leaves the holder choices locked until another attempt can confirm the review. */
+suspend fun readIssuanceReviewState(read: suspend () -> IssuanceReviewState): IssuanceReviewState? =
+    try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
 data class WalletDemoOfferPreview(
     val issuer: WalletDemoIssuerMetadata,
     val offeredCredentials: List<WalletDemoOfferedCredentialMetadata>,
@@ -7,6 +21,7 @@ data class WalletDemoOfferPreview(
     val requiresIssuerAuthentication: Boolean = false,
     val batchSize: Int? = null,
     val holderKeyBudget: Int? = null,
+    val selectionLocked: Boolean = false,
     val signingReview: WalletDemoIssuanceOutcome.Failed? = null,
 ) {
     val awaitingSigning: Boolean get() = signingReview != null

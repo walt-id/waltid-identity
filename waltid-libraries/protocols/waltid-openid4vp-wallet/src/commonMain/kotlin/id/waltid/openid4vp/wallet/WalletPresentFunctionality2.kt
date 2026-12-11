@@ -71,6 +71,15 @@ data class CredentialPresentationKey(
     val scaAuthorizer: ScaPresentationAuthorizer? = null,
 )
 
+/** Integration between OpenID4VP presentation and the wallet that owns the holder keys. */
+@RequiresOptIn
+@Retention(AnnotationRetention.BINARY)
+annotation class WalletPresentationIntegrationApi
+
+/** The subject for the response and the signing keys for its selected credentials. */
+@WalletPresentationIntegrationApi
+class PresentationKeys(val did: String?, val credentials: CredentialPresentationKeyResolver?)
+
 /** Resolves the signing capability belonging to one selected credential, across all formats. */
 fun interface CredentialPresentationKeyResolver {
     suspend fun resolve(credentialId: String, credential: DigitalCredential): CredentialPresentationKey?
@@ -1178,6 +1187,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver = mdocPresentationKeyResolver(mdocHolderKeyResolver),
     )
 
+    @OptIn(WalletPresentationIntegrationApi::class)
     suspend fun walletPresentHandling(
         holderKey: Key,
         holderDid: String?,
@@ -1198,7 +1208,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         holderKey,
-        holderDid,
+        { _, _ -> PresentationKeys(holderDid, credentialHolderKeyResolver) },
         presentationRequestUrl,
         selectCredentialsForQuery,
         holderPoliciesToRun,
@@ -1212,7 +1222,6 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed,
         expectedRequestObjectAudience,
         scaAuthorizer,
-        credentialHolderKeyResolver,
     )
 
     suspend fun walletPresentHandling(
@@ -1284,6 +1293,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver = mdocPresentationKeyResolver(mdocHolderKeyResolver),
     )
 
+    @OptIn(WalletPresentationIntegrationApi::class)
     suspend fun walletPresentHandling(
         holderKey: Crypto2Key,
         holderDid: String?,
@@ -1303,7 +1313,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         null,
-        holderDid,
+        { _, _ -> PresentationKeys(holderDid, credentialHolderKeyResolver) },
         presentationRequestUrl,
         selectCredentialsForQuery,
         holderPoliciesToRun,
@@ -1317,24 +1327,18 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed,
         expectedRequestObjectAudience,
         scaAuthorizer,
-        credentialHolderKeyResolver,
     )
 
-    private suspend fun walletPresentHandlingWithKey(
+    /** Resolve holder choices once, after validating the request and selecting credentials, before signing. */
+    @WalletPresentationIntegrationApi
+    suspend fun walletPresentHandlingWithKey(
         holderKey: Key?,
-        holderDid: String?,
+        resolveHolders: suspend (AuthorizationRequest, Map<String, List<DcqlMatcher.DcqlMatchResult>>) -> PresentationKeys,
         presentationRequestUrl: Url,
         selectCredentialsForQuery: suspend (DcqlQuery) -> Map<String, List<DcqlMatcher.DcqlMatchResult>>,
         holderPoliciesToRun: Flow<HolderPolicy>?,
         runPolicies: Boolean?,
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
-
-        // TODO: selected credentials
-
-        /**
-         * Fallback for ancient legacy tests, wrong integration tests, and various other stuff that should have long been removed
-         * Use: `OldWalletPresentFunctionality.oldWalletPresentHandling(walletService, presentationRequestUrl, request)` for this
-         */
         legacyFallbackCallback: (suspend (Url) -> Result<JsonElement>)?,
         unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy,
         resolvedAuthorizationRequest: ResolvedAuthorizationRequest?,
@@ -1344,10 +1348,8 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed: suspend (Int) -> Unit,
         expectedRequestObjectAudience: String,
         scaAuthorizer: ScaPresentationAuthorizer?,
-        credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
     ): Result<WalletPresentResult> {
-        log.trace { "- Start of Wallet Present Handling -" }
-        log.trace { "Wallet presentation will use key $holderKey, and did $holderDid" }
+        require(holderCrypto2Key != null || holderKey != null) { "A presentation signing key is required" }
 
         // Step 1: Resolve AuthorizationRequest. The strict resolver is always the primary path; the
         // legacy fallback is only reached from inside it, after resolution has failed.
@@ -1429,6 +1431,7 @@ object WalletPresentFunctionality2 {
         }
 
         requireCurrentPresentationReview()
+        val holders = resolveHolders(authorizationRequest, credentials)
         val credentialCount = distinctCredentialCount(credentials)
         if (credentialCount > 0) beforeCredentialsUsed(credentialCount)
 
@@ -1438,27 +1441,27 @@ object WalletPresentFunctionality2 {
                 authorizationRequest,
                 credentials,
                 it,
-                holderDid,
+                holders.did,
                 transactionDataTypeRegistry,
                 clientMetadata = resolvedRequest.effectiveClientMetadata,
                 scaAuthorizer = scaAuthorizer,
-                credentialHolderKeyResolver = credentialHolderKeyResolver,
+                credentialHolderKeyResolver = holders.credentials,
             )
         } ?: buildVpToken(
             authorizationRequest,
             credentials,
             requireNotNull(holderKey),
-            holderDid,
+            holders.did,
             transactionDataTypeRegistry,
             holderCrypto2Key = null,
             clientMetadata = resolvedRequest.effectiveClientMetadata,
             scaAuthorizer = scaAuthorizer,
-            credentialHolderKeyResolver = credentialHolderKeyResolver,
+            credentialHolderKeyResolver = holders.credentials,
         )
         val idToken = if (holderCrypto2Key != null) {
-            buildIdToken(authorizationRequest, holderCrypto2Key, holderDid)
+            buildIdToken(authorizationRequest, holderCrypto2Key, holders.did)
         } else {
-            buildIdToken(authorizationRequest, requireNotNull(holderKey), holderDid)
+            buildIdToken(authorizationRequest, requireNotNull(holderKey), holders.did)
         }
 
         // A native authorization prompt may have outlived the rendered status warning.

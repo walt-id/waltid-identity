@@ -101,8 +101,15 @@ class DigitalCredentialCreateModelTest {
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         model.attach(host.get())
         model.start(Intent(), false); runCurrent()
+        client.failFirstAuthorization = true
+        client.failFirstLookup = true
+        model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
+        assertEquals("Browser setup interrupted", assertIs<WalletDemoOfferCreateUiState.Review>(model.state).errorMessage)
+        assertTrue(assertIs<WalletDemoOfferCreateUiState.Review>(model.state).preview.selectionLocked)
+        assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
+        assertEquals(1, client.lookupAttempts)
         assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
         val authorization = assertNotNull(shadowOf(host.get()).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, authorization.action)
@@ -225,9 +232,12 @@ class DigitalCredentialCreateModelTest {
         model.accept("1234", emptyMap()); runCurrent()
         assertEquals("Incorrect code", assertIs<WalletDemoOfferCreateUiState.Review>(model.state).errorMessage)
         assertEquals("1234", model.draft.transactionCode)
+        val reviewed = assertNotNull(client.selections)
+        assertTrue(assertIs<WalletDemoOfferCreateUiState.Review>(model.state).preview.selectionLocked)
         client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("saved"))
         client.credentialsFail = true
         model.accept("5678", emptyMap()); runCurrent()
+        assertEquals(reviewed, client.selections)
         assertEquals(1, assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state).missingSavedCount)
         client.credentialsFail = false
         model.refresh(); runCurrent()
@@ -316,7 +326,7 @@ class DigitalCredentialCreateModelTest {
         var failPreparation = false
         var closes = 0
         val readIds = mutableListOf<String>()
-        var selections = emptyList<WalletDemoCredentialSelection>()
+        var selections: List<WalletDemoCredentialSelection>? = null
         var code: String? = null
         var accepts = 0; var callbacks = 0; var resumes = 0; var cancels = 0
         var acceptGate: CompletableDeferred<Unit>? = null
@@ -324,13 +334,24 @@ class DigitalCredentialCreateModelTest {
             check(!failPreparation)
             return DigitalCredentialCreateClient.Offer("openid4vci-v1", session, WalletDemoHolderBinding("key"))
         }
-        override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome {
+        override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceOutcome {
             accepts++; this.code = code; this.selections = selections
             acceptGate?.await()
             return outcome
         }
-        override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>): WalletIssuanceAuthorization {
+        var failFirstAuthorization = false
+        var lookupAttempts = 0
+        var failFirstLookup = false
+        override suspend fun issuanceReviewState(id: String): IssuanceReviewState {
+            if (++lookupAttempts == 1 && failFirstLookup) error("Store unavailable")
+            return if (id == session.id) IssuanceReviewState.Accepted else IssuanceReviewState.Unavailable
+        }
+        override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>?): WalletIssuanceAuthorization {
             this.selections = selections
+            if (failFirstAuthorization) {
+                failFirstAuthorization = false
+                error("Browser setup interrupted")
+            }
             return WalletIssuanceAuthorization("https://issuer.example/authorize", "expected", "openid://", WalletIssuancePkceState("challenge", "S256"), false)
         }
         override suspend fun continueAuthorization(id: String, callback: String): WalletDemoIssuanceOutcome { callbacks++; return outcome }
