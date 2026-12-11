@@ -26,6 +26,15 @@ a leaf-only `x5c` can use the direct issuing CA established by the ETSI certific
 The status signer must have a currently valid certificate issued by that CA with
 `id-kp-oauthStatusSigning`. For a remote registry, its accepted chain decision must supply
 `DIRECT_ISSUING_CA` evidence containing the Base64 DER certificate.
+
+For a German PID SD-JWT (`urn:eudi:pid:de:1`) checked by both policies, Verifier2 requires the
+credential chain to match `PID/Issuance` and the status JWT chain to match `PID/Revocation`
+under the same provider entry in the same ETSI PID list. The two services may use different
+CAs. A status signer with no extended key usage can qualify through the revocation service.
+Linked and remote registries must return matching `PID_PROVIDER_ENTRY` evidence on both
+accepted CA paths. Refresh previously imported PID lists after upgrading the registry.
+[German PID verifier guidelines, V-03 and V-19](https://bmi.usercontent.opencode.de/eudi-wallet/developer-guide/rp/policies/pid_verifier_guidelines/)
+
 Standards references: [Token Status List draft 21](https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-21.html)
 and [Bitstring Status List v1.0](https://www.w3.org/TR/2025/REC-vc-bitstring-status-list-20250515/).
 This is a profile list, not a claim of full ISO, EUDI or W3C proof-suite conformance.

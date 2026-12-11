@@ -134,13 +134,13 @@ data class ETSITrustListPolicy(
     override suspend fun verify(
         credential: DigitalCredential,
         context: PolicyExecutionContext
-    ): Result<JsonElement> = verifyWithIssuingCa(credential, context) {}
+    ): Result<JsonElement> = verifyWithStatusSignerTrust(credential, context) {}
 
-    /** Supplies the direct issuer only after this policy accepts the credential's certificate chain. */
-    suspend fun verifyWithIssuingCa(
+    /** Supplies status signer trust scoped to this credential and the registry that accepted it. */
+    suspend fun verifyWithStatusSignerTrust(
         credential: DigitalCredential,
         context: PolicyExecutionContext,
-        onVerifiedIssuingCa: (String) -> Unit,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement> {
         log.debug { "Verifying credential with ETSI Trust List policy" }
 
@@ -164,19 +164,19 @@ data class ETSITrustListPolicy(
                 // 1. Remote service mode (explicit URL takes precedence)
                 trustRegistryUrl != null -> {
                     log.debug { "Using remote trust registry: $trustRegistryUrl" }
-                    resolveViaRemoteService(trustMaterial, onVerifiedIssuingCa)
+                    resolveViaRemoteService(trustMaterial, onVerifiedTrust)
                 }
 
                 // 2. Inline trust lists mode
                 !trustLists.isNullOrEmpty() -> {
                     log.debug { "Using inline trust lists (${trustLists.size} sources)" }
-                    resolveViaInlineTrustLists(trustMaterial, onVerifiedIssuingCa)
+                    resolveViaInlineTrustLists(trustMaterial, onVerifiedTrust)
                 }
 
                 // 3. Injected resolver mode (supplied via PolicyExecutionContext by e.g. the enterprise verifier)
                 injectedResolver != null -> {
                     log.debug { "Using injected trust registry service resolver" }
-                    resolveViaInjectedResolver(trustMaterial, injectedResolver, onVerifiedIssuingCa)
+                    resolveViaInjectedResolver(trustMaterial, injectedResolver, onVerifiedTrust)
                 }
 
                 // 4. No trust source configured
@@ -208,13 +208,16 @@ data class ETSITrustListPolicy(
 
     private suspend fun resolveViaRemoteService(
         trustMaterial: IssuerTrustMaterial,
-        onVerifiedIssuingCa: (String) -> Unit,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement> {
         val decision = when (trustMaterial) {
             is IssuerTrustMaterial.CertificateChain -> queryTrustRegistry(trustMaterial.pemChain, trustRegistryUrl!!)
             is IssuerTrustMaterial.PublicKey -> queryTrustRegistryByPublicKey(trustMaterial.jwk, trustRegistryUrl!!)
         }
-        return evaluateCertificateDecision(decision, trustMaterial, onVerifiedIssuingCa)
+        val issuerChain = (trustMaterial as? IssuerTrustMaterial.CertificateChain)?.pemChain.orEmpty()
+        return evaluateCertificateDecision(decision, issuerChain, onVerifiedTrust) { chain ->
+            queryTrustRegistry(chain, requireNotNull(trustRegistryUrl), PID_PROVIDER, PID_REVOCATION)
+        }
     }
 
     // ---------------------------------------------------------------------------
@@ -223,14 +226,14 @@ data class ETSITrustListPolicy(
 
     private suspend fun resolveViaInlineTrustLists(
         trustMaterial: IssuerTrustMaterial,
-        onVerifiedIssuingCa: (String) -> Unit,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement> {
         // This uses expect/actual to delegate to JVM implementation
-        return ETSITrustListInlineResolver.resolveWithIssuingCa(
+        return ETSITrustListInlineResolver.resolveWithStatusSignerTrust(
             policy = this,
             certificateChain = (trustMaterial as? IssuerTrustMaterial.CertificateChain)?.pemChain.orEmpty(),
             publicKeyJwk = (trustMaterial as? IssuerTrustMaterial.PublicKey)?.jwk,
-            onVerifiedIssuingCa = onVerifiedIssuingCa,
+            onVerifiedTrust = onVerifiedTrust,
         )
     }
 
@@ -241,7 +244,7 @@ data class ETSITrustListPolicy(
     private suspend fun resolveViaInjectedResolver(
         trustMaterial: IssuerTrustMaterial,
         resolver: TrustRegistryServiceResolver,
-        onVerifiedIssuingCa: (String) -> Unit,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement> {
         val decision = when (trustMaterial) {
             is IssuerTrustMaterial.CertificateChain -> resolver.resolveCertificateChain(
@@ -255,14 +258,20 @@ data class ETSITrustListPolicy(
                 expectedServiceType = expectedServiceType
             )
         }
-        return evaluateCertificateDecision(decision, trustMaterial, onVerifiedIssuingCa)
+        val issuerChain = (trustMaterial as? IssuerTrustMaterial.CertificateChain)?.pemChain.orEmpty()
+        return evaluateCertificateDecision(decision, issuerChain, onVerifiedTrust) { chain ->
+            resolver.resolveCertificateChain(chain, PID_PROVIDER, PID_REVOCATION)
+        }
     }
 
     // ---------------------------------------------------------------------------
     // Remote Service Query
     // ---------------------------------------------------------------------------
 
-    private suspend fun queryTrustRegistry(certificateChain: List<String>, baseUrl: String): TrustDecisionResponse {
+    private suspend fun queryTrustRegistry(
+        certificateChain: List<String>, baseUrl: String,
+        entityType: String? = expectedEntityType, serviceType: String? = expectedServiceType,
+    ): TrustDecisionResponse {
         val url = "${baseUrl.trimEnd('/')}/trust-registry/resolve/certificate-chain"
 
         log.debug { "Querying trust registry at: $url" }
@@ -271,8 +280,8 @@ data class ETSITrustListPolicy(
             contentType(ContentType.Application.Json)
             setBody(TrustResolveChainRequest(
                 certificateChainPemOrDer = certificateChain,
-                expectedEntityType = expectedEntityType,
-                expectedServiceType = expectedServiceType
+                expectedEntityType = entityType,
+                expectedServiceType = serviceType
             ))
         }
 
@@ -312,14 +321,33 @@ data class ETSITrustListPolicy(
     // Decision Evaluation
     // ---------------------------------------------------------------------------
 
-    private fun evaluateCertificateDecision(
+    internal fun evaluateCertificateDecision(
         decision: TrustDecisionResponse,
-        trustMaterial: IssuerTrustMaterial,
-        onVerifiedIssuingCa: (String) -> Unit,
+        chain: List<String>,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
+        resolveRevocation: suspend (List<String>) -> TrustDecisionResponse,
     ): Result<JsonElement> = evaluateDecision(decision).onSuccess {
-        if (trustMaterial is IssuerTrustMaterial.CertificateChain && trustMaterial.pemChain.size == 1) {
-            decision.evidence.singleOrNull { it.type == DIRECT_ISSUING_CA }?.let { onVerifiedIssuingCa(it.value) }
-        }
+        val issuingCa = if (chain.size == 1) decision.evidence.singleOrNull { it.type == DIRECT_ISSUING_CA }?.value else null
+        val provider = if (chain.isNotEmpty()) decision.pidProviderEntry(PID_ISSUANCE) else null
+        onVerifiedTrust(VerifiedStatusSignerTrust(issuingCa) { statusChain ->
+            if (provider == null) false else {
+                val status = resolveRevocation(statusChain)
+                evaluateDecision(status).isSuccess && status.pidProviderEntry(PID_REVOCATION) == provider
+            }
+        })
+    }
+
+    private data class PidProviderEntry(val sourceId: String, val entityId: String, val entry: String)
+
+    private fun TrustDecisionResponse.pidProviderEntry(role: String): PidProviderEntry? {
+        val source = matchedSource ?: return null
+        val entity = matchedEntity ?: return null
+        val service = matchedService ?: return null
+        if (source.sourceFamily != "LOTE" || entity.entityType != PID_PROVIDER || service.serviceType != role ||
+            source.sourceId != entity.sourceId || source.sourceId != service.sourceId || entity.entityId != service.entityId
+        ) return null
+        val entry = evidence.singleOrNull { it.type == "PID_PROVIDER_ENTRY" }?.value?.takeIf { it.isNotBlank() } ?: return null
+        return PidProviderEntry(source.sourceId, entity.entityId, entry)
     }
 
     internal fun evaluateDecision(decision: TrustDecisionResponse): Result<JsonElement> {
@@ -519,6 +547,9 @@ data class ETSITrustListPolicy(
     )
 
     companion object {
+        internal const val PID_PROVIDER = "PID_PROVIDER"
+        internal const val PID_ISSUANCE = "http://uri.etsi.org/19602/SvcType/PID/Issuance"
+        internal const val PID_REVOCATION = "http://uri.etsi.org/19602/SvcType/PID/Revocation"
         internal const val DIRECT_ISSUING_CA = "DIRECT_ISSUING_CA"
 
         /**
@@ -540,6 +571,12 @@ data class ETSITrustListPolicy(
         }
     }
 }
+
+/** Trust established by one successful credential policy invocation. */
+class VerifiedStatusSignerTrust internal constructor(
+    internal val issuingCa: String?,
+    internal val verifyPidRevocationChain: suspend (List<String>) -> Boolean,
+)
 
 /**
  * Bridges [ETSITrustListPolicy] to an external (typically enterprise-backed) trust
@@ -595,11 +632,11 @@ expect object ETSITrustListInlineResolver {
         publicKeyJwk: String? = null
     ): Result<JsonElement>
 
-    internal suspend fun resolveWithIssuingCa(
+    internal suspend fun resolveWithStatusSignerTrust(
         policy: ETSITrustListPolicy,
         certificateChain: List<String>,
         publicKeyJwk: String?,
-        onVerifiedIssuingCa: (String) -> Unit,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement>
 }
 

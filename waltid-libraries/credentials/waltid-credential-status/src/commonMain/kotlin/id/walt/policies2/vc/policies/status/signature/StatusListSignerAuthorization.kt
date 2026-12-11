@@ -37,6 +37,10 @@ suspend fun authorizeStatusListSigner(
     request: StatusListSignerAuthorizationRequest,
     authorizer: StatusListSignerAuthorizer?,
 ) {
+    if (authorizer is PidRevocationServiceAuthorizer) {
+        require(authorizer.authorize(request)) { "Status-list signer is not authorized by the PID provider's revocation service" }
+        return
+    }
     val referencedIssuer = referencedCredentialIssuer(request.referencedCredential)
     val directTrust = isDirectTrustAuthorized(request, referencedIssuer)
     val customAuthorized = authorizer?.authorize(request) == true
@@ -218,6 +222,25 @@ private suspend fun delegatedStatusIssuer(request: StatusListSignerAuthorization
     val credentialCa = credentialChain.getOrNull(1)?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return false
     val statusLeaf = request.delegatedStatusCertificate(credentialLeaf) ?: return false
     return signedBy(credentialLeaf, credentialCa) && signedBy(statusLeaf, credentialCa)
+}
+
+/** The German PID profile requires the status signer to chain to the provider's listed revocation service. */
+class PidRevocationServiceAuthorizer(
+    private val verifyRevocationChain: suspend (List<String>) -> Boolean,
+) : StatusListSignerAuthorizer {
+    override suspend fun authorize(request: StatusListSignerAuthorizationRequest): Boolean {
+        if (request.signer.source != JwtKeyResolutionSource.X5C) return false
+        val chain = request.signer.certificateChain.map { encoded ->
+            decodeCertificateDer(encoded)?.let(::parseCertificate) ?: return false
+        }
+        val leaf = chain.firstOrNull()?.data ?: return false
+        val now = Clock.System.now()
+        if (leaf.extensionBasicConstraints?.cA == true || now < leaf.validity.notBefore || now >= leaf.validity.notAfter ||
+            leaf.extensionKeyUsage?.keyPurposeIdList?.contains(KeyUsage.digitalSignature) == false ||
+            leaf.extensionExtendedKeyUsage?.keyPurposeIdList?.contains(OAUTH_STATUS_SIGNING_EKU) == false
+        ) return false
+        return verifyRevocationChain(chain.map { it.encodedPem })
+    }
 }
 
 /** An ETSI policy established this CA for the JWT credential's leaf-only certificate chain. */

@@ -9,6 +9,8 @@ import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.signatures.SdJwtCredentialSignature
+import id.walt.credentials.trust.IssuerTrustMaterial
+import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
@@ -26,6 +28,7 @@ import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.TrustRegistryServiceResolver
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -98,27 +101,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
                 subjectPublicKey(statusKey)
                 extensionExtendedKeyUsage { addKeyUsage("1.3.6.1.5.5.7.3.45") }
             }
-            val token = CompactJws.sign(
-                payload = buildJsonObject {
-                    put("sub", uri)
-                    put("iat", 1_700_000_000)
-                    putJsonObject("status_list") {
-                        put("bits", 1)
-                        put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
-                    }
-                }.toString().encodeToByteArray(),
-                key = statusKey,
-                algorithm = JwsAlgorithm.ES256,
-                protectedHeader = buildJsonObject {
-                    put("typ", "statuslist+jwt")
-                    putJsonArray("x5c") { add(Base64.encode(statusLeaf.encodedDer.toByteArray())) }
-                },
-            ).encodeToByteArray()
-            server.createContext("/status") { exchange ->
-                exchange.responseHeaders.add("Content-Type", "application/statuslist+jwt")
-                exchange.sendResponseHeaders(200, token.size.toLong())
-                exchange.responseBody.use { it.write(token) }
-            }
+            serveStatus(server, uri, statusKey, statusLeaf)
             server.start()
 
             val registry = object : TrustRegistryServiceResolver {
@@ -165,6 +148,109 @@ class Verifier2SessionCredentialPolicyValidationTest {
         }
     }
 
+    @Test
+    fun germanPidUsesOnlyItsOwnProvidersRevocationService() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            val uri = "http://127.0.0.1:${server.address.port}/status"
+            val (issuance, pid) = x5cSdJwtUnderRoot(statusUri = uri, vct = "urn:eudi:pid:de:1")
+            val revocationKey = generateKey("revocation-ca")
+            val (revocation, _) = x5cSdJwtUnderRoot(revocationKey)
+            val (other, _) = x5cSdJwtUnderRoot()
+            val statusKey = generateKey("status-signer")
+            val statusLeaf = X509CertificateUtil.createCertificate(revocationKey, revocation, sigAlg) {
+                subjectDn = "CN=Status signer"
+                subjectPublicKey(statusKey)
+            }
+            serveStatus(server, uri, statusKey, statusLeaf)
+            val issuerKey = generateKey("pid-issuer")
+            val sameKeyUri = "$uri/issuer-key"
+            val (sameKeyCa, sameKeyPid) = x5cSdJwtUnderRoot(statusUri = sameKeyUri, vct = "urn:eudi:pid:de:1", signerKey = issuerKey)
+            val issuerChain = sameKeyPid.verifiedIssuerTrustMaterial() as IssuerTrustMaterial.CertificateChain
+            serveStatus(server, sameKeyUri, issuerKey, X509CertificateUtil.parseCertificatePem(issuerChain.pemChain.single()))
+            server.start()
+
+            suspend fun check(source: String, expected: Boolean, credential: DigitalCredential = pid) {
+                val checks = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                    Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
+                        ETSITrustListPolicy(trustLists = listOf(source)),
+                        StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                    ))),
+                    mapOf("pid" to listOf(credential)),
+                    PolicyExecutionContext(mapOf(
+                        PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to StatusListSignerAuthorizer { true },
+                    )),
+                ).vcPolicies
+                assertTrue(checks.first().success, checks.first().error)
+                assertEquals(expected, checks.last().success, checks.last().error)
+            }
+            check(pidList(issuance, revocation, other), true)
+            check(pidList(issuance, other, revocation), false)
+            check(pidList(issuance, revocation, other, withdrawn = true), false)
+            check(pidList(sameKeyCa, revocation, other), false, sameKeyPid)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private fun pidList(
+        issuance: X509Certificate, revocation: X509Certificate, other: X509Certificate, withdrawn: Boolean = false,
+    ): String {
+        fun service(role: String, anchor: X509Certificate, withdrawn: Boolean = false) = """
+            {"ServiceInformation":{
+              "ServiceName":[{"lang":"en","value":"$role"}],
+              "ServiceTypeIdentifier":"http://uri.etsi.org/19602/SvcType/PID/$role",
+              ${if (withdrawn) """"ServiceStatus":"urn:example/withdrawn",""" else ""}
+              "ServiceDigitalIdentity":{"X509Certificates":[{"val":"${Base64.encode(anchor.encodedDer.toByteArray())}"}]}
+            }}
+        """
+        fun provider(name: String, vararg services: String) = """
+            {"TrustedEntityInformation":{
+              "TEName":[{"lang":"en","value":"$name"}],
+              "TEAddress":{"TEPostalAddress":[{"lang":"en","StreetAddress":"1 Test St","Locality":"Berlin","Country":"DE"}],
+                           "TEElectronicAddress":[{"lang":"en","uriValue":"mailto:test@example.org"}]},
+              "TEInformationURI":[{"lang":"en","uriValue":"https://example.org/ListOfTrustedEntities/DE"}]
+            },"TrustedEntityServices":[${services.joinToString(",")}]}
+        """
+        return """
+            {"LoTE":{"ListAndSchemeInformation":{
+              "LoTEVersionIdentifier":1,"LoTESequenceNumber":1,"SchemeTerritory":"DE",
+              "LoTEType":"http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList",
+              "StatusDeterminationApproach":"http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU",
+              "SchemeOperatorName":[{"lang":"en","value":"Test operator"}],
+              "ListIssueDateTime":"2026-01-01T00:00:00Z","NextUpdate":"2099-01-01T00:00:00Z"
+            },"TrustedEntitiesList":[
+              ${provider("First provider", service("Issuance", issuance), service("Revocation", revocation, withdrawn))},
+              ${provider("Second provider", service("Revocation", other))}
+            ]}}
+        """
+    }
+
+    private suspend fun serveStatus(server: HttpServer, uri: String, statusKey: Key, statusLeaf: X509Certificate) {
+        val token = CompactJws.sign(
+            payload = buildJsonObject {
+                put("sub", uri)
+                put("iat", kotlin.time.Clock.System.now().epochSeconds)
+                put("exp", kotlin.time.Clock.System.now().epochSeconds + 600)
+                putJsonObject("status_list") {
+                    put("bits", 1)
+                    put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
+                }
+            }.toString().encodeToByteArray(),
+            key = statusKey,
+            algorithm = JwsAlgorithm.ES256,
+            protectedHeader = buildJsonObject {
+                put("typ", "statuslist+jwt")
+                putJsonArray("x5c") { add(Base64.encode(statusLeaf.encodedDer.toByteArray())) }
+            },
+        ).encodeToByteArray()
+        server.createContext(java.net.URI(uri).path) { exchange ->
+            exchange.responseHeaders.add("Content-Type", "application/statuslist+jwt")
+            exchange.sendResponseHeaders(200, token.size.toLong())
+            exchange.responseBody.use { it.write(token) }
+        }
+    }
+
     private suspend fun generateKey(id: String) = runtime.generateSoftwareKey(
         GenerateSoftwareKeyRequest(
             id = KeyId(id),
@@ -177,13 +263,15 @@ class Verifier2SessionCredentialPolicyValidationTest {
     private suspend fun x5cSdJwtUnderRoot(
         rootKey: Key? = null,
         statusUri: String? = null,
+        vct: String = "https://issuer.example/identity-credential",
+        signerKey: Key? = null,
     ): Pair<X509Certificate, DigitalCredential> {
         val issuerKey = rootKey ?: generateKey("root-key")
         val root = X509CertificateUtil.createSelfSignedCertificate(issuerKey, sigAlg) {
             subjectDn = "CN=Root CA"
             extensionBasicConstraints { cA = true }
         }
-        val key = generateKey("issuer-key")
+        val key = signerKey ?: generateKey("issuer-key")
         val certificate = X509CertificateUtil.createCertificate(issuerKey, root, sigAlg) {
             subjectDn = "CN=Credential issuer"
             subjectPublicKey(key)
@@ -191,7 +279,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
         }
         val payload = buildJsonObject {
             put("iss", "https://issuer.example")
-            put("vct", "https://issuer.example/identity-credential")
+            put("vct", vct)
             put("_sd_alg", "sha-256")
             statusUri?.let {
                 putJsonObject("status") {

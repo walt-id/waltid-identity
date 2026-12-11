@@ -4,6 +4,7 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
+import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.verifier2.data.Verification2Session
@@ -66,9 +67,9 @@ object Verifier2SessionCredentialPolicyValidation {
         // Only decisions for this credential and its applicable policies can supply its issuer.
         val trustChecks = policies.filterIsInstance<ETSITrustListPolicy>().distinct().associateWith { policy ->
             async {
-                var issuer: String? = null
-                val result = policy.verifyWithIssuingCa(credential, context) { issuer = it }
-                result to issuer.takeIf { result.isSuccess }
+                var trust: VerifiedStatusSignerTrust? = null
+                val result = policy.verifyWithStatusSignerTrust(credential, context) { trust = it }
+                result to trust.takeIf { result.isSuccess }
             }
         }
         policies.map { policy ->
@@ -76,8 +77,8 @@ object Verifier2SessionCredentialPolicyValidation {
                 val result = try {
                     when (policy) {
                         is ETSITrustListPolicy -> trustChecks.getValue(policy).await().first
-                        is StatusPolicy -> policy.verifyWithIssuingCas(
-                            credential, context, trustChecks.values.mapNotNull { it.await().second }.distinct(),
+                        is StatusPolicy -> policy.verifyWithStatusSignerTrust(
+                            credential, context, trustChecks.values.mapNotNull { it.await().second },
                         )
                         else -> policy.verify(credential, context)
                     }

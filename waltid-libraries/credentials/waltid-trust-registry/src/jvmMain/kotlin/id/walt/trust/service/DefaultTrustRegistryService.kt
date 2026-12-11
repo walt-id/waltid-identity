@@ -124,14 +124,17 @@ class DefaultTrustRegistryService(
                 .getOrNull()
         }
 
-        val directIssuers = mutableSetOf<ServiceIdentity>()
+        // A zero-length path is an exact pin. Only a nonempty path to an eligible CA supplies signer authority.
+        val caPaths = mutableMapOf<ServiceIdentity, Int>()
+        val verificationTime = Date(instant.toEpochMilliseconds())
         val pathMatches = identitiesByAnchor.mapNotNull { (identity, anchor) ->
             if (anchor.subjectX500Principal !in candidateSubjects) return@mapNotNull null
             val path = validatedCertificatePath(presentedCertificates, anchor, instant) ?: return@mapNotNull null
-            if (presentedCertificates.size == 1 && path.size == 1 && anchor.basicConstraints >= 0 &&
-                anchor.keyUsage?.let { it.getOrNull(5) == true } != false
+            if (path.isNotEmpty() && anchor.basicConstraints >= 0 &&
+                anchor.keyUsage?.let { it.getOrNull(5) == true } != false &&
+                verificationTime >= anchor.notBefore && verificationTime < anchor.notAfter
             ) {
-                directIssuers.add(identity)
+                caPaths[identity] = path.size
             }
             identity
         }
@@ -142,7 +145,8 @@ class DefaultTrustRegistryService(
                 instant,
                 expectedEntityType,
                 expectedServiceType,
-                directIssuers = directIssuers,
+                caPaths = caPaths,
+                singleCertificate = presentedCertificates.size == 1,
             )
             if (decision.decision != TrustDecisionCode.NOT_TRUSTED) {
                 return decision.copy(
@@ -715,7 +719,8 @@ class DefaultTrustRegistryService(
         expectedEntityType: TrustedEntityType?,
         expectedServiceType: String?,
         matchEvidenceType: String = "CERTIFICATE_MATCH",
-        directIssuers: Set<ServiceIdentity> = emptySet(),
+        caPaths: Map<ServiceIdentity, Int> = emptyMap(),
+        singleCertificate: Boolean = false,
     ): TrustDecision {
         val matches = identities.mapNotNull { identity ->
             val entity = store.getEntity(identity.entityId) ?: return@mapNotNull null
@@ -748,7 +753,10 @@ class DefaultTrustRegistryService(
         // role whose source is not accepted, else a listing of another entity or service type.
         // Priority: TRUSTED > STALE_SOURCE > NOT_TRUSTED
         val candidates = admitted.ifEmpty { inRole }.ifEmpty { matches }.map { match ->
-            evaluateIdentity(match, instant, expectedEntityType, expectedServiceType, matchEvidenceType, match.identity in directIssuers)
+            evaluateIdentity(
+                match, instant, expectedEntityType, expectedServiceType, matchEvidenceType,
+                caPaths[match.identity], singleCertificate,
+            )
         }
 
         return candidates.minByOrNull { decisionPriority(it.decision) }
@@ -776,7 +784,8 @@ class DefaultTrustRegistryService(
         expectedEntityType: TrustedEntityType?,
         expectedServiceType: String?,
         matchEvidenceType: String,
-        isDirectIssuer: Boolean,
+        caPathLength: Int?,
+        singleCertificate: Boolean,
     ): TrustDecision {
         val (identity, entity, service, source) = match
 
@@ -826,8 +835,15 @@ class DefaultTrustRegistryService(
             matchedService = service,
             evidence = buildList {
                 add(TrustEvidence(matchEvidenceType, "Identity: ${identity.identityId}"))
-                if (isTrusted && isDirectIssuer) {
+                if (isTrusted && singleCertificate && caPathLength == 1) {
                     add(TrustEvidence("DIRECT_ISSUING_CA", requireNotNull(identity.certificateDerBase64)))
+                }
+                if (isTrusted && caPathLength != null && entity.sourceId == identity.sourceId &&
+                    service?.sourceId == identity.sourceId && service.entityId == identity.entityId
+                ) {
+                    identity.metadata[LoteJsonParser.PID_PROVIDER_ENTRY]?.let {
+                        add(TrustEvidence(LoteJsonParser.PID_PROVIDER_ENTRY, it))
+                    }
                 }
                 service?.let { add(TrustEvidence("STATUS", "Service status: ${it.status}")) }
             },

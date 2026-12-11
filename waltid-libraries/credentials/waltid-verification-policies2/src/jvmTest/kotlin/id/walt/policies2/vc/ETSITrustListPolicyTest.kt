@@ -308,7 +308,7 @@ class ETSITrustListPolicyTest {
         val policy = ETSITrustListPolicy(trustLists = listOf(x5cFixture("wal-1638", "lote-iaca-root.json")))
 
         var issuingCa: String? = null
-        val result = policy.verifyWithIssuingCa(credential, PolicyExecutionContext.Empty) { issuingCa = it }
+        val result = policy.verifyWithStatusSignerTrust(credential, PolicyExecutionContext.Empty) { issuingCa = it.issuingCa }
 
         assertEquals(trusted, result.isSuccess, result.exceptionOrNull()?.message)
         assertEquals(fixture == "sd-jwt-x5c-ds.txt" || fixture == "mdoc-x5chain-ds.txt", issuingCa != null)
