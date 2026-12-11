@@ -17,6 +17,8 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.verification.MdocCertificateProfile
+import id.walt.mdoc.verification.verifyMdocCertificateProfile
 import id.walt.mdoc.verification.verifyIssuerAuthentication
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletMdocDpop
 import kotlinx.coroutines.test.runTest
@@ -83,9 +85,9 @@ class VciWalletMdocSigningCertificateTest {
             validUntil = signedAt + 30.days,
         )
 
-        val verification = verifyIssuerAuthentication(
-            document = Document(docType = "eu.europa.ec.eudi.pid.1", issuerSigned = issued),
-        )
+        val document = Document(docType = "eu.europa.ec.eudi.pid.1", issuerSigned = issued)
+        val verification = verifyIssuerAuthentication(document)
+        assertEquals(MdocCertificateProfile.ETSI_PID, verifyMdocCertificateProfile(document))
 
         assertEquals(2, verification.certificateChain.size)
         val subject = verification.certificateChain.first().data.subjectDn
