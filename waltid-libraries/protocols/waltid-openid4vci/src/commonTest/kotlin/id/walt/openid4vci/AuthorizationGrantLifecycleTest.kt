@@ -366,14 +366,17 @@ class AuthorizationGrantLifecycleTest {
         val issuer = object : AccessTokenIssuer {
             override suspend fun issue(claims: Map<String, Any?>): String = "token-${++minted}"
         }
-        val provider = buildOAuth2Provider(createTestConfig(accessTokenIssuer = issuer))
+        val config = createTestConfig(accessTokenIssuer = issuer)
+        val provider = buildOAuth2Provider(config)
         val code = provider.authorize()
         val original = assertIs<AccessTokenResponseResult.Success>(provider.exchange(code)).response
         val request = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(mapOf(
             "client_id" to listOf("wallet"), "grant_type" to listOf("refresh_token"),
             "refresh_token" to listOf(assertNotNull(original.refreshToken)),
         ))).request.withDpopJwkThumbprint("wallet-key")
+        var resolverRan = false
         val options = TokenResponseOptions(credentialAuthorizationResolver = { _, _ ->
+            resolverRan = true
             // Refresh passed the first check. Complete a matching replay before the pre-mint check.
             assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code)).error.error)
             TokenCredentialAuthorization(emptyList(), false, Clock.System.now() + 1.minutes)
@@ -381,6 +384,8 @@ class AuthorizationGrantLifecycleTest {
         val failure = assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(request, options))
         assertEquals(400, provider.writeAccessTokenError(failure.request, failure.error).status)
         assertEquals("invalid_grant", failure.error.error)
+        assertTrue(resolverRan, "Refresh must reach the resolver before the replay")
+        assertEquals(AuthorizationGrantState.REVOKED, config.authorizationCodeRepository.get(AuthorizationGrant.idFor(code))?.state)
         assertEquals(1, minted)
     }
 
