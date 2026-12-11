@@ -102,6 +102,7 @@ internal fun mdlFixtureCredential(credentialData: String, pidSigner: Boolean = f
             profileEtsiPidProviderCertificate(
                 subjectDn = "CN=PID test signer,O=Test,OrganizationIdentifier=VATAT-U12345678,C=AT",
                 certificatePolicyOids = listOf("0.4.0.194112.1.1"),
+                ocspResponderUri = "https://example.com/ocsp",
             )
         }.encodedDer.toByteArray()
     } else MDL_FIXTURE_X5C.decodeFromBase64()

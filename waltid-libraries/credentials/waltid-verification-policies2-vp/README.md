@@ -281,7 +281,7 @@ The default `auto` profile applies `iso-18013-5` to an mDL (`org.iso.18013.5.1.m
 }
 ```
 
-The ETSI PID profile accepts signing key-usage types A, B, C and F. It requires the PID QcType; QcCompliance is optional. CA-issued certificates need an HTTP(S) CA-issuers location in Authority Information Access. Self-signed certificates are exempt from that AIA requirement.
+The ETSI PID profile accepts signing key-usage types A, B, C and F. It requires the PID QcType; QcCompliance is optional. CA-issued certificates need an HTTP(S) CA-issuers location in Authority Information Access. Self-signed certificates are exempt from that AIA requirement. The provider certificate also needs certificate-status information through a CRL, OCSP, or the validity-assured short-term alternative.
 
 Supported profiles:
 

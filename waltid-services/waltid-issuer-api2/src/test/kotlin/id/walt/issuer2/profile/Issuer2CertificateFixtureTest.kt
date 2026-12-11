@@ -183,6 +183,21 @@ class Issuer2CertificateFixtureTest {
         val composeConfig = repoRoot.resolve("docker-compose/issuer-api2/config/issuer-service.conf")
         System.setProperty("config.file.${config.id}", composeConfig.toString())
         val composeService = ConfigManager.loadConfig(config, arrayOf("--baseUrl=http://localhost:7005")).getOrThrow() as Issuer2ServiceConfig
+        val pidPoint = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-demo-pid-ca.crl" }
+        assertEquals(pidPoint, assertNotNull(composeService.crlDistribution).points.single { it.name == pidPoint.name })
+        val pidAuthority = readCertificate(pidPoint.trustedCaCertificatePem)
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/trust/oss-issuer2-demo-pid-ca.cer")), pidAuthority.encoded)
+        val leaf = readCertificate(assertNotNull(pid.x5Chain).single())
+        assertEquals(pidAuthority.subjectX500Principal, leaf.issuerX500Principal)
+        leaf.verify(pidAuthority.publicKey)
+        val pidCrlDer = Base64.getDecoder().decode(assertNotNull(pidPoint.sourceDerBase64))
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/crl").resolve(pidPoint.name)), pidCrlDer)
+        val pidCrl = CertificateFactory.getInstance("X.509").generateCRL(pidCrlDer.inputStream()) as X509CRL
+        pidCrl.verify(pidAuthority.publicKey)
+        assertFalse(pidCrl.isRevoked(leaf))
+        val locations = assertNotNull(pidSigner.data.extensionCrlDistributionPoints).distributionPoints.single()
+        assertTrue(locations.distributionPointFullName.orEmpty().any { it.value == "http://issuer2.demo.walt.id/crl/${pidPoint.name}" })
+
         val composePoint = assertNotNull(composeService.crlDistribution).points.single { it.name == point.name }
         assertEquals(root, readCertificate(composePoint.trustedCaCertificatePem))
         assertContentEquals(crl.encoded, Base64.getDecoder().decode(assertNotNull(composePoint.sourceDerBase64)))

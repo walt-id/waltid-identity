@@ -66,7 +66,7 @@ object EtsiPidProviderX509CertificateProfile : EtsiProviderX509CertificateProfil
         context: ValidationContext,
         x509Certificate: X509Certificate
     ) {
-        validateProviderCertificate(
+        validateProviderCertificateAsync(
             context,
             x509Certificate,
             QUALIFIED_CERTIFICATE_STATEMENT_ETSI_PID_PROVIDER

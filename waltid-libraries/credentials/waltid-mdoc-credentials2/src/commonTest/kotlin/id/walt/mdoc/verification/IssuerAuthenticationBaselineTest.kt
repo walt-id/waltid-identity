@@ -63,7 +63,7 @@ class IssuerAuthenticationBaselineTest {
             val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
                 extensionKeyUsage { critical = true; usage.forEach { addKeyUsage(it) } }
             }
-            assertFailsWith<IllegalArgumentException> {
+            assertFailsWith<IllegalArgumentException>("Unexpectedly accepted PID key usage: $usage") {
                 verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
             }
         }
@@ -86,17 +86,20 @@ class IssuerAuthenticationBaselineTest {
 
     @Test
     fun `CA issued PID requires HTTP or HTTPS caIssuers access`() = runTest {
-        for (uri in listOf("http://example.com/ca", "https://example.com/ca")) {
+        for (uri in listOf("http://example.com/ca", "HTTPS://[2001:db8::1]:8443/ca%20issuer")) {
             val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
                 extensionAuthorityInfoAccess { addCaIssuerUri(uri) }
             }
             verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
         }
-        for (uri in listOf("ldap://example.com/ca", "https://", "")) {
+        for (uri in listOf("ldap://example.com/ca", "https://", "https://ca.example/a b", "https://ca.example:65536/cert", "https://ca.example/%GG", "")) {
             val fixture = mdocCertificateFixture(MdocCertificateProfile.ETSI_PID) {
-                extensionAuthorityInfoAccess { addCaIssuerUri(uri); addOcspResponderUri("https://example.com/ocsp") }
+                extensionAuthorityInfoAccess {
+                    addCaIssuerUri(uri)
+                    addOcspResponderUri("https://example.com/ocsp")
+                }
             }
-            assertFailsWith<IllegalArgumentException> {
+            assertFailsWith<IllegalArgumentException>("Unexpectedly accepted caIssuers URI: $uri") {
                 verifyMdocCertificateProfile(fixture.document, MdocCertificateProfile.ETSI_PID)
             }
         }

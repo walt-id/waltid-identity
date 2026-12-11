@@ -5,6 +5,7 @@ package id.walt.mdoc.testing
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.builder.X509CertificateDataBuilder
+import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
@@ -62,10 +63,13 @@ internal suspend fun mdocCertificateFixture(
                 crlDistributionPointUri = "https://example.com/crl", issuerUri = "https://example.com",
                 subjectKey = signer, subjectDn = "CN=Profile Test Signer,C=AT",
             )
-            MdocCertificateProfile.ETSI_PID -> profileEtsiPidProviderCertificate(
-                subjectKey = signer, subjectDn = "CN=Test PID Provider,O=Test,OrganizationIdentifier=VATAT-U12345678,C=AT",
-                certificatePolicyOids = listOf("0.4.0.194112.1.1"), caIssuerUri = "https://example.com/ca",
-            )
+            MdocCertificateProfile.ETSI_PID -> {
+                profileEtsiPidProviderCertificate(
+                    subjectKey = signer, subjectDn = "CN=Test PID Provider,O=Test,OrganizationIdentifier=VATAT-U12345678,C=AT",
+                    certificatePolicyOids = listOf("0.4.0.194112.1.1"), caIssuerUri = "https://example.com/ca",
+                )
+                extensionCrlDistributionPoints { addUriDistributionPoint("http://example.com/test.crl") }
+            }
             else -> {
                 subjectDn = "CN=Generic mdoc Signer"
                 subjectPublicKey(signer)
