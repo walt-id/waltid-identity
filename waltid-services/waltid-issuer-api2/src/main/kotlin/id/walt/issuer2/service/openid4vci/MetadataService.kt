@@ -170,11 +170,15 @@ class MetadataService @JvmOverloads constructor(
                     if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
             )
             val status = issuance.credentialStatus
-            val preallocated = CredentialStatusConfiguration.isPreallocated(status)
-            val claims = if (status != null && !preallocated) JsonObject(issuance.credentialData + ("status" to status))
+            val preallocatedStatuses = if (CredentialStatusConfiguration.isPreallocated(status)) {
+                requireNotNull(status).jsonArray.map { group ->
+                    CredentialStatusConfiguration.credentialValue(group.jsonArray, configuration.format)
+                }
+            } else emptyList()
+            val claims = if (status != null && preallocatedStatuses.isEmpty()) JsonObject(issuance.credentialData + ("status" to status))
                 else issuance.credentialData
             context.validateApprovalClaimProperties(
-                claims, issuance.mapping, preallocated, pendingLoginDestinations, explicitClaims,
+                claims, issuance.mapping, preallocatedStatuses, pendingLoginDestinations, explicitClaims,
             )
         }
     }

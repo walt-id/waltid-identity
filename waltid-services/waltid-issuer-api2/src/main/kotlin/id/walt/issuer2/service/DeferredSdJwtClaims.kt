@@ -17,7 +17,7 @@ private val pendingFunctionValue = JsonPrimitive("pending issuance function")
 internal suspend fun SdJwtVcMetadataContext.validateApprovalClaimProperties(
     claims: JsonObject,
     mapping: JsonObject?,
-    statusAllocatedAtCollection: Boolean,
+    preallocatedStatuses: List<JsonElement>,
     pendingLoginDestinations: Collection<String>,
     explicitClaims: JsonObject?,
 ) {
@@ -43,8 +43,12 @@ internal suspend fun SdJwtVcMetadataContext.validateApprovalClaimProperties(
         }
         val properties = (schema as? JsonObject)?.get("properties") as? JsonObject ?: continue
         for ((claim, property) in properties) {
-            if (claim in generatedClaims || (claim == "status" && statusAllocatedAtCollection)) continue
-            projected[claim]?.let { property.validateKnownValue(it, partial = claim in pendingClaims) }
+            if (claim in generatedClaims) continue
+            if (claim == "status" && preallocatedStatuses.isNotEmpty()) {
+                property.validateApprovalValues(preallocatedStatuses)
+            } else {
+                projected[claim]?.let { property.validateKnownValue(it, partial = claim in pendingClaims) }
+            }
         }
     }
 }
@@ -54,8 +58,11 @@ internal suspend fun SdJwtVcMetadataContext.validateApprovalClaimProperties(
 private fun JsonElement.validateKnownValue(value: JsonElement, partial: Boolean) {
     if (value === pendingFunctionValue) return
     if ((!partial && !value.containsPendingFunction()) || value !is JsonObject || this !is JsonObject) {
-        validateApprovalValue(value)
+        validateApprovalValues(listOf(value))
         return
+    }
+    for (branch in this["allOf"]?.jsonArray.orEmpty()) {
+        branch.validateKnownValue(value, partial)
     }
     val properties = this["properties"] as? JsonObject
     val patterns = this["patternProperties"] as? JsonObject
@@ -74,7 +81,7 @@ private fun JsonElement.validateKnownValue(value: JsonElement, partial: Boolean)
             patterns?.let { put("patternProperties", JsonObject(it.mapValues { JsonPrimitive(true) })) }
             put("additionalProperties", false)
         }
-    }.validateApprovalValue(value)
+    }.validateApprovalValues(listOf(value))
 
     val patternMatchedNames = mutableSetOf<String>()
     for ((pattern, schema) in patterns.orEmpty()) {
@@ -98,9 +105,10 @@ private fun JsonElement.validateKnownValue(value: JsonElement, partial: Boolean)
 private fun JsonElement.containsPendingFunction(): Boolean =
     this === pendingFunctionValue || (this is JsonObject && values.any { it.containsPendingFunction() })
 
-private fun JsonElement.validateApprovalValue(value: JsonElement) {
+private fun JsonElement.validateApprovalValues(values: List<JsonElement>) {
     if (requiresSchemaContext()) return
-    require(JsonSchema.fromDefinition(toString(), SchemaType.DRAFT_2020_12).validate(value) {}) {
+    val schema = JsonSchema.fromDefinition(toString(), SchemaType.DRAFT_2020_12)
+    require(values.all { schema.validate(it) {} }) {
         "Approved claims violate the credential type schema"
     }
 }

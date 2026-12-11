@@ -10,6 +10,7 @@ import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.issuer2.application.Issuer2Module
+import id.walt.issuer2.config.Issuer2MetadataConfig
 import id.walt.issuer2.config.Issuer2ProfilesConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.configurePlugins
@@ -49,6 +50,7 @@ import id.walt.openid4vci.offers.IssuerStateMode
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.walt.openid4vci.proofs.Proofs
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
+import id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04
 import id.walt.sdjwt.SDJwt
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -458,6 +460,51 @@ class Issuer2SharedCredentialStatusTest {
     }
 
     @Test
+    fun approvalChecksEveryPreallocatedSdJwtStatusAgainstTheTypeSchema() = testApplication {
+        val scenario = Issuer2CredentialScenarios.identitySdJwt
+        val requiredUri = "https://status.example.com/approved"
+        val schema = Json.parseToJsonElement("""{
+            "properties":{"status":{"properties":{"status_list":{"properties":{"uri":{"const":"$requiredUri"}}}}}}
+        }""").jsonObject
+        val fixture = installStatusIssuer { metadata ->
+            metadata.copy(sdJwtVcTypeMetadataConfiguration = metadata.sdJwtVcTypeMetadataConfiguration +
+                (scenario.credentialConfigurationId to SdJwtVcTypeMetadataDraft04(schema = schema)))
+        }
+        val example = Issuer2RequestExamples.PROFILE_DEFERRED_OFFER.copy(profileId = scenario.profileId)
+        val offer = fixture.client.createCredentialOffer(example)
+        val resolved = fixture.wallet.resolve(offer)
+        val token = fixture.wallet.exchangePreAuthorizedCode(resolved, null)
+        val proof = fixture.wallet.buildJwtProofs(resolved.issuerMetadata, scenario.credentialConfigurationId)
+        val pending = fixture.issue(resolved, token.access_token, credentialRequest(scenario.credentialConfigurationId, proof))
+        assertEquals(HttpStatusCode.Accepted, pending.status, pending.bodyAsText())
+        val transaction = pending.body<JsonObject>().getValue("transaction_id")
+
+        suspend fun approve(statuses: List<JsonObject>) =
+            fixture.client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject {
+                    putJsonObject("runtimeOverrides") { put("credentialStatus", JsonArray(statuses)) }
+                })
+            }
+        val valid = tokenStatus(1, requiredUri)
+        val wrongUri = tokenStatus(2, "https://status.example.com/other")
+        for (candidates in listOf(listOf(wrongUri), listOf(valid, wrongUri))) {
+            val rejected = approve(candidates)
+            assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
+            assertEquals("PENDING", fixture.repository.get(offer.offerId)!!.deferredStatus?.name)
+        }
+        val approved = approve(listOf(valid))
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
+        val issued = fixture.client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
+            bearerAuth(token.access_token)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("transaction_id", transaction) })
+        }
+        assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
+        assertPreallocatedStatuses(issued.body(), "dc+sd-jwt", listOf(valid))
+    }
+
+    @Test
     fun deferredCapacityRejectionLetsTheWalletRetryWithFewerProofs() = testApplication {
         val example = Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_WITH_PREALLOCATED_SD_JWT_STATUS
         val overrides = requireNotNull(example.runtimeOverrides)
@@ -815,6 +862,7 @@ class Issuer2SharedCredentialStatusTest {
             durable = true,
         ),
         sessionStorage: JsonSessions = JsonSessions(),
+        configureMetadata: (Issuer2MetadataConfig) -> Issuer2MetadataConfig = { it },
     ): Fixture {
         loadIssuer2ConfigFiles()
         // A test backend alias exercises the legacy provider branch without weakening JWK migration.
@@ -837,7 +885,7 @@ class Issuer2SharedCredentialStatusTest {
                 clientAuthenticationConfig = attestation.clientAuthenticationConfig,
                 batchCredentialIssuance = batchSize?.let(::BatchCredentialIssuance),
             ),
-            ConfigManager.getConfig(), configuredProfiles.copy(profiles = profiles), issuanceSessionRepository = repository,
+            configureMetadata(ConfigManager.getConfig()), configuredProfiles.copy(profiles = profiles), issuanceSessionRepository = repository,
             credentialStatusConsumptionRepository = statusRepository,
         )
         val codes = Issuer2Module::class.java.getDeclaredField("authorizationCodeRepository").let {

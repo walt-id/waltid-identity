@@ -49,7 +49,10 @@ class Issuer2DeferredIssuanceTest {
         val schema = Json.parseToJsonElement("""{
             "required":["iss","cnf","vct","vct#integrity"],
             "properties":{"department":{"type":"string"},"jti":{"type":"string"},
-                "employment":{"properties":{"title":{"type":"string"},"department":{"type":"string"}}}}
+                "employment":{"allOf":[
+                    {"required":["title"],"properties":{"title":{"type":"string"}}},
+                    {"properties":{"department":{"type":"string"}}}
+                ]}}
         }""").jsonObject
         installIssuer2WithConfigFiles(
             configureServiceConfig = {
