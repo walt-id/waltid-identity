@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.issuer2.repository.IssuerStorageJson
 import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
@@ -36,7 +37,7 @@ class ConfiguredPARRepository(
         val document = Json.parseToJsonElement(stored).jsonObject
         if ((document["authorizationRequest"] as? JsonObject)?.get("client") !is JsonObject) return null
         if ("retainUntil" in document) return null
-        return Json.decodeFromJsonElement<DefaultPARRecord>(document)
+        return IssuerStorageJson.decodeFromJsonElement<DefaultPARRecord>(document)
     }
 }
 
