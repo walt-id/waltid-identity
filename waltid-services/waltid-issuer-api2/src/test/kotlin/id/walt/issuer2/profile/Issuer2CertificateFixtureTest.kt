@@ -3,6 +3,7 @@ package id.walt.issuer2.profile
 import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.profile.EtsiPidProviderX509CertificateProfile
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile
 import id.walt.certificate.x509.validation.X509SingleCertificateValidator
 import id.walt.commons.config.ConfigManager
@@ -158,6 +159,13 @@ class Issuer2CertificateFixtureTest {
             "defaultMdocIssuerX5chain must explicitly include noncritical Basic Constraints",
         )
 
+        val pid = profilesConfig.profiles.getValue("eudiPidMdoc")
+        val pidSigner = X509CertificateUtil.parseCertificatePem(assertNotNull(pid.x5Chain).single())
+        val pidValidation = X509SingleCertificateValidator(listOf(EtsiPidProviderX509CertificateProfile)).validate(pidSigner)
+        assertTrue(pidValidation.valid, "Bundled PID signer: ${pidValidation.errorLog.map { it.message }}")
+        assertEquals(documentSigner.data.subjectPublicKeyInfo.encodedDer, pidSigner.data.subjectPublicKeyInfo.encodedDer)
+        assertEquals(profilesConfig.defaultIssuerKey, pid.issuerKey)
+
         val config = ConfigManager.ConfigData("issuer-service", Issuer2ServiceConfig::class)
         System.setProperty("config.file.${config.id}", serviceModule.resolve("config/issuer-service.conf").toString())
         val service = ConfigManager.loadConfig(config, emptyArray()).getOrThrow() as Issuer2ServiceConfig
@@ -175,6 +183,21 @@ class Issuer2CertificateFixtureTest {
         val composeConfig = repoRoot.resolve("docker-compose/issuer-api2/config/issuer-service.conf")
         System.setProperty("config.file.${config.id}", composeConfig.toString())
         val composeService = ConfigManager.loadConfig(config, arrayOf("--baseUrl=http://localhost:7005")).getOrThrow() as Issuer2ServiceConfig
+        val pidPoint = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-demo-pid-ca.crl" }
+        assertEquals(pidPoint, assertNotNull(composeService.crlDistribution).points.single { it.name == pidPoint.name })
+        val pidAuthority = readCertificate(pidPoint.trustedCaCertificatePem)
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/trust/oss-issuer2-demo-pid-ca.cer")), pidAuthority.encoded)
+        val leaf = readCertificate(assertNotNull(pid.x5Chain).single())
+        assertEquals(pidAuthority.subjectX500Principal, leaf.issuerX500Principal)
+        leaf.verify(pidAuthority.publicKey)
+        val pidCrlDer = Base64.getDecoder().decode(assertNotNull(pidPoint.sourceDerBase64))
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/crl").resolve(pidPoint.name)), pidCrlDer)
+        val pidCrl = CertificateFactory.getInstance("X.509").generateCRL(pidCrlDer.inputStream()) as X509CRL
+        pidCrl.verify(pidAuthority.publicKey)
+        assertFalse(pidCrl.isRevoked(leaf))
+        val locations = assertNotNull(pidSigner.data.extensionCrlDistributionPoints).distributionPoints.single()
+        assertTrue(locations.distributionPointFullName.orEmpty().any { it.value == "http://issuer2.demo.walt.id/crl/${pidPoint.name}" })
+
         val composePoint = assertNotNull(composeService.crlDistribution).points.single { it.name == point.name }
         assertEquals(root, readCertificate(composePoint.trustedCaCertificatePem))
         assertContentEquals(crl.encoded, Base64.getDecoder().decode(assertNotNull(composePoint.sourceDerBase64)))
@@ -228,10 +251,10 @@ class Issuer2CertificateFixtureTest {
         val compose = loadProfiles(repoRoot.resolve("docker-compose/issuer-api2/config/issuer2-profiles.conf"))
         assertEquals(profilesConfig.defaultIssuerX5chain, compose.defaultIssuerX5chain, "Compose default SD-JWT chain")
         assertEquals(mdocChain, compose.defaultMdocIssuerX5chain, "Compose default mdoc chain")
-        for (id in listOf(Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID, "eudiPidMdoc")) {
-            assertEquals(mdocChain, profilesConfig.profiles.getValue(id).x5Chain, "Bundled $id signer")
-            assertEquals(mdocChain, compose.profiles.getValue(id).x5Chain, "Compose $id signer")
-        }
+        assertEquals(pid.x5Chain, compose.profiles.getValue("eudiPidMdoc").x5Chain, "Compose PID signer")
+        val mdlProfile = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID
+        assertEquals(mdocChain, profilesConfig.profiles.getValue(mdlProfile).x5Chain, "Bundled mDL signer")
+        assertEquals(mdocChain, compose.profiles.getValue(mdlProfile).x5Chain, "Compose mDL signer")
     }
 
     private fun loadProfiles(file: Path): Issuer2ProfilesConfig {

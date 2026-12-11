@@ -686,10 +686,13 @@ The standard `test` task runs without Docker. For a Docker-free `check` or `buil
 
 ## Publishing a document signer CRL
 
-The standard and HAIP demo mDL signers and the bundled PID mdoc signer name
+The standard and HAIP demo mDL signers name
 `https://issuer2.demo.walt.id/crl/oss-issuer2-test-iaca.crl` in their signed certificates.
 The website's existing TLS certificate secures the HTTPS download. The demo IACA signs
-the revocation list and the document signer certificates embedded in new credentials.
+the mDL revocation list and the mDL signer certificates.
+The `eudiPidMdoc` profile uses a [dedicated synthetic PID CA](config/trust/oss-issuer2-demo-pid-ca.cer).
+The PID certificate's CA-issuers URI identifies its DER certificate, and its CRL is served at
+`/crl/oss-issuer2-demo-pid-ca.crl`. Renew the PID CRL with the PID CA and its own CRL number sequence.
 Publishing the file can happen independently of switching those signers.
 Issuer2 serves the CA's signed DER file at that path. Operators using their CA's own
 distribution service can omit `crlDistribution` and put that service's URL in their

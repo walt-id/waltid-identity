@@ -481,7 +481,9 @@ class Issuer2ProfileEndpointTest {
         } else {
             IssuerMaterial(
                 key = assertNotNull(profilesConfig.defaultIssuerKey, "Expected defaultIssuerKey"),
-                x5Chain = if (profileId in MDOC_PROFILE_IDS) {
+                x5Chain = if (profileId == "eudiPidMdoc") {
+                    profilesConfig.profiles.getValue(profileId).x5Chain.orEmpty()
+                } else if (profileId in MDOC_PROFILE_IDS) {
                     profilesConfig.defaultMdocIssuerX5chain
                 } else {
                     profilesConfig.defaultIssuerX5chain

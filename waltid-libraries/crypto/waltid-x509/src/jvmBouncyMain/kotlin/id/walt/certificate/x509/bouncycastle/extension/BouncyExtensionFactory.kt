@@ -2,6 +2,7 @@ package id.walt.certificate.x509.bouncycastle.extension
 
 import id.walt.certificate.x509.PublicKeyInfo
 import id.walt.certificate.x509.extension.*
+import kotlinx.io.bytestring.ByteString
 import org.bouncycastle.asn1.ASN1BitString
 import org.bouncycastle.asn1.ASN1Object
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
@@ -22,6 +23,8 @@ object BouncyExtensionFactory {
         CertificatePoliciesExtension.OID -> BouncyCertificatePoliciesExtension(extension)
         AuthorityInfoAccessExtension.OID -> BouncyAuthorityInfoAccessExtension(extension)
         QcStatementsExtension.OID -> BouncyQcStatementsExtension(extension)
+        CertificateStatusIndicator.VALIDITY_ASSURED, CertificateStatusIndicator.NO_REVOCATION_AVAILABLE ->
+            CertificateStatusIndicator(extension.extnId.id, extension.isCritical, ByteString(extension.extnValue.octets))
         else -> BouncyGenericExtension(extension)
     }
 
@@ -66,6 +69,8 @@ object BouncyExtensionFactory {
             extension,
             BouncyQcStatementsExtension.createExtension(extension)
         )
+
+        is CertificateStatusIndicator -> BouncyCastleExtension(ASN1ObjectIdentifier(extension.oid), extension.critical, extension.valueDer.toByteArray())
 
         else -> error("Unknown BouncyCastleExtension type: ${extension::class.qualifiedName}")
     }
