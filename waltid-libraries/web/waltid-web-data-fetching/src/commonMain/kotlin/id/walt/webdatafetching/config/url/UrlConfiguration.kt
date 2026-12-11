@@ -13,24 +13,18 @@ data class UrlConfiguration(
     val urls: AllowList<Url>? = null
 ) {
 
-    fun requireUrlAllowed(url: String) {
-        val parsedUrl = UrlUtils.parseUrl(url)
+    fun requireUrlAllowed(url: String) = requireUrlAllowed(UrlUtils.parseUrl(url))
 
-        if (protocols != null) {
-            require(protocols.isUrlAllowed(parsedUrl)) { "URL Protocol is not allowed: ${parsedUrl.protocol}" }
-        }
+    internal fun requireUrlAllowed(parsedUrl: Url) {
 
-        if (ports != null) {
-            require(ports.isAllowed(parsedUrl.port)) { "Port is not allowed: ${parsedUrl.port}" }
+        val reason = when {
+            protocols != null && !protocols.isUrlAllowed(parsedUrl) -> "URL Protocol is not allowed: ${parsedUrl.protocol}"
+            ports != null && !ports.isAllowed(parsedUrl.port) -> "Port is not allowed: ${parsedUrl.port}"
+            hosts != null && !hosts.isAllowed(parsedUrl.host) -> "Host is not allowed: ${parsedUrl.host}"
+            urls != null && !urls.isAllowed(parsedUrl) -> "URL is not allowed for host: ${parsedUrl.host}"
+            else -> return
         }
-
-        if (hosts != null) {
-            require(hosts.isAllowed(parsedUrl.host)) { "Host is not allowed: ${parsedUrl.host}" }
-        }
-
-        if (urls != null) {
-            require(urls.isAllowed(parsedUrl)) { "URL is not allowed: $parsedUrl" }
-        }
+        throw UrlNotAllowedException(reason)
     }
 
     companion object {
@@ -46,3 +40,5 @@ data class UrlConfiguration(
     }
 
 }
+
+class UrlNotAllowedException internal constructor(message: String) : IllegalArgumentException(message)
