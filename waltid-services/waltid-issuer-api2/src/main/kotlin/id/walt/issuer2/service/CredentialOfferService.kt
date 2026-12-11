@@ -47,8 +47,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-const val PRE_AUTHORIZED_INVITATION_PATH = "/activation-offer"
-
 class CredentialOfferService(
     private val profileService: CredentialProfileService,
     private val sessionService: IssuanceSessionService,
@@ -273,6 +271,7 @@ class CredentialOfferService(
         overrides: CredentialOfferRuntimeOverrides,
         sessionId: String?,
         validitySeconds: Long,
+        invitationEndpoint: String,
     ): CredentialOfferCreateResponse {
         require(validitySeconds > 0 && validitySeconds.seconds.isFinite())
         val request = CredentialOfferCreateRequest(
@@ -290,13 +289,13 @@ class CredentialOfferService(
             notifications = notifications,
             preAuthorizedInvitationId = UUID.randomUUID().toString(),
         ))
-        return checkNotNull(preAuthorizedInvitation(invitation))
+        return checkNotNull(preAuthorizedInvitation(invitation, invitationEndpoint))
     }
 
     /** Reconstruct the same reference after an interrupted creation or an idempotent retry. */
-    fun preAuthorizedInvitation(session: IssuanceSession): CredentialOfferCreateResponse? {
+    fun preAuthorizedInvitation(session: IssuanceSession, invitationEndpoint: String): CredentialOfferCreateResponse? {
         val invitationId = session.preAuthorizedInvitationId ?: return null
-        val uri = URLBuilder("${issuerBaseUrl()}$PRE_AUTHORIZED_INVITATION_PATH").apply {
+        val uri = URLBuilder(invitationEndpoint).apply {
             parameters.append("id", session.sessionId)
             parameters.append("invitation", invitationId)
         }.buildString()
@@ -318,7 +317,8 @@ class CredentialOfferService(
             val session = sessionService.getSessionOrNull(sessionId) ?: return null
             val expected = session.preAuthorizedInvitationId ?: return null
             if (!MessageDigest.isEqual(expected.encodeToByteArray(), invitationId.encodeToByteArray())) return null
-            return session.takeIf { !it.isClosed && it.status == IssuanceSessionStatus.ACTIVE && it.expiresAt > Clock.System.now() }
+            val deadline = session.invitedCodeExpiresAt ?: session.expiresAt
+            return session.takeIf { !it.isClosed && it.status == IssuanceSessionStatus.ACTIVE && deadline > Clock.System.now() }
         }
 
         val session = currentInvitation() ?: return null
@@ -336,12 +336,15 @@ class CredentialOfferService(
             preAuthorizedCode = grant.code,
         )
         // Concurrent readers can only receive the grant installed on the current session.
-        if (sessionService.publishInvitedOffer(session, offer, grant.expiresAt)) return offer
+        if (sessionService.publishInvitedOffer(session, offer, grant.expiresAt)) {
+            return offer.takeIf { grant.expiresAt > Clock.System.now() }
+        }
         return currentInvitation()?.credentialOffer
     }
 
     suspend fun getCredentialOffer(sessionId: String, requestId: String): CredentialOffer? {
         val session = sessionService.getSessionOrNull(sessionId) ?: return null
+        if (session.invitedCodeExpiresAt?.let { it <= Clock.System.now() } == true) return null
         val credentialOffer = session.credentialOffer ?: return null
         notificationService.notify(
             requestId = requestId,
