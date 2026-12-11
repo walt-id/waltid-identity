@@ -153,20 +153,22 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let progress = app.descendants(matching: .any)["wallet.proximityStatus"]
         let options = app.buttons["proximity-connection-options"]
         let sheet = app.descendants(matching: .any)["wallet.screen.title"]
-        var previousTop: CGFloat?
+        var previousLayout: (sheetTop: CGFloat, optionsFrame: CGRect)?
         var stableSince = Date()
-        // Capability loading can replace the initial progress content with choices or
-        // prerequisites. Record the compact baseline after that content and resize settle.
+        // Capability loading can replace the options row during the sheet resize.
+        // A frame snapshot can tolerate that transition without resolving a hit point.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard nearby.exists && options.exists && options.isHittable && !progress.exists else {
-                previousTop = nil
+            guard nearby.exists, !progress.exists,
+                  let optionsFrame = try? options.snapshot().frame, !optionsFrame.isEmpty, !optionsFrame.isInfinite,
+                  let sheetFrame = try? sheet.snapshot().frame, !sheetFrame.isEmpty, !sheetFrame.isInfinite else {
+                previousLayout = nil
                 return false
             }
-            let top = sheet.frame.minY
-            if let previousTop, abs(top - previousTop) <= 2 {
+            if let previousLayout, abs(sheetFrame.minY - previousLayout.sheetTop) <= 2,
+               optionsFrame == previousLayout.optionsFrame {
                 return Date().timeIntervalSince(stableSince) >= 0.5
             }
-            previousTop = top
+            previousLayout = (sheetFrame.minY, optionsFrame)
             stableSince = Date()
             return false
         }, object: nil)
@@ -175,7 +177,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let compactTop = sheet.frame.minY
         XCTAssertGreaterThan(compactTop, app.frame.height / 5, "Nearby choices must start compact")
         captureHost("Nearby compact choices")
-        ui.tapButton(identifier: "proximity-connection-options", fallbackLabel: "Connection options")
+        options.tap()
         XCTAssertTrue(app.descendants(matching: .any)["wallet.settingsProximityDefault"].waitForExistence(timeout: 10))
         let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             sheet.frame.minY < compactTop - 40
@@ -277,7 +279,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.openWalletLink(session.authorizationRequestUri)
         XCTAssertTrue(ui.waitForPresentationReview(timeout: credentialOperationTimeout))
         reviewPublicPayment(app, payment: payment, capturePrefix: "compose-ios-payment-\(payment.rawValue)")
-        ui.tapButton(identifier: "wallet.presentationRejectButton", fallbackLabel: "Cancel payment")
+        // The review helper has already resolved and checked the enabled cancel button.
+        app.buttons["wallet.presentationRejectButton"].tap()
         let info = try await backend.waitForVerifierFailure(sessionID: session.sessionID,
             expectedError: "access_denied", timeoutSeconds: verifierPollingTimeout)
         XCTAssertNil((info["presented_raw_data"] as? [String: Any])?["vpToken"], "Cancellation must not release a proof")
