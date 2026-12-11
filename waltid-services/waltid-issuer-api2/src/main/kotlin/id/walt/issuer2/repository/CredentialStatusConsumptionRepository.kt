@@ -58,7 +58,7 @@ internal const val GLOBAL_STATUS_CONSUMPTION_ID = ".global-v2"
 internal fun configuredCredentialStatusStorage() = ConfiguredPersistence(
     "issuer2_credential_status_consumption",
     encoding = { state: CredentialStatusConsumption -> Json.encodeToString(state) },
-    decoding = { Json.decodeFromString<CredentialStatusConsumption>(it) },
+    decoding = { IssuerStorageJson.decodeFromString<CredentialStatusConsumption>(it) },
 )
 
 /** Redis uses incremental global ownership records; injected stores retain an atomic CAS implementation. */

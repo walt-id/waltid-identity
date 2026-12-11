@@ -6,7 +6,7 @@ import kotlinx.serialization.json.*
 /** Reads saved issuance snapshots from before and after multi-selection support. */
 object IssuanceSessionStorageCodec {
     fun decode(encoded: String): IssuanceSession =
-        Json.decodeFromJsonElement(normalize(Json.parseToJsonElement(encoded).jsonObject))
+        IssuerStorageJson.decodeFromJsonElement(normalize(Json.parseToJsonElement(encoded).jsonObject))
 
     internal fun normalize(stored: JsonObject): JsonObject {
         val normalized = stored.toMutableMap()
