@@ -45,10 +45,9 @@ final class WalletE2EUI {
     private func addCredentialStatusFixture() {
         guard app.launchEnvironment["E2E_MOCK_STATUS_JSON"] == nil else { return }
         do {
-            let applications = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent()
-            let url = applications.appendingPathComponent("waltid-wallet-demo-test-fixtures/resources/files/credential-status.json")
+            let url = try XCTUnwrap(Bundle(for: WalletE2EUI.self).url(
+                forResource: "credential-status", withExtension: "json"
+            ))
             let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             let values = try XCTUnwrap(root["values"] as? [String: [String: Any]])
             let value = try XCTUnwrap(values[app.launchEnvironment["E2E_MOCK_STATUS"] ?? "not_provided"])
