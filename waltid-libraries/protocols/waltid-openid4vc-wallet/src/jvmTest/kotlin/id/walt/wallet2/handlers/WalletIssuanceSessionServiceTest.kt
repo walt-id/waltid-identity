@@ -1604,13 +1604,16 @@ class WalletIssuanceSessionServiceTest {
 
     @Test
     fun proofChoosesAnAdvertisedBindingUsingTheWalletPreference() = runTest {
-        checkProofBinding(preferDirect = false, methods = listOf("jwk", "did:jwk"), expectDid = true)
-        checkProofBinding(preferDirect = true, methods = listOf("did:jwk", "jwk"), expectDid = false)
-        checkProofBinding(preferDirect = true, methods = listOf("cose_key", "did:jwk"), expectDid = false)
-        checkProofBinding(preferDirect = true, methods = listOf("did:jwk"), expectDid = true)
+        val sdJwt = """"format":"dc+sd-jwt","vct":"identity""""
+        val mdoc = """"format":"mso_mdoc","doctype":"$MDOC_DOCTYPE""""
+        val mobile = HolderDidPolicy.OptIn()
+        checkProofBinding(HolderDidPolicy.WalletDefault, sdJwt, listOf("jwk", "did:jwk"), expectDid = true)
+        checkProofBinding(mobile, sdJwt, listOf("did:jwk", "jwk"), expectDid = false)
+        checkProofBinding(mobile, mdoc, listOf("cose_key", "did:jwk"), expectDid = false)
+        checkProofBinding(mobile, sdJwt, listOf("did:jwk"), expectDid = true)
     }
 
-    private suspend fun checkProofBinding(preferDirect: Boolean, methods: List<String>, expectDid: Boolean) {
+    private suspend fun checkProofBinding(policy: HolderDidPolicy, formatFields: String, methods: List<String>, expectDid: Boolean) {
         val key = JWKKey.generate(KeyType.secp256r1)
         val holderDid = "did:jwk:holder"
         val holderDidKeyId = "$holderDid#0"
@@ -1624,8 +1627,7 @@ class WalletIssuanceSessionServiceTest {
         }
         val client = client { request ->
             when (request.url.toString()) {
-                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = methods)
-                    .replace("\"jwt_vc_json\"", "\"dc+sd-jwt\",\"vct\":\"identity\""))
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = methods, formatFields = formatFields))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
                 TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
@@ -1644,7 +1646,6 @@ class WalletIssuanceSessionServiceTest {
             }
         }
         val records = RecordingSessionStore()
-        val policy = if (preferDirect) HolderDidPolicy.OptIn() else HolderDidPolicy.WalletDefault
         fun service() = WalletIssuanceSessionService(
             wallet = Wallet("test", staticKey = key, didStore = didStore, holderDidPolicy = policy),
             sessionStore = records, httpClient = client,
@@ -3310,13 +3311,13 @@ class WalletIssuanceSessionServiceTest {
         configurationIds: List<String> = listOf("test-credential"),
         proofAlgorithms: List<String> = listOf("ES256"),
         bindingMethods: List<String> = listOf("jwk"),
+        formatFields: String = """"format":"jwt_vc_json","credential_definition":{"type":["VerifiableCredential","TestCredential"]}""",
     ): String {
         val proofAlgorithmsJson = proofAlgorithms.joinToString(",") { "\"$it\"" }
         val configurations = configurationIds.joinToString(",") { id ->
             """
             "$id":{
-              "format":"jwt_vc_json",
-              "credential_definition":{"type":["VerifiableCredential","TestCredential"]}
+              $formatFields
               ${if (proofRequired) ",\"cryptographic_binding_methods_supported\":${Json.encodeToString(bindingMethods)},\"proof_types_supported\":{\"jwt\":{\"proof_signing_alg_values_supported\":[$proofAlgorithmsJson]}}" else ""}
             }
             """.trimIndent()

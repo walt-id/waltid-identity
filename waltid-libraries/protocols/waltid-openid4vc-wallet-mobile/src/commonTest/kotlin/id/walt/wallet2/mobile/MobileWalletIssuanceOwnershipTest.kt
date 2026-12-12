@@ -127,6 +127,26 @@ class MobileWalletIssuanceOwnershipTest {
         assertEquals(3, fixture.keys.listKeys().toList().size)
     }
 
+    @Test fun singleConfigurationRetryDefaultsOnlyWhenNoExplicitChoiceWasSubmitted() = runTest {
+        val fixture = fixture(InMemoryIssuanceSessionStore())
+        val offer = request(configurations = listOf("identity"))
+        val explicit = fixture.wallet.startIssuance(offer)
+        val implicit = fixture.wallet.startIssuance(offer)
+        val batch = listOf(selection(2))
+        assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(explicit.id, credentials = batch))
+        assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(implicit.id))
+
+        fixture.wallet.close()
+        val reopened = fixture.reopen()
+        val omitted = assertIs<WalletIssuanceOutcome.Failed>(reopened.continuePreAuthorizedIssuance(explicit.id, "456"))
+        assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, omitted.error.code)
+        assertEquals(0, fixture.tokenCalls)
+        assertIs<WalletIssuanceOutcome.Deferred>(reopened.continuePreAuthorizedIssuance(implicit.id, "456"))
+        CompactJws.verify(fixture.proofs.single(), assertNotNull(fixture.keys.getCrypto2Key("default")), JwsAlgorithm.ES256)
+        assertIs<WalletIssuanceOutcome.Deferred>(reopened.continuePreAuthorizedIssuance(explicit.id, "456", batch))
+        assertEquals(2, fixture.created)
+    }
+
     @Test fun transactionCodeRetryRequiresTheReviewAndReusesItsGeneratedKeysAfterRestart() = runTest {
         val fixture = fixture(records = InMemoryIssuanceSessionStore())
         val session = fixture.wallet.startIssuance(request())
@@ -239,10 +259,10 @@ class MobileWalletIssuanceOwnershipTest {
 
     private fun selection(count: Int) = MobileWalletCredentialSelection("identity", MobileWalletCredentialHolders.NewKeys(count))
 
-    private fun request(authorization: Boolean = false) = MobileWalletIssuanceRequest(
+    private fun request(authorization: Boolean = false, configurations: List<String> = listOf("identity", "other")) = MobileWalletIssuanceRequest(
         offer = MobileWalletCredentialOffer.InlineJson("""{
             "credential_issuer":"https://issuer.example",
-            "credential_configuration_ids":["identity","other"],
+            "credential_configuration_ids":${Json.encodeToString(configurations)},
             "grants":${if (authorization) """{"authorization_code":{}}""" else """{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"code","tx_code":{"input_mode":"numeric","length":3}}}"""}
         }"""), keyId = "default",
     )
