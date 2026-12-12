@@ -737,7 +737,7 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["wallet.pinInput"].waitForExistence(timeout: 10))
     }
 
-    func testProximityPresentationCanBeDismissedAndStartedAgain() {
+    func testProximityPresentationCanBeDismissedAndStartedAgain() throws {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
         ui.launch(environment: ["E2E_MOCK_WALLET": "1"])
@@ -752,28 +752,38 @@ final class MockWalletUITests: XCTestCase {
             let capture = XCTAttachment(screenshot: app.screenshot())
             capture.name = name; capture.lifetime = .keepAlways; add(capture)
         }
+        func settledTop(of header: XCUIElement, matching position: @escaping (CGFloat) -> Bool) -> CGFloat? {
+            var previous: CGFloat?
+            let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let frame = try? header.snapshot().frame, !frame.isEmpty, !frame.isInfinite,
+                      position(frame.minY) else {
+                    previous = nil
+                    return false
+                }
+                defer { previous = frame.minY }
+                return previous.map { abs($0 - frame.minY) <= 2 } ?? false
+            }, object: nil)
+            return XCTWaiter.wait(for: [settled], timeout: 10) == .completed ? previous : nil
+        }
         for attempt in 0..<2 {
             ui.tapButton(identifier: "wallet.proximityStartButton", fallbackLabel: "Present to nearby reader")
             XCTAssertTrue(proximityScreen.waitForExistence(timeout: 10))
             XCTAssertFalse(app.buttons["wallet.settingsButton"].isHittable)
             let header = app.navigationBars["Share nearby"]
-            let compactTop = header.frame.minY
-            XCTAssertGreaterThan(compactTop, app.frame.height / 5, "Nearby choices must start compact")
+            let compactThreshold = app.frame.height / 5
+            let compactTop = try XCTUnwrap(settledTop(of: header) { $0 > compactThreshold },
+                "Nearby choices must settle in their compact position")
             if attempt == 0 { captureNearby("Nearby compact choices") }
             ui.tapButton(identifier: "proximity-connection-options", fallbackLabel: "Connection options")
             let optionsHeader = app.navigationBars["Connection method"]
             XCTAssertTrue(optionsHeader.waitForExistence(timeout: 5))
-            let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                optionsHeader.frame.minY < compactTop - 40
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
+            _ = try XCTUnwrap(settledTop(of: optionsHeader) { $0 < compactTop - 40 },
+                "Connection options must expand from the compact position")
             if attempt == 0 { captureNearby("Nearby connection options") }
             optionsHeader.buttons.firstMatch.tap()
             XCTAssertTrue(header.waitForExistence(timeout: 5))
-            let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                abs(header.frame.minY - compactTop) <= 2
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
+            _ = try XCTUnwrap(settledTop(of: header) { abs($0 - compactTop) <= 2 },
+                "Nearby choices must return to their compact position")
             if attempt == 0 { captureNearby("Nearby options return") }
             ui.tapButton(identifier: "wallet.flowBack", fallbackLabel: "Close nearby sharing")
 
@@ -1041,11 +1051,13 @@ final class MockWalletUITests: XCTestCase {
     }
 
     func testReceiveAndPresentKeepPreparationInTheCurrentJourney() {
+        continueAfterFailure = false
+        let signal = "id.walt.walletdemo.test.journey.\(UUID().uuidString)"
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
         ui.launch(environment: [
             "E2E_MOCK_WALLET": "1",
-            "E2E_MOCK_WALLET_DELAY_MS": "1500",
+            "E2E_MOCK_JOURNEY_SIGNAL": signal,
         ])
 
         XCTAssertEqual(
@@ -1060,6 +1072,7 @@ final class MockWalletUITests: XCTestCase {
         )
         XCTAssertFalse(app.textFields["wallet.offerInput"].exists)
         XCTAssertFalse(app.buttons["wallet.receiveButton"].exists)
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         XCTAssertTrue(ui.waitForOfferReview(timeout: 10), app.debugDescription)
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
         XCTAssertEqual(
@@ -1067,6 +1080,7 @@ final class MockWalletUITests: XCTestCase {
             "Receiving credential..."
         )
         XCTAssertFalse(app.buttons["wallet.offerAcceptButton"].isEnabled)
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         XCTAssertTrue(app.staticTexts["Saved · 1"].waitForExistence(timeout: 10), app.debugDescription)
 
         ui.openWalletLink("openid4vp://mock")
@@ -1076,6 +1090,7 @@ final class MockWalletUITests: XCTestCase {
         )
         XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
         XCTAssertFalse(app.buttons["wallet.presentButton"].exists)
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
     }
 

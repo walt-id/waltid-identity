@@ -2095,6 +2095,33 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun resetWaitsForForegroundStatusReaderToReleaseWallet() = runTest {
+        val wallet = FakeDemoWallet()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val controller = unlockedControllerWith(object : DemoWallet by wallet {
+            override fun credentialStatusSnapshots() = flow<WalletDemoCredentialStatuses> {
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) { release.await() }
+                }
+            }
+        }, this)
+        controller.handleApplicationForegrounded()
+        runCurrent()
+        assertTrue(started.isCompleted)
+        controller.resetWallet()
+        runCurrent()
+        val deletesBeforeRelease = wallet.deleteWalletCalls
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(0, deletesBeforeRelease)
+        assertEquals(1, wallet.deleteWalletCalls)
+    }
+
+    @Test
     fun resetWalletDisablesTheSessionOnDeletionFailureAndAllowsRetry() = runTest {
         val wallet = FakeDemoWallet(credentials = listOf(sampleCredential))
         wallet.deleteWalletError = IllegalStateException("HTTP 500")

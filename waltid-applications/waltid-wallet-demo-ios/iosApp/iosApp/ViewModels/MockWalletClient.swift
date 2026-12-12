@@ -168,6 +168,15 @@ actor MockWalletClient: WalletClient {
     }
 
     #if DEBUG
+    // Buffer the release in case XCTest observes the UI before the actor starts waiting.
+    private let journeyAdvances: AsyncStream<Void>? = ProcessInfo.processInfo.environment["E2E_MOCK_JOURNEY_SIGNAL"].map { signal in
+        AsyncStream(bufferingPolicy: .bufferingOldest(1)) { continuation in
+            var token: Int32 = 0
+            let status = notify_register_dispatch(signal, &token, .main) { _ in continuation.yield(()) }
+            precondition(status == NOTIFY_STATUS_OK, "Could not register mock wallet journey signal")
+            continuation.onTermination = { [token] _ in notify_cancel(token) }
+        }
+    }
     private let receiptRefreshSignal = ProcessInfo.processInfo.environment["E2E_MOCK_RECEIPT_REFRESH_SIGNAL"]
     private let pendingReceipt = DeferredCredential(id: "pending", credentialConfigurationID: "ExampleCredential",
         intervalSeconds: nil, status: .awaitingIssuer)
@@ -201,7 +210,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession {
-        try await delayOperation()
+        try await waitForJourneyAdvance()
         return IssuanceSession(
             id: "mock-session",
             offer: .init(
@@ -236,7 +245,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
-        try await delayOperation()
+        try await waitForJourneyAdvance()
         if dismissSigningOnce {
             dismissSigningOnce = false
             return .failed(sessionID: sessionID,
@@ -271,7 +280,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func previewPresentation(request: URL) async throws -> PresentationPreviewResult {
-        try await delayOperation()
+        try await waitForJourneyAdvance()
         if let presentationPreviewResultOverride {
             return presentationPreviewResultOverride
         }
@@ -387,6 +396,18 @@ actor MockWalletClient: WalletClient {
     }
     func setStatusRefreshResults(_ results: [CredentialStatusRefreshResult], fails: Bool = false, waitFor: (@Sendable () async -> Void)? = nil) {
         statusRefreshResults = results; statusRefreshFails = fails; statusRefreshWait = waitFor
+    }
+
+    private func waitForJourneyAdvance() async throws {
+        #if DEBUG
+        if let journeyAdvances {
+            var iterator = journeyAdvances.makeAsyncIterator()
+            _ = await iterator.next()
+            try Task.checkCancellation()
+            return
+        }
+        #endif
+        try await delayOperation()
     }
 
     private func delayOperation() async throws {
