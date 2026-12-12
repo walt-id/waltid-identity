@@ -29,6 +29,7 @@ import kotlin.time.Duration.Companion.seconds
 internal class SuiteReachedTerminalBeforeReady(
     val testId: String,
     val status: String,
+    val result: String? = null,
 ) : IllegalStateException(
     "Test $testId reached terminal status $status before it was ready for presentation",
 )
@@ -332,7 +333,7 @@ class ConformanceInterface(
                 // then blames the wrong thing ("not ready for presentation"). Fail immediately and
                 // name the status actually reached.
                 if (testRunInfo.status in TERMINAL_STATUSES) {
-                    throw SuiteReachedTerminalBeforeReady(testId, testRunInfo.status)
+                    throw SuiteReachedTerminalBeforeReady(testId, testRunInfo.status, testRunInfo.result)
                 }
             } else {
                 if (testRunInfo.status in TERMINAL_STATUSES) {

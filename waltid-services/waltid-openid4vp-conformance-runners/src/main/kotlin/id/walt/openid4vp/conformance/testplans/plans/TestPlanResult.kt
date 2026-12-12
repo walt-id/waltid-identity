@@ -38,6 +38,8 @@ data class TestPlanResult(
     val expected: ExpectedModuleOutcome? = null,
     /** Harness prerequisite that prevented completion; never a fabricated suite verdict. */
     val blockerReason: String? = null,
+    /** Required wallet action for VP modules. Null for results owned by other runners. */
+    val expectedWalletStatus: String? = null,
 ) {
     val passed: Boolean
         get() = blockerReason == null && (errorMessage == null && expected?.let {

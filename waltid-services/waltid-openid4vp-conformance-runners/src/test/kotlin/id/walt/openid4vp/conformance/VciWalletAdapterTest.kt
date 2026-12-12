@@ -26,6 +26,7 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -215,12 +216,71 @@ class VciWalletAdapterTest {
         }
     }
 
-    private suspend fun withAdapter(deferredTimeoutMillis: Long = 55_000, block: suspend (HttpServer, HttpClient, String) -> Unit) {
+    @Test
+    fun batchRequiresTwoDistinctStoredIdsForImmediateAndDeferredIssuance() = runBlocking<Unit> {
+        data class Case(
+            val initialIds: String,
+            val polledIds: String?,
+            val expected: HttpStatusCode,
+            val initialStatus: Int = 200,
+        )
+        val cases = listOf(
+            Case("[]", null, HttpStatusCode.BadRequest),
+            Case("""["a"]""", null, HttpStatusCode.BadRequest),
+            Case("""["a","a"]""", null, HttpStatusCode.BadRequest),
+            Case("""["a","b"]""", null, HttpStatusCode.OK),
+            Case("[]", "[]", HttpStatusCode.BadRequest),
+            Case("[]", """["a"]""", HttpStatusCode.BadRequest),
+            Case("[]", """["a","a"]""", HttpStatusCode.BadRequest),
+            Case("[]", """["a","b"]""", HttpStatusCode.OK),
+            Case("""["a"]""", """["a"]""", HttpStatusCode.BadRequest),
+            Case("""["a"]""", """["b"]""", HttpStatusCode.OK),
+            Case("""["a"]""", """["b"]""", HttpStatusCode.OK, initialStatus = 409),
+        )
+        for ((initialIds, polledIds, expected, initialStatus) in cases) {
+            withAdapter(batchHolderKeyIds = listOf("holder-a", "holder-b")) { backend, client, endpoint ->
+                val requestedBody = java.util.concurrent.atomic.AtomicReference<String>()
+                val received = AtomicBoolean()
+                val polls = AtomicInteger()
+                backend.createContext("/wallet/test/credentials/receive") { exchange ->
+                    when (exchange.requestURI.path) {
+                        "/wallet/test/credentials/receive/resolve-offer" ->
+                            exchange.json(200, """{"credentialConfigurationIds":["config"]}""")
+                        "/wallet/test/credentials/receive" -> {
+                            requestedBody.set(exchange.requestBody.readBytes().decodeToString())
+                            received.set(true)
+                            exchange.json(initialStatus, """{"credentialIds":$initialIds}""")
+                        }
+                        "/wallet/test/credentials/receive/deferred" ->
+                            exchange.json(200, if (received.get() && polledIds != null) """[{"id":"new"}]""" else "[]")
+                        "/wallet/test/credentials/receive/deferred/new" -> {
+                            polls.incrementAndGet()
+                            exchange.json(200, """{"type":"stored","credentialIds":$polledIds}""")
+                        }
+                        else -> exchange.json(404, "{}")
+                    }
+                }
+                backend.start()
+                val result = client.post(endpoint) { parameter("credential_offer", OFFER) }
+                val selections = Json.parseToJsonElement(requestedBody.get()).jsonObject.getValue("credentials").jsonArray
+                val keys = selections.single().jsonObject.getValue("holderBindings").jsonArray
+                assertEquals(listOf("holder-a", "holder-b"), keys.map { it.jsonObject.getValue("keyId").jsonPrimitive.content })
+                assertEquals(if (polledIds == null) 0 else 1, polls.get())
+                assertEquals(expected, result.status, "Initial $initialIds, deferred $polledIds")
+            }
+        }
+    }
+
+    private suspend fun withAdapter(
+        deferredTimeoutMillis: Long = 55_000,
+        batchHolderKeyIds: List<String> = emptyList(),
+        block: suspend (HttpServer, HttpClient, String) -> Unit,
+    ) {
         val backend = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val port = ServerSocket(0).use { it.localPort }
         val adapter = VciWalletConformanceAdapter(
             walletApiUrl = "http://127.0.0.1:${backend.address.port}", adapterPort = port, walletId = "test",
-            deferredTimeoutMillis = deferredTimeoutMillis)
+            deferredTimeoutMillis = deferredTimeoutMillis, batchHolderKeyIds = batchHolderKeyIds)
         HttpClient().use { client ->
             try {
                 adapter.start(client)

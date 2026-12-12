@@ -401,7 +401,7 @@ src/main/kotlin/id/walt/openid4vp/conformance/testplans/plans/
 │   ├── wallet/
 │   │   ├── VciWalletSdJwtDpop.kt                                      ✅
 │   │   ├── VciWalletMdocDpop.kt                                       ✅
-│   │   └── VciWalletSdJwtHaip.kt                                      ⚠️
+│   │   └── VciWalletHaip.kt                                      ⚠️
 │   └── issuer/
 │       └── Oid4vciIssuerVariantPlan.kt                                 ⚠️
 └── vp/

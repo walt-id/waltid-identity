@@ -61,9 +61,10 @@ The VCI wallet runner rejects module/variant slices in full-plan mode.
 Ordinary CI retains its existing selection, including deferred and FAPI skips.
 Explicitly selected checks can exercise those modules independently.
 
-Run from the Unified build checkout after configuring the role's service setup
-from [VP-VERIFIER.md](VP-VERIFIER.md), [VP-WALLET.md](VP-WALLET.md), or
-[VCI-WALLET.md](VCI-WALLET.md):
+Run from the Unified build checkout. For verifier runs, point the HTTPS tunnel
+or reverse proxy at local port 7003 and let the Gradle task start verifier-api2.
+Starting verifier-api2 separately on that port can prevent the task from binding.
+For wallet runs, see [VP-WALLET.md](VP-WALLET.md) or [VCI-WALLET.md](VCI-WALLET.md).
 
 ```sh
 CONFORMANCE_REQUIRED=true \
@@ -106,7 +107,9 @@ Only completed suite `PASSED` results with the expected observed product outcome
 qualify as executed passes. Warnings, review requirements and blockers are counted
 separately from failures, remain unaccepted, and prevent successful qualification.
 Empty/unavailable/all-skipped runs cannot qualify. Suite-declared inapplicability
-remains visible.
+remains visible. The summary counts final module verdicts. Individual test logs
+can contain warning or review entries even when the summary has zero final
+`WARNING` or `REVIEW` verdicts.
 
 Old hardcoded VP exclusions are not inherited. Verifier status checks retain
 signature validation; revoked-credential rejection counts as revocation coverage
@@ -120,8 +123,11 @@ follow-ups; do not weaken validation or acceptance to make a gap run green.
 
 ## Wallet driver and ordinary CI behavior
 
-VCI batch modules request two distinct stored holder copies; other modules request
-one. Deferred progress resumes only handles created by the current offer, respecting
+VCI batch modules request two holder copies per selected configuration. The
+driver confirms two distinct stored credential IDs per requested pair before
+reporting batch success. This applies to immediate and deferred issuance. The
+driver accumulates IDs from the initial result and subsequent deferred responses.
+Deferred progress resumes only handles created by the current offer, respecting
 updated intervals and never redeeming the single-use grant again. An adapter-owned
 polling deadline returns a failed claim; parent cancellation propagates.
 

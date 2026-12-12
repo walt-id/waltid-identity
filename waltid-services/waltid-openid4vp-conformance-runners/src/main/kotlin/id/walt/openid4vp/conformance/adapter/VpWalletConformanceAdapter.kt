@@ -80,7 +80,7 @@ class VpWalletConformanceAdapter(
             println("[Adapter] Wallet refused the request: ${response.status} $error")
             // A wallet that rejects a malformed request is the expected outcome of the suite's
             // negative modules, so surface it rather than turning it into an adapter failure.
-            call.respondText(error, ContentType.Application.Json, HttpStatusCode.BadRequest)
+            call.respondText(error, ContentType.Application.Json, response.status)
             return
         }
 

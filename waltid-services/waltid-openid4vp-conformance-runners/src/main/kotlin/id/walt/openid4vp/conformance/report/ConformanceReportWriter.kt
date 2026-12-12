@@ -150,6 +150,9 @@ object ConformanceReportWriter {
         val mode = ConformanceExecutionMode.current
         val entries = results.map { result ->
             val accepted = result.isAccepted(expectRejection, mode)
+            val walletMismatch = result.expectedWalletStatus?.takeIf { it != result.walletStatus }?.let { expected ->
+                "Expected wallet outcome $expected, observed ${result.walletStatus ?: "none"}"
+            }
             Entry(
                 name = result.testName.takeIf { it != "unknown" } ?: result.conformanceTestId,
                 status = when {
@@ -167,10 +170,12 @@ object ConformanceReportWriter {
                     else -> "failed"
                 },
                 suiteResult = result.conformanceResult,
-                suiteStatus = result.conformanceStatus ?: result.walletStatus ?: result.verifierStatus?.name,
+                suiteStatus = result.conformanceStatus ?: if (role == Role.VP_WALLET) null
+                    else result.walletStatus ?: result.verifierStatus?.name,
                 testId = result.conformanceTestId.takeIf { it != "N/A" },
                 logUrl = logUrl(conformanceHost, conformancePort, result.conformanceTestId),
-                error = result.blockerReason ?: result.skipReason ?: result.message.takeIf { !accepted },
+                error = result.blockerReason ?: result.skipReason ?:
+                    (result.errorMessage ?: walletMismatch ?: result.message).takeUnless { accepted },
                 accepted = accepted,
                 executionMode = mode.value.takeIf { mode == ConformanceExecutionMode.FULL_PLAN },
                 verifierStatus = result.verifierStatus?.name,
@@ -263,6 +268,12 @@ fun TestPlanResult.isAccepted(
     mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
 ): Boolean {
     if (blockerReason != null) return false
+    if (expectedWalletStatus != null) {
+        val suitePassed = conformanceResult == "PASSED" ||
+            (mode == ConformanceExecutionMode.CI && conformanceResult in setOf("WARNING", "REVIEW"))
+        return conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
+            errorMessage == null && conformanceStatus == "FINISHED" && suitePassed && walletStatus == expectedWalletStatus
+    }
     if (mode == ConformanceExecutionMode.FULL_PLAN) {
         if (skipReason != null) return skipReason.startsWith("Not applicable to this variant:")
         return conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&

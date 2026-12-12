@@ -276,7 +276,8 @@ class VciWalletConformanceAdapter(
                 val initial = service.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback))
                 stage = "finish issuance"
                 val outcome = completeSessionIssuance(initial, deferredTimeoutMillis) { id -> service.resumeDeferred(id) }
-                val observed = VciWalletSdkResult.from(outcome)
+                val requestedCount = if (batch) batchHolderKeyIds.size * session.offer.credentials.size else 1
+                val observed = VciWalletSdkResult.from(outcome, requestedCount)
                 call.respondText(Json.encodeToString(observed), ContentType.Application.Json,
                     if (observed.status == "STORED") HttpStatusCode.OK else HttpStatusCode.BadRequest)
             } finally {
@@ -472,7 +473,8 @@ class VciWalletConformanceAdapter(
                 }.toString()
             )
         }
-        return finishIssuance(client, response, existingDeferred)
+        return finishIssuance(client, response, existingDeferred,
+            if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
     }
 
     /**
@@ -531,18 +533,18 @@ class VciWalletConformanceAdapter(
             val url = "$walletApiUrl/wallet/$walletId/credentials/receive"
             println("[VCI Adapter] POST $url")
 
-            val selections = if (batchHolderKeyIds.isEmpty()) null else {
+            val configurationIds = if (!requestBatch) emptyList() else {
                 val resolved = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/resolve-offer") {
                     contentType(ContentType.Application.Json)
                     setBody(buildOfferSource(offer).toString())
                 }
                 check(resolved.status.isSuccess()) { "resolve-offer ${resolved.status}: ${resolved.bodyAsText()}" }
-                batchSelections(Json.parseToJsonElement(resolved.bodyAsText()).jsonObject
-                    .getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content })
+                Json.parseToJsonElement(resolved.bodyAsText()).jsonObject
+                    .getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content }
             }
             val requestBody = buildJsonObject {
                 buildOfferRequest(offer).entries.forEach { (key, value) -> put(key, value) }
-                selections?.let { put("credentials", it) }
+                if (requestBatch) put("credentials", batchSelections(configurationIds))
             }
             val existingDeferred = deferredHandles(client).keys
             val response = client.post(url) {
@@ -550,7 +552,8 @@ class VciWalletConformanceAdapter(
                 setBody(requestBody.toString())
             }
 
-            finishIssuance(client, response, existingDeferred)
+            finishIssuance(client, response, existingDeferred,
+                if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -572,6 +575,7 @@ class VciWalletConformanceAdapter(
         client: HttpClient,
         response: io.ktor.client.statement.HttpResponse,
         existingDeferred: Set<String>,
+        requestedCount: Int,
     ): ClaimResult {
         val body = response.bodyAsText()
         // A released response may be 409 when deferred progress cannot fit its old wire shape.
@@ -579,12 +583,17 @@ class VciWalletConformanceAdapter(
             return ClaimResult(false, "Status ${response.status}: $body")
         }
         val pending = deferredHandles(client).filterKeys { it !in existingDeferred }.toMutableMap()
-        if (pending.isEmpty()) {
-            if (!response.status.isSuccess()) return ClaimResult(false, body)
-            val outcome = Json.parseToJsonElement(body) as? JsonObject
-            return if (outcome?.hasStoredCredentialIds() == true) ClaimResult(true, body)
-            else ClaimResult(false, "No credentials were stored")
+        if (pending.isEmpty() && !response.status.isSuccess()) return ClaimResult(false, body)
+        val initial = if (response.status.isSuccess()) Json.parseToJsonElement(body)
+            else runCatching { Json.parseToJsonElement(body) }.getOrNull()
+        val stored = (initial as? JsonObject)?.storedIds("credentialIds").orEmpty().toMutableSet()
+        fun completed(message: String): ClaimResult = when {
+            stored.isEmpty() -> ClaimResult(false, "No credentials were stored")
+            requestedCount < 1 || stored.size < requestedCount ->
+                ClaimResult(false, "Expected $requestedCount distinct stored credentials, got ${stored.size}")
+            else -> ClaimResult(true, message)
         }
+        if (pending.isEmpty()) return completed(body)
         return withTimeoutOrNull(deferredTimeoutMillis) {
             while (pending.isNotEmpty()) {
                 val (id, handle) = pending.entries.first()
@@ -596,12 +605,15 @@ class VciWalletConformanceAdapter(
                 val outcome = Json.parseToJsonElement(resumed.bodyAsText()).jsonObject
                 when (outcome["type"]?.jsonPrimitive?.contentOrNull) {
                     "stored" -> {
-                        if (!outcome.hasStoredCredentialIds()) {
+                        val ids = outcome.storedIds("credentialIds")
+                        if (ids.isEmpty()) {
                             return@withTimeoutOrNull ClaimResult(false, "No credentials were stored by deferred issuance")
                         }
+                        stored.addAll(ids)
                         pending.remove(id)
                     }
                     "deferred" -> {
+                        stored.addAll(outcome.storedIds("storedCredentialIds"))
                         pending.remove(id)
                         outcome.getValue("credentials").jsonArray.forEach { element ->
                             val next = element.jsonObject
@@ -611,13 +623,16 @@ class VciWalletConformanceAdapter(
                     else -> return@withTimeoutOrNull ClaimResult(false, "Deferred issuance did not store credentials: ${outcome["type"]}")
                 }
             }
-            ClaimResult(true, "Deferred credentials stored")
+            completed("Deferred credentials stored")
         } ?: ClaimResult(false, "Deferred issuance exceeded polling budget")
     }
 
-    private fun JsonObject.hasStoredCredentialIds(): Boolean {
-        val ids = get("credentialIds") as? JsonArray ?: return false
-        return ids.isNotEmpty() && ids.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }
+    private fun JsonObject.storedIds(field: String): List<String> {
+        val ids = get(field) as? JsonArray ?: return emptyList()
+        return ids.map { id ->
+            require(id is JsonPrimitive && id.isString && id.content.isNotBlank()) { "Invalid stored credential ID" }
+            id.content
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -844,8 +859,11 @@ internal data class VciWalletSdkResult(val status: String, val errorCode: String
             else -> VciWalletSdkResult("ERROR")
         }
 
-        fun from(outcome: WalletIssuanceOutcome?): VciWalletSdkResult = when (outcome) {
-            is WalletIssuanceOutcome.Stored -> VciWalletSdkResult(if (outcome.credentialIds.isNotEmpty()) "STORED" else "ERROR")
+        fun from(outcome: WalletIssuanceOutcome?, requestedCount: Int = 1): VciWalletSdkResult = when (outcome) {
+            is WalletIssuanceOutcome.Stored -> VciWalletSdkResult(
+                if (requestedCount > 0 && outcome.credentialIds.filter(String::isNotBlank).toSet().size >= requestedCount)
+                    "STORED" else "ERROR"
+            )
             is WalletIssuanceOutcome.Failed -> VciWalletSdkResult("REJECTED", outcome.error.code.name)
             else -> VciWalletSdkResult("ERROR")
         }
