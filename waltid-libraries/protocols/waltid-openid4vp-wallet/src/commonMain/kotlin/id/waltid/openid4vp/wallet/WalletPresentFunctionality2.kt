@@ -170,6 +170,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver: CredentialPresentationKeyResolver? = null,
         clock: Clock = Clock.System,
     ): String {
+        require(!authorizationRequest.hasForbiddenDirectPostRedirect()) { "A direct post request must omit redirect_uri" }
         requireCurrentPresentationReview()
         val requireCurrentPayment = paymentDeadlineCheck(authorizationRequest, clock)
         val vpTokenMapContents = mutableMapOf<String, JsonArray>()
@@ -348,7 +349,8 @@ object WalletPresentFunctionality2 {
      * present). For `direct_post` and `direct_post.jwt`, the rejection is transmitted to the
      * verifier's `response_uri` and the verifier's acknowledgement is returned. OpenID4VP 1.0
      * permits an unencrypted error response for `direct_post.jwt` when the Wallet cannot generate
-     * the encrypted response.
+     * the encrypted response. Use the resolved-request overload to report a direct post request
+     * containing a forbidden `redirect_uri`.
      */
     suspend fun walletRejectHandling(
         authorizationRequest: AuthorizationRequest,
@@ -365,6 +367,9 @@ object WalletPresentFunctionality2 {
         error: String,
         errorDescription: String? = null,
     ): Result<WalletPresentResult> = runCatching {
+        require(!authorizationRequest.hasForbiddenDirectPostRedirect()) {
+            "Reporting a direct post request with redirect_uri requires an authenticated response_uri"
+        }
         val responseMode = authorizationRequest.walletResponseMode()
         val errorParameters = buildErrorResponseParameters(authorizationRequest, error, errorDescription)
         val responseUri = authorizationRequest.responseUri
@@ -383,6 +388,41 @@ object WalletPresentFunctionality2 {
 
             null -> throw IllegalArgumentException("Missing response mode from AuthorizationRequest")
         }
+    }
+
+    /**
+     * Rejects a request using the destination binding and effective client metadata retained by
+     * [AuthorizationRequestResolver].
+     * OpenID4VP 1.0 §8.2 requires `invalid_request` when direct post includes `redirect_uri`.
+     * That error is encrypted in `direct_post.jwt`; if encryption fails, it remains local.
+     */
+    suspend fun walletRejectHandling(
+        resolvedAuthorizationRequest: ResolvedAuthorizationRequest,
+        error: String,
+        errorDescription: String? = null,
+    ): Result<WalletPresentResult> = runCatching {
+        PresentationRequestValidator.requireErrorResponseCanBeSent(resolvedAuthorizationRequest)
+        val request = resolvedAuthorizationRequest.authorizationRequest
+        if (!request.hasForbiddenDirectPostRedirect()) {
+            return@runCatching walletRejectHandling(request, error, errorDescription).getOrThrow()
+        }
+
+        val responseUri = requireNotNull(request.responseUri)
+        val parameters = if (request.responseMode == OpenID4VPResponseMode.DIRECT_POST_JWT) {
+            val encryption = requireNotNull(ResponseEncryption.resolveCrypto2(resolvedAuthorizationRequest))
+            val payload = buildJsonObject {
+                put("error", OID4VPErrorCode.INVALID_REQUEST.code)
+                request.state?.let { put("state", it) }
+            }
+            val jwe = encryptDirectPostResponse(payload, encryption.recipientPublicKey, encryption.contentEncryption)
+            parametersOf("response", jwe)
+        } else {
+            buildErrorResponseParameters(request, OID4VPErrorCode.INVALID_REQUEST.code, errorDescription = null)
+        }
+        currentCoroutineContext().ensureActive()
+        postFormResponse(responseUri, parameters)
+    }.onFailure { error ->
+        if (error is CancellationException) throw error
     }
 
     private fun buildErrorResponseParameters(
@@ -538,8 +578,15 @@ object WalletPresentFunctionality2 {
         requestUriPostWalletMetadata = requestUriPostWalletMetadata,
     ).authorizationRequest
 
-    private fun validateAuthorizationRequest(resolved: ResolvedAuthorizationRequest) {
+    private fun validateAuthorizationRequest(
+        resolved: ResolvedAuthorizationRequest,
+        allowDirectPostErrorResponse: Boolean = false,
+    ) {
         val request = resolved.authorizationRequest
+        if (request.hasForbiddenDirectPostRedirect()) {
+            require(allowDirectPostErrorResponse) { "A direct post request must omit redirect_uri" }
+            return // PresentationRequestValidator will validate the error response destination.
+        }
         require(!request.clientId.isNullOrBlank()) { "Authorization Request client_id is required" }
         require(!request.nonce.isNullOrBlank()) { "Authorization Request nonce is required" }
         require(request.dcqlQuery != null) {
@@ -904,6 +951,7 @@ object WalletPresentFunctionality2 {
         clientMetadata: ClientMetadata?,
         clock: Clock,
     ): Result<WalletPresentResult> = runCatching {
+        require(!authorizationRequest.hasForbiddenDirectPostRedirect()) { "A direct post request must omit redirect_uri" }
         val requireCurrentPayment = paymentDeadlineCheck(authorizationRequest, clock)
         // Infer response_mode from response_type if not explicitly set
         if (authorizationRequest.responseMode == null) {
@@ -1011,6 +1059,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String,
         legacyFallbackCallback: (suspend (Url) -> Result<JsonElement>)?,
         requestUriPostWalletMetadata: String?,
+        allowDirectPostErrorResponse: Boolean = false,
     ): ResolvedAuthorizationRequest = try {
         resolveAuthorizationRequestObject(
             presentationRequestUrl,
@@ -1018,7 +1067,7 @@ object WalletPresentFunctionality2 {
             clientIdTrustConfiguration,
             expectedRequestObjectAudience,
             requestUriPostWalletMetadata,
-        ).also(::validateAuthorizationRequest)
+        ).also { validateAuthorizationRequest(it, allowDirectPostErrorResponse) }
     } catch (cause: CancellationException) {
         throw cause
     } catch (cause: Exception) {
@@ -1066,6 +1115,8 @@ object WalletPresentFunctionality2 {
     private fun Url.isLegacyPresentationDefinitionRequest(): Boolean =
         !parameters.contains("request") &&
                 !parameters.contains("request_uri") &&
+                !(parameters.contains("response_uri") && parameters.contains("redirect_uri") &&
+                        parameters.getAll("response_mode").orEmpty().any { it.isDirectPostModeValue() }) &&
                 (
                         protocol.name == "mdoc-openid4vp" ||
                                 parameters.contains("presentation_definition") ||
@@ -1351,7 +1402,9 @@ object WalletPresentFunctionality2 {
 
         // Step 1: Resolve AuthorizationRequest. The strict resolver is always the primary path; the
         // legacy fallback is only reached from inside it, after resolution has failed.
-        val resolvedRequest = resolvedAuthorizationRequest ?: try {
+        val resolvedRequest = resolvedAuthorizationRequest?.also {
+            validateAuthorizationRequest(it, allowDirectPostErrorResponse = true)
+        } ?: try {
             val exactCapabilities = WalletPresentationFormatRegistry.capabilitiesFromKeys(
                 keys = listOfNotNull(holderCrypto2Key),
                 fallbackKeyTypes = setOfNotNull(holderKey?.keyType.takeIf { holderCrypto2Key == null }),
@@ -1367,13 +1420,13 @@ object WalletPresentFunctionality2 {
                 expectedRequestObjectAudience,
                 legacyFallbackCallback,
                 exactWalletMetadata,
+                allowDirectPostErrorResponse = true,
             )
         } catch (fallback: LegacyFallbackException) {
             return Result.success(
                 WalletPresentResult(transmissionSuccess = true, verifierResponse = fallback.result)
             )
         }
-        validateAuthorizationRequest(resolvedRequest)
         val authorizationRequest = resolvedRequest.authorizationRequest
 
         log.trace { "Wallet will try to present to AuthorizationRequest: $authorizationRequest" }
@@ -1398,7 +1451,7 @@ object WalletPresentFunctionality2 {
             if (validation.error.code == OID4VPErrorCode.INVALID_TRANSACTION_DATA) {
                 throw IllegalArgumentException(validation.error.message)
             }
-            return walletRejectHandling(authorizationRequest, validation.error.code)
+            return walletRejectHandling(resolvedRequest, validation.error.code.code)
         }
         val validatedTransactionData = (validation as PresentationRequestValidationResult.Valid).transactionData
 
