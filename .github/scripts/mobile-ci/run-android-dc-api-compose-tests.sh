@@ -19,7 +19,7 @@ fi
 
 test_status=0
 set +e
-python3 "$script_dir/with-android-dc-profiles.py" "$identity_dir/gradlew" -p "$identity_dir" \
+python3 "$script_dir/with-mobile-payment-profiles.py" android "$identity_dir/gradlew" -p "$identity_dir" \
   :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedProductionDebugAndroidTest \
   "${instrumentation_args[@]}" \
   --info

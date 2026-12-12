@@ -730,7 +730,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
     private func isolatedWalletEnvironment() -> [String: String] {
         [
             "WALLET_ID": "compose-ios-public-demo-\(UUID().uuidString)",
-            "TRANSACTION_DATA_PROFILES_URL": DemoBackend.transactionDataProfilesURL.absoluteString,
+            "TRANSACTION_DATA_PROFILES_URL": ProcessInfo.processInfo.environment["TRANSACTION_DATA_PROFILES_URL"]
+                ?? DemoBackend.transactionDataProfilesURL.absoluteString,
         ]
     }
 }

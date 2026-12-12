@@ -267,7 +267,8 @@ runs:
           test_build=(test -project iosApp.xcodeproj -scheme iosApp -configuration Debug
             -derivedDataPath /tmp/xcode-derived-compose "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false")
         fi
-        xcodebuild "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
+        python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/with-mobile-payment-profiles.py" ios \
+          xcodebuild "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -skip-testing:iosAppUITests/WalletProviderJourneyTests \
           -skip-testing:iosAppUITests/BatchIssuanceE2ETests \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testScaPaymentWithNativeAuthorization \
