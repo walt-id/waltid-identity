@@ -45,6 +45,9 @@ class Issuer2TestNotificationServer {
             post("/webhook/issuer2/{sessionId}") {
                 call.receiveUpdate()
             }
+            post("/webhook/unavailable") {
+                call.respond(HttpStatusCode.ServiceUnavailable)
+            }
         }
     }
 
@@ -76,6 +79,9 @@ class Issuer2TestNotificationServer {
     }
 
     fun webhookUrl(): String = "${getBaseUrl()}/webhook/issuer2"
+
+    /** Always answers 503, so deliveries retry and then dead-letter. */
+    fun unavailableWebhookUrl(): String = "${getBaseUrl()}/webhook/unavailable"
 
     fun getBaseUrl(): String = runBlocking {
         val connector = requireNotNull(testServer) { "Notification server is not started" }
