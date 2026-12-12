@@ -89,9 +89,13 @@ class PublicDemoBackendE2ETest {
     }
 
     private suspend fun verifyEudiIssuanceBeforeAndAfterRelaunch(context: Context, device: UiDevice, wallet: MobileWallet) {
+        var previousIds = wallet.credentialSummaries().map { it.id }.toSet()
         repeat(2) { index ->
-            if (index == 1) relaunchAndUnlock(context, device)
-            val previousIds = wallet.credentialSummaries().map { it.id }.toSet()
+            if (index == 1) {
+                relaunchAndUnlock(context, device)
+                assertEquals("Relaunch must retain every stored credential", previousIds,
+                    wallet.credentialSummaries().map { it.id }.toSet())
+            }
             val offer = EudiTestBackend.generateOffer()
             sendDeepLink(context, offer.offerUrl)
             assertReview(device, "wallet.offerAcceptButton")
@@ -102,7 +106,10 @@ class PublicDemoBackendE2ETest {
             assertTextVisibleAfterScrolling(device, listOf("Saved · 1"), "EUDI credential was not saved")
             clickByTag(device, "issuance-done")
             assertHome(device)
-            val added = wallet.credentialSummaries().map { it.id }.toSet() - previousIds
+            val storedIds = wallet.credentialSummaries().map { it.id }.toSet()
+            assertTrue("Issuance must retain existing credentials", storedIds.containsAll(previousIds))
+            val added = storedIds - previousIds
+            previousIds = storedIds
             assertEquals("EUDI issuance must add exactly one stored credential", 1, added.size)
             val credentialId = added.single()
             val card = "wallet.credentialCard.$credentialId"
