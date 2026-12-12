@@ -210,7 +210,6 @@ private suspend fun HttpClient.postFollowingRedirects(
     if (response.status.value in REDIRECT_STATUS_CODES) {
         val location = response.headers[HttpHeaders.Location]
         if (location != null) {
-            log.debug { "Following issuance authorization redirect" }
             check(isSameOrigin(url, location)) {
                 "Cross-origin redirect is not supported for wallet POST requests"
             }

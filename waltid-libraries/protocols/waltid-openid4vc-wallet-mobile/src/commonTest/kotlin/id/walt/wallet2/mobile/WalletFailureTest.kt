@@ -1,5 +1,8 @@
 package id.walt.wallet2.mobile
 
+import id.walt.errors.ClientStateConflictException
+import id.walt.wallet2.handlers.PresentationReviewChangedException
+import id.walt.wallet2.handlers.WalletSigningKeyUnavailableException
 import id.walt.webdatafetching.DataFetchingException
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetchingConfiguration
@@ -43,6 +46,9 @@ class WalletFailureTest {
         val diagnostic = "private issuer diagnostic"
         val failures = mapOf(
             CancellationException(diagnostic) to WalletFailure.cancelled,
+            WalletSigningKeyUnavailableException(diagnostic) to WalletFailure.invalidInput,
+            ClientStateConflictException(diagnostic) to WalletFailure.invalidInput,
+            PresentationReviewChangedException() to WalletFailure.presentationReviewChanged,
             HttpRequestTimeoutException("https://issuer.example", 2000L) to WalletFailure.timeout,
             DataFetchingException(diagnostic, IOException(diagnostic)) to WalletFailure.network,
             DataFetchingException(diagnostic, BlockedAddressException(diagnostic)) to WalletFailure.invalidInput,

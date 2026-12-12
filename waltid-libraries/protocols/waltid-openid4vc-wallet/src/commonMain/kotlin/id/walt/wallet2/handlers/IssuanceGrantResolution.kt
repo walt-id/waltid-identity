@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.walt.errors.ClientRequestException
 import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
@@ -58,7 +59,7 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
     if (failures.isNotEmpty()) {
         throw failures.values.firstOrNull { it !is DiscoveryException.Http || !it.missing } ?: failures.values.first()
     }
-    throw IllegalArgumentException("No usable issuance grant is supported by the advertised authorization servers")
+    throw ClientRequestException("No usable issuance grant is supported by the advertised authorization servers")
 }
 
 internal fun grantServers(

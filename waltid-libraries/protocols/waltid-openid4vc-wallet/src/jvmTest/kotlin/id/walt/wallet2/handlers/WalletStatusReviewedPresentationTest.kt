@@ -100,13 +100,14 @@ class WalletStatusReviewedPresentationTest {
             val policy = PaymentConsentPolicy(PaymentConsentResolver(emptyList()), emptyList())
             val review = WalletPresentationHandler.retainPresentationReview(wallet, selection, policy)
             assertEquals("Ada", review.claims.credentials.single().claims["given_name"]?.jsonPrimitive?.content)
-            assertFailsWith<PresentationReviewChangedException> {
+            val stale = assertFailsWith<PresentationReviewChangedException> {
                 WalletPresentationHandler.submitReviewedPresentation(wallet, review, registry, null) { event ->
                     // Only the input captured for execution changes. Later reads see the original again.
                     if (event == WalletSessionEvent.presentation_request_parsed) fixture.store.addCredential(replacement)
                     if (event == WalletSessionEvent.presentation_credentials_selected) fixture.store.addCredential(original)
                 }
             }
+            assertEquals(409, stale.status)
         } finally {
             WalletPresentationHandler.clearPreviews(wallet)
             wallet.closeCredentialStatusService()

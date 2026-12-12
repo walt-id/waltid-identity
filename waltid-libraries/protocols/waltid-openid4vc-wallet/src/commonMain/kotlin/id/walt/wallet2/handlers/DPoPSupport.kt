@@ -78,7 +78,7 @@ internal suspend fun usableDpopAlgorithms(
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        log.debug(error) { "Skipping DPoP: key '${keyMaterial.keyId}' has no crypto2 signing representation" }
+        log.debug { "Skipping DPoP because the signing key is unavailable (${error::class.simpleName})" }
         return null
     }
 
@@ -87,10 +87,7 @@ internal suspend fun usableDpopAlgorithms(
         key.selectJwsAlgorithm(advertised)
         advertised
     } catch (_: IllegalArgumentException) {
-        log.debug {
-            "Skipping DPoP: key '${keyMaterial.keyId}' cannot sign any advertised algorithm ($advertised); " +
-                "requesting a Bearer token instead"
-        }
+        log.debug { "Skipping DPoP because the signing key supports none of the advertised algorithms" }
         null
     }
 }

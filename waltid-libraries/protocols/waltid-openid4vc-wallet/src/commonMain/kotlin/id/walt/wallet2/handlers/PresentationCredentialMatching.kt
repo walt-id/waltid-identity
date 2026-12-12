@@ -1,8 +1,5 @@
 package id.walt.wallet2.handlers
 
-import id.walt.errors.ClientRequestException
-import id.walt.errors.ClientStateConflictException
-
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import id.walt.credentials.signatures.sdjwt.locatedDisclosures
@@ -13,6 +10,8 @@ import id.walt.dcql.DcqlMatchingContext
 import id.walt.dcql.RawDcqlCredential
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.SdJwtVcMeta
+import id.walt.errors.ClientRequestException
+import id.walt.errors.ClientStateConflictException
 import id.walt.sdjwt.metadata.type.ResolvedTypeMetadata
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
@@ -253,7 +252,6 @@ private suspend fun Wallet.holderKeyEligibleMatches(
             val stored = storedById[raw.id]
                 ?: throw ClientStateConflictException("Credential '${raw.id}' disappeared while checking holder-key eligibility")
             if (stored.credential !is MdocsCredential) {
-
                 true
             } else {
                 try {

@@ -2,6 +2,7 @@ package id.walt.wallet2.handlers
 
 import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.Signer
+import id.walt.errors.ClientStateConflictException
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.wallet2.consent.PreparedPaymentConsent
 import id.walt.wallet2.data.StoredCredential
@@ -97,4 +98,4 @@ internal suspend fun checkedPresentationInputs(
  *
  * @constructor Signals that the previous approval no longer covers this submission. Review again before retrying.
  */
-class PresentationReviewChangedException : IllegalStateException("Presentation changed. Review the updated selection before sharing.")
+class PresentationReviewChangedException : ClientStateConflictException("Presentation changed. Review the updated selection before sharing.")

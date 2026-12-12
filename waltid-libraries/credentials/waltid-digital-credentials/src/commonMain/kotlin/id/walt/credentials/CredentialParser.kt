@@ -161,7 +161,6 @@ object CredentialParser {
     }
 
     suspend fun handleMdocs(credential: String, base64: Boolean = false): Pair<CredentialDetectionResult, MdocsCredential> {
-
         val deviceResponseBytes = if (base64) credential.decodeFromBase64Url() else credential.hexToByteArray()
         val document = runCatching {
             val deviceResponse = coseCompliantCbor.decodeFromByteArray<DeviceResponse>(deviceResponseBytes)
@@ -213,7 +212,6 @@ object CredentialParser {
                 putJsonObject(namespace) {
                     val issuerSignedItems = issuerSignedList.entries.map { it.value }
                     issuerSignedItems.forEach { item: IssuerSignedItem ->
-
                         val serialized = runCatching {
                             item.elementValue.toSerializedJsonElement()
                         }.getOrElse {
@@ -222,7 +220,6 @@ object CredentialParser {
                                 it
                             )
                         }
-
 
                         put(item.elementIdentifier, serialized)
                     }
@@ -612,7 +609,6 @@ object CredentialParser {
             credential.matchesBase64Url() -> handleMdocs(credential, base64 = true)
 
             else -> throw IllegalArgumentException("Expected a JSON credential, JWT, SD-JWT or encoded mdoc")
-
         }
     }
 }

@@ -1,10 +1,9 @@
 package id.walt.wallet2.handlers
 
+import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.errors.ClientFacingError
 import id.walt.errors.ClientRequestException
 import id.walt.errors.HttpStatusError
-
-import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import io.ktor.http.Url
 import kotlinx.serialization.Serializable
@@ -94,10 +93,10 @@ class MissingPresentationPreviewException :
 /**
  * The requested transaction cannot be authorized. Stop submission.
  *
- * @constructor Supply a local explanation suitable for diagnosing invalid transaction data.
+ * @constructor Supply a client-safe explanation of the invalid transaction data.
  */
 class InvalidPresentationTransactionDataException(
-    /** Local failure detail. Keep private data out of protocol replies. */
+    /** Reason returned to the caller. Omit transaction values and internal diagnostics. */
     val reason: String,
 ) :
     ClientRequestException("Presentation request is invalid (invalid_transaction_data): $reason")

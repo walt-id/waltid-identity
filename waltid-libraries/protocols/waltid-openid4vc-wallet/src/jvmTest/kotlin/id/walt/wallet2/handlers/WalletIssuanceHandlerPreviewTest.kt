@@ -46,6 +46,17 @@ class WalletIssuanceHandlerPreviewTest {
     }
 
     @Test
+    fun rejectedCredentialRedirectKeepsBothAddressesPrivate() = runTest {
+        val request = FetchCredentialRequest(Url("$ISSUER/credential?private=original"), "token", "pid")
+        HttpClient(MockEngine {
+            respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, "https://other.example/?private=redirect"))
+        }) { followRedirects = false }.use { client ->
+            val failure = assertFailsWith<IllegalStateException> { requestCredential(request, client) }
+            assertEquals("Cross-origin redirect is not supported for wallet POST requests", failure.message)
+        }
+    }
+
+    @Test
     fun credentialCountCallbackRunsBeforeBatchPersistence() = runTest {
         val keys = InMemoryKeyStore()
         val holders = List(2) { JWKKey.generate(KeyType.secp256r1) }

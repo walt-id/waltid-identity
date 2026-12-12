@@ -4,7 +4,6 @@ import id.walt.errors.ClientFacingError
 import id.walt.errors.ClientRequestException
 import id.walt.errors.HttpStatusError
 import io.ktor.http.Url
-
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -146,7 +145,11 @@ data class ExchangeCodeRequest(
     val tokenRequestHeaders: Map<String, String> = emptyMap(),
 )
 
-/** No signing key is available. Supply a key or configure a wallet signing key before retrying. */
+/**
+ * No usable signing key is available. Supply a key or configure a wallet signing key before retrying.
+ *
+ * @constructor Describe the missing key without including private key material.
+ */
 class WalletSigningKeyUnavailableException(message: String) : ClientRequestException(message)
 
 /**

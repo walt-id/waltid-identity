@@ -2,18 +2,16 @@
 
 package id.walt.wallet2.handlers
 
-import id.walt.errors.ClientRequestException
-import id.walt.errors.ClientStateConflictException
-
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.status.CredentialStatusIssue
-
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.RawDcqlCredential
 import id.walt.dcql.RequiredCredentialUnavailableException
 import id.walt.dcql.models.DcqlQuery
+import id.walt.errors.ClientRequestException
+import id.walt.errors.ClientStateConflictException
 import id.walt.holderpolicies.HolderPolicy
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
@@ -99,7 +97,6 @@ value class PresentationPreviewHandle(
     /** Redacts the private token. */
     override fun toString(): String = "PresentationPreviewHandle(<redacted>)"
 }
-
 
 // ---------------------------------------------------------------------------
 // Handler
@@ -1071,7 +1068,11 @@ object WalletPresentationHandler {
         require(byId.size == records.size) { "A selected credential ID is ambiguous across stores" }
         val selection = selectFromSnapshot(wallet, query, records, useWalletCredentialIds = true)
         val selected = selection.matches.selectCredentialOptions(credentials, disclosures)
-        val key = requireNotNull(wallet.resolveKeyMaterial(keyId, setOf(KeyUsage.SIGN))) { "Presentation signing key is unavailable" }
+        val key = wallet.resolveKeyMaterial(keyId, setOf(KeyUsage.SIGN))
+        if (key == null) {
+            if (keyId != null) throw PresentationReviewChangedException()
+            throw WalletSigningKeyUnavailableException("Presentation signing key is unavailable")
+        }
         return PresentationInputs(key, did ?: wallet.defaultDid(), selection.copy(matches = selected), byId)
     }
 
@@ -1778,7 +1779,6 @@ object WalletPresentationHandler {
     }
 
     /**
-
      * @param capabilities resolved lazily: wallet metadata is only advertised when a `request_uri` is
      *   actually fetched, so a request carrying its object inline needs no signing key to be resolved.
      */
@@ -1899,7 +1899,6 @@ object WalletPresentationHandler {
     }
 
 }
-
 
 internal fun BuildVpTokenRequest.resolveSelectedCredentialOptions(): List<PresentationCredentialSelection> =
     resolveSelectedCredentialOptions(selectedCredentialOptions, selectedCredentialIds)

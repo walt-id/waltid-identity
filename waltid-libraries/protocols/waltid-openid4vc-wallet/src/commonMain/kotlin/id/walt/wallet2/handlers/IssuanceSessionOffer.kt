@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.walt.errors.ClientRequestException
 import id.waltid.openid4vci.wallet.DiscoveryException
 import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
@@ -84,6 +85,8 @@ private inline fun <T> discover(message: String, block: () -> T): T = try {
     throw error
 } catch (error: AuthorizationServerIssuerMismatchException) {
     throw error
+} catch (_: ClientRequestException) {
+    throw ClientRequestException(message)
 } catch (_: IllegalArgumentException) {
     throw IllegalArgumentException(message)
 } catch (_: IllegalStateException) {

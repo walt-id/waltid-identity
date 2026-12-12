@@ -11,6 +11,8 @@ import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.Signer
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.issuance.CredentialReceiptTrust
+import id.walt.errors.ClientRequestException
+import id.walt.errors.ClientStateConflictException
 import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.consent.PaymentConsentFixture
 import id.walt.credentials.CredentialParser
@@ -227,13 +229,34 @@ class WalletIssuanceSessionServiceTest {
             } else {
                 assertEquals(WalletIssuanceGrant.PRE_AUTHORIZED_CODE, dual.offer.grant)
                 assertNotNull(dual.offer.transactionCode)
+                assertFailsWith<ClientStateConflictException> { service.beginAuthorization(dual.id) }
+                assertNotNull(service.reviewOffer(dual.id))
             }
             for (offer in listOf(JsonObject(base - "grants"), JsonObject(base + ("grants" to JsonObject(emptyMap()))))) {
                 if (browser) assertEquals(WalletIssuanceGrant.AUTHORIZATION_CODE, service.start(template.copy(offerJson = offer)).offer.grant)
                 else assertFailsWith<IllegalArgumentException> { service.start(template.copy(offerJson = offer)) }
             }
         }
+    }
 
+    @Test
+    fun directReceiveExplainsWhenTheOfferNeedsBrowserAuthorization() = runTest {
+        client { request ->
+            when (request.url.toString()) {
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                AS_METADATA -> jsonResponse(authorizationServerMetadata())
+                else -> error("Only discovery is expected")
+            }
+        }.use { http ->
+            val failure = assertFailsWith<ClientRequestException> {
+                WalletIssuanceHandler.receiveCredentials(
+                    Wallet("wallet", staticKey = JWKKey.generate(KeyType.secp256r1)),
+                    ReceiveCredentialRequest(offerJson = authRequest().offerJson),
+                    httpClient = http,
+                )
+            }
+            assertEquals("This offer requires browser authorization", failure.message)
+        }
     }
 
     @Test
@@ -1432,7 +1455,8 @@ class WalletIssuanceSessionServiceTest {
 
         allReadable = true
         contacts.clear()
-        assertFailsWith<IllegalArgumentException> { resolver.start(preAuthorizedRequest()) }
+        val unsupported = assertFailsWith<ClientRequestException> { resolver.start(preAuthorizedRequest()) }
+        assertEquals(400, unsupported.status)
         assertEquals(servers, contacts)
     }
 
@@ -1575,7 +1599,8 @@ class WalletIssuanceSessionServiceTest {
         records.records[active.id] = active.copy(payload = processingPayload)
 
         val restored = WalletIssuanceSessionService(wallet, sessionStore = records, httpClient = client)
-        assertFailsWith<IssuanceOutcomeUncertainException> { restored.reviewOffer(session.id) }
+        val uncertain = assertFailsWith<IssuanceOutcomeUncertainException> { restored.reviewOffer(session.id) }
+        assertEquals(409, uncertain.status)
         val outcome = restored.continuePreAuthorized(session.id)
 
         assertEquals(

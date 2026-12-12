@@ -1,5 +1,7 @@
 package id.walt.wallet2.handlers
 
+import id.walt.errors.ClientStateConflictException
+
 /**
  * A retained offer and the authorization server selected during discovery.
  * Check the issuer and server relationship against your deployment before accepting.
@@ -34,7 +36,7 @@ class WalletIssuanceOfferReview internal constructor(
 }
 
 /** The offer is already claimed. Check its receipt before starting another exchange. */
-class IssuanceOutcomeUncertainException internal constructor() : IllegalStateException("Issuance is already claimed")
+class IssuanceOutcomeUncertainException internal constructor() : ClientStateConflictException("Issuance is already claimed")
 
 /** The wallet could not read the stored session. Keep the current review and try reading again. */
 class IssuanceSessionStorageException internal constructor(cause: Exception) :

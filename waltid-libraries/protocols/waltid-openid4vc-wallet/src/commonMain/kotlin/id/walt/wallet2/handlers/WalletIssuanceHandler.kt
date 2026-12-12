@@ -2,9 +2,6 @@
 
 package id.walt.wallet2.handlers
 
-import id.walt.errors.ClientRequestException
-
-
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.selectJwsAlgorithm
@@ -12,6 +9,7 @@ import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.did.dids.DidService
+import id.walt.errors.ClientRequestException
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
@@ -79,7 +77,6 @@ fun CredentialOfferSource.checkOfferSource() {
     if (offerUrl == null && offerJson == null) throw ClientRequestException("Either offerUrl or offerJson must be provided")
     if (offerUrl != null && offerJson != null) throw ClientRequestException("Only one of offerUrl or offerJson may be provided, not both")
 }
-
 
 internal fun attestationAssemblerForTokenMethods(
     methods: Set<String>?,
@@ -322,9 +319,8 @@ object WalletIssuanceHandler {
         )
 
         // 2. Reuse issuer metadata and offered configurations from that resolution.
-        val preAuthGrant = requireNotNull(effectiveResolvedOffer.preAuthorizedGrant) {
-            "This offer requires browser authorization"
-        }
+        val preAuthGrant = effectiveResolvedOffer.preAuthorizedGrant
+            ?: throw ClientRequestException("This offer requires browser authorization")
         val offer = effectiveResolvedOffer.offer
         val issuerMetadata = effectiveResolvedOffer.resolvedIssuerMetadata.metadata
         val offeredCredentials = effectiveResolvedOffer.offeredCredentials
@@ -334,7 +330,6 @@ object WalletIssuanceHandler {
         val selections = wallet.resolveCredentialSelections(request.credentials, offer.credentialConfigurationIds,
             issuerMetadata, keyMaterial, did)
         log.debug { "Offer contains ${offeredCredentials.size} credential(s)" }
-
 
         // 4. Request token
         val tokenEndpoint = asMetadata.tokenEndpoint
@@ -1244,7 +1239,6 @@ object WalletIssuanceHandler {
         val issuerMetadata = metadataResolver.resolveCredentialIssuerMetadata(credentialIssuerBaseUrl).metadata
         return metadataResolver.resolveIssuanceGrant(null, issuerMetadata).server
     }
-
 
     // ---------------------------------------------------------------------------
     // Authorization-code grant isolated steps

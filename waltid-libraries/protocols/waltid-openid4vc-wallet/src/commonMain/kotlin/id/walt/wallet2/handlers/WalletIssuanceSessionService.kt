@@ -1,8 +1,5 @@
 package id.walt.wallet2.handlers
 
-import id.walt.errors.ClientStateConflictException
-
-
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
@@ -13,6 +10,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.errors.ClientStateConflictException
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationSigningAlgorithms
@@ -1719,7 +1717,6 @@ class WalletIssuanceSessionService(
         keyMaterial.requireCrypto2SigningKey().selectJwsAlgorithm(algorithms)
         return algorithms
     }
-
 
     private fun WalletIssuanceOfferPreview.credentialName(configurationId: String): String? =
         credentials.firstOrNull { it.configurationId == configurationId }?.name

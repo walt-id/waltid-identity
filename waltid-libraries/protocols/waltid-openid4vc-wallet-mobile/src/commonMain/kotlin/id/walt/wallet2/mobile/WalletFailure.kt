@@ -3,6 +3,7 @@ package id.walt.wallet2.mobile
 import id.walt.crypto.exceptions.CryptoArgumentException
 import id.walt.crypto.exceptions.CryptoStateException
 import id.walt.crypto2.keys.KeyUseAuthorizationException
+import id.walt.errors.ClientStateConflictException
 import id.walt.wallet2.consent.PaymentConsentException
 import id.walt.wallet2.handlers.IssuanceOutcomeUncertainException
 import id.walt.wallet2.handlers.IssuanceSessionStorageException
@@ -33,7 +34,7 @@ public enum class WalletFailure(
     /** Display-safe fallback, independent of protocol bodies and provider exception messages. */
     public val userMessage: String,
 ) {
-    /** The request, argument or local review handle is invalid. */
+    /** The request, argument or review handle is invalid for the current wallet state. */
     invalidInput("The wallet request is invalid or has expired."),
     /** Request validation failed and the wallet could not report the protocol error safely. */
     presentationValidation("The request is invalid and the wallet cannot safely report it to the verifier."),
@@ -108,7 +109,8 @@ public enum class WalletFailure(
                 is BlockedAddressException, is IllegalArgumentException -> invalidInput
                 else -> internalFailure
             }
-            is IllegalArgumentException, is PreviewSessionException, is BlockedAddressException -> invalidInput
+            is IllegalArgumentException, is ClientStateConflictException,
+            is PreviewSessionException, is BlockedAddressException -> invalidInput
             else -> internalFailure
         }
     }
