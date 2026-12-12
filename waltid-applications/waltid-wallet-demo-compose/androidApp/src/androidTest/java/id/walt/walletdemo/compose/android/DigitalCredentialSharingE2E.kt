@@ -362,6 +362,7 @@ internal abstract class DigitalCredentialSharingE2E {
 
     private fun UiDevice.findEmptyStateDismissButton(): UiObject2? {
         val label = when {
+            hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("No ID found")) -> "Close"
             hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(EMPTY_SELECTOR_MESSAGE)) -> "Close"
             hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("Scan this QR code")) -> "Cancel"
             else -> return null
