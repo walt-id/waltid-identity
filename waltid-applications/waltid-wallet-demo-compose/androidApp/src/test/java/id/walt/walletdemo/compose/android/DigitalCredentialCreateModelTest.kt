@@ -334,7 +334,7 @@ class DigitalCredentialCreateModelTest {
             check(!failPreparation)
             return DigitalCredentialCreateClient.Offer("openid4vci-v1", session, WalletDemoHolderBinding("key"))
         }
-        override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceOutcome {
+        override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome {
             accepts++; this.code = code; this.selections = selections
             acceptGate?.await()
             return outcome
@@ -346,7 +346,7 @@ class DigitalCredentialCreateModelTest {
             if (++lookupAttempts == 1 && failFirstLookup) error("Store unavailable")
             return if (id == session.id) IssuanceReviewState.Accepted else IssuanceReviewState.Unavailable
         }
-        override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>?): WalletIssuanceAuthorization {
+        override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>): WalletIssuanceAuthorization {
             this.selections = selections
             if (failFirstAuthorization) {
                 failFirstAuthorization = false

@@ -45,13 +45,14 @@ class WalletApi2IssuanceOwnershipTest {
     }
 
     @Test
-    fun browserRetryReusesTheReviewedKeysAndDids() = runTest {
-        withFixture {
-            authorizationOffer = true
+    fun browserRetryLocksAndReusesReviewedHoldersForEitherGrant() = runTest {
+        for (authorization in listOf(false, true)) withFixture {
+            authorizationOffer = authorization
+            val endpoint = if (authorization) "authorization-url/batch" else "credentials/receive"
             beforeRequest = { request ->
-                if (request.url.encodedPath.endsWith("authorization-url/batch")) {
+                if (request.url.encodedPath.endsWith(endpoint)) {
                     beforeRequest = {}
-                    error("Temporary authorization failure")
+                    error("Temporary issuer failure")
                 }
             }
             val controller = WalletDemoController(
@@ -65,14 +66,24 @@ class WalletApi2IssuanceOwnershipTest {
             controller.state.first { it.acceptOfferEnabled }
             controller.updateIssuanceCopies("pid", 2)
             controller.acceptOffer()
-            assertTrue(controller.state.first { it.operation is WalletOperationState.Failed }.acceptOfferEnabled)
+            val retry = controller.state.first { it.operation is WalletOperationState.Failed }
+            assertTrue(retry.acceptOfferEnabled)
+            assertTrue(assertNotNull(retry.offerPreview).selectionLocked)
+            controller.updateIssuanceCopies("pid", 1)
+            assertEquals(2, controller.state.value.issuanceCopyCounts["pid"])
             controller.acceptOffer()
-            controller.state.first { it.authorizationRequestUrl != null }
+            if (authorization) {
+                controller.state.first { it.authorizationRequestUrl != null }
+                val saved = assertNotNull(WalletApi2BrowserSessionStore.loadPendingIssuance())
+                val holders = saved.credentials.single().holderBindings
+                assertEquals(listOf("key-1", "key-2"), holders.map { it.keyId })
+                assertEquals(listOf("did:jwk:key-1", "did:jwk:key-2"), holders.map { it.did })
+            } else {
+                val received = controller.state.first { it.issuanceReceipt != null }
+                assertEquals(listOf("credential-1", "credential-2"), received.lastReceivedCredentialIds)
+            }
             assertEquals(2, generatedKeys)
             assertEquals(2, requests.count { it.endsWith("/dids/create") })
-            val saved = assertNotNull(WalletApi2BrowserSessionStore.loadPendingIssuance())
-            assertEquals(listOf("key-1", "key-2"), saved.credentials.single().holderBindings.map { it.keyId })
-            assertEquals(listOf("did:jwk:key-1", "did:jwk:key-2"), saved.credentials.single().holderBindings.map { it.did })
         }
     }
 
@@ -87,6 +98,7 @@ class WalletApi2IssuanceOwnershipTest {
             pause.release.complete(Unit)
             assertTrue(pending.await().isFailure)
             assertNull(wallet.pendingAuthorizationIssuance())
+            assertEquals(IssuanceReviewState.Unavailable, wallet.issuanceReviewState(session))
             assertFailsWith<IllegalStateException> { wallet.beginAuthorizationIssuance(session, copies()) }
             assertTrue(deletedKeys.isEmpty(), "Accepted keys may already be in use and must be retained")
         }
@@ -177,6 +189,7 @@ class WalletApi2IssuanceOwnershipTest {
             assertEquals(listOf("key-1", "key-2"), deletedKeys)
             assertEquals(listOf("did:jwk:key-1"), deletedDids)
             assertEquals(1, error.suppressedExceptions.size)
+            assertEquals(IssuanceReviewState.Editable, wallet.issuanceReviewState(session))
             assertTrue(receiveBodies.isEmpty())
         }
     }

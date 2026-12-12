@@ -1278,19 +1278,15 @@ class WalletDemoController(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                if (session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning) {
+                val retained = issuanceSession.value
+                if (!preview.awaitingSigning && retained?.session == session) {
                     val state = readIssuanceReviewState { wallet.issuanceReviewState(session.id) }
                     currentCoroutineContext().ensureActive()
-                    if (issuanceSession.value != active) return@launch
-                    if (state == IssuanceReviewState.Unavailable) {
-                        if (!issuanceSession.compareAndSet(active, null)) return@launch
-                        updateIfCurrent(request, WalletOperationState.Receiving) { it.copy(offerPreview = null) }
-                        runCatching { wallet.cancelIssuance(session.id) }
-                    } else {
-                        updateIfCurrent(request, WalletOperationState.Receiving) {
-                            it.copy(offerPreview = preview.copy(selectionLocked = state != IssuanceReviewState.Editable))
-                        }
-                    }
+                    val review = if (state == IssuanceReviewState.Unavailable) null
+                        else preview.copy(selectionLocked = state != IssuanceReviewState.Editable)
+                    if (!issuanceSession.compareAndSet(retained, review?.let { ActiveIssuance(session) })) return@launch
+                    updateIfCurrent(request, WalletOperationState.Receiving) { it.copy(offerPreview = review) }
+                    if (review == null) runCatching { wallet.cancelIssuance(session.id) }
                 }
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.withFailedOperation(WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error), WalletDemoTab.Receive)

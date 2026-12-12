@@ -69,13 +69,13 @@ private class MockDemoWallet : DemoWallet {
         ),
     )
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization =
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
         WalletDemoIssuanceAuthorization("https://issuer.example/authorize")
 
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome {
         val offered = listOf(
             WalletDemoCredential(
@@ -111,7 +111,7 @@ private class MockDemoWallet : DemoWallet {
             ),
         )
         val configurations = listOf("MockCredential", "DefaultCardCredential").zip(offered).toMap()
-        val issued = requireNotNull(credentials).flatMap { selection ->
+        val issued = credentials.flatMap { selection ->
             val template = configurations.getValue(selection.credentialConfigurationId)
             val holders = when (val choice = selection.holders) {
                 is WalletDemoCredentialHolders.Existing -> choice.bindings

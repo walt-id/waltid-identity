@@ -5069,8 +5069,8 @@ private class FakeDemoWallet(
         return reviewState
     }
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization {
-        credentials?.let { receivedIssuanceSelections += it }
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization {
+        receivedIssuanceSelections += credentials
         authorizationFailure?.let {
             authorizationFailure = null
             throw it
@@ -5081,10 +5081,10 @@ private class FakeDemoWallet(
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome {
         receiveCalls += 1
-        credentials?.let { receivedIssuanceSelections += it }
+        receivedIssuanceSelections += credentials
         receivedTxCodes += transactionCode
         if (ignoreReceiveCancellation) {
             withContext(NonCancellable) { receiveGate?.await() }

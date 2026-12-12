@@ -9,6 +9,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoCredentialSelection
 import id.walt.walletdemo.compose.logic.WalletDemoHolderBinding
 import id.walt.walletdemo.compose.logic.WalletDemoDeferredCredential
 import id.walt.walletdemo.compose.logic.DemoWallet
+import id.walt.walletdemo.compose.logic.IssuanceReviewState
 import id.walt.walletdemo.compose.logic.WalletDemoBootstrapResult
 import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceAuthorization
@@ -134,11 +135,16 @@ internal class WalletApi2DemoWallet(
         )
     }
 
+    override suspend fun issuanceReviewState(sessionId: String): IssuanceReviewState = useWallet {
+        val session = issuanceSessions[sessionId] ?: return@useWallet IssuanceReviewState.Unavailable
+        if (session.credentials == null) IssuanceReviewState.Editable else IssuanceReviewState.Accepted
+    }
+
     override suspend fun beginAuthorizationIssuance(
         sessionId: String,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceAuthorization = withIssuance(sessionId) { session ->
-        val selections = prepareSelections(sessionId, requireNotNull(credentials))
+        val selections = prepareSelections(sessionId, credentials)
         val configurationIds = selections.map { it.credentialConfigurationId }
         val result = client.authorizationUrl(walletId, session.offerUrl, session.redirectUri, configurationIds)
         check(result.credentialConfigurationIds.toSet() == configurationIds.toSet()) { "Authorization changed the selected configurations" }
@@ -158,9 +164,9 @@ internal class WalletApi2DemoWallet(
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome = withIssuance(sessionId) { session ->
-        val selections = prepareSelections(sessionId, requireNotNull(credentials))
+        val selections = prepareSelections(sessionId, credentials)
         val result = client.receivePreAuthorized(
             walletId = walletId,
             offerUrl = session.offerUrl,

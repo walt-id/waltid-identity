@@ -1386,7 +1386,7 @@ class WalletDemoAppTestScenarios(
         val backing = WalletUiTestWallet(transactionCodeRequired = true, credentialsAfterReceive = listOf(sampleCredential))
         val wallet = object : DemoWallet by backing {
             override suspend fun continuePreAuthorizedIssuance(
-                sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>?,
+                sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>,
             ): WalletDemoIssuanceOutcome {
                 check(transactionCode == "123456") { "The transaction code is incorrect" }
                 return backing.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials)
@@ -2473,13 +2473,13 @@ internal class WalletUiTestWallet(
         )
     }
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization =
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
         WalletDemoIssuanceAuthorization("https://issuer.example/authorize")
 
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome {
         receivedOfferUrl = issuanceSources[sessionId]
         receivedSelections = credentials

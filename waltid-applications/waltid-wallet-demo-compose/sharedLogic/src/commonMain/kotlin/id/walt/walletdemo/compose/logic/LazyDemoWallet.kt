@@ -69,14 +69,14 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
         wallet().startIssuance(offerUrl, redirectUri)
 
     override suspend fun issuanceReviewState(sessionId: String) = wallet().issuanceReviewState(sessionId)
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?) =
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>) =
         wallet().beginAuthorizationIssuance(sessionId, credentials)
 
     override suspend fun approveSigning(sessionId: String) = wallet().approveSigning(sessionId)
     override suspend fun declineSigning(sessionId: String) = wallet().declineSigning(sessionId)
     override suspend fun listDeferredIssuance() = wallet().listDeferredIssuance()
 
-    override suspend fun continuePreAuthorizedIssuance(sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>?) =
+    override suspend fun continuePreAuthorizedIssuance(sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>) =
         wallet().continuePreAuthorizedIssuance(sessionId, transactionCode, credentials)
 
     override suspend fun continueAuthorizationIssuance(sessionId: String, callbackUri: String) =

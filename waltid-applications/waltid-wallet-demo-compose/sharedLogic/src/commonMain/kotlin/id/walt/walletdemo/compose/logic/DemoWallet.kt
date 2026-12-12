@@ -48,16 +48,15 @@ interface DemoWallet {
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")
     suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential>
     suspend fun startIssuance(offerUrl: String, redirectUri: String): WalletDemoIssuanceSession
-    /** Wallet API v2 allows the caller to submit its choices again. */
     suspend fun issuanceReviewState(sessionId: String): IssuanceReviewState = IssuanceReviewState.Editable
     suspend fun beginAuthorizationIssuance(
         sessionId: String,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceAuthorization
     suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome
     suspend fun continueAuthorizationIssuance(
         sessionId: String,

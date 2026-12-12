@@ -279,8 +279,8 @@ internal class MobileDemoWallet(
 
     override suspend fun issuanceReviewState(sessionId: String) = mobileWallet.issuanceReviewState(sessionId).toDemoReviewState()
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization =
-        mobileWallet.beginAuthorizationIssuance(sessionId, credentials?.toMobileSelections()).let {
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
+        mobileWallet.beginAuthorizationIssuance(sessionId, credentials.toMobileSelections()).let {
             WalletDemoIssuanceAuthorization(url = it.url)
         }
 
@@ -296,9 +296,9 @@ internal class MobileDemoWallet(
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>?,
+        credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome =
-        mobileWallet.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials?.toMobileSelections()).toDemoIssuanceOutcome()
+        mobileWallet.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials.toMobileSelections()).toDemoIssuanceOutcome()
 
     override suspend fun continueAuthorizationIssuance(
         sessionId: String,
