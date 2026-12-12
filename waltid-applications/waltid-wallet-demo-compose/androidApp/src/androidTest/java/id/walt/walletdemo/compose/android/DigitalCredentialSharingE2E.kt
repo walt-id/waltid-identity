@@ -245,7 +245,7 @@ internal abstract class DigitalCredentialSharingE2E {
 
     /**
      * Drives an unsupported request until Credential Manager shows its empty state. A candidate is a
-     * failure, and the request is only allowed to complete after the GMS-scoped Close action.
+     * failure. Dismiss only a platform state that offers no local credential.
      */
     protected fun Fixture.awaitUnsupportedRequestEmptyState(
         request: DigitalCredentialRequestHandle,
@@ -267,7 +267,7 @@ internal abstract class DigitalCredentialSharingE2E {
                 )
             }
             try {
-                device.findCredentialManagerClose()?.let { close ->
+                device.findEmptyStateDismissButton()?.let { close ->
                     close.clickAncestorOrSelf()
                     return
                 }
@@ -320,7 +320,14 @@ internal abstract class DigitalCredentialSharingE2E {
             ) {
                 return
             }
-            if (walletSurfaceVisible || selectorVisible) fixture.device.pressBack()
+            if (selectorVisible || walletSurfaceVisible) {
+                try {
+                    val dismiss = if (selectorVisible) fixture.device.findEmptyStateDismissButton() else null
+                    if (dismiss == null) fixture.device.pressBack() else dismiss.clickAncestorOrSelf()
+                } catch (_: StaleObjectException) {
+                    // The window may have closed while the request was being abandoned.
+                }
+            }
             Thread.sleep(CLEANUP_POLL_MILLIS)
         }
         fail("Credential Manager did not settle after test cleanup.\n${interactionDiagnostic(fixture)}")
@@ -353,8 +360,14 @@ internal abstract class DigitalCredentialSharingE2E {
     protected fun UiDevice.findCredentialManagerText(text: String): UiObject2? =
         findObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).textContains(text))
 
-    private fun UiDevice.findCredentialManagerClose(): UiObject2? =
-        findObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(CREDENTIAL_SELECTOR_CLOSE_LABEL).enabled(true))
+    private fun UiDevice.findEmptyStateDismissButton(): UiObject2? {
+        val label = when {
+            hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(EMPTY_SELECTOR_MESSAGE)) -> "Close"
+            hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("Scan this QR code")) -> "Cancel"
+            else -> return null
+        }
+        return findObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(label).enabled(true))
+    }
 
     private inner class Picker(
         private val device: UiDevice,
@@ -418,7 +431,7 @@ internal abstract class DigitalCredentialSharingE2E {
             expectedCandidateVisible=${fixture.device.findCredentialManagerText(candidateText) != null}
             expectedCandidateSelected=$candidateSelected
             continueVisible=${fixture.device.findCredentialManagerContinue() != null}
-            closeVisible=${fixture.device.findCredentialManagerClose() != null}
+            emptyStateDismissVisible=${fixture.device.findEmptyStateDismissButton() != null}
             walletReviewVisible=${fixture.walletReviewVisible()}
             foreground=${foregroundWindowSnapshot(fixture.device)}
             accessibilityNodes:
@@ -537,14 +550,13 @@ internal abstract class DigitalCredentialSharingE2E {
         /** How the amount reads once rendered, on the prompt and on the review alike. */
         const val SCA_AMOUNT_TEXT = "11.56"
 
+        private val EMPTY_SELECTOR_MESSAGE = Pattern.compile(".*info wasn[’']t found.*", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
         private val CONTINUE_TEXT = Pattern.compile(".*continue.*", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
         private val CONTINUE_RESOURCE = Pattern.compile("(?:.*[:/])?continue_button")
 
         /** Owns `CredentialSelectorActivity`, i.e. the picker window these tests drive. */
         const val CREDENTIAL_SELECTOR_PACKAGE = "com.google.android.gms"
 
-        /** Dismisses Credential Manager's own "Your info wasn't found" state, which has no candidates. */
-        private const val CREDENTIAL_SELECTOR_CLOSE_LABEL = "Close"
         private const val CLEANUP_TIMEOUT = 10_000L
         private const val CANCELLATION_TRANSITION_TIMEOUT = 10_000L
         private const val CLEANUP_POLL_MILLIS = 200L
