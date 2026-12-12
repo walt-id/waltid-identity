@@ -65,6 +65,8 @@ import id.walt.openid4vci.responses.token.TokenResponseOptions
 import id.walt.openid4vci.responses.token.InvalidTokenCredentialAuthorization
 import id.walt.openid4vci.responses.token.withAuthorizationDetails
 import id.walt.openid4vci.responses.token.withOptions
+import id.walt.openid4vci.responses.credential.CredentialAttestationEvidence
+import id.walt.openid4vci.responses.credential.attestationEvidence
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.openid4vci.responses.credential.CredentialResponseBody
 import id.walt.openid4vci.responses.credential.CredentialResponseHttp
@@ -802,7 +804,10 @@ class DefaultOAuth2Provider(
         if (context != null) deferredClaimError(context, checkStatus = !pending)?.let {
             return deferredResponseFailure(it, context, request.credentialResponseEncryption)
         }
-        return CredentialResponseResult.Success(response.copy(preparedBody = body))
+        return CredentialResponseResult.Success(
+            response.copy(preparedBody = body),
+            attestationEvidence = context?.takeUnless { pending }?.transaction?.accepted?.attestationEvidence(),
+        )
     }
 
     private suspend fun credentialResponseFailure(request: CredentialRequest, error: CredentialError): CredentialResponseResult =
@@ -918,14 +923,15 @@ class DefaultOAuth2Provider(
         proofValidationContext: CredentialProofValidationContext?,
         notificationId: String?,
     ): CredentialResponseResult {
-        val bindings =
+        val verification =
             when (val verification = verifyCredentialProofs(request, configuration, proofValidationContext)) {
-                is CredentialProofVerification.Success -> verification.bindings
+                is CredentialProofVerification.Success -> verification
                 is CredentialProofVerification.Failure -> return credentialResponseFailure(request, verification.error)
             }
+        val bindings = verification.bindings
         val handler = config.credentialEndpointHandlers.get(configuration.format)
             ?: return missingCredentialHandler(configuration)
-        return issueCredentialBatch(request, configuration, handler, bindings, issuanceInputData) { issuanceBatch ->
+        return issueCredentialBatch(request, configuration, handler, verification, issuanceInputData) { issuanceBatch ->
             handler.sign(
                 request = request,
                 configuration = configuration,
@@ -965,11 +971,12 @@ class DefaultOAuth2Provider(
         proofValidationContext: CredentialProofValidationContext?,
         notificationId: String?,
     ): CredentialResponseResult {
-        val bindings =
+        val verification =
             when (val verification = verifyCredentialProofs(request, configuration, proofValidationContext)) {
-                is CredentialProofVerification.Success -> verification.bindings
+                is CredentialProofVerification.Success -> verification
                 is CredentialProofVerification.Failure -> return credentialResponseFailure(request, verification.error)
             }
+        val bindings = verification.bindings
         val registeredHandler = config.credentialEndpointHandlers.get(configuration.format)
             ?: return missingCredentialHandler(configuration)
         val handler = registeredHandler as? Crypto2CredentialEndpointHandler
@@ -979,7 +986,7 @@ class DefaultOAuth2Provider(
                     description = "Handler for format ${configuration.format.value} does not support crypto2 signing",
                 ),
             )
-        return issueCredentialBatch(request, configuration, registeredHandler, bindings, issuanceInputData) { issuanceBatch ->
+        return issueCredentialBatch(request, configuration, registeredHandler, verification, issuanceInputData) { issuanceBatch ->
             handler.sign(
                 request = request,
                 configuration = configuration,
@@ -1108,9 +1115,7 @@ class DefaultOAuth2Provider(
         if (notificationId.isNullOrBlank()) return this
         val success = this as? CredentialResponseResult.Success ?: return this
         if (success.response.credentials.isNullOrEmpty()) return this
-        return CredentialResponseResult.Success(
-            success.response.copy(notificationId = notificationId),
-        )
+        return success.copy(response = success.response.copy(notificationId = notificationId))
     }
 
     private suspend fun verifyAccessToken(
@@ -1261,10 +1266,11 @@ class DefaultOAuth2Provider(
         request: CredentialRequest,
         configuration: CredentialConfiguration,
         handler: CredentialEndpointHandler,
-        bindings: List<VerifiedCredentialBinding>,
+        verification: CredentialProofVerification.Success,
         inputs: CredentialIssuanceInputProvider,
         sign: suspend (CredentialIssuanceBatch) -> CredentialResponseResult,
     ): CredentialResponseResult {
+        val bindings = verification.bindings
         validateCredentialBindings(handler, configuration, bindings)?.let {
             return CredentialResponseResult.Failure(it)
         }
@@ -1282,8 +1288,17 @@ class DefaultOAuth2Provider(
             sign(CredentialIssuanceBatch(values, bindings))
         }
         deferredCredentialError(request)?.let { return credentialResponseFailure(request, it) }
-        return result
+        val success = result as? CredentialResponseResult.Success ?: return result
+        return success.copy(attestationEvidence = acceptedAttestationEvidence(request, verification.proofs))
     }
+
+    /** A deferred delivery reports the evidence its transaction was accepted with, as validated above. */
+    private suspend fun acceptedAttestationEvidence(
+        request: CredentialRequest,
+        proofs: List<VerifiedCredentialProof>,
+    ): CredentialAttestationEvidence? =
+        if (request is PreparedCredentialRequest) request.accepted.attestationEvidence()
+        else attestationEvidence((request as? AuthenticatedCredentialRequest)?.authentication?.clientAttestation, proofs)
 
     private fun missingCredentialHandler(configuration: CredentialConfiguration) =
         CredentialResponseResult.Failure(

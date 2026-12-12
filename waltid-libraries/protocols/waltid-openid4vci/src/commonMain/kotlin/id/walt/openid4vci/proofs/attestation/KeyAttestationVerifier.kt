@@ -24,6 +24,14 @@ data class VerifiedKeyAttestation(
     val attestedKeys: List<Key>,
     val lifetime: VerifiedAttestationLifetime? = null,
     val status: VerifiedAttestationStatus? = null,
+    /** The registry entry that admitted the attester; null when a configured key or anchor did. */
+    val trust: AttestationTrustMatch? = null,
+    /** `key_storage` as validated by [KeyAttestationVerifier]; null when absent or set by another proof verifier. */
+    val keyStorage: List<String>? = null,
+    /** `user_authentication` as validated by [KeyAttestationVerifier]; null when absent or set by another proof verifier. */
+    val userAuthentication: List<String>? = null,
+    /** `certification` as validated by [KeyAttestationVerifier]; null when absent or set by another proof verifier. */
+    val certification: String? = null,
 )
 
 enum class KeyAttestationUsage { JWT_HEADER, STANDALONE_PROOF }
@@ -93,7 +101,9 @@ class KeyAttestationVerifier(
                 null
             }
         } ?: throw invalidCredentialProof("Key attestation signature is invalid or its signer is not trusted")
-        if (resolver is SignatureFirstKeyAttestationTrustResolver) trustResolution { resolver.authorizeSigner(header) }
+        val registryTrust =
+            if (resolver is SignatureFirstKeyAttestationTrustResolver) trustResolution { resolver.authorizeSigner(header) }
+            else null
         val payload = attestationInput {
             Json.parseToJsonElement(decoded.payload.decodeToString()) as? JsonObject
                 ?: throw invalidCredentialProof("Key attestation payload must be an object")
@@ -114,7 +124,7 @@ class KeyAttestationVerifier(
         }
         validateCredentialNonce(payload, context)
         payload.string("nonce")
-        payload.string("certification")
+        val certification = payload.string("certification")
         if ("status" in payload && payload["status"] !is JsonObject) throw invalidCredentialProof("Key attestation status must be an object")
         val storage = payload.strings("key_storage")
         val authentication = payload.strings("user_authentication")
@@ -141,7 +151,11 @@ class KeyAttestationVerifier(
         }
         val verified = VerifiedKeyAttestation(jwt, header, payload, signer.key, attestedKeys.map {
             restoreAttestedKey(it as? JsonObject ?: throw invalidCredentialProof("Attested keys must be JWK objects"))
-        }, lifetime, status)
+        }, lifetime, status, registryTrust,
+            keyStorage = storage.toList().ifEmpty { null },
+            userAuthentication = authentication.toList().ifEmpty { null },
+            certification = certification,
+        )
         val accepted = try {
             options.policy?.accepts(verified, context, configuration) ?: true
         } catch (e: CancellationException) {

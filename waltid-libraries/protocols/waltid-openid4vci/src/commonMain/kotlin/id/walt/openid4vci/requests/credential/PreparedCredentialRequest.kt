@@ -3,7 +3,6 @@ package id.walt.openid4vci.requests.credential
 import id.walt.openid4vci.deferred.DeferredCredentialResponseContext
 import id.walt.openid4vci.clientauth.attestation.VerifiedClientAttestation
 import id.walt.openid4vci.deferred.AcceptedCredentialProof
-import id.walt.openid4vci.deferred.AcceptedKeyAttestation
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.proofs.VerifiedAttestationProof
 import id.walt.openid4vci.proofs.VerifiedCredentialProof
@@ -14,6 +13,7 @@ import id.walt.crypto2.jose.Jwk
 import id.walt.openid4vci.Session
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding
 import id.walt.openid4vci.proofs.attestation.restoreAttestedKey
+import id.walt.openid4vci.deferred.toAccepted
 import id.walt.openid4vci.requests.credential.encryption.CredentialResponseEncryptionParameters
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -114,16 +114,7 @@ internal suspend fun CredentialRequest.accept(
             is VerifiedAttestationProof -> proof.attestation
             else -> null
         }
-        AcceptedCredentialProof(
-            proof.proofType.value,
-            attestation?.let {
-                AcceptedKeyAttestation(
-                    requireNotNull(it.lifetime) { "Verified key attestation is missing lifetime evidence" },
-                    it.attestedKeys.map { key -> Jwk.sha256Thumbprint(key.exportPublicJwk()) }.toSet(),
-                    it.status,
-                )
-            },
-        )
+        AcceptedCredentialProof(proof.proofType.value, attestation?.toAccepted())
     },
     bindings = bindings.map { AcceptedHolderBinding(it.holderKey.exportPublicJwkObject(), it.holderKid, it.holderDid, it.proofIndexes) },
 )

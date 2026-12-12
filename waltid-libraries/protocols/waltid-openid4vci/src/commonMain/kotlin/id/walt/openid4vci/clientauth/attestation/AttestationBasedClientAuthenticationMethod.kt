@@ -153,12 +153,13 @@ class AttestationBasedClientAuthenticationMethod(
         } catch (e: ClientAttestationServiceException) {
             return ClientAuthenticationResult.Failure(OAuthError(OAuthErrorCodes.SERVER_ERROR, e.message))
         }
-        val verifiedSignerPublicJwk = when (verification) {
+        val verifiedSigner = when (verification) {
             ClientAttestationVerificationResult.Verified -> null
-            is ClientAttestationVerificationResult.VerifiedWithSigner -> verification.publicJwk
+            is ClientAttestationVerificationResult.VerifiedWithSigner -> verification
             is ClientAttestationVerificationResult.Rejected ->
                 return failure(verification.reason ?: "Client attestation is not trusted")
         }
+        val verifiedSignerPublicJwk = verifiedSigner?.publicJwk
 
         val confirmationJwk = (attestation.payload[JwtPayloadClaims.CONFIRMATION] as? JsonObject)
             ?.get(JwtConfirmationClaims.JWK) as? JsonObject
@@ -270,6 +271,7 @@ class AttestationBasedClientAuthenticationMethod(
                 clockSkewSeconds = clockSkewSeconds,
             ),
             status = status,
+            trust = verifiedSigner?.trust,
         )
         checkProofReplay(pop.payload, expectedAudience, verifiedAttestation)?.let { return it }
 

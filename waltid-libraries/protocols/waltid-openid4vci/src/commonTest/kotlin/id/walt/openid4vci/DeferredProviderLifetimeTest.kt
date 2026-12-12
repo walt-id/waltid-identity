@@ -7,6 +7,7 @@ import id.walt.crypto2.jose.exportPublicJwkObject
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.openid4vci.responses.credential.CredentialAttestationEvidence
 import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
 import id.walt.openid4vci.attestation.VerifiedAttestationStatus
 import id.walt.openid4vci.attestation.AttestationStatusPolicy
@@ -166,6 +167,35 @@ class DeferredProviderLifetimeTest {
         assertIs<CredentialResponseResult.Success>(fixture.issue(request, crypto2 = true))
         assertIs<CredentialResponseResult.Success>(fixture.createResponse(request))
         assertFalse(fixture.transaction().denied)
+    }
+
+    @Test fun deliveryReportsTheAttestationsTheTransactionWasAcceptedWith() = runTest {
+        val fixture = fixture()
+        val result = assertIs<CredentialResponseResult.Success>(fixture.issue(fixture.claimRequest(), crypto2 = true))
+        assertEquals(
+            CredentialAttestationEvidence(fixture.accepted.clientAttestation, listOf(fixture.accepted.proofs!!.single().keyAttestation!!)),
+            result.attestationEvidence,
+        )
+
+        val withoutWia = Fixture(fixture.key, fixture.accepted.copy(clientAttestation = null, clientAttestationRequired = false))
+        val delivered = assertIs<CredentialResponseResult.Success>(withoutWia.issue(withoutWia.claimRequest(), crypto2 = false))
+        assertNull(assertNotNull(delivered.attestationEvidence).clientAttestation)
+        assertEquals(1, delivered.attestationEvidence?.keyAttestations?.size)
+
+        // A recovered checkpointed response reports the same attestations; one that only defers again reports none.
+        val recovering = fixture()
+        val request = recovering.claimRequest()
+        val recovered = assertIs<CredentialResponseResult.Success>(recovering.createResponse(request))
+        assertEquals(
+            CredentialAttestationEvidence(recovering.accepted.clientAttestation, listOf(recovering.accepted.proofs!!.single().keyAttestation!!)),
+            recovered.attestationEvidence,
+        )
+        val pending = recovering.provider.createDeferredCredentialResponse(
+            DeferredCredentialRequest("transaction", request.credentialResponseEncryption),
+            CredentialResponse(transactionId = "transaction", interval = 5),
+            DeferredCredentialResponseContext("offer", recovering.transaction(), recovering.deferred),
+        )
+        assertNull(assertIs<CredentialResponseResult.Success>(pending).attestationEvidence)
     }
 
     private suspend fun assertDenied(action: suspend () -> CredentialResponseResult) {

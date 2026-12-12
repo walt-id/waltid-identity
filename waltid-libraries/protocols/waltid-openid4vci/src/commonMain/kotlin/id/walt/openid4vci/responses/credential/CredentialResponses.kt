@@ -91,6 +91,13 @@ data class CredentialResponseHttp(
 sealed class CredentialResponseResult {
     data class Success(
         val response: CredentialResponse,
+        /**
+         * The wallet attestations the request was accepted with. The provider sets it on a response that issues
+         * credentials, from `createCredentialResponse` or from `createDeferredCredentialResponse` when it delivers a
+         * deferred transaction's credentials. Null when the request carried no attestation and on a response that
+         * only defers issuance.
+         */
+        val attestationEvidence: CredentialAttestationEvidence? = null,
     ) : CredentialResponseResult()
 
     data class Failure(val error: CredentialError) : CredentialResponseResult()

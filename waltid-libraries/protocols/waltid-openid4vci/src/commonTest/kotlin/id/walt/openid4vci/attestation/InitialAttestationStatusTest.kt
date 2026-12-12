@@ -12,6 +12,7 @@ import id.walt.openid4vci.errors.CredentialProtocolException
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialSigningKey
+import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceInput
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceInputProvider
 import id.walt.openid4vci.metadata.issuer.*
 import id.walt.openid4vci.proofs.*
@@ -127,6 +128,19 @@ class InitialAttestationStatusTest {
         assertFalse("transaction_id" in http.payload)
         assertFalse("Retry-After" in http.headers)
         assertFalse(requestedInputs)
+    }
+
+    @Test fun immediateIssuanceReportsTheTokenWiaAndEachKeyAttestation() = runTest {
+        val fixture = fixture()
+        val result = fixture.provider.createCredentialResponse(
+            fixture.request(), fixture.configuration, Crypto2CredentialSigningKey.select(fixture.signer, fixture.configuration), issuer,
+            CredentialIssuanceInputProvider { count -> List(count) { CredentialIssuanceInput(buildJsonObject { put("name", "Alice") }) } },
+            proofValidationContext = fixture.context,
+        )
+        val evidence = assertNotNull(assertIs<CredentialResponseResult.Success>(result).attestationEvidence)
+        assertEquals("wallet", evidence.clientAttestation?.subject)
+        assertEquals(0, evidence.clientAttestation?.status?.reference?.index)
+        assertEquals(listOf(1, 2, 3), evidence.keyAttestations.map { it.status?.reference?.index })
     }
 
     private suspend fun fixture() = Fixture(key("attester"), List(3) { key("holder-$it") }, key("other"))

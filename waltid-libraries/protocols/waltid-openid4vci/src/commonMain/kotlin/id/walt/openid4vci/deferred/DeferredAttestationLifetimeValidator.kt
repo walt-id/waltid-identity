@@ -1,21 +1,50 @@
 package id.walt.openid4vci.deferred
 
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.attestation.VerifiedAttestationStatus
 
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.exportPublicJwk
 import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
 import id.walt.openid4vci.proofs.ProofType
+import id.walt.openid4vci.proofs.attestation.VerifiedKeyAttestation
 import id.walt.openid4vci.proofs.attestation.restoreAttestedKey
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 import kotlin.time.Instant
 
+/**
+ * Verified key attestation evidence kept for deferred delivery. The assurance fields are null when the
+ * attestation omits them or the transaction was accepted before they were captured.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class AcceptedKeyAttestation(
     val lifetime: VerifiedAttestationLifetime,
     val attestedKeyThumbprints: Set<String>,
     val status: VerifiedAttestationStatus? = null,
+    val keyStorage: List<String>? = null,
+    val userAuthentication: List<String>? = null,
+    val certification: String? = null,
+    /** The registry entry that admitted the attester; null when a configured key or anchor did. */
+    val trust: AttestationTrustMatch? = null,
+)
+
+/**
+ * The evidence kept after acceptance. Throws when [VerifiedKeyAttestation.lifetime] is missing, which only a proof
+ * verifier other than [id.walt.openid4vci.proofs.attestation.KeyAttestationVerifier] can leave out.
+ */
+internal suspend fun VerifiedKeyAttestation.toAccepted(): AcceptedKeyAttestation = AcceptedKeyAttestation(
+    lifetime = requireNotNull(lifetime) { "Verified key attestation is missing lifetime evidence" },
+    attestedKeyThumbprints = attestedKeys.map { key -> Jwk.sha256Thumbprint(key.exportPublicJwk()) }.toSet(),
+    status = status,
+    keyStorage = keyStorage,
+    userAuthentication = userAuthentication,
+    certification = certification,
+    trust = trust,
 )
 
 @Serializable

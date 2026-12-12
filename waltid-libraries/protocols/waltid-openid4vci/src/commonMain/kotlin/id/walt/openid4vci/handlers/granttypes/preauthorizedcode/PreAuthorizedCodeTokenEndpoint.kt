@@ -2,6 +2,7 @@ package id.walt.openid4vci.handlers.granttypes.preauthorizedcode
 
 import id.walt.openid4vci.clientauth.attestation.withClientAuthentication
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
+import id.walt.openid4vci.clientauth.attestation.readSessionClientAttestation
 import id.walt.openid4vci.DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS
 import id.walt.openid4vci.DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS
 import id.walt.openid4vci.DefaultClient
@@ -217,6 +218,7 @@ class PreAuthorizedCodeTokenEndpoint(
         return AccessTokenResponseResult.Success(
             request = clientRequest,
             credentialAuthorization = credentialAuthorization,
+            clientAttestation = readSessionClientAttestation(authenticatedSession),
             response = AccessTokenResponse(
                 accessToken = accessToken,
                 tokenType = clientRequest.accessTokenType(),
