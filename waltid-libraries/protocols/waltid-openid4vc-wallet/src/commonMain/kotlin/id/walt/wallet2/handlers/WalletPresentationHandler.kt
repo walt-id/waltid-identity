@@ -1388,7 +1388,8 @@ object WalletPresentationHandler {
         if (request.responseType != OpenID4VPResponseType.VP_TOKEN_ID_TOKEN && matches.values.none { group ->
                 group.any { needsHolderDid(it.credential.format) }
             }) return
-        val key = resolveKeyMaterial(keyId, setOf(KeyUsage.SIGN)) ?: error("Reviewed signing key is unavailable")
+        val key = resolveKeyMaterial(keyId, setOf(KeyUsage.SIGN))
+            ?: throw ClientStateConflictException("Reviewed signing key is unavailable")
         presentationKeys(key, did, request, matches)
     }
 

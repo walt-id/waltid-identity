@@ -19,6 +19,7 @@ import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.NoMeta
 import id.walt.did.dids.DidService
+import id.walt.errors.ClientStateConflictException
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
@@ -167,12 +168,15 @@ class WalletCrypto2OnlyPresentationTest {
     @Test fun urlAndDigitalCredentialsRejectMissingPermissionDuringReviewAndAllowCorrection() = runTest {
         // Keep the preview deadline on real time while Node waits for asynchronous signing.
         withContext(Dispatchers.Default) {
-            val (_, did) = add("active", "key")
+            val (key, did) = add("active", "key")
             val choices = listOf(PresentationCredentialSelection("pid", "active"))
             val handle = WalletPresentationHandler.rememberPreviewedAuthorizationRequest(wallet,
                 WalletPresentationHandler.PreviewedPresentation.Ready(url,
                     ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request)), "active"))
             val submit = SubmitPresentationRequest(handle, choices)
+            keys.removeKey("active")
+            assertFailsWith<ClientStateConflictException> { WalletPresentationHandler.reviewPresentation(wallet, submit) }
+            keys.addCrypto2Key(key)
             assertFailsWith<IllegalArgumentException> { WalletPresentationHandler.reviewPresentation(wallet, submit) }
             assertFailsWith<IllegalArgumentException> {
                 WalletPresentationHandler.submitPresentation(wallet, submit, transactionDataTypeRegistry = registry)

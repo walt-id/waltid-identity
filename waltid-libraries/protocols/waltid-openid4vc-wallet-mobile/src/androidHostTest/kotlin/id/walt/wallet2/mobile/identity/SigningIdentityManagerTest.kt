@@ -16,6 +16,7 @@ import id.walt.crypto2.keys.ManagedKey
 import id.walt.crypto2.keys.StoredKey
 import id.walt.did.dids.Crypto2DidService
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.wallet2.handlers.WalletSigningKeyUnavailableException
 import id.walt.wallet2.mobile.*
 import id.walt.wallet2.mobile.createSqlDelightMobileWallet
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
@@ -105,7 +106,9 @@ class SigningIdentityManagerTest {
             val request = MobileWalletIssuanceRequest(MobileWalletCredentialOffer.InlineJson("{}"))
             val missingDefault = assertFailsWith<IllegalStateException> { wallet.startIssuance(request) }
             assertEquals("The wallet requires an active signing identity", missingDefault.message)
-            val missingOwnedKey = assertFailsWith<IllegalStateException> { wallet.startIssuance(request.copy(keyId = "missing")) }
+            val missingOwnedKey = assertFailsWith<WalletSigningKeyUnavailableException> {
+                wallet.startIssuance(request.copy(keyId = "missing"))
+            }
             assertEquals("No holder key is available for credential issuance", missingOwnedKey.message)
         }
     }
