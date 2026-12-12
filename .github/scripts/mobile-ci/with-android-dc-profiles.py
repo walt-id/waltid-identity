@@ -1,6 +1,7 @@
 """Serve one live payment-profile snapshot to the emulator for this instrumentation run."""
 
 import json
+import os
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,13 +31,20 @@ def main(command):
             self.end_headers()
             self.wfile.write(profiles)
 
-    # The Android emulator maps 10.0.2.2 to the host's loopback interface.
+    adb = os.environ.get("ADB_BIN") or "adb"
     with ThreadingHTTPServer(("127.0.0.1", 0), ProfileHandler) as server:
         worker = Thread(target=server.serve_forever)
         worker.start()
         try:
-            url = f"http://10.0.2.2:{server.server_port}/transaction-data-profiles"
-            return subprocess.run([*command, f"-PtransactionDataProfiles.url={url}"]).returncode
+            # Use the emulator's adb transport so the app can reach the runner's loopback fixture.
+            port = subprocess.check_output(
+                [adb, "reverse", "tcp:0", f"tcp:{server.server_port}"], text=True, timeout=15,
+            ).strip()
+            try:
+                url = f"http://127.0.0.1:{port}/transaction-data-profiles"
+                return subprocess.run([*command, f"-PtransactionDataProfiles.url={url}"]).returncode
+            finally:
+                subprocess.run([adb, "reverse", "--remove", f"tcp:{port}"], check=True, timeout=15)
         finally:
             server.shutdown()
             worker.join()
