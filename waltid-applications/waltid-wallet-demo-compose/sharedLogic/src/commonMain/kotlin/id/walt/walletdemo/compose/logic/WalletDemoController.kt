@@ -55,6 +55,7 @@ class WalletDemoController(
     private val walletProviderPreferences: WalletDemoProviderPreferences? = null,
 ) {
     private val backgroundStatusMutex = Mutex()
+    private val statusReaderMutex = Mutex()
     private val walletProviderMutex = Mutex()
     val supportsBackgroundStatusChecks: Boolean get() = reconcileBackgroundStatusSchedule != null
 
@@ -135,7 +136,10 @@ class WalletDemoController(
                         else checkCredentialStatuses(force = false)
                         while (currentCoroutineContext().isActive) {
                             try {
-                                wallet.credentialStatusSnapshots().collect { snapshot -> installCredentialStatuses(snapshot) }
+                                statusReaderMutex.withLock {
+                                    if (statusObservationOwner() != owner) return@coroutineScope
+                                    wallet.credentialStatusSnapshots().collect(::installCredentialStatuses)
+                                }
                                 _state.update { if (it.credentialStatuses.readState == WalletDemoStatusReadState.Loading)
                                     it.copy(credentialStatuses = it.credentialStatuses.copy(readState = WalletDemoStatusReadState.Unavailable)) else it }
                                 break
@@ -397,8 +401,11 @@ class WalletDemoController(
     }
 
     private suspend fun deleteWalletAndReconcileBackground() {
+        // Reset and reprovision stop foreground observation. Its cancellation can still
+        // be releasing the SDK handle when deletion starts.
+        credentialStatusRefreshJob?.cancelAndJoin()
         backgroundStatusMutex.withLock {
-            wallet.deleteWallet()
+            statusReaderMutex.withLock { wallet.deleteWallet() }
             clearStatusNotification()
             if (supportsBackgroundStatusChecks) {
                 try {
