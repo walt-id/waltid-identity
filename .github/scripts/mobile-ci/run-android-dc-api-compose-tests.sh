@@ -9,7 +9,10 @@ source "$script_dir/prepare-android-dc-api-device.sh"
 # that exact baseline and fail before Gradle if the restored device has drifted.
 validate_android_dc_api_device
 
-instrumentation_args=()
+instrumentation_args=(
+  -Pandroid.testInstrumentationRunnerArguments.annotation=id.walt.mobile.test.DigitalCredentialProviderTest
+  -Pandroid.testInstrumentationRunnerArguments.notAnnotation=id.walt.mobile.test.PhysicalDeviceTest,id.walt.mobile.test.EnterpriseMobileTest
+)
 if [[ -n "${ANDROID_TEST_NOT_CLASS:-}" ]]; then
   instrumentation_args+=("-Pandroid.testInstrumentationRunnerArguments.notClass=$ANDROID_TEST_NOT_CLASS")
 fi
@@ -18,17 +21,16 @@ test_status=0
 set +e
 python3 "$script_dir/with-android-dc-profiles.py" "$identity_dir/gradlew" -p "$identity_dir" \
   :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedProductionDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.annotation=id.walt.mobile.test.DigitalCredentialProviderTest \
   "${instrumentation_args[@]}" \
-  -Pandroid.testInstrumentationRunnerArguments.notAnnotation=id.walt.mobile.test.PhysicalDeviceTest,id.walt.mobile.test.EnterpriseMobileTest \
   --info
 test_status=$?
 set -e
 
+report_status=0
 python3 "$script_dir/verify_test_results.py" \
   --require-class id.walt.walletdemo.compose.android.DigitalCredentialSharingE2ETest id.walt.walletdemo.compose.android.DigitalCredentialIssuanceE2ETest \
   --reports "$identity_dir/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/androidTest-results/**/*.xml" \
-  || test_status=1
+  || report_status=$?
 
 postflight_status=0
 assert_android_dc_api_device_unchanged || postflight_status=$?
@@ -36,5 +38,8 @@ log_android_dc_api_launcher_diagnostic
 
 if (( test_status != 0 )); then
   exit "$test_status"
+fi
+if (( report_status != 0 )); then
+  exit "$report_status"
 fi
 exit "$postflight_status"

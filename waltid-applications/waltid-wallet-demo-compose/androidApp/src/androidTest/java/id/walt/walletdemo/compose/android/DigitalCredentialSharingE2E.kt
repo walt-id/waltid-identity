@@ -106,7 +106,7 @@ internal abstract class DigitalCredentialSharingE2E {
     protected suspend fun Fixture.share(
         request: DigitalCredentialRequestHandle,
         candidateText: String,
-        onCredentialManagerPrompt: (UiDevice) -> Unit = {},
+        onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
         beforeShare: (UiDevice) -> Unit = {},
     ): DigitalCredential {
         enterProviderReview(request, candidateText, onCredentialManagerPrompt)
@@ -137,10 +137,10 @@ internal abstract class DigitalCredentialSharingE2E {
         request: DigitalCredentialRequestHandle,
         candidateText: String,
         expectedProviderFailure: String? = null,
-        onCredentialManagerPrompt: (UiDevice) -> Unit = {},
+        onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
     ): Result<GetCredentialResponse> {
         val deadline = System.currentTimeMillis() + CREDENTIAL_OPERATION_TIMEOUT
-        var candidateSelected = false
+        val picker = Picker(device, candidateText, onCredentialManagerPrompt)
         var failureDismissed = false
 
         while (!request.isComplete && System.currentTimeMillis() < deadline) {
@@ -150,18 +150,8 @@ internal abstract class DigitalCredentialSharingE2E {
             ) {
                 dismissProviderFailure(request, expectedProviderFailure)
                 failureDismissed = true
-            } else if (!candidateSelected && device.findCredentialManagerText(candidateText) != null) {
-                onCredentialManagerPrompt(device)
-                assertTrue(
-                    "Could not click the '$candidateText' candidate",
-                    device.clickCredentialManagerCandidate(candidateText),
-                )
-                candidateSelected = true
-            } else if (device.findEnabledCredentialManagerContinue() != null) {
-                assertTrue(
-                    "Could not click Credential Manager's Continue button",
-                    device.clickCredentialManagerNode { findEnabledCredentialManagerContinue() },
-                )
+            } else {
+                picker.advance()
             }
             delay(CLEANUP_POLL_MILLIS)
         }
@@ -169,12 +159,13 @@ internal abstract class DigitalCredentialSharingE2E {
         if (!request.isComplete) {
             fail(
                 "Credential Manager did not complete without a wallet review.\n" +
-                    pickerDiagnostic(request, candidateText, candidateSelected),
+                    pickerDiagnostic(request, candidateText, picker.candidateSelected),
             )
         }
         assertFalse("Wallet review appeared while preview was disabled", walletReviewVisible())
         assertEquals("Provider failure must remain visible until dismissed", expectedProviderFailure != null, failureDismissed)
 
+        picker.assertPromptChecked()
         return request.await()
     }
 
@@ -193,18 +184,20 @@ internal abstract class DigitalCredentialSharingE2E {
     protected fun Fixture.enterProviderReview(
         request: DigitalCredentialRequestHandle,
         candidateText: String,
-        onCredentialManagerPrompt: (UiDevice) -> Unit = {},
+        onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
     ) {
         val deadline = SystemClock.elapsedRealtime() + UI_ELEMENT_TIMEOUT
-        var promptAsserted = false
-        var candidateSelected = false
+        val picker = Picker(device, candidateText, onCredentialManagerPrompt)
 
         while (true) {
-            if (walletReviewVisible()) return
+            if (walletReviewVisible()) {
+                picker.assertPromptChecked()
+                return
+            }
             if (SystemClock.elapsedRealtime() >= deadline) break
             if (providerFailureVisible()) {
                 fail("Wallet provider rejected the request before review.\n" +
-                    pickerDiagnostic(request, candidateText, candidateSelected))
+                    pickerDiagnostic(request, candidateText, picker.candidateSelected))
             }
             if (request.isComplete) {
                 fail(
@@ -213,33 +206,13 @@ internal abstract class DigitalCredentialSharingE2E {
                 )
             }
 
-            if (!candidateSelected && device.findCredentialManagerText(candidateText) != null) {
-                if (!promptAsserted) {
-                    onCredentialManagerPrompt(device)
-                    promptAsserted = true
-                }
-                assertTrue(
-                    "Could not click the '$candidateText' candidate",
-                    device.clickCredentialManagerCandidate(candidateText),
-                )
-                candidateSelected = true
-                continue
-            }
-
-            if (device.findEnabledCredentialManagerContinue() != null) {
-                assertTrue(
-                    "Could not click Credential Manager's Continue button",
-                    device.clickCredentialManagerNode { findEnabledCredentialManagerContinue() },
-                )
-                continue
-            }
-
+            picker.advance()
             Thread.sleep(CLEANUP_POLL_MILLIS)
         }
 
         fail(
             "Credential Manager did not open wallet provider review.\n" +
-                pickerDiagnostic(request, candidateText, candidateSelected),
+                pickerDiagnostic(request, candidateText, picker.candidateSelected),
         )
     }
 
@@ -293,12 +266,13 @@ internal abstract class DigitalCredentialSharingE2E {
                         request.completedResultDescription(),
                 )
             }
-            if (device.findCredentialManagerClose() != null) {
-                assertTrue(
-                    "Could not dismiss Credential Manager's empty state for $protocol",
-                    device.clickCredentialManagerNode { findCredentialManagerClose() },
-                )
-                return
+            try {
+                device.findCredentialManagerClose()?.let { close ->
+                    close.clickAncestorOrSelf()
+                    return
+                }
+            } catch (_: StaleObjectException) {
+                // Recheck that the request is still pending before acting on the next window.
             }
             Thread.sleep(CLEANUP_POLL_MILLIS)
         }
@@ -382,21 +356,33 @@ internal abstract class DigitalCredentialSharingE2E {
     private fun UiDevice.findCredentialManagerClose(): UiObject2? =
         findObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(CREDENTIAL_SELECTOR_CLOSE_LABEL).enabled(true))
 
-    private fun UiDevice.clickCredentialManagerCandidate(candidateText: String): Boolean =
-        clickCredentialManagerNode { findCredentialManagerText(candidateText) }
+    private inner class Picker(
+        private val device: UiDevice,
+        private val candidateText: String,
+        private var pendingPromptCheck: ((UiDevice) -> Unit)?,
+    ) {
+        var candidateSelected = false
+            private set
 
-    private fun UiDevice.clickCredentialManagerNode(findNode: UiDevice.() -> UiObject2?): Boolean {
-        repeat(CANDIDATE_CLICK_ATTEMPTS) {
-            val clicked = runCatching {
-                val node = findNode() ?: return@runCatching false
-                (node.clickableAncestorOrSelf() ?: node).click()
-                true
+        fun advance() {
+            try {
+                val candidate = if (candidateSelected) null else device.findCredentialManagerText(candidateText)
+                val control = candidate ?: device.findEnabledCredentialManagerContinue() ?: return
+                pendingPromptCheck?.invoke(device)
+                pendingPromptCheck = null
+                control.clickAncestorOrSelf()
+                if (candidate != null) candidateSelected = true
+            } catch (_: StaleObjectException) {
+                // A new window can replace the picker. The caller rechecks the request and wallet first.
             }
-            clicked.getOrNull()?.let { if (it) return true }
-            if (clicked.exceptionOrNull() !is StaleObjectException) return false
         }
-        return false
+
+        fun assertPromptChecked() {
+            assertTrue("Credential Manager advanced before the required prompt was checked", pendingPromptCheck == null)
+        }
     }
+
+    private fun UiObject2.clickAncestorOrSelf() = (clickableAncestorOrSelf() ?: this).click()
 
     protected fun UiDevice.findEnabledCredentialManagerContinue(): UiObject2? =
         findObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(CONTINUE_TEXT).enabled(true))
@@ -559,7 +545,6 @@ internal abstract class DigitalCredentialSharingE2E {
 
         /** Dismisses Credential Manager's own "Your info wasn't found" state, which has no candidates. */
         private const val CREDENTIAL_SELECTOR_CLOSE_LABEL = "Close"
-        private const val CANDIDATE_CLICK_ATTEMPTS = 3
         private const val CLEANUP_TIMEOUT = 10_000L
         private const val CANCELLATION_TRANSITION_TIMEOUT = 10_000L
         private const val CLEANUP_POLL_MILLIS = 200L

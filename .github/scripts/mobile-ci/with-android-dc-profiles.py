@@ -6,7 +6,15 @@ import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class HttpsProfileRedirects(HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        if urlsplit(new_url).scheme != "https":
+            raise ValueError("The payment profile catalogue must use HTTPS")
+        return super().redirect_request(request, response, code, message, headers, new_url)
 
 
 def main(command):
@@ -14,7 +22,7 @@ def main(command):
         "https://wallet2.demo.walt.id/transaction-data-profiles",
         headers={"Accept": "application/json"},
     )
-    with urlopen(request, timeout=30) as response:
+    with build_opener(HttpsProfileRedirects).open(request, timeout=30) as response:
         profiles = response.read()
     decoded = json.loads(profiles)
     if not isinstance(decoded, list) or not decoded:
@@ -42,9 +50,14 @@ def main(command):
             ).strip()
             try:
                 url = f"http://127.0.0.1:{port}/transaction-data-profiles"
-                return subprocess.run([*command, f"-PtransactionDataProfiles.url={url}"]).returncode
+                test_status = subprocess.run([*command, f"-PtransactionDataProfiles.url={url}"]).returncode
             finally:
-                subprocess.run([adb, "reverse", "--remove", f"tcp:{port}"], check=True, timeout=15)
+                try:
+                    cleanup_status = subprocess.run([adb, "reverse", "--remove", f"tcp:{port}"], timeout=15).returncode
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    print(f"Could not remove the ADB profile tunnel: {error}", file=sys.stderr)
+                    cleanup_status = 1
+            return test_status or cleanup_status
         finally:
             server.shutdown()
             worker.join()
