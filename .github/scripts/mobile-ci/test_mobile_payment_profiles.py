@@ -5,10 +5,10 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 
-profiles = importlib.import_module("with-android-dc-profiles")
+profiles = importlib.import_module("with-mobile-payment-profiles")
 
 
-class AndroidDcProfilesTests(unittest.TestCase):
+class MobilePaymentProfilesTests(unittest.TestCase):
     def test_serves_snapshot_and_preserves_first_failure(self):
         payload = b'[{"type":"example", "displayName":"Example"}]'
         for test_status, cleanup_status, expected in (
@@ -42,9 +42,25 @@ class AndroidDcProfilesTests(unittest.TestCase):
                 with patch.object(profiles, "build_opener", return_value=upstream), \
                      patch.object(subprocess, "check_output", side_effect=reverse), \
                      patch.object(subprocess, "run", side_effect=run) as commands:
-                    self.assertEqual(profiles.main(["gradlew"]), expected)
+                    self.assertEqual(profiles.main(["gradlew"], "android"), expected)
                     self.assertEqual(commands.call_count, 2)
                     upstream.open.assert_called_once()
+
+    def test_ios_runner_receives_snapshot_without_adb(self):
+        payload = b'[{"type":"example", "displayName":"Example"}]'
+        upstream = Mock()
+        upstream.open.return_value = io.BytesIO(payload)
+
+        def run(command, *, env):
+            self.assertEqual(command, ["xcodebuild", "test-without-building"])
+            with urlopen(env["TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL"], timeout=5) as response:
+                self.assertEqual(response.read(), payload)
+            return subprocess.CompletedProcess(command, 65)
+
+        with patch.object(profiles, "build_opener", return_value=upstream), \
+             patch.object(subprocess, "run", side_effect=run), patch.object(subprocess, "check_output") as adb:
+            self.assertEqual(profiles.main(["xcodebuild", "test-without-building"], "ios"), 65)
+            adb.assert_not_called()
 
     def test_redirects_require_https(self):
         redirects = profiles.HttpsProfileRedirects()
@@ -61,5 +77,5 @@ class AndroidDcProfilesTests(unittest.TestCase):
             with self.subTest(body=body), patch.object(profiles, "build_opener", return_value=upstream), \
                  patch.object(subprocess, "check_output") as reverse:
                 with self.assertRaises(ValueError):
-                    profiles.main(["gradlew"])
+                    profiles.main(["gradlew"], "android")
                 reverse.assert_not_called()

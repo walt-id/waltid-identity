@@ -1,5 +1,6 @@
-"""Serve one live payment-profile snapshot to the emulator for this instrumentation run."""
+"""Serve one live payment-profile snapshot on loopback for an Android or iOS simulator run."""
 
+import argparse
 import json
 import os
 import subprocess
@@ -17,7 +18,25 @@ class HttpsProfileRedirects(HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
-def main(command):
+def run_android(command, host_port):
+    adb = os.environ.get("ADB_BIN") or "adb"
+    # Use the emulator's adb transport so the app can reach the runner's loopback fixture.
+    port = subprocess.check_output(
+        [adb, "reverse", "tcp:0", f"tcp:{host_port}"], text=True, timeout=15,
+    ).strip()
+    try:
+        url = f"http://127.0.0.1:{port}/transaction-data-profiles"
+        test_status = subprocess.run([*command, f"-PtransactionDataProfiles.url={url}"]).returncode
+    finally:
+        try:
+            cleanup_status = subprocess.run([adb, "reverse", "--remove", f"tcp:{port}"], timeout=15).returncode
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"Could not remove the ADB profile tunnel: {error}", file=sys.stderr)
+            cleanup_status = 1
+    return test_status or cleanup_status
+
+
+def main(command, platform):
     request = Request(
         "https://wallet2.demo.walt.id/transaction-data-profiles",
         headers={"Accept": "application/json"},
@@ -39,29 +58,25 @@ def main(command):
             self.end_headers()
             self.wfile.write(profiles)
 
-    adb = os.environ.get("ADB_BIN") or "adb"
     with ThreadingHTTPServer(("127.0.0.1", 0), ProfileHandler) as server:
         worker = Thread(target=server.serve_forever)
         worker.start()
         try:
-            # Use the emulator's adb transport so the app can reach the runner's loopback fixture.
-            port = subprocess.check_output(
-                [adb, "reverse", "tcp:0", f"tcp:{server.server_port}"], text=True, timeout=15,
-            ).strip()
-            try:
-                url = f"http://127.0.0.1:{port}/transaction-data-profiles"
-                test_status = subprocess.run([*command, f"-PtransactionDataProfiles.url={url}"]).returncode
-            finally:
-                try:
-                    cleanup_status = subprocess.run([adb, "reverse", "--remove", f"tcp:{port}"], timeout=15).returncode
-                except (OSError, subprocess.TimeoutExpired) as error:
-                    print(f"Could not remove the ADB profile tunnel: {error}", file=sys.stderr)
-                    cleanup_status = 1
-            return test_status or cleanup_status
+            if platform == "ios":
+                url = f"http://127.0.0.1:{server.server_port}/transaction-data-profiles"
+                env = {**os.environ, "TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL": url}
+                return subprocess.run(command, env=env).returncode
+            return run_android(command, server.server_port)
         finally:
             server.shutdown()
             worker.join()
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("platform", choices=("android", "ios"))
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if not args.command:
+        parser.error("missing test command")
+    sys.exit(main(args.command, args.platform))
