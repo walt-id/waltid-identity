@@ -39,6 +39,10 @@ data class TestLogEntry(
      */
     @SerialName("response_status_code")
     val responseStatusCode: JsonElement? = null,
+    // The suite flattens the extracted authorization response into its condition log entry.
+    @SerialName("vp_token")
+    val vpToken: JsonElement? = null,
+    val error: JsonElement? = null,
 ) {
     /** An image placeholder that is still waiting to be filled. */
     val isPendingUpload: Boolean get() = upload != null && img == null

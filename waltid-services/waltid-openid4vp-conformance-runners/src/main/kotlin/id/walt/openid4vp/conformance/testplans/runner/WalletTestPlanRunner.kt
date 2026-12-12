@@ -1,9 +1,14 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
+import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
+import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
+import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletModuleApplicability
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletTestPlan
@@ -16,6 +21,18 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import io.ktor.http.Url
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
 
 /**
  * Executes a single wallet conformance test plan
@@ -35,10 +52,11 @@ class WalletTestPlanRunner(
     val testPlan: WalletTestPlan,
     val conformanceHttp: HttpClient,
     val conformanceHost: String,
-    val conformancePort: Int
+    val conformancePort: Int,
+    private val dcApiPresent: (suspend (String, JsonObject, String) -> DcApiCredentialResponse)? = null,
+    private val conformance: ConformanceInterface = ConformanceInterface(conformanceHost, conformancePort),
+    private val reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
 ) {
-
-    private val conformance = ConformanceInterface(conformanceHost, conformancePort)
 
     /**
      * Execute the test plan and return results
@@ -81,21 +99,23 @@ class WalletTestPlanRunner(
                 val inapplicable = WalletModuleApplicability.inapplicableReason(
                     testModule = module.testModule,
                     moduleMetadata = moduleMetadata[module.testModule],
-                    variantSelection = testPlan.axisValues,
+                    variantSelection = testPlan.axisValues + module.variant.mapValues { it.value.jsonPrimitive.content },
                 )
                 val result = if (inapplicable != null) {
                     println("   Skipped: not applicable to this variant - $inapplicable")
                     TestPlanResult(
                         testName = "${testPlan.producerId}/${module.testModule}",
-                        conformanceTestId = module.testModule,
-                        conformanceResult = "SKIPPED",
-                        walletStatus = "SKIPPED",
+                        conformanceTestId = "N/A",
                         skipReason = "Not applicable to this variant: $inapplicable",
                     )
                 } else {
                     runModuleRetryingTransport(testPlanId, module)
                 }
-                results.add(result)
+                val qualified = if (testPlan.axisValues["response_mode"] == "dc_api.jwt") result.copy(
+                    testName = "${testPlan.producerId}/${module.testModule}/${module.variant.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value.jsonPrimitive.content}" }}",
+                ) else result
+                FullPlanEvidence.record(testPlanId, index, module, qualified, reportRoot = reportRoot)
+                results.add(qualified)
 
                 println("   Result: ${result.walletStatus}")
                 if (result.errorMessage != null) {
@@ -110,7 +130,6 @@ class WalletTestPlanRunner(
                     testName = testPlan.producerId,
                     conformanceTestId = "N/A",
                     conformanceResult = "ERROR",
-                    walletStatus = "ERROR",
                     errorMessage = e.message ?: e.toString(),
                 )
             }
@@ -129,6 +148,7 @@ class WalletTestPlanRunner(
             conformancePort = conformancePort,
             producer = testPlan.producerId,
             expectRejection = testPlan.expectRejection,
+            reportRoot = reportRoot,
         )
         failure?.let { throw it }
         printSummary(namedResults)
@@ -202,9 +222,9 @@ class WalletTestPlanRunner(
                     testName = "${testPlan.producerId}/${module.testModule}",
                     conformanceTestId = e.testId,
                     conformanceStatus = e.status,
-                    conformanceResult = "ERROR",
-                    walletStatus = "ERROR",
-                    errorMessage = e.message ?: "Unknown error",
+                    conformanceResult = e.result,
+                    expectedWalletStatus = expectedWalletStatus(module.testModule),
+                    errorMessage = e.message,
                 )
             }
         }
@@ -232,6 +252,7 @@ class WalletTestPlanRunner(
         // name instead produced report rows whose log link pointed at a test that does not exist,
         // making exactly the failures that need investigating the ones that could not be investigated.
         var testId: String? = null
+        var observedWalletStatus: String? = null
 
         try {
             // Create test instance for this module (same API as verifier tests)
@@ -251,20 +272,26 @@ class WalletTestPlanRunner(
             // that URL is what hands the request to the wallet, so there is no exposed
             // authorization_endpoint to read here - that only exists for verifier plans.
             val testRunResult = conformance.getTestRun(testId)
-            val requestUrl = testRunResult.getBrowserUrls().firstOrNull()
-                ?: error("Conformance suite published no browser URL to hand to the wallet")
-            println("   Authorization request for the wallet: $requestUrl")
+            if (testPlan.axisValues["response_mode"] == "dc_api.jwt") {
+                observedWalletStatus = deliverDcApiRequest(testRunResult)
+            } else {
+                val requestUrl = testRunResult.getBrowserUrls().firstOrNull()
+                    ?: error("Conformance suite published no browser URL to hand to the wallet")
+                println("   Authorization request for the wallet: $requestUrl")
 
-            val walletResponse = conformanceHttp.get(requestUrl)
-            println("   Wallet (via adapter) responded: ${walletResponse.status}")
-            conformance.markBrowserUrlVisited(testId, requestUrl)
+                val walletResponse = conformanceHttp.get(requestUrl)
+                println("   Wallet (via adapter) responded: ${walletResponse.status}")
+                val body = walletResponse.bodyAsText()
+                observedWalletStatus = observedHttpWalletStatus(walletResponse.status.value, body)
+                conformance.markBrowserUrlVisited(testId, requestUrl)
 
-            // OpenID4VP 1.0 8.2: a redirect_uri returned in the direct_post response must be opened
-            // in the end-user's browser, not consumed as a back channel. The suite fails the module
-            // if nobody visits it, so stand in for the browser here.
-            walletResponse.walletRedirectTo()?.let { redirectTo ->
-                println("   Opening redirect_uri from the direct_post response: $redirectTo")
-                submitRedirectFragment(conformanceHttp.get(redirectTo), redirectTo)
+                // OpenID4VP 1.0 8.2: a redirect_uri returned in the direct_post response must be opened
+                // in the end-user's browser, not consumed as a back channel. The suite fails the module
+                // if nobody visits it, so stand in for the browser here.
+                body.walletRedirectTo()?.let { redirectTo ->
+                    println("   Opening redirect_uri from the direct_post response: $redirectTo")
+                    submitRedirectFragment(conformanceHttp.get(redirectTo), redirectTo)
+                }
             }
 
             // Wait for the test to complete. The negative modules ask for a screenshot of the
@@ -274,41 +301,31 @@ class WalletTestPlanRunner(
 
             // Get final result from test info
             val testInfo = conformance.getTestRunInfo(testId)
-            val conformanceResult = testInfo.result ?: "UNKNOWN"
 
-            // For wallet tests, wallet status == conformance result
-            val walletStatus = when {
-                testPlan.expectRejection && conformanceResult == "PASSED" -> "REJECTED"
-                conformanceResult == "PASSED" -> "PASSED"
-                conformanceResult == "FAILED" -> "FAILED"
-                conformanceResult == "WARNING" -> "PASSED" // Warnings are acceptable
-                // A module that ends in manual review has run to completion with no failed check;
-                // the uploaded evidence is what a human would inspect.
-                conformanceResult == "REVIEW" -> "PASSED"
-                else -> "UNKNOWN"
+            // Wallet2 reports a successful transmission for a delivered OAuth error too.
+            // Read the actual response fields observed at the suite endpoint before classifying it.
+            if (observedWalletStatus == "DELIVERED") {
+                observedWalletStatus = try {
+                    conformance.getTestLog(testId).observedWalletResponse() ?: observedWalletStatus
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    println("   Could not read wallet response evidence (${e::class.simpleName})")
+                    observedWalletStatus
+                }
             }
 
             return TestPlanResult(
                 testName = "${testPlan.producerId}/$moduleId",
                 conformanceTestId = testId,
-                conformanceResult = conformanceResult,
-                walletStatus = walletStatus,
-                errorMessage = null
+                conformanceStatus = testInfo.status,
+                conformanceResult = testInfo.result,
+                walletStatus = observedWalletStatus,
+                expectedWalletStatus = expectedWalletStatus(moduleId),
             )
-
         } catch (e: CancellationException) {
             throw e
         } catch (e: SuiteReachedTerminalBeforeReady) {
-            val id = testId
-            if (id != null) {
-                try {
-                    conformance.cancelTest(id)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (cancel: Exception) {
-                    println("   Could not cancel test before retry (${cancel::class.simpleName})")
-                }
-            }
             throw e
         } catch (e: Exception) {
             val id = testId
@@ -323,9 +340,20 @@ class WalletTestPlanRunner(
             }
             return TestPlanResult(
                 testName = "${testPlan.producerId}/$moduleId",
-                conformanceTestId = id ?: moduleId,
-                conformanceResult = "ERROR",
-                walletStatus = "ERROR",
+                conformanceTestId = id ?: "N/A",
+                conformanceStatus = (e as? ConformanceEvidenceRequired)?.suiteStatus,
+                conformanceResult = when (e) {
+                    is ConformanceEvidenceRequired -> e.suiteResult
+                    is UnsupportedDcApiProtocolException -> null
+                    else -> "ERROR"
+                },
+                walletStatus = observedWalletStatus,
+                expectedWalletStatus = expectedWalletStatus(moduleId),
+                blockerReason = if (id == null) "Suite did not create a test instance" else when (e) {
+                    is ConformanceEvidenceRequired -> e.message
+                    is UnsupportedDcApiProtocolException -> "Wallet SDK capability gap: ${e.message}; this module did not test its intended condition"
+                    else -> null
+                },
                 errorMessage = if (ConformanceTransportRetry.isConnectionReset(e)) {
                     "Connection reset"
                 } else {
@@ -333,6 +361,49 @@ class WalletTestPlanRunner(
                 },
             )
         }
+    }
+
+    private fun expectedWalletStatus(moduleId: String): String =
+        if (testPlan.expectRejection || moduleId.startsWith("oid4vp-1final-wallet-negative-test-")) "REJECTED"
+        else "PRESENTED"
+
+    /** Relay suite data to the real SDK; emulate only the browser/platform transport boundary. */
+    internal suspend fun deliverDcApiRequest(run: TestRunResult): String {
+        val interaction = run.getBrowserApiRequests().single()
+        val submit = Url(interaction.submitUrl)
+        val suite = Url("https://$conformanceHost:$conformancePort")
+        require(submit.protocol == suite.protocol && submit.host == suite.host && submit.port == suite.port) {
+            "DC API submission URL must belong to the configured conformance suite"
+        }
+        val origin = "${suite.protocol.name}://${suite.host}" +
+            if (suite.port == suite.protocol.defaultPort) "" else ":${suite.port}"
+        val request = interaction.request.getValue("digital").jsonObject.getValue("requests").jsonArray.single().jsonObject
+        val present = checkNotNull(dcApiPresent) { "No SDK DC API driver configured" }
+        var walletStatus = "PRESENTED"
+        val response = try {
+            val result = present(request.getValue("protocol").jsonPrimitive.content,
+                request.getValue("data").jsonObject, origin)
+            if ((result.data["error"] as? JsonPrimitive)?.contentOrNull != null) walletStatus = "REJECTED"
+            buildJsonObject { put("protocol", result.protocol); put("data", result.data) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (unsupported: UnsupportedDcApiProtocolException) {
+            throw unsupported
+        } catch (failure: Exception) {
+            walletStatus = "REJECTED"
+            buildJsonObject {
+                put("exception", buildJsonObject {
+                    put("name", failure::class.simpleName ?: "WalletSdkRejection")
+                    put("message", "Wallet SDK rejected the DC API request")
+                })
+            }
+        }
+        val posted = conformanceHttp.post(interaction.submitUrl) {
+            contentType(ContentType.Application.Json)
+            setBody(response.toString())
+        }
+        check(posted.status.value in 200..299) { "DC API response submission failed: ${posted.status}" }
+        return walletStatus
     }
 
     /**
@@ -344,31 +415,20 @@ class WalletTestPlanRunner(
         println("-".repeat(80))
         println("  Total modules: ${results.size}")
 
-        val passed = results.count { it.walletStatus == "PASSED" }
-        val failed = results.count { it.walletStatus == "FAILED" }
-        val rejected = results.count { it.walletStatus == "REJECTED" }
-        val errors = results.count { it.walletStatus == "ERROR" }
-        val timeouts = results.count { it.walletStatus == "TIMEOUT" }
+        val accepted = results.count { it.skipReason == null && it.isAccepted() }
         val skipped = results.count { it.skipReason != null }
-
-        println("  Passed:  $passed")
-        if (failed > 0) println("  Failed:  $failed")
-        if (rejected > 0) println("  Rejected: $rejected")
-        if (errors > 0) println("  Errors:  $errors")
-        if (timeouts > 0) println("  Timeouts: $timeouts")
+        println("  Accepted: $accepted")
+        println("  Unaccepted: ${results.size - accepted - skipped}")
         if (skipped > 0) println("  Skipped: $skipped (not applicable to this variant)")
         println()
 
         results.forEachIndexed { i, result ->
-            val icon = when (result.walletStatus) {
-                "PASSED" -> "[PASS]"
-                "FAILED" -> "[FAIL]"
-                "REJECTED" -> "[RJCT]"
-                "ERROR" -> "[ERR ]"
-                "TIMEOUT" -> "[TIME]"
-                else -> "[????]"
+            val icon = when {
+                result.skipReason != null -> "[SKIP]"
+                result.isAccepted() -> "[PASS]"
+                else -> "[UNACCEPTED]"
             }
-            println("  [$i] $icon ${result.conformanceTestId}")
+            println("  [$i] $icon ${result.testName}")
             println("       Conformance: ${result.conformanceResult}")
             println("       Wallet:      ${result.walletStatus}")
             if (result.errorMessage != null) {
@@ -385,8 +445,8 @@ class WalletTestPlanRunner(
      *
      * Read defensively: a rejected request answers with an error body instead.
      */
-    private suspend fun HttpResponse.walletRedirectTo(): String? = runCatching {
-        val result = lenientJson.parseToJsonElement(bodyAsText()).jsonObject
+    private fun String.walletRedirectTo(): String? = runCatching {
+        val result = lenientJson.parseToJsonElement(this).jsonObject
         // `redirect_to` covers same-device flows; for direct_post the verifier hands the redirect back
         // in its acknowledgement body, which the wallet surfaces verbatim as `verifier_response`.
         result["redirect_to"]?.jsonPrimitive?.contentOrNull
@@ -419,5 +479,33 @@ class WalletTestPlanRunner(
     private companion object {
         /** Matches the submit URL in the suite's implicitCallback page: xhr.open('POST', '<url>', true) */
         val IMPLICIT_SUBMIT_PATTERN = Regex("""xhr\.open\('POST',\s*["']([^"']+)["']""")
+    }
+}
+
+private fun List<TestLogEntry>.observedWalletResponse(): String? {
+    val responses = filter { entry ->
+        entry.result == "SUCCESS" && entry.src?.substringAfterLast('.') in setOf(
+            "ExtractAuthorizationEndpointResponseFromFormBody", "ExtractAuthorizationEndpointResponse", "DecryptResponse",
+        )
+    }
+    val presented = responses.any { it.vpToken != null && it.vpToken != JsonNull }
+    val rejected = responses.any { (it.error as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true }
+    return when {
+        presented && !rejected -> "PRESENTED"
+        rejected && !presented -> "REJECTED"
+        else -> null
+    }
+}
+
+private fun observedHttpWalletStatus(status: Int, body: String): String? {
+    if (status == 400 || status == 422) return "REJECTED"
+    if (status !in 200..299) return null
+    val transmitted = runCatching {
+        (lenientJson.parseToJsonElement(body).jsonObject["transmission_success"] as? JsonPrimitive)?.booleanOrNull
+    }.getOrNull()
+    return when (transmitted) {
+        true -> "DELIVERED"
+        false -> "DELIVERY_FAILED"
+        null -> null
     }
 }
