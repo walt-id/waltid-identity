@@ -18,7 +18,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         ui.launch(environment: ["ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""])
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
 
-        ui.openWalletLink(offer.offerUrl)
+        ui.openDeepLink(offer.offerUrl)
         XCTAssertTrue(ui.waitForOfferReview(timeout: 60), app.debugDescription)
         let increment = app.buttons["issuance-copies-org.iso.18013.5.1.mDL-Increment"]
         XCTAssertTrue(increment.waitForExistence(timeout: 10))
