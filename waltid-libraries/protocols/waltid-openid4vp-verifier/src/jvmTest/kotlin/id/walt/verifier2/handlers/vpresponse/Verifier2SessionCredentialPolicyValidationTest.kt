@@ -128,7 +128,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
                         val results = verify(policy)
                         val result = results.vcPolicies.single { it.queryId == "mdl" }
                         assertEquals(!revoked, result.success, result.error)
-                        if (revoked) assertTrue(result.error.orEmpty().contains("got 1"), result.error)
+                        if (revoked) assertEquals("Credential did not pass the 'credential-status' policy", result.error)
                         assertTrue(results.specificVcPolicies.getValue("mdl").single().success)
                         assertFalse(results.vcPolicies.single { it.queryId == "without-vical" }.success,
                             "A query-specific trust policy must not authorize other credentials")
@@ -259,7 +259,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
                 policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(policy))),
                 validatedCredentials = mapOf("pid" to listOf(sdJwt)),
             )
-            assertEquals("VICAL policy can currently only be applied to mdocs", inapplicable.vcPolicies.single().error)
+            assertEquals("Credential did not pass the 'vical' policy", inapplicable.vcPolicies.single().error)
             assertEquals(0, requests.get())
 
             val mdoc = CredentialParser.parseOnly(MdocsExamples.mdocsExampleBase64Url)

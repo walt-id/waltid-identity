@@ -83,6 +83,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.IOException
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertNull
@@ -98,6 +100,22 @@ import kotlin.time.Duration.Companion.seconds
 
 class WalletIssuanceSessionServiceTest {
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_ERR)
+    fun `store read failure logs the operation without session or backend details`() = runTest {
+        val store = object : AtomicWalletIssuanceSessionStore by RecordingSessionStore() {
+            override suspend fun get(id: String): WalletIssuanceSessionRecord? = error("private backend detail")
+        }
+        val service = WalletIssuanceSessionService(Wallet("wallet"), sessionStore = store)
+        val output = captureTrace("id.walt.wallet2.handlers.WalletIssuanceSessionService") {
+            val failure = assertIs<WalletIssuanceOutcome.Failed>(service.cancel("private-session-id"))
+            assertEquals(WalletIssuanceErrorCode.STORAGE, failure.error.code)
+        }
+        assertContains(output, "Could not load issuance session for cancellation")
+        assertFalse("private-session-id" in output)
+        assertFalse("private backend detail" in output)
+    }
 
     @Test
     fun malformedManualAttestationIsRejectedBeforeDiscoveryOrSessionPersistence() = runTest {
