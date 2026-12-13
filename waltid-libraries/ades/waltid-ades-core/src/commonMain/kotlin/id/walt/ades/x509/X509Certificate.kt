@@ -96,6 +96,8 @@ class X509Certificate(encoded: ByteArray) {
 
     val hasOcspNoCheck: Boolean get() = extension(Oids.OCSP_NOCHECK) != null
 
+    val isOcspNoCheckResponder: Boolean get() = hasOcspNoCheck && Oids.EKU_OCSP_SIGNING in extendedKeyUsage
+
     private fun accessLocations(method: String): List<String> =
         extension(Oids.EXT_AUTHORITY_INFO_ACCESS)?.parsed?.children
             ?.filter { it.child(0).asOid() == method }

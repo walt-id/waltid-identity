@@ -226,7 +226,8 @@ class RevocationEvidenceTest {
             val result = collector.collect(listOf(signer), available)
             assertTrue(downloads > before)
             assertTrue(result.missing.isEmpty(), result.missing.toString())
-            assertIs<RevocationStatus.Good>(ValidationDataResolver(result.required, null).revocationStatus(signer, issuer, pki.now))
+            val offline = ValidationDataResolver(result.required, null, listOf(issuer))
+            assertTrue(CertificateChainValidator(offline, AdesValidationPolicy(listOf(issuer))).validate(signer, pki.now).passed)
         }
         verifyCollection(ValidationDataCollector(online, listOf(issuer)), data)
         verifyCollection(ValidationDataCollector(online, listOf(issuer), reuseWindow = Duration.ZERO),
@@ -237,6 +238,63 @@ class RevocationEvidenceTest {
         val incomplete = ValidationDataCollector(online, listOf(issuer)).collect(listOf(mixed), data)
         assertTrue(incomplete.missing.isNotEmpty())
         assertTrue(incomplete.required.crls.isEmpty())
+    }
+
+    @Test
+    fun collectionFallsBackOnlyToUsableEmbeddedEvidenceWhenRefreshFails() = runTest {
+        val issuer = pki.issuingCa.certificate
+        val signer = pki.signer.certificate
+        val offline = object : AdesTransport by pki.transport {
+            override suspend fun get(url: String): ByteArray = error("CRL service unavailable")
+            override suspend fun post(url: String, contentType: String, body: ByteArray, headers: Map<String, String>): ByteArray =
+                error("OCSP service unavailable")
+        }
+        val expired = X509Crl(pki.crl(pki.issuingCa, pki.now - 8.days))
+        val usable = X509Crl(pki.crl(pki.issuingCa, pki.now - 1.days))
+        for (transport in listOf(null, offline)) {
+            val collector = ValidationDataCollector(transport, listOf(issuer))
+            val incomplete = collector.collect(listOf(signer), ValidationData(crls = listOf(expired)))
+            assertTrue(incomplete.missing.isNotEmpty())
+            assertTrue(incomplete.required.crls.isEmpty())
+            val complete = collector.collect(listOf(signer), ValidationData(crls = listOf(expired, usable)))
+            assertTrue(complete.missing.isEmpty())
+            assertEquals(listOf(usable), complete.required.crls)
+        }
+    }
+
+    @Test
+    fun collectionPreservesDelegatedResponderEvidenceAtProductionTime() = runTest {
+        val issuer = pki.issuingCa.certificate
+        val signer = pki.signer.certificate
+        val responder = pki.issue("CN=Delegated responder", pki.issuingCa, eku = KeyPurposeId.id_kp_OCSPSigning, withRevocationInfo = true)
+        val supportingCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 2.hours))
+        val ocsp = response(responder, pki.now - 1.hours)
+        val online = object : AdesTransport by pki.transport {
+            override suspend fun post(url: String, contentType: String, body: ByteArray, headers: Map<String, String>) = ocsp.encoded
+        }
+        for (transport in listOf(null, online)) {
+            val data = ValidationData(crls = listOf(supportingCrl))
+            if (transport == null) data.add(ocsp)
+            val result = ValidationDataCollector(transport, listOf(issuer)).collect(listOf(signer), data)
+            assertTrue(result.missing.isEmpty(), result.missing.toString())
+            assertEquals(listOf(ocsp), result.required.ocsps)
+            assertTrue(result.required.contains(responder.certificate))
+            assertTrue(result.required.contains(supportingCrl))
+            val offline = ValidationDataResolver(result.required, null, listOf(issuer))
+            assertIs<RevocationStatus.Good>(offline.ocspStatus(result.required.ocsps.single(), signer, issuer))
+        }
+    }
+
+    @Test
+    fun collectionRequiresEvidenceForAnOrdinarySignerWithTheNoCheckExtension() = runTest {
+        val issuer = pki.issuingCa.certificate
+        val signer = pki.issue("CN=Document signer", pki.issuingCa, ocspNoCheck = true).certificate
+        val collector = ValidationDataCollector(null, listOf(issuer))
+        assertTrue(collector.collect(listOf(signer), ValidationData()).missing.isNotEmpty())
+        val crl = X509Crl(pki.crl(pki.issuingCa))
+        val result = collector.collect(listOf(signer), ValidationData(crls = listOf(crl)))
+        assertTrue(result.missing.isEmpty())
+        assertTrue(result.required.contains(crl))
     }
 
     @Test

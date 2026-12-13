@@ -66,6 +66,20 @@ sealed interface RevocationStatus {
     }
 }
 
+/** Evidence selected for one certificate and the material needed to verify it offline. */
+internal class ResolvedRevocation(
+    val status: RevocationStatus,
+    val responder: X509Certificate? = null,
+    val responderCrl: X509Crl? = null,
+)
+
+internal fun RevocationStatus.isUsableAt(time: Instant, maximumAge: Duration?, evidenceAvailableAt: Instant = time): Boolean =
+    when (this) {
+        is RevocationStatus.Good -> isFreshAt(time, maximumAge, evidenceAvailableAt)
+        is RevocationStatus.Revoked -> revocationTime <= time || issuedAt <= evidenceAvailableAt
+        is RevocationStatus.Unknown -> false
+    }
+
 /** An explicit freshness constraint takes precedence over the issuer schedule (EN 319 102-1 §5.2.5). */
 internal fun RevocationStatus.Good.isFreshAt(time: Instant, maximumAge: Duration?, evidenceAvailableAt: Instant = time): Boolean =
     issuedAt <= evidenceAvailableAt && (nextUpdate?.let { it >= time } ?: true) &&
@@ -139,44 +153,66 @@ class ValidationDataResolver(
         time: Instant,
         responderFreshness: Duration? = null,
         fresh: (RevocationStatus) -> Boolean = { true },
-    ): RevocationStatus = selectRevocationStatus(cert, issuer, time, responderFreshness, null, fresh)
+    ): RevocationStatus {
+        val local = localEvidence(cert, issuer, responderFreshness)
+        return selectEvidence(cert, issuer, time, responderFreshness, local, null, fresh)?.status
+            ?: local.firstOrNull()?.status
+            ?: RevocationStatus.Unknown("no revocation data for ${cert.subject}")
+    }
 
-    internal suspend fun selectRevocationStatus(
+    internal suspend fun collectEvidence(
+        cert: X509Certificate,
+        issuer: X509Certificate,
+        time: Instant,
+        reuseAfter: Instant,
+    ): ResolvedRevocation? =
+        selectEvidence(cert, issuer, time, null, localEvidence(cert, issuer, null), reuseAfter) {
+            it.isUsableAt(time, maximumAge = null)
+        }
+
+    private suspend fun selectEvidence(
         cert: X509Certificate,
         issuer: X509Certificate,
         time: Instant,
         responderFreshness: Duration?,
+        local: List<ResolvedRevocation>,
         reuseAfter: Instant?,
         fresh: (RevocationStatus) -> Boolean,
-    ): RevocationStatus {
-        val local = localStatuses(cert, issuer, responderFreshness)
-        local.firstOrNull { it.revokedAtOrBefore(time) }?.let { return it }
-        val usableLocal = local.firstOrNull(fresh)
-        if (usableLocal != null && (reuseAfter == null || usableLocal.issuedAt?.let { it >= reuseAfter } == true)) return usableLocal
+    ): ResolvedRevocation? {
+        local.firstOrNull { it.status.revokedAtOrBefore(time) }?.let { return it }
+        val usableLocal = local.firstOrNull { fresh(it.status) }
+        if (usableLocal != null && (reuseAfter == null || usableLocal.status.issuedAt?.let { it >= reuseAfter } == true)) return usableLocal
         if (fetchOnline) {
             val acceptable: (RevocationStatus) -> Boolean = { it.revokedAtOrBefore(time) || fresh(it) }
-            fetchOcsp(cert, issuer, acceptable, responderFreshness)?.let { return it }
-            fetchCrl(cert, issuer, acceptable)?.let { return it }
+            fetchOcspEvidence(cert, issuer, acceptable, responderFreshness)?.let { return it }
+            fetchCrl(cert, issuer, acceptable)?.let { return ResolvedRevocation(it) }
         }
-        return usableLocal ?: local.firstOrNull() ?: RevocationStatus.Unknown("no revocation data for ${cert.subject}")
+        return usableLocal
     }
 
-    /** All usable statuses from the pool, latest issued first. */
-    suspend fun localStatuses(cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration? = null): List<RevocationStatus> {
-        val out = mutableListOf<RevocationStatus>()
-        for (ocsp in pool.ocsps) ocspStatus(ocsp, cert, issuer, responderFreshness)?.let(out::add)
-        for (crl in pool.crls) crlStatus(crl, cert, issuer)?.let(out::add)
-        return out.sortedByDescending { it.issuedAt }
+    /** All applicable statuses from the pool, latest issued first. */
+    suspend fun localStatuses(cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration? = null): List<RevocationStatus> =
+        localEvidence(cert, issuer, responderFreshness).map { it.status }
+
+    private suspend fun localEvidence(cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration?): List<ResolvedRevocation> {
+        val evidence = mutableListOf<ResolvedRevocation>()
+        for (ocsp in pool.ocsps) ocspEvidence(ocsp, cert, issuer, responderFreshness)?.let(evidence::add)
+        for (crl in pool.crls) crlStatus(crl, cert, issuer)?.let { evidence.add(ResolvedRevocation(it)) }
+        return evidence.sortedByDescending { it.status.issuedAt }
     }
 
     private fun RevocationStatus.revokedAtOrBefore(time: Instant) = this is RevocationStatus.Revoked && revocationTime <= time
 
-    suspend fun ocspStatus(ocsp: OcspResponse, cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration? = null): RevocationStatus? {
+    suspend fun ocspStatus(ocsp: OcspResponse, cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration? = null): RevocationStatus? =
+        ocspEvidence(ocsp, cert, issuer, responderFreshness)?.status
+
+    private suspend fun ocspEvidence(ocsp: OcspResponse, cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration?): ResolvedRevocation? {
         if (!ocsp.isSuccessful) return null
         val single = runCatching { ocsp.responseFor(cert, issuer) }.getOrNull() ?: return null
         val signer = ocsp.findSigner(pool.certificates + issuer) ?: return null.also { log.debug { "OCSP signer not found for ${cert.subject}" } }
         val authorized = signer == issuer || (signer.isIssuedBy(issuer) && Oids.EKU_OCSP_SIGNING in signer.extendedKeyUsage)
         if (!authorized || !ocsp.verifySignature(signer)) return null
+        var responderCrl: X509Crl? = null
         if (signer != issuer) {
             val produced = ocsp.producedAt
             if (!signer.isValidAt(produced)) return null
@@ -188,16 +224,17 @@ class ValidationDataResolver(
                 if (fetchOnline && statuses.none(::usable)) {
                     fetchCrl(signer, issuer) { it.revokedAtOrBefore(produced) || usable(it) }?.let(statuses::add)
                 }
-                if (statuses.any { it is RevocationStatus.Revoked && it.revocationTime <= produced } ||
-                    statuses.none(::usable)) return null
+                if (statuses.any { it.revokedAtOrBefore(produced) }) return null
+                responderCrl = statuses.firstOrNull(::usable)?.source as? X509Crl ?: return null
             }
         }
         signer.takeIf { it != issuer }?.let(pool::add)
-        return when (val s = single.status) {
+        val status = when (val s = single.status) {
             OcspCertStatus.Good -> RevocationStatus.Good(ocsp, single.thisUpdate, single.nextUpdate)
             is OcspCertStatus.Revoked -> RevocationStatus.Revoked(ocsp, single.thisUpdate, s.revocationTime, s.reason)
-            OcspCertStatus.Unknown -> null
+            OcspCertStatus.Unknown -> return null
         }
+        return ResolvedRevocation(status, signer.takeIf { it != issuer }, responderCrl)
     }
 
     suspend fun crlStatus(crl: X509Crl, cert: X509Certificate, issuer: X509Certificate): RevocationStatus? {
@@ -215,15 +252,19 @@ class ValidationDataResolver(
     }
 
     suspend fun fetchOcsp(cert: X509Certificate, issuer: X509Certificate, fresh: (RevocationStatus) -> Boolean = { true },
-        responderFreshness: Duration? = null): RevocationStatus? {
+        responderFreshness: Duration? = null): RevocationStatus? =
+        fetchOcspEvidence(cert, issuer, fresh, responderFreshness)?.status
+
+    private suspend fun fetchOcspEvidence(cert: X509Certificate, issuer: X509Certificate, fresh: (RevocationStatus) -> Boolean,
+        responderFreshness: Duration?): ResolvedRevocation? {
         for (url in cert.ocspResponderUrls.filter { it.startsWith("http") }) {
             for (hash in listOf(AdesDigestAlgorithm.SHA1, AdesDigestAlgorithm.SHA256)) {
                 val request = OcspResponse.request(OcspCertId.of(cert, issuer, hash))
                 val bytes = fetch("$url#${hash.name}") { transport!!.post(url, "application/ocsp-request", request) } ?: continue
                 val response = runCatching { OcspResponse(bytes) }.getOrNull() ?: continue
-                val status = ocspStatus(response, cert, issuer, responderFreshness) ?: continue
+                val evidence = ocspEvidence(response, cert, issuer, responderFreshness) ?: continue
                 pool.add(response)
-                if (fresh(status)) return status
+                if (fresh(evidence.status)) return evidence
             }
         }
         return null

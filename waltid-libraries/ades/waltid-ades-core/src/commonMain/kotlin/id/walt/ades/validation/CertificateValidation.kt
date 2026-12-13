@@ -72,11 +72,7 @@ class CertificateChainValidator(
 
     /** Later evidence can establish historical status, but evidence stale before the control time cannot. */
     fun freshAt(time: Instant, evidenceAvailableAt: Instant = time): (RevocationStatus) -> Boolean = { status ->
-        when (status) {
-            is RevocationStatus.Good -> status.isFreshAt(time, policy.revocationFreshness, evidenceAvailableAt)
-            is RevocationStatus.Revoked -> status.revocationTime <= time || status.issuedAt <= evidenceAvailableAt
-            is RevocationStatus.Unknown -> false
-        }
+        status.isUsableAt(time, policy.revocationFreshness, evidenceAvailableAt)
     }
 
     suspend fun validate(
@@ -111,7 +107,7 @@ class CertificateChainValidator(
             val statuses = linkedMapOf<X509Certificate, RevocationStatus>()
             for (i in 0 until chain.size - 1) {
                 val cert = chain[i]
-                if (cert.hasOcspNoCheck && Oids.EKU_OCSP_SIGNING in cert.extendedKeyUsage) continue
+                if (cert.isOcspNoCheckResponder) continue
                 statuses[cert] = resolver.revocationStatus(cert, chain[i + 1], time, policy.revocationFreshness, fresh = fresh)
             }
             val signingStatus = statuses[certificate]

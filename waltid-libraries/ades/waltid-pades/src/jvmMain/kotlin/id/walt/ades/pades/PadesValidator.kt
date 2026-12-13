@@ -354,7 +354,7 @@ class PadesValidator(
         val resolver = ValidationDataResolver(data, null, policy.trustAnchors, fetchOnline = false)
         val chain = resolver.buildChains(certificate).firstOrNull() ?: return false
         for (i in 0 until chain.size - 1) {
-            if (chain[i].hasOcspNoCheck) continue
+            if (chain[i].isOcspNoCheckResponder) continue
             if (resolver.localStatuses(chain[i], chain[i + 1]).isEmpty()) return false
         }
         return true

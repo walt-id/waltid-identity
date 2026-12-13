@@ -28,13 +28,10 @@ class ValidationDataCollector(
         val resolver = ValidationDataResolver(pool, transport, trustAnchors, requireOfflineCrlCoverage = true)
         val required = ValidationData()
         val missing = mutableListOf<String>()
-        val queue = ArrayDeque(targets.distinct())
-        val visited = HashSet<X509Certificate>()
+        val visited = HashSet<Pair<X509Certificate, X509Certificate>>()
         val now = Clock.System.now()
 
-        while (queue.isNotEmpty()) {
-            val cert = queue.removeFirst()
-            if (!visited.add(cert)) continue
+        for (cert in targets.distinct()) {
             val chain = resolver.buildChains(cert).firstOrNull() ?: resolver.bestEffortChain(cert)
             chain.forEach { c ->
                 val isRoot = resolver.isTrustAnchor(c) || c.isIssuedBy(c)
@@ -43,29 +40,19 @@ class ValidationDataCollector(
             }
             if (!resolver.isTrustAnchor(chain.last()) && !chain.last().isIssuedBy(chain.last())) missing += "issuer of ${chain.last().subject} not found"
 
-            for (i in 0 until chain.size - 1) {
-                val c = chain[i]
-                if (c in visited && i > 0) continue
-                if (c.hasOcspNoCheck) continue
-                val status = resolver.selectRevocationStatus(c, chain[i + 1], now, responderFreshness = null, reuseAfter = now - reuseWindow) {
-                    it is RevocationStatus.Good && it.isFreshAt(now, maximumAge = null) || it is RevocationStatus.Revoked
-                }
-                when (val source = status.source) {
+            for ((subject, issuer) in chain.zipWithNext()) {
+                if (subject.isOcspNoCheckResponder || !visited.add(subject to issuer)) continue
+                val evidence = resolver.collectEvidence(subject, issuer, now, now - reuseWindow)
+                when (val source = evidence?.status?.source) {
                     is OcspResponse -> {
                         required.add(source)
-                        source.findSigner(pool.certificates + chain[i + 1])?.let { signer ->
-                            if (signer != chain[i + 1]) {
-                                required.add(signer); queue.addLast(signer)
-                            }
-                        }
+                        evidence.responder?.let(required::add)
+                        evidence.responderCrl?.let(required::add)
                         source.certificates.forEach(pool::add)
                     }
-
                     is X509Crl -> required.add(source)
-                    else -> missing += "no revocation data for ${c.subject}"
+                    else -> missing += "no revocation data for ${subject.subject}"
                 }
-                if (i > 0) visited += c
-                queue.addLast(chain[i + 1])
             }
         }
         return Result(required, missing.distinct())
