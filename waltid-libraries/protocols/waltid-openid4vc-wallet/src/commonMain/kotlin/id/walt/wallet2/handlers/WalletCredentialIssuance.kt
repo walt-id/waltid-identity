@@ -214,7 +214,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
         } catch (e: IssuerCertificateChainException) {
             // A signer the wallet cannot read cannot be verified, so with issuance trust it refuses the issuer.
             if (trust == null) throw e
-            throw IssuerNotTrustedException("Issuer signature could not be verified: ${e.message}", cause = e)
+            throw IssuerNotTrustedException("Issuer signature could not be verified", cause = e)
         }
     }
     require(parsedCredentials.map { it.format }.distinct().size == 1) {

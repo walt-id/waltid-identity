@@ -2,6 +2,9 @@ package id.walt.issuer2.notifications
 
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceRequest
+import id.walt.issuer2.models.DeferredOfferCompletion
+import id.walt.issuer2.testsupport.Issuer2TestNotificationServer
+import id.walt.openid4vci.deferred.DeferredStatus
 import id.walt.ktornotifications.SseNotifier
 import id.walt.ktornotifications.core.KtorSessionUpdate
 import id.walt.openid4vci.offers.AuthenticationMethod
@@ -79,6 +82,27 @@ class IssuanceNotificationServiceTest {
         assertEquals("invalid_request", payload.error)
         assertEquals("Missing response_type", payload.errorDescription)
         assertEquals(true, payload.session.isEmpty())
+    }
+
+    @Test
+    fun eventFromStalePendingSnapshotIsDeliveredToApprovedWebhook() = runTest {
+        val receiver = Issuer2TestNotificationServer()
+        receiver.startServer()
+        try {
+            val stale = testSession().copy(deferredStatus = DeferredStatus.PENDING)
+            val approved = testSession(receiver.webhookUrl()).copy(
+                deferredStatus = DeferredStatus.READY,
+                deferredCompletion = DeferredOfferCompletion(runtimeOverrides = buildJsonObject {}),
+            )
+            val service = IssuanceNotificationService { approved }
+            val event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_SUCCEEDED
+            service.notify(stale, event)
+            val update = receiver.awaitEvent(stale.sessionId, event)
+            assertEquals("READY", update.session["deferredStatus"]?.jsonPrimitive?.content)
+            assertEquals(null, update.session["deferredCompletion"])
+        } finally {
+            receiver.stopServer()
+        }
     }
 
     @Test

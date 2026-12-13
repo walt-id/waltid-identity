@@ -2,18 +2,20 @@ package id.walt.verifier2.handlers.vpresponse
 
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.policies2.vc.CredentialPolicyResult
-import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.ExpirationDatePolicyException
+import id.walt.policies2.vc.NotBeforePolicyException
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
-import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.policies2.vc.policies.RevocationPolicy
+import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.VicalPolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
-import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
-import kotlinx.coroutines.CancellationException
 import id.walt.verifier2.data.Verification2Session
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -82,20 +84,21 @@ object Verifier2SessionCredentialPolicyValidation {
                             if (policy is VicalPolicy) {
                                 policy.verifyWithVicalSource(credential) { policy.bytesForEvaluation() }
                             } else policy.verify(credential, credentialContext)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            log.warn { "Policy '${policy.id}' threw for '$queryId' credential#$credentialIndex: ${error.message}" }
-                            Result.failure(error)
+                        } catch (cause: Exception) {
+                            Result.failure(cause)
                         }
-                        return CredentialPolicyResult(
-                            policy = policy,
-                            success = result.isSuccess,
-                            result = result.getOrNull(),
-                            error = result.exceptionOrNull()?.message,
-                            queryId = queryId,
-                            credentialIndex = credentialIndex,
-                        )
+                        val error = when (val cause = result.exceptionOrNull()) {
+                            null -> null
+                            is CancellationException -> throw cause
+                            is Error -> throw cause
+                            is ExpirationDatePolicyException -> "Credential has expired"
+                            is NotBeforePolicyException -> "Credential is not yet valid"
+                            else -> {
+                                log.warn { "Credential policy '${policy.id}' failed for '$queryId' credential #$credentialIndex (${cause::class.simpleName})" }
+                                "Credential did not pass the '${policy.id}' policy"
+                            }
+                        }
+                        return CredentialPolicyResult(policy, result.isSuccess, result.getOrNull(), error, queryId, credentialIndex)
                     }
 
                     // Authenticate before any status traffic. Explicit callers without a signature policy keep their configured behavior.

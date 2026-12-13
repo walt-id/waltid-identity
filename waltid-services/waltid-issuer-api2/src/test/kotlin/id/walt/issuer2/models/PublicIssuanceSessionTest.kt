@@ -162,6 +162,8 @@ class PublicIssuanceSessionTest {
         val batch = session.copy(
             issuanceRequests = session.issuanceRequests + session.issuanceRequests.single().copy(credentialIdentifier = "B"),
             issuanceClaimId = "claim",
+            deferredCompletion = DeferredOfferCompletion(runtimeOverrides = buildJsonObject {}),
+
         )
         for (defaults in listOf(false, true)) for (nulls in listOf(false, true)) {
             val json = Json { encodeDefaults = defaults; explicitNulls = nulls }
@@ -170,6 +172,7 @@ class PublicIssuanceSessionTest {
             val publicResult = JsonObject(result - "walletNotification" + report)
             val publicBatch = JsonObject((internal - buildSet {
                 add("deferredState")
+                add("deferredCompletion")
                 add("issuanceClaimId")
                 add("credentialStatusIssuance")
                 add("externalLoginStarted")
