@@ -14,6 +14,7 @@ import id.walt.cose.coseCompliantCbor
 import id.walt.policies2.vc.policies.status.content.JwtParser
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.*
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -68,6 +69,10 @@ class CredentialFetcher(
 
     private val client = client.config {
         followRedirects = false
+        install(HttpTimeout) {
+            val limit = limits.requestTimeout.inWholeMilliseconds.coerceAtLeast(1)
+            requestTimeoutMillis = minOf(requestTimeoutMillis ?: Long.MAX_VALUE, limit)
+        }
         install(StatusRequestBoundary)
     }
 
