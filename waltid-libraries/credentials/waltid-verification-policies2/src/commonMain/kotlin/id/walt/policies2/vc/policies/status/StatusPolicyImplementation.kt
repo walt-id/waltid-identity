@@ -2,6 +2,7 @@
 
 package id.walt.policies2.vc.policies.status
 
+import id.walt.credentials.status.CredentialStatusLimits
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.policies2.vc.policies.status.validator.MsoIdentifierListValidator
@@ -40,6 +41,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlin.time.Clock
 import kotlinx.serialization.serializer
 
 object StatusPolicyImplementation {
@@ -51,7 +53,8 @@ object StatusPolicyImplementation {
         }
     }
 
-    private val credentialFetcher = CredentialFetcher(httpClient)
+    private val limits = CredentialStatusLimits()
+    private val credentialFetcher = CredentialFetcher(httpClient, Clock.System::now, limits)
 
     private val w3cEntryExtractor = W3CEntryExtractor()
 
@@ -233,6 +236,13 @@ object StatusPolicyImplementation {
         }
         val ietf = ietfEntryExtractor.extract(credential)
         val w3c = w3cEntryExtractor.extract(credential)
+        val w3cReferences = when (w3c) {
+            null -> 0
+            is JsonArray -> w3c.size
+            else -> 1
+        }
+        val remaining = limits.maxReferencesPerCredential - (if (ietf == null) 0 else 1)
+        require(w3cReferences <= remaining) { "Too many status references in one credential" }
         ietf?.let {
             val declarations = it as? JsonObject
             val mechanisms = declarations?.keys.orEmpty()
