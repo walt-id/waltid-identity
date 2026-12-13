@@ -3,9 +3,9 @@ package id.walt.wallet2.handlers
 import kotlinx.serialization.Serializable
 
 /**
- * What the wallet keeps under a record key. Before enabling receipt retention or sharing a
- * store with a wallet that writes receipts, update and recompile exhaustive `when` expressions
- * to handle [RESULT]. Older readers can fail on this value. A receipt cannot resume an exchange.
+ * What the wallet keeps under a record key. Recompile exhaustive `when` expressions with a
+ * branch for [RESULT]. A receipt cannot resume an exchange. See [WalletIssuanceSessionStore]
+ * for upgrade requirements even when receipt retention is off.
  * [WalletIssuanceSessionState] defaults to retention off. Mobile wallets enable it.
  */
 @Serializable
@@ -51,6 +51,11 @@ data class WalletIssuanceSessionRecord(
  * cannot be established. Mobile SDK factories provide an integrity-protected, encrypted SQLDelight
  * implementation. Callers constructing the protocol engine directly may omit the store and receive
  * process-local continuation semantics.
+ *
+ * Upgrade all readers and writers of a shared store together. Wallet2 1.3.1 cannot read a
+ * `polling` marker inside a deferred record, even when receipt retention is disabled. A poll
+ * can leave this marker after an interruption. Preserve the record and reconcile the outcome
+ * with the issuer. Do not mix versions or roll back to an older reader after new-format writes.
  */
 interface WalletIssuanceSessionStore {
     /** Returns the exact record or null when absent. Propagate unreadable or unauthenticated data as a failure. */

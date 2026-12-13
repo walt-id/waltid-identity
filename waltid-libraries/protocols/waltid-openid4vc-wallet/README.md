@@ -443,10 +443,18 @@ The built-in in-memory, server SQL, mobile SQLDelight and ES stores atomically c
 
 ## Upgrading an issuance session store
 
-Before enabling receipt retention or sharing a store with a wallet that writes receipts,
-update and recompile every exhaustive `when` over `WalletIssuanceSessionRecordKind` to handle
-`RESULT`. A reader compiled against 1.3.1 can fail when it encounters this value. Keep older
-readers away from stores containing receipts.
+Upgrade every process sharing the store together. Pause issuance and collection, let active
+operations finish and stop all old readers and writers. Upgrade them, check the retained
+deliveries and then resume. Mixed versions are unsupported. Once the new version has written
+a new-format record, do not roll back to an older reader.
+
+Wallet2 1.3.1 cannot read the `polling` marker written inside a deferred record before the wallet
+contacts the issuer. This applies even with `retainResults = false`. If a reply is lost, the marker
+remains and the wallet reports `REMOTE_OUTCOME_UNCERTAIN`. Preserve the delivery and reconcile
+with the issuer before starting another exchange.
+
+Readers built against 1.3.1 can also fail on `RESULT` receipts. Update and recompile exhaustive
+`when` expressions over `WalletIssuanceSessionRecordKind` to handle `RESULT`.
 
 Protect the opaque payload like other wallet records. A receipt records progress for up to
 24 hours. Read it with `recentResults(sessionId)` and never use it to resume an exchange. Mobile wallets

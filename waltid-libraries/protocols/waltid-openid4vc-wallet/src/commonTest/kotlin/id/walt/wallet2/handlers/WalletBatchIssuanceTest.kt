@@ -1758,24 +1758,39 @@ class WalletBatchIssuanceTest {
     }
 
     @Test fun lostOrCancelledDeferredResponseCannotBeAutomaticallyRepolledAfterRestart() = runTest {
-        for (cancel in listOf(false, true)) {
+        for (retainResults in listOf(false, true)) for (cancel in listOf(false, true)) {
             val fixture = batchTestFixture(true)
             val records = InMemoryIssuanceSessionStore()
             var polls = 0
+            var inFlight: WalletIssuanceSessionRecord? = null
             val http = batchTestClient(credentialStatus = HttpStatusCode.Accepted,
                 credential = { """{"transaction_id":"lost-response","interval":1}""" },
                 deferred = {
                     polls++
+                    inFlight = records.list().single { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
                     if (cancel) throw kotlinx.coroutines.CancellationException("Interrupted after sending")
                     else throw IllegalStateException("Response lost after sending")
                 })
-            val service = newSessionService(fixture.wallet, sessionStore = records, httpClient = http)
+            fun reopen() = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current },
+                runtimeState = WalletIssuanceSessionState(fixture.wallet.id, records, retainResults))
+                .also { clockedServices += it }
+            val service = reopen()
             val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
             val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
             if (cancel) assertFailsWith<kotlinx.coroutines.CancellationException> { service.resumeWhenDue(pending.id) }
             else assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN,
                 assertIs<WalletIssuanceOutcome.Failed>(service.resumeWhenDue(pending.id)).error.code)
-            val restarted = newSessionService(fixture.wallet, sessionStore = records, httpClient = http)
+            val claim = assertNotNull(inFlight)
+            assertEquals(claim, records.get(claim.id))
+            val content = Json.parseToJsonElement(claim.payload).jsonObject.getValue("content")
+            assertEquals(buildJsonObject { put("type", "polling") }, content)
+            val restarted = reopen()
+            val receipts = restarted.recentResults(review.id)
+            if (retainResults) {
+                val receipt = receipts.single { it.deliveryId == pending.id }
+                assertEquals(IssuanceReceiptStage.COLLECTION, receipt.stage)
+                assertEquals(IssuanceReceiptStatus.UNCONFIRMED, receipt.status)
+            } else assertTrue(receipts.isEmpty())
             for (engine in listOf(service, restarted)) {
                 val result = assertIs<WalletIssuanceOutcome.Failed>(engine.resumeWhenDue(pending.id))
                 assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, result.error.code)
