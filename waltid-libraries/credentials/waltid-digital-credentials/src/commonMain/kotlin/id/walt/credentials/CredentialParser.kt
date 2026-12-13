@@ -608,7 +608,7 @@ object CredentialParser {
             credential.matchesHex() -> handleMdocs(credential, base64 = false)
             credential.matchesBase64Url() -> handleMdocs(credential, base64 = true)
 
-            else -> throw IllegalArgumentException("Expected a JSON credential, JWT, SD-JWT or encoded mdoc")
+            else -> throw IllegalArgumentException("Unsupported credential format")
         }
     }
 }
