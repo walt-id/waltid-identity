@@ -15,6 +15,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -2434,19 +2435,15 @@ class WalletDemoController(
         _state.update { it.copy(credentialStatusContext = loadingGeneration.value,
             credentialStatuses = it.credentialStatuses.copy(readState = it.credentialStatuses.readState.awaitingRead), checkingCredentialStatuses = false,
             presentationStatusRefresh = null) }
-        val bootstrap = bootstrapJob
-        val registration = registrationJob
+        val work = listOfNotNull(bootstrapJob, registrationJob, credentialStatusRefreshJob)
         val previous = loadingCancellationJob
         bootstrapJob = null
         registrationJob = null
         // Socket cancellation belongs on the worker dispatcher, and deletion must await cleanup.
         return scope.launch(dispatcher, start = CoroutineStart.ATOMIC) {
             previous?.join()
-            try {
-                bootstrap?.cancelAndJoin()
-            } finally {
-                registration?.cancelAndJoin()
-            }
+            work.forEach { it.cancel() }
+            work.joinAll()
         }.also { loadingCancellationJob = it }
     }
 
