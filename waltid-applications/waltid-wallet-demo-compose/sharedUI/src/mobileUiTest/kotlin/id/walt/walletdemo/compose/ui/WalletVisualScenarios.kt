@@ -428,7 +428,7 @@ internal class WalletVisualScenarios(
         val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
         content {
             id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(WalletVisualFixtures.keySetup, null,
-                { _, _ -> }, {}, {}, {}, providerSetup = WalletDemoProviderSetup(preset))
+                { _, _ -> }, {}, {}, {}, onImport = {}, providerSetup = WalletDemoProviderSetup(preset))
         }
         onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains("No Wallet Provider")
         onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
@@ -441,6 +441,7 @@ internal class WalletVisualScenarios(
         capture("onboarding.wallet_provider")
         onNodeWithTag("wallet.provider.continue").performClick()
         onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains(preset.displayName)
+        onNodeWithTag("wallet.onboardingImport").assertHasClickAction()
         capture("onboarding.wallet_provider.summary")
         onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
         onNodeWithTag("wallet.provider.add").performScrollToContent(this).performClick()
