@@ -8,6 +8,7 @@ import id.walt.certificate.x509.builder.X509CertificateDataBuilder
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
+import id.walt.certificate.x509.extension.SubjectKeyIdentifierExtension.Companion.extensionSubjectKeyIdentifier
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
 import id.walt.cose.*
 import id.walt.credentials.CredentialParser
@@ -28,6 +29,10 @@ import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
+import id.walt.policies2.vc.policies.VicalPolicy
+import id.walt.vical.CertificateInfo
+import id.walt.vical.Vical
+import id.walt.vical.VicalData
 import kotlin.io.encoding.Base64
 import kotlin.time.Instant
 import kotlin.time.Clock
@@ -71,6 +76,7 @@ internal class StatusPresentationFixture(val profile: IssuanceProfile) {
         private set
     lateinit var trust: ETSITrustListPolicy
         private set
+    private lateinit var documentAuthority: Signer
     private lateinit var documentSigner: Signer
     private lateinit var issuer: Signer
     private lateinit var statusSigner: Signer
@@ -82,6 +88,7 @@ internal class StatusPresentationFixture(val profile: IssuanceProfile) {
         val root = signer("Issuer root")
         val issuanceCa = if (profile == IssuanceProfile.GERMAN_PID) signer("PID issuance", root) { extensionBasicConstraints { cA = true } } else root
         val revocationCa = if (profile == IssuanceProfile.GERMAN_PID) signer("PID revocation", root) { extensionBasicConstraints { cA = true } } else root
+        documentAuthority = issuanceCa
         issuer = signer("Issuer", issuanceCa) { extensionSan { addDnsName("issuer.example") } }
         documentSigner = signer("Document signer", issuanceCa) { key ->
             profileDocumentSignerCertificate(
@@ -114,6 +121,7 @@ internal class StatusPresentationFixture(val profile: IssuanceProfile) {
         val dn = "CN=$name,C=DE"
         val cert = if (parent == null) X509CertificateUtil.createSelfSignedCertificate(key, algorithm) {
             subjectDn = dn
+            extensionSubjectKeyIdentifier()
             extensionBasicConstraints { cA = true }
         } else X509CertificateUtil.createCertificate(parent.key, parent.certificate, algorithm) {
             subjectDn = dn
@@ -121,6 +129,35 @@ internal class StatusPresentationFixture(val profile: IssuanceProfile) {
             configure(key)
         }
         return Signer(key, cert)
+    }
+
+    suspend fun vicalForDocumentAuthority(docType: String, includeRenewedCertificate: Boolean = false): VicalPolicy {
+        val authority = documentAuthority.certificate
+        val certificates = mutableListOf(authority)
+        if (includeRenewedCertificate) {
+            certificates += X509CertificateUtil.createSelfSignedCertificate(documentAuthority.key, algorithm) {
+                subjectDn = authority.data.subjectDn
+                extensionSubjectKeyIdentifier()
+                extensionBasicConstraints { cA = true }
+            }
+            check(certificates.distinctBy { it.fingerprintSha256 }.size == 2)
+            check(certificates.all { X509CertificateUtil.validateCertificateChain(listOf(documentSigner.certificate), it).valid })
+        }
+        val entries = certificates.map { certificate ->
+            CertificateInfo(
+                certificate = certificate.encodedDer.toByteArray(),
+                serialNumber = certificate.data.serialNumberRaw.toByteArray(),
+                ski = requireNotNull(certificate.data.extensionSubjectKeyIdentifier).keyIdentifier.toByteArray(),
+                docType = listOf(docType),
+            )
+        }
+        val signer = signer("VICAL signer")
+        val signed = Vical.createAndSign(
+            vicalData = VicalData(vicalProvider = "Example provider", date = now, certificateInfos = entries),
+            key = signer.key, algorithmId = Cose.Algorithm.ES256,
+            signerCertificateChain = listOf(CoseCertificate(signer.certificate.encodedDer.toByteArray())),
+        )
+        return VicalPolicy(vical = Base64.encode(signed.toTaggedCbor()), enableDocumentTypeValidation = true)
     }
 
     private fun providerList(issuance: Signer, revocation: Signer): String {

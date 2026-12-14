@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
+import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.crypto2.serialization.StoredKeyCodec
 import id.walt.dcql.DcqlDisclosure
@@ -22,6 +23,7 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier2.*
 import id.walt.verifier2.data.*
+import id.walt.verifier2.handlers.vpresponse.Verifier2SessionCredentialPolicyValidation
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
 import id.walt.webdatafetching.WebDataFetcherId
 import id.walt.webdatafetching.WebDataFetcherManager
@@ -37,6 +39,7 @@ import io.ktor.server.application.Application
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.*
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 
 /** Exercises the signed request and encrypted direct_post.jwt exchange with the reference wallet. */
@@ -46,6 +49,40 @@ class StatusListPresentationIntegrationTest {
 
     @Test
     fun separateStatusSigningLeafUnderTheCredentialAuthority() = runPresentations(IssuanceProfile.TENANT)
+
+    @Test
+    fun leafOnlyMdocRequiresOneApplicableVicalAuthorityForItsCwt() = runTest {
+        val fixture = StatusPresentationFixture(IssuanceProfile.TENANT)
+        fixture.initialize()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            val uri = "http://127.0.0.1:${server.address.port}/vical-status"
+            val token = fixture.statusToken(ListFormat.CWT, uri, revoked = false, useIssuer = false)
+            server.createContext("/vical-status") { exchange ->
+                exchange.responseHeaders.add("Content-Type", ListFormat.CWT.mediaType)
+                exchange.sendResponseHeaders(200, token.size.toLong())
+                exchange.responseBody.use { it.write(token) }
+            }
+            server.start()
+            val credential = fixture.mdoc(uri)
+            suspend fun check(vical: VicalPolicy, issuerAccepted: Boolean, statusAccepted: Boolean) {
+                val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                    Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
+                        vical, StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                    ))),
+                    mapOf("mdoc" to listOf(credential)),
+                ).vcPolicies
+                assertEquals(mapOf("vical" to issuerAccepted, "credential-status" to statusAccepted),
+                    results.associate { it.policy.id to it.success })
+            }
+            val type = fixture.profile.docType
+            check(fixture.vicalForDocumentAuthority(type), issuerAccepted = true, statusAccepted = true)
+            check(fixture.vicalForDocumentAuthority("org.example.other"), issuerAccepted = false, statusAccepted = false)
+            check(fixture.vicalForDocumentAuthority(type, includeRenewedCertificate = true), issuerAccepted = false, statusAccepted = false)
+        } finally {
+            server.stop(0)
+        }
+    }
 
     private data class Presentation(
         val format: CredentialFormat,
@@ -109,7 +146,12 @@ class StatusListPresentationIntegrationTest {
                         exchange.sendResponseHeaders(200, token.size.toLong())
                         exchange.responseBody.use { it.write(token) }
                     }
-                    present(http, fixture, case, uri)
+                    val credential = if (case.format == CredentialFormat.MSO_MDOC) fixture.mdoc(uri) else fixture.sdJwt(uri)
+                    present(http, fixture, case, credential)
+                    if (case.revoked) {
+                        // The same credential and token must pass when the verifier asks for the revoked value.
+                        present(http, fixture, case.copy(accepted = true), credential, expectedValue = 1u)
+                    }
                     val expectedType = if (case.format == CredentialFormat.MSO_MDOC) ListFormat.CWT else ListFormat.JWT
                     assertEquals(expectedType.mediaType, requestedType.get(), "Status list request Accept header")
                 }
@@ -121,10 +163,12 @@ class StatusListPresentationIntegrationTest {
         }
     }
 
-    private suspend fun present(http: HttpClient, fixture: StatusPresentationFixture, case: Presentation, uri: String) {
+    private suspend fun present(
+        http: HttpClient, fixture: StatusPresentationFixture, case: Presentation, credential: DigitalCredential,
+        expectedValue: UInt = 0u,
+    ) {
         val isMdoc = case.format == CredentialFormat.MSO_MDOC
         val profile = fixture.profile
-        val credential = if (isMdoc) fixture.mdoc(uri) else fixture.sdJwt(uri)
         val query = CredentialQuery(
             id = "identity", format = case.format,
             meta = if (isMdoc) MsoMdocMeta(doctypeValue = profile.docType) else SdJwtVcMeta(vctValues = listOf(profile.vct)),
@@ -134,7 +178,7 @@ class StatusListPresentationIntegrationTest {
             signedRequest = true, encryptedResponse = true, dcqlQuery = DcqlQuery(listOf(query)),
             policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
                 CredentialSignaturePolicy(), ExpirationDatePolicy(), NotBeforePolicy(),
-                fixture.trust, StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                fixture.trust, StatusPolicy(IETFStatusPolicyAttribute(value = expectedValue)),
             ))),
         ))
         val created = http.post("/verification-session/create") { setBody(setup) }.body<VerificationSessionCreationResponse>()

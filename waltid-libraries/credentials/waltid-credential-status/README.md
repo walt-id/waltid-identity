@@ -40,8 +40,9 @@ issuer lookup matches a PID service role. The credential and status signers must
 The two services can use different CAs. A status signing leaf can omit extended key usage on this path.
 [ETSI TS 119 602, Annex D, Table D.3](https://www.etsi.org/deliver/etsi_TS/119600_119699/119602/01.01.01_60/ts_119602v010101p.pdf#page=49)
 
-Set `expectedEntityType` to `PID_PROVIDER` to resolve the credential in the issuance role
-when a CA also appears under another role. An unfiltered lookup must resolve unambiguously.
+An unfiltered lookup must identify one provider. If that provider lists the same CA for
+both PID roles, the registry selects its trusted issuance service for the credential.
+Set `expectedEntityType` to `PID_PROVIDER` to require the issuance role explicitly.
 Verifier2’s PID status check requires a status reference, a status token with an expiry and a
 PID list within its update period. SD-JWT VCs use JWT lists. For mdocs, Verifier2 reads the
 reference from the signed MSO and requires a one-bit CWT with a protected `x5chain`.
