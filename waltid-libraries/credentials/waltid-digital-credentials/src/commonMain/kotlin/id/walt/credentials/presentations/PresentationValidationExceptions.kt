@@ -34,6 +34,7 @@ enum class DcSdJwtPresentationValidationError(override val errorMessage: String)
     MISSING_SD_HASH("KB-JWT 'sd_hash' claim is missing."),
     SD_HASH_MISMATCH("KB-JWT 'sd_hash' mismatch. The KB-JWT is not bound to the presented disclosures."),
     MISMATCH_PRESENTED_CLAIMS("Claims in validated credential do not match the original DCQL claims query."),
+    UNEXPECTED_TRANSACTION_DATA_HASHES("KB-JWT 'transaction_data_hashes' must be omitted without verification context."),
     MISSING_TRANSACTION_DATA_HASHES("KB-JWT 'transaction_data_hashes' claim is missing."),
     TRANSACTION_DATA_HASHES_MISMATCH("KB-JWT 'transaction_data_hashes' do not match the requested transaction data."),
     TRANSACTION_DATA_HASH_ALGORITHM_MISMATCH("KB-JWT 'transaction_data_hashes_alg' does not match the requested algorithm."),

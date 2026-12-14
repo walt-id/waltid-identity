@@ -35,6 +35,10 @@ extension XCTestCase {
             website.tap()
             XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
             app.activate()
+            guard app.wait(for: .runningForeground, timeout: 15) else {
+                XCTFail("Wallet did not return to the foreground after visiting the payee website")
+                return
+            }
             revealPaymentElement(website, in: app)
             revealPaymentElement(payee, in: app, searchAbove: true)
             payee.tap()
@@ -79,7 +83,7 @@ extension XCTestCase {
         let firstPass = 12
         let maxDrags = firstPass * 3
         for attempt in 0...maxDrags {
-            let frame = element.exists ? element.frame : .zero
+            let frame = (try? element.snapshot().frame) ?? .zero
             if !frame.isEmpty && frame.minY >= viewport.minY && frame.maxY <= viewport.maxY { return }
             guard attempt < maxDrags else { break }
             let fallbackAbove = attempt < firstPass ? searchAbove : !searchAbove

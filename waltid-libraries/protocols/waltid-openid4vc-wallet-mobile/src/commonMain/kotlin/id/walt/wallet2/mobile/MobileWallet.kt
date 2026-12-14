@@ -9,6 +9,9 @@ import id.walt.mdoc.readertrust.MdocReaderAuthenticationTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderTrustEvaluator
 import id.walt.wallet2.consent.*
 import id.walt.wallet2.handlers.CredentialHolderBinding
+import id.walt.wallet2.handlers.ReviewedCredentialSelection
+import id.walt.wallet2.handlers.WalletIssuanceIntegrationApi
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.handlers.WalletCredentialSelection
 import id.walt.wallet2.handlers.WalletScaPresentationAuthorizer
 import id.walt.credentials.formats.MdocsCredential
@@ -30,6 +33,9 @@ import id.walt.wallet2.status.reviewGuard
 import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
+import id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy
+import id.walt.wallet2.mobile.identity.SigningIdentityState
+import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.persistence.keys.MobileWalletKeyStore
 import id.walt.wallet2.handlers.WalletIssuanceSessionStore
@@ -48,6 +54,7 @@ import id.walt.wallet2.handlers.PresentationCredentialRequirement
 import id.walt.wallet2.handlers.PresentationCredentialSelection
 import id.walt.wallet2.handlers.PresentationDisclosureSelection
 import id.walt.wallet2.handlers.PresentationPreviewHandle
+import id.walt.wallet2.handlers.PreviewSessionException
 import id.walt.wallet2.handlers.PreparedPresentationReview
 import id.walt.wallet2.handlers.PreviewPresentationRequest
 import id.walt.wallet2.handlers.PreviewPresentationResult
@@ -266,6 +273,7 @@ public class MobileWallet internal constructor(
     private val keyStore: MobileWalletKeyStore,
     private val didStore: WalletDidStore,
     private val credentialStore: WalletCredentialStore,
+    automaticHolderDid: (suspend () -> String?)? = null,
     private val issuanceSessionStore: WalletIssuanceSessionStore? = null,
     private val runKeyUseAuthorizationPreflight: suspend (MobileWalletKeyType, KeyUseAuthorizationPolicy) -> KeyUseAuthorizationSupport =
         { _, _ -> error("This MobileWallet does not support key-use authorization preflight") },
@@ -367,6 +375,7 @@ public class MobileWallet internal constructor(
         id = walletId,
         keyStores = listOf(keyStore),
         didStore = didStore,
+        holderDidPolicy = HolderDidPolicy.OptIn(automaticHolderDid),
         credentialStores = listOf(credentialStore),
     ).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {
@@ -462,17 +471,18 @@ public class MobileWallet internal constructor(
 
     /**
      * Explicitly creates holder keys for a requested issuance batch using the platform key policy.
+     * Pass [didMethod] (for example, "key") to register a DID for each key. The default creates keys only.
      * The returned keys remain wallet-owned. For keys scoped to acceptance, use
      * [MobileWalletCredentialHolders.NewKeys]; preview never generates keys.
      */
     public suspend fun createIssuanceHolderKeys(
         count: Int,
         keyType: MobileWalletKeyType? = null,
-        didMethod: String = "key",
+        didMethod: String? = null,
         keyUseAuthorizationPolicy: KeyUseAuthorizationPolicy? = null,
     ): List<MobileWalletHolderBinding> = lifecycle.use {
         require(count >= 1) { "At least one holder key must be requested" }
-        MobileDidSupport.ensureInitialized()
+        if (didMethod != null) MobileDidSupport.ensureInitialized()
         val created = mutableListOf<MobileWalletHolderBinding>()
         try {
             repeat(count) {
@@ -481,9 +491,11 @@ public class MobileWallet internal constructor(
                     keyUseAuthorizationPolicy ?: defaultKeyUseAuthorizationPolicy)
                 created += MobileWalletHolderBinding(key.id.value)
                 currentCoroutineContext().ensureActive()
-                val registered = Crypto2DidService.registerByKey(didMethod, key)
-                created[created.lastIndex] = MobileWalletHolderBinding(key.id.value, registered.did)
-                didStore.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
+                if (didMethod != null) {
+                    val registered = Crypto2DidService.registerByKey(didMethod, key)
+                    created[created.lastIndex] = MobileWalletHolderBinding(key.id.value, registered.did)
+                    didStore.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
+                }
             }
             currentCoroutineContext().ensureActive()
             return@use created
@@ -493,62 +505,48 @@ public class MobileWallet internal constructor(
         }
     }
 
+    @OptIn(WalletIssuanceIntegrationApi::class)
     private suspend fun <T> withIssuanceSelections(
         credentials: List<MobileWalletCredentialSelection>?,
         operation: suspend (
-            suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+            List<ReviewedCredentialSelection>?,
+            (suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?)?,
             () -> Unit,
         ) -> T,
     ): T {
-        val requested = credentials?.map { selection ->
-            selection.copy(holders = when (val holders = selection.holders) {
-                is MobileWalletCredentialHolders.Existing -> holders.copy(bindings = holders.bindings.toList())
-                is MobileWalletCredentialHolders.NewKeys -> holders
-            })
+        if (credentials == null) return operation(null, null) {}
+        val reviewed = credentials.map { selection ->
+            val configuration = selection.credentialConfigurationId
+            val dataset = selection.credentialIdentifier
+            when (val holders = selection.holders) {
+                is MobileWalletCredentialHolders.Existing -> ReviewedCredentialSelection.Existing(WalletCredentialSelection(
+                    configuration, dataset, holders.bindings.map { CredentialHolderBinding(it.keyId, it.did) },
+                ))
+                is MobileWalletCredentialHolders.NewKeys -> ReviewedCredentialSelection.NewKeys(configuration, dataset, holders.count)
+            }
         }
         val generated = mutableListOf<MobileWalletHolderBinding>()
         var accepted = false
         var failure: Throwable? = null
         try {
-            return operation({ session, previous ->
-                if (requested == null) previous else requested.map { selection ->
-                    require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
-                    val previousSelection = previous?.singleOrNull {
-                        it.credentialConfigurationId == selection.credentialConfigurationId && it.credentialIdentifier == selection.credentialIdentifier
-                    }
-                    val holders = selection.holders
-                    val count = when (holders) {
-                        is MobileWalletCredentialHolders.Existing -> holders.bindings.size
-                        is MobileWalletCredentialHolders.NewKeys -> holders.count
-                    }
-                    require(count in 1..(session.batchSize ?: 1)) { "Requested copies exceed the issuer's batch limit" }
-                    if (previous != null) {
-                        require(previousSelection != null && previousSelection.holderBindings.size == count) {
-                            "Cannot change holder selections after acceptance; start a new issuance session"
-                        }
-                        if (holders is MobileWalletCredentialHolders.Existing) require(
-                            previousSelection.holderBindings == holders.bindings.map { CredentialHolderBinding(it.keyId, it.did) }
-                        ) { "Cannot change holder selections after acceptance; start a new issuance session" }
-                        previousSelection
-                    } else {
-                        val bindings = when (holders) {
-                            is MobileWalletCredentialHolders.Existing -> holders.bindings
-                            is MobileWalletCredentialHolders.NewKeys -> {
-                                val active = signingIdentityManager?.state()
-                                val identity = (active as? id.walt.wallet2.mobile.identity.SigningIdentityState.Active)?.identity
-                                check(active == null || identity != null) { "The wallet requires an active signing identity" }
-                                createIssuanceHolderKeys(holders.count,
-                                    keyUseAuthorizationPolicy = identity?.authorization,
-                                ).also { generated += it }
+            return operation(reviewed, { session, _ ->
+                reviewed.map { selection ->
+                    when (selection) {
+                        is ReviewedCredentialSelection.Existing -> selection.selection
+                        is ReviewedCredentialSelection.NewKeys -> {
+                            require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) {
+                                "Credential configuration was not offered"
                             }
+                            require(selection.count in 1..(session.batchSize ?: 1)) { "Requested copies exceed the issuer's batch limit" }
+                            val state = signingIdentityManager?.state()
+                            val identity = (state as? SigningIdentityState.Active)?.identity
+                            check(state == null || identity != null) { "The wallet requires an active signing identity" }
+                            val keys = createIssuanceHolderKeys(selection.count, keyUseAuthorizationPolicy = identity?.authorization)
+                            generated += keys
+                            WalletCredentialSelection(selection.credentialConfigurationId, selection.credentialIdentifier,
+                                keys.map { CredentialHolderBinding(it.keyId, it.did) })
                         }
-                        WalletCredentialSelection(
-                            selection.credentialConfigurationId, selection.credentialIdentifier,
-                            bindings.map { CredentialHolderBinding(it.keyId, it.did) },
-                        )
                     }
-                }.also {
-                    require(previous == null || it.size == previous.size) { "Cannot change holder selections after acceptance; start a new issuance session" }
                 }
             }, { accepted = true })
         } catch (cause: Throwable) {
@@ -592,44 +590,46 @@ public class MobileWallet internal constructor(
     public suspend fun startIssuance(
         request: MobileWalletIssuanceRequest,
     ): WalletIssuanceBatchSession = lifecycle.use {
-        issuanceSessions.startBatch(
-            request = newIssuanceRequest(
-                offer = request.offer,
-                keyId = request.keyId,
-                keyPolicy = request.keyPolicy,
-                did = request.did,
-                clientId = request.clientId,
-                redirectUri = request.redirectUri.trim(),
-            ),
-            preferredLocales = preferredLocales,
-        )
+        issuanceSessions.startBatch(request.toSessionRequest(), preferredLocales)
+    }
+
+    /** Checks whether this review is retained and whether its holder choices can still change. */
+    public suspend fun issuanceReviewState(sessionId: String): WalletIssuanceReviewState = lifecycle.use {
+        localSessions.reviewState(sessionId)
     }
 
     /**
      * Starts the authorization-code browser request for an accepted issuance session.
      *
      * State, PKCE, PAR, client attestation, and the callback continuation are created only by
-     * this explicit acceptance transition.
+     * this explicit acceptance transition. Retry a retained review with the same [credentials].
      */
+    @OptIn(WalletIssuanceIntegrationApi::class)
     public suspend fun beginAuthorizationIssuance(
         sessionId: String,
         credentials: List<MobileWalletCredentialSelection>? = null,
     ): WalletIssuanceAuthorization = lifecycle.use {
-        withIssuanceSelections(credentials) { prepare, accepted ->
-            issuanceSessions.beginAuthorization(sessionId, prepare, accepted)
+        withIssuanceSelections(credentials) { reviewed, prepare, accepted ->
+            issuanceSessions.beginAuthorization(sessionId, reviewed, prepare, accepted)
         }
     }
 
-    /** Continues a pre-authorized session after review and optional transaction-code collection. */
+    /**
+     * Continues a reviewed offer. Resend the same [credentials] if the outcome allows an offer retry.
+     * Accepted credentials reuse their original keys and proof bindings. Start a new offer to change them.
+     * A single-configuration offer can use the default holder if no explicit choices have been submitted.
+     */
+    @OptIn(WalletIssuanceIntegrationApi::class)
     public suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String? = null,
         credentials: List<MobileWalletCredentialSelection>? = null,
     ): WalletIssuanceOutcome = lifecycle.use {
-        withIssuanceSelections(credentials) { prepare, accepted ->
+        withIssuanceSelections(credentials) { reviewed, prepare, accepted ->
             issuanceSessions.continuePreAuthorized(
                 sessionId = sessionId,
                 transactionCode = transactionCode?.ifBlank { null },
+                reviewedSelections = reviewed,
                 prepareCredentials = prepare,
                 onCredentialsAccepted = accepted,
             )
@@ -738,42 +738,23 @@ public class MobileWallet internal constructor(
             if (storedCredentialIds.isNotEmpty()) syncDigitalCredentialRegistration()
         }
 
-    private suspend fun newIssuanceRequest(
-        offer: MobileWalletCredentialOffer,
-        clientId: String,
-        redirectUri: String,
-        keyId: String? = null,
-        did: String? = null,
-        keyPolicy: id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy = id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy.GeneralPurpose,
-    ): WalletIssuanceSessionRequest {
-        val active = if (keyId == null || did == null) signingIdentityManager?.state() else null
-        val identity = (active as? id.walt.wallet2.mobile.identity.SigningIdentityState.Active)?.identity
-        check(signingIdentityManager == null || active == null || identity != null) { "The wallet requires an active signing identity" }
-        val selectedKeyId = keyId ?: identity?.keyId ?: keyStore.getDefaultKeyMaterial()?.keyId
+    private suspend fun MobileWalletIssuanceRequest.toSessionRequest(): WalletIssuanceSessionRequest {
+        val active = if (keyId == null) signingIdentityManager?.state() else null
+        check(active == null || active is SigningIdentityState.Active) { "The wallet requires an active signing identity" }
+        val selectedKeyId = keyId ?: active?.identity?.keyId ?: keyStore.getDefaultKeyMaterial()?.keyId
             ?: error("No holder key is available for credential issuance")
-        if (keyPolicy != id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy.GeneralPurpose) {
+        if (keyPolicy != SigningIdentityKeyPolicy.GeneralPurpose) {
             requireNotNull(signingIdentityManager) { "Restricted holder-key policy requires a managed signing identity" }
                 .requireKeyPolicy(selectedKeyId, keyPolicy)
         }
-        val selectedDid = did ?: identity?.did ?: didStore.getDefaultDid()
-        return when (offer) {
-            is MobileWalletCredentialOffer.Uri -> WalletIssuanceSessionRequest(
-                offerUrl = Url(offer.value.trim()),
-                offerJson = null,
-                keyId = selectedKeyId,
-                did = selectedDid,
-                clientId = clientId,
-                redirectUri = Url(redirectUri),
-            )
-            is MobileWalletCredentialOffer.InlineJson -> WalletIssuanceSessionRequest(
-                offerUrl = null,
-                offerJson = Json.parseToJsonElement(offer.value).jsonObject,
-                keyId = selectedKeyId,
-                did = selectedDid,
-                clientId = clientId,
-                redirectUri = Url(redirectUri),
-            )
+        val (url, json) = when (val source = offer) {
+            is MobileWalletCredentialOffer.Uri -> Url(source.value.trim()) to null
+            is MobileWalletCredentialOffer.InlineJson -> null to Json.parseToJsonElement(source.value).jsonObject
         }
+        return WalletIssuanceSessionRequest(
+            offerUrl = url, offerJson = json, keyId = selectedKeyId, did = did,
+            clientId = clientId, redirectUri = Url(redirectUri.trim()),
+        )
     }
 
     /**
@@ -1207,12 +1188,30 @@ public class MobileWallet internal constructor(
             }
             is MobileWalletPresentationPreviewResult.Ready -> result.preview
         }
+        submitPrivatePreview(preview, did, runPolicies)
+    }
+
+    internal suspend fun submitPrivatePreview(
+        preview: MobileWalletPresentationPreview,
+        did: String?,
+        runPolicies: Boolean?,
+    ): MobileWalletPresentationResult = try {
         val selected = preview.credentialOptions.groupBy { it.queryId }.values.flatMap { options ->
             (if (options.first().multiple) options else options.take(1)).map { option ->
                 MobileWalletPresentationCredentialSelection(option.queryId, option.credentialId)
             }
         }
-        return@withCredentialReads submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
+        submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
+    } catch (failure: Throwable) {
+        // Only an explicit preview gives the caller a handle to retry.
+        withContext(NonCancellable) {
+            try {
+                WalletPresentationHandler.discardPreview(wallet, PresentationPreviewHandle(preview.previewHandle.value))
+            } catch (_: PreviewSessionException) {
+                // Submission already consumed the preview or it expired.
+            }
+        }
+        throw failure
     }
 
     /**

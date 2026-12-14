@@ -48,7 +48,7 @@ private struct WalletForegroundScene: View {
 private struct WalletForegroundRoot: View {
     @Binding var pendingURL: URL?
     #if DEBUG
-    @MainActor private static let initialCredentialReadGate = MockInitialCredentialReadGate()
+    @MainActor private static let initialCredentialReadGate = MockOperationGate()
     #endif
 
     @StateObject private var viewModel: WalletViewModel = {
@@ -63,10 +63,14 @@ private struct WalletForegroundRoot: View {
         let signingProtectionMode = walletSigningProtectionMode(environment: env, defaults: defaults)
         if env["E2E_MOCK_WALLET"] == "1" {
             let delayMilliseconds = UInt64(env["E2E_MOCK_WALLET_DELAY_MS"] ?? "") ?? 0
-            var initialCredentialRead: (@Sendable () async -> Void)? = nil
+            var initialCredentialRead: (@Sendable () async throws -> Void)? = nil
+            var journeyStep: (@Sendable () async throws -> Void)? = nil
             #if DEBUG
+            if env["E2E_MOCK_HOLD_JOURNEY"] == "1" {
+                journeyStep = { try await MockOperationGate.journey.wait() }
+            }
             if env["E2E_MOCK_HOLD_INITIAL_READ"] == "1" {
-                initialCredentialRead = { await Self.initialCredentialReadGate.wait() }
+                initialCredentialRead = { try await Self.initialCredentialReadGate.wait() }
             }
             let imageCredential = Self.mockImageCredential(environment: env)
             let statusSnapshot = MockWalletClient.uiTestCredentialStatusSnapshot(env["E2E_MOCK_STATUS_JSON"])
@@ -91,6 +95,7 @@ private struct WalletForegroundRoot: View {
                 walletClient: MockWalletClient(
                     storedCredentials: seededCredentials,
                     initialCredentialRead: initialCredentialRead,
+                    journeyStep: journeyStep,
                     operationDelayMilliseconds: delayMilliseconds,
                     verifierStyle: Self.mockVerifierStyle(environment: env),
                     duplicatePresentationOptions: env["E2E_MOCK_DUPLICATE_PRESENTATION_OPTIONS"] == "1",
@@ -142,7 +147,8 @@ private struct WalletForegroundRoot: View {
         ContentView(viewModel: viewModel)
         #if DEBUG
         .overlay(alignment: .bottom) {
-            MockInitialCredentialReadControl(gate: Self.initialCredentialReadGate)
+            MockOperationControl(label: "Complete mock credential read", identifier: "wallet.test.completeInitialRead",
+                                 gate: Self.initialCredentialReadGate)
                 .padding(.bottom, 80)
         }
         #endif
@@ -276,33 +282,51 @@ private final class NativeBackgroundStatusDelegate: NSObject, UIApplicationDeleg
 
 #if DEBUG
 @MainActor
-private final class MockInitialCredentialReadGate: ObservableObject {
-    @Published private(set) var isPending = false
-    private var continuation: CheckedContinuation<Void, Never>?
+final class MockOperationGate: ObservableObject {
+    static let journey = MockOperationGate()
 
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            self.continuation = continuation
-            isPending = true
+    @Published private var pending: (id: UUID, continuation: CheckedContinuation<Void, Error>)?
+    var isPending: Bool { pending != nil }
+
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                // A replacement can arrive before the cancelled task's main-actor cleanup.
+                pending?.continuation.resume(throwing: CancellationError())
+                pending = (id, continuation)
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard let pending = self.pending, pending.id == id else { return }
+                self.pending = nil
+                pending.continuation.resume(throwing: CancellationError())
+            }
         }
+        try Task.checkCancellation()
     }
 
     func complete() {
-        guard let continuation else { return }
-        self.continuation = nil
-        isPending = false
-        continuation.resume()
+        guard let pending else { return }
+        self.pending = nil
+        pending.continuation.resume()
     }
 }
 
-private struct MockInitialCredentialReadControl: View {
-    @ObservedObject var gate: MockInitialCredentialReadGate
+struct MockOperationControl: View {
+    let label: String
+    let identifier: String
+    @ObservedObject var gate: MockOperationGate
 
     var body: some View {
         if gate.isPending {
-            Button("Complete mock credential read") { gate.complete() }
+            Button(label) { gate.complete() }
                 .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("wallet.test.completeInitialRead")
+                .accessibilityIdentifier(identifier)
         }
     }
 }

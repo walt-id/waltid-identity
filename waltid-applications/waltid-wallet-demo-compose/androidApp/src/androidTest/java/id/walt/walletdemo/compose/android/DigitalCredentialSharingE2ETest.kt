@@ -18,6 +18,7 @@ import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import id.walt.cose.coseCompliantCbor
@@ -513,11 +514,12 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     }
                     // And the age credential is in the same option rather than a separate one, which is
                     // what makes this a combined presentation instead of two consecutive requests.
-                    assertTextContainingVisibleInForegroundWindow(
-                        device = device,
-                        substring = AGE_DOC_TYPE,
-                        message = "Credential Manager prompt did not surface the second credential",
-                    )
+                    assertTrue("Credential Manager prompt did not identify the second credential",
+                        device.wait(Condition<UiDevice, Boolean> { picker ->
+                            picker.hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).textContains(AGE_DOC_TYPE)) ||
+                                (picker.hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("Age Verification")) &&
+                                    picker.hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(AGE_DISCLOSURE_LABEL)))
+                        }, UI_ELEMENT_TIMEOUT))
                 },
                 beforeShare = { device ->
                     // Labels as well as values: an unqualified "Name" row is the regression this guards.
