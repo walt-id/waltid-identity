@@ -17,6 +17,7 @@ import id.walt.crypto2.providers.cryptography.CryptographySoftwareKeyProvider
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.mdoc.verification.verifyIssuerAuthentication
 import id.walt.mdoc.verification.verifyIssuerSignedItemDigests
+import id.walt.mdoc.verification.verifyMdocCertificateProfile
 import id.walt.sdjwt.SDJwt
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.trust.IssuerNotTrustedException
@@ -52,6 +53,8 @@ sealed class CredentialReceiptAuthority {
 
     /**
      * Pin an mdoc document signer directly. This policy does not build a certification path.
+     * The wallet checks the ISO signer profile for mDLs and the ETSI PID profile for other documents
+     * with the signed `eu.europa.ec.eudi.pid.1` namespace.
      *
      * @constructor Pair the OpenID4VCI issuer with a trusted document signer key.
      */
@@ -151,6 +154,7 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
         require(canonical.credentialData == credential.credentialData)
         val now = Clock.System.now()
         val result = verifyIssuerAuthentication(canonical.document, verificationTime = now)
+        verifyMdocCertificateProfile(canonical.document)
         require(result.coseAlgorithm == -7)
         val publicKey = requireNotNull(result.signerKey.capabilities.publicKeyExporter).exportPublicKey()
         val actual = Jwk.sha256Thumbprint(publicKey.toPublicJwk(result.signerKey.spec))

@@ -9,6 +9,7 @@ group = "id.walt.protocols"
 kotlin {
     sourceSets {
         commonTest.get().kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
+        commonTest.get().kotlin.srcDir("../../credentials/waltid-mdoc-credentials2/src/commonTestFixtures/kotlin")
         commonTest.get().kotlin.srcDir("src/consentTestFixtures/kotlin")
         commonMain.dependencies {
             // Coroutines
