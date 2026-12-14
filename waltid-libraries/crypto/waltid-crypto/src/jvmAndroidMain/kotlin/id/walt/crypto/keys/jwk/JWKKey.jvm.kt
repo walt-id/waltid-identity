@@ -9,6 +9,7 @@ import com.nimbusds.jose.crypto.bc.BouncyCastleProviderSingleton
 import com.nimbusds.jose.jwk.*
 import com.nimbusds.jose.jwk.KeyType as NimbusKeyType
 import com.nimbusds.jose.util.Base64URL
+import com.nimbusds.jose.util.JSONObjectUtils
 import id.walt.crypto.keys.*
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
@@ -66,7 +67,11 @@ actual class JWKKey actual constructor(
     lateinit var _internalJwk: JWK
 
     init {
-        jwk?.let { _internalJwk = JvmJWKKeyCreator.parseJwk(it) }
+        jwk?.let { encoded ->
+            val fields = JSONObjectUtils.parse(encoded)
+            if (fields.normalizeAzureCurve()) jwk = JSONObjectUtils.toJSONString(fields)
+            _internalJwk = JWK.parse(fields)
+        }
 
         ensureBouncyCastleSetup()
     }

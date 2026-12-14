@@ -1,5 +1,9 @@
 package id.walt.crypto2.migration.v1
 
+import id.walt.crypto.keys.KeyManager
+import id.walt.crypto.keys.KeySerialization
+import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.SignatureAlgorithm
@@ -13,14 +17,36 @@ import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.CryptographySoftwareKeyProvider
 import id.walt.crypto2.serialization.StoredKeyCodec
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** JVM-only coverage for the cryptography provider's private JWK import capability. */
 class V1KeyMigrationJvmTest {
+    @Test
+    fun `restored legacy secp256k1 JWK migrates with its assigned ID`() = runTest {
+        val material = JWKKey.generate(KeyType.secp256k1).getPublicKey().exportJWKObject()
+        val restored = KeyManager.resolveSerializedKey(buildJsonObject {
+            put("type", "jwk")
+            put("_keyId", "issuer-signing-key")
+            put("jwk", JsonObject(material + ("crv" to JsonPrimitive("P-256K"))))
+        })
+
+        val migrated = V1KeyMigration().migrate(
+            recordId = KeyId("database-id"),
+            serialized = KeySerialization.serializeKeyToJson(restored).jsonObject,
+            usages = setOf(KeyUsage.VERIFY),
+        )
+        assertEquals(KeySpec.Ec(EcCurve.SECP256K1), migrated.spec)
+        assertEquals("issuer-signing-key", migrated.legacyKeyId())
+    }
+
     @Test
     fun `private local JWK migrates offline and survives restart`() = runTest {
         val provider = CryptographySoftwareKeyProvider()

@@ -68,17 +68,11 @@ object JvmJWKKeyCreator : JWKKeyCreator() {
             }
         )
 
-    /** Azure Key Vault uses P-256K for the RFC 8812 secp256k1 curve. */
-    internal fun parseJwk(jwk: String): JWK {
+    override suspend fun importJWK(jwk: String): Result<JWKKey> = runCatching {
         val fields = JSONObjectUtils.parse(jwk)
-        if (fields["kty"] == "EC" && fields["crv"] == "P-256K") {
-            fields["crv"] = Curve.SECP256K1.name
-        }
-        return JWK.parse(fields)
+        fields.normalizeAzureCurve()
+        JWKKey(JWK.parse(fields))
     }
-
-    override suspend fun importJWK(jwk: String): Result<JWKKey> =
-        runCatching { JWKKey(parseJwk(jwk)) }
 
     /**
      * Imports a PEM key.
@@ -156,4 +150,11 @@ object JvmJWKKeyCreator : JWKKeyCreator() {
         val recoveredRsaKey = recoveredPublicKey as RSAPublicKey
         return RSAKey.Builder(recoveredRsaKey).build()
     }
+}
+
+/** Returns true when the Azure Key Vault spelling was replaced with the RFC 8812 curve name. */
+internal fun MutableMap<String, Any>.normalizeAzureCurve(): Boolean {
+    if (this["kty"] != "EC" || this["crv"] != "P-256K") return false
+    this["crv"] = Curve.SECP256K1.name
+    return true
 }

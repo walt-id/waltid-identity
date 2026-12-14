@@ -4,11 +4,13 @@ import TestUtils.loadResource
 import TestUtils.loadResourceBytes
 import TestUtils.loadSerializedLocal
 import id.walt.crypto.keys.KeyManager
+import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -58,9 +60,20 @@ class LocalJWKKeyAndDidManagementTest {
     }
 
     @Test
+    fun restoredAzureSecp256k1KeyKeepsItsPublishedId() = runTest {
+        val azureKey = KeyManager.resolveSerializedKey(loadResource("serialized/azure/secp256k1.public.json"))
+        val originalKid = "4DlVckERsBSrzHOp1N97mEyWZHzbwbC8xtCfbf-ddZ4"
+        assertEquals(originalKid, azureKey.getKeyId())
+        val published = azureKey.exportJWKObject()
+        assertEquals(JsonPrimitive(originalKid), published["kid"])
+        val saved = KeySerialization.serializeKeyToJson(azureKey).jsonObject
+        assertEquals(published, saved.getValue("_publicKey").jsonObject.getValue("jwk"))
+    }
+
+    @Test
     fun restoredAzureSecp256k1PublicKeyVerifiesSignaturesAndExportsPem() = runTest {
-        val stored = loadSerializedLocal("secp256k1.public.json").replace("\"secp256k1\"", "\"P-256K\"")
-        val publicKey = KeyManager.resolveSerializedKey(stored)
+        val azureKey = KeyManager.resolveSerializedKey(loadResource("serialized/azure/secp256k1.public.json"))
+        val publicKey = azureKey.getPublicKey()
         val signingKey = JWKKey.importJWK(loadJwkLocal("secp256k1.private.json")).getOrThrow()
         val payload = "azure-key-import".encodeToByteArray()
 
