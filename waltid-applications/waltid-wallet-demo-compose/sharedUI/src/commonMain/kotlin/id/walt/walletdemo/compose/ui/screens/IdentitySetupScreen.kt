@@ -180,42 +180,50 @@ internal fun IdentitySetupScreen(
                             }
                             is WalletDemoIdentitySetup.Choose -> {
                                 if (summary) {
-                                    Text(stringResource(if (providerSetup == null) Res.string.setup_intro else Res.string.wallet_provider_setup_intro), style = MaterialTheme.typography.bodyMedium,
+                                    val keyOnly = providerSetup == null && migration == null
+                                    Text(stringResource(if (keyOnly) Res.string.setup_intro else Res.string.wallet_provider_setup_intro), style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     setup.message?.let { Text(it) }
-                                    if (selected != null) {
-                                        WalletSection(if (providerSetup == null) stringResource(Res.string.setup_summary) else null, selected.recovery.detail) {
-                                            SigningKeySummary(
-                                                if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
-                                                selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,
-                                                onEdit = { selectedStep -> pageName = IdentitySetupPage.entries.first { it.choiceStep == selectedStep }.name },
-                                            )
-                                            if (providerSetup != null) {
-                                                SettingsDivider()
-                                                WalletNavigationRow(
-                                                    title = stringResource(Res.string.wallet_provider_settings),
-                                                    summary = when (val choice = providerChoice) {
-                                                        is WalletDemoProviderChoice.Custom -> choice.provider.displayName
-                                                        is WalletDemoProviderChoice.Preset -> providerSetup.preset?.takeIf { it.id == choice.id }?.displayName ?: choice.id
-                                                        else -> stringResource(Res.string.wallet_provider_none)
-                                                    },
-                                                    onClick = { pageName = IdentitySetupPage.Provider.name },
-                                                    enabled = !refreshing,
-                                                    modifier = Modifier.testTag("wallet.keySetupEdit.Provider"),
+                                    if (selected != null || migration != null) {
+                                        val footer = selected?.recovery?.detail?.let { detail ->
+                                            if (migration == null) detail else detail + "\n" + stringResource(Res.string.migration_key_notice)
+                                        }
+                                        WalletSection(if (keyOnly) stringResource(Res.string.setup_summary) else null, footer) {
+                                            if (selected != null) {
+                                                SigningKeySummary(
+                                                    if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
+                                                    selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,
+                                                    onEdit = { selectedStep -> pageName = IdentitySetupPage.entries.first { it.choiceStep == selectedStep }.name },
                                                 )
-                                                if (!refreshing && needsSession && providerToken.isEmpty()) {
-                                                    SettingsNotice(stringResource(Res.string.wallet_provider_reenter), error = true)
+                                                if (providerSetup != null) {
+                                                    SettingsDivider()
+                                                    WalletNavigationRow(
+                                                        title = stringResource(Res.string.wallet_provider_settings),
+                                                        summary = when (val choice = providerChoice) {
+                                                            is WalletDemoProviderChoice.Custom -> choice.provider.displayName
+                                                            is WalletDemoProviderChoice.Preset -> providerSetup.preset?.takeIf { it.id == choice.id }?.displayName ?: choice.id
+                                                            else -> stringResource(Res.string.wallet_provider_none)
+                                                        },
+                                                        onClick = { pageName = IdentitySetupPage.Provider.name },
+                                                        enabled = !refreshing,
+                                                        modifier = Modifier.testTag("wallet.keySetupEdit.Provider"),
+                                                    )
+                                                    if (!refreshing && needsSession && providerToken.isEmpty()) {
+                                                        SettingsNotice(stringResource(Res.string.wallet_provider_reenter), error = true)
+                                                    }
                                                 }
                                             }
+                                            if (migration != null) {
+                                                if (selected != null) SettingsDivider()
+                                                WalletNavigationRow(stringResource(Res.string.migration_import), { importing = true },
+                                                    Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
+                                                    summary = stringResource(Res.string.migration_import_summary))
+                                            }
                                         }
-                                    } else if (!refreshing) {
+                                    }
+                                    if (selected == null && !refreshing) {
                                         Text(intendedApproval?.title ?: stringResource(Res.string.setup_no_options))
                                         setup.recoveryUnavailableReasons.distinct().forEach { SettingsNotice(it) }
-                                    }
-                                    if (migration != null) WalletSection(footer = stringResource(Res.string.migration_key_notice)) {
-                                        WalletNavigationRow(stringResource(Res.string.migration_import), { importing = true },
-                                            Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
-                                            summary = stringResource(Res.string.migration_import_summary))
                                     }
                                     if (!refreshing && !canCreate && !biometricIssue)
                                         SettingsNotice(stringResource(Res.string.setup_approval_unavailable))

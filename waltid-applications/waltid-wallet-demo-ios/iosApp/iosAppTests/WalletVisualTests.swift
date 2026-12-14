@@ -305,8 +305,7 @@ final class WalletVisualTests: XCTestCase {
             List {
                 SigningKeySetupContent(options: plain, selected: selected, step: .summary,
                     requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in },
-                    providerRow: WalletProviderRow(store: providerStore, draft: .init(), edit: {}))
-                WalletImportSection(onImport: {})
+                    providerRow: WalletProviderRow(store: providerStore, draft: .init(), edit: {}), onImport: {})
             }.navigationTitle("Set up your wallet").navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
@@ -324,8 +323,7 @@ final class WalletVisualTests: XCTestCase {
         try capture(NavigationView {
             List {
                 SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in },
-                    providerRow: WalletProviderRow(store: providerStore, draft: draft, edit: {}))
-                if step == .summary { WalletImportSection(onImport: {}) }
+                    providerRow: WalletProviderRow(store: providerStore, draft: draft, edit: {}), onImport: {})
             }
                 .navigationTitle(step == .summary ? "Set up your wallet" : step.title).navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {

@@ -116,11 +116,12 @@ struct WalletIdentityView: View {
             } else if let selected = model.selected {
                 SigningKeySetupContent(options: model.setupOptions, selected: selected, step: step, requestedApproval: model.requestedApproval,
                     onSelect: model.select, onEdit: model.edit,
-                    providerRow: model.providerStore.map { WalletProviderRow(store: $0, draft: model.providerDraft) { choosingProvider = true } })
+                    providerRow: model.providerStore.map { WalletProviderRow(store: $0, draft: model.providerDraft) { choosingProvider = true } },
+                    onImport: model.choices.isEmpty ? onImport : nil)
             }
             if model.identity == nil && step == .summary && model.loaded && !model.refreshing {
-                if model.choices.isEmpty, let onImport {
-                    WalletImportSection(onImport: onImport)
+                if model.selected == nil, model.choices.isEmpty, let onImport {
+                    Section { WalletImportRow(onImport: onImport) }
                 }
                 if model.approvalUnavailable && biometricAvailability == .available {
                     Section { Text("The selected signing approval is unavailable for this configuration. Choose compatible storage or explicitly choose another signing approval.").font(.callout).foregroundStyle(.secondary) }

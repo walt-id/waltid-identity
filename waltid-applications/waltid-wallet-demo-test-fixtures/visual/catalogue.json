@@ -492,7 +492,7 @@
       "composeTest": "keySummary",
       "swiftTest": "testKeySummary",
       "requirements": [
-        "Signing-key choices followed by a separate Import wallet data row"
+        "Import wallet data as the last row in the setup card"
       ],
       "note": "SDK-shaped synthetic options; summary-first setup and focused customization. Real key creation and compatibility have separate behavior tests."
     },

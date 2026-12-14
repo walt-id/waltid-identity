@@ -613,7 +613,8 @@ internal class WalletVisualScenarios(
             onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
             val providerRow = onNodeWithTag("wallet.keySetupEdit.Provider").assertIsDisplayed()
             val importRow = onNodeWithTag("wallet.onboardingImport").assertHasClickAction()
-            assertTrue(importRow.getUnclippedBoundsInRoot().top > providerRow.getUnclippedBoundsInRoot().bottom)
+            val gap = importRow.getUnclippedBoundsInRoot().top - providerRow.getUnclippedBoundsInRoot().bottom
+            assertTrue(gap in 0.dp..2.dp, "Only the row divider should separate provider and import")
         }
         if (unavailable) {
             onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
