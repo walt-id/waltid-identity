@@ -20,6 +20,18 @@
 
 Start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started) and the [Swift API reference](https://ios-sdk.docs.walt.id/documentation/walletsdk/). Import `WalletSDK` for the wallet actor, Swift types and error handling. `WalletCore` is the implementation dependency for this checkout.
 
+## Holder keys and existing wallets
+
+The SDK creates a P-256 signing key without a DID by default. Set `enableHolderDid` in
+`SigningIdentityConfiguration` to create a `did:jwk` for new identities and enable automatic
+selection. Additional keys need a separate `didMethod` to register a DID. A proof-bound W3C JWT
+credential needs a matching DID. For offers with several configurations, pass the reviewed
+choices explicitly. On retry, repeat those choices to reuse the accepted keys.
+
+Use a fresh wallet ID for this development SDK. Alpha01 databases require a DID and cannot
+be opened here. Keep the existing installation and backups separate. Recovery only lists
+current-format records, and credentials may need to be reissued.
+
 ## Add the SDK
 
 Use macOS, Xcode and an iOS app targeting 18.5 or later. From the Identity root, assemble the local binary for the same checkout as the Swift package.

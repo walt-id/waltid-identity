@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.android
 
+import id.walt.walletdemo.compose.logic.IssuanceReviewState
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -104,6 +105,12 @@ class DigitalCredentialCreateModelTest {
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         model.attach(host.get())
         model.start(false); runCurrent()
+        client.failFirstAuthorization = true
+        client.failFirstLookup = true
+        model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
+        val interrupted = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
+        assertTrue(interrupted.preview.selectionLocked)
+        assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
         assertEquals(1, client.lookupAttempts)
@@ -371,6 +378,10 @@ class DigitalCredentialCreateModelTest {
         }
         override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>): DigitalCredentialCreateClient.Authorization {
             this.selections = selections
+            if (failFirstAuthorization) {
+                failFirstAuthorization = false
+                error("Browser setup interrupted")
+            }
             return DigitalCredentialCreateClient.Authorization(
                 IssuanceAuthorizationId("provider-authorization"),
                 WalletIssuanceAuthorization("https://issuer.example/authorize", "expected", "openid://", WalletIssuancePkceState("challenge", "S256"), false),
@@ -381,6 +392,13 @@ class DigitalCredentialCreateModelTest {
             return outcome
         }
         var signingApprovals = 0
+        var failFirstAuthorization = false
+        var lookupAttempts = 0
+        var failFirstLookup = false
+        override suspend fun issuanceReviewState(id: String): IssuanceReviewState {
+            if (++lookupAttempts == 1 && failFirstLookup) error("Store unavailable")
+            return IssuanceReviewState.Accepted
+        }
         override suspend fun approveSigning(id: String): WalletDemoIssuanceOutcome {
             signingApprovals++
             return outcome

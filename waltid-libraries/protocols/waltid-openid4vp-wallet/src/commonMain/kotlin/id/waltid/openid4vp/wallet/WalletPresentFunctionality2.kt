@@ -1498,9 +1498,9 @@ object WalletPresentFunctionality2 {
             credentialHolderKeyResolver = holders.credentials,
         )
         val idToken = if (holderCrypto2Key != null) {
-            buildIdToken(resolvedRequest.requestWithEffectiveMetadata, holderCrypto2Key, holderDid)
+            buildIdToken(resolvedRequest.requestWithEffectiveMetadata, holderCrypto2Key, holders.did)
         } else {
-            buildIdToken(resolvedRequest.requestWithEffectiveMetadata, requireNotNull(holderKey), holderDid)
+            buildIdToken(resolvedRequest.requestWithEffectiveMetadata, requireNotNull(holderKey), holders.did)
         }
 
         // A native authorization prompt may have outlived the rendered status warning.

@@ -217,11 +217,12 @@ internal class KeyAttestationIssuer(
         val holderJwk = holder.capabilities.publicKeyExporter!!.exportPublicKey().toPublicJwk(holder.spec)
             .data.toByteArray().decodeToString()
         return CompactJws.sign(
-            payload = """{"iss":"$ISSUER","sub":"holder","vc":{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential","TestCredential"],"credentialSubject":{"id":"holder"},"cnf":{"jwk":$holderJwk}}}"""
+            payload = """{"iss":"$ISSUER","sub":"holder","vct":"identity","cnf":{"jwk":$holderJwk}}"""
                 .encodeToByteArray(),
             key = holder,
             algorithm = JwsAlgorithm.ES256,
-        )
+            protectedHeader = buildJsonObject { put("typ", "dc+sd-jwt") },
+        ) + "~"
     }
 
     private suspend fun key(id: String) = runtime.generateSoftwareKey(
@@ -234,9 +235,8 @@ internal class KeyAttestationIssuer(
           "proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{}}}"""
         return """
             {"credential_issuer":"$ISSUER","credential_endpoint":"$ISSUER/credential","nonce_endpoint":"$ISSUER/nonce",
-             "credential_configurations_supported":{"test-credential":{"format":"jwt_vc_json",
-               "credential_definition":{"type":["VerifiableCredential","TestCredential"]}$proof},
-               "plain":{"format":"jwt_vc_json","credential_definition":{"type":["VerifiableCredential","TestCredential"]},
+             "credential_configurations_supported":{"test-credential":{"format":"dc+sd-jwt","vct":"identity"$proof},
+               "plain":{"format":"dc+sd-jwt","vct":"identity",
                "cryptographic_binding_methods_supported":["jwk"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}}}}
         """.trimIndent()
     }

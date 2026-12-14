@@ -117,7 +117,7 @@ public class SigningIdentityManager internal constructor(
     }
 
     /**
-     * Creates a P-256 key and `did:jwk` when this wallet has no identity. Use a current [option] from
+     * Creates a P-256 key for an empty wallet and a `did:jwk` only if configured. Use a current [option] from
      * [creationOptions]. A recoverable option sends the signing secret to the selected provider and
      * checks its receipt and stored bytes before activation. Proving possession can prompt. Inspect [state] after interruption.
      * A pending result can be resumed or cancelled using its identity ID.
@@ -150,15 +150,17 @@ public class SigningIdentityManager internal constructor(
         journal.reserve(preparing)
         try {
             val key = createKey(preparing, material)
-            WalletDidSupport.ensureInitialized()
-            val registered = didService.registerByKey("jwk", key, DidJwkCreateOptions())
+            val registered = if (configuration.enableHolderDid) {
+                WalletDidSupport.ensureInitialized()
+                didService.registerByKey("jwk", key, DidJwkCreateOptions())
+            } else null
             val publicJwk = publicJwk(key)
             val recovery = material?.let { RecoveryRecord(
-                identityId = id, keyId = keyId, did = registered.did, publicJwk = publicJwk,
+                identityId = id, keyId = keyId, did = registered?.did, publicJwk = publicJwk,
                 privateJwk = it.data.toByteArray().decodeToString(),
                 constraints = configuration.recoveryConstraints(preparing),
             ) }
-            val identity = describe(preparing, registered.did, publicJwk, key)
+            val identity = describe(preparing, registered?.did, publicJwk, key)
             proveOriginalKey(key, publicJwk)
             val prepared = preparing.prepared(identity, recovery)
             journal.write(prepared)
@@ -377,7 +379,7 @@ public class SigningIdentityManager internal constructor(
     }
 
     /**
-     * Retrieves a signing secret and validates its key and DID before returning compatible destinations.
+     * Retrieves a signing secret and validates its key and any associated DID before returning compatible destinations.
      * The provider can require interaction. No signing key is installed. Obtain new handles after reopening.
      *
      * @throws SigningIdentityException Inspect its reason to distinguish a stale candidate, missing or
@@ -402,13 +404,13 @@ public class SigningIdentityManager internal constructor(
             authorizations.flatMap { authorization ->
                 supportedStorage(importing = true, authorization)
                     .filter { record.constraints.permits(it, authorization) }
-                    .map { SigningIdentityRestorationOption(owner, record.did, it, authorization, candidate.reference, fingerprint) }
+                    .map { SigningIdentityRestorationOption(owner, record.keyId, record.did, it, authorization, candidate.reference, fingerprint) }
             }.ifEmpty { throw SigningIdentityException(SigningIdentityFailure.UnsupportedPolicy) }
         } finally { bytes.fill(0) }
     }
 
     /**
-     * Restores the original signing key and DID into an empty wallet or repairs that same identity
+     * Restores the original signing key and any associated DID into an empty wallet or repairs that same identity
      * after a missing or permanently invalidated native key. Proving possession can prompt.
      * Credential records and other keys require separate storage. The manager retrieves
      * the backup again and rejects a changed record. On a stale option, repeat [restorationOptions].
@@ -857,7 +859,7 @@ public class SigningIdentityManager internal constructor(
     private suspend fun cleanup(record: IdentityRecord, imported: Boolean, cause: Throwable?) = withContext(NonCancellable) {
         try {
             removePreparedKey(record, imported)
-            if (record.previous == null) record.identity?.let { dids.removeDid(it.did) }
+            if (record.previous == null) record.identity?.did?.let { dids.removeDid(it) }
             journal.rollback(record)
         } catch (cleanupFailure: Throwable) {
             if (cause != null) cause.addSuppressed(cleanupFailure) else throw cleanupFailure

@@ -216,11 +216,12 @@ internal class RecordingDemoWallet : DemoWallet {
 
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String) = error("unused")
     override suspend fun previewPresentation(requestUrl: String) = error("unused")
-    override suspend fun submitStatusReviewedPresentation(
+    override suspend fun submitPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        reviewedStatus: Map<String, String>, paymentConsentRevision: String?, statusReviewEpoch: Long?,
+        did: String?,
+        paymentConsentRevision: String?,
     ) = error("unused")
     override suspend fun rejectPresentation(previewHandle: WalletDemoPresentationPreviewHandle) =
         error("unused")

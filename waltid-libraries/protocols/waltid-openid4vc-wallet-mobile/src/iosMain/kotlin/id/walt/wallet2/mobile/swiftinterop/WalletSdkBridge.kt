@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.swiftinterop
 
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceReceipt
@@ -191,10 +192,14 @@ public class WalletSdkBridge private constructor(
         walletBridgeCall { operations.signingIdentity.restore(option) }
 
     /** Explicitly creates platform holder keys for a batch. Never called implicitly by issuance. */
+    /** Reads the local holder review without contacting the issuer. */
+    public suspend fun issuanceReviewState(sessionId: String): WalletBridgeResult<WalletIssuanceReviewState> =
+        walletBridgeCall { operations.issuanceReviewState(sessionId) }
+
     public suspend fun createIssuanceHolderKeys(
         count: Int,
         keyType: WalletKeyType? = null,
-        didMethod: String = "key",
+        didMethod: String? = null,
         keyUseAuthorizationPolicy: WalletBridgeKeyUseAuthorizationPolicy? = null,
     ): WalletBridgeResult<List<IssuanceHolderBinding>> = walletBridgeCall {
         operations.createIssuanceHolderKeys(count, keyType, didMethod, keyUseAuthorizationPolicy?.toCorePolicy())

@@ -76,12 +76,23 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
 
 
 
-    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding] {
+    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String?, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding] {
         guard let count = Int32(exactly: count), count > 0 else { throw WalletError.invalidInput("Holder key count must be a positive 32-bit integer") }
         let result = try await bridge.createIssuanceHolderKeys(count: count, keyType: keyType.toKMPKeyType(),
             didMethod: didMethod, keyUseAuthorizationPolicy: policy.toKMPAuthorizationPolicy())
         return try requiredBridgeArray(Self.successAnyValue(result, operation: "create issuance holder keys"), of: WalletCore.IssuanceHolderBinding.self)
             .map { IssuanceHolderBinding(keyID: $0.keyId, did: $0.did) }
+    }
+
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState {
+        let result = try await bridge.issuanceReviewState(sessionId: sessionID.rawValue)
+        let state = try Self.successValue(result, as: Waltid_openid4vc_walletWalletIssuanceReviewState.self,
+            operation: "read issuance review state")
+        switch state {
+        case .editable: return .editable
+        case .accepted: return .accepted
+        default: return .unavailable
+        }
     }
 
     func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt] {

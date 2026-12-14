@@ -28,8 +28,8 @@ public struct SigningIdentity: Sendable {
     public let id: String
     /// Stable wallet key identifier preserved by recovery.
     public let keyID: String
-    /// Exact DID associated with this key; restoration never substitutes a DID.
-    public let did: String
+    /// Original DID, if the identity has one.
+    public let did: String?
     /// Public-only JSON Web Key; contains no recovery secret.
     public let publicJWK: String
     /// Selected signing-key storage requirement.
@@ -102,12 +102,14 @@ public struct SigningIdentityRecoveryCandidate: Sendable {
     public let providerName: String
     let handle: any SigningIdentityHandle
 }
-/// SDK-issued restoration destination after validating the original key and DID.
+/// SDK-issued restoration destination after validating the original key and any associated DID.
 public struct SigningIdentityRestorationOption: Sendable {
     /// Exact recovery source to show before restoring.
     public let reference: IdentityBackupReference
-    /// Exact DID associated with this key; restoration never substitutes a DID.
-    public let did: String
+    /// Logical identifier of the signing key to restore.
+    public let keyID: String
+    /// Original DID, if the identity has one.
+    public let did: String?
     /// Selected signing-key storage requirement.
     public let storage: SigningIdentityKeyStorage
     /// Native signing authorization policy.

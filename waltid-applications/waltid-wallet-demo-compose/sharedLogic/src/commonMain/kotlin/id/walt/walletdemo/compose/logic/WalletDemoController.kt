@@ -1326,7 +1326,7 @@ class WalletDemoController(
                     completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id), preview.signingReview)
                     return@launch
                 }
-                val credentials = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
+                val selections = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
                 when (session.grant) {
                     WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                         val submitted = ActiveIssuance.Submitted(active.session)
@@ -1360,7 +1360,7 @@ class WalletDemoController(
                     currentCoroutineContext().ensureActive()
                     val review = if (state == IssuanceReviewState.Unavailable) null
                         else preview.copy(selectionLocked = state != IssuanceReviewState.Editable)
-                    if (!issuanceSession.compareAndSet(retained, review?.let { ActiveIssuance(session) })) return@launch
+                    if (!issuanceSession.compareAndSet(retained, review?.let { ActiveIssuance.Reviewing(session) })) return@launch
                     updateIfCurrent(request, WalletOperationState.Receiving) { it.copy(offerPreview = review) }
                     if (review == null) runCatching { wallet.cancelIssuance(session.id) }
                 }
@@ -1516,11 +1516,17 @@ class WalletDemoController(
                 else if (signingReview == null && outcome.deferredCredentials.isEmpty()) {
                     active.session?.let { issuanceSession.compareAndSet(active, ActiveIssuance.Reviewing(it)) }
                 }
+                val reviewId = (restored?.session ?: active.session)?.id
+                val lockSelections = if (!outcome.offerConsumed && signingReview == null && reviewId != null) {
+                    val state = readIssuanceReviewState { wallet.issuanceReviewState(reviewId) }
+                    currentCoroutineContext().ensureActive()
+                    state != IssuanceReviewState.Editable
+                } else false
                 val progress = signingReview ?: outcome
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
                         offerPreview = if (outcome.offerConsumed) null
-                            else (it.offerPreview ?: restored?.session?.preview)?.copy(signingReview = signingReview),
+                            else (it.offerPreview ?: restored?.session?.preview)?.copy(signingReview = signingReview, selectionLocked = lockSelections),
                         issuanceCopyCounts = restored?.copyCounts ?: it.issuanceCopyCounts,
                         authorizationRequestUrl = null,
                         requestDrafts = if (outcome.offerConsumed) it.requestDrafts.copy(txCode = "") else it.requestDrafts,

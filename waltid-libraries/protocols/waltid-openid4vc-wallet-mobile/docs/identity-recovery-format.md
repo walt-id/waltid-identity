@@ -1,9 +1,9 @@
-# Identity recovery format 2
+# Identity recovery format 3
 
 The mobile SDK uses this internal format to restore one signing identity. Custom providers must
-preserve the opaque record ID and bytes exactly. The SDK issues IDs with a `walt2-` prefix and a
-lowercase, hyphenated UUID. Preview backups used bare UUIDs. Discovery excludes them, so the
-manager cannot select them for restore or deletion. Keep the original installation if you still
+preserve the opaque record ID and bytes exactly. The SDK issues IDs with a `walt3-` prefix and a
+lowercase, hyphenated UUID. Alpha01 used `walt2-`. Earlier previews used bare UUIDs. Discovery
+excludes both older formats from restore and deletion. Keep the original installation if you still
 need those backups. Changing a wallet ID alone does not isolate a provider account.
 
 ## Envelope supplied by the provider
@@ -20,8 +20,8 @@ The SDK writes all fields, including defaults. The decoder rejects unknown field
 ```json
 {
   "format": "id.walt.identity-recovery",
-  "version": 2,
-  "identityId": "walt2-297ba2ff-106c-4066-8ca0-f55d76b549ad",
+  "version": 3,
+  "identityId": "walt3-297ba2ff-106c-4066-8ca0-f55d76b549ad",
   "keyId": "<original logical wallet key ID>",
   "did": null,
   "publicJwk": "<original public JWK JSON string>",
@@ -39,7 +39,7 @@ pins field names and wire values without a usable secret. The SDK exports the pr
 
 There are no credential rows, issuer tokens, database-encryption keys, old device attestations or
 native aliases in this record. Native aliases are newly allocated at the destination. The logical
-key ID and exact DID remain unchanged. The SDK compares the decoded keys and checks the original DID.
+key ID and any associated DID remain unchanged. For key-only identities, `did` is null. The SDK compares the decoded keys and checks any original DID.
 
 Only general-purpose identities can submit or restore this format through the service. A record
 is not evidence that an issuer permits credential-key migration. The record retains its minimum
@@ -52,8 +52,8 @@ host policies prohibit the operation independently of the record's cryptographic
 
 Before offering or executing restoration, the SDK bounds and decodes the record, checks its format
 and version, matches `identityId` to the selected provider record ID, validates the P-256 private/public
-pair, rejects private JWK members in public metadata and resolves the exact DID to the expected key.
-Logical key IDs are 1–256 characters and DID strings are 1–2048. The format and version fields
+pair, rejects private JWK members in public metadata and checks that any supplied DID resolves to the expected key.
+Logical key IDs are 1–256 characters. A DID, when present, is 1–2048 characters. The format and version fields
 are required. The decoder rejects unknown fields, unsupported versions and malformed input.
 
 The executable option retains a SHA-256 fingerprint of the validated bytes. The record is fetched

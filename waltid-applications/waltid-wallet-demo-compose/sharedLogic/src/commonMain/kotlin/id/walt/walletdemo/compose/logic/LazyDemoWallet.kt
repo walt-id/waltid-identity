@@ -52,7 +52,8 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-    ) = wallet().reviewPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions)
+        did: String?,
+    ) = wallet().reviewPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, did)
     override suspend fun identityDetails(): WalletDemoIdentityDetails? = wallet().identityDetails()
     override suspend fun identitySetup(): WalletDemoIdentitySetup? = wallet().identitySetup()
     override suspend fun chooseIdentity(choiceId: String) = wallet().chooseIdentity(choiceId)
@@ -88,14 +89,16 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        reviewedStatus: Map<String, String>, paymentConsentRevision: String?,
+        reviewedStatus: Map<String, String>, did: String?, paymentConsentRevision: String?,
         statusReviewEpoch: Long?,
-    ): WalletDemoOperationResult = wallet().submitStatusReviewedPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, reviewedStatus, paymentConsentRevision, statusReviewEpoch)
+    ): WalletDemoOperationResult = wallet().submitStatusReviewedPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, reviewedStatus, did, paymentConsentRevision, statusReviewEpoch)
 
     override suspend fun listCredentialSummaries() = wallet().listCredentialSummaries()
     override suspend fun credential(id: String) = wallet().credential(id)
     override suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?) =
         wallet().startIssuance(offerUrl, redirectUri, did)
+
+    override suspend fun issuanceReviewState(sessionId: String) = wallet().issuanceReviewState(sessionId)
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>) =
         wallet().beginAuthorizationIssuance(sessionId, redirectUri, credentials)
@@ -123,7 +126,17 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-    ): WalletDemoPaymentConsent? = wallet().preparePaymentConsent(previewHandle, selectedCredentialOptions, selectedDisclosureOptions)
+        did: String?,
+    ): WalletDemoPaymentConsent? = wallet().preparePaymentConsent(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, did)
+
+    override suspend fun submitPresentation(
+        previewHandle: WalletDemoPresentationPreviewHandle,
+        selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
+        selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
+        did: String?,
+        paymentConsentRevision: String?,
+    ): WalletDemoOperationResult =
+        wallet().submitPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, did, paymentConsentRevision)
 
     override suspend fun rejectPresentation(previewHandle: WalletDemoPresentationPreviewHandle) =
         wallet().rejectPresentation(previewHandle)

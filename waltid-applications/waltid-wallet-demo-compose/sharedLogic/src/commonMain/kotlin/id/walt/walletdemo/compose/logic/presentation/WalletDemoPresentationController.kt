@@ -182,12 +182,11 @@ internal class WalletDemoPresentationController(
         ) }
         if (!current.presentationCredentialSelectionComplete()) return
         reviewJob = scope.launch(dispatcher) {
-            val did = (current.session as? WalletSessionState.Ready)?.did
             // Claim review and payment preparation share the SDK preview lease; never race them.
             val information = try {
                 if (!wallet.supportsClaimReview) WalletDemoClaimReview.Legacy else {
                     val prepared = wallet.reviewPresentation(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did)
+                        current.selectedPresentationDisclosureOptions.toList(), null)
                     val groups = withContext(Dispatchers.Default) {
                         prepared.toEffectiveSharingInformation(preview.credentialOptions, current.selectedPresentationDisclosureOptions)
                     }
@@ -202,7 +201,7 @@ internal class WalletDemoPresentationController(
                     WalletDemoPaymentReview.Blocked("Payment details are unavailable.")
                 else if (preview.requiresPaymentConsent)
                     wallet.preparePaymentConsent(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did)
+                        current.selectedPresentationDisclosureOptions.toList(), null)
                         ?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
                 else WalletDemoPaymentReview.NotRequired
             } catch (cause: CancellationException) { throw cause
@@ -263,7 +262,7 @@ internal class WalletDemoPresentationController(
                     previewHandle,
                     selectedCredentialOptions,
                     selectedDisclosureOptions,
-                    did = ready.did,
+                    did = null,
                     paymentConsentRevision = current.paymentReview.consent?.revision,
                     reviewedStatus = reviewed.credentialStatusRevisions,
                     statusReviewEpoch = submission.statusReviewEpoch,

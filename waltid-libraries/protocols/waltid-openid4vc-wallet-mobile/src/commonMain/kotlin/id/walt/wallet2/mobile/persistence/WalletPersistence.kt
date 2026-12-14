@@ -29,7 +29,7 @@ public data class WalletPersistence(
     public val credentialStore: ((walletId: String) -> WalletCredentialStore)? = null,
     /**
      * Return only this wallet's DIDs. Deletion can remove every listed entry, even after close.
-     * See [WalletPersistence] for view ownership. The active signing identity supplies the default DID.
+     * See [WalletPersistence] for view ownership. Automatic selection uses the active identity's DID only when enabled.
      */
     public val didStore: ((walletId: String) -> WalletDidStore)? = null,
 )

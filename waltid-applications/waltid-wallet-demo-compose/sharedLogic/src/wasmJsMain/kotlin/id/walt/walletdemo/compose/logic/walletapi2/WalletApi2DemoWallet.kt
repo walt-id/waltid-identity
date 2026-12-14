@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.logic.walletapi2
 
+import id.walt.walletdemo.compose.logic.IssuanceReviewState
 import id.walt.walletdemo.compose.logic.WalletDemoCredentialStatuses
 import id.walt.walletdemo.compose.logic.WalletDemoStatusRefreshSummary
 import id.walt.walletdemo.compose.logic.WalletDemoStatusReviewChanged
@@ -9,7 +10,6 @@ import id.walt.walletdemo.compose.logic.WalletDemoCredentialSelection
 import id.walt.walletdemo.compose.logic.WalletDemoHolderBinding
 import id.walt.walletdemo.compose.logic.WalletDemoDeferredCredential
 import id.walt.walletdemo.compose.logic.DemoWallet
-import id.walt.walletdemo.compose.logic.IssuanceReviewState
 import id.walt.walletdemo.compose.logic.WalletDemoBootstrapResult
 import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceAuthorization
@@ -117,6 +117,7 @@ internal class WalletApi2DemoWallet(
     override suspend fun startIssuance(
         offerUrl: String,
         redirectUri: String,
+        did: String?,
     ): WalletDemoIssuanceSession = useWallet {
         val batchOffer = client.resolveOffer(walletId, offerUrl)
         val resolved = batchOffer.offer
@@ -124,7 +125,7 @@ internal class WalletApi2DemoWallet(
             id = newSessionId(),
             offerUrl = offerUrl,
             redirectUri = redirectUri.ifBlank { this.redirectUri },
-            did = did,
+            did = did ?: this.did,
             grant = resolved.toDemoGrant(),
             preview = issuancePreview(resolved, batchOffer.batchSize),
             credentialIssuer = resolved.credentialIssuer,
@@ -342,6 +343,7 @@ internal class WalletApi2DemoWallet(
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
         reviewedStatus: Map<String, String>,
+        did: String?,
         paymentConsentRevision: String?,
         statusReviewEpoch: Long?,
     ): WalletDemoOperationResult = useWallet {
@@ -359,7 +361,7 @@ internal class WalletApi2DemoWallet(
                 },
                 selectedDisclosureOptions = selectedDisclosureOptions.toDisclosureSelectionDtos(),
                 keyId = session?.keyId ?: keyId,
-                did = did,
+                did = did ?: this.did,
             ),
             reviewedStatus = review,
             statusContext = statusSnapshot?.statusContext?.id,
@@ -373,6 +375,41 @@ internal class WalletApi2DemoWallet(
             ),
             reviewedStatus = review, selectedIds = selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId },
             statusContext = statusSnapshot?.statusContext?.id,
+        )
+        presentationSessions.remove(previewHandle.value)
+        result.toDemoOperationResult(
+            successMessage = WalletDisplayText.PresentationSent,
+            failureMessage = WalletDisplayText.PresentationFinishedWithoutVerifierConfirmation,
+        )
+    }
+
+    override suspend fun submitPresentation(
+        previewHandle: WalletDemoPresentationPreviewHandle,
+        selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
+        selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
+        did: String?,
+        paymentConsentRevision: String?,
+    ): WalletDemoOperationResult = useWallet {
+        val session = presentationSessions[previewHandle.value]
+        val built = client.buildVpToken(
+            walletId,
+            BuildVpTokenRequestDto(
+                requestUrl = previewHandle.value,
+                selectedCredentialOptions = selectedCredentialOptions.map {
+                    CredentialSelectionDto(queryId = it.queryId, credentialId = it.credentialId)
+                },
+                selectedDisclosureOptions = selectedDisclosureOptions.toDisclosureSelectionDtos(),
+                keyId = session?.keyId ?: keyId,
+                did = did ?: this.did,
+            ),
+        )
+        val result = client.sendPresentationResponse(
+            walletId,
+            SendAuthorizationResponseRequestDto(
+                requestUrl = previewHandle.value,
+                vpToken = built.vpToken,
+                idToken = built.idToken,
+            ),
         )
         presentationSessions.remove(previewHandle.value)
         result.toDemoOperationResult(

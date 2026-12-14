@@ -1,5 +1,9 @@
+@file:OptIn(id.walt.wallet2.handlers.WalletIssuanceIntegrationApi::class)
+
 package id.walt.wallet2.mobile
 
+import id.walt.wallet2.data.HolderDidPolicy
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
@@ -235,7 +239,7 @@ public class Wallet internal constructor(
 
     /**
      * Creates additional holder keys after [signingIdentity] is active. Initialize or restore it first.
-     * Request at least one key. Each gets a DID. Defaults use P-256, `did:key` and the wallet's
+     * Request at least one key. Set [didMethod] to register a DID for each key. Defaults use P-256 and the wallet's
      * key-use policy. Keep the returned bindings for [IssuanceHolders.Existing]. These keys stay in
      * the wallet even if the holder declines an offer. To defer creation until acceptance, use
      * [IssuanceHolders.NewKeys].
@@ -243,7 +247,7 @@ public class Wallet internal constructor(
     public suspend fun createIssuanceHolderKeys(
         count: Int,
         keyType: WalletKeyType? = null,
-        didMethod: String = "key",
+        didMethod: String? = null,
         keyUseAuthorizationPolicy: KeyUseAuthorizationPolicy? = null,
     ): List<IssuanceHolderBinding> = lifecycle.use {
         issuanceKeys.create(count, keyType, didMethod, keyUseAuthorizationPolicy ?: defaultKeyUseAuthorizationPolicy)
@@ -631,7 +635,7 @@ public class Wallet internal constructor(
      *
      * @param requestId Identifier returned by [previewDigitalCredentialPresentation] on this wallet.
      * @param selection Credentials and disclosures chosen from the preview.
-     * @param did Holder DID, or null to use the wallet default.
+     * @param did Holder DID, or null to follow the configured holder DID policy.
      */
     public suspend fun reviewDigitalCredentialPresentation(
         requestId: String,
@@ -803,7 +807,7 @@ public class Wallet internal constructor(
      * Starting a new review for the preview supersedes its previous review.
      * @param previewHandle Ready preview created by this open wallet.
      * @param selection Credentials and disclosure choices from that preview. Omitted disclosures use request-matched defaults.
-     * @param did Holder DID, or null to use the wallet default.
+     * @param did Holder DID, or null to follow the configured holder DID policy.
      * @return The review to display and pass to [submitPresentation] after confirmation.
      */
     public suspend fun reviewPresentation(
@@ -916,10 +920,11 @@ public class Wallet internal constructor(
         registration: IssuanceClientRegistration,
         credentials: List<IssuanceCredentialSelection>? = null,
     ): WalletIssuanceAuthorization = lifecycle.use {
-        issuanceKeys.withSelections(credentials) { prepare, accepted ->
+        issuanceKeys.withSelections(credentials) { reviewed, prepare, accepted ->
             issuanceSessions.beginAuthorization(
                 sessionId, ClientConfiguration(registration.clientId, listOf(registration.redirectUri)), prepare, accepted,
                 dedicatedAuthorizationServer = registration.dedicatedAuthorizationServer,
+                reviewedSelections = reviewed,
             )
         }
     }
@@ -931,16 +936,21 @@ public class Wallet internal constructor(
         transactionCode: String?,
         credentials: List<IssuanceCredentialSelection>?,
     ): WalletIssuanceOutcome = lifecycle.use {
-        issuanceKeys.withSelections(credentials) { prepare, accepted ->
+        issuanceKeys.withSelections(credentials) { reviewed, prepare, accepted ->
             issuanceSessions.continuePreAuthorized(
                 sessionId = sessionId,
                 transactionCode = transactionCode?.ifBlank { null },
                 clientId = clientId,
+                reviewedSelections = reviewed,
                 prepareCredentials = prepare,
                 onCredentialsAccepted = accepted,
             )
         }.alsoRefreshDigitalCredentialRegistration()
     }
+
+    /** Reads whether the holder can edit, repeat or must restart an issuance review. */
+    public suspend fun issuanceReviewState(sessionId: IssuanceSessionId): WalletIssuanceReviewState =
+        lifecycle.use { localSessions.reviewState(sessionId.value) }
 
     private suspend fun stopWalletWork() {
         WalletPresentationHandler.clearPreviews(wallet)
@@ -1000,6 +1010,7 @@ public class Wallet internal constructor(
         id = walletId,
         keyStores = listOf(keyStore),
         didStore = didStore,
+        holderDidPolicy = HolderDidPolicy.OptIn(automaticHolderDid),
         credentialStores = listOf(credentialStore),
     ).isolatePresentationPreviews().attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {

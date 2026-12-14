@@ -304,3 +304,26 @@ class PendingIssuanceTarget internal constructor(
     /** Number of holder proofs still requested for this target. */
     val copies: Int,
 )
+
+/** Whether an issuance review can still be submitted and its holder choices edited. */
+enum class WalletIssuanceReviewState { EDITABLE, ACCEPTED, UNAVAILABLE }
+
+/** Integration between the session service and wallet adapters that prepare holder keys. */
+@RequiresOptIn
+@Retention(AnnotationRetention.BINARY)
+annotation class WalletIssuanceIntegrationApi
+
+/** The reviewed choice, before any new keys or proof DIDs are resolved. */
+@WalletIssuanceIntegrationApi
+@Serializable
+sealed interface ReviewedCredentialSelection {
+    @Serializable
+    data class Existing(val selection: WalletCredentialSelection) : ReviewedCredentialSelection
+
+    @Serializable
+    data class NewKeys(
+        val credentialConfigurationId: String,
+        val credentialIdentifier: String?,
+        val count: Int,
+    ) : ReviewedCredentialSelection
+}

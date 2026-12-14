@@ -124,6 +124,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(WalletIssuanceIntegrationApi::class)
 class WalletIssuanceSessionServiceTest {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -4032,6 +4033,7 @@ class WalletIssuanceSessionServiceTest {
         keys: InMemoryKeyStore = InMemoryKeyStore(),
         records: RecordingSessionStore = RecordingSessionStore(),
         keyId: String = "holder",
+        automaticDid: Boolean = false,
         dismissals: Int = 1,
         firstHolderKeyId: String? = null,
         retainResults: Boolean = false,
@@ -4087,11 +4089,15 @@ class WalletIssuanceSessionServiceTest {
                 else -> error("Unexpected issuance request")
             }
         }
+        var allowAutomaticDid = automaticDid
         attempt.open = { WalletIssuanceSessionService(Wallet("signing-recovery", keyStores = listOf(keys),
+            holderDidPolicy = if (automaticDid) HolderDidPolicy.OptIn(if (allowAutomaticDid) ({ did }) else null)
+                else HolderDidPolicy.WalletDefault,
             credentialStores = listOf(attempt.credentials)), runtimeState = WalletIssuanceSessionState("signing-recovery", records, retainResults),
             httpClient = http, now = { attempt.now }) }
         val wallet = attempt.open()
-        val session = wallet.start((if (browser) authRequest() else preAuthorizedRequest(targets)).copy(keyId = keyId, did = did))
+        allowAutomaticDid = false
+        val session = wallet.start((if (browser) authRequest() else preAuthorizedRequest(targets)).copy(keyId = keyId, did = did.takeUnless { automaticDid }))
         val authorization = if (browser) wallet.beginAuthorization(session.id) else null
         attempt.advance(secondsBeforeExchange)
         val outcome = if (authorization != null) {

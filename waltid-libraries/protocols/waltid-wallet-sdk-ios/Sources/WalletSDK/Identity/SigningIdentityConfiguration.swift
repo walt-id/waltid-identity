@@ -158,7 +158,9 @@ public struct SigningIdentityConfiguration: Sendable {
     public var keychain: KeychainConfiguration?
     /// Trusted integrations that receive secret recovery records.
     public var recoveryProviders: [any IdentityRecoveryProvider]
-    /// Optional destinations that receive private-key custody, independently of recovery.
+    /// Create a DID for new identities and allow automatic holder DID selection.
+    public var enableHolderDid: Bool
+    /// Destinations for copies of the private key.
     public var keyCustodians: [any IdentityKeyCustodian]
     /// Configures identity constraints and explicitly registered recovery integrations.
     /// - Parameters:
@@ -169,6 +171,7 @@ public struct SigningIdentityConfiguration: Sendable {
     ///   - alternativeAuthorizations: Policies offered only for explicit selection.
     ///   - keychain: Optional native signing-key settings.
     ///   - recoveryProviders: Trusted providers that receive recovery secrets.
+    ///   - enableHolderDid: Register a did:jwk for new identities and allow automatic selection.
     ///   - keyCustodians: Trusted destinations receiving additional private-key copies.
     public init(policy: SigningIdentityKeyPolicy = .generalPurpose,
                 recoveryConfirmation: WalletRecoveryConfirmation = .localAcceptance,
@@ -177,7 +180,8 @@ public struct SigningIdentityConfiguration: Sendable {
                 alternativeAuthorizations: [WalletKeyUseAuthorizationPolicy] = [],
                 keychain: KeychainConfiguration? = nil,
                 recoveryProviders: [any IdentityRecoveryProvider] = [],
-                keyCustodians: [any IdentityKeyCustodian] = []) {
+                keyCustodians: [any IdentityKeyCustodian] = [],
+                enableHolderDid: Bool = false) {
         self.recoveryConfirmation = recoveryConfirmation
         self.localRecoveryMaterial = localRecoveryMaterial
         self.policy = policy
@@ -186,5 +190,6 @@ public struct SigningIdentityConfiguration: Sendable {
         self.keychain = keychain
         self.recoveryProviders = recoveryProviders
         self.keyCustodians = keyCustodians
+        self.enableHolderDid = enableHolderDid
     }
 }

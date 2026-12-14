@@ -10,7 +10,7 @@ import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 // Preview databases reused schema numbers. SQLite's application_id distinguishes the public
 // format even when SQLDelight skips migration because the versions match.
 internal object MobileWalletSchema : SqlSchema<QueryResult.Value<Unit>> by WalletPersistenceDatabase.Schema {
-    private const val APPLICATION_ID = 0x57414C54L // WALT
+    private const val APPLICATION_ID = 0x57414C33L // WAL3: optional holder DID. Alpha01 used WALT with a required DID.
 
     fun requireSupported(driver: SqlDriver): Long {
         val stored = driver.number("PRAGMA user_version")

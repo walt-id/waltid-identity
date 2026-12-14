@@ -1,5 +1,7 @@
 package id.walt.walletdemo.compose.android
 
+import id.walt.walletdemo.compose.logic.IssuanceReviewState
+import id.walt.walletdemo.compose.logic.toDemoReviewState
 import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
@@ -28,6 +30,7 @@ internal interface DigitalCredentialCreateClient {
     )
     data class Authorization(val id: IssuanceAuthorizationId, val request: WalletIssuanceAuthorization)
     suspend fun prepare(): Offer
+    suspend fun issuanceReviewState(id: String): IssuanceReviewState
     suspend fun approveSigning(id: String): WalletDemoIssuanceOutcome
     suspend fun declineSigning(id: String): WalletDemoIssuanceOutcome
     suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome
@@ -67,10 +70,11 @@ internal class WalletDigitalCredentialCreateClient(
             offer = CredentialOfferInput.InlineJson(input.offerJson),
         )).toDemoIssuanceSession()
         return DigitalCredentialCreateClient.Offer(
-            input.verifiedOrigin, session, WalletDemoHolderBinding(identity.keyId, identity.did), input::acknowledgment,
+            input.verifiedOrigin, session, WalletDemoHolderBinding(identity.keyId), input::acknowledgment,
         )
     }
 
+    override suspend fun issuanceReviewState(id: String) = wallet().issuanceReviewState(IssuanceSessionId(id)).toDemoReviewState()
     override suspend fun approveSigning(id: String) = wallet().retryIssuanceSigning(IssuanceSessionId(id)).toDemoIssuanceOutcome()
     override suspend fun declineSigning(id: String) = wallet().declineIssuanceSigning(IssuanceSessionId(id)).toDemoIssuanceOutcome()
     override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>) =

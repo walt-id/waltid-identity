@@ -301,7 +301,7 @@ class WalletTest {
         }) { install(ContentNegotiation) { json() } }
         val records = RecordingIssuanceSessionStore()
         val credentials = InMemoryCredentialStore()
-        val wallet = Wallet("discovery", keys, InMemoryDidStore(), credentials, records, issuanceHttpClient = http)
+        val wallet = Wallet("discovery", keys, InMemoryDidStore(), credentials, issuanceSessionStore = records, issuanceHttpClient = http)
         for (offer in listOf(CredentialOfferInput.Uri(reference), CredentialOfferInput.InlineJson(preAuthorizedOfferJson()))) {
             for (expected in listOf(WalletFailure.network, WalletFailure.timeout, WalletFailure.remoteResponse, WalletFailure.invalidInput)) {
                 mode = expected

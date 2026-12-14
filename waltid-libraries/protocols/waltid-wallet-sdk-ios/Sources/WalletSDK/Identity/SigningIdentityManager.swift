@@ -88,7 +88,7 @@ public actor SigningIdentityManager {
     /// Authorize provider access before discovery. Inspect failures alongside candidates.
     /// A provider outage can hide records. Discovery grants no authority to overwrite them.
     public func discoverRecovery() async throws -> SigningIdentityRecoveryDiscovery { try await core.discoverRecovery() }
-    /// Retrieves the secret, possibly requiring provider interaction. Checks the original key and DID
+    /// Retrieves the secret, possibly requiring provider interaction. Checks the original key and any associated DID
     /// before offering compatible destinations. Restore rechecks the bytes and local identity.
     /// - Throws: A signing identity wallet error for a stale reference, missing or invalid bytes,
     ///   incompatible policy, or provider failure. Fetch new handles after reopening.
@@ -96,7 +96,7 @@ public actor SigningIdentityManager {
     public func restorationOptions(_ candidate: SigningIdentityRecoveryCandidate) async throws -> [SigningIdentityRestorationOption] {
         try await core.restorationOptions(candidate)
     }
-    /// Restores the original key, key identifier and DID to an empty wallet or repairs that same missing
+    /// Restores the original key, key identifier and optional DID to an empty wallet or repairs that same missing
     /// or invalidated key. Signing a possession proof can prompt. Credentials and other keys stay separate.
     /// A successful restore activates the verified key without uploading it. If provider confirmation
     /// is required, a subsequent confirmed backup is needed before automatic disposal of the extra copy.

@@ -1,5 +1,6 @@
 package id.waltid.openid4vp.wallet.presentation
 
+import id.waltid.openid4vp.wallet.WalletPresentationIntegrationApi
 import id.walt.crypto.keys.Key
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk

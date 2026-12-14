@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.swiftinterop
 
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.presentation.PresentationReview
@@ -732,7 +733,7 @@ class WalletSdkBridgeTest {
         ): KeyUseAuthorizationSupport = error("Not used by this test fake")
 
         override suspend fun createIssuanceHolderKeys(
-            count: Int, keyType: WalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+            count: Int, keyType: WalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
         ): List<IssuanceHolderBinding> = List(count) { IssuanceHolderBinding("holder-$it", "did:key:holder-$it") }
 
         override suspend fun pendingIssuanceSigning(sessionId: String): WalletIssuanceSigningReview? = null
@@ -763,6 +764,9 @@ class WalletSdkBridgeTest {
             cancelledIssuanceSessionId = sessionId
             return WalletIssuanceOutcome.Cancelled(sessionId)
         }
+
+        override suspend fun issuanceReviewState(sessionId: String): WalletIssuanceReviewState =
+            WalletIssuanceReviewState.ACCEPTED
 
         override suspend fun recentIssuanceResults(sessionId: String): List<id.walt.wallet2.handlers.WalletIssuanceReceipt> = emptyList()
         override suspend fun listDeferredIssuance(): List<id.walt.wallet2.handlers.WalletIssuanceContinuation> = emptyList()

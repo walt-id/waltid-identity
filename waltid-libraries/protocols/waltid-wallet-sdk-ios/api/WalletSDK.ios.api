@@ -656,6 +656,11 @@ public enum IssuanceRetry : Equatable, Sendable {
     case offer
     case signing
 }
+public enum IssuanceReviewState : Sendable, Equatable {
+    case editable
+    case accepted
+    case unavailable
+}
 public struct IssuanceSession : Sendable {
     public let id: WalletSDK.IssuanceSessionID
     public let offer: WalletSDK.IssuanceOfferPreview
@@ -1683,7 +1688,7 @@ public struct SignedMetadataProvenance : Equatable, Sendable {
 public struct SigningIdentity : Sendable {
     public let id: String
     public let keyID: String
-    public let did: String
+    public let did: String?
     public let publicJWK: String
     public let storage: WalletSDK.SigningIdentityKeyStorage
     public let authorization: WalletSDK.WalletKeyUseAuthorizationPolicy
@@ -1714,8 +1719,9 @@ public struct SigningIdentityConfiguration : Sendable {
     public var alternativeAuthorizations: [WalletSDK.WalletKeyUseAuthorizationPolicy]
     public var keychain: WalletSDK.KeychainConfiguration?
     public var recoveryProviders: [any WalletSDK.IdentityRecoveryProvider]
+    public var enableHolderDid: Bool
     public var keyCustodians: [any WalletSDK.IdentityKeyCustodian]
-    public init(policy: WalletSDK.SigningIdentityKeyPolicy = .generalPurpose, recoveryConfirmation: WalletSDK.WalletRecoveryConfirmation = .localAcceptance, localRecoveryMaterial: WalletSDK.WalletLocalRecoveryMaterialRetention = .retain, authorization: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault, alternativeAuthorizations: [WalletSDK.WalletKeyUseAuthorizationPolicy] = [], keychain: WalletSDK.KeychainConfiguration? = nil, recoveryProviders: [any WalletSDK.IdentityRecoveryProvider] = [], keyCustodians: [any WalletSDK.IdentityKeyCustodian] = [])
+    public init(policy: WalletSDK.SigningIdentityKeyPolicy = .generalPurpose, recoveryConfirmation: WalletSDK.WalletRecoveryConfirmation = .localAcceptance, localRecoveryMaterial: WalletSDK.WalletLocalRecoveryMaterialRetention = .retain, authorization: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault, alternativeAuthorizations: [WalletSDK.WalletKeyUseAuthorizationPolicy] = [], keychain: WalletSDK.KeychainConfiguration? = nil, recoveryProviders: [any WalletSDK.IdentityRecoveryProvider] = [], keyCustodians: [any WalletSDK.IdentityKeyCustodian] = [], enableHolderDid: Bool = false)
 }
 public struct SigningIdentityCreationOption : Sendable {
     public let attestation: WalletSDK.SigningIdentityAttestationRequest
@@ -1822,7 +1828,8 @@ public enum SigningIdentityRecoveryState : Sendable {
 }
 public struct SigningIdentityRestorationOption : Sendable {
     public let reference: WalletSDK.IdentityBackupReference
-    public let did: String
+    public let keyID: String
+    public let did: String?
     public let storage: WalletSDK.SigningIdentityKeyStorage
     public let authorization: WalletSDK.WalletKeyUseAuthorizationPolicy
 }
@@ -1873,9 +1880,10 @@ public actor Wallet {
     public func refreshCredentialStatuses(ids: [String]? = nil, force: Bool = false) async throws -> [WalletSDK.CredentialStatusRefreshResult]
     public func close() async throws
     public func keyUseAuthorizationPreflight(keyType: WalletSDK.WalletKeyType = .secp256r1, policy: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault) async throws -> WalletSDK.WalletKeyUseAuthorizationPreflight
-    public func createIssuanceHolderKeys(count: Int, keyType: WalletSDK.WalletKeyType = .secp256r1, didMethod: String = "key", policy: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault) async throws -> [WalletSDK.IssuanceHolderBinding]
+    public func createIssuanceHolderKeys(count: Int, keyType: WalletSDK.WalletKeyType = .secp256r1, didMethod: String? = nil, policy: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault) async throws -> [WalletSDK.IssuanceHolderBinding]
     public func startIssuance(_ request: WalletSDK.IssuanceRequest) async throws -> WalletSDK.IssuanceSession
     public func resumeIssuance(_ id: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceSession?
+    public func issuanceReviewState(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceReviewState
     public func completeAuthorization(_ id: WalletSDK.IssuanceAuthorizationID, callback: URL) async throws -> WalletSDK.IssuanceOutcome
     public func pendingIssuanceSigning(_ id: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceSigningReview?
     public func retryIssuanceSigning(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceOutcome

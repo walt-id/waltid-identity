@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile
 
+import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.CryptoRuntime
@@ -70,7 +71,7 @@ public class SigningRecoveryIssuer {
                 "/offer-pause-fetch" -> pauseOperation()
                 "/offer", "/offer-pause-decode" -> """{"credential_issuer":"$issuer","credential_configuration_ids":["identity"],"grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"once"}}}"""
                 "/.well-known/openid-credential-issuer/private-metadata" -> """{"private-metadata-body":"""
-                "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"$issuer","credential_endpoint":"$issuer/credential","credential_configurations_supported":{"identity":{"format":"jwt_vc_json","credential_definition":{"type":["VerifiableCredential","TestCredential"]},"cryptographic_binding_methods_supported":["jwk"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}}}}"""
+                "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"$issuer","credential_endpoint":"$issuer/credential","credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity","cryptographic_binding_methods_supported":["jwk"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}}}}"""
                 "/.well-known/oauth-authorization-server" -> """{"issuer":"$issuer","token_endpoint":"$issuer/token","grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"],"pre-authorized_grant_anonymous_access_supported":true}"""
                 "/token" -> {
                     check(++exchanges == 1)
@@ -102,10 +103,10 @@ public class SigningRecoveryIssuer {
         )
 
     public suspend fun openWallet(): Wallet {
-        if (holderDid == null) {
+        if (!::holderJwk.isInitialized) {
             val holder = generateKey("holder")
-            WalletDidSupport.ensureInitialized()
-            holderDid = Crypto2DidService.registerByKey("key", holder).did
+            holderJwk = requireNotNull(holder.capabilities.publicKeyExporter).exportPublicKey()
+                .toPublicJwk(holder.spec).data.toByteArray().decodeToString()
             keys.addCrypto2Key(object : Key by holder {
                 override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
                     if (++prompts == 1) throw KeyUseAuthorizationException(

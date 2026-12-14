@@ -75,7 +75,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
             model.previewOffer()
             try await waitUntil { model.offerPreview != nil && !model.isLoading }
 
-            await client.failOfferLookup(with: WalletError.storage("private store diagnostic"))
+            await client.failOfferLookup(with: ReviewedOfferReadFailure(failure: .storage("private store diagnostic")))
             model.acceptOffer()
             try await waitUntil { !model.isLoading }
             XCTAssertTrue(model.acceptOfferEnabled)
@@ -233,7 +233,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
     func testCallbackWithoutSessionExplainsRecoveryWithoutReplayingAnOffer() async throws {
         let client = TransactionCodeWalletClient(transactionCode: nil)
-        let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
+        let model = WalletViewModel(walletID: UUID().uuidString, walletClient: client, identityDocumentRegistrationUpdate: {})
         let url = URL(string: "openid://callback?code=orphan&state=lost")!
         model.handleDeepLink(url)
         XCTAssertEqual(model.externalFlow, .unavailableCallback(url))
@@ -860,10 +860,38 @@ final class WalletViewModelReceiveTests: XCTestCase {
         }
     }
 
-    func testAuthorizationCodeOfferResumesAfterColdReturnAndUnlock() async throws {
-        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode)
-        let walletID = UUID().uuidString
-        let viewModel = WalletViewModel(walletID: walletID, walletClient: client, identityDocumentRegistrationUpdate: {})
+    func testBrowserSetupResendsTheBatchAfterAnUnreadableReview() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode,
+            authorizationFailure: .network, reviewState: .accepted, failFirstLookup: true, batchSize: 2)
+        let model = WalletViewModel(walletID: UUID().uuidString, walletClient: client, identityDocumentRegistrationUpdate: {})
+        model.unlockForTests()
+        try await waitUntil { model.isReady }
+        model.offerUrl = "openid-credential-offer://issuer.example"
+        model.previewOffer()
+        try await waitUntil { model.offerPreview != nil && !model.isLoading }
+        model.updateIssuanceCopies("ExampleCredential", 2)
+        model.acceptOffer()
+        try await waitUntil { model.isError }
+        XCTAssertTrue(model.statusMessage.contains(WalletError.network.localizedDescription))
+        XCTAssertTrue(model.acceptOfferEnabled)
+        model.updateIssuanceCopies("ExampleCredential", 1)
+        XCTAssertEqual(model.issuanceCopyCounts["ExampleCredential"], 2)
+        model.acceptOffer()
+        try await waitUntil { model.authorizationRequestURL != nil }
+
+        let selections = await client.receivedIssuanceSelections
+        let attempts = await client.lookupAttempts
+        XCTAssertEqual(attempts, 1)
+        guard selections.count == 2 else { return XCTFail("Expected acceptance and one retry") }
+        XCTAssertEqual(selections[0]?.first?.holders, .newKeys(count: 2))
+        XCTAssertEqual(selections[0], selections[1])
+        let cancelled = await client.cancelledIssuanceSessionIDs
+        XCTAssertTrue(cancelled.isEmpty)
+    }
+
+    func testAuthorizationCodeOfferCanRestartAfterSetupFailure() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode, authorizationFailure: .invalidInput("Authorization unavailable"))
+        let viewModel = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         viewModel.unlockForTests()
         try await waitUntil { viewModel.isReady }
 
@@ -876,6 +904,25 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertNil(viewModel.offerPreview)
         viewModel.previewOffer()
         try await waitUntil { viewModel.offerPreview != nil && !viewModel.isLoading }
+        viewModel.acceptOffer()
+        try await waitUntil { viewModel.authorizationRequestURL != nil }
+
+        XCTAssertEqual(viewModel.authorizationRequestURL, URL(string: "https://issuer.example/authorize"))
+        let issuanceContinuationCalls = await client.issuanceContinuationCalls
+        XCTAssertEqual(issuanceContinuationCalls, 0)
+    }
+
+    func testAuthorizationCodeOfferResumesAfterColdReturnAndUnlock() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode)
+        let walletID = UUID().uuidString
+        let viewModel = WalletViewModel(walletID: walletID, walletClient: client, identityDocumentRegistrationUpdate: {})
+        viewModel.unlockForTests()
+        try await waitUntil { viewModel.isReady }
+
+        viewModel.offerUrl = "openid-credential-offer://issuer.example"
+        viewModel.previewOffer()
+        try await waitUntil { viewModel.offerPreview?.grant == .authorizationCode }
+
         viewModel.acceptOffer()
         try await waitUntil { viewModel.authorizationRequestURL != nil }
 
@@ -1668,9 +1715,21 @@ private actor TransactionCodeWalletClient: WalletClient {
 
     func failOfferLookup(with error: any Error) { offerLookupError = error }
 
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState {
+        lookupAttempts += 1
+        if failFirstLookup && lookupAttempts == 1 {
+            throw WalletError.invalidInput("Store unavailable")
+        }
+        return reviewState
+    }
+
     func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest {
         receivedIssuanceSelections.append(credentials)
         if let offerLookupError { throw offerLookupError }
+        if let authorizationFailure {
+            self.authorizationFailure = nil
+            throw authorizationFailure
+        }
         guard let authorizationID = IssuanceAuthorizationID(rawValue: sessionID.rawValue) else {
             throw WalletError.invalidInput("Invalid issuance authorization ID")
         }

@@ -26,9 +26,19 @@ interface DemoWallet {
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
         reviewedStatus: Map<String, String>,
+        did: String? = null,
         paymentConsentRevision: String? = null,
         statusReviewEpoch: Long? = null,
-    ): WalletDemoOperationResult
+    ): WalletDemoOperationResult {
+        val snapshot = credentialStatusSnapshot()
+        if (statusReviewEpoch != null && statusReviewEpoch != snapshot.reviewEpoch) throw WalletDemoStatusReviewChanged()
+        val latest = snapshot.credentials
+        if (selectedCredentialOptions.any {
+                val revision = reviewedStatus[it.credentialId]
+                revision.isNullOrBlank() || latest[it.credentialId]?.advisoryRevision != revision
+            }) throw WalletDemoStatusReviewChanged()
+        return submitPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, did, paymentConsentRevision)
+    }
 
     /** Returns null only when this wallet does not support identity management. */
     suspend fun identityDetails(): WalletDemoIdentityDetails? = null
@@ -49,7 +59,7 @@ interface DemoWallet {
     suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing approval unavailable")
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")
     suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential>
-    suspend fun startIssuance(offerUrl: String, redirectUri: String): WalletDemoIssuanceSession
+    suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String? = null): WalletDemoIssuanceSession
     suspend fun issuanceReviewState(sessionId: String): IssuanceReviewState = IssuanceReviewState.Editable
     suspend fun beginAuthorizationIssuance(
         sessionId: String,
@@ -73,12 +83,14 @@ interface DemoWallet {
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
+        did: String?,
     ): WalletDemoPreparedClaimReview = error("Selection-aware claim review is unavailable on this wallet")
     /** Only requested for a preview identified as an SD-JWT TS-12 payment by the mobile adapter. */
     suspend fun preparePaymentConsent(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
+        did: String?,
     ): WalletDemoPaymentConsent? = error("Payment consent is unavailable on this wallet")
     suspend fun submitPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,

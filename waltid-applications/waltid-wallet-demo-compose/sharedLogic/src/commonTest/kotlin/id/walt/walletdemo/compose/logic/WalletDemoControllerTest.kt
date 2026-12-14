@@ -532,7 +532,7 @@ class WalletDemoControllerTest {
                 previewHandle: WalletDemoPresentationPreviewHandle,
                 selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
                 selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-                reviewedStatus: Map<String, String>, paymentConsentRevision: String?,
+                reviewedStatus: Map<String, String>, did: String?, paymentConsentRevision: String?,
                 statusReviewEpoch: Long?,
             ): WalletDemoOperationResult {
                 unreadable = true
@@ -2796,8 +2796,6 @@ class WalletDemoControllerTest {
         assertTrue(controller.state.value.acceptOfferEnabled)
         assertFalse(controller.state.value.receiveCompleted)
 
-        controller.updateIssuanceCopies("ExampleCredential", 0)
-        assertEquals(1, controller.state.value.issuanceCopyCounts["ExampleCredential"])
         controller.updateTxCode("corrected-code")
         wallet.credentials = listOf(sampleCredential)
         wallet.preAuthorizedOutcome = WalletDemoIssuanceOutcome.Stored(listOf(sampleCredential.id))
@@ -2805,8 +2803,6 @@ class WalletDemoControllerTest {
         runCurrent()
 
         assertEquals(listOf<String?>("incorrect-code", "corrected-code"), wallet.receivedTxCodes)
-        assertEquals(2, wallet.receivedIssuanceSelections.size)
-        assertEquals(wallet.receivedIssuanceSelections[0], wallet.receivedIssuanceSelections[1])
         assertEquals(1, wallet.startIssuanceCalls)
         assertTrue(controller.state.value.receiveCompleted)
         assertEquals(listOf("cred-1"), controller.state.value.lastReceivedCredentialIds)
@@ -3050,65 +3046,6 @@ class WalletDemoControllerTest {
     }
 
     @Test
-    fun retryableBrowserSetupKeepsTheAcceptedBatch() = runTest {
-        for (failures in listOf(0, 1)) {
-            val wallet = FakeDemoWallet(
-                issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
-                offerResolution = offerPreview().copy(batchSize = 2),
-                authorizationFailure = IllegalStateException("Unavailable"),
-                reviewState = IssuanceReviewState.Accepted,
-                lookupFailures = failures,
-            )
-            val controller = unlockedControllerWith(wallet, this)
-            controller.updateOfferUrl("openid-credential-offer://retry")
-            controller.previewOffer()
-            runCurrent()
-            controller.updateIssuanceCopies("ExampleCredential", 2)
-            controller.acceptOffer()
-            runCurrent()
-            assertTrue(controller.state.value.acceptOfferEnabled)
-            controller.updateIssuanceCopies("ExampleCredential", 1)
-            assertEquals(2, controller.state.value.issuanceCopyCounts["ExampleCredential"])
-            controller.acceptOffer()
-            runCurrent()
-
-            assertEquals("openid://authorization", controller.state.value.authorizationRequestUrl)
-            assertEquals(1, wallet.startIssuanceCalls)
-            assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
-            assertEquals(List(2) { listOf(WalletDemoCredentialSelection("ExampleCredential",
-                WalletDemoCredentialHolders.NewKeys(2))) }, wallet.receivedIssuanceSelections)
-        }
-    }
-
-    @Test
-    fun failedBrowserSetupKeepsAnEditableReviewOrAllowsAFreshReview() = runTest {
-        for (reviewState in listOf(IssuanceReviewState.Editable, IssuanceReviewState.Unavailable)) {
-            val wallet = FakeDemoWallet(
-                issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
-                authorizationFailure = IllegalStateException("Unavailable"),
-                reviewState = reviewState,
-            )
-            val controller = unlockedControllerWith(wallet, this)
-            controller.updateOfferUrl("openid-credential-offer://retry")
-            controller.previewOffer()
-            runCurrent()
-            controller.acceptOffer()
-            runCurrent()
-            if (reviewState == IssuanceReviewState.Unavailable) {
-                assertEquals(listOf("issuance-session"), wallet.cancelledIssuanceSessionIds)
-                assertNull(controller.state.value.offerPreview)
-                controller.previewOffer()
-                runCurrent()
-                assertEquals(2, wallet.startIssuanceCalls)
-            } else {
-                assertFalse(assertNotNull(controller.state.value.offerPreview).selectionLocked)
-                assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
-            }
-            assertTrue(controller.state.value.acceptOfferEnabled)
-        }
-    }
-
-    @Test
     fun authorizationCodeIssuanceCompletesThroughTheCallbackSession() = runTest {
         val wallet = FakeDemoWallet(
             issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
@@ -3257,7 +3194,66 @@ class WalletDemoControllerTest {
     }
 
     @Test
-    fun singleCopyUsesCurrentKeyAndSelectionCanChangeBeforeAcceptance() = runTest {
+    fun retryableBrowserSetupKeepsTheAcceptedBatch() = runTest {
+        for (failures in listOf(0, 1)) {
+            val wallet = FakeDemoWallet(
+                issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
+                offerResolution = offerPreview().copy(batchSize = 2),
+                authorizationFailure = IllegalStateException("Unavailable"),
+                reviewState = IssuanceReviewState.Accepted,
+                lookupFailures = failures,
+            )
+            val controller = unlockedControllerWith(wallet, this)
+            controller.updateOfferUrl("openid-credential-offer://retry")
+            controller.previewOffer()
+            runCurrent()
+            controller.updateIssuanceCopies("ExampleCredential", 2)
+            controller.acceptOffer()
+            runCurrent()
+            assertTrue(controller.state.value.acceptOfferEnabled)
+            controller.updateIssuanceCopies("ExampleCredential", 1)
+            assertEquals(2, controller.state.value.issuanceCopyCounts["ExampleCredential"])
+            controller.acceptOffer()
+            runCurrent()
+
+            assertEquals("openid://authorization", controller.state.value.authorizationRequestUrl)
+            assertEquals(1, wallet.startIssuanceCalls)
+            assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
+            assertEquals(List(2) { listOf(WalletDemoCredentialSelection("ExampleCredential",
+                WalletDemoCredentialHolders.NewKeys(2))) }, wallet.receivedIssuanceSelections)
+        }
+    }
+
+    @Test
+    fun failedBrowserSetupKeepsAnEditableReviewOrAllowsAFreshReview() = runTest {
+        for (reviewState in listOf(IssuanceReviewState.Editable, IssuanceReviewState.Unavailable)) {
+            val wallet = FakeDemoWallet(
+                issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
+                authorizationFailure = IllegalStateException("Unavailable"),
+                reviewState = reviewState,
+            )
+            val controller = unlockedControllerWith(wallet, this)
+            controller.updateOfferUrl("openid-credential-offer://retry")
+            controller.previewOffer()
+            runCurrent()
+            controller.acceptOffer()
+            runCurrent()
+            if (reviewState == IssuanceReviewState.Unavailable) {
+                assertEquals(listOf("issuance-session"), wallet.cancelledIssuanceSessionIds)
+                assertNull(controller.state.value.offerPreview)
+                controller.previewOffer()
+                runCurrent()
+                assertEquals(2, wallet.startIssuanceCalls)
+            } else {
+                assertFalse(assertNotNull(controller.state.value.offerPreview).selectionLocked)
+                assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
+            }
+            assertTrue(controller.state.value.acceptOfferEnabled)
+        }
+    }
+
+    @Test
+    fun singleCopyUsesCurrentKeyAndRetriesForwardTheSameBatchPlan() = runTest {
         for (limit in listOf(null, 3)) {
             val wallet = FakeDemoWallet(offerResolution = offerPreview().copy(batchSize = limit),
                 preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Try the transaction code again", retry = WalletDemoIssuanceRetry.Offer("issuance-session")))
@@ -3888,7 +3884,7 @@ class WalletDemoControllerTest {
             override suspend fun reviewPresentation(
                 previewHandle: WalletDemoPresentationPreviewHandle,
                 selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
-                selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
+                selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>, did: String?,
             ): WalletDemoPreparedClaimReview {
                 gate.await()
                 val revision = ++preparations
@@ -3942,6 +3938,7 @@ class WalletDemoControllerTest {
                 previewHandle: WalletDemoPresentationPreviewHandle,
                 selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
                 selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
+                did: String?,
             ): WalletDemoPaymentConsent = withContext(NonCancellable) {
                 preparations++
                 gate.await()
@@ -5325,6 +5322,9 @@ private class FakeDemoWallet(
     private val offerResolution: WalletDemoOfferPreview = offerPreview(),
     private val issuanceGrant: WalletDemoIssuanceGrant = WalletDemoIssuanceGrant.PreAuthorizedCode,
     var preAuthorizedOutcome: WalletDemoIssuanceOutcome? = null,
+    private var authorizationFailure: Exception? = null,
+    private val reviewState: IssuanceReviewState = IssuanceReviewState.Editable,
+    private var lookupFailures: Int = 0,
     var authorizationOutcome: WalletDemoIssuanceOutcome =
         WalletDemoIssuanceOutcome.Failed("Authorization code is not configured"),
     private val deferredOutcome: WalletDemoIssuanceOutcome =
@@ -5438,6 +5438,7 @@ private class FakeDemoWallet(
     override suspend fun startIssuance(
         offerUrl: String,
         redirectUri: String,
+        did: String?,
     ): WalletDemoIssuanceSession {
         startIssuanceCalls += 1
         resolvedOfferUrl = offerUrl
@@ -5456,8 +5457,20 @@ private class FakeDemoWallet(
 
     var offerLookupError: Exception? = null
 
+    override suspend fun issuanceReviewState(sessionId: String): IssuanceReviewState {
+        if (lookupFailures > 0) {
+            lookupFailures--
+            error("Store unavailable")
+        }
+        return reviewState
+    }
+
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization {
         receivedIssuanceSelections += credentials
+        authorizationFailure?.let {
+            authorizationFailure = null
+            throw it
+        }
         offerLookupError?.let { throw it }
         return WalletDemoIssuanceAuthorization("browser-authorization", "openid://authorization")
     }
@@ -5521,13 +5534,13 @@ private class FakeDemoWallet(
             ?: WalletDemoPresentationPreviewResult.Ready(presentationPreview)
     }
 
-    override suspend fun submitStatusReviewedPresentation(
+    override suspend fun submitPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        reviewedStatus: Map<String, String>, paymentConsentRevision: String?, statusReviewEpoch: Long?,
+        did: String?,
+        paymentConsentRevision: String?,
     ): WalletDemoOperationResult {
-        credentialStatusSnapshot().requireReviewed(selectedCredentialOptions, reviewedStatus, statusReviewEpoch)
         submitPresentationCalls += 1
         submittedPreviewHandle = previewHandle
         submittedCredentialOptions = selectedCredentialOptions

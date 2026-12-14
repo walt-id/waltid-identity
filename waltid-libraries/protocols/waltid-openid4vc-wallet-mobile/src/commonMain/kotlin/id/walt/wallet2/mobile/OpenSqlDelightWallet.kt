@@ -153,6 +153,9 @@ internal fun openSqlDelightWallet(
         },
         keyStore = keyStore,
         didStore = didStore,
+        automaticHolderDid = if (config.signingIdentity.enableHolderDid) {
+            { queries.selectActiveIdentity(config.walletId).executeAsOneOrNull()?.did }
+        } else null,
         managedCredentialStatus = managedStatus,
         statusMaintenance = StatusMaintenanceEnrollmentStore(config.walletId, queries) {
             if (managedStatus) maintenanceLocation() else null

@@ -15,8 +15,8 @@ public data class SigningIdentity(
     public val id: String,
     /** Logical signing-key identifier, independent of the installation's native alias. */
     public val keyId: String,
-    /** Exact DID bound to this signing key. */
-    public val did: String,
+    /** DID bound to this signing key, or null for a key-only identity. */
+    public val did: String?,
     /** Public P-256 JWK, without private material. */
     public val publicJwk: String,
     /** Configured signing backend. See [keyFacts][SigningIdentity.keyFacts] for observed hardware evidence. */
@@ -155,8 +155,10 @@ public class SigningIdentityRecoveryCandidate internal constructor(
 /** SDK-issued restoration option tied to a validated record and current destination policy. */
 public class SigningIdentityRestorationOption internal constructor(
     internal val owner: Any,
-    /** Exact original DID to restore. */
-    public val did: String,
+    /** Original logical signing key identifier. */
+    public val keyId: String,
+    /** Original DID to restore, or null for a key-only identity. */
+    public val did: String?,
     /** Destination signing backend. */
     public val storage: SigningIdentityKeyStorage,
     /** Required private-key authorization on this installation. */

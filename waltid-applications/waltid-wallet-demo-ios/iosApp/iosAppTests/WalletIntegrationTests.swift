@@ -243,7 +243,7 @@ final class WalletIntegrationTests: XCTestCase {
         let wallet1 = try await makeWallet()
 
         let first = try await initializeSigningIdentity(wallet1)
-        XCTAssertTrue(first.did.starts(with: "did:"), "DID should start with 'did:', got: \(first.did)")
+        XCTAssertNil(first.did)
         try await wallet1.close()
 
         let wallet2 = try await makeWallet()
@@ -1274,7 +1274,7 @@ final class WalletIdentityBackupIntegrationTests: XCTestCase {
     func testGeneratedOrdinaryKeychainKeyCanEnableBackupLater() async throws {
         let provider = IdentityBackupMemoryProvider(id: "export")
         let wallet = try await Wallet(configuration: .init(walletID: "wal749-review-\(UUID())",
-            signingIdentity: .init(authorization: .explicit(.none), keychain: .init(), recoveryProviders: [provider])))
+            signingIdentity: .init(authorization: .explicit(.none), keychain: .init(), recoveryProviders: [provider], enableHolderDid: true)))
         do {
             let service = await wallet.signingIdentity
             guard case .available(let recommended, let alternatives) = try await service.creationOptions() else { throw TestFailure.unexpectedState }

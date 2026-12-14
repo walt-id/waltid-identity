@@ -288,8 +288,10 @@ class WalletViewModel: ObservableObject {
     var awaitingSigning: Bool { signingReview != nil }
     // Submitted grants may have delivered credentials before the result reaches the UI.
     private var issuanceSubmitted = false
+    @Published private(set) var selectionLocked = false
     private var issuanceSession: ReviewedIssuanceOffer? {
         didSet {
+            selectionLocked = false
             signingReview = nil
             issuanceSubmitted = false
         }
@@ -1353,8 +1355,7 @@ class WalletViewModel: ObservableObject {
             do {
                 let session = try await walletClient.startIssuance(
                     IssuanceRequest(
-                        offer: offer,
-                        did: did.isEmpty ? nil : did
+                        offer: offer
                     )
                 )
                 guard !Task.isCancelled, isCurrent(request) else {
@@ -1418,6 +1419,7 @@ class WalletViewModel: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
+                let selections = try issuanceSelections(session.offer)
                 switch session.offer.grant {
                 case .preAuthorizedCode:
                     issuanceSubmitted = true
@@ -1447,6 +1449,17 @@ class WalletViewModel: ObservableObject {
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, lookup.failure), tab: .receive)
             } catch {
                 guard isCurrent(request) else { return }
+                if session.offer.grant == .authorizationCode && !awaitingSigning && !(error is ReviewedOfferUnavailable)
+                    && error as? WalletError != .issuanceOutcomeUncertain {
+                    let state = try? await walletClient.issuanceReviewState(sessionID: session.id)
+                    guard !Task.isCancelled, isCurrent(request), issuanceSession?.id == session.id else { return }
+                    if state == .unavailable {
+                        cancelIssuanceIfPresent()
+                        offerPreview = nil
+                    } else {
+                        selectionLocked = state != .editable
+                    }
+                }
                 if error is ReviewedOfferUnavailable || error as? WalletError == .issuanceOutcomeUncertain {
                     issuanceSession = nil
                     offerPreview = nil
@@ -1871,6 +1884,12 @@ class WalletViewModel: ObservableObject {
             issuanceSubmitted = retry == .signing
             offerPreview = review.offer
             issuanceCopyCounts = review.copyCounts
+            if retry != .signing {
+                let state = try? await walletClient.issuanceReviewState(sessionID: id)
+                try Task.checkCancellation()
+                guard isCurrent(request), issuanceSession?.id == id else { return false }
+                selectionLocked = state != .editable
+            }
             return true
         } catch is CancellationError { throw CancellationError() }
         catch {
@@ -2019,14 +2038,13 @@ class WalletViewModel: ObservableObject {
         guard let preview = presentationPreview, let model = presentationSharingReview else { return }
         let credentials = selectedPresentationCredentialOptions
         let disclosures = selectedPresentationDisclosureOptions
-        let selectedDid = did.isEmpty ? nil : did
         claimReview = .loading(claimReview.previous)
         paymentReview = .loading
         guard presentationCredentialSelectionComplete else { return }
         presentationReviewTask = Task {
             do {
                 let review = try await walletClient.reviewPresentation(preview.previewHandle,
-                    selection: .init(credentials: Array(credentials), disclosures: Array(disclosures)), did: selectedDid)
+                    selection: .init(credentials: Array(credentials), disclosures: Array(disclosures)), did: nil)
                 let effective = try EffectivePresentationReview(prepared: review.claims, model: model,
                     selection: SharingSelection(credentials: credentials, disclosures: disclosures), transactions: review.transactions)
                 try Task.checkCancellation()

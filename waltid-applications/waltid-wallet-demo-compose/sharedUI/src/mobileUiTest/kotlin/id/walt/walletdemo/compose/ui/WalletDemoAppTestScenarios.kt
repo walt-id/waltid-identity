@@ -2541,6 +2541,7 @@ internal class WalletUiTestWallet(
     override suspend fun startIssuance(
         offerUrl: String,
         redirectUri: String,
+        did: String?,
     ): WalletDemoIssuanceSession {
         val sessionId = "fake-issuance-session-${issuanceSources.size}"
         issuanceSources[sessionId] = offerUrl
@@ -2621,7 +2622,10 @@ internal class WalletUiTestWallet(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        reviewedStatus: Map<String, String>, paymentConsentRevision: String?, statusReviewEpoch: Long?,
+        reviewedStatus: Map<String, String>,
+        did: String?,
+        paymentConsentRevision: String?,
+        statusReviewEpoch: Long?,
     ): WalletDemoOperationResult {
         credentialStatusSnapshot().requireReviewed(selectedCredentialOptions, reviewedStatus, statusReviewEpoch)
         submittedRequestUrl = presentationSources[previewHandle]

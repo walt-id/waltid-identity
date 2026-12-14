@@ -37,6 +37,7 @@ protocol WalletClient {
     func credentialSummaries() async throws -> [CredentialSummary]
     func credential(id: String) async throws -> Credential?
     func listDeferredIssuance() async throws -> [DeferredCredential]
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState
     func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer
     func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
@@ -54,6 +55,7 @@ protocol WalletClient {
 }
 
 extension WalletClient {
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState { .unavailable }
     func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? { nil }
     func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
     func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
@@ -150,13 +152,24 @@ final class SDKWalletClient: WalletClient {
     func credential(id: String) async throws -> Credential? { try await wallet().credential(id: id) }
 
     func listDeferredIssuance() async throws -> [DeferredCredential] { try await wallet().listDeferredIssuance() }
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState {
+        try await wallet().issuanceReviewState(sessionID: sessionID)
+    }
     func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer {
         let session = try await wallet().startIssuance(request)
         return .init(id: session.id, offer: session.offer)
     }
+    private func reviewedSession(_ sessionID: IssuanceSessionID) async throws -> IssuanceSession? {
+        do {
+            return try await wallet().resumeIssuance(sessionID)
+        } catch WalletError.storage(let detail) {
+            throw ReviewedOfferReadFailure(failure: .storage(detail))
+        }
+    }
+
     func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest {
         let registration = IssuanceClientRegistration(clientID: "eudiw-abca", redirectURI: URL(string: "openid://")!)
-        guard case .authorizationCode(let offer) = try await wallet().resumeIssuance(sessionID)?.grant else {
+        guard case .authorizationCode(let offer) = try await reviewedSession(sessionID)?.grant else {
             throw ReviewedOfferUnavailable()
         }
         let pending = try await offer.beginAuthorization(using: registration, credentials: credentials)
@@ -164,13 +177,7 @@ final class SDKWalletClient: WalletClient {
     }
 
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
-        let session: IssuanceSession?
-        do {
-            session = try await wallet().resumeIssuance(sessionID)
-        } catch WalletError.storage(let detail) {
-            throw ReviewedOfferReadFailure(failure: .storage(detail))
-        }
-        guard case .preAuthorized(let offer) = session?.grant else {
+        guard case .preAuthorized(let offer) = try await reviewedSession(sessionID)?.grant else {
             throw ReviewedOfferUnavailable()
         }
         return try await offer.accept(transactionCode: transactionCode, credentials: credentials,

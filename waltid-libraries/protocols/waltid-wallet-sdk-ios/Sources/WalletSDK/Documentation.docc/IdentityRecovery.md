@@ -1,6 +1,8 @@
 # Signing identity and recovery
 
-Use ``Wallet/signingIdentity`` to create or recover the key and DID used by a wallet.
+Use ``Wallet/signingIdentity`` to create or recover the key and optional DID used by a wallet.
+
+By default the wallet creates a key without a DID. Set `enableHolderDid` in ``SigningIdentityConfiguration`` to create a `did:jwk` for new identities and allow automatic selection. Restoring preserves the original key and any DID.
 
 ## Overview
 
@@ -12,7 +14,7 @@ Recovery preserves the original signing identity. Credentials and device-bound k
 
 Read ``SigningIdentityManager/state()`` before provisioning. Reuse an active identity. If none exists,
 offer ``SigningIdentityManager/discoverRecovery()`` before creating a replacement. Use
-``SigningIdentityManager/initialize()`` only when a new P-256 identity with a `did:jwk` and no backup is acceptable.
+``SigningIdentityManager/initialize()`` only when a new P-256 key without backup is acceptable.
 
 For ``SigningIdentityOperationResult/pending(identityID:action:)``, show the outstanding action.
 Resume against the original destination. Before cancelling, retain any provider reference the holder

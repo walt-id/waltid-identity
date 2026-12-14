@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.swiftinterop
 
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
@@ -76,7 +77,7 @@ internal interface WalletSdkBridgeOperations {
     ): KeyUseAuthorizationSupport
 
     suspend fun createIssuanceHolderKeys(
-        count: Int, keyType: WalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+        count: Int, keyType: WalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
     ): List<IssuanceHolderBinding>
 
     suspend fun startIssuance(request: IssuanceRequest): WalletIssuanceOfferReview
@@ -103,6 +104,7 @@ internal interface WalletSdkBridgeOperations {
 
     suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome
 
+    suspend fun issuanceReviewState(sessionId: String): WalletIssuanceReviewState
     suspend fun recentIssuanceResults(sessionId: String): List<WalletIssuanceReceipt>
     suspend fun listDeferredIssuance(): List<WalletIssuanceContinuation>
 

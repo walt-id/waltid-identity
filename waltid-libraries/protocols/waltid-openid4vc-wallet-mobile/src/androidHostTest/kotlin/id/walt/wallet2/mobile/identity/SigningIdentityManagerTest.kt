@@ -1,5 +1,8 @@
 package id.walt.wallet2.mobile.identity
 
+import id.walt.wallet2.mobile.issuance.IssuanceRequest
+import id.walt.wallet2.mobile.issuance.CredentialOfferInput
+import id.walt.wallet2.handlers.WalletSigningKeyUnavailableException
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
@@ -165,7 +168,7 @@ class SigningIdentityManagerTest {
             val original = assertIs<SigningIdentityOperationResult.Active>(source.wallet.signingIdentity.resumePending(pending.identityId)).identity
             assertEquals(1, sourceNotifications)
             val backup = recordJson.decodeFromString<RecoveryRecord>(source.provider.records.getValue(original.id).decodeToString())
-            assertEquals(2, backup.version)
+            assertEquals(3, backup.version)
             assertNull(backup.did)
             assertFailsWith<IllegalArgumentException> { backup.copy(version = 1).privateKey() }
             var destinationNotifications = 0
@@ -183,7 +186,7 @@ class SigningIdentityManagerTest {
         Fixture().use { fixture ->
             val wallet = fixture.wallet
             assertIs<SigningIdentityState.Absent>(wallet.signingIdentity.state())
-            val request = MobileWalletIssuanceRequest(MobileWalletCredentialOffer.InlineJson("{}"))
+            val request = IssuanceRequest(CredentialOfferInput.InlineJson("{}"))
             val missingDefault = assertFailsWith<IllegalStateException> { wallet.startIssuance(request) }
             assertEquals("The wallet requires an active signing identity", missingDefault.message)
             val missingOwnedKey = assertFailsWith<WalletSigningKeyUnavailableException> {
@@ -320,8 +323,11 @@ class SigningIdentityManagerTest {
     @Test fun `reopen rejects a changed active association or a DID belonging to another key`() = runTest {
         Fixture().use { fixture ->
             val identity = assertIs<SigningIdentityOperationResult.Active>(fixture.wallet.signingIdentity.initialize()).identity
-            val other = LegacyRecoveryDerivation.derive(ByteArray(32), "other").toPublicJwk(identitySpec)
-            val did = "did:jwk:" + recoveryBase64.encode(other.data.toByteArray())
+            val did = Fixture().use { other ->
+                val key = assertIs<SigningIdentityOperationResult.Active>(other.wallet.signingIdentity.initialize()).identity
+                "did:jwk:" + kotlin.io.encoding.Base64.UrlSafe.withPadding(kotlin.io.encoding.Base64.PaddingOption.ABSENT)
+                    .encode(key.publicJwk.encodeToByteArray())
+            }
             fixture.queries.setActiveIdentity("default", identity.id, identity.keyId, did)
             assertIs<SigningIdentityState.Unavailable>(fixture.reopen().signingIdentity.state())
             val journal = SigningIdentityJournal("default", fixture.queries)
@@ -345,6 +351,47 @@ class SigningIdentityManagerTest {
             assertEquals(1, fixture.queries.selectAll().executeAsList().size)
             assertEquals(RecoveryReceipt.AcceptedLocally, assertIs<SigningIdentityRecoveryState.Submitted>(active.identity.recovery).receipt)
         }
+    }
+
+    @Test fun `DID and key-only backups in the same provider stay independently restorable and deletable`() = runTest {
+        val provider = MemoryRecovery()
+        fun fixture(enableDid: Boolean) = Fixture(SigningIdentityConfiguration(
+            recoveryProviders = listOf(provider),
+            authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None),
+            enableHolderDid = enableDid,
+        ), provider)
+        val identities = listOf(true, false).map { enableDid ->
+            fixture(enableDid).use {
+                val manager = it.wallet.signingIdentity
+                assertIs<SigningIdentityOperationResult.Active>(manager.create(manager.recoverableCreationOptions().recommended)).identity
+            }
+        }
+        assertNotNull(identities.first().did)
+        assertNull(identities.last().did)
+        assertEquals(2, provider.records.size)
+        val alphaId = identities.first().id.replaceFirst("walt3-", "walt2-")
+        val untouched = byteArrayOf(2, 0)
+        provider.records[alphaId] = untouched
+        for (identity in identities) {
+            fixture(identity.did == null).use {
+                val manager = it.wallet.signingIdentity
+                val candidates = manager.discoverRecovery().candidates
+                assertTrue(candidates.none { it.reference.recordId == alphaId })
+                val candidate = candidates.single { it.reference.recordId == identity.id }
+                val result = manager.restore(manager.restorationOptions(candidate).single())
+                val restored = assertIs<SigningIdentityOperationResult.Active>(result).identity
+                assertEquals(identity.did, restored.did)
+                assertEquals(identity.keyId, restored.keyId)
+                assertEquals(identity.publicJwk, restored.publicJwk)
+            }
+            fixture(false).use {
+                val manager = it.wallet.signingIdentity
+                manager.deleteRecovery(manager.discoverRecovery().candidates.single { it.reference.recordId == identity.id })
+                assertTrue(identity.id !in provider.records)
+            }
+        }
+        assertEquals(setOf(alphaId), provider.records.keys)
+        assertTrue(untouched.contentEquals(provider.records.getValue(alphaId)))
     }
 
     @Test fun `key-only recovery preserves the key without adding a DID even when creation opts in`() = runTest {
@@ -500,7 +547,8 @@ class SigningIdentityManagerTest {
                 row + ("privateJwk" to JsonPrimitive(other.privateJwk)),
                 row + ("format" to JsonPrimitive("unknown-format")),
                 row + ("version" to JsonPrimitive(1)),
-                row + ("version" to JsonPrimitive(3)),
+                row + ("version" to JsonPrimitive(2)),
+                row + ("version" to JsonPrimitive(4)),
                 row - "version",
                 row - "format",
             )

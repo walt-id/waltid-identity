@@ -1516,6 +1516,7 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
         return (0..<count).map { IssuanceHolderBinding(keyID: "holder-\($0)") }
     }
 
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState { .accepted }
     func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt] {
         if let error { throw error }
         return []

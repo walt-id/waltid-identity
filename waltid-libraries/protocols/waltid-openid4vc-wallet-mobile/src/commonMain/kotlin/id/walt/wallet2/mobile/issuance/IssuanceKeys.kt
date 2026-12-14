@@ -1,5 +1,8 @@
+@file:OptIn(id.walt.wallet2.handlers.WalletIssuanceIntegrationApi::class)
+
 package id.walt.wallet2.mobile.issuance
 
+import id.walt.wallet2.handlers.ReviewedCredentialSelection
 import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.did.dids.Crypto2DidService
@@ -35,13 +38,13 @@ internal class IssuanceKeys(
 ) {
     suspend fun offerRequest(request: IssuanceRequest): WalletIssuanceOfferRequest {
         val (offer, keyId, did, keyPolicy) = request
-        val active = if (keyId == null || did == null) signingIdentityManager?.state() else null
+        val active = if (keyId == null) signingIdentityManager?.state() else null
         val identity = (active as? SigningIdentityState.Active)?.identity
         check(signingIdentityManager == null || active == null || identity != null) { "The wallet requires an active signing identity" }
         val selectedKeyId = keyId ?: identity?.keyId ?: keyStore.getDefaultKeyMaterial()?.keyId
             ?: error("No holder key is available for credential issuance")
         val restriction = keyPolicy.takeUnless { it == SigningIdentityKeyPolicy.GeneralPurpose }?.name
-        val selectedDid = did ?: identity?.did ?: didStore.getDefaultDid()
+        val selectedDid = did
         // URL and JSON parser diagnostics can contain the entire offer.
         return try {
             when (offer) {
@@ -75,7 +78,7 @@ internal class IssuanceKeys(
     suspend fun create(
         count: Int,
         keyType: WalletKeyType? = null,
-        didMethod: String = "key",
+        didMethod: String? = null,
         keyUseAuthorizationPolicy: KeyUseAuthorizationPolicy? = null,
     ): List<IssuanceHolderBinding> {
         require(count >= 1) { "At least one holder key must be requested" }
@@ -87,10 +90,10 @@ internal class IssuanceKeys(
     private suspend fun generate(
         count: Int,
         keyType: WalletKeyType?,
-        didMethod: String,
+        didMethod: String?,
         policy: KeyUseAuthorizationPolicy,
     ): List<IssuanceHolderBinding> {
-        WalletDidSupport.ensureInitialized()
+        if (didMethod != null) WalletDidSupport.ensureInitialized()
         val created = mutableListOf<IssuanceHolderBinding>()
         try {
             repeat(count) {
@@ -98,6 +101,7 @@ internal class IssuanceKeys(
                 val key = generateAndPersistHolderKey(keyType ?: WalletKeyType.secp256r1, policy)
                 created += IssuanceHolderBinding(key.id.value)
                 currentCoroutineContext().ensureActive()
+                if (didMethod == null) return@repeat
                 val registered = Crypto2DidService.registerByKey(didMethod, key)
                 created[created.lastIndex] = IssuanceHolderBinding(key.id.value, registered.did)
                 didStore.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
@@ -113,24 +117,36 @@ internal class IssuanceKeys(
     suspend fun <T> withSelections(
         credentials: List<IssuanceCredentialSelection>?,
         operation: suspend (
-            suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>?,
+            List<ReviewedCredentialSelection>?,
+            (suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>?)?,
             () -> Unit,
         ) -> T,
     ): T {
         val requested = credentials?.toList()
+        val reviewed = requested?.map { selection ->
+            val configuration = selection.credentialConfigurationId
+            val dataset = selection.credentialIdentifier
+            when (val holders = selection.holders) {
+                is IssuanceHolders.Existing -> ReviewedCredentialSelection.Existing(WalletCredentialSelection(
+                    configuration, dataset, holders.bindings.map { CredentialHolderBinding(it.keyId, it.did) },
+                ))
+                is IssuanceHolders.NewKeys -> ReviewedCredentialSelection.NewKeys(configuration, dataset, holders.count)
+            }
+        }
         val generated = mutableListOf<IssuanceHolderBinding>()
         var accepted = false
         var failure: Throwable? = null
         try {
-            return operation({ review ->
+            if (requested == null) return operation(null, null) { accepted = true }
+            return operation(reviewed, { review ->
                 val session = review.session
                 val previous = review.acceptedCredentials
                 if (previous != null) {
-                    require(requested == null || requested == previous.map { it.toMobileSelection() }) {
+                    require(requested == previous.map { it.toMobileSelection() }) {
                         "Cannot change accepted holders. Start a new issuance session."
                     }
                     null
-                } else requested?.map { selection ->
+                } else requested.map { selection ->
                     require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
                     val holders = selection.holders
                     val count = when (holders) {

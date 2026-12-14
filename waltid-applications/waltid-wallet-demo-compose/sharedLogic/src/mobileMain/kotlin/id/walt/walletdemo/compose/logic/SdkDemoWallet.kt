@@ -1,5 +1,7 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.walletdemo.compose.logic.IssuanceReviewState
+import id.walt.walletdemo.compose.logic.toDemoReviewState
 import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
@@ -177,7 +179,7 @@ internal class SdkDemoWallet(
                 setupActions[id] = IdentityAction.Restore(option)
                 choices += WalletDemoKeySetupOption(id,
                     WalletDemoKeyChoice("restore:${candidate.reference}", "Restore from ${providerTitle(candidate.providerName)}",
-                        "Restore the original signing key. Credentials are not included.\nKey ${CryptographyProvider.Default.get(SHA256).hasher().hash(option.did.encodeToByteArray()).toHexString().take(12)}", identifier = option.did),
+                        "Restore the original signing key. Credentials are not included.\nKey ${CryptographyProvider.Default.get(SHA256).hasher().hash(option.keyId.encodeToByteArray()).toHexString().take(12)}", identifier = option.did ?: option.keyId),
                     storageChoice(option.storage, true), option.authorization.approvalChoice(isIos), restoring = true)
             }
         }
@@ -311,6 +313,9 @@ internal class SdkDemoWallet(
             did = did,
         )
     ).toDemoIssuanceSession()
+
+    override suspend fun issuanceReviewState(sessionId: String): IssuanceReviewState =
+        wallet.issuanceReviewState(IssuanceSessionId(sessionId)).toDemoReviewState()
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
         wallet.reviewedOffer<IssuanceSession.AuthorizationCode>(sessionId)

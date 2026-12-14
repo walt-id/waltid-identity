@@ -17,7 +17,7 @@ internal val identityUsages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY)
 internal val recordJson = Json { encodeDefaults = true }
 
 // Discovery can offer deletion before reading a secret. Keep preview UUIDs outside this namespace.
-internal const val IDENTITY_ID_PREFIX = "walt2-"
+internal const val IDENTITY_ID_PREFIX = "walt3-"
 internal val identityIdPattern = Regex("${IDENTITY_ID_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 /** Private, encrypted-database journal. Never exported as a backup or returned to app UI. */
@@ -93,7 +93,7 @@ internal enum class IdentityPhase { Preparing, AwaitingBackup, Active }
 @Serializable
 internal data class RecoveryRecord(
     @Required val format: String = "id.walt.identity-recovery",
-    @Required val version: Int = 2,
+    @Required val version: Int = 3,
     val identityId: String,
     val keyId: String,
     val did: String?,
@@ -103,9 +103,9 @@ internal data class RecoveryRecord(
 ) {
     init {
         require(format == "id.walt.identity-recovery") { "Unsupported recovery format" }
-        require(version == 2) { "Unsupported recovery version" }
+        require(version == 3) { "Unsupported recovery version" }
         require(identityIdPattern.matches(identityId) && keyId.length in 1..256)
-        require(did.length in 1..2048 && (did.startsWith("did:jwk:") || did.startsWith("did:key:")))
+        require(did == null || (did.length in 1..2048 && (did.startsWith("did:jwk:") || did.startsWith("did:key:"))))
     }
 
     override fun toString(): String = "RecoveryRecord(redacted)"

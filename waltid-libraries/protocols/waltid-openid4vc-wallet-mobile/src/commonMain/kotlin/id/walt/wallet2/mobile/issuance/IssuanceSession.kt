@@ -82,7 +82,7 @@ public sealed class IssuanceSession private constructor(
 
     /**
      * Choices already accepted when this review was loaded, or null if the holder can still choose.
-     * Reopen the offer to refresh this snapshot after a retryable failure. Omit credentials on retry
+     * Reopen the offer to refresh this snapshot after a retryable failure. Repeat the same choices on retry
      * to reuse the exact bindings. A repeated [IssuanceHolders.NewKeys] choice reuses the prepared keys.
      * Start a new offer to change these choices.
      */
@@ -96,9 +96,9 @@ public sealed class IssuanceSession private constructor(
         /**
          * Accepts the reviewed offer for browser authorization with [registration] at [authorizationServer].
          * Preparation can create holder keys and contact the server before the browser opens.
-         * On first acceptance, omit [credentials] for one instance of each offered configuration with the
-         * default holder binding. To choose targets or keys, supply a nonempty list of [IssuanceCredentialSelection].
-         * On retry, omit it to reuse [acceptedCredentials], or repeat the same choices.
+         * Omit [credentials] only for a single configuration with the default holder.
+         * Otherwise pass the reviewed selections. On retry, repeat the original choices
+         * so the wallet can reuse the same keys and proof bindings.
          * Before launching the system browser, index the wallet, session and authorization IDs by request state
          * in protected storage. A shared redirect requires an issuer response on both success and error.
          */
@@ -116,7 +116,7 @@ public sealed class IssuanceSession private constructor(
     ) : IssuanceSession(snapshot) {
         /**
          * Whether to supply a wallet OAuth client ID to [accept]. Pass the same [credentials] as for
-         * acceptance, or omit them for the default or already accepted choices. Reopen after a failure
+         * acceptance, including any explicit choices on retry. Reopen after a failure
          * to account for a retained ID.
          *
          * A Wallet Provider can need the ID for its unit even when the token request stays anonymous
@@ -137,9 +137,9 @@ public sealed class IssuanceSession private constructor(
         /**
          * Redeems the reviewed offer. Supply the holder's [transactionCode] when the offer requests one
          * and the wallet OAuth [clientId] when [requiresClientId] returns true.
-         * On first acceptance, omit [credentials] for one instance of each offered configuration with the
-         * default holder binding. To choose targets or keys, supply a nonempty list of [IssuanceCredentialSelection].
-         * On retry, omit it to reuse [acceptedCredentials], or repeat the same choices.
+         * Omit [credentials] only for a single configuration with the default holder.
+         * Otherwise pass the reviewed selections. On retry, repeat the original choices
+         * so the wallet can reuse the same keys and proof bindings.
          *
          * Inspect the outcome even on failure. Earlier targets may already be stored or awaiting
          * deferred collection. Before repeating an interrupted

@@ -20,6 +20,18 @@
 
 Start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started) and the [Kotlin API reference](https://sdk.docs.walt.id/wallet-mobile/). For native Swift apps, use the [Swift WalletSDK](../waltid-wallet-sdk-ios/README.md). The commands below build from this checkout.
 
+## Holder keys and existing wallets
+
+The SDK creates a P-256 signing key without a DID by default. Set `enableHolderDid` in
+`SigningIdentityConfiguration` to create a `did:jwk` for new identities and enable automatic
+selection. Additional keys need a separate `didMethod` to register a DID. A proof-bound W3C JWT
+credential needs a matching DID. For offers with several configurations, pass the reviewed
+choices explicitly. On retry, repeat those choices to reuse the accepted keys.
+
+Use a fresh wallet ID for this development SDK. Alpha01 databases require a DID and cannot
+be opened here. Keep the existing installation and backups separate. Recovery only lists
+current-format records, and credentials may need to be reissued.
+
 ## Add the SDK
 
 Build from the Identity checkout with the Android SDK for Android (minimum API 30), or with macOS and Xcode for iOS. Enable the targets you use with `-PenableAndroidBuild=true` or `-PenableIosBuild=true`. Add the dependency to the Android module or the source set shared by your Android and iOS targets.

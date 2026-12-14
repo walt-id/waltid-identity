@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.errors.ClientFacingError
 import id.walt.errors.HttpStatusError
 import dev.whyoleg.cryptography.random.CryptographyRandom
@@ -189,11 +190,13 @@ public class PreviewSessionStore<T>(
 
     /** One-shot action. Validation runs before acquiring the lease; every started attempt consumes it. */
     suspend fun <R> useOnce(walletId: String, id: String, validate: (T) -> Unit = {}, block: suspend (T) -> R): R =
-        use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true, validate = validate, block = block)
+        use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true,
+            retainOnFailure = { it is WalletPresentationHandler.InvalidHolderSelection }, validate = validate, block = block)
 
     internal suspend fun <R> useStatusReviewedOnce(walletId: String, id: String, validate: (T) -> Unit = {}, block: suspend (T) -> R): R =
         use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true,
-            retainOnFailure = { it is CredentialStatusReviewChangedException || it is PresentationReviewChangedException }, validate = validate, block = block)
+            retainOnFailure = { it is CredentialStatusReviewChangedException || it is PresentationReviewChangedException ||
+                it is WalletPresentationHandler.InvalidHolderSelection }, validate = validate, block = block)
 
     private suspend fun <R> use(
         walletId: String,

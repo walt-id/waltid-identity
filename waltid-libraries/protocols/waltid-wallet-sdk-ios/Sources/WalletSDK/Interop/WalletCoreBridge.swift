@@ -18,7 +18,8 @@ protocol WalletCoreBridge: Sendable {
         keyType: WalletKeyType,
         policy: WalletKeyUseAuthorizationPolicy
     ) async throws -> WalletKeyUseAuthorizationPreflight
-    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding]
+    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String?, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding]
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState
     func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt]
     func listDeferredIssuance() async throws -> [DeferredCredential]
     func startIssuance(request: IssuanceRequest) async throws -> IssuanceOfferReview
@@ -96,6 +97,7 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
         throw unavailableError()
     }
 
+    func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState { throw unavailableError() }
     func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt] { throw unavailableError() }
     func listDeferredIssuance() async throws -> [DeferredCredential] { throw unavailableError() }
 

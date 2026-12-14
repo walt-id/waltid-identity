@@ -1,3 +1,5 @@
+@file:OptIn(id.walt.wallet2.handlers.WalletIssuanceIntegrationApi::class)
+
 package id.walt.wallet2.handlers
 
 import id.walt.wallet2.data.StoredCredential
@@ -42,6 +44,7 @@ internal data class PersistedRequest(
 @SerialName("id.walt.wallet2.handlers.WalletIssuanceSessionService.PersistedActiveSession")
 internal data class PersistedActiveSession(
     val requiresReceiptTrust: Boolean = false,
+    val reviewedSelections: List<ReviewedCredentialSelection>? = null,
     val selections: List<PersistedCredentialSelection>? = null,
     val public: WalletIssuanceSession,
     val request: PersistedRequest,

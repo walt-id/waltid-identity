@@ -170,14 +170,14 @@ public actor Wallet {
     /// - Parameters:
     ///   - count: Number of holder keys to create.
     ///   - keyType: Cryptographic key type supported by the issuer.
-    ///   - didMethod: DID method for the associated holder DIDs.
+    ///   - didMethod: Optional DID method for each key. Omit for key-only holders.
     ///   - policy: Uses the wallet default unless explicitly overridden. Pass .explicit(.none) for unprotected use.
     /// - Returns: Bindings suitable for explicit credential selections.
     /// - Throws: ``WalletError`` if creation fails; the core cleans up a partially created batch.
     public func createIssuanceHolderKeys(
         count: Int,
         keyType: WalletKeyType = .secp256r1,
-        didMethod: String = "key",
+        didMethod: String? = nil,
         policy: WalletKeyAuthorizationChoice = .walletDefault
     ) async throws -> [IssuanceHolderBinding] {
         try await bridge.createIssuanceHolderKeys(count: count, keyType: keyType, didMethod: didMethod,
@@ -210,6 +210,13 @@ public actor Wallet {
     /// - Parameter id: Session reference saved while reviewing the offer.
     public func resumeIssuance(_ id: IssuanceSessionID) async throws -> IssuanceSession? {
         try await bridge.resumeIssuance(id: id).map { try IssuanceSession($0, wallet: self) }
+    }
+
+    /// Read whether to edit or repeat the reviewed choices, or begin a new offer.
+    /// - Parameter sessionID: Identifier of the original offer.
+    /// - Returns: The current state of the local review.
+    public func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState {
+        try await bridge.issuanceReviewState(sessionID: sessionID)
     }
 
     /// Delivers the original browser callback to the wallet identified by the single decoded state.
