@@ -83,8 +83,8 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     fun status(certificate: ByteArray? = null) = if (identifierList)
                         Status(identifierList = Status.IdentifierListInfo(identifier, UniformResourceIdentifier(server.uri), certificate))
                     else Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier(server.uri)))
-                    suspend fun credential(status: Status) = CredentialParser.detectAndParse(
-                        requireNotNull(issuer.credential(status, includeCa = false).signed),
+                    suspend fun credential(status: Status, statusListCertificate: ByteArray? = null) = CredentialParser.detectAndParse(
+                        requireNotNull(issuer.credential(status, includeCa = false, statusListCertificate = statusListCertificate).signed),
                     ).second
                     val credential = credential(status())
                     val check = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
@@ -136,11 +136,17 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     server.body = if (identifierList) issuer.identifierList(server.uri, emptyList()) else issuer.statusList(server.uri)
                     for (policy in listOf(wrongType, unrelated, X509TrustPolicy(listOf(foreign.ca.encodedPem))))
                         assertFalse(verify(policy).vcPolicies.single { it.queryId == "mdl" }.success)
-                    if (identifierList) {
-                        val explicitTrust = credential(status(foreign.ca.encodedDer.toByteArray()))
-                        for (policy in trustPolicies)
-                            assertFalse(verify(policy, explicitTrust).vcPolicies.single { it.queryId == "mdl" }.success,
-                                "The configured IACA must not override an explicit MSO trust point")
+                    val explicitTrust = if (identifierList) credential(status(foreign.ca.encodedDer.toByteArray()))
+                    else credential(status(), statusListCertificate = foreign.ca.encodedDer.toByteArray())
+                    for (policy in trustPolicies) {
+                        server.body = if (identifierList) foreign.identifierList(server.uri, emptyList()) else foreign.statusList(server.uri)
+                        val accepted = verify(policy, explicitTrust)
+                        assertTrue(accepted.vcPolicies.single { it.queryId == "mdl" }.success,
+                            "A list signed under the explicit MSO trust point must pass")
+                        assertTrue(accepted.specificVcPolicies.getValue("mdl").single().success)
+                        server.body = if (identifierList) issuer.identifierList(server.uri, emptyList()) else issuer.statusList(server.uri)
+                        assertFalse(verify(policy, explicitTrust).vcPolicies.single { it.queryId == "mdl" }.success,
+                            "The configured IACA must not override an explicit MSO trust point")
                     }
                 }
             }

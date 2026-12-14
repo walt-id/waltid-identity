@@ -6,8 +6,7 @@ protocol WalletClient {
     func reviewPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PreparedPresentationReview
     func credentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error>
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot?
@@ -18,8 +17,7 @@ protocol WalletClient {
     func acknowledgeCredentialStatusNotice(credentialID: String, version: String) async throws
     func submitStatusReviewedPresentation(
         previewHandle: PresentationPreviewHandle, selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String],
-        did: String?, paymentConsentRevision: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String], paymentConsentRevision: String?
     ) async throws -> PresentationResult
 
     func signingIdentityManager() async throws -> SigningIdentityManager?
@@ -32,6 +30,7 @@ protocol WalletClient {
     func credential(id: String) async throws -> Credential?
     func listDeferredIssuance() async throws -> [DeferredCredential]
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
     func continueAuthorizationIssuance(sessionID: String, callbackURI: URL) async throws -> IssuanceOutcome
@@ -50,16 +49,8 @@ protocol WalletClient {
     func preparePaymentConsent(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PaymentConsent?
-    func submitPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
-        paymentConsentRevision: String?
-    ) async throws -> PresentationResult
     func rejectPresentation(previewHandle: PresentationPreviewHandle) async throws -> PresentationResult
     func discardPresentationPreview(_ previewHandle: PresentationPreviewHandle) async throws
     func deleteCredential(id: String) async throws -> Bool
@@ -67,6 +58,7 @@ protocol WalletClient {
 }
 
 extension WalletClient {
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState { .unavailable }
     func approveSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
     func declineSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
     func credentialSummaries() async throws -> [CredentialSummary] { try await credentials().map(CredentialSummary.init) }
@@ -80,8 +72,7 @@ extension WalletClient {
     func reviewPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PreparedPresentationReview {
         throw WalletError.invalidInput("Effective review is unavailable")
     }
@@ -89,18 +80,6 @@ extension WalletClient {
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot? { nil }
     func refreshCredentialStatuses(ids: [String]?, force: Bool) async throws -> [CredentialStatusRefreshResult] { [] }
     func acknowledgeCredentialStatusNotice(credentialID: String, version: String) async throws {}
-    func submitStatusReviewedPresentation(
-        previewHandle: PresentationPreviewHandle, selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String],
-        did: String?, paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
-        if let snapshot = try await credentialStatusSnapshot(), !selectedCredentialOptions.allSatisfy({ selection in
-            snapshot.credentials.first { $0.credentialID == selection.credentialID }?.value.presentation.advisoryRevision == reviewedStatus[selection.credentialID]
-        }) { throw WalletError.credentialStatusReviewChanged }
-        return try await submitPresentation(previewHandle: previewHandle, selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions, did: did, paymentConsentRevision: paymentConsentRevision)
-    }
-
     func signingIdentityManager() async throws -> SigningIdentityManager? { nil }
     func rejectIssuedCredential(
         notificationID: String,
@@ -116,11 +95,10 @@ final class SDKWalletClient: WalletClient {
     func reviewPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PreparedPresentationReview {
         try await wallet().reviewPresentation(previewHandle: previewHandle, selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions, did: did)
+            selectedDisclosureOptions: selectedDisclosureOptions)
     }
     private var configuration: WalletConfiguration
     private var cachedWallet: Wallet?
@@ -173,12 +151,11 @@ final class SDKWalletClient: WalletClient {
     }
     func submitStatusReviewedPresentation(
         previewHandle: PresentationPreviewHandle, selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String],
-        did: String?, paymentConsentRevision: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection], reviewedStatus: [String: String], paymentConsentRevision: String?
     ) async throws -> PresentationResult {
         try await wallet().submitStatusReviewedPresentation(previewHandle: previewHandle,
             selectedCredentialOptions: selectedCredentialOptions, selectedDisclosureOptions: selectedDisclosureOptions,
-            reviewedStatus: reviewedStatus, did: did, paymentConsentRevision: paymentConsentRevision)
+            reviewedStatus: reviewedStatus, paymentConsentRevision: paymentConsentRevision)
     }
 
     func credentialSummaries() async throws -> [CredentialSummary] { try await wallet().credentialSummaries() }
@@ -190,6 +167,7 @@ final class SDKWalletClient: WalletClient {
 
     func listDeferredIssuance() async throws -> [DeferredCredential] { try await wallet().listDeferredIssuance() }
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession { try await wallet().startIssuance(request) }
+    func issuanceReviewState(sessionID: String) async throws -> IssuanceReviewState { try await wallet().issuanceReviewState(sessionID: sessionID) }
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization { try await wallet().beginAuthorizationIssuance(sessionID: sessionID, credentials: credentials) }
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome { try await wallet().continuePreAuthorizedIssuance(sessionID: sessionID, transactionCode: transactionCode, credentials: credentials) }
     func continueAuthorizationIssuance(sessionID: String, callbackURI: URL) async throws -> IssuanceOutcome { try await wallet().continueAuthorizationIssuance(sessionID: sessionID, callbackURI: callbackURI) }
@@ -220,27 +198,10 @@ final class SDKWalletClient: WalletClient {
     func preparePaymentConsent(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PaymentConsent? {
         try await wallet().preparePaymentConsent(previewHandle: previewHandle, selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions, did: did)
-    }
-
-    func submitPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
-        paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
-        try await wallet().submitPresentation(
-            previewHandle: previewHandle,
-            selectedCredentialOptions: selectedCredentialOptions,
-            selectedDisclosureOptions: selectedDisclosureOptions,
-            did: did,
-            paymentConsentRevision: paymentConsentRevision
-        )
+            selectedDisclosureOptions: selectedDisclosureOptions)
     }
 
     func rejectPresentation(previewHandle: PresentationPreviewHandle) async throws -> PresentationResult {
@@ -292,8 +253,8 @@ struct WalletDemoBootstrapResult: Equatable, Sendable {
     /// Identifier of the created or selected wallet key.
     let keyID: String
 
-    /// DID created for the wallet.
-    let did: String
+    /// Optional DID associated with the wallet.
+    let did: String?
 
     /// Public JWK of ``keyID`` as a JSON object string. Private material is never included.
     let publicJWK: String
@@ -305,12 +266,12 @@ struct WalletDemoBootstrapResult: Equatable, Sendable {
     ///
     /// - Parameters:
     ///   - keyID: Identifier of the created or selected wallet key.
-    ///   - did: DID created for the wallet.
+    ///   - did: Optional DID associated with the wallet.
     ///   - publicJWK: Public JWK of the wallet key as a JSON object string.
     ///   - keyUseAuthorizationPolicy: Authorization required for private-key use.
     init(
         keyID: String,
-        did: String,
+        did: String?,
         publicJWK: String,
         keyUseAuthorizationPolicy: WalletKeyUseAuthorizationPolicy
     ) {

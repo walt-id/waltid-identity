@@ -44,6 +44,7 @@ import kotlinx.serialization.cbor.CborInteger
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborString
 import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
@@ -86,33 +87,40 @@ class MsoStatusTestIssuer private constructor(
         status: Status,
         includeCa: Boolean = true,
         extraStatusMembers: Map<String, CborElement> = emptyMap(),
+        statusListCertificate: ByteArray? = null,
     ): MdocsCredential {
         val holderKey = (issuerKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey()
         val docType = "org.iso.18013.5.1.mDL"
-        val issuerSigned = MdocIssuer.issueUniversal(
+        var issuerSigned = MdocIssuer.issueUniversal(
             issuerKey = issuerKey, signatureAlgorithm = Cose.Algorithm.ES256,
             issuerCertificate = (if (includeCa) listOf(issuer, ca) else listOf(issuer)).map { CoseCertificate(it.encodedDer.toByteArray()) },
             holderKey = holderKey, docType = docType,
             data = MdocIssuer.MdocUniversalIssuanceData(mapOf("org.iso.18013.5.1" to buildJsonObject { put("family_name", "Example") })),
             validFrom = at, validUntil = at + 1.hours, signedAt = at, status = status,
         )
-        val signed = if (extraStatusMembers.isEmpty()) issuerSigned else {
+        if (extraStatusMembers.isNotEmpty() || statusListCertificate != null) {
+            // These optional DIS fields are absent from the published MSO model. Include them in the signed bytes.
             val mso = issuerSigned.decodeMobileSecurityObjectCbor()
-            val statusFields = mso.getValue(CborString("status")) as CborMap
-            val extended = CborMap(mso + (CborString("status") to CborMap(
-                statusFields + extraStatusMembers.mapKeys { CborString(it.key) },
-            )))
-            val msoBytes = coseCompliantCbor.encodeToByteArray(CborElement.serializer(), extended)
-            val payload = byteArrayOf(0xd8.toByte(), 24) + coseCompliantCbor.encodeToByteArray(ByteArraySerializer(), msoBytes)
-            IssuerSigned.fromIssuerSignedLists(requireNotNull(issuerSigned.namespaces), CoseSign1.createAndSign(
-                protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256),
+            var statusFields = (mso.getValue(CborString("status")) as CborMap).toMap() +
+                extraStatusMembers.mapKeys { CborString(it.key) }
+            if (statusListCertificate != null) {
+                val listFields = statusFields.getValue(CborString("status_list")) as CborMap
+                statusFields = statusFields + (CborString("status_list") to CborMap(listFields +
+                    (CborString("certificate") to CborByteString(statusListCertificate))))
+            }
+            val signedMso = CborMap(mso + (CborString("status") to CborMap(statusFields)))
+            val msoBytes = coseCompliantCbor.encodeToByteArray(CborElement.serializer(), signedMso)
+            val issuerAuth = CoseSign1.createAndSign(
+                protectedHeaders = coseCompliantCbor.decodeFromByteArray<CoseHeaders>(issuerSigned.issuerAuth.protected),
                 unprotectedHeaders = issuerSigned.issuerAuth.unprotected,
-                payload = payload, signer = issuerKey.toCoseSigner(Cose.Algorithm.ES256),
-            ))
+                payload = byteArrayOf(0xd8.toByte(), 24) + coseCompliantCbor.encodeToByteArray(ByteArraySerializer(), msoBytes),
+                signer = issuerKey.toCoseSigner(Cose.Algorithm.ES256),
+            )
+            issuerSigned = IssuerSigned.fromIssuerSignedLists(requireNotNull(issuerSigned.namespaces), issuerAuth)
         }
         return MdocsCredential(credentialData = buildJsonObject {}, docType = docType,
             signed = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(
-                coseCompliantCbor.encodeToByteArray(Document(docType = docType, issuerSigned = signed))))
+                coseCompliantCbor.encodeToByteArray(Document(docType = docType, issuerSigned = issuerSigned))))
     }
 
     suspend fun sign(

@@ -53,6 +53,7 @@ import id.walt.mdoc.readertrust.ReaderAuthenticationScope
 import id.walt.mdoc.readertrust.ReaderTrustDecision
 import id.walt.mdoc.readertrust.ReaderTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderTrustState
+import id.walt.mdoc.verification.verifyMdocCertificateProfile
 import id.walt.mdoc.verification.verifyIssuerAuthentication
 import id.walt.mdoc.verification.verifyIssuerSignedItemDigests
 import id.walt.wallet2.data.HolderKeyBindingErrorCode
@@ -482,6 +483,7 @@ internal class ProximityRequestProcessor(
         mso.validityInfo.precheck()
         mso.validityInfo.validate()
         val issuerAuthentication = verifyIssuerAuthentication(document)
+        verifyMdocCertificateProfile(document)
         verifyIssuerSignedItemDigests(document, mso)
         val status = configuration.credentialStatusEvaluator.evaluate(
             ProximityCredentialStatusInput(

@@ -6,7 +6,7 @@ import id.walt.crypto2.keys.PlatformKeyFacts
 /** Public identity details. Never contains a seed, private key or database encryption key.
  * @property id Stable identity identifier, preserved across recovery.
  * @property keyId Logical signing-key identifier, independent of the installation's native alias.
- * @property did Exact DID bound to this signing key.
+ * @property did Exact DID bound to this signing key, or null for a key-only identity.
  * @property publicJwk Public P-256 JWK, without private material.
  * @property storage Configured signing backend; hardware claims are in [keyFacts].
  * @property authorization Private-key use policy, separate from app authentication.
@@ -17,7 +17,7 @@ import id.walt.crypto2.keys.PlatformKeyFacts
 public data class SigningIdentity(
     public val id: String,
     public val keyId: String,
-    public val did: String,
+    public val did: String?,
     public val publicJwk: String,
     public val storage: SigningIdentityKeyStorage,
     public val authorization: KeyUseAuthorizationPolicy,
@@ -112,12 +112,14 @@ public class SigningIdentityRecoveryCandidate internal constructor(
 )
 
 /** SDK-issued restoration option tied to a validated record and current destination policy.
- * @property did Exact original DID to restore.
+ * @property did Exact original DID, if any.
+ * @property keyId Original signing key identifier, also available for key-only backups.
  * @property storage Destination signing backend.
  * @property authorization Required private-key authorization on this installation. */
 public class SigningIdentityRestorationOption internal constructor(
     internal val owner: Any,
-    public val did: String,
+    public val keyId: String,
+    public val did: String?,
     public val storage: SigningIdentityKeyStorage,
     public val authorization: KeyUseAuthorizationPolicy,
     internal val reference: IdentityBackupReference,
