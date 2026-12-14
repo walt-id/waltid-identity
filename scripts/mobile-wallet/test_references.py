@@ -20,14 +20,19 @@ class ReferenceTest(unittest.TestCase):
                 index.touch()
                 page = swift / "data/documentation" / (module + ".json")
                 page.parent.mkdir(parents=True, exist_ok=True)
-                page.write_text('["https://ios-sdk.docs.walt.id/documentation/walletsdk/",'
+                page.write_text('{"metadata":{"platforms":[{"name":"iOS","introducedAt":"18.5"}]},'
+                                '"links":["https://ios-sdk.docs.walt.id/documentation/walletsdk/",'
                                 '"https://ios-sdk.docs.walt.id/1.4.0-alpha01/documentation/walletsdk/",'
-                                '"https://docs.walt.id/community-stack/mobile-wallet/"]')
+                                '"https://docs.walt.id/community-stack/mobile-wallet/"]}')
             prepare(root, version)
             self.assertEqual(kotlin.read_text(), "https://sdk.docs.walt.id/1.4.0-alpha02/wallet-mobile/wallet.html#open")
-            self.assertEqual(page.read_text(), '["https://ios-sdk.docs.walt.id/1.4.0-alpha02/documentation/walletsdk/",'
+            self.assertEqual(page.read_text(), '{"metadata":{"platforms":[{"name":"iOS","introducedAt":"18.5"}]},'
+                             '"links":["https://ios-sdk.docs.walt.id/1.4.0-alpha02/documentation/walletsdk/",'
                              '"https://ios-sdk.docs.walt.id/1.4.0-alpha01/documentation/walletsdk/",'
-                             '"https://docs.walt.id/community-stack/mobile-wallet/"]')
+                             '"https://docs.walt.id/community-stack/mobile-wallet/"]}')
+            page.write_text(page.read_text().replace("18.5", "15.4"))
+            with self.assertRaisesRegex(ValueError, "minimum for walletsdkenterprisecustody"):
+                prepare(root, version)
             page.unlink()
             with self.assertRaisesRegex(ValueError, "walletsdkenterprisecustody"):
                 prepare(root, version)
