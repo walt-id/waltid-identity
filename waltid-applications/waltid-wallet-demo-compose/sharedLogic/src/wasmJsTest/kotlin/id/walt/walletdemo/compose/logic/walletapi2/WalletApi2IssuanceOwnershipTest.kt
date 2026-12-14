@@ -1,10 +1,6 @@
 package id.walt.walletdemo.compose.logic.walletapi2
 
-import id.walt.walletdemo.compose.logic.WalletDemoCredentialHolders
-import id.walt.walletdemo.compose.logic.WalletDemoCredentialSelection
-import id.walt.walletdemo.compose.logic.WalletDemoSigningProtection
-import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreviewHandle
-import id.walt.walletdemo.compose.logic.WalletDemoIssuanceOutcome
+import id.walt.walletdemo.compose.logic.*
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -19,6 +15,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -48,6 +45,49 @@ class WalletApi2IssuanceOwnershipTest {
     }
 
     @Test
+    fun browserRetryLocksAndReusesReviewedHoldersForEitherGrant() = runTest {
+        for (authorization in listOf(false, true)) withFixture {
+            authorizationOffer = authorization
+            val endpoint = if (authorization) "authorization-url/batch" else "credentials/receive"
+            beforeRequest = { request ->
+                if (request.url.encodedPath.endsWith(endpoint)) {
+                    beforeRequest = {}
+                    error("Temporary issuer failure")
+                }
+            }
+            val controller = WalletDemoController(
+                wallet, InMemoryDemoPinStore(), skipPin = true, scope = backgroundScope,
+                signingProtectionMode = WalletDemoSigningProtectionMode.Disabled,
+                issuanceRedirectUri = "https://wallet.example/callback",
+            )
+            controller.state.first { it.session is WalletSessionState.Ready }
+            controller.updateOfferUrl("openid-credential-offer://offer")
+            controller.previewOffer()
+            controller.state.first { it.acceptOfferEnabled }
+            controller.updateIssuanceCopies("pid", 2)
+            controller.acceptOffer()
+            val retry = controller.state.first { it.operation is WalletOperationState.Failed }
+            assertTrue(retry.acceptOfferEnabled)
+            assertTrue(assertNotNull(retry.offerPreview).selectionLocked)
+            controller.updateIssuanceCopies("pid", 1)
+            assertEquals(2, controller.state.value.issuanceCopyCounts["pid"])
+            controller.acceptOffer()
+            if (authorization) {
+                controller.state.first { it.authorizationRequestUrl != null }
+                val saved = assertNotNull(WalletApi2BrowserSessionStore.loadPendingIssuance())
+                val holders = saved.credentials.single().holderBindings
+                assertEquals(listOf("key-1", "key-2"), holders.map { it.keyId })
+                assertEquals(listOf("did:jwk:key-1", "did:jwk:key-2"), holders.map { it.did })
+            } else {
+                val received = controller.state.first { it.issuanceReceipt != null }
+                assertEquals(listOf("credential-1", "credential-2"), received.lastReceivedCredentialIds)
+            }
+            assertEquals(2, generatedKeys)
+            assertEquals(2, requests.count { it.endsWith("/dids/create") })
+        }
+    }
+
+    @Test
     fun cancelledAuthorizationCannotBeRestoredByLateResponse() = runTest {
         withFixture {
             val session = start(authorization = true)
@@ -58,6 +98,7 @@ class WalletApi2IssuanceOwnershipTest {
             pause.release.complete(Unit)
             assertTrue(pending.await().isFailure)
             assertNull(wallet.pendingAuthorizationIssuance())
+            assertEquals(IssuanceReviewState.Unavailable, wallet.issuanceReviewState(session))
             assertFailsWith<IllegalStateException> { wallet.beginAuthorizationIssuance(session, copies()) }
             assertTrue(deletedKeys.isEmpty(), "Accepted keys may already be in use and must be retained")
         }
@@ -148,6 +189,7 @@ class WalletApi2IssuanceOwnershipTest {
             assertEquals(listOf("key-1", "key-2"), deletedKeys)
             assertEquals(listOf("did:jwk:key-1"), deletedDids)
             assertEquals(1, error.suppressedExceptions.size)
+            assertEquals(IssuanceReviewState.Editable, wallet.issuanceReviewState(session))
             assertTrue(receiveBodies.isEmpty())
         }
     }
@@ -237,7 +279,7 @@ class WalletApi2IssuanceOwnershipTest {
                 { wallet.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state") },
                 { wallet.resumeDeferredIssuance("deferred") },
                 { wallet.previewPresentation("request") },
-                { wallet.submitPresentation(handle, emptyList(), emptyList(), null) },
+                { wallet.submitStatusReviewedPresentation(handle, emptyList(), emptyList(), emptyMap()) },
                 { wallet.rejectPresentation(handle) },
                 { wallet.deleteCredential("credential") },
                 { wallet.deleteWallet() },
@@ -373,7 +415,7 @@ class WalletApi2IssuanceOwnershipTest {
             assertEquals("key-1", identity.keyId)
             assertEquals("did:jwk:one", identity.did)
             assertTrue(identity.publicJwk.contains("x1"))
-            val session = wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback", identity.did)
+            val session = wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback")
             assertEquals(2, session.preview.batchSize)
             assertEquals(2, session.preview.holderKeyBudget)
             assertFailsWith<IllegalArgumentException> { wallet.continuePreAuthorizedIssuance(session.id, null, copies(3)) }
@@ -452,6 +494,8 @@ class WalletApi2IssuanceOwnershipTest {
                 request.method == HttpMethod.Get && path.endsWith("/dids") -> """[{"did":"did:jwk:bootstrap"}]"""
                 request.method == HttpMethod.Put && path.endsWith("set-default") -> { status = HttpStatusCode.NoContent; "" }
                 request.method == HttpMethod.Get && path.endsWith("/credentials") -> "[]"
+                path.endsWith("/credentials/receive/deferred") -> "[]"
+                path.endsWith("/credential-status") -> { status = HttpStatusCode.NotFound; "" }
                 path.endsWith("resolve-offer/batch") -> """{"offer":{"credentialIssuer":"https://issuer.example","credentialEndpoint":"https://issuer.example/credential","preAuthorizedCode":${if (authorizationOffer) "null" else "\"pre-authorized-code\""},"issuer":{"credentialIssuer":"https://issuer.example"},"offeredCredentials":[{"configurationId":"pid","format":"mso_mdoc"}]},"batchSize":2}"""
                 path.endsWith("keys/generate") -> {
                     generatedKeys++
@@ -503,7 +547,7 @@ class WalletApi2IssuanceOwnershipTest {
         }
         suspend fun start(authorization: Boolean = false): String {
             authorizationOffer = authorization
-            return wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback", "did:example:holder").id
+            return wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback").id
         }
     }
 }

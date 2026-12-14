@@ -154,7 +154,7 @@ class WalletViewModel: ObservableObject {
     }
     private var statusReviewOwner: StatusReviewOwner?
     @Published var isReady = false { didSet { if isReady { startCredentialStatusObservation() } else { cancelCredentialStatusWork() } } }
-    @Published var did = ""
+    @Published var did: String?
     @Published var keyID = ""
     @Published var publicJWK = ""
     private(set) var credentialRevision: UInt = 0
@@ -275,11 +275,13 @@ class WalletViewModel: ObservableObject {
         return [targets.target] + targets.notAttempted
     }
     var awaitingSigning: Bool { signingReview != nil }
+    @Published private(set) var selectionLocked = false
     private enum IssuancePhase { case reviewingOffer, awaitingBrowserReturn, submitted }
     private var issuancePhase = IssuancePhase.reviewingOffer
     private var issuanceSession: IssuanceSession? {
         didSet {
             signingReview = nil
+            selectionLocked = false
             issuancePhase = .reviewingOffer
         }
     }
@@ -1330,8 +1332,7 @@ class WalletViewModel: ObservableObject {
                 let session = try await walletClient.startIssuance(
                     IssuanceRequest(
                         offer: offer,
-                        redirectURI: URL(string: "openid://")!,
-                        did: did.isEmpty ? nil : did
+                        redirectURI: URL(string: "openid://")!
                     )
                 )
                 newSession = session
@@ -1367,7 +1368,7 @@ class WalletViewModel: ObservableObject {
     }
 
     func updateIssuanceCopies(_ configurationID: String, _ count: Int) {
-        guard offerReviewEnabled, !awaitingSigning,
+        guard offerReviewEnabled, !awaitingSigning, !selectionLocked,
               offerPreview?.credentials.contains(where: { $0.configurationID == configurationID }) == true else { return }
         issuanceCopyCounts[configurationID] = min(max(0, count), max(1, offerPreview?.batchSize ?? 1))
     }
@@ -1377,7 +1378,7 @@ class WalletViewModel: ObservableObject {
             let count = issuanceCopyCounts[credential.configurationID] ?? 1
             guard count > 0 else { return nil }
             return try IssuanceCredentialSelection(configurationID: credential.configurationID,
-                holders: count == 1 ? .existing([.init(keyID: keyID, did: did.isEmpty ? nil : did)]) : .newKeys(count: count))
+                holders: count == 1 ? .existing([.init(keyID: keyID)]) : .newKeys(count: count))
         }
         guard !selections.isEmpty else { throw WalletError.invalidInput("Select at least one credential") }
         return selections
@@ -1404,9 +1405,9 @@ class WalletViewModel: ObservableObject {
                     try await completeIssuanceOutcome(result, previousCredentials: previousCredentials, request: request)
                     return
                 }
-                let selections = try issuanceSelections(session.offer)
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
+                let selections = try issuanceSelections(session.offer)
                 switch session.offer.grant {
                 case .preAuthorizedCode:
                     issuancePhase = .submitted
@@ -1430,9 +1431,19 @@ class WalletViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                if isCurrent(request) {
-                    setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error), tab: .receive)
+                guard isCurrent(request) else { return }
+                let message = WalletStatusText.failure(WalletStatusText.receiveFailed, error)
+                if session.offer.grant == .authorizationCode && !awaitingSigning {
+                    let state = try? await walletClient.issuanceReviewState(sessionID: session.id)
+                    guard !Task.isCancelled, isCurrent(request), issuanceSession?.id == session.id else { return }
+                    if state == .unavailable {
+                        cancelIssuanceIfPresent()
+                        offerPreview = nil
+                    } else {
+                        selectionLocked = state != .editable
+                    }
                 }
+                setError(message, tab: .receive)
             }
         }
     }
@@ -1576,6 +1587,12 @@ class WalletViewModel: ObservableObject {
                 signingReview = previousReview?.withContinuations(latest, signingReview: previousReview)
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error.message), tab: .receive)
                 return
+            }
+            if error.canRetryOffer, let sessionID = issuanceSession?.id {
+                let state = try? await walletClient.issuanceReviewState(sessionID: sessionID)
+                try Task.checkCancellation()
+                guard isCurrent(request), issuanceSession?.id == sessionID else { return }
+                selectionLocked = state != .editable
             }
             let terminal = !error.canRetryOffer && !error.signingApprovalRequired
             if !error.signingApprovalRequired && pending.isEmpty { issuancePhase = .reviewingOffer }
@@ -1882,7 +1899,6 @@ class WalletViewModel: ObservableObject {
         guard let preview = presentationPreview, let model = presentationSharingReview else { return }
         let credentials = selectedPresentationCredentialOptions
         let disclosures = selectedPresentationDisclosureOptions
-        let selectedDid = did.isEmpty ? nil : did
         let supportsReview = walletClient.supportsClaimReview
         claimReview = supportsReview ? .loading(claimReview.previous) : .legacy
         paymentReview = .loading
@@ -1892,7 +1908,7 @@ class WalletViewModel: ObservableObject {
             do {
                 if supportsReview {
                     let prepared = try await walletClient.reviewPresentation(previewHandle: preview.previewHandle,
-                        selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures), did: selectedDid)
+                        selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures))
                     try Task.checkCancellation()
                     information = .ready(try EffectivePresentationReview(prepared: prepared, model: model,
                         selection: SharingSelection(credentials: credentials, disclosures: disclosures)))
@@ -1909,7 +1925,7 @@ class WalletViewModel: ObservableObject {
             // Both preparations use the retained request lease, so never run them concurrently.
             do {
                 let consent = try await walletClient.preparePaymentConsent(previewHandle: preview.previewHandle,
-                    selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures), did: selectedDid)
+                    selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures))
                 try Task.checkCancellation()
                 guard presentationPreview?.previewHandle == preview.previewHandle,
                       selectedPresentationCredentialOptions == credentials,
@@ -1939,7 +1955,6 @@ class WalletViewModel: ObservableObject {
         let selectedDisclosureOptions = selectedPresentationDisclosureOptions
             .forSelectedCredentials(selectedPresentationCredentialOptions)
         let selectedCredentialOptions = Array(selectedPresentationCredentialOptions)
-        let selectedDid = did.isEmpty ? nil : did
 
         let consentRevision = paymentReview.consent?.revision
         setLoading(WalletStatusText.presentingCredential, tab: .present, committing: true)
@@ -1950,7 +1965,6 @@ class WalletViewModel: ObservableObject {
                     selectedCredentialOptions: selectedCredentialOptions,
                     selectedDisclosureOptions: Array(selectedDisclosureOptions),
                     reviewedStatus: reviewedStatus,
-                    did: selectedDid,
                     paymentConsentRevision: consentRevision
                 )
                 try Task.checkCancellation()
@@ -2186,7 +2200,7 @@ class WalletViewModel: ObservableObject {
         }
         logE2E("Opening selected wallet identity")
         let result = try await walletClient.bootstrap(signingProtection: signingProtection)
-        logE2E("Bootstrap: success, DID: \(result.did)")
+        logE2E("Bootstrap: success")
 
         let appliedProtection = try WalletDemoSigningProtection(
             appliedPolicy: result.keyUseAuthorizationPolicy
@@ -2291,7 +2305,7 @@ class WalletViewModel: ObservableObject {
         credentialStatuses = [:]; credentialStatusStoreIndices = [:]; credentialStatusReadState = .loading
         externalFlow = nil
         selectedTab = .credentials
-        did = ""
+        did = nil
         keyID = ""
         publicJWK = ""
         credentials = []
