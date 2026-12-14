@@ -65,7 +65,7 @@ object EtsiWalletProviderX509CertificateProfile : EtsiProviderX509CertificatePro
         context: ValidationContext,
         x509Certificate: X509Certificate
     ) {
-        validateProviderCertificate(
+        validateProviderCertificateAsync(
             context,
             x509Certificate,
             QUALIFIED_CERTIFICATE_STATEMENT_ETSI_WALLET_PROVIDER

@@ -202,6 +202,7 @@ ktor-web3login = "3.3.3"
 nftkit-web3login = "1.2311291144.0"
 
 [libraries]
+kuri = { module = "org.dexpace:kuri", version = "0.1.0" }
 swagger-ui = { module = "org.webjars:swagger-ui", version = "5.36.0" }
 google-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 google-play-services-base = { module = "com.google.android.gms:play-services-base", version = "18.11.1" }
