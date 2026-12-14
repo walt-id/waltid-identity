@@ -19,6 +19,8 @@ import kotlinx.serialization.decodeFromByteArray
 /** Checks a decrypted response without owning the reader's session keys or retrieval channel. */
 @OptIn(ExperimentalSerializationApi::class)
 object MdocProximityVerifier {
+    class PrivateReaderKeyException : IllegalArgumentException("eReaderKey must contain public key material only")
+
     data class Submission(val response: DeviceResponse, val transcript: SessionTranscript)
 
     /** Parse before creating a session. Preserve transcript inputs verbatim, including CBOR extensions. */
@@ -30,7 +32,7 @@ object MdocProximityVerifier {
     ): Submission {
         coseCompliantCbor.decodeFromByteArray<DeviceEngagement>(deviceEngagement)
         val readerKey = coseCompliantCbor.decodeFromByteArray<CoseKey>(eReaderKey)
-        require(readerKey.d == null) { "eReaderKey must contain public key material only" }
+        if (readerKey.d != null) throw PrivateReaderKeyException()
         validateMdocCbor(deviceResponse)
         val response = coseCompliantCbor.decodeFromByteArray<DeviceResponse>(deviceResponse)
         requireSupportedMdocVersion(response.version)

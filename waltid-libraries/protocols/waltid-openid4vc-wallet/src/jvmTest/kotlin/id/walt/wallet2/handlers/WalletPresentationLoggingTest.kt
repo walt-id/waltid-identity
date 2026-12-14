@@ -74,21 +74,21 @@ class WalletPresentationLoggingTest {
             assertFalse(output.contains(marker, ignoreCase = true), "Logged COSE payload material")
         }
     }
+}
 
-    private suspend fun captureTrace(vararg categories: String, action: suspend () -> Unit): String {
-        val previous = System.err
-        val bytes = ByteArrayOutputStream()
-        PrintStream(bytes, true, Charsets.UTF_8).use { stream ->
-            try {
-                System.setErr(stream)
-                categories.forEach { LoggerFactory.getLogger(it).trace("trace enabled for $it") }
-                action()
-            } finally {
-                System.setErr(previous)
-            }
+internal suspend fun captureTrace(vararg categories: String, action: suspend () -> Unit): String {
+    val previous = System.err
+    val bytes = ByteArrayOutputStream()
+    PrintStream(bytes, true, Charsets.UTF_8).use { stream ->
+        try {
+            System.setErr(stream)
+            categories.forEach { LoggerFactory.getLogger(it).trace("trace enabled for $it") }
+            action()
+        } finally {
+            System.setErr(previous)
         }
-        return bytes.toString(Charsets.UTF_8).also { output ->
-            categories.forEach { assertContains(output, "trace enabled for $it") }
-        }
+    }
+    return bytes.toString(Charsets.UTF_8).also { output ->
+        categories.forEach { assertContains(output, "trace enabled for $it") }
     }
 }

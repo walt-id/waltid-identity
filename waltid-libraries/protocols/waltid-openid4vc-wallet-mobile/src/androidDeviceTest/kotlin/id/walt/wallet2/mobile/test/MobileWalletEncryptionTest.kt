@@ -268,9 +268,9 @@ class MobileWalletEncryptionTest {
         val reopenedBootstrap = reopenedWallet.signingIdentity.initialize().activeIdentity()
         val reopenedCredentials = reopenedWallet.credentials()
 
-        assertTrue(bootstrap.did.startsWith("did:"), "Custom credential stores should keep Android platform signing keys")
+        assertNull(bootstrap.did)
         assertEquals(emptyList(), credentials)
-        assertEquals(bootstrap.did, reopenedBootstrap.did, "Default DID store should survive wallet recreation")
+        assertNull(reopenedBootstrap.did)
         assertEquals(bootstrap.keyId, reopenedBootstrap.keyId, "Platform signing-key reference should survive wallet recreation")
         assertEquals(emptyList(), reopenedCredentials)
         // Both initializations refresh credential registration, in addition to the two explicit reads.

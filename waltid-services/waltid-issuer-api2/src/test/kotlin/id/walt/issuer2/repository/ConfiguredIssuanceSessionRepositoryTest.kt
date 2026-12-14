@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository
 
+import id.walt.issuer2.service.deferredApprovalDependencyFailure
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
 import id.walt.crypto.keys.KeySerialization
@@ -22,6 +23,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import id.walt.issuer2.models.DeferredOfferCompletion
+import id.walt.issuer2.service.IssuanceSessionService
+import id.walt.openid4vci.deferred.*
+import kotlinx.serialization.json.*
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertNotNull
 import kotlin.test.assertFalse
@@ -268,6 +274,59 @@ class ConfiguredIssuanceSessionRepositoryTest {
         repository.remove(preAuthorized.sessionId)
     }
 
+    @Test
+    fun approvalSurvivesRestartKeyRotationAndStaleAuthorizationWrites() = runTest {
+        val original = testSession().copy(deferredState = DeferredIssuanceState(), deferredStatus = DeferredStatus.PENDING)
+        val raw = ConfiguredPersistence<String>(original.sessionId, 5.minutes, { it }, { it })
+        val keys = ConfiguredPersistence<String>("${original.sessionId}-keys", 5.minutes, { it }, { it })
+        fun service() = IssuanceSessionService(ConfiguredIssuanceSessionRepository(SerializedSessions(raw), keys))
+        val first = service()
+        val stale = first.createSession(original)
+        val newKey = KeySerialization.serializeKeyToJson(JWKKey.generate(KeyType.secp256r1)).jsonObject
+        val patch = DeferredOfferCompletion(runtimeOverrides = buildJsonObject {
+            put("issuerKey", newKey)
+            putJsonObject("credentialData") { put("given_name", "Approved") }
+        })
+        try {
+            val dependencyFailure = assertFailsWith<DeferredDecisionException> {
+                first.complete(original.sessionId, patch) {
+                    val wrapped = IllegalArgumentException("Invalid configuration", java.net.SocketTimeoutException("private endpoint"))
+                    throw assertNotNull(wrapped.deferredApprovalDependencyFailure())
+                }
+            }
+            assertEquals(503, dependencyFailure.httpStatus)
+            assertEquals("Approval dependency temporarily unavailable. Retry the same request.", dependencyFailure.message)
+            assertNull(IllegalArgumentException("Unsupported settings").deferredApprovalDependencyFailure())
+            assertEquals(DeferredStatus.PENDING, first.getSession(original.sessionId).deferredStatus)
+            first.complete(original.sessionId, patch) { current ->
+                current.copy(issuanceRequests = current.issuanceRequests.map {
+                    it.copy(issuerKey = newKey, crypto2IssuerStoredKey = null,
+                        credentialData = JsonObject(it.credentialData + ("given_name" to JsonPrimitive("Approved"))))
+                })
+            }
+            val restarted = service()
+            restarted.complete(original.sessionId, patch) { error("Identical approval was revalidated") }
+            val conflict = assertFailsWith<DeferredDecisionException> {
+                restarted.complete(original.sessionId, DeferredOfferCompletion(runtimeOverrides = JsonObject(emptyMap()))) {
+                    error("Conflicting approval was revalidated")
+                }
+            }
+            assertEquals(409, conflict.httpStatus)
+            val mapped = stale.copy(issuanceRequests = stale.issuanceRequests.map {
+                it.copy(credentialData = buildJsonObject { put("given_name", "Earlier"); put("family_name", "Mapped") })
+            })
+            restarted.saveSession(mapped, mappedIdTokenClaims = true)
+            restarted.saveSession(stale)
+            val request = restarted.getSession(original.sessionId).issuanceRequests.single()
+            assertEquals(JsonPrimitive("Approved"), request.credentialData["given_name"])
+            assertEquals(JsonPrimitive("Mapped"), request.credentialData["family_name"])
+            assertEquals(newKey, request.issuerKey)
+            assertTrue(IssuanceSessionCrypto2Keys.sidecarMatchesRequest(request, assertNotNull(request.crypto2IssuerStoredKey)))
+        } finally {
+            first.removeSession(original.sessionId)
+        }
+    }
+
     private suspend fun testSession() = IssuanceSession(
         sessionId = "session-${Clock.System.now().toEpochMilliseconds()}",
         authenticationMethod = AuthenticationMethod.PRE_AUTHORIZED,
@@ -289,6 +348,8 @@ class ConfiguredIssuanceSessionRepositoryTest {
 
     /** Exercises the serialized boundary even when the configured backing store is in memory. */
     private class SerializedSessions(private val raw: Persistence<String>) : Persistence<IssuanceSession>(raw.discriminator, raw.defaultExpiration) {
+        override fun compareAndSet(id: String, expected: IssuanceSession?, replacement: IssuanceSession, ttl: Duration?): Boolean =
+            raw.compareAndSet(id, expected?.let { Json.encodeToString(it) }, Json.encodeToString(replacement), ttl)
         override fun get(id: String) = raw[id]?.let(IssuanceSessionStorageCodec::decode)
         override fun getAndRemove(id: String) = raw.getAndRemove(id)?.let(IssuanceSessionStorageCodec::decode)
         override fun set(id: String, value: IssuanceSession) = set(id, value, null)
