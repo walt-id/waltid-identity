@@ -609,9 +609,10 @@ internal class WalletVisualScenarios(
             onNodeWithText("Create signing key").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Recovery").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Storage").assertIsDisplayed()
-            val approvalRow = onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
+            onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
+            val providerRow = onNodeWithTag("wallet.keySetupEdit.Provider").assertIsDisplayed()
             val importRow = onNodeWithTag("wallet.onboardingImport").assertHasClickAction()
-            assertTrue(importRow.getUnclippedBoundsInRoot().top > approvalRow.getUnclippedBoundsInRoot().bottom)
+            assertTrue(importRow.getUnclippedBoundsInRoot().top > providerRow.getUnclippedBoundsInRoot().bottom)
         }
         if (unavailable) {
             onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()

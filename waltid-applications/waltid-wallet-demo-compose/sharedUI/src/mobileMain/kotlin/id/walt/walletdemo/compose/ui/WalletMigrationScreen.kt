@@ -62,8 +62,12 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
             finally { busy = false }
         }
     }
-    LaunchedEffect(Unit) {
-        try { wallet = openWallet(); pending = wallet!!.pendingMigrationRestores() }
+    LaunchedEffect(restore) {
+        if (restore != null) return@LaunchedEffect
+        try {
+            val current = wallet ?: openWallet().also { wallet = it }
+            pending = current.pendingMigrationRestores()
+        }
         catch (e: CancellationException) { throw e } catch (_: Exception) { error = true }
     }
     val currentReview by rememberUpdatedState(review)
@@ -146,6 +150,11 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                         review = null; onChanged(); step = restore!!.nextReissuance()
                     } }, !busy && (selected.isNotEmpty() || history), testTag = "wallet.migrationApply"))
                 } else {
+                    if (requireNotNull(ex).historyCount > 0) {
+                        MigrationToggle(stringResource(Res.string.migration_include_history),
+                            stringResource(Res.string.migration_history_limit), history, !busy,
+                            "wallet.migrationIncludeHistory") { history = it }
+                    }
                     MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass))
                     MigrationPassword(confirmation, { confirmation = it }, stringResource(Res.string.migration_confirm),
                         confirmation.isNotEmpty() && confirmation != passphrase, tag = "wallet.migrationConfirmation")
@@ -153,7 +162,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                         val buffer = Buffer()
                         val chars = passphrase.toCharArray()
                         passphrase = ""; confirmation = ""
-                        try { requireNotNull(ex).export(selected.toSet(), chars, buffer) }
+                        try { ex.export(selected.toSet(), chars, buffer, includeHistory = history) }
                         finally { chars.fill(0.toChar()) }
                         picker.save(buffer.readByteArray())
                     } }, !busy && passphrase.isNotEmpty() && passphrase == confirmation))
@@ -172,7 +181,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
             else -> {
                 if (saved) Text(stringResource(Res.string.migration_saved))
                 WalletMigrationMenu(onboarding, !busy && dest != null, onExport = { runAction {
-                    reset(); export = requireNotNull(dest).reviewMigrationExport()
+                    reset(); export = requireNotNull(dest).reviewMigrationExport(); history = true
                 } }, onImport = { error = false; picker.open() })
                 pending.forEach { receipt -> WalletNavigationRow(stringResource(Res.string.migration_resume), {
                     runAction { restore = receipt; step = receipt.nextReissuance() }

@@ -49,6 +49,13 @@ final class WalletIntegrationTests: XCTestCase {
             XCTAssertFalse(String(describing: visit).contains(receipt.id))
             let service = try await visit.begin()
             XCTAssertEqual(service, issuer.supplyPointURL)
+            phase = "repeat with just the visitor pass selected"
+            let repeated = try await wallet.previewMigrationImport(from: file, passphrase: password)
+            let visitor = try XCTUnwrap(repeated.items.first { $0.action == .restoreFromFile })
+            let skipped = try await repeated.restore(itemIDs: [visitor.id], restoreHistory: false)
+            XCTAssertEqual(skipped.items.map(\.disposition), [.skipped, .skipped, .skipped])
+            let pending = try await wallet.pendingMigrationRestores()
+            XCTAssertEqual(pending.flatMap(\.items).map(\.disposition), [.pending, .pending])
             phase = "review Swift export"
             let export = try await wallet.reviewMigrationExport()
             XCTAssertEqual(export.items.count, 1)
@@ -61,6 +68,12 @@ final class WalletIntegrationTests: XCTestCase {
             await roundTrip.discard()
             phase = "handoff Swift document"
             try await fixture.shareSwiftExport(at: file)
+            phase = "leave history on the source"
+            try await export.export(includingValuesFor: Set(export.items.map(\.id)), includeHistory: false, passphrase: password, to: file)
+            let withoutHistory = try await wallet.previewMigrationImport(from: file, passphrase: password)
+            XCTAssertEqual(withoutHistory.historyCount, 0)
+            XCTAssertEqual(withoutHistory.items.map(\.action), [.restoreFromFile])
+            await withoutHistory.discard()
         } catch {
             XCTFail("Migration failed during \(phase): \(error)")
             try? await wallet.deleteLocalData()

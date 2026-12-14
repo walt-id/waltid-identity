@@ -20,9 +20,17 @@ adb reverse tcp:18740 tcp:18740
 ./gradlew -PenableIosBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework
 ```
 
-Use `waltid-applications/waltid-wallet-demo-compose/iosApp/iosApp.xcodeproj` for Compose iOS and `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp.xcodeproj` for native SwiftUI. Give each source wallet a signing identity. Start each destination with a fresh wallet. Use simulator clones or separate test app installations to keep source and destination independent.
+Use `waltid-applications/waltid-wallet-demo-compose/iosApp/iosApp.xcodeproj` for Compose iOS and `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp.xcodeproj` for native SwiftUI. Use the same build on both sides. Start each installation with a fresh wallet ID, database and key namespace. Choose **No Wallet Provider** for this loopback issuer. Give the source a signing identity. On the destination, you can import before finishing signing-key setup. Use simulator clones or separate test app installations to keep source and destination independent.
 
-Open each URL in the source device's browser and follow **Open credential offer**. Accept in the wallet's normal receive screen. The visitor pass carries a selectively disclosed given name. The PID and staff badge are bound to the source holder. Issue one additional visitor pass, then delete the extra from its details screen to record a transaction. Use **Settings → Import and export** to export. In the destination, separate history consent appears after the encrypted file is unlocked.
+Open each URL in the source device's browser and follow **Open credential offer**. Accept in the wallet's normal receive screen. The visitor pass carries a selectively disclosed given name. The PID and staff badge are bound to the source holder. Issue one additional visitor pass, then delete the extra from its details screen to record a transaction. Use **Settings → Import and export** to export. Select the visitor pass and leave history included. On the destination, consent to history separately after unlocking the encrypted file.
+
+## Manual smoke checklist
+
+1. On each host, save a file through the system picker, then cancel a second save. Check the first file still opens. Export a copy with history off and confirm it contains the same selected pass and zero transactions.
+2. On another installation, open the first file during setup. Try a wrong passphrase, retry, select the pass and back out. Open it again and check that all choices are clear.
+3. Select the pass, PID, badge and history. Finish setup and reopen the same build. Check the pass is available and the PID is the first pending request. Finish both issuer requests and present the visitor pass.
+4. Import the original again. Check the existing value is skipped, the history count is unchanged and no issuer call repeats. Delete the pass, reopen the wallet, select the pass again from the original and confirm a fresh restore.
+5. Exercise Android to iOS and back. Record the build, platform and whether the system picker or test injection supplied the file. Repeat picker checks on physical Android before release.
 
 | Fixture service | Credential |
 | --- | --- |

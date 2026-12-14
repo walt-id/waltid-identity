@@ -39,6 +39,7 @@ struct WalletMigrationView: View {
     @State private var review: MigrationImportReview?
     @State private var selected: Set<String> = []
     @State private var history = false
+    @State private var includeHistory = true
     @State private var passphrase = ""
     @State private var confirmation = ""
     @State private var encrypted: EncryptedWalletFile?
@@ -66,6 +67,11 @@ struct WalletMigrationView: View {
                 Section("Include eligible credential values") { choices(export.items, exporting: true) }
                 Section {
                     Text("Transactions: \(export.historyCount)")
+                    if export.historyCount > 0 {
+                        Toggle("Include transaction history", isOn: $includeHistory)
+                        Text("If the file is too large, you can leave history on this device.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section {
                     passwordInput(.passphrase, creating: true)
@@ -222,7 +228,7 @@ struct WalletMigrationView: View {
     private func stage(_ review: MigrationExportReview) async throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: path); passphrase = ""; confirmation = "" }
-        try await review.export(includingValuesFor: selected, passphrase: passphrase, to: path)
+        try await review.export(includingValuesFor: selected, includeHistory: includeHistory, passphrase: passphrase, to: path)
         encrypted = EncryptedWalletFile(contents: try Data(contentsOf: path, options: .mappedIfSafe))
         saving = true
     }
