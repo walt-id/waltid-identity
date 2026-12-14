@@ -60,13 +60,20 @@ class X509Crl(encoded: ByteArray) {
 
     /** RFC 5280 6.3.3: a scoped CRL cannot establish good standing outside its covered certificate class/reasons. */
     fun covers(certificate: X509Certificate, sourceUrl: String? = null): Boolean {
-        if (certificate.crlDistributionPointReasonsFor(sourceUrl)?.containsAll((1..8).toList()) == false) return false
         val known = setOf(Oids.EXT_CRL_NUMBER, Oids.EXT_AUTHORITY_KEY_ID, "2.5.29.28", "2.5.29.60")
         if (extensions.any { it.children.size == 3 && it.child(1).asBoolean() && it.child(0).asOid() !in known }) return false
         val scope = extensions.firstOrNull { it.child(0).asOid() == "2.5.29.28" }
-            ?.let { Der.parse(it.children.last().asOctetString()).expectSequence() } ?: return true
-        // Distribution-point names, partial reasons, indirect and attribute-certificate CRLs need additional processing.
-        if (scope.children.any { !it.isContext(1) && !it.isContext(2) }) return false
+            ?.let { Der.parse(it.children.last().asOctetString()).expectSequence() }
+        // Relative/non-URI distribution-point names, partial reasons, indirect and attribute-certificate CRLs need additional processing.
+        if (scope != null && (scope.children.any { !it.isContext(0) && !it.isContext(1) && !it.isContext(2) } ||
+                scope.children.map { it.tagNumber }.distinct().size != scope.children.size)) return false
+        val names = scope?.contextChild(0)?.let { point ->
+            val fullName = point.children.singleOrNull()?.takeIf { it.isContext(0) } ?: return false
+            if (fullName.children.isEmpty() || fullName.children.any { !it.isContext(6) || it.constructed }) return false
+            fullName.children
+        }
+        if (certificate.crlDistributionPointReasonsFor(sourceUrl, names)?.containsAll((1..8).toList()) == false) return false
+        if (scope == null) return true
         fun flag(index: Int): Boolean = scope.contextChild(index)?.let {
             require(it.content.size == 1 && it.content[0] in listOf(0.toByte(), 0xff.toByte())) { "Malformed issuing-distribution-point flag" }
             it.content[0] != 0.toByte()

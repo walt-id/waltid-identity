@@ -79,10 +79,17 @@ class X509Certificate(encoded: ByteArray) {
     val crlDistributionPointReasons: Set<Int>? get() = crlDistributionPointReasonsFor(null)
 
     /** Keep each reason mask associated with the URL that supplied the CRL (RFC 5280 6.3.3(d)). */
-    fun crlDistributionPointReasonsFor(url: String?): Set<Int>? {
-        val points = extension(Oids.EXT_CRL_DISTRIBUTION_POINTS)?.parsed?.children ?: return null
-        val applicable = if (url == null) points else points.filter { point ->
-            point.contextChild(0)?.contextChild(0)?.let(::uris)?.contains(url) == true
+    fun crlDistributionPointReasonsFor(url: String?): Set<Int>? = crlDistributionPointReasonsFor(url, null)
+
+    /** Keep IDP names and reason restrictions on the same certificate distribution point (RFC 5280 6.3.3(b),(d)). */
+    internal fun crlDistributionPointReasonsFor(url: String?, names: List<DerElement>?): Set<Int>? {
+        val points = extension(Oids.EXT_CRL_DISTRIBUTION_POINTS)?.parsed?.children
+            ?: return if (names == null) null else emptySet()
+        val applicable = points.filter { point ->
+            val fullName = point.contextChild(0)?.contextChild(0)
+            point.contextChild(2) == null &&
+                (url == null || fullName?.let(::uris)?.contains(url) == true) &&
+                (names == null || fullName?.children?.any { candidate -> names.any { it.encoded.contentEquals(candidate.encoded) } } == true)
         }
         if (applicable.isEmpty()) return emptySet()
         return applicable.map { point ->

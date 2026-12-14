@@ -27,6 +27,9 @@ import id.walt.ades.x509.OcspResponse
 import id.walt.ades.x509.X509Crl
 import kotlinx.coroutines.test.runTest
 import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.DistributionPointName
+import org.bouncycastle.asn1.x509.GeneralName
+import org.bouncycastle.asn1.x509.GeneralNames
 import org.bouncycastle.asn1.x509.IssuingDistributionPoint
 import org.bouncycastle.asn1.x509.KeyUsage
 import org.bouncycastle.asn1.x509.KeyPurposeId
@@ -69,6 +72,45 @@ class RevocationEvidenceTest {
         assertNull(resolver.crlStatus(scoped(partial = true), pki.signer.certificate, pki.issuingCa.certificate))
         assertNull(resolver.crlStatus(scoped(userOnly = true), pki.issuingCa.certificate, pki.root.certificate))
         assertIs<RevocationStatus.Good>(resolver.crlStatus(X509Crl(pki.crl(pki.issuingCa)), pki.signer.certificate, pki.issuingCa.certificate))
+    }
+
+    @Test
+    fun namedCrlScopeMatchesTheCertificateAndPreservesReasonRestrictions() = runTest {
+        fun scoped(issuer: TestEntity, names: GeneralNames, caOnly: Boolean = false): X509Crl {
+            val builder = X509v2CRLBuilder(X509CRLHolder(pki.crl(issuer)))
+            builder.addExtension(Extension.issuingDistributionPoint, true,
+                IssuingDistributionPoint(DistributionPointName(names), false, caOnly, null, false, false))
+            return X509Crl(builder.build(JcaContentSignerBuilder("SHA256withECDSA").build(issuer.keyPair.private)).encoded)
+        }
+        fun uri(url: String) = GeneralNames(GeneralName(GeneralName.uniformResourceIdentifier, url))
+        val signer = pki.signer.certificate
+        val url = signer.crlDistributionPoints.single()
+        val crl = scoped(pki.issuingCa, uri(url))
+        val resolver = ValidationDataResolver(ValidationData(), null)
+        assertIs<RevocationStatus.Good>(resolver.crlStatus(crl, signer, pki.issuingCa.certificate))
+        assertNull(resolver.crlStatus(scoped(pki.issuingCa, uri("https://other.example/ca.crl")), signer, pki.issuingCa.certificate))
+        assertNull(resolver.crlStatus(scoped(pki.issuingCa, uri(url), caOnly = true), signer, pki.issuingCa.certificate))
+        assertNull(resolver.crlStatus(scoped(pki.issuingCa, GeneralNames(GeneralName(GeneralName.dNSName, "test.example"))),
+            signer, pki.issuingCa.certificate))
+        val noPoint = pki.issue("CN=No distribution point", pki.issuingCa).certificate
+        assertNull(resolver.crlStatus(crl, noPoint, pki.issuingCa.certificate))
+
+        val mixed = pki.issue("CN=Scoped reason restrictions", pki.issuingCa, withRevocationInfo = true,
+            crlReasons = listOf(ReasonFlags(ReasonFlags.keyCompromise), null)).certificate
+        assertNull(resolver.crlStatus(scoped(pki.issuingCa, uri(mixed.crlDistributionPoints[0])), mixed, pki.issuingCa.certificate))
+        assertIs<RevocationStatus.Good>(resolver.crlStatus(scoped(pki.issuingCa, uri(mixed.crlDistributionPoints[1])),
+            mixed, pki.issuingCa.certificate))
+        val wrongSource = object : AdesTransport by pki.transport {
+            override suspend fun get(url: String): ByteArray = crl.encoded
+        }
+        assertNull(ValidationDataResolver(ValidationData(), wrongSource).fetchCrl(mixed, pki.issuingCa.certificate))
+
+        val rootCrl = scoped(pki.root, uri(pki.issuingCa.certificate.crlDistributionPoints.single()))
+        val data = ValidationData(certificates = listOf(pki.issuingCa.certificate), crls = listOf(crl, rootCrl))
+        assertTrue(CertificateChainValidator(ValidationDataResolver(data, null, anchors), AdesValidationPolicy(anchors))
+            .validate(signer, pki.now).passed, "Offline validation must honor named CRL scopes")
+        pki.revoke(pki.signer, pki.now - 1.hours)
+        assertIs<RevocationStatus.Revoked>(resolver.crlStatus(scoped(pki.issuingCa, uri(url)), signer, pki.issuingCa.certificate))
     }
 
     @Test
