@@ -14,6 +14,19 @@ private struct EncryptedWalletFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: contents) }
 }
 
+struct WalletImportSection: View {
+    let onImport: () -> Void
+
+    var body: some View {
+        Section {
+            WalletSetupRow(String(localized: "Import wallet data"), String(localized: "From an encrypted file"), onEdit: onImport)
+                .accessibilityIdentifier("wallet.onboardingImport")
+        } footer: {
+            Text("Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.")
+        }
+    }
+}
+
 struct WalletMigrationMenu: View {
     let onboarding: Bool
     let onExport: () -> Void

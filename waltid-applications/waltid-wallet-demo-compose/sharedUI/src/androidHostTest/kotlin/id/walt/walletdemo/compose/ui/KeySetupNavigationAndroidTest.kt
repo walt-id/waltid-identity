@@ -1,6 +1,9 @@
 package id.walt.walletdemo.compose.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.StateRestorationTester
@@ -21,6 +24,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
+import id.walt.walletdemo.compose.logic.InMemoryDemoPinStore
+import id.walt.walletdemo.compose.logic.WalletDemoController
+import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.WalletDemoProviderChoice
 import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
 import id.walt.walletdemo.compose.logic.WalletDemoProviderDraft
@@ -35,6 +41,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoUiState
 import id.walt.walletdemo.compose.logic.DemoBiometricAvailability
 import id.walt.walletdemo.compose.logic.DemoBiometricKind
 import id.walt.walletdemo.compose.ui.screens.WalletProviderSetupScreen
+import id.walt.walletdemo.compose.ui.screens.WalletScreen
 import id.walt.walletdemo.compose.ui.screens.SettingsScreen
 import id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen
 import kotlin.test.Test
@@ -398,17 +405,42 @@ class KeySetupNavigationAndroidTest {
     }
 
     @Test
-    fun emptyOptionsStillShowProviderFailureAndAllowRefresh() = runAndroidComposeUiTest<ComponentActivity> {
+    fun returningFromImportPreservesTheSelectedRecoveryKey() = runAndroidComposeUiTest<ComponentActivity> {
+        fun choice(id: String) = WalletDemoKeyChoice(id, id, "Details for $id")
+        fun option(id: String) = WalletDemoKeySetupOption(id, choice(id), choice("native"), choice("none"), restoring = id.startsWith("restore:"))
+        val setup = WalletDemoIdentitySetup.Choose(listOf(option("new"), option("restore:prior")))
+        val state = WalletDemoUiState(session = WalletSessionState.IdentitySetup(setup))
+        val controller = WalletDemoController(WalletUiTestWallet(), InMemoryDemoPinStore())
+        setContent {
+            CompositionLocalProvider(LocalWalletMigration provides { _, close ->
+                Button(onClick = close) { Text("Cancel import") }
+            }) { WalletScreen(controller, state) }
+        }
+        onNodeWithTag("wallet.keySetupEdit.Recovery").performClick()
+        onNodeWithTag(WalletUiTestTags.keySetupChoice("Recovery", 1)).performScrollToContent(this).performClick()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).performClick()
+        onNodeWithTag("wallet.keySetupEdit.Recovery").assertTextContains("restore:prior")
+        onNodeWithTag("wallet.onboardingImport").performScrollToContent(this).performClick()
+        onNodeWithText("Cancel import").performClick()
+        onNodeWithTag("wallet.keySetupEdit.Recovery").assertTextContains("restore:prior")
+        onNodeWithText("Restore signing key").assertIsEnabled()
+    }
+
+    @Test
+    fun emptyOptionsStillAllowRefreshAndImport() = runAndroidComposeUiTest<ComponentActivity> {
         var refreshed = false
         setContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(emptyList(), recoveryUnavailableReasons = listOf("Sign in to your backup provider.")),
-                null, { _, _ -> }, {}, {}, { refreshed = true })
+                null, { _, _ -> }, {}, {}, { refreshed = true },
+                migration = { onboarding, _ -> if (onboarding) Text("Choose file") })
         }
         onNodeWithText("Sign in to your backup provider.").assertIsDisplayed()
         onAllNodesWithText("Check again").assertCountEquals(0)
         onNodeWithText("Try again").performClick()
         kotlin.test.assertTrue(refreshed)
         onAllNodesWithText("Continue").assertCountEquals(0)
+        onNodeWithTag("wallet.onboardingImport").performScrollToContent(this).performClick()
+        onNodeWithText("Choose file").assertIsDisplayed()
     }
 
     @Test

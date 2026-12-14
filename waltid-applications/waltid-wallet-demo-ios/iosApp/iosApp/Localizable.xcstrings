@@ -11,12 +11,42 @@
         }
       }
     },
-    "Move credentials and transaction history": {
+    "Credentials and history": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nachweise und Transaktionsverlauf übertragen"
+            "value": "Nachweise und Verlauf"
+          }
+        }
+      }
+    },
+    "Signing key recovery": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaturschlüssel wiederherstellen"
+          }
+        }
+      }
+    },
+    "From an encrypted file": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus einer verschlüsselten Datei"
+          }
+        }
+      }
+    },
+    "Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Wallet-Datei enthält keinen Signaturschlüssel. Wenn du eine Sicherung hast, wähle sie aus, bevor du einen neuen Schlüssel erstellst."
           }
         }
       }

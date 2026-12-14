@@ -182,3 +182,4 @@
 
 "Pay %@ %@" = "%@ %@ bezahlen";
 "Pay €%@" = "%@ € bezahlen";
+"Signing key recovery" = "Signaturschlüssel wiederherstellen";

@@ -428,7 +428,7 @@ internal class WalletVisualScenarios(
         val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
         content {
             id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(WalletVisualFixtures.keySetup, null,
-                { _, _ -> }, {}, {}, {}, onImport = {}, providerSetup = WalletDemoProviderSetup(preset))
+                { _, _ -> }, {}, {}, {}, migration = { _, _ -> }, providerSetup = WalletDemoProviderSetup(preset))
         }
         onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains("No Wallet Provider")
         onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
@@ -600,7 +600,7 @@ internal class WalletVisualScenarios(
                 onChoose = { _, _ -> }, onResume = {}, onCancel = {}, onRefresh = {},
                 biometricAvailability = if (unavailable) DemoBiometricAvailability.Unavailable else DemoBiometricAvailability.Available,
                 biometricKind = unavailableBiometric,
-                onImport = {}, providerSetup = WalletDemoProviderSetup(null))
+                migration = { _, _ -> }, providerSetup = WalletDemoProviderSetup(null))
         }
         if (page != "summary" && !unavailable) {
             onNodeWithTag("wallet.keySetupEdit.${page.replaceFirstChar { it.uppercase() }}").performClick()

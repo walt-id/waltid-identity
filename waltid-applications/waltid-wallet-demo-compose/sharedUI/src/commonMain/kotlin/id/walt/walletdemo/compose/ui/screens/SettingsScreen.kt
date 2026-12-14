@@ -177,7 +177,7 @@ internal fun SettingsScreen(
                                         if (migration != null) {
                                             WalletNavigationRow(stringResource(Res.string.migration_title), { open(SettingsDestination.ImportExport) },
                                                 Modifier.testTag("wallet.settingsMigration"), summary = stringResource(Res.string.migration_summary),
-                                                icon = { SettingsSymbol(Res.drawable.settings_import) })
+                                                icon = { SettingsSymbol(Res.drawable.settings_transfer) })
                                             SettingsDivider()
                                         }
                                         WalletNavigationRow(stringResource(Res.string.credential_status_title),

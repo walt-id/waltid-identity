@@ -1,6 +1,8 @@
 <resources>
     <string name="migration_title">Import and export</string>
-    <string name="migration_summary">Move credentials and transaction history</string>
+    <string name="migration_summary">Credentials and history</string>
+    <string name="migration_import_summary">From an encrypted file</string>
+    <string name="migration_key_notice">Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.</string>
     <string name="migration_export">Export wallet data</string>
     <string name="migration_import">Import wallet data</string>
     <string name="migration_open">Choose file</string>

@@ -1,6 +1,8 @@
 <resources>
     <string name="migration_title">Import und Export</string>
-    <string name="migration_summary">Nachweise und Transaktionsverlauf übertragen</string>
+    <string name="migration_summary">Nachweise und Verlauf</string>
+    <string name="migration_import_summary">Aus einer verschlüsselten Datei</string>
+    <string name="migration_key_notice">Die Wallet-Datei enthält keinen Signaturschlüssel. Wenn du eine Sicherung hast, wähle sie aus, bevor du einen neuen Schlüssel erstellst.</string>
     <string name="migration_export">Wallet-Daten exportieren</string>
     <string name="migration_import">Wallet-Daten importieren</string>
     <string name="migration_open">Datei auswählen</string>

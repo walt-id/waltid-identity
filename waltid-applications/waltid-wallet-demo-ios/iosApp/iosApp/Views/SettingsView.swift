@@ -26,7 +26,7 @@ struct SettingsView: View {
                         destination = .walletProvider
                     }
                 }
-                SettingsDestinationRow("Import and export", systemImage: "arrow.left.arrow.right", summary: String(localized: "Move credentials and transaction history"),
+                SettingsDestinationRow("Import and export", systemImage: "arrow.left.arrow.right", summary: String(localized: "Credentials and history"),
                     identifier: "wallet.settingsMigration") { destination = .migration }
                 SettingsDestinationRow("Credential status", systemImage: "checkmark.circle", summary: String(localized: "Checks and last-known results"),
                     identifier: "settings-credential-status") {

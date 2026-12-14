@@ -12,7 +12,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.serialization.json.Json
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
+import id.walt.walletdemo.compose.ui.LocalWalletMigration
 import id.walt.walletdemo.compose.ui.LocalWalletVisualPreferences
+import id.walt.walletdemo.compose.ui.WalletMigrationDestination
 import id.walt.walletdemo.compose.ui.components.*
 import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -39,7 +41,7 @@ internal fun IdentitySetupScreen(
     biometricKind: DemoBiometricKind = DemoBiometricKind.Generic,
     providerSetup: WalletDemoProviderSetup? = null,
     onEditProvider: suspend (WalletDemoProviderChoice) -> Boolean = { true },
-    onImport: (() -> Unit)? = null,
+    migration: WalletMigrationDestination? = LocalWalletMigration.current,
 ) {
     var providerChoice by rememberSaveable(stateSaver = providerChoiceSaver) {
         mutableStateOf(providerSetup?.draft ?: WalletDemoProviderChoice.None)
@@ -88,6 +90,12 @@ internal fun IdentitySetupScreen(
     val latestFailedConfiguration by rememberUpdatedState(failedConfiguration)
     val latestSelectedConfiguration by rememberUpdatedState(selectedConfiguration)
     val savedPages = rememberSaveableStateHolder()
+    // Keep the setup draft in composition while the import screen owns navigation.
+    var importing by rememberSaveable { mutableStateOf(false) }
+    if (importing && migration != null && setup is WalletDemoIdentitySetup.Choose) {
+        migration(true) { importing = false }
+        return
+    }
     val reduceMotion = LocalWalletVisualPreferences.current.reduceMotion
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val pages = listOf(IdentitySetupPage.Summary.name) + if (page == IdentitySetupPage.Summary) emptyList() else listOf(page.name)
@@ -197,15 +205,14 @@ internal fun IdentitySetupScreen(
                                                 }
                                             }
                                         }
-                                        if (onImport != null) WalletSection {
-                                            WalletNavigationRow(stringResource(Res.string.migration_import), onImport,
-                                                Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
-                                                summary = stringResource(Res.string.migration_summary),
-                                                icon = { SettingsSymbol(Res.drawable.settings_import) })
-                                        }
                                     } else if (!refreshing) {
                                         Text(intendedApproval?.title ?: stringResource(Res.string.setup_no_options))
                                         setup.recoveryUnavailableReasons.distinct().forEach { SettingsNotice(it) }
+                                    }
+                                    if (migration != null) WalletSection(footer = stringResource(Res.string.migration_key_notice)) {
+                                        WalletNavigationRow(stringResource(Res.string.migration_import), { importing = true },
+                                            Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
+                                            summary = stringResource(Res.string.migration_import_summary))
                                     }
                                     if (!refreshing && !canCreate) {
                                         if (biometricAvailability != DemoBiometricAvailability.Available)
