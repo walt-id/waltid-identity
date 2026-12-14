@@ -12,6 +12,7 @@ import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.status.msoStatusTrustPoint
+import id.walt.credentials.status.StatusProtocol
 import id.walt.credentials.keyresolver.JwtKeyResolutionSource
 import id.walt.credentials.keyresolver.ResolvedJwtVerificationKey
 import id.walt.credentials.signatures.CoseCredentialSignature
@@ -77,9 +78,10 @@ fun msoStatusListSignerAuthorizer(trustStore: X509CertificateTrustStore): Status
 internal suspend fun authorizeMsoStatusListSigner(
     request: StatusListSignerAuthorizationRequest,
     authorizer: StatusListSignerAuthorizer?,
+    profile: StatusProtocol = StatusProtocol.ISO_MSO_STATUS_LIST,
 ) {
     val mdoc = request.referencedCredential as? MdocsCredential ?: error("MSO profile requires an mdoc")
-    val explicitBytes = mdoc.msoStatusTrustPoint()
+    val explicitBytes = mdoc.msoStatusTrustPoint(profile)
     val explicit = explicitBytes?.let { requireNotNull(parseCertificate(it)) { "Invalid MSO trust point" } }
     val credentialChain = referencedCredentialCertificateChain(mdoc).mapNotNull { decodeCertificateDer(it)?.let(::parseCertificate) }
     val anchor = explicit ?: credentialChain.getOrNull(1)

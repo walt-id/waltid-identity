@@ -77,7 +77,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
         val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
         try {
             PrivateNetworkGuardSettings.allowLoopback = true
-            for (identifierList in listOf(false)) {
+            for (identifierList in listOf(false, true)) {
                 StatusListTestServer(if (identifierList) "application/identifierlist+cwt" else "application/statuslist+cwt").use { server ->
                     val identifier = byteArrayOf(1)
                     fun status(certificate: ByteArray? = null) = if (identifierList)

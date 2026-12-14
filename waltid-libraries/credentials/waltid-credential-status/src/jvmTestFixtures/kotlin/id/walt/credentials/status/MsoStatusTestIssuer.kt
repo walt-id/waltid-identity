@@ -28,8 +28,9 @@ import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.mdoc.issuance.MdocIssuer
-import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.document.IssuerSigned
+import id.walt.mdoc.objects.document.Document
+import kotlinx.serialization.builtins.ByteArraySerializer
 import id.walt.mdoc.objects.mso.Status
 import id.walt.policies2.vc.policies.status.model.IETFStatusContent
 import id.walt.statuslist.codec.TokenStatusListCodec
@@ -44,7 +45,6 @@ import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborString
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.decodeFromByteArray
-import kotlinx.serialization.builtins.ByteArraySerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
@@ -83,7 +83,12 @@ class MsoStatusTestIssuer private constructor(
         }
     }
 
-    suspend fun credential(status: Status, includeCa: Boolean = true, statusListCertificate: ByteArray? = null): MdocsCredential {
+    suspend fun credential(
+        status: Status,
+        includeCa: Boolean = true,
+        extraStatusMembers: Map<String, CborElement> = emptyMap(),
+        statusListCertificate: ByteArray? = null,
+    ): MdocsCredential {
         val holderKey = (issuerKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey()
         val docType = "org.iso.18013.5.1.mDL"
         var issuerSigned = MdocIssuer.issueUniversal(
@@ -93,14 +98,17 @@ class MsoStatusTestIssuer private constructor(
             data = MdocIssuer.MdocUniversalIssuanceData(mapOf("org.iso.18013.5.1" to buildJsonObject { put("family_name", "Example") })),
             validFrom = at, validUntil = at + 1.hours, signedAt = at, status = status,
         )
-        if (statusListCertificate != null) {
-            // This optional DIS field is absent from the published MSO model. Include it in the signed bytes.
-            val mso = issuerSigned.issuerAuth.decodeIsoPayload<CborMap>()
-            val statusFields = mso.getValue(CborString("status")) as CborMap
-            val listFields = statusFields.getValue(CborString("status_list")) as CborMap
-            val signedMso = CborMap(mso + (CborString("status") to CborMap(statusFields +
-                (CborString("status_list") to CborMap(listFields +
-                    (CborString("certificate") to CborByteString(statusListCertificate)))))))
+        if (extraStatusMembers.isNotEmpty() || statusListCertificate != null) {
+            // These optional DIS fields are absent from the published MSO model. Include them in the signed bytes.
+            val mso = issuerSigned.decodeMobileSecurityObjectCbor()
+            var statusFields = (mso.getValue(CborString("status")) as CborMap).toMap() +
+                extraStatusMembers.mapKeys { CborString(it.key) }
+            if (statusListCertificate != null) {
+                val listFields = statusFields.getValue(CborString("status_list")) as CborMap
+                statusFields = statusFields + (CborString("status_list") to CborMap(listFields +
+                    (CborString("certificate") to CborByteString(statusListCertificate))))
+            }
+            val signedMso = CborMap(mso + (CborString("status") to CborMap(statusFields)))
             val msoBytes = coseCompliantCbor.encodeToByteArray(CborElement.serializer(), signedMso)
             val issuerAuth = CoseSign1.createAndSign(
                 protectedHeaders = coseCompliantCbor.decodeFromByteArray<CoseHeaders>(issuerSigned.issuerAuth.protected),
