@@ -1,5 +1,7 @@
 package id.walt.wallet2.handlers
 
+import id.walt.errors.ClientFacingError
+import id.walt.errors.HttpStatusError
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import kotlinx.coroutines.NonCancellable
@@ -16,7 +18,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.minutes
-import id.walt.wallet2.status.CredentialStatusReviewChangedException
 
 /** Why a reviewed preview session can no longer be used. */
 public enum class PreviewSessionFailureReason {
@@ -34,7 +35,14 @@ public enum class PreviewSessionFailureReason {
 public class PreviewSessionException(
     public val reason: PreviewSessionFailureReason,
     message: String,
-) : IllegalStateException(message)
+) : IllegalStateException(message), HttpStatusError, ClientFacingError {
+    override val status: Int
+        get() = when (reason) {
+            PreviewSessionFailureReason.CONSUMED, PreviewSessionFailureReason.IN_USE -> 409
+            PreviewSessionFailureReason.CAPACITY_EXCEEDED -> 503
+            else -> 404
+        }
+}
 
 /**
  * Small process-local storage primitive for resolved previews.
@@ -163,9 +171,10 @@ public class PreviewSessionStore<T>(
     suspend fun <R> useOnce(walletId: String, id: String, validate: (T) -> Unit = {}, block: suspend (T) -> R): R =
         use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true, validate = validate, block = block)
 
-    internal suspend fun <R> useStatusReviewedOnce(walletId: String, id: String, block: suspend (T) -> R): R =
-        use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true,
-            retainOnFailure = { it is CredentialStatusReviewChangedException }, block = block)
+    internal suspend fun <R> useForSubmission(
+        walletId: String, id: String, validate: (T) -> Unit, retainOnFailure: (Throwable) -> Boolean, block: suspend (T) -> R,
+    ): R = use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true,
+        validate = validate, retainOnFailure = retainOnFailure, block = block)
 
     private suspend fun <R> use(
         walletId: String,

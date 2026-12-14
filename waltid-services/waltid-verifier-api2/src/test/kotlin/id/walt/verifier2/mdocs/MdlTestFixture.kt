@@ -2,6 +2,12 @@
 
 package id.walt.verifier2.mdocs
 
+import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.profile.EtsiPidProviderX509CertificateProfile.profileEtsiPidProviderCertificate
+import id.walt.crypto2.algorithms.SignatureAlgorithm
+import id.walt.crypto2.algorithms.DigestAlgorithm
+import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
 import id.walt.cose.CoseCertificate
 import id.walt.cose.CoseHeaders
 import id.walt.cose.CoseSign1
@@ -84,15 +90,26 @@ internal val MDL_FIXTURE_MSO_VALIDITY = 30.days
  * [credentialData] - `docType` plus one object per namespace, as `MdocsCredential.credentialData`
  * holds it - as a wallet credential signed by the fixture document signer and bound to [HOLDER_JWK].
  */
-internal fun mdlFixtureCredential(credentialData: String): MdocsCredential = runBlocking {
+internal fun mdlFixtureCredential(credentialData: String, pidSigner: Boolean = false): MdocsCredential = runBlocking {
     val data = Json.decodeFromString<JsonObject>(credentialData)
     val docType = data.getValue("docType").jsonPrimitive.content
     val now = Clock.System.now()
     val documentSignerKey = restoreCrypto2Key(MdlFixtureResources.read("private.jwk.json"), "mdl-fixture-ds")
+    val signerCertificate = if (pidSigner) {
+        X509CertificateUtil.createSelfSignedCertificate(documentSignerKey,
+            SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)) {
+            validity = X509Certificate.Validity(now - 1.days, now + 365.days)
+            profileEtsiPidProviderCertificate(
+                subjectDn = "CN=PID test signer,O=Test,OrganizationIdentifier=VATAT-U12345678,C=AT",
+                certificatePolicyOids = listOf("0.4.0.194112.1.1"),
+                ocspResponderUri = "https://example.com/ocsp",
+            )
+        }.encodedDer.toByteArray()
+    } else MDL_FIXTURE_X5C.decodeFromBase64()
     val issuerSigned = MdocIssuer.issueUniversal(
         issuerKey = documentSignerKey,
         signatureAlgorithm = documentSignerKey.spec.defaultCoseSignatureAlgorithm(),
-        issuerCertificate = listOf(CoseCertificate(MDL_FIXTURE_X5C.decodeFromBase64())),
+        issuerCertificate = listOf(CoseCertificate(signerCertificate)),
         holderKey = (KeyManager.resolveSerializedKey(HOLDER_SERIALIZED_KEY) as JWKKey).getPublicKey().getCosePublicKey(),
         docType = docType,
         data = MdocIssuer.MdocUniversalIssuanceData(

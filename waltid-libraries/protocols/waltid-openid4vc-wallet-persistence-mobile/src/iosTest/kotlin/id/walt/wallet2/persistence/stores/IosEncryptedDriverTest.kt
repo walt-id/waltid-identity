@@ -19,6 +19,40 @@ import kotlin.uuid.Uuid
 
 class IosEncryptedDriverTest {
     @Test
+    fun requiredDidDatabaseIsRejectedBeforeItsInventoryMigration() {
+        val name = "ios_required_did_wallet_${Uuid.random()}"
+        val factory = DriverFactory()
+        val key = DatabaseEncryptionKey(name, ByteArray(32) { it.toByte() })
+        try {
+            val driver = factory.createEncryptedDriver(name, key)
+            try {
+                // Recreate the required-DID schema that preceded the inventory migration.
+                for (event in listOf("insert", "update", "delete")) {
+                    driver.execute(null, "DROP TRIGGER invalidate_inventory_on_$event", 0)
+                }
+                driver.execute(null, "DROP TABLE credential_inventory", 0)
+                driver.execute(null, "DROP TABLE wallet_active_identity", 0)
+                driver.execute(null, """CREATE TABLE wallet_active_identity (
+                    wallet_id TEXT NOT NULL PRIMARY KEY, identity_id TEXT NOT NULL,
+                    key_id TEXT NOT NULL, did TEXT NOT NULL
+                )""", 0)
+                driver.execute(null, "PRAGMA user_version = 4", 0)
+            } finally {
+                driver.close()
+            }
+
+            val failure = assertFailsWith<WalletPersistenceException.RequiredHolderDidDatabase> {
+                factory.createEncryptedDriver(name, key).close()
+            }
+            assertTrue(failure.message.orEmpty().contains("fresh wallet"))
+            // The maintenance opener only accepts the current inventory schema.
+            assertNull(factory.openExistingEncryptedDriver(name, factory.existingLocation(), key, name))
+        } finally {
+            factory.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun maintenanceRefusesMissingOrWronglyKeyedFilesAndUsesTheExistingSchema() {
         val name = "ios_existing_wallet_${Uuid.random()}"
         val factory = DriverFactory()

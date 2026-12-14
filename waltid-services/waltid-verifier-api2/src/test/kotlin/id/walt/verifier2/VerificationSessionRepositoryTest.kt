@@ -535,6 +535,7 @@ class VerificationSessionRepositoryTest {
     @Test
     fun `verification outages keep 503 without exposing internal details`() = testApplication {
         var cleanupCalls = 0
+        val errorId = kotlin.uuid.Uuid.random()
         application {
             install(ContentNegotiation) { json() }
             routing {
@@ -542,7 +543,7 @@ class VerificationSessionRepositoryTest {
                     call.respondHandleDirectPostResponse(
                         verificationSession = session("outage"),
                         updateSessionCallback = { _, _, _ ->
-                            throw PresentationVerificationUnavailableException("PRIVATE database failure")
+                            throw PresentationVerificationUnavailableException(errorId, IllegalStateException("PRIVATE database failure"))
                         },
                         failSessionCallback = { _, _, _ -> error("unused") },
                         beforeRespond = { _: Boolean -> cleanupCalls++ },
@@ -559,6 +560,7 @@ class VerificationSessionRepositoryTest {
             Json.parseToJsonElement("""{"error":"temporarily_unavailable","error_description":"Verification temporarily unavailable"}"""),
             Json.parseToJsonElement(response.bodyAsText()),
         )
+        assertEquals(errorId.toString(), response.headers["X-Error-Id"])
         assertEquals(1, cleanupCalls)
     }
 

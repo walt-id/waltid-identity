@@ -22,7 +22,6 @@ private class MockDemoWallet : DemoWallet {
     override suspend fun startIssuance(
         offerUrl: String,
         redirectUri: String,
-        did: String?,
     ): WalletDemoIssuanceSession = WalletDemoIssuanceSession(
         id = "mock-issuance-session",
         grant = WalletDemoIssuanceGrant.PreAuthorizedCode,
@@ -162,14 +161,15 @@ private class MockDemoWallet : DemoWallet {
             ),
         )
 
-    override suspend fun submitPresentation(
+    override suspend fun submitStatusReviewedPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
-        paymentConsentRevision: String?,
-    ): WalletDemoOperationResult =
-        WalletDemoOperationResult.Success("Mock presentation sent")
+        reviewedStatus: Map<String, String>, paymentConsentRevision: String?, statusReviewEpoch: Long?,
+    ): WalletDemoOperationResult {
+        credentialStatusSnapshot().requireReviewed(selectedCredentialOptions, reviewedStatus, statusReviewEpoch)
+        return WalletDemoOperationResult.Success("Mock presentation sent")
+    }
 
     override suspend fun rejectPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,
