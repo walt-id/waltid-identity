@@ -44,10 +44,9 @@ final class WalletE2EUI {
         }
         app.launch()
 
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         XCTAssertTrue(pinInput.waitForExistence(timeout: 10), "PIN input not found after relaunch")
         XCTAssertFalse(app.staticTexts["Step 1 of 2"].exists, "PIN setup was shown after relaunch")
-        unlockWallet()
+        enterPin()
 
         let readyStatus = waitUntilWalletReady(timeout: walletReadyTimeout)
         XCTAssertEqual(
@@ -56,6 +55,11 @@ final class WalletE2EUI {
             "Persisted PIN did not unlock the wallet, status: \(readyStatus ?? "nil")"
         )
     }
+
+    // Compose reuses the editor for both steps. Let XCTest wait on its current tag
+    // without probing each possible UIKit field type during startup.
+    var pinInput: XCUIElement { app.descendants(matching: .any)["wallet.pinInput"] }
+    var pinConfirmationInput: XCUIElement { app.descendants(matching: .any)["wallet.pinConfirmationInput"] }
 
     func textInput(identifier: String, fallbackLabel: String) -> XCUIElement {
         firstExisting([
@@ -157,9 +161,8 @@ final class WalletE2EUI {
             return
         }
 
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         if pinInput.waitForExistence(timeout: 2) {
-            unlockWallet()
+            enterPin()
             XCTAssertEqual(waitUntilWalletReady(timeout: 60), "Wallet ready")
         }
     }
@@ -376,12 +379,15 @@ final class WalletE2EUI {
     }
 
     func unlockWallet() {
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         guard pinInput.waitForExistence(timeout: 10) else { return }
+        enterPin()
+    }
+
+    private func enterPin() {
         let creating = app.staticTexts["Step 1 of 2"].exists
         replaceText(in: pinInput, value: pin, dismiss: false)
         if creating {
-            let confirmation = textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+            let confirmation = pinConfirmationInput
             XCTAssertTrue(confirmation.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertFalse(pinInput.exists, "Choose and Confirm must be separate screens")
             replaceText(in: confirmation, value: pin, dismiss: false)

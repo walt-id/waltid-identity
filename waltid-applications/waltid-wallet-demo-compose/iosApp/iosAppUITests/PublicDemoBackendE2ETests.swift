@@ -344,7 +344,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         app.launchEnvironment = isolatedWalletEnvironment()
         app.launch()
         let ui = WalletE2EUI(app: app)
-        XCTAssertTrue(ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN").waitForExistence(timeout: 10))
+        XCTAssertTrue(ui.pinInput.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "pin-keyboard-on-cold-launch"; capture.lifetime = .keepAlways; add(capture)
@@ -356,12 +356,12 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let environment = isolatedWalletEnvironment()
         configurePinOnlyProfile(app, environment: environment)
         app.launch()
-        let input = ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
+        let input = ui.pinInput
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Step 1 of 2"].exists)
         assertPinKeyboardAboveAction(app)
         input.typeText("1234") // No tap: the screen owns focus.
-        let confirmation = ui.textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+        let confirmation = ui.pinConfirmationInput
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         confirmation.typeText("123")
@@ -401,13 +401,13 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         ui.tapButton(identifier: "wallet.settingsWalletAccess", fallbackLabel: "Wallet access")
         ui.tapButton(identifier: "wallet.settingsChangePin", fallbackLabel: "Change PIN")
-        let input = ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
+        let input = ui.pinInput
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         input.typeText("1234")
         XCTAssertTrue(app.staticTexts["Choose a new PIN"].waitForExistence(timeout: 10))
         input.typeText("5678")
-        let confirmation = ui.textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+        let confirmation = ui.pinConfirmationInput
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         confirmation.typeText("5678")
@@ -454,7 +454,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
             // and resumes with an explicit choice after the saved PIN is verified.
             app.terminate()
             app.launch()
-            let input = ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
+            let input = ui.pinInput
             XCTAssertTrue(input.waitForExistence(timeout: 10))
             XCTAssertFalse(app.staticTexts["Step 1 of 2"].exists)
             input.typeText("1234")
@@ -760,7 +760,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wallet.settingsReset"].exists)
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")
         ui.tapButton(identifier: "wallet.settingsResetConfirm", fallbackLabel: "Reset")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.pinInput"].waitForExistence(timeout: 30))
+        XCTAssertTrue(ui.pinInput.waitForExistence(timeout: 30))
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
         XCTAssertTrue(next.waitForExistence(timeout: 30))
@@ -842,7 +842,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")
         ui.tapButton(identifier: "wallet.settingsResetConfirm", fallbackLabel: "Reset")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.pinInput"].waitForExistence(timeout: 30))
+        XCTAssertTrue(ui.pinInput.waitForExistence(timeout: 30))
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
