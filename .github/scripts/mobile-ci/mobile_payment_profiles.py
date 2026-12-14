@@ -1,6 +1,7 @@
 """Serve one live payment-profile snapshot on loopback for an Android or iOS simulator run."""
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 import subprocess
@@ -36,7 +37,8 @@ def run_android(command, host_port):
     return test_status or cleanup_status
 
 
-def main(command, platform):
+@contextmanager
+def serve_profiles():
     request = Request(
         "https://wallet2.demo.walt.id/transaction-data-profiles",
         headers={"Accept": "application/json"},
@@ -62,21 +64,21 @@ def main(command, platform):
         worker = Thread(target=server.serve_forever)
         worker.start()
         try:
-            if platform == "ios":
-                url = f"http://127.0.0.1:{server.server_port}/transaction-data-profiles"
-                env = {**os.environ, "TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL": url}
-                return subprocess.run(command, env=env).returncode
-            return run_android(command, server.server_port)
+            yield server.server_port
         finally:
             server.shutdown()
             worker.join()
 
 
+def main(command):
+    with serve_profiles() as port:
+        return run_android(command, port)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=("android", "ios"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if not args.command:
         parser.error("missing test command")
-    sys.exit(main(args.command, args.platform))
+    sys.exit(main(args.command))

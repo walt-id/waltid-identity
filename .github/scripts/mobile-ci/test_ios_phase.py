@@ -120,6 +120,12 @@ class IosPhaseTest(unittest.TestCase):
             with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "identity").symlink_to(SCRIPT.parents[3], target_is_directory=True)
+                # The action runs in a child interpreter. Stub only the upstream HTTPS catalogue.
+                (root / "sitecustomize.py").write_text(
+                    "import io, urllib.request, unittest.mock\n"
+                    "urllib.request.build_opener = unittest.mock.Mock()\n"
+                    "urllib.request.build_opener.return_value.open.return_value = io.BytesIO(b'[{}]')\n"
+                )
                 body = action.read_text().split(f"      id: {step}\n", 1)[1]
                 script = textwrap.dedent(body.split("      run: |\n", 1)[1].split("\n    - name:", 1)[0])
                 script = script.replace("${{ github.workspace }}", directory).replace(
@@ -137,7 +143,7 @@ class IosPhaseTest(unittest.TestCase):
                 (root / "xcodebuild").write_text("#!/bin/sh\ntouch ready\nexec sleep 30\n")
                 for tool in ("xcrun", "xcodebuild"):
                     (root / tool).chmod(0o755)
-                env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
+                env = {**os.environ, "PYTHONPATH": directory, "PATH": directory + os.pathsep + os.environ["PATH"],
                        "TEST_PRODUCTS_ARTIFACT": "", "XCODE_TEST_DIAGNOSTICS": "never"}
                 process = subprocess.Popen(["bash", "-ec", script], cwd=root, env=env)
                 try:

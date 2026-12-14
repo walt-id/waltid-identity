@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 
+from mobile_payment_profiles import serve_profiles
 from verify_test_results import NATIVE_RECOVERY_SKIPS
 
 
@@ -102,20 +103,24 @@ def run_demo(demo, device, os_version, args):
         try:
             subprocess.run(simctl + ["bootstatus", simulator, "-b"], check=True)
             return subprocess.run(["xcodebuild", *args, "-destination", f"platform=iOS Simulator,id={simulator}",
-                                   "-resultBundlePath", bundle]).returncode
+                                   "-resultBundlePath", bundle], env=env).returncode
         finally:
             subprocess.run(simctl + ["delete", simulator], check=True)
 
-    status = attempt()
-    if status != 65 or args[0] != "test-without-building" or not can_retry(bundle, demo):
-        return status
+    # Keep one snapshot across startup recovery and unwind both resources on SIGTERM.
+    with serve_profiles() as port:
+        url = f"http://127.0.0.1:{port}/transaction-data-profiles"
+        env = {**os.environ, "TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL": url}
+        status = attempt()
+        if status != 65 or args[0] != "test-without-building" or not can_retry(bundle, demo):
+            return status
 
-    # Keep the first bundle outside JUnit discovery. The complete rerun must pass normal reporting.
-    first = Path(os.environ["RUNNER_TEMP"]) / "ios-startup" / demo / "First.xcresult"
-    first.parent.mkdir(parents=True, exist_ok=False)
-    shutil.move(bundle, first)
-    print("XCTest stalled loading Accessibility before UI tests. Retrying once on a fresh simulator.", flush=True)
-    return attempt()
+        # Keep the first bundle outside JUnit discovery. The complete rerun must pass normal reporting.
+        first = Path(os.environ["RUNNER_TEMP"]) / "ios-startup" / demo / "First.xcresult"
+        first.parent.mkdir(parents=True, exist_ok=False)
+        shutil.move(bundle, first)
+        print("XCTest stalled loading Accessibility before UI tests. Retrying once on a fresh simulator.", flush=True)
+        return attempt()
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -5,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.request import urlopen
 
 import run_ios_demo as runner
 
@@ -18,6 +20,7 @@ class DemoRecoveryTest(unittest.TestCase):
         os.chdir(self.root)
         self.statuses = [65, 0]
         self.builds = []
+        self.profile_urls = []
         self.deleted = []
         self.args = ["test-without-building", "-testProductsPath", "native.xctestproducts", "-skip-testing:Excluded"]
         name = "iosAppUITests-Runner (42) encountered an error"
@@ -45,6 +48,10 @@ class DemoRecoveryTest(unittest.TestCase):
 
     def execute(self, command, **kwargs):
         if command[0] == "xcodebuild":
+            url = kwargs["env"]["TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL"]
+            self.profile_urls.append(url)
+            with urlopen(url, timeout=5) as response:
+                self.assertEqual(response.read(), b'[{"type":"example"}]')
             bundle = Path(command[command.index("-resultBundlePath") + 1])
             bundle.mkdir()
             self.builds.append(command)
@@ -60,10 +67,20 @@ class DemoRecoveryTest(unittest.TestCase):
         else:
             self.assertEqual(command[2], "bootstatus")
 
-    def run_demo(self):
+    def run_demo(self, demo="native"):
         with patch.dict(os.environ, RUNNER_TEMP=str(self.root / "temp")), \
-                patch.object(subprocess, "check_output", self.output), patch.object(subprocess, "run", self.execute):
-            return runner.run_demo("native", "iPhone 17", "27.0", self.args)
+                patch.object(subprocess, "check_output", self.output), patch.object(subprocess, "run", self.execute), \
+                patch("mobile_payment_profiles.build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(b'[{"type":"example"}]')
+            result = runner.run_demo(demo, "iPhone 17", "27.0", self.args)
+            opener.return_value.open.assert_called_once()
+            return result
+
+    def test_compose_uses_one_live_catalogue_across_attempts(self):
+        self.assertEqual(self.run_demo("compose"), 0)
+        self.assertEqual(len(self.profile_urls), 2)
+        self.assertEqual(self.profile_urls[0], self.profile_urls[1])
+        self.assertEqual(self.deleted, ["sim0", "sim1"])
 
     def test_reuses_products_and_selectors_on_new_device_and_preserves_both_results(self):
         self.unit.update(result="Skipped", nodeIdentifier="WalletIdentityRecoveryIntegrationTests/"
