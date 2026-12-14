@@ -68,7 +68,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
             let offer = try await EudiOfferFlow(client: WalletE2EClient()).generate()
             ui.openWalletLink(offer.offerUrl)
             XCTAssertTrue(ui.waitForOfferReview(timeout: credentialOperationTimeout), app.debugDescription)
-            let input = ui.textInput(identifier: "wallet.txCodeInput", fallbackLabel: "Transaction code")
+            let input = ui.txCodeInput
             XCTAssertTrue(input.waitForExistence(timeout: 20))
             ui.replaceText(in: input, value: offer.txCode)
             ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
@@ -304,7 +304,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.openDeepLink(offer.offerUrl)
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].waitForExistence(timeout: credentialOperationTimeout), app.debugDescription)
 
-        let txCodeInput = ui.textInput(identifier: "wallet.txCodeInput", fallbackLabel: "Transaction code")
+        let txCodeInput = ui.txCodeInput
         guard txCodeInput.waitForExistence(timeout: 20) else {
             XCTFail("Transaction-code input did not appear in offer review")
             return

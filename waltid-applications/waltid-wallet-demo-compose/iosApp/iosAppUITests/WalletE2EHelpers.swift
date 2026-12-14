@@ -60,31 +60,8 @@ final class WalletE2EUI {
     // without probing each possible UIKit field type during startup.
     var pinInput: XCUIElement { app.descendants(matching: .any)["wallet.pinInput"] }
     var pinConfirmationInput: XCUIElement { app.descendants(matching: .any)["wallet.pinConfirmationInput"] }
-
-    func textInput(identifier: String, fallbackLabel: String) -> XCUIElement {
-        firstExisting([
-            app.textFields[identifier],
-            app.secureTextFields[identifier],
-            app.textViews[identifier],
-            app.textFields[fallbackLabel],
-            app.secureTextFields[fallbackLabel],
-            app.textViews[fallbackLabel],
-        ])
-    }
-
-    func waitForTextInput(
-        identifier: String,
-        fallbackLabel: String,
-        timeout: TimeInterval
-    ) -> XCUIElement? {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let input = textInput(identifier: identifier, fallbackLabel: fallbackLabel)
-            if input.exists { return input }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        return nil
-    }
+    var scanInput: XCUIElement { app.descendants(matching: .any)["wallet.scanInput"] }
+    var txCodeInput: XCUIElement { app.descendants(matching: .any)["wallet.txCodeInput"] }
 
     func button(identifier: String, fallbackLabel: String) -> XCUIElement {
         firstExisting([
@@ -167,18 +144,6 @@ final class WalletE2EUI {
         }
     }
 
-    func waitForTextInputValue(identifier: String, fallbackLabel: String, value: String, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let input = textInput(identifier: identifier, fallbackLabel: fallbackLabel)
-            if input.exists, input.value as? String == value {
-                return true
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        }
-        return false
-    }
-
     func returnToWallet() {
         dismissKeyboard()
         let home = app.buttons["wallet.scanButton"]
@@ -218,7 +183,7 @@ final class WalletE2EUI {
         returnToWallet()
         tapButton(identifier: "wallet.scanButton", fallbackLabel: "Scan QR code")
         tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
-        replaceText(in: textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request"), value: value)
+        replaceText(in: scanInput, value: value)
         tapButton(identifier: "wallet.scanContinue", fallbackLabel: "Continue")
     }
 

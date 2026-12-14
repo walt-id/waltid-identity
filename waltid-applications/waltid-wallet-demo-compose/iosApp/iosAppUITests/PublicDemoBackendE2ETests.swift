@@ -57,7 +57,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
         // A malformed inline offer reaches the local parser without an issuer request.
         let offer = "openid-credential-offer://?credential_offer=%7B%7D"
-        ui.replaceText(in: ui.textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request"), value: offer)
+        ui.replaceText(in: ui.scanInput, value: offer)
         ui.tapButton(identifier: "wallet.scanContinue", fallbackLabel: "Continue")
         let failure = ui.waitForStatus(prefixes: ["Receive failed"], timeout: 10)
         XCTAssertNotNil(failure, "A single Continue activation must reach the offer parser")
@@ -82,7 +82,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
             let offer = try await EudiOfferFlow(client: WalletE2EClient()).generate()
             ui.openWalletLink(offer.offerUrl)
             XCTAssertTrue(ui.waitForOfferReview(timeout: credentialOperationTimeout), app.debugDescription)
-            guard let input = ui.waitForTextInput(identifier: "wallet.txCodeInput", fallbackLabel: "Transaction code", timeout: 20) else {
+            let input = ui.txCodeInput
+            guard input.waitForExistence(timeout: 20) else {
                 XCTFail("EUDI offer did not show its transaction-code input")
                 return
             }
@@ -178,7 +179,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed,
             "Nearby choices did not return to the compact position y=\(compactTop)")
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists)
         captureHost("Nearby options return")
         ui.tapButton(identifier: "wallet.proximityCancelButton", fallbackLabel: "Close nearby sharing")
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
@@ -210,7 +211,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         }
         XCTAssertFalse(app.buttons["wallet.scanContinue"].exists)
         ui.tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
-        let input = ui.textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request")
+        let input = ui.scanInput
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         ui.replaceText(in: input, value: "openid4vp://fixture", dismiss: false)
@@ -232,11 +233,13 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let keyboardHidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [keyboardHidden], timeout: 5), .completed)
         ui.tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
-        XCTAssertTrue(ui.waitForTextInputValue(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request",
-            value: "openid4vp://fixture", timeout: 5))
+        let restoredDraft = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND value == %@", "openid4vp://fixture"), object: input
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredDraft], timeout: 5), .completed)
         ui.tapButton(identifier: "wallet.flowBack", fallbackLabel: "Close scanner")
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists)
     }
 
     func testScheduledPaymentReviewAgainstPublicDemo() async throws {
@@ -552,7 +555,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         )
 
         XCTAssertTrue(presentationDone.exists, "The touched sharing result must remain open until Done")
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists)
         captureHost("Sharing result")
         ui.tapButton(identifier: "wallet.presentationDone", fallbackLabel: "Done")
         assertHome(app)
@@ -567,7 +570,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
     private func assertHome(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists,
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists,
             "Completion must return Home, not the legacy request form")
         XCTAssertFalse(app.buttons["wallet.presentationSubmitButton"].exists)
     }
@@ -596,11 +599,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
         ui.openDeepLink(offer.offerUrl)
 
-        guard let txCodeInput = ui.waitForTextInput(
-            identifier: "wallet.txCodeInput",
-            fallbackLabel: "Transaction code",
-            timeout: 20
-        ) else {
+        let txCodeInput = ui.txCodeInput
+        guard txCodeInput.waitForExistence(timeout: 20) else {
             let status = ui.waitForStatus(
                 prefixes: ["Receive failed", "Bootstrap failed", "Wallet ready"],
                 timeout: 1

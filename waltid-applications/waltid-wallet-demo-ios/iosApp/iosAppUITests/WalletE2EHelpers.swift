@@ -196,16 +196,10 @@ final class WalletE2EUI {
         return false
     }
 
-    func textInput(identifier: String, fallbackLabel: String) -> XCUIElement {
-        firstExisting([
-            app.textFields[identifier],
-            app.secureTextFields[identifier],
-            app.textViews[identifier],
-            app.textFields[fallbackLabel],
-            app.secureTextFields[fallbackLabel],
-            app.textViews[fallbackLabel],
-        ])
-    }
+    var pinInput: XCUIElement { app.secureTextFields["wallet.pinInput"] }
+    var pinConfirmationInput: XCUIElement { app.secureTextFields["wallet.pinConfirmationInput"] }
+    var scanInput: XCUIElement { app.textFields["wallet.scanInput"] }
+    var txCodeInput: XCUIElement { app.secureTextFields["wallet.txCodeInput"] }
 
     func tapButton(identifier: String, fallbackLabel: String) {
         let button = firstExisting([
@@ -300,16 +294,16 @@ final class WalletE2EUI {
         tapButton(identifier: "wallet.scanButton", fallbackLabel: "Scan QR code")
         XCTAssertTrue(app.buttons["wallet.scanMode"].waitForExistence(timeout: 10))
         // A simulator may report the camera unavailable; manual entry is then already offered.
-        if !textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request").exists {
+        if !scanInput.exists {
             tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
         }
-        XCTAssertTrue(textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request").waitForExistence(timeout: 10))
+        XCTAssertTrue(scanInput.waitForExistence(timeout: 10))
     }
 
     /// Exercise the same automatic routing as a pasted or scanned user link.
     func openWalletLink(_ value: String) {
         openScanner()
-        replaceText(in: textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request"), value: value)
+        replaceText(in: scanInput, value: value)
         tapButton(identifier: "wallet.scanContinue", fallbackLabel: "Continue")
     }
 
@@ -447,13 +441,12 @@ final class WalletE2EUI {
     }
 
     func unlockWallet() {
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         guard pinInput.waitForExistence(timeout: 10) else { return }
         let creating = app.staticTexts["Step 1 of 2"].exists
         replaceText(in: pinInput, value: pin)
         var submittedInput = pinInput
         if creating {
-            let confirmation = textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+            let confirmation = pinConfirmationInput
             XCTAssertTrue(confirmation.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertFalse(pinInput.exists, "Choose and Confirm must be separate screens")
             replaceText(in: confirmation, value: pin)
