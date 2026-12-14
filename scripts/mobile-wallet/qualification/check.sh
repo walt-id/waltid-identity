@@ -36,6 +36,8 @@ if [[ $1 == demo ]]; then
         "$app:assemblePreviewDebug" "$app:assemblePreviewDebugAndroidTest"
         "$app:assemblePreviewRelease" "$app:checkWalletRuntime")
 else
+    mkdir gradle
+    cp "$root/gradle/libs.versions.toml" gradle/
     cp "$here/settings.gradle.kts" "$here/$1/build.gradle.kts" .
     printf 'android.useAndroidX=true\nsdkVersion=%s\n' "$3" >gradle.properties
     if [[ $1 == android ]]; then

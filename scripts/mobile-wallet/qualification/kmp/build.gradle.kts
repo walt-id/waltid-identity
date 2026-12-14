@@ -1,6 +1,6 @@
 plugins {
-    kotlin("multiplatform") version "2.4.20"
-    id("com.android.kotlin.multiplatform.library") version "9.3.3"
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
 }
 
 val sdk = "id.walt.protocols:waltid-openid4vc-wallet"

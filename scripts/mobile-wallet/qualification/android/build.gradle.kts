@@ -1,11 +1,11 @@
 buildscript {
     dependencies {
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20")
+        classpath(libs.kotlin.gradle.plugin)
     }
 }
 
 plugins {
-    id("com.android.application") version "9.3.3"
+    alias(libs.plugins.android.application)
 }
 
 android {
