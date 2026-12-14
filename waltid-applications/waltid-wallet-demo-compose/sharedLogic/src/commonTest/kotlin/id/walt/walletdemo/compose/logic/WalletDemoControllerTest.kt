@@ -2095,6 +2095,98 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun walletDeletionWaitsForDisposedReviewEvenAfterAnotherRefresh() = runTest {
+        for (replaceRefresh in listOf(false, true)) for (reprovision in listOf(false, true)) {
+            val base = FakeDemoWallet(presentationPreview = statusReviewPreview())
+            val cleaningUp = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var suspendSnapshot = false
+            var replacementRead = false
+            val wallet = object : DemoWallet by base {
+                override suspend fun refreshCredentialStatuses(ids: Set<String>?, force: Boolean) =
+                    WalletDemoStatusRefreshSummary(0, 1, 0, 0)
+
+                override suspend fun credentialStatusSnapshot(): WalletDemoCredentialStatuses {
+                    if (!suspendSnapshot) {
+                        replacementRead = cleaningUp.isCompleted
+                        return base.credentialStatusSnapshot()
+                    }
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cleaningUp.complete(Unit)
+                        withContext(NonCancellable) { release.await() }
+                    }
+                }
+            }
+            val controller = unlockedControllerWith(wallet, this)
+            controller.setAutomaticCredentialStatusChecks(false)
+            controller.updatePresentationRequestUrl("openid4vp://example")
+            controller.previewPresentation()
+            runCurrent()
+            val key = controller.state.value.presentationNavigationResetKey
+            suspendSnapshot = true
+            controller.checkPresentationCredentialStatus("cred-1", presentationPreviewHandle, key)
+            runCurrent()
+            controller.releasePresentationStatusRefresh(presentationPreviewHandle, key)
+            runCurrent()
+            assertTrue(cleaningUp.isCompleted)
+            suspendSnapshot = false
+            if (replaceRefresh) {
+                controller.updatePresentationRequestUrl("openid4vp://replacement")
+                runCurrent()
+                controller.checkCredentialStatuses()
+                runCurrent()
+            }
+            val replaced = replacementRead
+            if (reprovision) {
+                controller.requestSigningProtectionChange(WalletDemoSigningProtection.None)
+                runCurrent()
+                controller.confirmSigningProtectionChange()
+            } else {
+                controller.resetWallet()
+            }
+            runCurrent()
+            val earlyDeletes = base.deleteWalletCalls
+            release.complete(Unit)
+            runCurrent()
+            val scenario = "replaceRefresh=$replaceRefresh, reprovision=$reprovision"
+            assertEquals(replaceRefresh, replaced, scenario)
+            assertEquals(0, earlyDeletes, scenario)
+            assertEquals(1, base.deleteWalletCalls, scenario)
+        }
+    }
+
+    @Test
+    fun resetWaitsForDetailsRefreshCleanup() = runTest {
+        val wallet = FakeDemoWallet(credentials = listOf(sampleCredential))
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val controller = unlockedControllerWith(object : DemoWallet by wallet {
+            override suspend fun refreshCredentialStatuses(ids: Set<String>?, force: Boolean): WalletDemoStatusRefreshSummary {
+                if (ids != setOf(sampleCredential.id)) return WalletDemoStatusRefreshSummary(0, 0, 0, 0)
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) { release.await() }
+                }
+            }
+        }, this)
+        val details = backgroundScope.launch { controller.checkCredentialStatusWhileViewingDetails(sampleCredential.id) }
+        runCurrent()
+        assertTrue(started.isCompleted)
+        details.cancel()
+        controller.resetWallet()
+        runCurrent()
+        val earlyDeletes = wallet.deleteWalletCalls
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(0, earlyDeletes)
+        assertEquals(1, wallet.deleteWalletCalls)
+    }
+
+    @Test
     fun resetWaitsForForegroundStatusReaderToReleaseWallet() = runTest {
         val wallet = FakeDemoWallet()
         val started = CompletableDeferred<Unit>()

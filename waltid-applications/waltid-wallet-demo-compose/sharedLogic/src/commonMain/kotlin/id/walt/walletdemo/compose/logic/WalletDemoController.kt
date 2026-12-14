@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,6 +57,7 @@ class WalletDemoController(
 ) {
     private val backgroundStatusMutex = Mutex()
     private val statusReaderMutex = Mutex()
+    private val statusRefreshJobs = MutableStateFlow<Set<Job>>(emptySet())
     private val walletProviderMutex = Mutex()
     val supportsBackgroundStatusChecks: Boolean get() = reconcileBackgroundStatusSchedule != null
 
@@ -400,10 +402,23 @@ class WalletDemoController(
         _state.update { it.copy(backgroundStatusChecks = enrollment?.let { it.preference != DemoBackgroundStatusPreference.OFF }) }
     }
 
+    private suspend fun withStatusRefresh(owner: StatusObservationOwner, refresh: suspend () -> Unit) {
+        val job = currentCoroutineContext().job
+        statusRefreshJobs.update { it + job }
+        try {
+            // Register before checking the owner so deletion either sees this job or prevents the read.
+            if (statusObservationOwner() != owner) throw CancellationException("Wallet changed before refresh")
+            refresh()
+        } finally {
+            statusRefreshJobs.update { it - job }
+        }
+    }
+
     private suspend fun deleteWalletAndReconcileBackground() {
-        // Reset and reprovision stop foreground observation. Its cancellation can still
-        // be releasing the SDK handle when deletion starts.
-        credentialStatusRefreshJob?.cancelAndJoin()
+        // Reset and reprovision have closed admission. Disposed screens may still be releasing SDK handles.
+        val pending = statusRefreshJobs.value
+        pending.forEach { it.cancel() }
+        pending.forEach { it.join() }
         backgroundStatusMutex.withLock {
             statusReaderMutex.withLock { wallet.deleteWallet() }
             clearStatusNotification()
@@ -484,7 +499,9 @@ class WalletDemoController(
             .collectLatest { owner ->
                 if (owner == null || owner != automaticStatusCheckOwner(state.value)) return@collectLatest
                 try {
-                    wallet.refreshCredentialStatuses(setOf(credentialId), force = false)
+                    withStatusRefresh(owner) {
+                        wallet.refreshCredentialStatuses(setOf(credentialId), force = false)
+                    }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { /* Details retains the local observation and offers manual retry. */ }
             }
@@ -530,8 +547,9 @@ class WalletDemoController(
         val settingsBatch = force && ids == null
         val reviewRefresh = reviewOwner?.let { WalletDemoReviewStatusRefresh(sequence, requireNotNull(ids).single(), WalletDemoReviewStatusRefresh.Phase.Checking) }
         var current = _state.value
+        val owner = statusObservationOwner(current) ?: return
         while (true) {
-            if (statusObservationOwner(current) == null || current.session !is WalletSessionState.Ready ||
+            if (statusObservationOwner(current) != owner || current.session !is WalletSessionState.Ready ||
                 current.checkingCredentialStatuses || current.presentationStatusRefresh != null || credentialStatusRefreshJob?.isActive == true) return
             if (reviewOwner != null && !reviewOwner.matches(current)) return
             if (!force && automaticStatusCheckOwner(current) == null) return
@@ -555,13 +573,15 @@ class WalletDemoController(
             try {
                 if (!currentRequest()) throw CancellationException("The credential status owner changed")
                 if (!force && automaticStatusCheckOwner(_state.value) == null) return@launch
-                val summary = wallet.refreshCredentialStatuses(ids, force)
-                currentCoroutineContext().ensureActive()
-                val snapshot = wallet.credentialStatusSnapshot()
-                currentCoroutineContext().ensureActive()
-                if (currentRequest()) {
-                    installCredentialStatuses(snapshot)
-                    _state.update { it.copy(credentialStatusSummary = if (settingsBatch) summary else it.credentialStatusSummary) }
+                withStatusRefresh(owner) {
+                    val summary = wallet.refreshCredentialStatuses(ids, force)
+                    currentCoroutineContext().ensureActive()
+                    val snapshot = wallet.credentialStatusSnapshot()
+                    currentCoroutineContext().ensureActive()
+                    if (currentRequest()) {
+                        installCredentialStatuses(snapshot)
+                        _state.update { it.copy(credentialStatusSummary = if (settingsBatch) summary else it.credentialStatusSummary) }
+                    }
                 }
             } catch (cause: CancellationException) { cancelled = true; throw cause }
             catch (_: Exception) {
