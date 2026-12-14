@@ -19,12 +19,16 @@ case "$target" in
         device install "$apk"/preview/debug/*.apk
         device install "$apk"/androidTest/preview/debug/*.apk
         test=id.walt.walletdemo.compose.android.PublicDemoBackendE2ETest#receiveAndPresentAgainstPublicDemoIssuer2Verifier2
-        result=$(device shell am instrument -w -r -e class "$test" \
+        # A failed or skipped test can still finish with runner code -1.
+        # Keep source locations for diagnosis without logging offers or UI text.
+        device shell am instrument -w -r -e class "$test" \
             id.walt.wallet.compose.test.test/androidx.test.runner.AndroidJUnitRunner |
-            tr -d '\r' | grep -E '^INSTRUMENTATION_(STATUS_CODE|CODE):')
-        echo "$result"
-        grep -Fxq 'INSTRUMENTATION_STATUS_CODE: 0' <<< "$result"
-        grep -Fxq 'INSTRUMENTATION_CODE: -1' <<< "$result"
+            tr -d '\r' | awk '
+                /^INSTRUMENTATION_STATUS_CODE: -?[0-9]+$/ { print; if ($2 <= 0) { tests++; status = $2 } }
+                /^INSTRUMENTATION_CODE: -?[0-9]+$/ { print; runs++; result = $2 }
+                /^[[:space:]]*at id\.walt\.[[:alnum:]_.$-]+\([[:alnum:]_]+\.kt:[0-9]+\)$/ { print }
+                END { exit !(tests == 1 && status == 0 && runs == 1 && result == -1) }
+            '
         ;;
     *) exit 2 ;;
 esac

@@ -74,17 +74,21 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v6
+      - &checkout-mobile-source
+        uses: actions/checkout@v6
         with:
           ref: ${{ inputs.revision }}
           persist-credentials: false
-      - name: Require the reviewed source commit
+      - &verify-mobile-source
+        name: Require the reviewed source commit
         run: test "$(git rev-parse HEAD)" = "$REVISION"
-      - uses: actions/setup-java@v5
+      - &setup-mobile-java
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - &setup-mobile-android
+        uses: android-actions/setup-android@v3
         with:
           # setup-android v3 needs the single macOS archive last shipped with tools 21.
           cmdline-tools-version: '15641748'
@@ -110,21 +114,10 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.revision }}
-          persist-credentials: false
-      - name: Require the reviewed source commit
-        run: test "$(git rev-parse HEAD)" = "$REVISION"
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
-        with:
-          # setup-android v3 needs the single macOS archive last shipped with tools 21.
-          cmdline-tools-version: '15641748'
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - *checkout-mobile-source
+      - *verify-mobile-source
+      - *setup-mobile-java
+      - *setup-mobile-android
       - name: Generate the distribution commit, binary and API sites and qualify the Swift consumer
         run: |
           bash scripts/mobile-wallet/prepare-apple.sh "$VERSION" "$REVISION" \
