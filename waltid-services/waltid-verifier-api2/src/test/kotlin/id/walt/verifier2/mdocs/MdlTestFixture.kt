@@ -35,6 +35,7 @@ import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.MobileSecurityObject
+import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.wrapInCborTag
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -90,7 +91,7 @@ internal val MDL_FIXTURE_MSO_VALIDITY = 30.days
  * [credentialData] - `docType` plus one object per namespace, as `MdocsCredential.credentialData`
  * holds it - as a wallet credential signed by the fixture document signer and bound to [HOLDER_JWK].
  */
-internal fun mdlFixtureCredential(credentialData: String, pidSigner: Boolean = false): MdocsCredential = runBlocking {
+internal fun mdlFixtureCredential(credentialData: String, pidSigner: Boolean = false, status: Status? = null): MdocsCredential = runBlocking {
     val data = Json.decodeFromString<JsonObject>(credentialData)
     val docType = data.getValue("docType").jsonPrimitive.content
     val now = Clock.System.now()
@@ -120,6 +121,7 @@ internal fun mdlFixtureCredential(credentialData: String, pidSigner: Boolean = f
         signedAt = now,
         validFrom = now,
         validUntil = now + MDL_FIXTURE_MSO_VALIDITY,
+        status = status,
     )
     MdocsCredential(
         credentialData = data,

@@ -45,11 +45,7 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         null, null, Clock.System::now).fold(
         onFailure = { Result.failure(if (it is CredentialStatusException) it.cause ?: it else it) },
         onSuccess = { evaluated -> runStatusCheck {
-        val value = evaluated.value
-        val allowedValues = attribute.getAllowedValues()
-        if (value !in allowedValues) {
-            throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
-        }
+        attribute.requireAllowed(evaluated.value)
     } })
 
     /** Evaluate at retrieval time when the caller has not supplied an explicit verification time. */
@@ -124,4 +120,11 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
 
     protected abstract fun customValidations(statusList: K, attribute: T)
 
+}
+
+internal fun StatusPolicyAttribute.requireAllowed(value: UInt) {
+    val allowedValues = getAllowedValues()
+    if (value !in allowedValues) {
+        throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
+    }
 }
