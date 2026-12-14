@@ -66,9 +66,7 @@ actual class JWKKey actual constructor(
     lateinit var _internalJwk: JWK
 
     init {
-        if (jwk != null) {
-            _internalJwk = JWK.parse(jwk)
-        }
+        jwk?.let { _internalJwk = JvmJWKKeyCreator.parseJwk(it) }
 
         ensureBouncyCastleSetup()
     }
