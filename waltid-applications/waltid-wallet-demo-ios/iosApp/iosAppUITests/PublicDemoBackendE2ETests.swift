@@ -62,6 +62,9 @@ final class PublicDemoBackendE2ETests: XCTestCase {
                 ui.launch(environment: environment, initializeSigningIdentity: false)
             }
             XCTAssertEqual(ui.waitUntilWalletReady(timeout: walletReadyTimeout), "Wallet ready")
+            if index == 1 {
+                XCTAssertEqual(walletCardIDs(app, expectedCount: 1), previousCards, "Relaunch must preserve the first credential")
+            }
             let offer = try await EudiOfferFlow(client: WalletE2EClient()).generate()
             ui.openWalletLink(offer.offerUrl)
             XCTAssertTrue(ui.waitForOfferReview(timeout: credentialOperationTimeout), app.debugDescription)
@@ -69,23 +72,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
             XCTAssertTrue(input.waitForExistence(timeout: 20))
             ui.replaceText(in: input, value: offer.txCode)
             ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
-            XCTAssertTrue(app.buttons["issuance-done"].waitForExistence(timeout: credentialOperationTimeout), app.debugDescription)
-            ui.assertExists(identifierPrefix: "issuance-saved-", timeout: credentialOperationTimeout)
-            waitForIdleResultDismissal(app)
-            let cards = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
-            XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 20))
-            let currentCards = Set(cards.allElementsBoundByIndex.map(\.identifier))
-            XCTAssertEqual(currentCards.count, index + 1)
-            let added = currentCards.subtracting(previousCards)
-            XCTAssertEqual(added.count, 1, "EUDI issuance must add exactly one stored credential")
-            let card = try XCTUnwrap(added.first)
-            let element = app.descendants(matching: .any).matching(identifier: card).firstMatch
-            XCTAssertTrue(element.isHittable, app.debugDescription)
-            element.tap()
-            await assertEudiStatusRefresh(app, card: card)
+            previousCards = try await checkEudiIssuance(app, previousCards: previousCards, timeout: credentialOperationTimeout)
             ui.returnToWallet()
-            previousCards = currentCards
         }
     }
 
@@ -115,7 +103,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.openWalletLink(session.authorizationRequestUri)
         XCTAssertTrue(ui.waitForPresentationReview(timeout: credentialOperationTimeout))
         reviewPublicPayment(app, payment: payment, capturePrefix: "native-ios-payment-\(payment.rawValue)")
-        ui.tapButton(identifier: "wallet.presentationRejectButton", fallbackLabel: "Cancel payment")
+        app.buttons["wallet.presentationRejectButton"].tap()
         let info = try await backend.waitForVerifierFailure(sessionID: session.sessionID,
             expectedError: "access_denied", timeoutSeconds: verifierPollingTimeout)
         XCTAssertNil((info["presented_raw_data"] as? [String: Any])?["vpToken"], "Cancellation must not release a proof")
@@ -352,7 +340,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
     }
 
     private func publicDemoEnvironment() -> [String: String] {
-        ["TRANSACTION_DATA_PROFILES_URL": DemoBackend.transactionDataProfilesURL.absoluteString]
+        ["TRANSACTION_DATA_PROFILES_URL": ProcessInfo.processInfo.environment["TRANSACTION_DATA_PROFILES_URL"]
+            ?? DemoBackend.transactionDataProfilesURL.absoluteString]
     }
 
     private func incorrectCode(for code: String) -> String {

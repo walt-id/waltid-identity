@@ -11,12 +11,20 @@ final class WalletE2EUI {
         self.app = app
     }
 
+    // The summary and the pushed detail page share a footer identifier during navigation.
+    func keySetupAction(_ title: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let button = app.buttons.matching(identifier: "wallet.keySetupContinue")
+            .matching(NSPredicate(format: "label == %@", title)).firstMatch
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 10), title, file: file, line: line)
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 10), title, file: file, line: line)
+        return button
+    }
+
     func completeKeySetupIfNeeded() {
         let button = app.buttons["wallet.keySetupContinue"]
         guard button.waitForExistence(timeout: 10) else { return }
         XCTAssertTrue(app.buttons["wallet.keySetupEdit.storage"].waitForExistence(timeout: 10))
-        XCTAssertEqual(button.label, "Create signing key")
-        button.tap()
+        keySetupAction("Create signing key").tap()
     }
 
     func launch(attestation: [String: String] = [:], environment: [String: String] = [:],

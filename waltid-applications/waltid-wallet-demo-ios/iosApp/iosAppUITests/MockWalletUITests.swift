@@ -1373,19 +1373,19 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let ui = WalletE2EUI(app: app)
         let environment = ["E2E_WALLET_ID": "recovery-ui-\(UUID().uuidString)"]
         ui.launch(environment: environment, initializeSigningIdentity: false)
-        let next = app.buttons["wallet.keySetupContinue"]
-        XCTAssertTrue(next.waitForExistence(timeout: 30))
+        let setup = app.buttons.matching(identifier: "wallet.keySetupContinue").firstMatch
+        XCTAssertTrue(setup.waitForExistence(timeout: 30))
         ui.tapButton(identifier: "wallet.keySetupEdit.recovery", fallbackLabel: "Recovery")
         ui.tapButton(identifier: "wallet.keySetupChoice.recovery.1", fallbackLabel: "Back up with iCloud Keychain")
-        next.tap()
+        ui.keySetupAction("Done").tap()
         ui.tapButton(identifier: "wallet.keySetupEdit.storage", fallbackLabel: "Key storage")
         XCTAssertTrue(app.staticTexts["Key storage"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Secure Enclave")).count, 0)
         capture("recoverable-key-storage", app: app)
-        next.tap()
+        ui.keySetupAction("Done").tap()
         XCTAssertTrue(app.buttons["wallet.keySetupEdit.approval"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["wallet.settingsButton"].isHittable)
-        next.tap()
+        ui.keySetupAction("Create signing key").tap()
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
         let keyID = app.staticTexts["wallet.settingsKeyId"].label
@@ -1406,8 +1406,9 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["wallet.pinInput"].waitForExistence(timeout: 30))
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
-        XCTAssertTrue(next.waitForExistence(timeout: 30))
+        XCTAssertTrue(setup.waitForExistence(timeout: 30))
         ui.tapButton(identifier: "wallet.keySetupEdit.recovery", fallbackLabel: "Recovery")
+        let next = ui.keySetupAction("Done")
         let restore = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", SHA256.hash(data: Data(keyID.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())).firstMatch
         for _ in 0..<20 {
             if restore.exists && restore.frame.minY < next.frame.minY - 120 && restore.frame.maxY > 240 { break }
@@ -1432,8 +1433,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         capture("selected-recovery-record", app: app)
         next.tap()
         XCTAssertTrue(app.buttons["wallet.keySetupEdit.storage"].waitForExistence(timeout: 10))
-        XCTAssertEqual(next.label, "Restore signing key")
-        next.tap()
+        ui.keySetupAction("Restore signing key").tap()
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
         XCTAssertEqual(app.staticTexts["wallet.settingsKeyId"].label, keyID)
@@ -1474,15 +1474,14 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
         ui.launch(initializeSigningIdentity: false)
-        let create = app.buttons["wallet.keySetupContinue"]
-        XCTAssertTrue(create.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["wallet.keySetupContinue"].waitForExistence(timeout: 20))
         for setting in ["recovery", "storage", "approval"] {
             ui.tapButton(identifier: "wallet.keySetupEdit.\(setting)", fallbackLabel: setting)
-            XCTAssertEqual(create.label, "Done")
+            let done = ui.keySetupAction("Done")
             XCTAssertFalse(app.buttons["wallet.settingsButton"].isHittable)
-            create.tap()
+            done.tap()
             XCTAssertTrue(app.buttons["wallet.keySetupEdit.\(setting)"].waitForExistence(timeout: 10))
-            XCTAssertEqual(create.label, "Create signing key")
+            _ = ui.keySetupAction("Create signing key")
         }
         XCTAssertFalse(app.buttons["wallet.settingsButton"].isHittable)
     }

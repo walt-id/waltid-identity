@@ -76,6 +76,9 @@ final class PublicDemoBackendE2ETests: XCTestCase {
                 ui.launch(environment: environment, initializeSigningIdentity: false)
             }
             XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
+            if index == 1 {
+                XCTAssertEqual(walletCardIDs(app, expectedCount: 1), previousCards, "Relaunch must preserve the first credential")
+            }
             let offer = try await EudiOfferFlow(client: WalletE2EClient()).generate()
             ui.openWalletLink(offer.offerUrl)
             XCTAssertTrue(ui.waitForOfferReview(timeout: credentialOperationTimeout), app.debugDescription)
@@ -85,26 +88,9 @@ final class PublicDemoBackendE2ETests: XCTestCase {
             }
             ui.replaceText(in: input, value: offer.txCode)
             ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
-            // The untouched receipt can dismiss between separate accessibility queries.
-            let receipt = app.windows.containing(.button, identifier: "issuance-done")
-                .containing(NSPredicate(format: "identifier BEGINSWITH %@", "issuance-saved-")).firstMatch
-            XCTAssertTrue(receipt.waitForExistence(timeout: credentialOperationTimeout), app.debugDescription)
-            waitForIdleResultDismissal(app)
-            let cards = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
-            XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 20))
-            let currentCards = Set(cards.allElementsBoundByIndex.map(\.identifier))
-            XCTAssertEqual(currentCards.count, index + 1)
-            let added = currentCards.subtracting(previousCards)
-            XCTAssertEqual(added.count, 1, "EUDI issuance must add exactly one stored credential")
-            let card = try XCTUnwrap(added.first)
-            let element = app.descendants(matching: .any).matching(identifier: card).firstMatch
-            XCTAssertTrue(element.isHittable, app.debugDescription)
-            element.tap()
-            await assertEudiStatusRefresh(app, card: card)
+            previousCards = try await checkEudiIssuance(app, previousCards: previousCards, timeout: credentialOperationTimeout)
             ui.tapButton(identifier: "wallet.detailsBack", fallbackLabel: "Close")
             assertHome(app)
-            previousCards = currentCards
         }
     }
 
