@@ -87,8 +87,8 @@ object ExternalReaderVerification {
         } catch (cause: CancellationException) {
             throw cause
         } catch (cause: Exception) {
-            session.failure = SessionFailure.PresentationValidation(reason = cause.message ?: "Mdoc verification failed", failedPolicies = emptyMap())
-            session.statusReason = cause.message
+            session.statusReason = "Mdoc verification failed"
+            session.failure = SessionFailure.PresentationValidation(reason = "Mdoc verification failed", failedPolicies = emptyMap())
             return Outcome(session, SessionEvent.presentation_validation_failed)
         }
 

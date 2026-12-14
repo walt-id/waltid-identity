@@ -123,7 +123,7 @@ public func assertWalletReopensSharedStateAndSigningKey(
         line: line
     )
 
-    // On a wallet that already has a DID, `identities.initialize()` creates nothing and fails if the platform cannot
+    // On a wallet that already has a signing identity, `identities.initialize()` creates nothing and fails if the platform cannot
     // load the persisted key. Run on a throwaway instance rather than on `providerWallet`, which must
     // stay un-bootstrapped for the assertions above to mean anything.
     let bootstrapProbeWallet = try await Wallet(configuration: hostConfiguration)
@@ -138,7 +138,7 @@ public func assertWalletReopensSharedStateAndSigningKey(
     XCTAssertEqual(
         probedResolution.did,
         hostBootstrap.did,
-        "Reopening the wallet did not find the persisted DID state",
+        "Reopening the wallet did not find the original optional DID association",
         file: file,
         line: line
     )

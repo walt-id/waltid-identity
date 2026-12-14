@@ -100,7 +100,7 @@ class Crypto2JwtKeyResolver(
         } catch (cause: CancellationException) {
             throw cause
         } catch (cause: Throwable) {
-            log.debug { "Could not resolve crypto2 JWT signer key: ${cause.message}" }
+            log.debug { "Could not resolve crypto2 JWT signer key (${cause::class.simpleName})" }
             null
         }
     }
@@ -203,11 +203,7 @@ class Crypto2JwtKeyResolver(
         require(keys.size == 1) { "did:jwk must resolve to exactly one verification key" }
         val methodKid = "$did#0"
         if (kid != null && kid != methodKid) {
-            log.warn {
-                "did:jwk verification is ignoring non-spec kid '$kid' for '$did'; " +
-                    "the method verification method is '$methodKid'. " +
-                    "did:jwk documents contain exactly one key."
-            }
+            log.warn { "Using the sole did:jwk verification method for a non-standard kid" }
         }
         return keys.single()
     }
