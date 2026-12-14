@@ -25,6 +25,39 @@ Standards references: [Token Status List draft 21](https://www.ietf.org/archive/
 and [Bitstring Status List v1.0](https://www.w3.org/TR/2025/REC-vc-bitstring-status-list-20250515/).
 This is a profile list, not a claim of full ISO, EUDI or W3C proof-suite conformance.
 
+## Verifier policies
+
+Verifier status policies read Token Status List references from the signed JWT claims and W3C
+references from the nested VC. A wrapped JWT VC does not lose its outer status reference.
+Every authenticated W3C list use checks the signed validity window and declared list ID, including
+cache hits. String and array purposes are matched against the reference. The explicit
+`revoked-status-list` policy uses these same checks for StatusList2021.
+
+The explicit `credential-status` policy also supports legacy
+[RevocationList2020](https://w3c-ccg.github.io/vc-status-rl-2020/) with implicit
+revocation purpose, `revocationListIndex` and `revocationListCredential`. Previously issued credentials with `statusListIndex` / `statusListCredential` aliases remain readable;
+conflicting original and alias fields are rejected. It accepts the profile's
+ZLIB/Base64 encoding and the GZIP/URL-alphabet encoding in the published example. This does not
+add RevocationList2020 to wallet discovery or automatic verifier profile selection.
+
+The ISO mdoc policy requires a protected CWT certificate chain, an expiry and a one-bit list.
+Its signer is authorized using the MSO trust point or issuing CA. Hosts can supply the existing
+signer authorization hook when the IACA must be resolved out of band.
+Verifier2 supplies IACAs from the credential's configured `vical` and `x509-trust` policies to
+status verification. Both document-signer and list-signer chains must reach the same issuing CA;
+an explicit MSO trust point takes precedence. Query-specific trust stays within that query.
+Other hosts can use `msoStatusListSignerAuthorizer(trustStore)` with their own IACA trust store.
+
+Verifier2 completes configured issuer-signature policies before starting status policies for that
+credential. A signature failure skips the lookup and records a failed status result. Other
+credential policies retain their own results; an explicit configuration without an issuer-signature
+policy does not gain one implicitly.
+
+Policy retrieval rejects redirects and requires HTTPS. Development HTTP fixtures are allowed only
+on loopback addresses and reserved `.localhost` names when the existing `network-fetch-guard` configuration explicitly enables
+`allowLoopback`. Remote HTTP remains rejected. Wire responses and expanded lists are bounded by
+`CredentialStatusLimits`; decompression stops before exceeding the expanded-byte limit.
+
 ## Observation and acceptance
 
 The suspending `CredentialStatusResolver.discover` reparses canonical signed bytes locally, before

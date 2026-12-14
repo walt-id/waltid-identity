@@ -3,6 +3,7 @@
 package id.walt.policies2.vc.policies.status.signature
 
 import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.X509CertificateTrustStore
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.cose.CoseCertHash
@@ -45,6 +46,32 @@ suspend fun authorizeStatusListSigner(
         )
     }
 }
+
+/**
+ * Resolves the MSO's issuing CA out of band (for example from a configured VICAL).
+ * Both chains must validate under the same CA; trusting two unrelated roots is insufficient.
+ * Explicit MSO trust points are enforced by [authorizeMsoStatusListSigner] before this fallback.
+ */
+fun msoStatusListSignerAuthorizer(trustStore: X509CertificateTrustStore): StatusListSignerAuthorizer =
+    StatusListSignerAuthorizer { request ->
+        val mdoc = request.referencedCredential as? MdocsCredential ?: return@StatusListSignerAuthorizer false
+        val status = mdoc.documentMso.status ?: return@StatusListSignerAuthorizer false
+        if (request.statusListUri != status.statusList?.uri?.string &&
+            request.statusListUri != status.identifierList?.uri?.string
+        ) return@StatusListSignerAuthorizer false
+        val credentialChain = referencedCredentialCertificateChain(mdoc).map { encoded ->
+            requireNotNull(decodeCertificateDer(encoded)?.let(::parseCertificate)) { "Invalid MSO certificate chain" }
+        }
+        val leaf = credentialChain.firstOrNull() ?: return@StatusListSignerAuthorizer false
+        val statusChain = request.signer.certificateChain.map { encoded ->
+            requireNotNull(decodeCertificateDer(encoded)?.let(::parseCertificate)) { "Invalid status-list certificate chain" }
+        }
+        statusChain.isNotEmpty() && trustStore.findCertificateBySubjectDn(leaf.data.issuerDn).any { ca ->
+            signedBy(leaf, ca) &&
+                X509CertificateUtil.validateCertificateChain(credentialChain, ca).valid &&
+                X509CertificateUtil.validateCertificateChain(statusChain, ca).valid
+        }
+    }
 
 /** ISO/IEC DIS 18013-5:2025 §12.3.6.2: the MSO's explicit trust point, otherwise its issuing CA. */
 internal suspend fun authorizeMsoStatusListSigner(
@@ -330,14 +357,18 @@ private suspend fun spkiDer(key: suspend () -> Key): ByteArray? = try {
     null
 }
 
-private suspend fun signedBy(certificate: X509Certificate, issuer: X509Certificate): Boolean = runCatching {
+private suspend fun signedBy(certificate: X509Certificate, issuer: X509Certificate): Boolean = try {
     val services = X509CertificateUtil.services
     services.signatureValidator.validateCertificateSignature(
         services.cryptoRuntime,
         issuer.data.subjectPublicKeyInfo,
         certificate,
     )
-}.getOrDefault(false)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
+}
 
 private fun parseCertificate(der: ByteArray): X509Certificate? =
     runCatching { X509CertificateUtil.parseCertificateDerEncoded(ByteString(der)) }.getOrNull()
