@@ -52,6 +52,9 @@ dependencies {
     // Documentation
     implementation(identityLibs.dokka.gradle.plugin)
 
+    // Code coverage (waltid.coverage)
+    implementation(identityLibs.kover.gradle.plugin)
+
     // Gradle Shadow
     implementation(identityLibs.gradle.shadow)
 
