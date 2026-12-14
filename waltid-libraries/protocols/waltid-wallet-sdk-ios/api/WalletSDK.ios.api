@@ -787,7 +787,7 @@ public struct MigrationCredentialProfile : Codable, Sendable {
 public struct MigrationExportReview : Sendable {
     public var items: [WalletSDK.MigrationItem] { get }
     public var historyCount: Int { get }
-    public func export(includingValuesFor ids: Set<String>, passphrase: String, to destination: URL) async throws
+    public func export(includingValuesFor ids: Set<String>, includeHistory: Bool = true, passphrase: String, to destination: URL) async throws
 }
 public struct MigrationImportReview : Sendable {
     public var items: [WalletSDK.MigrationItem] { get }

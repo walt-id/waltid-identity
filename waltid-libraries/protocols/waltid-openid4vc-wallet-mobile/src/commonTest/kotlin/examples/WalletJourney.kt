@@ -387,10 +387,10 @@ private suspend fun readOffer(
 // doc-snippet:end kotlin-read-offer
 
 // doc-snippet:start kotlin-wallet-migration
-suspend fun exportWallet(wallet: Wallet, sink: Sink, passphrase: CharArray,
+suspend fun exportWallet(wallet: Wallet, sink: Sink, passphrase: CharArray, includeHistory: Boolean,
                          chooseValues: suspend (List<MigrationItem>) -> Set<String>) {
     val review = wallet.reviewMigrationExport()
-    review.export(chooseValues(review.items), passphrase, sink)
+    review.export(chooseValues(review.items), passphrase, sink, includeHistory)
 }
 
 data class RestoreSelection(val itemIds: Set<String>, val restoreHistory: Boolean)

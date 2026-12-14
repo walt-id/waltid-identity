@@ -84,21 +84,22 @@ public struct MigrationExportReview: Sendable {
     let wallet: Wallet
     /// The credentials to display before exporting.
     public var items: [MigrationItem] { data.items }
-    /// The number of retained transactions the file will carry.
+    /// The number of retained transactions available for export.
     public var historyCount: Int { data.historyCount }
 
     /// Writes an authenticated, passphrase-encrypted migration document at the chosen destination.
     ///
     /// - Parameters:
     ///   - ids: Identifiers of eligible credentials whose signed values the holder agreed to include.
+    ///   - includeHistory: Include all retained transactions. Set to false to leave them on this device only.
     ///   - passphrase: Holder-selected passphrase for encrypting the document.
     ///   - destination: Writable file URL chosen by the holder.
-    public func export(includingValuesFor ids: Set<String>, passphrase: String, to destination: URL) async throws {
+    public func export(includingValuesFor ids: Set<String>, includeHistory: Bool = true, passphrase: String, to destination: URL) async throws {
         guard destination.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
         let manager = FileManager.default
         let staging = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp")
         defer { try? manager.removeItem(at: staging) }
-        try await wallet.migration.write(token: data.token, ids: Array(ids), passphrase: passphrase, path: staging.path)
+        try await wallet.migration.write(token: data.token, ids: Array(ids), includeHistory: includeHistory, passphrase: passphrase, path: staging.path)
         try Task.checkCancellation()
         if manager.fileExists(atPath: destination.path) { _ = try manager.replaceItemAt(destination, withItemAt: staging) }
         else { try manager.moveItem(at: staging, to: destination) }
@@ -147,7 +148,7 @@ public struct MigrationItemResult: Decodable, Sendable {
     public let disposition: Disposition
 }
 
-/// A destination-wallet receipt for an applied selection and any outstanding issuer requests.
+/// A receipt for the current selection. Reopening pending work returns only outstanding issuer requests.
 public struct MigrationRestore: Identifiable, Sendable, CustomStringConvertible {
     /// Omits private review and restore details from diagnostics.
     public var description: String { "MigrationRestore(<redacted>)" }
@@ -162,7 +163,7 @@ public struct MigrationRestore: Identifiable, Sendable, CustomStringConvertible 
         items = receipt.items
         self.wallet = wallet
     }
-    /// Returns the next issuer step from durable wallet state, giving selected PIDs priority.
+    /// Returns the next outstanding request for this document, including earlier selections, PID first.
     public func nextReissuance() async throws -> MigrationReissuanceStep { try await wallet.nextMigrationReissuance(id) }
 }
 
@@ -274,7 +275,7 @@ enum MigrationStepData: Decodable, Sendable {
 
 protocol MigrationCore: Sendable {
     func migrationReview() async throws -> MigrationReviewData
-    func write(token: String, ids: [String], passphrase: String, path: String) async throws
+    func write(token: String, ids: [String], includeHistory: Bool, passphrase: String, path: String) async throws
     func preview(path: String, passphrase: String) async throws -> MigrationReviewData
     func discard(token: String) async throws
     func apply(token: String, ids: [String], history: Bool) async throws -> MigrationReceipt

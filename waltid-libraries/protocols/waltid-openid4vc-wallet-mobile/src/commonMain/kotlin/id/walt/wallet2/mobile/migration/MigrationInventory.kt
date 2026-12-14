@@ -39,10 +39,14 @@ private fun StoredCredential.credentialType(): String? = when (val parsed = cred
 internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
     internal class Entry(val item: MigrationItem, val reference: CredentialInfo?, val value: PortableCredential? = null)
     internal class Verified(val profile: MigrationCredentialProfile, val stored: StoredCredential)
-    private val authorities = profiles.associateWith { CredentialReceiptTrust(listOf(it.authority)) }
-
-    init {
-        require(profiles.distinctBy { Triple(it.authority.credentialIssuer, it.credentialType, it.authority::class) }.size == profiles.size)
+    private val authorities = profiles.groupBy {
+        Triple(it.authority.credentialIssuer, it.credentialType, it.authority::class)
+    }.values.associate { group ->
+        val profile = group.first()
+        require(group.all {
+            it.descriptor() == profile.descriptor() && it.permitsValueTransfer == profile.permitsValueTransfer
+        }) { "Overlapping issuer keys must share the same migration descriptor and transfer policy" }
+        profile to CredentialReceiptTrust(group.map { it.authority })
     }
 
     suspend fun describe(record: StoredCredential): Entry {
@@ -52,7 +56,7 @@ internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
             candidate.credentialType == type && authorities.getValue(candidate).authenticatesOrigin(candidate.authority.credentialIssuer, record)
         }
         if (profile == null) return Entry(MigrationItem(record.id, type, record.credential.issuer, MigrationAction.Unavailable), null)
-        val reference = profile.descriptor(record.credential.format)
+        val reference = profile.descriptor()
         val value = record.originalValue()?.takeIf { verified != null && transferable(record, profile) }?.let { PortableCredential(record.credential.format, it) }
         return Entry(MigrationItem(record.id, type, profile.issuerName,
             if (value != null) MigrationAction.RestoreFromFile else MigrationAction.RequestFromIssuer), reference, value)
@@ -94,13 +98,13 @@ internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
     }
 
     fun issuerFor(ref: CredentialInfo): MigrationCredentialProfile? = authorities.keys.singleOrNull { profile ->
-        val expected = profile.descriptor(if (profile.authority is CredentialReceiptAuthority.Mdoc) "mso_mdoc" else "dc+sd-jwt")
+        val expected = profile.descriptor()
         val identifiers = when (val id = ref.issuerIdentifier) { is JsonArray -> id.toList(); else -> listOf(id) }
         expected.credentialIdentifier == ref.credentialIdentifier && expected.format == ref.format &&
             expected.issuerIdentifier in identifiers && expected.issuerType == ref.issuerType && expected.supplyPointURL == ref.supplyPointURL
     }
 
-    private fun MigrationCredentialProfile.descriptor(format: String): CredentialInfo = CredentialInfo(
-        credentialType, format, JsonPrimitive(issuerName),
+    private fun MigrationCredentialProfile.descriptor(): CredentialInfo = CredentialInfo(
+        credentialType, if (authority is CredentialReceiptAuthority.Mdoc) "mso_mdoc" else "dc+sd-jwt", JsonPrimitive(issuerName),
         buildJsonObject { put("type", identifierScheme); put("identifier", identifier) }, issuerType.name, supplyPointURL)
 }

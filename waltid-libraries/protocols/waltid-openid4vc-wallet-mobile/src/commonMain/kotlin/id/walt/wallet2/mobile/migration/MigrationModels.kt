@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** Independently provisioned issuer information for one migration credential type.
  * The issuer service, legal identifier and transfer permission come from issuer onboarding.
+ * Supply one profile per overlapping signer with identical issuer details and transfer permissions.
  * The receipt authority authenticates each credential before its values can enter a file or a wallet.
  */
 @Serializable
@@ -88,9 +89,11 @@ public class MigrationExportReview internal constructor(
      * @param includeValuesFor IDs from [items] whose signed values the holder chose to transfer.
      * @param passphrase Holder-selected passphrase for this export.
      * @param destination Writable document sink supplied by the host.
+     * @param includeHistory Include all retained transactions. Set to false to leave them in the source wallet only.
      */
-    public suspend fun export(includeValuesFor: Set<String>, passphrase: CharArray, destination: Sink): Unit =
-        wallet.exportMigration(this, includeValuesFor, passphrase, destination)
+    public suspend fun export(
+        includeValuesFor: Set<String>, passphrase: CharArray, destination: Sink, includeHistory: Boolean = true,
+    ): Unit = wallet.exportMigration(this, includeValuesFor, passphrase, destination, includeHistory)
 }
 
 /** Authenticated snapshot owned by the wallet that opened the file. */
@@ -113,7 +116,7 @@ public class MigrationImportReview internal constructor(
         wallet.restoreMigration(this, itemIds, restoreHistory)
 }
 
-/** Durable per-item disposition. */
+/** Outcome for this attempt or the state of a previously selected issuer request. */
 @Serializable
 public enum class MigrationDisposition { Restored, Skipped, Conflict, Pending, Reissued }
 
@@ -126,7 +129,8 @@ public class MigrationItemResult internal constructor(
     public val disposition: MigrationDisposition,
 )
 
-/** Durable restore receipt. Use the wallet to reopen pending work after launch. */
+/** One result per reviewed item. Unselected items and identical values already present are skipped.
+ * Reopening pending work returns only outstanding issuer requests for the document. */
 public class MigrationRestore internal constructor(
     /** Opaque identifier for this item or restore receipt. */
     public val id: String,
@@ -134,7 +138,7 @@ public class MigrationRestore internal constructor(
     public val items: List<MigrationItemResult>,
     private val wallet: Wallet,
 ) {
-    /** Returns the next selected PID or attestation, using durable save state. */
+    /** Returns the next outstanding request for this document, including earlier selections, PID first. */
     public suspend fun nextReissuance(): MigrationReissuanceStep = wallet.nextMigrationReissuance(id)
 }
 

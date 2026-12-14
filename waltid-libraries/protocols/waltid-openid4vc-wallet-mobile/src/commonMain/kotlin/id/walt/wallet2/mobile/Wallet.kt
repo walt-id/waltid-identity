@@ -994,7 +994,7 @@ public class Wallet internal constructor(
 
     /** Writes a TS10 compact JWE to the borrowed sink. The host closes and publishes the document. */
     internal suspend fun exportMigration(review: MigrationExportReview, includeValuesFor: Set<String>, passphrase: CharArray,
-        destination: Sink): Unit = lifecycle.use { migration.export(review, includeValuesFor, passphrase, destination) }
+        destination: Sink, includeHistory: Boolean): Unit = lifecycle.use { migration.export(review, includeValuesFor, passphrase, destination, includeHistory) }
 
     internal suspend fun discardMigrationReview(token: String) { migration.discard(token) }
 

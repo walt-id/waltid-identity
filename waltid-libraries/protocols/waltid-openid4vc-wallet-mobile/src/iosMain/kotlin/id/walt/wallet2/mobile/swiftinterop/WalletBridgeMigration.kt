@@ -34,13 +34,13 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
     } }
 
     /** Encrypts into a host-owned staging file. */
-    public suspend fun write(token: String, ids: List<String>, passphrase: String, path: String): WalletBridgeResult<Unit> =
+    public suspend fun write(token: String, ids: List<String>, includeHistory: Boolean, passphrase: String, path: String): WalletBridgeResult<Unit> =
         walletBridgeCall { mutex.withLock {
             val review = requireNotNull(exporting?.takeIf { it.token == token }) { "Review the export again" }
             withContext(Dispatchers.Default) {
                 val chars = passphrase.toCharArray()
                 try {
-                    SystemFileSystem.sink(Path(path)).buffered().use { review.export(ids.toSet(), chars, it) }
+                    SystemFileSystem.sink(Path(path)).buffered().use { review.export(ids.toSet(), chars, it, includeHistory) }
                 } finally { chars.fill(0.toChar()) }
             }
         } }

@@ -264,8 +264,11 @@ END;
 migrationState:
 SELECT * FROM migration_state WHERE singleton = 1;
 
+migrationHistoryCount:
+SELECT count(*) FROM migration_history;
+
 migrationHistory:
-SELECT record FROM migration_history ORDER BY rowid LIMIT :row_limit;
+SELECT record FROM migration_history ORDER BY rowid;
 
 migrationHistoryById:
 SELECT record FROM migration_history WHERE id = ?;
@@ -333,8 +336,8 @@ UPDATE migration_restore_items SET session_id = :session_id WHERE id = :id AND s
 finishMigrationIssuance:
 UPDATE migration_restore_items SET state = 'Reissued', credential_id = :credential_id WHERE session_id = :session_id AND state = 'Pending';
 
-finishMigrationCredential:
-UPDATE migration_restore_items SET state = :state, item = :item WHERE id = :id AND state = 'Staged';
+clearStagedCredential:
+DELETE FROM migration_restore_items WHERE state = 'Staged' AND credential_id = ?;
 
 selectIdentityRecords:
 SELECT * FROM wallet_identity_records;

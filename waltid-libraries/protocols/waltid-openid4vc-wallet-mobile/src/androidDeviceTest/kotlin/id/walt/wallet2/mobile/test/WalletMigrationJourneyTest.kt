@@ -250,7 +250,9 @@ class WalletMigrationJourneyTest {
             assertIs<MigrationReissuanceStep.Complete>(restore.nextReissuance())
             val repeated = review()
             assertFailsWith<IllegalArgumentException> { repeated.restore(selection, true) }
-            repeated.restore(repeated.items.mapTo(mutableSetOf()) { it.id }, true)
+            val again = repeated.restore(repeated.items.mapTo(mutableSetOf()) { it.id }, true)
+            assertEquals(1, again.items.count { it.disposition == MigrationDisposition.Skipped })
+            assertEquals(2, again.items.count { it.disposition == MigrationDisposition.Reissued })
             assertTrue(destination.pendingMigrationRestores().isEmpty())
             assertEquals(listOf("pass", "badge", "pid", "pass", "pid", "badge"), counts().drop(firstCount))
             assertEquals(3, destination.credentials().size)
@@ -263,6 +265,13 @@ class WalletMigrationJourneyTest {
             assertEquals(beforeVerified + 1, get("/counts").jsonObject.getValue("verified").jsonPrimitive.int)
             assertTrue(destination.deleteCredential(match.credential.id))
             assertEquals(history.size + 1, destination.transactionHistory().size)
+            val fresh = review()
+            val pass = fresh.items.single { it.action == MigrationAction.RestoreFromFile }
+            val restored = fresh.restore(setOf(pass.id), false)
+            assertEquals(1, restored.items.count { it.disposition == MigrationDisposition.Restored })
+            assertEquals(2, restored.items.count { it.disposition == MigrationDisposition.Skipped })
+            assertEquals(3, destination.credentials().size)
+            assertTrue(destination.pendingMigrationRestores().isEmpty())
         } finally {
             password.fill(0.toChar())
             file.delete()

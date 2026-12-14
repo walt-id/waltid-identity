@@ -56,21 +56,24 @@ internal class WalletMigration(
             val snapshot = snapshot()
             val token = Uuid.random().toString()
             val items = snapshot.records.map { inventory.describe(it).item.forReview(token) }
-            val count = historyCount()
+            val count = queries.migrationHistoryCount().executeAsOne().toInt()
             checkRevision(snapshot.revision)
             exporting = token to snapshot.revision
             MigrationExportReview(token, items, count, wallet)
         }
     }
 
-    suspend fun export(review: MigrationExportReview, requested: Set<String>, password: CharArray, sink: Sink) {
+    suspend fun export(review: MigrationExportReview, requested: Set<String>, password: CharArray, sink: Sink, includeHistory: Boolean) {
         val ids = selectedIds(review.token, requested)
         val data = withContext(Dispatchers.Default) { mutex.withLock {
             val snapshot = snapshot()
             require(exporting == review.token to snapshot.revision) { "Wallet changed. Review the export again." }
             val entries = snapshot.records.map { inventory.describe(it) }
             require(ids.all { id -> entries.any { it.item.id == id && it.value != null } }) { "Review the selected credential values again" }
-            val history = history()
+            val history = if (includeHistory) {
+                requireHistoryFits()
+                history()
+            } else emptyList()
             checkRevision(snapshot.revision)
             MigrationData(history, entries.filterNot { it.item.id in ids }.mapNotNull { it.reference },
                 entries.filter { it.item.id in ids }.mapNotNull { it.value })
@@ -129,8 +132,8 @@ internal class WalletMigration(
             val before = snapshot()
             require(before.revision == reviewed.revision) { "Wallet changed. Review the import again." }
             val known = before.records.toMutableList()
-            val writes = reviewed.items.filter { it.display.id in selected &&
-                queries.migrationItem(it.display.id).executeAsOneOrNull() == null }.associateWith { item ->
+            // Only issuer requests survive an attempt. A fresh consent always checks the current store.
+            val writes = reviewed.items.filter { it.display.id in selected }.associateWith { item ->
                 val value = item.staged ?: return@associateWith ImportWrite.Queue
                 val credential = inventory.prepare(value)?.stored ?: error("Credential trust changed. Review the file again.")
                 require(receiptTrust?.permitsRegistration(credential) != false) { "Destination issuer trust changed" }
@@ -152,7 +155,7 @@ internal class WalletMigration(
                 checkRevision(before.revision)
                 if (restoreHistory) {
                     for (event in reviewed.history) append(event, imported = true)
-                    historyCount()
+                    requireHistoryFits()
                 }
                 var count = before.records.size
                 var bytes = before.bytes
@@ -166,15 +169,28 @@ internal class WalletMigration(
                         localCredentials?.storeInTransaction(credential)
                     }
                     val stage = credential != null && localCredentials == null
-                    queries.insertMigrationItem(item.display.id, reviewed.documentId,
-                        migrationJson.encodeToString(if (stage) item else item.copy(staged = null)),
-                        if (stage) "Staged" else write.state.name, credential?.id)
+                    // A retry can reach the same staged write before the next wallet open.
+                    if ((stage || write == ImportWrite.Queue) && queries.migrationItem(item.display.id).executeAsOneOrNull() == null) {
+                        queries.insertMigrationItem(item.display.id, reviewed.documentId, migrationJson.encodeToString(item),
+                            if (stage) "Staged" else write.state.name, credential?.id)
+                    }
                 }
             }
             importing = null
-            val recovered = finishStaged()
-            credentialsChanged = recovered || (localCredentials != null && writes.values.any { it is ImportWrite.Store })
-            receipt(wallet, reviewed.documentId, reviewed.items.filter { it.display.id !in selected }.map { it.display })
+            val completed = finishStaged()
+            credentialsChanged = MigrationDisposition.Restored in completed.values ||
+                (localCredentials != null && writes.values.any { it is ImportWrite.Store })
+            val results = reviewed.items.map { item ->
+                val id = item.display.id
+                val disposition = when (val write = writes[item]) {
+                    null -> MigrationDisposition.Skipped
+                    ImportWrite.Queue -> MigrationDisposition.valueOf(queries.migrationItem(id).executeAsOne().state)
+                    is ImportWrite.Store -> completed[id] ?: write.state
+                    else -> write.state
+                }
+                MigrationItemResult(item.display, disposition)
+            }
+            MigrationRestore(reviewed.documentId, results, wallet)
         } } }
         if (credentialsChanged) wallet.notifyCredentialInventoryChanged()
         return restore
@@ -186,7 +202,7 @@ internal class WalletMigration(
                 queries.migrationItemsInState("Staged").executeAsList().isEmpty())) return@withLock false
         writer.acquire().use {
             val removed = reconcileDeletions()
-            finishStaged() || removed
+            MigrationDisposition.Restored in finishStaged().values || removed
         }
     }
 
@@ -196,45 +212,33 @@ internal class WalletMigration(
         queries.clearOverrideDeletions()
     }
 
-    private suspend fun finishStaged(): Boolean {
+    private suspend fun finishStaged(): Map<String, MigrationDisposition> {
         val staged = queries.migrationItemsInState("Staged").executeAsList()
-        if (staged.isEmpty()) return false
-        val outcomes = staged.associateWith { row ->
-            val item = row.item()
-            val value = requireNotNull(item.staged)
+        if (staged.isEmpty()) return emptyMap()
+        val outcomes = staged.associate { row ->
+            val value = requireNotNull(row.item().staged)
             val existing = credentials.getCredential(requireNotNull(row.credential_id))
-            when {
-                existing != null -> if (existing.originalValue() == value.credential) "Restored" else "Conflict"
-                else -> {
-                    val record = inventory.prepare(value)
-                    if (record == null || receiptTrust?.permitsRegistration(record.stored) == false) "Conflict" else {
-                        credentials.addCredential(record.stored.copy(addedAt = Clock.System.now()))
-                        "Restored"
-                    }
+            val restored = if (existing != null) existing.originalValue() == value.credential else {
+                val record = inventory.prepare(value)
+                if (record == null || receiptTrust?.permitsRegistration(record.stored) == false) false else {
+                    credentials.addCredential(record.stored.copy(addedAt = Clock.System.now()))
+                    true
                 }
             }
+            row.id to if (restored) MigrationDisposition.Restored else MigrationDisposition.Conflict
         }
         // Keep every row recoverable until all host writes have completed.
         queries.transaction {
-            for ((row, state) in outcomes) {
-                queries.finishMigrationCredential(state, migrationJson.encodeToString(row.item().copy(staged = null)), row.id)
-            }
+            for (row in staged) queries.clearStagedCredential(requireNotNull(row.credential_id))
         }
-        return "Restored" in outcomes.values
+        return outcomes
     }
 
     suspend fun pending(wallet: Wallet): List<MigrationRestore> = mutex.withLock {
         reconcile()
-        queries.migrationItemsInState("Pending").executeAsList().map { it.document_id }.distinct().map { receipt(wallet, it) }
-    }
-
-    private fun receipt(wallet: Wallet, documentId: String, omitted: List<MigrationItem> = emptyList()): MigrationRestore {
-        val results = queries.migrationItemsForDocument(documentId).executeAsList()
-            .map { MigrationItemResult(it.item().display, MigrationDisposition.valueOf(it.state)) }
-        val recorded = results.mapTo(mutableSetOf()) { it.item.id }
-        return MigrationRestore(documentId, results + omitted.filterNot { it.id in recorded }.map {
-            MigrationItemResult(it, MigrationDisposition.Skipped)
-        }, wallet)
+        queries.migrationItemsInState("Pending").executeAsList().groupBy { it.document_id }.map { (id, rows) ->
+            MigrationRestore(id, rows.map { MigrationItemResult(it.item().display, MigrationDisposition.Pending) }, wallet)
+        }
     }
 
     suspend fun next(wallet: Wallet, documentId: String): MigrationReissuanceStep = mutex.withLock {
@@ -337,7 +341,11 @@ internal class WalletMigration(
     }
 
     private suspend fun deleteWithHistory(id: String): Boolean {
-        if (localCredentials == null) reconcileDeletions()
+        if (localCredentials == null) {
+            reconcileDeletions()
+            // The host can commit an import and then throw. A later delete must win on restart.
+            queries.clearStagedCredential(id)
+        }
         val record = credentials.getCredential(id) ?: return false
         val ref = inventory.describe(record).reference ?: return credentials.removeCredential(id)
         val event = buildJsonObject {
@@ -389,17 +397,14 @@ internal class WalletMigration(
         if (existing == null) queries.appendMigrationHistory(id, event.toString(), if (imported) 1 else 0)
     }
 
-    private fun historyCount(): Int = queries.migrationHistoryBudget { count, bytes ->
+    private fun requireHistoryFits() = queries.migrationHistoryBudget { count, bytes ->
         require(count <= maxEvents && emptyDocumentBytes + (bytes ?: 0) + (count - 1).coerceAtLeast(0) <= MigrationDocument.maxPlaintext) {
             "Wallet history exceeds the migration file limit"
         }
-        count.toInt()
     }.executeAsOne()
 
-    fun history(): List<JsonObject> {
-        historyCount()
-        return queries.migrationHistory(maxEvents.toLong()).executeAsList().map { Json.parseToJsonElement(it).jsonObject }
-    }
+    fun history(): List<JsonObject> =
+        queries.migrationHistory().executeAsList().map { Json.parseToJsonElement(it).jsonObject }
 
     fun purgeHistory() = queries.purgeMigrationHistory()
 

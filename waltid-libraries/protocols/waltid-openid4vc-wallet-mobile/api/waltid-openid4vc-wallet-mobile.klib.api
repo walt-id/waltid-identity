@@ -3775,7 +3775,7 @@ final class id.walt.wallet2.mobile.migration/MigrationExportReview { // id.walt.
     final val items // id.walt.wallet2.mobile.migration/MigrationExportReview.items|{}items[0]
         final fun <get-items>(): kotlin.collections/List<id.walt.wallet2.mobile.migration/MigrationItem> // id.walt.wallet2.mobile.migration/MigrationExportReview.items.<get-items>|<get-items>(){}[0]
 
-    final suspend fun export(kotlin.collections/Set<kotlin/String>, kotlin/CharArray, kotlinx.io/Sink) // id.walt.wallet2.mobile.migration/MigrationExportReview.export|export(kotlin.collections.Set<kotlin.String>;kotlin.CharArray;kotlinx.io.Sink){}[0]
+    final suspend fun export(kotlin.collections/Set<kotlin/String>, kotlin/CharArray, kotlinx.io/Sink, kotlin/Boolean = ...) // id.walt.wallet2.mobile.migration/MigrationExportReview.export|export(kotlin.collections.Set<kotlin.String>;kotlin.CharArray;kotlinx.io.Sink;kotlin.Boolean){}[0]
 }
 
 final class id.walt.wallet2.mobile.migration/MigrationImportReview { // id.walt.wallet2.mobile.migration/MigrationImportReview|null[0]
@@ -5602,7 +5602,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration { // id.wa
     final suspend fun preview(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.preview|preview(kotlin.String;kotlin.String){}[0]
     final suspend fun reviewExport(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.reviewExport|reviewExport(){}[0]
     final suspend fun submitOffer(kotlin/String, kotlin/String, id.walt.wallet2.mobile.issuance/IssuanceRequest): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.submitOffer|submitOffer(kotlin.String;kotlin.String;id.walt.wallet2.mobile.issuance.IssuanceRequest){}[0]
-    final suspend fun write(kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.write|write(kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.String;kotlin.String){}[0]
+    final suspend fun write(kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/Boolean, kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.write|write(kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.String;kotlin.String){}[0]
 }
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgePaymentCredentialIssuer { // id.walt.wallet2.mobile.swiftinterop/WalletBridgePaymentCredentialIssuer|null[0]
