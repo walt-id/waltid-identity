@@ -4,7 +4,7 @@ import kotlin.time.Instant
 
 val CredentialStatusEntry.protocol: StatusProtocol? get() = when (this) {
     is CredentialStatusEntry.Token -> StatusProtocol.TOKEN_STATUS_LIST
-    is CredentialStatusEntry.Mso -> StatusProtocol.ISO_MSO_STATUS_LIST
+    is CredentialStatusEntry.Mso -> this.protocol
     is CredentialStatusEntry.Bitstring -> StatusProtocol.BITSTRING_STATUS_LIST
     is CredentialStatusEntry.Legacy -> StatusProtocol.STATUS_LIST_2021
     is CredentialStatusEntry.Unsupported, is CredentialStatusEntry.Malformed -> null
@@ -89,7 +89,7 @@ val CredentialStatusEntry.eligibleAt: Instant? get() = when (val cause = failure
 fun CredentialStatusEntry.matches(other: CredentialStatusEntry): Boolean =
     referenceId == other.referenceId && when (this) {
         is CredentialStatusEntry.Token -> other is CredentialStatusEntry.Token
-        is CredentialStatusEntry.Mso -> other is CredentialStatusEntry.Mso
+        is CredentialStatusEntry.Mso -> other is CredentialStatusEntry.Mso && protocol == other.protocol
         is CredentialStatusEntry.Bitstring -> other is CredentialStatusEntry.Bitstring && purpose == other.purpose
         is CredentialStatusEntry.Legacy -> other is CredentialStatusEntry.Legacy && purpose == other.purpose
         is CredentialStatusEntry.Unsupported -> other is CredentialStatusEntry.Unsupported && method == other.method
@@ -107,7 +107,7 @@ fun CredentialStatusEntry.mergePrevious(previous: CredentialStatusEntry, at: Ins
         this is CredentialStatusEntry.Token && previous is CredentialStatusEntry.Token ->
             CredentialStatusEntry.Token(referenceId, check.merge(previous.check, at, conflict))
         this is CredentialStatusEntry.Mso && previous is CredentialStatusEntry.Mso ->
-            CredentialStatusEntry.Mso(referenceId, check.merge(previous.check, at, conflict))
+            CredentialStatusEntry.Mso(referenceId, check.merge(previous.check, at, conflict), protocol)
         this is CredentialStatusEntry.Bitstring && previous is CredentialStatusEntry.Bitstring ->
             CredentialStatusEntry.Bitstring(referenceId, purpose, check.merge(previous.check, at, conflict))
         this is CredentialStatusEntry.Legacy && previous is CredentialStatusEntry.Legacy ->
@@ -139,7 +139,7 @@ private fun <V : Any> Check<V>.merge(previous: Check<V>, at: Instant, conflict: 
 /** Restored evidence keeps its check time and cannot gain a longer fresh interval. */
 fun CredentialStatusEntry.historical(at: Instant): CredentialStatusEntry = when (this) {
     is CredentialStatusEntry.Token -> CredentialStatusEntry.Token(referenceId, check.historical(at))
-    is CredentialStatusEntry.Mso -> CredentialStatusEntry.Mso(referenceId, check.historical(at))
+    is CredentialStatusEntry.Mso -> CredentialStatusEntry.Mso(referenceId, check.historical(at), protocol)
     is CredentialStatusEntry.Bitstring -> CredentialStatusEntry.Bitstring(referenceId, purpose, check.historical(at))
     is CredentialStatusEntry.Legacy -> CredentialStatusEntry.Legacy(referenceId, purpose, check.historical(at))
     is CredentialStatusEntry.Unsupported, is CredentialStatusEntry.Malformed -> this
@@ -155,7 +155,7 @@ private fun <V : Any> Check<V>.historical(at: Instant): Check<V> = when (this) {
 
 fun CredentialStatusEntry.withFailure(cause: CheckFailure, at: Instant): CredentialStatusEntry = when (this) {
     is CredentialStatusEntry.Token -> CredentialStatusEntry.Token(referenceId, Check.Failed(at, cause, check.lastObservation()))
-    is CredentialStatusEntry.Mso -> CredentialStatusEntry.Mso(referenceId, Check.Failed(at, cause, check.lastObservation()))
+    is CredentialStatusEntry.Mso -> CredentialStatusEntry.Mso(referenceId, Check.Failed(at, cause, check.lastObservation()), protocol)
     is CredentialStatusEntry.Bitstring -> CredentialStatusEntry.Bitstring(referenceId, purpose, Check.Failed(at, cause, check.lastObservation()))
     is CredentialStatusEntry.Legacy -> CredentialStatusEntry.Legacy(referenceId, purpose, Check.Failed(at, cause, check.lastObservation()))
     is CredentialStatusEntry.Unsupported, is CredentialStatusEntry.Malformed -> this
