@@ -22,7 +22,8 @@ actor MockWalletClient: WalletClient {
     private var statusRefreshFails = false
     private var statusRefreshWait: (@Sendable () async -> Void)?
     private(set) var statusSnapshotReads = 0
-    private var initialCredentialRead: (@Sendable () async -> Void)?
+    private var initialCredentialRead: (@Sendable () async throws -> Void)?
+    private let journeyStep: (@Sendable () async throws -> Void)?
     private let operationDelayNanoseconds: UInt64
     private let verifierStyle: VerifierStyle
     private let duplicatePresentationOptions: Bool
@@ -49,7 +50,8 @@ actor MockWalletClient: WalletClient {
 
     init(
         storedCredentials: [Credential] = [],
-        initialCredentialRead: (@Sendable () async -> Void)? = nil,
+        initialCredentialRead: (@Sendable () async throws -> Void)? = nil,
+        journeyStep: (@Sendable () async throws -> Void)? = nil,
         operationDelayMilliseconds: UInt64 = 0,
         verifierStyle: VerifierStyle = .named,
         duplicatePresentationOptions: Bool = false,
@@ -75,6 +77,7 @@ actor MockWalletClient: WalletClient {
         self.reconcileStatus = reconcileStatus
         self.storedCredentials = storedCredentials
         self.initialCredentialRead = initialCredentialRead
+        self.journeyStep = journeyStep
         self.operationDelayNanoseconds = operationDelayMilliseconds * 1_000_000
         self.verifierStyle = verifierStyle
         self.duplicatePresentationOptions = duplicatePresentationOptions
@@ -146,7 +149,7 @@ actor MockWalletClient: WalletClient {
         bootstrapCalls += 1
         return WalletDemoBootstrapResult(
             keyID: "mock-key-1",
-            did: "did:key:mock",
+            did: nil,
             publicJWK: #"{"kty":"OKP","crv":"Ed25519","x":"test"}"#,
             keyUseAuthorizationPolicy: signingProtection.authorizationPolicy
         )
@@ -161,7 +164,7 @@ actor MockWalletClient: WalletClient {
     func credentials() async throws -> [Credential] {
         if let initialCredentialRead {
             self.initialCredentialRead = nil
-            await initialCredentialRead()
+            try await initialCredentialRead()
         }
         try await delayOperation()
         return storedCredentials
@@ -201,6 +204,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession {
+        try await journeyStep?()
         try await delayOperation()
         return IssuanceSession(
             id: "mock-session",
@@ -236,6 +240,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
+        try await journeyStep?()
         try await delayOperation()
         if dismissSigningOnce {
             dismissSigningOnce = false
@@ -271,6 +276,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func previewPresentation(request: URL) async throws -> PresentationPreviewResult {
+        try await journeyStep?()
         try await delayOperation()
         if let presentationPreviewResultOverride {
             return presentationPreviewResultOverride
@@ -289,7 +295,7 @@ actor MockWalletClient: WalletClient {
 
     func reviewPresentation(previewHandle: PresentationPreviewHandle,
                             selectedCredentialOptions: [PresentationCredentialSelection],
-                            selectedDisclosureOptions: [PresentationDisclosureSelection], did: String?) async throws -> PreparedPresentationReview {
+                            selectedDisclosureOptions: [PresentationDisclosureSelection]) async throws -> PreparedPresentationReview {
         guard let claimPreparation else { throw WalletError.invalidInput("Claim review unavailable") }
         return try await claimPreparation(selectedCredentialOptions, selectedDisclosureOptions)
     }
@@ -297,17 +303,19 @@ actor MockWalletClient: WalletClient {
     func preparePaymentConsent(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PaymentConsent? { try await paymentConsent() }
 
-    func submitPresentation(
+    func submitStatusReviewedPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
         selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
+        reviewedStatus: [String: String],
         paymentConsentRevision: String?
     ) async throws -> PresentationResult {
+        if let snapshot = try await credentialStatusSnapshot(), !selectedCredentialOptions.allSatisfy({ selection in
+            snapshot.credentials.first { $0.credentialID == selection.credentialID }?.value.presentation.advisoryRevision == reviewedStatus[selection.credentialID]
+        }) { throw WalletError.credentialStatusReviewChanged }
         submittedClaimSelections.append(selectedDisclosureOptions)
         submittedPaymentConsentRevisions.append(paymentConsentRevision)
         try await delayOperation()

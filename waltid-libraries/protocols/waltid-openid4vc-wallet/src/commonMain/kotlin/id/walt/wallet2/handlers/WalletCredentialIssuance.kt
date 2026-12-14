@@ -16,6 +16,8 @@ import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.wallet2.data.*
 import id.walt.wallet2.trust.IssuerNotTrustedException
+import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
+import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry.SupportedFormat
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
 import kotlinx.serialization.Serializable
@@ -253,43 +255,57 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     }
 }
 
+internal class InvalidIssuanceHolder(message: String) : IllegalArgumentException(message)
+
 /** Choose a DID only when its verification method belongs to the selected key. */
 private suspend fun Wallet.resolveProofDid(did: String?, material: WalletKeyStoreEntry, configuration: CredentialConfiguration): String? {
     if (supportedJwtProofAlgorithms(configuration.proofTypesSupported, hasKeyAttestationProvider()) == null) return null
     val methods = configuration.cryptographicBindingMethodsSupported.orEmpty()
     val permitsJwk = methods.isEmpty() || methods.any { it is CryptographicBindingMethod.Jwk || it is CryptographicBindingMethod.CoseKey }
+    val optIn = holderDidPolicy is HolderDidPolicy.OptIn
+    val needsW3cDid = optIn && configuration.format.value in jwtSecuredW3cCredentialFormats
+    val format = WalletPresentationFormatRegistry.resolve(configuration.format.value)
+    if (optIn && permitsJwk && (format == SupportedFormat.DC_SD_JWT || format == SupportedFormat.MSO_MDOC)) return null
     val method = did?.removePrefix("did:")?.substringBefore(':')
     val permitsDid = method != null && methods.any { it is CryptographicBindingMethod.Did && it.method == method }
-    if (did != null && permitsDid) {
-        val baseDid = did.substringBefore('#')
-        val document = didStore?.getDid(baseDid)?.document
-        if (document != null) {
-            val publicJwk = material.crypto2Key?.let {
-                val encoded = it.capabilities.publicKeyExporter!!.exportPublicKey().toPublicJwk(it.spec)
-                Json.parseToJsonElement(encoded.data.toByteArray().decodeToString()).jsonObject
-            } ?: material.legacyKey!!.getPublicKey().exportJWKObject()
-            val fields = when (publicJwk["kty"]?.jsonPrimitive?.content) {
-                "EC" -> listOf("kty", "crv", "x", "y")
-                "OKP" -> listOf("kty", "crv", "x")
-                "RSA" -> listOf("kty", "n", "e")
-                else -> emptyList()
-            }
-            document["verificationMethod"]?.jsonArray?.forEach { entry ->
-                val vm = entry.jsonObject
-                val id = vm["id"]?.jsonPrimitive?.content ?: return@forEach
-                val key = vm["publicKeyJwk"]?.jsonObject ?: return@forEach
-                if (('#' !in did || id == did) && fields.isNotEmpty() && fields.all { key[it] != null && key[it] == publicJwk[it] }) return id
-            }
-        } else if (staticDid?.substringBefore('#') == baseDid && staticKey?.publicKeyThumbprint() == material.publicKeyThumbprint()) {
-            return did
-        } else {
-            val keys = DidService.resolveToKeys(did).getOrNull().orEmpty()
-            if (keys.any { it.publicKeyThumbprint() == material.publicKeyThumbprint() }) {
-                return DidService.resolveAuthenticationMethodId(did, material.keyId)
-            }
+    if (did != null && permitsDid) matchingDidMethod(did, material)?.let { return it }
+    if (needsW3cDid) throw InvalidIssuanceHolder(
+        "W3C JWT credentials require the issuer to support a DID bound to the selected holder key. Select a matching holder DID or a different credential."
+    )
+    if (!permitsJwk) throw InvalidIssuanceHolder(
+        "The issuer requires a supported DID bound to the selected holder key. Select a matching holder DID or a different credential."
+    )
+    return null
+}
+
+internal suspend fun Wallet.matchingDidMethod(did: String, material: WalletKeyStoreEntry): String? {
+    val baseDid = did.substringBefore('#')
+    val document = didStore?.getDid(baseDid)?.document
+    if (document != null) {
+        val publicJwk = material.crypto2Key?.let {
+            val encoded = it.capabilities.publicKeyExporter!!.exportPublicKey().toPublicJwk(it.spec)
+            Json.parseToJsonElement(encoded.data.toByteArray().decodeToString()).jsonObject
+        } ?: material.legacyKey!!.getPublicKey().exportJWKObject()
+        val fields = when (publicJwk["kty"]?.jsonPrimitive?.content) {
+            "EC" -> listOf("kty", "crv", "x", "y")
+            "OKP" -> listOf("kty", "crv", "x")
+            "RSA" -> listOf("kty", "n", "e")
+            else -> emptyList()
+        }
+        document["verificationMethod"]?.jsonArray?.forEach { entry ->
+            val vm = entry.jsonObject
+            val id = vm["id"]?.jsonPrimitive?.content ?: return@forEach
+            val key = vm["publicKeyJwk"]?.jsonObject ?: return@forEach
+            if (('#' !in did || id == did) && fields.isNotEmpty() && fields.all { key[it] != null && key[it] == publicJwk[it] }) return id
+        }
+    } else if (staticDid?.substringBefore('#') == baseDid && staticKey?.publicKeyThumbprint() == material.publicKeyThumbprint()) {
+        return did
+    } else {
+        val keys = DidService.resolveToKeys(did).getOrNull().orEmpty()
+        if (keys.any { it.publicKeyThumbprint() == material.publicKeyThumbprint() }) {
+            return DidService.resolveAuthenticationMethodId(did, material.keyId)
         }
     }
-    require(permitsJwk) { "Issuer requires a DID bound to the selected holder key" }
     return null
 }
 
