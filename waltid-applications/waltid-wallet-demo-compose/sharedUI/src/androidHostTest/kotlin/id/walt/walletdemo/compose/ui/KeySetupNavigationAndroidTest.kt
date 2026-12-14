@@ -207,14 +207,16 @@ class KeySetupNavigationAndroidTest {
             biometricAvailability = DemoBiometricAvailability.Unavailable, biometricKind = DemoBiometricKind.FaceId) }
         onNodeWithTag("wallet.keySetupEdit.Approval").assertTextContains(biometric.title)
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
-        onNodeWithText("Face ID is unavailable. Check this app’s Face ID access in Settings.").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Face ID is unavailable. Check this app’s Face ID access in Settings.").assertIsDisplayed()
+        onNodeWithTag("wallet.biometricOpenSettings").assertIsDisplayed()
         restoration.emulateSaveAndRestore()
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
-        onNodeWithTag("wallet.keySetupEdit.Approval").performClick()
+        onNodeWithTag("wallet.keySetupEdit.Approval").performScrollToContent(this).performClick()
         onNodeWithTag(WalletUiTestTags.keySetupChoice("Approval", 0)).performScrollToContent(this).performClick()
         onNodeWithText("Done").performClick()
         restoration.emulateSaveAndRestore()
         onNodeWithTag("wallet.keySetupEdit.Approval").assertTextContains(unprotected.approval.title)
+        onNodeWithTag("wallet.biometricOpenSettings").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsEnabled().performClick()
         kotlin.test.assertEquals("none-handle", submitted)
     }
