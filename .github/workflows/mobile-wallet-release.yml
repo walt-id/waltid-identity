@@ -83,6 +83,40 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  mobile-apple:
+    needs: dispatch
+    if: inputs.operation == 'prepare'
+    runs-on: xcode-27
+    timeout-minutes: 210
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - name: Require the reviewed source commit
+        run: test "$(git rev-parse HEAD)" = "$REVISION"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          # setup-android v3 needs the single macOS archive last shipped with tools 21.
+          cmdline-tools-version: '15641748'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Generate the distribution commit, binary and API sites and qualify the Swift consumer
+        run: |
+          bash scripts/mobile-wallet/prepare-apple.sh "$VERSION" "$REVISION" \
+            "$RUNNER_TEMP/apple" walt-id/waltid-wallet-sdk-ios
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-apple
+          path: ${{ runner.temp }}/apple/
+          if-no-files-found: error
+          compression-level: 0
+
   mobile-consumers:
     needs: mobile-build
     uses: ./.github/workflows/mobile-maven-consumers.yml
@@ -91,7 +125,7 @@ jobs:
       revision: ${{ inputs.revision }}
 
   mobile-preflight:
-    needs: [mobile-build, mobile-consumers]
+    needs: [mobile-build, mobile-consumers, mobile-apple]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -102,6 +136,10 @@ jobs:
         with:
           name: mobile-maven
           path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-apple
+          path: candidate/apple
       - uses: actions/download-artifact@v8
         with:
           pattern: '*-candidate'
@@ -138,6 +176,12 @@ jobs:
         with:
           name: mobile-maven
           path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-apple
+          path: candidate/apple
           github-token: ${{ github.token }}
           run-id: ${{ inputs.candidate_run }}
       - uses: actions/download-artifact@v8

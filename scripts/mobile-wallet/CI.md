@@ -11,7 +11,9 @@ gh workflow run mobile-wallet-release.yml -R walt-id/waltid-identity --ref main 
   -f operation=prepare -f version="${NEW_VERSION:?}" -f revision="${REVIEWED_SHA:?}"
 ```
 
-Check the consumer results, [device journeys](qualification/README.md), notices, exact and dynamic version resolution and [COSE decision](README.md#cose-exception-for-evaluation-alphas). Preserve the successful run, `mobile-maven`, `mobile-record`, the runtime reports and approval outside Actions storage. The record includes the original Maven index bytes or explicit absence for each module.
+Check the consumer results, [device journeys](qualification/README.md), notices, exact and dynamic version resolution and [COSE decision](README.md#cose-exception-for-evaluation-alphas). Preserve the successful run, `mobile-maven`, `mobile-apple`, `mobile-record`, the runtime reports and approval outside Actions storage. The record includes the original Maven index bytes or explicit absence for each module.
+
+Use the candidate's Identity revision for guide snippets and its exact Maven coordinate, Swift package URL, version and reference URLs for the installation guide. The generated SwiftPM commit differs from the Identity revision. Review the proposed distribution tree and compare its checksum with the staged WalletCore ZIP.
 
 ## Publish
 

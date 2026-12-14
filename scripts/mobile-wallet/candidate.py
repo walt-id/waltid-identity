@@ -10,6 +10,7 @@ import sys
 
 from check_paths import inputs
 from maven import require, require_alpha, sha
+from swift_package import DISTRIBUTION
 
 WORKFLOW = ".github/workflows/mobile-wallet-release.yml"
 RECORD = "candidate.json"
@@ -38,6 +39,7 @@ def inventory(bundle):
     files = {path.relative_to(bundle).as_posix(): file_digest(path)
              for path in inputs(bundle) if path != bundle / RECORD}
     required = {"build.json", "inventory.sha256", "release-indexes.json", "LICENSE", "NOTICE.md",
+                "apple/WalletCore.zip", "apple/package.bundle", "apple/package.json", "apple/candidate-tests.json",
                 "THIRD-PARTY-NOTICE.md", "evidence/android-candidate/debug-runtime.txt",
                 "evidence/android-candidate/release-runtime.txt", "evidence/demo-candidate/previewDebug-runtime.txt",
                 "evidence/demo-candidate/previewRelease-runtime.txt"}
@@ -54,7 +56,19 @@ def seal(bundle, version, revision, workflow_sha, run, attempt):
     build = json.loads((bundle / "build.json").read_text())
     require(build["revision"] == revision and build["version"] == version and build["scope"] == "full"
             and build["inventory_sha256"] == files["inventory.sha256"], "Build receipt does not match the candidate")
-    record = dict(version=version, revision=revision, workflow_sha=workflow_sha, run=run, attempt=attempt, files=files)
+    package = json.loads((bundle / "apple/package.json").read_text())
+    require(package["revision"] == revision and package["version"] == version
+            and package["repository"] == DISTRIBUTION and package["checksum"] == files["apple/WalletCore.zip"]
+            and all(re.fullmatch("[0-9a-f]{40}", package[key]) for key in ("base", "commit"))
+            and package["commit"] != package["base"], "Swift package differs from the candidate")
+    tests = json.loads((bundle / "apple/candidate-tests.json").read_text())
+    require(tests["passedTests"] == 3 and tests["skippedTests"] == 0, "Incomplete Swift qualification")
+    require(f"apple/WalletSDK-{version}-static-sites.tar.gz" in files, "Missing versioned references")
+    record = dict(version=version, revision=revision, workflow_sha=workflow_sha, run=run, attempt=attempt, files=files,
+                  swift_commit=package["commit"], maven=f"id.walt.protocols:waltid-openid4vc-wallet-mobile:{version}",
+                  swift_url=f"https://github.com/{DISTRIBUTION}.git",
+                  kotlin_api=f"https://sdk.docs.walt.id/{version}/wallet-mobile/",
+                  swift_api=f"https://ios-sdk.docs.walt.id/{version}/documentation/walletsdk/")
     payload = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode()
     with (bundle / RECORD).open("xb") as stream:
         stream.write(payload)

@@ -13,8 +13,9 @@ for module in "${modules[@]}"; do
     -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
 done
 
+# Versioned release references use the distribution package's documented minimum.
 swift_args=(
-  -target "arm64-apple-ios$(xcrun --sdk iphoneos --show-sdk-version)"
+  -target "arm64-apple-ios${WALLET_DOCS_IOS_MINIMUM:-$(xcrun --sdk iphoneos --show-sdk-version)}"
   -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -I "$products" -F "$products"
   -module-cache-path "$output/module-cache"
 )

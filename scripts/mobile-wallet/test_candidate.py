@@ -66,6 +66,7 @@ class CandidateTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.bundle = Path(temporary.name)
         for name in ("inventory.sha256", "repository/sdk.aar", "release-indexes.json", "LICENSE",
+                     "apple/package.bundle", "apple/WalletCore.zip", "apple/WalletSDK-1.4.0-alpha02-static-sites.tar.gz",
                      "NOTICE.md", "THIRD-PARTY-NOTICE.md", "LICENSES/library.txt",
                      "evidence/android-candidate/debug-runtime.txt", "evidence/android-candidate/release-runtime.txt",
                      "evidence/demo-candidate/previewDebug-runtime.txt", "evidence/demo-candidate/previewRelease-runtime.txt"):
@@ -74,6 +75,10 @@ class CandidateTest(unittest.TestCase):
             path.write_text(name)
         receipt = dict(version=VERSION, revision=SOURCE, scope="full", inventory_sha256=sha(b"inventory.sha256"))
         (self.bundle / "build.json").write_text(json.dumps(receipt))
+        package = dict(version=VERSION, revision=SOURCE, repository="walt-id/waltid-wallet-sdk-ios",
+                       base="c" * 40, commit="d" * 40, checksum=sha(b"apple/WalletCore.zip"))
+        (self.bundle / "apple/package.json").write_text(json.dumps(package))
+        (self.bundle / "apple/candidate-tests.json").write_text('{"passedTests": 3, "skippedTests": 0}')
         self.run_info = dict(id=12, run_attempt=2, path=".github/workflows/mobile-wallet-release.yml",
                              event="workflow_dispatch", status="completed", conclusion="success", head_sha=WORKFLOW_SHA)
 
@@ -84,6 +89,18 @@ class CandidateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
         self.assertFalse((self.bundle / "candidate.json").exists())
+
+    def test_mixed_swift_candidate_or_unqualified_install_cannot_be_sealed(self):
+        manifest = self.bundle / "apple/package.json"
+        original = json.loads(manifest.read_text())
+        for change in (dict(revision=WORKFLOW_SHA), dict(version="1.4.0-alpha01"), dict(checksum="f" * 64)):
+            manifest.write_text(json.dumps({**original, **change}))
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Swift package"):
+                seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
+        manifest.write_text(json.dumps(original))
+        (self.bundle / "apple/candidate-tests.json").write_text('{"passedTests": 2, "skippedTests": 1}')
+        with self.assertRaisesRegex(ValueError, "Swift qualification"):
+            seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
 
     def test_run_identity_includes_workflow_revision_and_attempt(self):
         digest = seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
@@ -101,6 +118,7 @@ class CandidateTest(unittest.TestCase):
     def test_approval_covers_retained_bytes_including_the_original_indexes(self):
         digest = seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
         for name in ("repository/sdk.aar", "release-indexes.json", "LICENSES/library.txt",
+                     "apple/WalletCore.zip", "apple/package.bundle", "apple/WalletSDK-1.4.0-alpha02-static-sites.tar.gz",
                      "evidence/android-candidate/debug-runtime.txt", "build.json", "candidate.json"):
             path = self.bundle / name
             original = path.read_bytes()

@@ -1,4 +1,6 @@
-# Check the Maven packages
+# Check the mobile packages
+
+## Maven
 
 Use the candidate commit, JDK 21 and Android SDK 37. Set `repo` to the absolute path of the candidate’s `repository/`. Each build uses a fresh Gradle home and needs network access. Run each Android check on a fresh emulator.
 
@@ -18,3 +20,9 @@ out=$(mktemp -d)
 - **KMP** compiles the account example for Android and links arm64 iOS device and simulator frameworks on [macOS](../../../docs/mobile-wallet-development.md). Linking leaves device behavior and optional services to separate checks.
 
 After publication, use new output directories and append `--public` to each `check.sh` call. Keep the candidate repository for comparison. Compare both Android runtime reports with the originals and repeat the [device checks](../README.md) for changed builds.
+
+## SwiftPM
+
+The [Apple preparation](../prepare-apple.sh) pins a generated commit in a fresh clone. The demo and its local support packages use that commit. The candidate check serves only the staged binary over loopback. The public check uses the permanent release URL. Both require an unsigned device build, the three selected simulator journeys and the expected package revision in the resolved dependencies. Run these checks in disposable Identity exports because they rewrite the demo project and its support package references.
+
+Use the public SwiftPM version tag in a fresh project after publication. Verify both the version and the package commit. Record the actual OS versions, optional product coverage and any separate physical-device evidence.

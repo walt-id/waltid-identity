@@ -1,8 +1,8 @@
-# Release the mobile Wallet SDK on Maven
+# Release the mobile Wallet SDK
 
 > **Alpha for evaluation.** Mobile APIs, binary compatibility and stored wallet formats may change between alphas and before the stable release. Upgrading may require code changes, a fresh wallet and credential reissuance. Keep existing wallet data separate.
 
-Use one exact version for the SDK and the shared libraries it needs. The entry point is `id.walt.protocols:waltid-openid4vc-wallet-mobile`. The optional modules in that group end in `-custody-enterprise`, `-recovery-blockstore` (Android) and `-recovery-keychain` (iOS). Gradle selects platform artifacts. Swift package distribution is separate.
+Use one exact version for the SDK and the shared libraries it needs. The entry point is `id.walt.protocols:waltid-openid4vc-wallet-mobile`. The optional modules in that group end in `-custody-enterprise`, `-recovery-blockstore` (Android) and `-recovery-keychain` (iOS). Gradle selects platform artifacts. Native iOS integrations use the [Swift package](https://github.com/walt-id/waltid-wallet-sdk-ios). Both iOS paths require iOS 18.5 or later. The optional Identity Document Provider requires iOS 26.
 
 ## Release from GitHub Actions
 
@@ -32,6 +32,10 @@ On macOS, select Xcode and set `JAVA_HOME` (JDK 21) and `ANDROID_HOME`. From the
 python3 -m unittest discover -s scripts/mobile-wallet
 python3 scripts/mobile-wallet/stage.py --revision "$(git rev-parse HEAD)" \
   --version "${version:?Set the candidate version}" --output "$HOME/wallet-$version"
+bash scripts/mobile-wallet/prepare-apple.sh "$version" "$(git rev-parse HEAD)" \
+  "$HOME/wallet-$version/apple" walt-id/waltid-wallet-sdk-ios
 ```
 
 Staging exports the commit to a neutral path and downloads dependencies afresh. Kotlin can copy source paths from inline functions, so the build reads the original checkout path from the serialization dependency and makes those paths relative. The archive scan rejects known home directory markers. Keep the receipt, inventory and repository together.
+
+The Apple step needs Xcode 27.2 and the iPhone 17 simulator on iOS 27.0. It uses a fresh export and a disposable distribution clone. It creates a local Git bundle of the proposed SwiftPM commit, the production ZIP, a versioned Dokka and DocC archive and a test summary. The demo checks contact the public demo services using disposable data. Neither script pushes, tags or publishes.
