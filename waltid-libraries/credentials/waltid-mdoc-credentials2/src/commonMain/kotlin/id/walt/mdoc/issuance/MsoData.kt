@@ -4,7 +4,7 @@ package id.walt.mdoc.issuance
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
+import id.walt.errors.ClientRequestException
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -128,9 +128,9 @@ object MsoDataSerializer : KSerializer<MsoData> {
         val element = this[fieldName] ?: return null
         if (element is JsonNull) return null
         val content = (element as? JsonPrimitive)?.contentOrNull
-            ?: throw SerializationException("msoData.$fieldName must be a string")
+            ?: throw ClientRequestException("msoData.$fieldName must be a string")
         if (content.isBlank()) {
-            throw SerializationException("msoData.$fieldName must not be blank")
+            throw ClientRequestException("msoData.$fieldName must not be blank")
         }
         return content
     }

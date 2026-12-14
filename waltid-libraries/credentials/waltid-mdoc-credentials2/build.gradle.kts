@@ -8,6 +8,7 @@ group = "id.walt.credentials"
 
 kotlin {
     sourceSets {
+        commonTest { kotlin.srcDir("src/commonTestFixtures/kotlin") }
         commonMain.dependencies {
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
@@ -39,6 +40,7 @@ kotlin {
             /*
              * walt.id:
              */
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             implementation(project(":waltid-libraries:credentials:waltid-credential-mapping"))
             api(project(":waltid-libraries:crypto:waltid-cose"))
             api(project(":waltid-libraries:crypto:waltid-crypto"))

@@ -8,6 +8,12 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
+NATIVE_RECOVERY_SKIPS = (
+    "WalletIdentityRecoveryIntegrationTests#testAuthenticatedOrdinaryKeychainRecoveryPreservesOriginalIdentity",
+    "WalletIdentityRecoveryIntegrationTests#testSecureEnclaveGenerationIsHardwareGeneratedAndNotRecoverable",
+)
+
+
 class EvidenceError(ValueError):
     pass
 
@@ -98,7 +104,10 @@ def main():
     parser.add_argument("--require-suite", nargs="+", default=[], help="Each target/suite must contain a passing case")
     parser.add_argument("--require-class", nargs="+", default=[], help="Each critical class must contain a passing case")
     parser.add_argument("--allow-skipped", nargs="+", default=[], help="Class#method for intentional skips only")
+    parser.add_argument("--allow-native-recovery-skips", action="store_true")
     args = parser.parse_args()
+    if args.allow_native_recovery_skips:
+        args.allow_skipped.extend(NATIVE_RECOVERY_SKIPS)
     try:
         reports = [path for pattern in args.reports for path in glob.glob(pattern, recursive=True)]
         result = verify(reports, required_suites=args.require_suite, required_classes=args.require_class,

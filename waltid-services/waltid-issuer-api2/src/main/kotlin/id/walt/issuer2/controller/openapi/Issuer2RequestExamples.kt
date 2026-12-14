@@ -64,6 +64,25 @@ object Issuer2RequestExamples {
         valueMode = CredentialOfferValueMode.BY_REFERENCE,
     )
 
+    val DEFERRED_COMPLETION = buildJsonObject {
+        putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", "Finance") } }
+    }
+    val MULTI_DEFERRED_COMPLETION = buildJsonObject {
+        putJsonArray("credentials") {
+            add(buildJsonObject {
+                put("profileId", IDENTITY_SD_JWT_PROFILE_ID)
+                put("runtimeOverrides", DEFERRED_COMPLETION.getValue("runtimeOverrides"))
+            })
+            add(buildJsonObject {
+                put("profileId", "hotelReservation")
+                putJsonObject("runtimeOverrides") {
+                    putJsonObject("credentialData") {
+                        putJsonObject("credentialSubject") { put("department", "Finance") }
+                    }
+                }
+            })
+        }
+    }
     val PROFILE_DEFERRED_OFFER = PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(deferred = true)
 
     val PROFILE_PRE_AUTHORIZED_OFFER_BY_VALUE = PROFILE_PRE_AUTHORIZED_OFFER.copy(
