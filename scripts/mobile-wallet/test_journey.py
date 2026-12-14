@@ -6,11 +6,11 @@ import unittest
 
 
 class ComposeJourneyTest(unittest.TestCase):
-    def instrument(self, statuses, final=-1):
+    def instrument(self, statuses, final=-1, exception="java.lang.AssertionError"):
         script = Path(__file__).parent / "qualification/journey.sh"
         lines = [f"INSTRUMENTATION_STATUS_CODE: {code}" for code in statuses]
         if -2 in statuses:
-            lines += ["INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: private offer",
+            lines += [f"INSTRUMENTATION_STATUS: stack={exception}: private offer",
                       "    at id.walt.walletdemo.Test.check(Test.kt:42)",
                       "    at id.walt.walletdemo.Test.check(Test.kt:42) private offer"]
         lines.append(f"INSTRUMENTATION_CODE: {final}")
@@ -33,4 +33,11 @@ class ComposeJourneyTest(unittest.TestCase):
         failure = self.instrument([1, -2])
         self.assertNotEqual(failure.returncode, 0)
         self.assertIn("Test.kt:42", failure.stdout)
+        self.assertNotIn("AssertionError", failure.stdout)
+        self.assertNotIn("private offer", failure.stdout)
+
+    def test_network_failure_reports_only_the_exception_class(self):
+        failure = self.instrument([1, -2], exception="java.net.UnknownHostException")
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn("stack=java.net.UnknownHostException", failure.stdout.splitlines())
         self.assertNotIn("private offer", failure.stdout)

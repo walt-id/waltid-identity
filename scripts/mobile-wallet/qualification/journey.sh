@@ -20,12 +20,16 @@ case "$target" in
         device install "$apk"/androidTest/preview/debug/*.apk
         test=id.walt.walletdemo.compose.android.PublicDemoBackendE2ETest#receiveAndPresentAgainstPublicDemoIssuer2Verifier2
         # A failed or skipped test can still finish with runner code -1.
-        # Keep source locations for diagnosis without logging offers or UI text.
+        # Network failures can lack a Kotlin frame. Keep only known exception names
+        # and source locations, never the message, offer or UI text.
         device shell am instrument -w -r -e class "$test" \
             id.walt.wallet.compose.test.test/androidx.test.runner.AndroidJUnitRunner |
             tr -d '\r' | awk '
                 /^INSTRUMENTATION_STATUS_CODE: -?[0-9]+$/ { print; if ($2 <= 0) { tests++; status = $2 } }
                 /^INSTRUMENTATION_CODE: -?[0-9]+$/ { print; runs++; result = $2 }
+                /^INSTRUMENTATION_STATUS: stack=java\.net\.(UnknownHostException|ConnectException|SocketException|SocketTimeoutException)(:|$)/ {
+                    split($2, cause, ":"); print cause[1]
+                }
                 /^[[:space:]]*at id\.walt\.[[:alnum:]_.$-]+\([[:alnum:]_]+\.kt:[0-9]+\)$/ { print }
                 END { exit !(tests == 1 && status == 0 && runs == 1 && result == -1) }
             '
