@@ -7,7 +7,7 @@
     <string name="settings_server">Wallet service</string>
     <string name="settings_server_subtitle">Choose which wallet this account uses</string>
     <string name="settings_technical">Technical details</string>
-    <string name="settings_technical_subtitle">DID, key ID, and public key</string>
+    <string name="settings_technical_subtitle">Key ID and public key</string>
     <string name="settings_nearby">Nearby sharing</string>
     <string name="settings_connection">Connection method</string>
     <string name="settings_reader_authentication">Reader authentication</string>

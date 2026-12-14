@@ -22,6 +22,9 @@ public data class SigningIdentityConfiguration(
     public val recoveryConfirmation: RecoveryConfirmation = RecoveryConfirmation.LocalAcceptance,
     /** Whether the additional local recovery record is retained after the required confirmation. */
     public val localRecoveryMaterial: LocalRecoveryMaterialRetention = LocalRecoveryMaterialRetention.Retain,
+    /** Create a did:jwk for new identities and allow automatic use of an existing association.
+     * Opening or restoring an identity always preserves its original key and optional DID. */
+    public val enableHolderDid: Boolean = false,
 ) {
     init {
         require(keyCustodians.all { it.id.isNotBlank() && it.displayName.isNotBlank() })
