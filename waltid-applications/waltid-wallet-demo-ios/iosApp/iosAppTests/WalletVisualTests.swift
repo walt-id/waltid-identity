@@ -307,10 +307,10 @@ final class WalletVisualTests: XCTestCase {
                     requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in },
                     providerRow: WalletProviderRow(store: providerStore, draft: .init(), edit: {}))
                 WalletImportSection(onImport: {})
-                BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
             }.navigationTitle("Set up your wallet").navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
+                        BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
                         WalletActions(primary: WalletAction("Create signing key", enabled: false, perform: {}),
                             secondary: WalletAction("Open Settings", perform: {}))
                     }

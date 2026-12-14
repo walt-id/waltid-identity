@@ -128,17 +128,20 @@ internal fun IdentitySetupScreen(
                     }
                     return@NavEntry
                 }
+                val biometricIssue = summary && setup is WalletDemoIdentitySetup.Choose && !canCreate &&
+                    !refreshing && biometricAvailability != DemoBiometricAvailability.Available
                 savedPages.SaveableStateProvider(key) {
                     ReviewScaffold(
                         modifier = Modifier.fillMaxSize().walletNavigationBackground().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = WalletContentMaxWidth),
                         header = { WalletScreenHeader(if (summary) stringResource(Res.string.setup_title) else displayedStep!!.title) },
-                        feedback = if (summary && (refreshing || visibleWarning != null)) ({
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        feedback = {
+                            if (summary && (refreshing || visibleWarning != null)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                 Text(progress ?: visibleWarning.orEmpty(), style = MaterialTheme.typography.bodyMedium,
                                     color = if (!refreshing && visibleWarning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        }) else null,
+                            if (biometricIssue) BiometricRecoveryNotice(biometricAvailability, biometricKind, showSettingsAction = false)
+                        },
                         actions = {
                             when (setup) {
                                 is WalletDemoIdentitySetup.Pending -> WalletActions(
@@ -214,11 +217,8 @@ internal fun IdentitySetupScreen(
                                             Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
                                             summary = stringResource(Res.string.migration_import_summary))
                                     }
-                                    if (!refreshing && !canCreate) {
-                                        if (biometricAvailability != DemoBiometricAvailability.Available)
-                                            BiometricRecoveryNotice(biometricAvailability, biometricKind, showSettingsAction = false)
-                                        else SettingsNotice(stringResource(Res.string.setup_approval_unavailable))
-                                    }
+                                    if (!refreshing && !canCreate && !biometricIssue)
+                                        SettingsNotice(stringResource(Res.string.setup_approval_unavailable))
                                     if (setup.existingKeyUnavailable) SettingsNotice(stringResource(Res.string.setup_key_retained))
                                 } else if (selected != null && displayedStep != null) {
                                     Text(stringResource(when (displayedStep) {

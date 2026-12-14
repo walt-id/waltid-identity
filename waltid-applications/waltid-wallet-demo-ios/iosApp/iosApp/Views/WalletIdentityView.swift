@@ -48,6 +48,13 @@ struct WalletIdentityView: View {
                         if model.busy { WalletProgressRow(model.progress) }
                         else if model.refreshing || !model.loaded { WalletProgressRow("Loading signing key options…") }
                         else if let message = model.setupMessage { Text(message).font(.callout).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+                        let needsApproval = model.selected == nil ? model.choices.isEmpty : model.approvalUnavailable
+                        let showHelp = step == .summary && needsApproval && model.loaded && !model.refreshing && !model.busy
+                        let settings = showHelp && biometricAvailability.offersSettings
+                            ? WalletAction("Open Settings", identifier: "wallet.biometricOpenSettings", perform: BiometricSettings.open) : nil
+                        if showHelp && biometricAvailability != .available {
+                            BiometricRecoverySection(availability: biometricAvailability, kind: biometricKind, showSettingsAction: false)
+                        }
                         if let selected = model.selected {
                             WalletActions(
                                 primary: WalletAction(
@@ -58,14 +65,13 @@ struct WalletIdentityView: View {
                                         if model.loadFailed && step == .summary { Task { await model.refresh() } }
                                         else { model.continueSetup() }
                                     },
-                                secondary: step == .summary
-                                    ? (model.approvalUnavailable && biometricAvailability.offersSettings ? WalletAction("Open Settings", identifier: "wallet.biometricOpenSettings", perform: BiometricSettings.open) : nil)
+                                secondary: step == .summary ? settings
                                     : WalletAction(String(localized: "Back"),
                                     enabled: !model.busy && !model.refreshing) { model.step = .summary }
                             )
                         } else if model.loaded && !model.refreshing && model.choices.isEmpty {
                             WalletActions(primary: WalletAction("Try again", enabled: !model.busy) { Task { await model.refresh() } },
-                                secondary: biometricAvailability.offersSettings ? WalletAction("Open Settings", identifier: "wallet.biometricOpenSettings", perform: BiometricSettings.open) : nil)
+                                secondary: settings)
                         }
                     }
                 }
@@ -116,9 +122,7 @@ struct WalletIdentityView: View {
                 if model.choices.isEmpty, let onImport {
                     WalletImportSection(onImport: onImport)
                 }
-                if model.approvalUnavailable && biometricAvailability != .available {
-                    Section { BiometricRecoverySection(availability: biometricAvailability, kind: biometricKind, showSettingsAction: false) }
-                } else if model.approvalUnavailable {
+                if model.approvalUnavailable && biometricAvailability == .available {
                     Section { Text("The selected signing approval is unavailable for this configuration. Choose compatible storage or explicitly choose another signing approval.").font(.callout).foregroundStyle(.secondary) }
                 }
                 if model.existingKeyUnavailable {

@@ -27,7 +27,7 @@ Open each URL in the source device's browser and follow **Open credential offer*
 ## Manual smoke checklist
 
 1. On each host, save a file through the system picker, then cancel a second save. Check the first file still opens. Export a copy with history off and confirm it contains the same selected pass and zero transactions.
-2. On another installation, open the first file during setup. Try a wrong passphrase, retry, select the pass and back out. Open it again and check that all choices are clear.
+2. On another installation, choose a signing-key backup if available. Open **Import wallet data** during setup. Try a wrong passphrase, retry, select the pass and back out. Check that the signing-key choice is unchanged. Reopen the file and check that credential and history selections are clear.
 3. Select the pass, PID, badge and history. Finish setup and reopen the same build. Check the pass is available and the PID is the first pending request. Finish both issuer requests and present the visitor pass.
 4. Import the original again. Check the existing value is skipped, the history count is unchanged and no issuer call repeats. Delete the pass, reopen the wallet, select the pass again from the original and confirm a fresh restore.
 5. Exercise Android to iOS and back. Record the build, platform and whether the system picker or test injection supplied the file. Repeat picker checks on physical Android before release.
