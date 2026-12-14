@@ -542,6 +542,38 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun resetWaitsForCancelledStatusRefreshBeforeDeletingWallet() = runTest {
+        val cleanup = CompletableDeferred<Unit>()
+        var started = false
+        var stopped = false
+        var deleted = false
+        val wallet = object : DemoWallet by FakeDemoWallet(credentials = listOf(sampleCredential)) {
+            override suspend fun refreshCredentialStatuses(ids: Set<String>?, force: Boolean): WalletDemoStatusRefreshSummary {
+                started = true
+                try { awaitCancellation() }
+                finally {
+                    withContext(NonCancellable) { cleanup.await() }
+                    stopped = true
+                }
+            }
+            override suspend fun deleteWallet() {
+                check(stopped) { "Cannot delete the mobile wallet while an operation is in progress" }
+                deleted = true
+            }
+        }
+        val controller = unlockedControllerWith(wallet, this)
+        assertTrue(started)
+        controller.resetWallet()
+        runCurrent()
+        assertFalse(deleted)
+        cleanup.complete(Unit)
+        runCurrent()
+        assertTrue(deleted)
+        assertIs<WalletAuthState.Setup>(controller.state.value.auth)
+        assertIs<WalletSessionState.NotBootstrapped>(controller.state.value.session)
+    }
+
+    @Test
     fun lockingDuringBootstrapDiscardsLateCardsAndUnlockStartsFresh() = runTest {
         val gate = CompletableDeferred<Unit>()
         val delegate = FakeDemoWallet(credentials = listOf(sampleCredential))

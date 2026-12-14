@@ -1433,6 +1433,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
         ui.launch(initializeSigningIdentity: false)
+        // The outgoing summary and incoming editor share an identifier during navigation.
         let create = app.buttons["wallet.keySetupContinue"]
         XCTAssertTrue(create.waitForExistence(timeout: 20))
         for setting in ["recovery", "storage", "approval"] {

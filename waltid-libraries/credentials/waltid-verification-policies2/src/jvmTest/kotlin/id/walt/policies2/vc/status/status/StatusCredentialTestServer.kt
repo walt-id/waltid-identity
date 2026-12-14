@@ -1,5 +1,7 @@
 package id.walt.policies2.vc.status.status
 
+import kotlin.time.Instant
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.jose.CompactJws
@@ -15,6 +17,7 @@ import io.ktor.server.util.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 class StatusCredentialTestServer {
@@ -30,6 +33,8 @@ class StatusCredentialTestServer {
 
     private var _port: Int? = null
     private var started = false
+    private var previousLoopback = false
+    private var previousLoopbackExplicit = false
 
     suspend fun start() {
         if (!started) {
@@ -48,6 +53,9 @@ class StatusCredentialTestServer {
             credentials = credentials + ("signature" to listOf(tamperedStatusCredential(credentials)))
             credentials = credentials + ("authorization" to listOf(unauthorizedStatusCredential(credentials)))
 
+            previousLoopback = PrivateNetworkGuardSettings.allowLoopback
+            previousLoopbackExplicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+            PrivateNetworkGuardSettings.allowLoopback = true
             started = true
         }
     }
@@ -56,6 +64,8 @@ class StatusCredentialTestServer {
         if (started) {
             server.stop()
             started = false
+            if (previousLoopbackExplicit) PrivateNetworkGuardSettings.allowLoopback = previousLoopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 
@@ -141,7 +151,19 @@ class StatusCredentialTestServer {
     ): String {
         val decoded = CompactJws.decodeUnverified(jwt)
         val payload = Json.parseToJsonElement(decoded.payload.decodeToString()).jsonObject
-        val vc = (payload["vc"] as? JsonObject)?.let { withIssuer(it, did) }
+        val vc = (payload["vc"] as? JsonObject)?.let {
+            val claims = withIssuer(it, did).toMutableMap()
+            if ("id" in claims) claims["id"] = JsonPrimitive(statusListUri)
+            // Historical templates used UTC local timestamps; issue well-formed signed fixtures.
+            for (name in listOf("issuanceDate", "expirationDate")) {
+                claims[name]?.jsonPrimitive?.content?.let { date ->
+                    val instant = try { Instant.parse(date) }
+                        catch (_: IllegalArgumentException) { Instant.parse("${date}Z") }
+                    claims[name] = JsonPrimitive(instant.toString())
+                }
+            }
+            JsonObject(claims)
+        }
         val updatedPayload = payload + ("iss" to JsonPrimitive(did)) +
             (vc?.let { mapOf("vc" to it) } ?: if ("issuer" in payload) mapOf("issuer" to JsonPrimitive(did)) else emptyMap()) +
             if ("status_list" in payload) mapOf("sub" to JsonPrimitive(statusListUri)) else emptyMap()

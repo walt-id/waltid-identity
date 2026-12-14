@@ -11,6 +11,7 @@ kotlin {
 
     sourceSets {
         jvmTest.get().kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
+        jvmTest.get().kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
         commonMain.dependencies {
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
@@ -65,6 +66,8 @@ kotlin {
         }
 
         jvmTest.dependencies {
+            implementation(project(":waltid-libraries:credentials:waltid-status-list"))
+            implementation(project(":waltid-libraries:credentials:waltid-vical"))
             implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
             implementation(identityLibs.ktor.client.mock)
             implementation(identityLibs.nimbus.jose.jwt)

@@ -585,7 +585,8 @@ jobs:
           name: enterprise-ios-mobile-test-results
           path: |
             waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/**
-            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**
+            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*.xcresult/**
+            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*-fixture.log
           retention-days: 7
 
       - name: Retain Enterprise iOS phase logs
