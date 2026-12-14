@@ -258,7 +258,7 @@ def transfer(source, destination, files, modules, version, action):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("consumer", "preflight", "publish", "check"))
+    parser.add_argument("action", choices=("consumer", "preflight", "resume", "publish", "check"))
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--revision", required=True)
@@ -275,6 +275,7 @@ def main():
         require(args.approve == digest, "Supply the reviewed inventory SHA-256 with --approve")
         require(os.environ.get("MAVEN_USERNAME") and os.environ.get("MAVEN_PASSWORD"),
                 "Set MAVEN_USERNAME and MAVEN_PASSWORD for publication")
+    if args.action in ("resume", "publish"):
         check_paths(root)
     remote = Repository()
     if snapshot:

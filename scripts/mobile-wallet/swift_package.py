@@ -14,6 +14,7 @@ from maven import require, require_alpha
 SDK = Path("waltid-libraries/protocols/waltid-wallet-sdk-ios")
 TEMPLATES = Path(__file__).resolve().parent / "swift"
 DISTRIBUTION = "walt-id/waltid-wallet-sdk-ios"
+GENERATED = ("Package.swift", "Sources", "LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICE.md", "LICENSES", "README.md")
 
 
 def manifest(version, checksum, sqlcipher, repository):
@@ -90,12 +91,11 @@ def distribution_commit(source, output, checkout, version, revision, checksum, r
         generated = Path(work) / "waltid-wallet-sdk-ios"
         package(source, generated, version, revision, checksum, repository)
         # SwiftPM creates .build while inspecting the manifest. Never transfer its scratch files.
-        paths = ("Package.swift", "Sources", "LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICE.md", "LICENSES", "README.md")
         # Only replace generated content in this new throwaway clone. Preserve repository administration.
-        git("rm", "-r", "--ignore-unmatch", "--", *paths)
-        for name in paths:
+        git("rm", "-r", "--ignore-unmatch", "--", *GENERATED)
+        for name in GENERATED:
             shutil.move(generated / name, checkout / name)
-        git("add", "--", *paths)
+        git("add", "--", *GENERATED)
     git("-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
         "commit", "-m", f"Distribute Wallet SDK {version} from Identity {revision}")
     commit = git("rev-parse", "HEAD")

@@ -32,6 +32,11 @@ env:
   CANDIDATE_RUN: ${{ inputs.candidate_run }}
   APPROVAL: ${{ inputs.inventory_sha256 }}
 
+# Keep publication serialized through both public installs and tagging.
+concurrency:
+  group: mobile-wallet-${{ inputs.operation == 'publish' && 'publish' || github.run_id }}
+  queue: max
+
 jobs:
   dispatch:
     runs-on: ubuntu-24.04
@@ -46,6 +51,20 @@ jobs:
         run: |
           test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
           python3 scripts/mobile-wallet/candidate.py dispatch
+      - name: Require an unused version and a source commit on main
+        if: inputs.operation == 'prepare'
+        run: |
+          git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          source=$(git ls-remote --refs origin "refs/tags/mobile-wallet/$VERSION")
+          swift=$(git ls-remote --refs https://github.com/walt-id/waltid-wallet-sdk-ios.git \
+            "refs/tags/$VERSION" "refs/tags/walletcore-$VERSION")
+          test -z "$source$swift"
+      - name: Require the distribution transition and release environment
+        if: inputs.operation == 'publish'
+        env:
+          ENABLED: ${{ vars.MOBILE_WALLET_RELEASES_ENABLED }}
+        run: test "$ENABLED" = true
 
   mobile-build:
     needs: dispatch
@@ -161,13 +180,16 @@ jobs:
     needs: dispatch
     if: inputs.operation == 'publish'
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    environment: mobile-wallet-release
+    timeout-minutes: 240
     concurrency:
       group: release-pipeline
       queue: max
     outputs:
       version: ${{ steps.verified.outputs.version }}
       revision: ${{ steps.verified.outputs.revision }}
+      swift_commit: ${{ steps.verified.outputs.swift_commit }}
+      package_digest: ${{ steps.verified.outputs.package_digest }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -197,7 +219,38 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" |
             python3 scripts/mobile-wallet/candidate.py verify
-      - name: Publish the reviewed files
+      - name: Check both destinations before writing
+        env:
+          VERSION: ${{ steps.verified.outputs.version }}
+          REVISION: ${{ steps.verified.outputs.revision }}
+          MAVEN_ACCESS: ${{ secrets.MAVEN_USERNAME != '' && secrets.MAVEN_PASSWORD != '' }}
+        run: |
+          test "$MAVEN_ACCESS" = true
+          source=$(git ls-remote --refs origin "refs/tags/mobile-wallet/$VERSION")
+          source=${source%%[[:space:]]*}
+          [[ -z "$source" || "$source" == "$REVISION" ]]
+          python3 scripts/mobile-wallet/maven.py resume candidate --version "$VERSION" --revision "$REVISION"
+      - name: Request distribution access for WalletCore
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MOBILE_WALLET_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MOBILE_WALLET_APP_PRIVATE_KEY }}
+          owner: walt-id
+          repositories: waltid-wallet-sdk-ios
+          permission-contents: write
+      - uses: actions/checkout@v6
+        with:
+          repository: walt-id/waltid-wallet-sdk-ios
+          ref: main
+          fetch-depth: 0
+          path: distribution
+          token: ${{ steps.app.outputs.token }}
+      - name: Publish the approved distribution commit and immutable binary, references and record
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 scripts/mobile-wallet/swift_release.py binary
+      - name: Publish the reviewed Maven files
         env:
           VERSION: ${{ steps.verified.outputs.version }}
           REVISION: ${{ steps.verified.outputs.revision }}
@@ -218,3 +271,102 @@ jobs:
       version: ${{ needs.mobile-publish.outputs.version }}
       revision: ${{ needs.mobile-publish.outputs.revision }}
       candidate_run: ${{ inputs.candidate_run }}
+
+  swift-public-install:
+    needs: mobile-publish
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      PACKAGE_DIGEST: ${{ needs.mobile-publish.outputs.package_digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.mobile-publish.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: walt-id/waltid-wallet-sdk-ios
+          ref: ${{ needs.mobile-publish.outputs.swift_commit }}
+          path: distribution
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-apple
+          path: ${{ runner.temp }}/apple
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Install the public binary at the approved package commit
+        run: |
+          out="$RUNNER_TEMP/apple"
+          echo "$PACKAGE_DIGEST  $out/package.json" | shasum -a 256 -c -
+          bash scripts/mobile-wallet/qualification/swift.sh "$out" "$PWD/distribution" walt-id/waltid-wallet-sdk-ios public
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swift-public-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apple/public-tests.json
+          if-no-files-found: error
+
+  swift-tag:
+    needs: [mobile-public-install, swift-public-install]
+    runs-on: ubuntu-24.04
+    environment: mobile-wallet-release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-record
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Request distribution access for the version tag
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MOBILE_WALLET_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MOBILE_WALLET_APP_PRIVATE_KEY }}
+          owner: walt-id
+          repositories: waltid-wallet-sdk-ios
+          permission-contents: write
+      - name: Tag only the verified SwiftPM commit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 scripts/mobile-wallet/swift_release.py swift-tag
+
+  swift-resolve:
+    needs: [swift-tag, mobile-publish]
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      VERSION: ${{ needs.mobile-publish.outputs.version }}
+      COMMIT: ${{ needs.mobile-publish.outputs.swift_commit }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Resolve the exact SwiftPM version in a fresh external package
+        run: bash scripts/mobile-wallet/qualification/resolve.sh "$VERSION" "$COMMIT"
+
+  source-tag:
+    needs: swift-resolve
+    runs-on: ubuntu-24.04
+    environment: mobile-wallet-release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-record
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Preserve the approved Identity revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/mobile-wallet/swift_release.py source-tag

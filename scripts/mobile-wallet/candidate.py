@@ -16,11 +16,15 @@ WORKFLOW = ".github/workflows/mobile-wallet-release.yml"
 RECORD = "candidate.json"
 
 
+def require_commit(value):
+    require(re.fullmatch("[0-9a-f]{40}", value), "Expected a full commit SHA")
+
+
 def validate_dispatch(operation, version, revision, run, digest):
     if operation == "prepare":
         require_alpha(version)
-        require(re.fullmatch("[0-9a-f]{40}", revision) and not run and not digest,
-                "Prepare requires only an alpha version and a full reviewed Identity commit")
+        require_commit(revision)
+        require(not run and not digest, "Prepare requires only an alpha version and a full reviewed Identity commit")
     else:
         require(operation == "publish" and not version and not revision and re.fullmatch("[1-9][0-9]*", run)
                 and re.fullmatch("[0-9a-f]{64}", digest),
@@ -83,8 +87,10 @@ def verify(bundle, run_id, approval, run):
     require(run["path"] == WORKFLOW and run["event"] == "workflow_dispatch"
             and run["status"] == "completed" and run["conclusion"] == "success"
             and run["id"] == record["run"] == int(run_id) and run["run_attempt"] == record["attempt"]
-            and run["head_sha"] == record["workflow_sha"], "Wrong candidate workflow, commit, run or attempt")
+            and run["head_sha"] == record["workflow_sha"] and run["head_branch"] == "main",
+            "Wrong candidate workflow, commit, run or attempt")
     validate_dispatch("prepare", record["version"], record["revision"], "", "")
+    require_commit(record["swift_commit"])
     require(inventory(bundle) == record["files"], "Candidate files differ from approved inventory")
     return record
 
@@ -108,6 +114,8 @@ def main():
         with open(env["GITHUB_OUTPUT"], "a") as output:
             print("version=" + record["version"], file=output)
             print("revision=" + record["revision"], file=output)
+            print("swift_commit=" + record["swift_commit"], file=output)
+            print("package_digest=" + record["files"]["apple/package.json"], file=output)
             print("maven_digest=" + record["files"]["inventory.sha256"], file=output)
 
 

@@ -45,6 +45,12 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("group: release-pipeline", publish)
         self.assertLess(publish.index("candidate.py verify"), publish.index("MAVEN_PASSWORD"))
         self.assertNotIn("stage.py", publish)
+        self.assertNotIn("MOBILE_WALLET_APP_PRIVATE_KEY", prepare)
+        self.assertEqual(publish.count("repositories: waltid-wallet-sdk-ios"), 2)
+        self.assertLess(publish.index("maven.py resume"), publish.index("swift_release.py binary"))
+        self.assertLess(publish.index("swift_release.py binary"), publish.index("maven.py publish"))
+        self.assertIn("needs: [mobile-public-install, swift-public-install]", publish)
+        self.assertIn("needs: swift-resolve", publish)
 
     def test_actual_stack_guard_blocks_mobile_versions_before_tagging(self):
         stack = (WORKFLOWS / "release-candidate.yml").read_text()
@@ -80,7 +86,8 @@ class CandidateTest(unittest.TestCase):
         (self.bundle / "apple/package.json").write_text(json.dumps(package))
         (self.bundle / "apple/candidate-tests.json").write_text('{"passedTests": 3, "skippedTests": 0}')
         self.run_info = dict(id=12, run_attempt=2, path=".github/workflows/mobile-wallet-release.yml",
-                             event="workflow_dispatch", status="completed", conclusion="success", head_sha=WORKFLOW_SHA)
+                             event="workflow_dispatch", status="completed", conclusion="success", head_sha=WORKFLOW_SHA,
+                             head_branch="main")
 
     def test_receipt_must_match_reviewed_source_before_sealing(self):
         with self.assertRaisesRegex(ValueError, "receipt"):
@@ -106,7 +113,7 @@ class CandidateTest(unittest.TestCase):
         digest = seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
         result = verify(self.bundle, "12", digest, self.run_info)
         self.assertEqual((result["version"], result["revision"]), (VERSION, SOURCE))
-        for change in (dict(id=13), dict(run_attempt=3), dict(head_sha=SOURCE), dict(event="push"),
+        for change in (dict(id=13), dict(run_attempt=3), dict(head_sha=SOURCE), dict(event="push"), dict(head_branch="dev"),
                        dict(conclusion="failure"), dict(status="in_progress"), dict(path="release-candidate.yml")):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Wrong candidate"):
                 verify(self.bundle, "12", digest, {**self.run_info, **change})

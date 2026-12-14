@@ -92,6 +92,7 @@ class PromotionTest(unittest.TestCase):
         self.run_transfer("preflight")
         indexes = json.loads((self.source.directory.parent / "release-indexes.json").read_text())
         self.assertEqual(base64.b64decode(indexes[self.index]), original)
+        self.run_transfer("resume")
         self.assertIsNone(self.target.get(self.jar))
         self.run_transfer()
         self.assertEqual(self.target.get(self.jar), b"jar")

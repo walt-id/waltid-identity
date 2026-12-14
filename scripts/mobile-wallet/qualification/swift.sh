@@ -17,12 +17,18 @@ cleanup() {
 trap cleanup EXIT
 case "$mode" in
     candidate)
-        python3 -m http.server 48973 --bind 127.0.0.1 --directory "$out" &
+        mkdir "$work/mirror"
+        ln -s "$(cd "$out" && pwd)/WalletCore.zip" "$work/mirror/WalletCore.zip"
+        python3 -m http.server 48973 --bind 127.0.0.1 --directory "$work/mirror" &
         server=$!
         python3 scripts/mobile-wallet/qualification/swift_consumer.py "$package" "$record" --archive "$out/WalletCore.zip"
         kill -0 "$server"
         ;;
     public)
+        version=$(jq -er .version "$record")
+        curl --fail --location --silent --show-error \
+            "https://github.com/$repo/releases/download/walletcore-$version/WalletCore.zip" -o "$work/WalletCore.zip"
+        test "$(swift package compute-checksum "$work/WalletCore.zip")" = "$(jq -er .checksum "$record")"
         python3 scripts/mobile-wallet/qualification/swift_consumer.py "$package" "$record"
         ;;
     *) exit 2 ;;
