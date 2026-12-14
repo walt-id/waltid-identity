@@ -59,7 +59,7 @@ public struct AuthorizationCodeOffer: Sendable {
     /// - Parameters:
     ///   - registration: Client identifier and exact redirect registered at the selected server.
     ///   - credentials: Target and key choices. Omit only for a single configuration with the default holder.
-    ///     On retry, repeat the original choices to reuse the accepted bindings.
+    ///     On retry, pass the resumed session’s ``IssuanceSession/acceptedCredentials`` when present.
     public func beginAuthorization(using registration: IssuanceClientRegistration,
                                    credentials: [IssuanceCredentialSelection]? = nil) async throws -> PendingIssuanceAuthorization {
         try await wallet.beginAuthorization(id, registration: registration, credentials: credentials)
@@ -96,7 +96,7 @@ public struct PreAuthorizedOffer: Sendable {
     /// - Parameters:
     ///   - transactionCode: Holder-entered code for an offer with a transaction-code prompt.
     ///   - credentials: Target and key choices. Omit only for a single configuration with the default holder.
-    ///     On retry, repeat the original choices to reuse the accepted bindings.
+    ///     On retry, pass the resumed session’s ``IssuanceSession/acceptedCredentials`` when present.
     ///   - clientID: Wallet OAuth client ID when ``requiresClientID(credentials:)`` returns true.
     /// - Returns: The issuance outcome, including stored IDs and deferred targets even on partial failure.
     public func accept(transactionCode: String? = nil, credentials: [IssuanceCredentialSelection]? = nil,
@@ -123,9 +123,9 @@ public struct IssuanceSession: Sendable {
     /// Issuer and credential information to show before acceptance.
     public let offer: IssuanceOfferPreview
     /// Locked choices when this offer was loaded, or `nil` while choices are still open.
-    /// Resume after a retryable failure to refresh them. Repeat the original choices on retry to reuse
-    /// the exact bindings. A repeated new-key choice reuses the prepared keys. Start another
-    /// offer to change choices or request fresh keys.
+    /// After a retryable failure, resume the offer and pass this list back as `credentials`, even if you
+    /// originally omitted it. The wallet reuses the accepted keys, including those created for this offer.
+    /// Start a new offer to change choices or request fresh keys.
     public let acceptedCredentials: [IssuanceCredentialSelection]?
     /// The grant selected by discovery and its available operation.
     public let grant: IssuanceGrantSession
@@ -255,6 +255,7 @@ public enum IssuanceReviewState: Sendable, Equatable {
     case editable
     /// Retry with the same choices and previously accepted keys.
     case accepted
-    /// Begin a fresh review.
+    /// The offer cannot accept a selection now. An exchange may still be in progress.
+    /// Check the original issuance and saved credentials before starting another offer.
     case unavailable
 }

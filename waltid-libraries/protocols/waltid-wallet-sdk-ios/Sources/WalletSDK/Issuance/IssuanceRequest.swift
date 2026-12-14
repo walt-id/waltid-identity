@@ -13,8 +13,9 @@ public struct IssuanceRequest: Equatable, Sendable, CustomStringConvertible {
     /// Key for DPoP and default credential proofs. Omit it to use the active signing identity's key.
     public let keyID: String?
 
-    /// Holder DID for DID binding. Omission selects the active signing identity's DID even when
-    /// ``keyID`` is supplied. When using a different holder key, supply its corresponding DID.
+    /// Holder DID matching the proof key. Automatic selection of the active identity's DID requires
+    /// ``SigningIdentityConfiguration/enableHolderDid``. Supply a matching DID for a different key
+    /// when the issuer requires one. SD-JWT VC and mdoc prefer direct key binding when available.
     public let did: String?
     /// Minimum policy for the OAuth key and every credential proof, rechecked on resume.
     /// Restricted requests require the active managed identity for all targets. The wallet cannot

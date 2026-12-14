@@ -63,8 +63,9 @@ public data class IssuanceRequest(
      */
     public val keyId: String? = null,
     /**
-     * Holder DID for DID binding. Omission selects the active signing identity's DID, even when
-     * `keyId` is supplied. When using a different holder key, supply its corresponding DID.
+     * Holder DID matching the proof key. Automatic selection of the active identity's DID requires
+     * `enableHolderDid`. Supply a matching DID for a different key when the issuer requires one.
+     * SD-JWT VC and mdoc prefer direct key binding when the issuer supports it.
      */
     public val did: String? = null,
     /**

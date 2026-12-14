@@ -212,7 +212,7 @@ public actor Wallet {
         try await bridge.resumeIssuance(id: id).map { try IssuanceSession($0, wallet: self) }
     }
 
-    /// Read whether to edit or repeat the reviewed choices, or begin a new offer.
+    /// Check whether the holder can edit or repeat the reviewed choices.
     /// - Parameter sessionID: Identifier of the original offer.
     /// - Returns: The current state of the local review.
     public func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState {

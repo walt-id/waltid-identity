@@ -112,7 +112,7 @@ class WalletIntegrationTest {
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun bootstrapCreatesKeyAndDid() = runBlocking {
+    fun bootstrapCreatesKeyWithoutDid() = runBlocking {
         val client = Wallet.open(context,
             WalletConfiguration(
                 keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),

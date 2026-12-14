@@ -82,8 +82,8 @@ public sealed class IssuanceSession private constructor(
 
     /**
      * Choices already accepted when this review was loaded, or null if the holder can still choose.
-     * Reopen the offer to refresh this snapshot after a retryable failure. Repeat the same choices on retry
-     * to reuse the exact bindings. A repeated [IssuanceHolders.NewKeys] choice reuses the prepared keys.
+     * After a retryable failure, reopen the offer and pass this list back as `credentials`, even if you
+     * originally omitted it. The wallet reuses the accepted keys, including [IssuanceHolders.NewKeys].
      * Start a new offer to change these choices.
      */
     public val acceptedCredentials: List<IssuanceCredentialSelection>? =
@@ -97,8 +97,8 @@ public sealed class IssuanceSession private constructor(
          * Accepts the reviewed offer for browser authorization with [registration] at [authorizationServer].
          * Preparation can create holder keys and contact the server before the browser opens.
          * Omit [credentials] only for a single configuration with the default holder.
-         * Otherwise pass the reviewed selections. On retry, repeat the original choices
-         * so the wallet can reuse the same keys and proof bindings.
+         * For a retry, pass the reopened session's [acceptedCredentials] when present.
+         * The wallet reuses the same keys and proof bindings.
          * Before launching the system browser, index the wallet, session and authorization IDs by request state
          * in protected storage. A shared redirect requires an issuer response on both success and error.
          */
@@ -138,8 +138,8 @@ public sealed class IssuanceSession private constructor(
          * Redeems the reviewed offer. Supply the holder's [transactionCode] when the offer requests one
          * and the wallet OAuth [clientId] when [requiresClientId] returns true.
          * Omit [credentials] only for a single configuration with the default holder.
-         * Otherwise pass the reviewed selections. On retry, repeat the original choices
-         * so the wallet can reuse the same keys and proof bindings.
+         * For a retry, pass the reopened session's [acceptedCredentials] when present.
+         * The wallet reuses the same keys and proof bindings.
          *
          * Inspect the outcome even on failure. Earlier targets may already be stored or awaiting
          * deferred collection. Before repeating an interrupted

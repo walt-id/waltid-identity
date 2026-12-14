@@ -193,19 +193,78 @@ class WalletIssuanceOwnershipTest {
         assertEquals(2, fixture.tokenCalls)
     }
 
-    @Test fun aFreshKeyRequestCannotReuseAnExistingKeyAfterRestart() = runTest {
-        val fixture = fixture(records = InMemoryIssuanceSessionStore())
-        val session = assertIs<IssuanceSession.PreAuthorized>(fixture.wallet.startIssuance(request()))
+    @Test fun reopenedDefaultAndExplicitKeyCanBothRetryWithTheDisplayedSelection() = runTest {
         val existing = IssuanceCredentialSelection("identity", IssuanceHolders.Existing(listOf(IssuanceHolderBinding("default"))))
-        assertIs<WalletIssuanceOutcome.Failed>(session.accept("123", listOf(existing), clientId = "eudiw-abca"))
+        for (original in listOf(null, listOf(existing))) {
+            val fixture = fixture(InMemoryIssuanceSessionStore())
+            val session = assertIs<IssuanceSession.PreAuthorized>(
+                fixture.wallet.startIssuance(request(configurations = listOf("identity")))
+            )
+            val rejected = assertIs<WalletIssuanceOutcome.Failed>(session.accept("123", original, clientId = "eudiw-abca"))
+            assertTrue(rejected.error.canRetryOffer)
+            fixture.wallet.close()
+
+            val reopened = assertIs<IssuanceSession.PreAuthorized>(fixture.reopen().resumeIssuance(session.id))
+            assertEquals(listOf(existing), reopened.acceptedCredentials)
+            val changed = existing.copy(credentialIdentifier = "different-dataset")
+            val failure = assertIs<WalletIssuanceOutcome.Failed>(reopened.accept("456", listOf(changed)))
+            assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
+            assertEquals(1, fixture.tokenCalls)
+            assertIs<WalletIssuanceOutcome.Deferred>(reopened.accept("456", reopened.acceptedCredentials))
+            assertEquals(2, fixture.tokenCalls)
+            assertEquals(0, fixture.created)
+        }
+    }
+
+    @Test fun browserRetryAcceptsTheReopenedDefaultWithoutChangingHolders() = runTest {
+        val fixture = fixture(InMemoryIssuanceSessionStore(), retryPar = true)
+        val session = assertIs<IssuanceSession.AuthorizationCode>(
+            fixture.wallet.startIssuance(request(authorization = true, configurations = listOf("identity")))
+        )
+        val registration = IssuanceClientRegistration("wallet", "wallet://callback")
+        assertFails { session.beginAuthorization(registration) }
+        assertEquals(1, fixture.parCalls)
+        fixture.wallet.close()
+
+        val reopened = assertIs<IssuanceSession.AuthorizationCode>(fixture.reopen().resumeIssuance(session.id))
+        val accepted = assertNotNull(reopened.acceptedCredentials)
+        assertFailsWith<IllegalArgumentException> { reopened.beginAuthorization(registration, listOf(selection(1))) }
+        assertEquals(1, fixture.parCalls)
+        assertEquals(0, fixture.created)
+        assertTrue(reopened.beginAuthorization(registration, accepted).request.pushedAuthorizationRequestUsed)
+        assertEquals(2, fixture.parCalls)
+    }
+
+    @Test fun rejectedCodeKeepsTheAcceptedDidWhenAutomaticSelectionIsDisabledOnReopen() = runTest {
+        val fixture = fixture(InMemoryIssuanceSessionStore(), "did:key")
+        val holder = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
+        val session = assertIs<IssuanceSession.PreAuthorized>(fixture.wallet.startIssuance(request().copy(keyId = holder.keyId)))
+        val existing = IssuanceCredentialSelection("identity", IssuanceHolders.Existing(listOf(holder.copy(did = null))))
+        val rejected = assertIs<WalletIssuanceOutcome.Failed>(session.accept("123", listOf(existing), clientId = "eudiw-abca"))
+        assertTrue(rejected.error.canRetryOffer)
+        fixture.wallet.close()
+        fixture.automaticDid = false
+
         val reopened = assertIs<IssuanceSession.PreAuthorized>(fixture.reopen().resumeIssuance(session.id))
         assertEquals(listOf(existing), reopened.acceptedCredentials)
-        assertIs<WalletIssuanceOutcome.Failed>(reopened.accept("456", listOf(selection(1))))
+        val changes = listOf(
+            null,
+            listOf(selection(1)),
+            listOf(existing.copy(credentialConfigurationId = "other")),
+            listOf(existing.copy(credentialIdentifier = "different-dataset")),
+            listOf(existing.copy(holders = IssuanceHolders.Existing(listOf(holder)))),
+            listOf(existing.copy(holders = IssuanceHolders.Existing(listOf(IssuanceHolderBinding("default"))))),
+        )
+        for (change in changes) {
+            val failure = assertIs<WalletIssuanceOutcome.Failed>(reopened.accept("456", change))
+            assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
+        }
         assertEquals(1, fixture.tokenCalls)
-        assertEquals(0, fixture.created)
-        assertIs<WalletIssuanceOutcome.Failed>(reopened.accept("456", clientId = "eudiw-abca"))
-        assertEquals(1, fixture.tokenCalls)
-        assertIs<WalletIssuanceOutcome.Deferred>(reopened.accept("456", listOf(existing)))
+        assertEquals(1, fixture.created)
+        assertIs<WalletIssuanceOutcome.Deferred>(reopened.accept("456", reopened.acceptedCredentials))
+        val proof = fixture.proofs.single()
+        assertEquals(holder.did, CompactJws.decodeUnverified(proof).protectedHeader.getValue("kid").jsonPrimitive.content.substringBefore('#'))
+        CompactJws.verify(proof, assertNotNull(fixture.keys.getCrypto2Key(holder.keyId)), JwsAlgorithm.ES256)
         assertEquals(2, fixture.tokenCalls)
     }
 

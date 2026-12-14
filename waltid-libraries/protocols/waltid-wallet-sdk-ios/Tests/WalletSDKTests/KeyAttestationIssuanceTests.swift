@@ -73,7 +73,9 @@ final class KeyAttestationIssuanceTests: XCTestCase {
             return XCTFail("Expected incompatible key choice to be refused")
         }
         XCTAssertEqual(peer.exchanges, 1)
-        guard case .stored(_, let ids) = try await retry.accept(transactionCode: "0007") else {
+        guard case .stored(_, let ids) = try await retry.accept(
+            transactionCode: "0007", credentials: review.acceptedCredentials
+        ) else {
             return XCTFail("Expected the accepted key to complete issuance")
         }
         XCTAssertEqual(ids.count, 1)

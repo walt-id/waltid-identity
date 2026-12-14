@@ -948,7 +948,7 @@ public class Wallet internal constructor(
         }.alsoRefreshDigitalCredentialRegistration()
     }
 
-    /** Reads whether the holder can edit, repeat or must restart an issuance review. */
+    /** Returns the local review state. If unavailable, check the original exchange and saved credentials before starting another offer. */
     public suspend fun issuanceReviewState(sessionId: IssuanceSessionId): WalletIssuanceReviewState =
         lifecycle.use { localSessions.reviewState(sessionId.value) }
 

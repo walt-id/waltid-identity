@@ -122,10 +122,12 @@ final class PresentationBridgeContractTests: XCTestCase {
 
     func testSwiftReviewMatchesTheIdentityInThePreparedRedirect() async throws {
         WalletCoreRuntime.initializeIfNeeded()
-        let issuer = SigningRecoveryIssuer()
+        let issuer = SigningRecoveryIssuer(issueW3c: true)
         let core = try await issuer.openWallet()
         let wallet = WalletSDK.Wallet(bridge: KMPWalletCoreBridge(bridge: WalletSdkBridge(wallet: core)))
-        let offer = try await wallet.startIssuance(.init(offer: XCTUnwrap(URL(string: issuer.offer)), keyID: "holder"))
+        let did = try XCTUnwrap(issuer.holderDid)
+        let offer = try await wallet.startIssuance(.init(
+            offer: XCTUnwrap(URL(string: issuer.offer)), keyID: "holder", did: did))
         guard case .preAuthorized(let grant) = offer.grant else { return XCTFail("Expected pre-authorization") }
         // This issuer dismisses the first signing prompt.
         guard case .failed(_, let failure, _, _) = try await grant.accept(), failure.retry == .signing,
@@ -133,7 +135,7 @@ final class PresentationBridgeContractTests: XCTestCase {
             return XCTFail("Expected the fixture credential")
         }
         let credentials = try await wallet.credentials()
-        let did = try XCTUnwrap(credentials.first?.subject)
+        XCTAssertEqual(credentials.map(\.subject), [did])
         let destination = "https://verifier.example/callback?session=a%2Fb"
         for syntax in ["did:key", "urn:ietf:params:oauth:jwk-thumbprint", nil] {
             var request = URLComponents(string: "openid4vp://authorize")!

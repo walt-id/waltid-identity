@@ -68,8 +68,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-private typealias PrepareCredentials = suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?
-
 private val log = KotlinLogging.logger {}
 private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
@@ -414,7 +412,7 @@ class WalletIssuanceSessionService(
      */
     suspend fun beginAuthorization(
         sessionId: String,
-        prepareCredentials: PrepareCredentials?,
+        prepareCredentials: (suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?)?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceAuthorization = beginAuthorization(sessionId, null, prepareCredentials, onCredentialsAccepted)
 
@@ -423,7 +421,7 @@ class WalletIssuanceSessionService(
     suspend fun beginAuthorization(
         sessionId: String,
         reviewedSelections: List<ReviewedCredentialSelection>?,
-        prepareCredentials: PrepareCredentials?,
+        prepareCredentials: (suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?)?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceAuthorization = beginAuthorization(sessionId, null, adaptPreparation(prepareCredentials), onCredentialsAccepted, reviewedSelections = reviewedSelections)
 
@@ -492,7 +490,7 @@ class WalletIssuanceSessionService(
     suspend fun continuePreAuthorized(
         sessionId: String,
         transactionCode: String?,
-        prepareCredentials: PrepareCredentials?,
+        prepareCredentials: (suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?)?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceOutcome = continuePreAuthorized(sessionId, transactionCode, null, prepareCredentials, onCredentialsAccepted)
 
@@ -502,7 +500,7 @@ class WalletIssuanceSessionService(
         sessionId: String,
         transactionCode: String?,
         reviewedSelections: List<ReviewedCredentialSelection>?,
-        prepareCredentials: PrepareCredentials?,
+        prepareCredentials: (suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?)?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceOutcome = continuePreAuthorized(sessionId, transactionCode, null, adaptPreparation(prepareCredentials), onCredentialsAccepted, reviewedSelections = reviewedSelections)
 
@@ -1557,7 +1555,7 @@ class WalletIssuanceSessionService(
         }
 
     private fun adaptPreparation(
-        prepare: PrepareCredentials?,
+        prepare: (suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?)?,
     ): (suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>?)? {
         if (prepare == null) return null
         return { review ->
@@ -1575,7 +1573,14 @@ class WalletIssuanceSessionService(
     ) {
         if (!optInHolderDids) return
         if (active.hasFixedHolders) {
-            if (reviewed != active.reviewedSelections || reviewed == null && hasPreparation) {
+            // A reopened offer exposes the resolved default key, even if the caller originally omitted it.
+            // Compare against the retained binding without preparing keys or consulting today's defaults.
+            val matches = when {
+                active.reviewedSelections != null -> reviewed == active.reviewedSelections
+                reviewed == null -> !hasPreparation
+                else -> reviewed == active.acceptedCredentials()?.map { ReviewedCredentialSelection.Existing(it.selection) }
+            }
+            if (!matches) {
                 throw InvalidIssuanceHolder("Retry with the accepted credentials or start a new offer to change them.")
             }
             return
