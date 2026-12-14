@@ -57,7 +57,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
         // A malformed inline offer reaches the local parser without an issuer request.
         let offer = "openid-credential-offer://?credential_offer=%7B%7D"
-        ui.replaceText(in: ui.textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request"), value: offer)
+        ui.replaceText(in: ui.scanInput, value: offer)
         ui.tapButton(identifier: "wallet.scanContinue", fallbackLabel: "Continue")
         let failure = ui.waitForStatus(prefixes: ["Receive failed"], timeout: 10)
         XCTAssertNotNil(failure, "A single Continue activation must reach the offer parser")
@@ -76,35 +76,22 @@ final class PublicDemoBackendE2ETests: XCTestCase {
                 ui.launch(environment: environment, initializeSigningIdentity: false)
             }
             XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
+            if index == 1 {
+                XCTAssertEqual(walletCardIDs(app, expectedCount: 1), previousCards, "Relaunch must preserve the first credential")
+            }
             let offer = try await EudiOfferFlow(client: WalletE2EClient()).generate()
             ui.openWalletLink(offer.offerUrl)
             XCTAssertTrue(ui.waitForOfferReview(timeout: credentialOperationTimeout), app.debugDescription)
-            guard let input = ui.waitForTextInput(identifier: "wallet.txCodeInput", fallbackLabel: "Transaction code", timeout: 20) else {
+            let input = ui.txCodeInput
+            guard input.waitForExistence(timeout: 20) else {
                 XCTFail("EUDI offer did not show its transaction-code input")
                 return
             }
             ui.replaceText(in: input, value: offer.txCode)
             ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
-            // The untouched receipt can dismiss between separate accessibility queries.
-            let receipt = app.windows.containing(.button, identifier: "issuance-done")
-                .containing(NSPredicate(format: "identifier BEGINSWITH %@", "issuance-saved-")).firstMatch
-            XCTAssertTrue(receipt.waitForExistence(timeout: credentialOperationTimeout), app.debugDescription)
-            waitForIdleResultDismissal(app)
-            let cards = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
-            XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 20))
-            let currentCards = Set(cards.allElementsBoundByIndex.map(\.identifier))
-            XCTAssertEqual(currentCards.count, index + 1)
-            let added = currentCards.subtracting(previousCards)
-            XCTAssertEqual(added.count, 1, "EUDI issuance must add exactly one stored credential")
-            let card = try XCTUnwrap(added.first)
-            let element = app.descendants(matching: .any).matching(identifier: card).firstMatch
-            XCTAssertTrue(element.isHittable, app.debugDescription)
-            element.tap()
-            await assertEudiStatusRefresh(app, card: card)
+            previousCards = try await checkEudiIssuance(app, previousCards: previousCards, timeout: credentialOperationTimeout)
             ui.tapButton(identifier: "wallet.detailsBack", fallbackLabel: "Close")
             assertHome(app)
-            previousCards = currentCards
         }
     }
 
@@ -153,20 +140,22 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let progress = app.descendants(matching: .any)["wallet.proximityStatus"]
         let options = app.buttons["proximity-connection-options"]
         let sheet = app.descendants(matching: .any)["wallet.screen.title"]
-        var previousTop: CGFloat?
+        var previousLayout: (sheetTop: CGFloat, optionsFrame: CGRect)?
         var stableSince = Date()
-        // Capability loading can replace the initial progress content with choices or
-        // prerequisites. Record the compact baseline after that content and resize settle.
+        // Capability loading can replace the options row during the sheet resize.
+        // A frame snapshot can tolerate that transition without resolving a hit point.
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard nearby.exists && options.exists && options.isHittable && !progress.exists else {
-                previousTop = nil
+            guard nearby.exists, !progress.exists,
+                  let optionsFrame = try? options.snapshot().frame, !optionsFrame.isEmpty, !optionsFrame.isInfinite,
+                  let sheetFrame = try? sheet.snapshot().frame, !sheetFrame.isEmpty, !sheetFrame.isInfinite else {
+                previousLayout = nil
                 return false
             }
-            let top = sheet.frame.minY
-            if let previousTop, abs(top - previousTop) <= 2 {
+            if let previousLayout, abs(sheetFrame.minY - previousLayout.sheetTop) <= 2,
+               optionsFrame == previousLayout.optionsFrame {
                 return Date().timeIntervalSince(stableSince) >= 0.5
             }
-            previousTop = top
+            previousLayout = (sheetFrame.minY, optionsFrame)
             stableSince = Date()
             return false
         }, object: nil)
@@ -175,7 +164,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let compactTop = sheet.frame.minY
         XCTAssertGreaterThan(compactTop, app.frame.height / 5, "Nearby choices must start compact")
         captureHost("Nearby compact choices")
-        ui.tapButton(identifier: "proximity-connection-options", fallbackLabel: "Connection options")
+        options.tap()
         XCTAssertTrue(app.descendants(matching: .any)["wallet.settingsProximityDefault"].waitForExistence(timeout: 10))
         let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             sheet.frame.minY < compactTop - 40
@@ -190,7 +179,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed,
             "Nearby choices did not return to the compact position y=\(compactTop)")
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists)
         captureHost("Nearby options return")
         ui.tapButton(identifier: "wallet.proximityCancelButton", fallbackLabel: "Close nearby sharing")
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
@@ -222,7 +211,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         }
         XCTAssertFalse(app.buttons["wallet.scanContinue"].exists)
         ui.tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
-        let input = ui.textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request")
+        let input = ui.scanInput
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         ui.replaceText(in: input, value: "openid4vp://fixture", dismiss: false)
@@ -244,11 +233,13 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let keyboardHidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [keyboardHidden], timeout: 5), .completed)
         ui.tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
-        XCTAssertTrue(ui.waitForTextInputValue(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request",
-            value: "openid4vp://fixture", timeout: 5))
+        let restoredDraft = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND value == %@", "openid4vp://fixture"), object: input
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredDraft], timeout: 5), .completed)
         ui.tapButton(identifier: "wallet.flowBack", fallbackLabel: "Close scanner")
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists)
     }
 
     func testScheduledPaymentReviewAgainstPublicDemo() async throws {
@@ -277,7 +268,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.openWalletLink(session.authorizationRequestUri)
         XCTAssertTrue(ui.waitForPresentationReview(timeout: credentialOperationTimeout))
         reviewPublicPayment(app, payment: payment, capturePrefix: "compose-ios-payment-\(payment.rawValue)")
-        ui.tapButton(identifier: "wallet.presentationRejectButton", fallbackLabel: "Cancel payment")
+        // The review helper has already resolved and checked the enabled cancel button.
+        app.buttons["wallet.presentationRejectButton"].tap()
         let info = try await backend.waitForVerifierFailure(sessionID: session.sessionID,
             expectedError: "access_denied", timeoutSeconds: verifierPollingTimeout)
         XCTAssertNil((info["presented_raw_data"] as? [String: Any])?["vpToken"], "Cancellation must not release a proof")
@@ -355,7 +347,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         app.launchEnvironment = isolatedWalletEnvironment()
         app.launch()
         let ui = WalletE2EUI(app: app)
-        XCTAssertTrue(ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN").waitForExistence(timeout: 10))
+        XCTAssertTrue(ui.pinInput.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         capture.name = "pin-keyboard-on-cold-launch"; capture.lifetime = .keepAlways; add(capture)
@@ -367,12 +359,12 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let environment = isolatedWalletEnvironment()
         configurePinOnlyProfile(app, environment: environment)
         app.launch()
-        let input = ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
+        let input = ui.pinInput
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Step 1 of 2"].exists)
         assertPinKeyboardAboveAction(app)
         input.typeText("1234") // No tap: the screen owns focus.
-        let confirmation = ui.textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+        let confirmation = ui.pinConfirmationInput
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         confirmation.typeText("123")
@@ -412,13 +404,13 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         ui.tapButton(identifier: "wallet.settingsWalletAccess", fallbackLabel: "Wallet access")
         ui.tapButton(identifier: "wallet.settingsChangePin", fallbackLabel: "Change PIN")
-        let input = ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
+        let input = ui.pinInput
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         input.typeText("1234")
         XCTAssertTrue(app.staticTexts["Choose a new PIN"].waitForExistence(timeout: 10))
         input.typeText("5678")
-        let confirmation = ui.textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+        let confirmation = ui.pinConfirmationInput
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
         assertPinKeyboardAboveAction(app)
         confirmation.typeText("5678")
@@ -465,7 +457,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
             // and resumes with an explicit choice after the saved PIN is verified.
             app.terminate()
             app.launch()
-            let input = ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
+            let input = ui.pinInput
             XCTAssertTrue(input.waitForExistence(timeout: 10))
             XCTAssertFalse(app.staticTexts["Step 1 of 2"].exists)
             input.typeText("1234")
@@ -563,7 +555,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         )
 
         XCTAssertTrue(presentationDone.exists, "The touched sharing result must remain open until Done")
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists)
         captureHost("Sharing result")
         ui.tapButton(identifier: "wallet.presentationDone", fallbackLabel: "Done")
         assertHome(app)
@@ -578,7 +570,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
     private func assertHome(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.textFields["wallet.presentationInput"].exists,
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists,
             "Completion must return Home, not the legacy request form")
         XCTAssertFalse(app.buttons["wallet.presentationSubmitButton"].exists)
     }
@@ -607,11 +599,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
         ui.openDeepLink(offer.offerUrl)
 
-        guard let txCodeInput = ui.waitForTextInput(
-            identifier: "wallet.txCodeInput",
-            fallbackLabel: "Transaction code",
-            timeout: 20
-        ) else {
+        let txCodeInput = ui.txCodeInput
+        guard txCodeInput.waitForExistence(timeout: 20) else {
             let status = ui.waitForStatus(
                 prefixes: ["Receive failed", "Bootstrap failed", "Wallet ready"],
                 timeout: 1
@@ -726,7 +715,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
     private func isolatedWalletEnvironment() -> [String: String] {
         [
             "WALLET_ID": "compose-ios-public-demo-\(UUID().uuidString)",
-            "TRANSACTION_DATA_PROFILES_URL": DemoBackend.transactionDataProfilesURL.absoluteString,
+            "TRANSACTION_DATA_PROFILES_URL": ProcessInfo.processInfo.environment["TRANSACTION_DATA_PROFILES_URL"]
+                ?? DemoBackend.transactionDataProfilesURL.absoluteString,
         ]
     }
 }
@@ -770,7 +760,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wallet.settingsReset"].exists)
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")
         ui.tapButton(identifier: "wallet.settingsResetConfirm", fallbackLabel: "Reset")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.pinInput"].waitForExistence(timeout: 30))
+        XCTAssertTrue(ui.pinInput.waitForExistence(timeout: 30))
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
         XCTAssertTrue(next.waitForExistence(timeout: 30))
@@ -852,7 +842,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         for _ in 0..<8 where !app.buttons["wallet.settingsReset"].isHittable { app.swipeUp() }
         ui.tapButton(identifier: "wallet.settingsReset", fallbackLabel: "Reset wallet")
         ui.tapButton(identifier: "wallet.settingsResetConfirm", fallbackLabel: "Reset")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.pinInput"].waitForExistence(timeout: 30))
+        XCTAssertTrue(ui.pinInput.waitForExistence(timeout: 30))
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
