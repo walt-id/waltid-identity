@@ -13,7 +13,7 @@ internal fun CredentialPolicyResult.diagnosticView() = copy(
 
 internal fun VPPolicy2.PolicyRunResult.diagnosticView() = copy(
     results = emptyMap(),
-    errors = errors.map { it.copy(message = "Policy '${policyExecuted.id}' failed.", cause = null) },
+    errors = errors.map { VPPolicy2.PolicyRunError("presentation_invalid", "Policy '${policyExecuted.id}' failed.") },
 )
 
 internal fun Verifier2PolicyResults.diagnosticView() = copy(
@@ -40,3 +40,23 @@ internal fun SessionFailure.diagnosticView(): SessionFailure = when (this) {
         state = null,
     )
 }
+
+/** Sanitize historical errors when loading a session. Successful policy evidence has its own retention rules. */
+internal fun Map<String, Map<String, VPPolicy2.PolicyRunResult>>.publicPolicyResults() =
+    mapValues { (_, policies) ->
+        policies.mapValues { (_, result) ->
+            if (result.success && result.errors.isEmpty()) result
+            else result.copy(results = emptyMap(), errors = result.errors.map { it.publicView() })
+        }
+    }
+
+internal fun CredentialPolicyResult.publicPolicyResult() = copy(
+    result = result.takeIf { success },
+    policy = policy.publicView(),
+    error = when {
+        success -> null
+        policy.id == "expiration" && error == "Credential has expired" -> error
+        policy.id == "not-before" && error == "Credential is not yet valid" -> error
+        else -> "Credential did not pass the '${policy.id}' policy"
+    },
+)

@@ -32,7 +32,7 @@ object WellKnownKeyResolver : BaseKeyResolver {
     }
 
     suspend fun resolveJwkFromWellKnown(issuerId: String, header: JsonObject?): EncodedKey.Jwk {
-        log.debug { "Resolving issuer key via JWT VC Issuer Metadata for: $issuerId" }
+        log.debug { "Resolving issuer key via JWT VC Issuer Metadata" }
         try {
             // Construct the well-known URL
             val issuerUrl = Url(issuerId)
@@ -40,7 +40,7 @@ object WellKnownKeyResolver : BaseKeyResolver {
                 encodedPath = "/.well-known/jwt-vc-issuer" + encodedPath.removeSuffix("/")
             }.buildString()
 
-            log.debug { "Fetching metadata from: $wellKnownUrl" }
+            log.debug { "Fetching issuer metadata" }
             val metadata = web.fetch<JsonObject>(wellKnownUrl).body
 
             // Find the JWKS (either inline or via URI)
@@ -48,7 +48,7 @@ object WellKnownKeyResolver : BaseKeyResolver {
                 "jwks_uri" in metadata -> {
                     val jwksUri = metadata["jwks_uri"]?.jsonPrimitive?.contentOrNull
                         ?: throw IllegalArgumentException("Metadata 'jwks_uri' is not a valid string.")
-                    log.debug { "Fetching JWKS from: $jwksUri" }
+                    log.debug { "Fetching issuer JWKS" }
                     web.fetch<JsonObject>(jwksUri).body
                 }
 
@@ -76,7 +76,7 @@ object WellKnownKeyResolver : BaseKeyResolver {
                 privateMaterial = false,
             )
         } catch (e: Exception) {
-            log.error(e) { "Failed to retrieve key via JWT VC Issuer Metadata for $issuerId." }
+            log.error { "Failed to retrieve key via JWT VC Issuer Metadata (${e::class.simpleName})" }
             throw e // Re-throw to indicate failure to the caller
         }
     }
