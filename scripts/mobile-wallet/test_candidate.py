@@ -73,6 +73,7 @@ class CandidateTest(unittest.TestCase):
         self.bundle = Path(temporary.name)
         for name in ("inventory.sha256", "repository/sdk.aar", "release-indexes.json", "LICENSE",
                      "apple/package.bundle", "apple/WalletCore.zip", "apple/WalletSDK-1.4.0-alpha02-static-sites.tar.gz",
+                     "apple/candidate-linkage.json",
                      "NOTICE.md", "THIRD-PARTY-NOTICE.md", "LICENSES/library.txt",
                      "evidence/android-candidate/debug-runtime.txt", "evidence/android-candidate/release-runtime.txt",
                      "evidence/demo-candidate/previewDebug-runtime.txt", "evidence/demo-candidate/previewRelease-runtime.txt"):

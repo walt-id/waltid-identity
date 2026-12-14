@@ -36,6 +36,8 @@ esac
 project=waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp.xcodeproj
 args=(-project "$project" -scheme iosApp -derivedDataPath "$work/consumer" -disablePackageRepositoryCache)
 xcodebuild "${args[@]}" -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build
+python3 scripts/mobile-wallet/qualification/swift_linkage.py \
+    "$work/consumer/Build/Products/Release-iphoneos/iosApp.app" > "$out/$mode-linkage.json"
 xcodebuild "${args[@]}" -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
     -resultBundlePath "$work/wallet.xcresult" -parallel-testing-enabled NO \
     -only-testing:iosAppTests/WalletIntegrationTests/testManagedEncryptedWalletBootstrapsAcrossRecreation \

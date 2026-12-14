@@ -1,10 +1,20 @@
 import unittest
 
 from maven import sha
-from swift_package import DISTRIBUTION, manifest
+from swift_package import DISTRIBUTION, check_distribution_paths, manifest
 
 
 class SwiftManifestTest(unittest.TestCase):
+    def test_release_excludes_checkout_and_dependency_source_paths(self):
+        resource = b"/Users/runner/.conan2/p/b/opense54d0c42c01bd/p/res"
+        check_distribution_paths("WalletCore", resource + b'/cert.pem\0')
+        for name, value in (("WalletCore", resource + b"/Sources/file.kt\0"),
+                            ("WalletCore", resource + b"\0/home/dev/lib.kt"),
+                            ("WalletCore", b"/private/tmp/wallet-swift.run/identity"),
+                            ("Module.swiftinterface", resource + b"\0")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Development path"):
+                check_distribution_paths(name, value)
+
     def test_published_alpha01_manifest_is_reproduced_byte_for_byte(self):
         # walt-id/waltid-wallet-sdk-ios at tag 1.4.0-alpha01, commit 7a9dc43e58.
         swift = manifest("1.4.0-alpha01", "05172e9f03370a7eb8b4c053be0eb2cd2fc58ac9f0dcb50cfb153c8a053b1be6",

@@ -304,7 +304,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: swift-public-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/apple/public-tests.json
+          path: ${{ runner.temp }}/apple/public-*.json
           if-no-files-found: error
 
   swift-tag:
