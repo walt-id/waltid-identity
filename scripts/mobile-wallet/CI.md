@@ -4,7 +4,7 @@ Use [Release candidate on manual push](../../.github/workflows/release-candidate
 
 The upload uses the existing stack Maven credentials. Confirm write access, retention of unlisted versions, preservation of indexes during maintenance and protection against concurrent writes.
 
-[Alpha01](https://github.com/walt-id/waltid-identity/tree/mobile-wallet/1.4.0-alpha01) is already public. Choose an unused version. Replace the [COSE snapshot](README.md#cose-exception-for-140-alpha01) or explicitly approve and update its version check before the next cut.
+[Alpha01](https://github.com/walt-id/waltid-identity/tree/mobile-wallet/1.4.0-alpha01) is already public. Choose an unused version. Record the [COSE decision](README.md#cose-exception-for-evaluation-alphas) for each cut.
 
 ## 1. Build
 
@@ -33,4 +33,4 @@ gh workflow run release-candidate.yml -R walt-id/waltid-identity --ref "${branch
 
 - If the branch moved, select a reviewed branch at the same commit or qualify a new build.
 - If an upload stops, investigate and retry failed jobs in the publication run. Keep both runs’ artifacts. Only identical files and unchanged indexes can be resumed.
-- For changed public builds, use a fresh version and repeat both steps. Use `main` after merge when appropriate. Update guide pins and resolve or reassess the alpha01 COSE exception before alpha02.
+- For changed public builds, use a fresh version and repeat both steps. Update the guide pins for that version.

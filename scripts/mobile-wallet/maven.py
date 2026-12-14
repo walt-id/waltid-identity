@@ -19,6 +19,7 @@ ROOT = "id/walt/protocols/waltid-openid4vc-wallet-"
 PRODUCTS = ("mobile", "custody-enterprise", "recovery-blockstore", "recovery-keychain")
 CHECKSUMS = ("sha256", "sha512", "sha1", "md5")
 COSE = ("org.cose", "cose-java", "1.1.1-WALT-SNAPSHOT")
+COSE_BUILD = "20250317.122639-2"
 COSE_SHA = "f69dbdabcf8ead0b78d6d36098538f0febbfa38b07114b1965816741b671419e"
 
 
@@ -45,9 +46,27 @@ def check_assets(aar):
             require(archive.read(prefix + "NOTICE-" + name + ".txt").strip(), f"Missing notice for {name}")
 
 
+def require_alpha(version):
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-alpha[0-9]+", version), "Expected a mobile alpha version")
+
+
+def snapshot_policy(version, external):
+    """The same exception drives Maven preflight and clean Gradle consumer resolution."""
+    require_alpha(version)
+    for dep in external:
+        value = dep[2]
+        if dep != COSE:
+            require(value and re.fullmatch(r"[\w.-]+", value)
+                    and "snapshot" not in value.lower() and value.lower() not in ("latest", "release")
+                    and not value.lower().startswith("latest."), f"Unpinned dependency: {dep}")
+    if COSE not in external:
+        return {}
+    return dict(group=COSE[0], module=COSE[1], version=COSE[2], build=COSE_BUILD, sha256=COSE_SHA)
+
+
 def inventory(root, version):
     """Follow both Gradle and Maven dependency edges, starting at the four public products."""
-    require(re.fullmatch(r"\d+\.\d+\.\d+-alpha\d+", version), "Expected a mobile alpha version")
+    require_alpha(version)
     root = root.resolve()
     todo = {ROOT + p for p in PRODUCTS}
     seen, files, external = set(), {}, set()
@@ -57,12 +76,7 @@ def inventory(root, version):
             require(value == version, f"Mixed internal versions: {group}:{name}:{value}")
             todo.add(coordinate(group, name))
         else:
-            dep = (group, name, value)
-            if dep != COSE or version != "1.4.0-alpha01":
-                require(value and re.fullmatch(r"[\w.-]+", value)
-                        and "snapshot" not in value.lower() and value.lower() not in ("latest", "release")
-                        and not value.lower().startswith("latest."), f"Unpinned dependency: {dep}")
-            external.add(dep)
+            external.add((group, name, value))
 
     def descriptor(key):
         return root / key / version / (key.split("/")[-1] + "-" + version + ".module")
@@ -130,7 +144,7 @@ def inventory(root, version):
                     "recovery-blockstore-android", "recovery-keychain-iosarm64", "recovery-keychain-iossimulatorarm64"):
         require(ROOT + product in seen, f"Missing platform publication: {product}")
     check_assets(descriptor(ROOT + "mobile-android").with_suffix(".aar"))
-    return files, seen, external
+    return files, seen, snapshot_policy(version, external)
 
 
 def order(path):
@@ -168,12 +182,13 @@ class Repository:
         self.request("PUT", "releases/" + path, data)
 
     def check_cose(self):
-        base = "snapshots/org/cose/cose-java/" + COSE[2] + "/"
+        base = f"snapshots/{COSE[0].replace('.', '/')}/{COSE[1]}/{COSE[2]}/"
         metadata = ET.fromstring(self.request("GET", base + "maven-metadata.xml") or b"")
         versions = [s.findtext("value") for s in metadata.findall(".//snapshotVersion")
                     if s.findtext("extension") == "jar" and not s.findtext("classifier")]
-        require(len(versions) == 1 and re.fullmatch(r"[\w.-]+", versions[0]), "Unexpected COSE snapshot metadata")
-        jar = self.request("GET", base + "cose-java-" + versions[0] + ".jar")
+        expected = COSE[2].removesuffix("SNAPSHOT") + COSE_BUILD
+        require(versions == [expected], "Unexpected COSE snapshot build. Stop and requalify.")
+        jar = self.request("GET", base + COSE[1] + "-" + expected + ".jar")
         require(jar and sha(jar) == COSE_SHA, "COSE snapshot changed. Stop and requalify.")
         print("COSE", versions[0], COSE_SHA)
 
@@ -243,15 +258,18 @@ def transfer(source, destination, files, modules, version, action):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("preflight", "publish", "check"))
+    parser.add_argument("action", choices=("consumer", "preflight", "publish", "check"))
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--approve", metavar="SHA256", help="Reviewed inventory digest required for publication")
     args = parser.parse_args()
     root = args.bundle / "repository"
-    files, modules, external = inventory(root, args.version)
+    files, modules, snapshot = inventory(root, args.version)
     digest = verify_bundle(args.bundle, args.version, args.revision, files)
+    if args.action == "consumer":
+        print(json.dumps(snapshot))
+        return
     print(f"{len(modules)} publications, {len(files)} files. Inventory SHA-256: {digest}", flush=True)
     if args.action == "publish":
         require(args.approve == digest, "Supply the reviewed inventory SHA-256 with --approve")
@@ -259,7 +277,7 @@ def main():
                 "Set MAVEN_USERNAME and MAVEN_PASSWORD for publication")
         check_paths(root)
     remote = Repository()
-    if COSE in external:
+    if snapshot:
         remote.check_cose()
     transfer(root, remote, files, modules, args.version, args.action)
 

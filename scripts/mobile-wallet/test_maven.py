@@ -5,7 +5,49 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from maven import main, manifest, sha, transfer, verify_bundle
+from maven import Repository, main, manifest, sha, snapshot_policy, transfer, verify_bundle
+
+
+class CoseTest(unittest.TestCase):
+    def test_only_the_reviewed_coordinate_is_allowed_for_evaluation_alphas(self):
+        dep = ("org.cose", "cose-java", "1.1.1-WALT-SNAPSHOT")
+        for alpha in ("1.4.0-alpha01", "1.4.0-alpha02", "1.4.0-alpha03"):
+            self.assertEqual(snapshot_policy(alpha, {dep}), dict(
+                group=dep[0], module=dep[1], version=dep[2], build="20250317.122639-2",
+                sha256="f69dbdabcf8ead0b78d6d36098538f0febbfa38b07114b1965816741b671419e"))
+        with self.assertRaisesRegex(ValueError, "alpha version"):
+            snapshot_policy("1.4.0", {dep})
+        for other in (("org.cose", "cose-java", "2-SNAPSHOT"), ("other", "cose-java", dep[2]),
+                      ("org.cose", "other", dep[2]), ("org.cose", "cose-java", "latest.integration")):
+            with self.subTest(other=other), self.assertRaisesRegex(ValueError, "Unpinned"):
+                snapshot_policy("1.4.0-alpha02", {dep, other})
+
+    def test_clean_graph_skips_snapshot_access(self):
+        policy = snapshot_policy("1.4.0-alpha02", {("org.cose", "cose-java", "2.0.0")})
+        self.assertEqual(policy, {})
+        args = ["maven.py", "preflight", ".", "--version", "1.4.0-alpha02", "--revision", "a" * 40]
+        with patch("sys.argv", args), patch("maven.inventory", return_value=({}, set(), policy)), \
+                patch("maven.verify_bundle"), patch("maven.transfer") as transfer_files, patch("maven.Repository") as remote:
+            main()
+            remote.return_value.check_cose.assert_not_called()
+            transfer_files.assert_called_once()
+
+    def test_matching_build_still_requires_matching_bytes(self):
+        metadata = b"""<metadata><snapshotVersion><extension>jar</extension>
+            <value>1.1.1-WALT-20250317.122639-2</value></snapshotVersion></metadata>"""
+        repository = Repository()
+        with patch.object(repository, "request", side_effect=[metadata, b"changed"]):
+            with self.assertRaisesRegex(ValueError, "COSE snapshot changed"):
+                repository.check_cose()
+
+    def test_wrong_snapshot_build_is_rejected_before_fetching_the_jar(self):
+        repository = Repository()
+        metadata = b"""<metadata><snapshotVersion><extension>jar</extension>
+            <value>1.1.1-WALT-20250317.122639-3</value></snapshotVersion></metadata>"""
+        with patch.object(repository, "request", return_value=metadata) as request:
+            with self.assertRaisesRegex(ValueError, "COSE snapshot build"):
+                repository.check_cose()
+            request.assert_called_once()
 
 
 class Local:
@@ -117,7 +159,7 @@ class PromotionTest(unittest.TestCase):
 
     def test_publish_rejects_an_unapproved_inventory_before_contacting_maven(self):
         args = ["maven.py", "publish", ".", "--version", self.version, "--revision", "a" * 40]
-        with patch("maven.inventory", return_value=(self.files, {self.key}, set())), \
+        with patch("maven.inventory", return_value=(self.files, {self.key}, {})), \
                 patch("maven.verify_bundle", return_value=sha(b"actual")), patch("maven.Repository") as remote:
             for approval in ([], ["--approve", sha(b"other")]):
                 with patch("sys.argv", args + approval), self.assertRaisesRegex(ValueError, "reviewed inventory"):

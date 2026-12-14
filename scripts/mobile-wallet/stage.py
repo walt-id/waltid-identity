@@ -82,8 +82,7 @@ def main():
         ["git", "--no-replace-objects", "cat-file", "-t", args.revision], cwd=ROOT, text=True
     ).strip() != "commit":
         parser.error("--revision must identify an exact Git commit")
-    if not re.fullmatch(r"\d+\.\d+\.\d+-alpha\d+", args.version):
-        parser.error("expected a mobile alpha version")
+    maven.require_alpha(args.version)
     if not all(os.environ.get(key) for key in ("JAVA_HOME", "ANDROID_HOME")):
         parser.error("set JAVA_HOME and ANDROID_HOME")
     args.output = args.output.resolve()

@@ -12,17 +12,17 @@ Local and CI builds both produce a `repository/` containing only versioned files
 
 Before approval, check the [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk) in a fresh app. Confirm a real browser return, reopen the saved credential, cancel and approve device signing, and compare the disclosed fields with the verifier result. Record the formats, grants, trust setup and platforms exercised. Review notices and dependencies for the actual app.
 
-## COSE exception for 1.4.0-alpha01
+## COSE exception for evaluation alphas
 
-Android inherits `org.cose:cose-java:1.1.1-WALT-SNAPSHOT` through the JVM mdoc library. This is the only approved snapshot. Alongside walt.id releases, add this repository to the consumer settings.
+If the staged graph still requires `org.cose:cose-java:1.1.1-WALT-SNAPSHOT`, use this exact filter alongside walt.id releases. Omit the repository when the graph is clean.
 
 ```kotlin
 maven("https://maven.waltid.dev/snapshots") {
-    content { includeModule("org.cose", "cose-java") }
+    content { includeVersion("org.cose", "cose-java", "1.1.1-WALT-SNAPSHOT") }
 }
 ```
 
-Keep the timestamped build available. Record its version and JAR SHA-256 from the runtime reports. The filter limits snapshot resolution to one module but the bytes can still change. Remote checks compare the snapshot JAR with the approved hash. Stop and requalify if it changes. Track the stable replacement in [WAL-1339](https://linear.app/walt-new/issue/WAL-1339).
+Only build `20250317.122639-2` and JAR SHA-256 `f69dbdabcf8ead0b78d6d36098538f0febbfa38b07114b1965816741b671419e` qualify. The filter alone cannot pin mutable bytes. Maven checks the selected build and JAR, and the Android runtime reports verify both again. Record the decision for each cut in [WAL-1970](https://linear.app/walt-new/issue/WAL-1970). Stop and requalify on any change. Retire this workaround once the published metadata and consumers are clean.
 
 ## Private rehearsal
 

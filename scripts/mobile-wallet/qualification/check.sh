@@ -20,6 +20,8 @@ revision=$(git -C "$root" rev-parse HEAD)
 mkdir "$4"
 export WALLET_REPORT
 WALLET_REPORT=$(cd "$4" && pwd)
+python3 "$here/../maven.py" consumer "$WALLET_STAGE/.." --version "$3" --revision "$revision" \
+    > "$WALLET_REPORT/snapshot.json"
 export WALLET_SOURCE="${5:-local}"
 unset GRADLE_RO_DEP_CACHE
 export GRADLE_USER_HOME="$WALLET_REPORT/gradle"
