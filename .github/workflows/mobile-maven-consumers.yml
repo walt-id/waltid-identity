@@ -6,6 +6,10 @@ on:
       version:
         required: true
         type: string
+      revision:
+        description: Reviewed Identity commit from the candidate
+        required: true
+        type: string
       candidate_run:
         description: When set, install from public Maven and compare with this candidate run.
         type: string
@@ -28,7 +32,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.revision }}
           persist-credentials: false
+      - name: Check the consumer source revision
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: test "$(git rev-parse HEAD)" = "$REVISION"
       - uses: actions/download-artifact@v8
         with:
           name: mobile-maven

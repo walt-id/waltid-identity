@@ -1,4 +1,5 @@
 """Offline checks for promoting a reviewed inventory. No repository credentials needed."""
+import base64
 import json
 from pathlib import Path
 import tempfile
@@ -89,6 +90,8 @@ class PromotionTest(unittest.TestCase):
     def test_plan_and_upload_preserve_the_existing_index(self):
         original = self.target.get(self.index)
         self.run_transfer("preflight")
+        indexes = json.loads((self.source.directory.parent / "release-indexes.json").read_text())
+        self.assertEqual(base64.b64decode(indexes[self.index]), original)
         self.assertIsNone(self.target.get(self.jar))
         self.run_transfer()
         self.assertEqual(self.target.get(self.jar), b"jar")
@@ -98,6 +101,18 @@ class PromotionTest(unittest.TestCase):
         (self.target.directory / self.jar).unlink()
         with self.assertRaisesRegex(ValueError, "Missing published"):
             self.run_transfer("check")
+
+    def test_absent_index_must_stay_absent(self):
+        index = self.target.directory / self.index
+        index.unlink()
+        self.run_transfer("preflight")
+        index.write_bytes(b"<metadata/>")
+        with self.assertRaisesRegex(ValueError, "indexes changed"):
+            self.run_transfer()
+        self.assertIsNone(self.target.get(self.jar))
+        index.unlink()
+        self.run_transfer()
+        self.assertFalse(index.exists())
 
     def test_late_collision_stops_before_the_first_write_even_on_resume(self):
         self.run_transfer("preflight")

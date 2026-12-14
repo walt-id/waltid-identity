@@ -1,0 +1,176 @@
+name: Mobile Wallet SDK release
+run-name: Mobile Wallet SDK ${{ inputs.operation }} ${{ inputs.version || inputs.candidate_run }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [prepare, publish]
+        description: Prepare a public candidate or publish an approved candidate
+      version:
+        type: string
+        description: 'Prepare only. Unused evaluation alpha version'
+      revision:
+        type: string
+        description: 'Prepare only. Reviewed full Identity SHA'
+      candidate_run:
+        type: string
+        description: 'Publish only. Successful preparation run ID'
+      inventory_sha256:
+        type: string
+        description: 'Publish only. Approved candidate.json SHA-256'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  REVISION: ${{ inputs.revision }}
+  CANDIDATE_RUN: ${{ inputs.candidate_run }}
+  APPROVAL: ${{ inputs.inventory_sha256 }}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require one complete operation on the default branch
+        env:
+          OPERATION: ${{ inputs.operation }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+          python3 scripts/mobile-wallet/candidate.py dispatch
+
+  mobile-build:
+    needs: dispatch
+    if: inputs.operation == 'prepare'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - name: Require the reviewed source commit
+        run: test "$(git rev-parse HEAD)" = "$REVISION"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          # setup-android v3 needs the single macOS archive last shipped with tools 21.
+          cmdline-tools-version: '15641748'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build once and retain only versioned files
+        run: |
+          bundle="$RUNNER_TEMP/candidate"
+          python3 scripts/mobile-wallet/stage.py --revision "$REVISION" --version "$VERSION" --output "$bundle"
+          cp LICENSE NOTICE.md THIRD-PARTY-NOTICE.md "$bundle/"
+          cp -R build-logic/src/main/resources/license-texts "$bundle/LICENSES"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-maven
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          compression-level: 0
+
+  mobile-consumers:
+    needs: mobile-build
+    uses: ./.github/workflows/mobile-maven-consumers.yml
+    with:
+      version: ${{ inputs.version }}
+      revision: ${{ inputs.revision }}
+
+  mobile-preflight:
+    needs: [mobile-build, mobile-consumers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-candidate'
+          path: candidate/evidence
+      - name: Verify the packages and retain the original indexes and approval record
+        run: |
+          python3 scripts/mobile-wallet/maven.py preflight candidate --version "$VERSION" --revision "$REVISION"
+          python3 scripts/mobile-wallet/candidate.py seal
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-record
+          path: |
+            candidate/candidate.json
+            candidate/release-indexes.json
+            candidate/evidence/
+          if-no-files-found: error
+
+  mobile-publish:
+    needs: dispatch
+    if: inputs.operation == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    concurrency:
+      group: release-pipeline
+      queue: max
+    outputs:
+      version: ${{ steps.verified.outputs.version }}
+      revision: ${{ steps.verified.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-record
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Verify the approved preparation run and all retained files
+        id: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" |
+            python3 scripts/mobile-wallet/candidate.py verify
+      - name: Publish the reviewed files
+        env:
+          VERSION: ${{ steps.verified.outputs.version }}
+          REVISION: ${{ steps.verified.outputs.revision }}
+          DIGEST: ${{ steps.verified.outputs.maven_digest }}
+          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+        run: python3 scripts/mobile-wallet/maven.py publish candidate --version "$VERSION" --revision "$REVISION" --approve "$DIGEST"
+      - name: Verify public files and indexes without credentials
+        env:
+          VERSION: ${{ steps.verified.outputs.version }}
+          REVISION: ${{ steps.verified.outputs.revision }}
+        run: python3 scripts/mobile-wallet/maven.py check candidate --version "$VERSION" --revision "$REVISION"
+
+  mobile-public-install:
+    needs: mobile-publish
+    uses: ./.github/workflows/mobile-maven-consumers.yml
+    with:
+      version: ${{ needs.mobile-publish.outputs.version }}
+      revision: ${{ needs.mobile-publish.outputs.revision }}
+      candidate_run: ${{ inputs.candidate_run }}

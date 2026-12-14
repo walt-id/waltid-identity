@@ -229,12 +229,12 @@ def transfer(source, destination, files, modules, version, action):
     print(f"Preflight complete. {len(missing)} missing, {len(files) - len(missing)} identical.")
     # A retry must use the indexes captured before the first write.
     baseline = source.parent / "release-indexes.json"
-    hashes = {path: sha(data) if data is not None else None for path, data in metadata.items()}
+    indexes = {path: base64.b64encode(data).decode() if data is not None else None for path, data in metadata.items()}
     if action == "preflight":
         with baseline.open("x") as stream:
-            json.dump(hashes, stream, sort_keys=True)
+            json.dump(indexes, stream, sort_keys=True)
         return
-    require(json.loads(baseline.read_text()) == hashes, "Release indexes changed since preflight")
+    require(json.loads(baseline.read_text()) == indexes, "Release indexes changed since preflight")
     if action != "publish":
         return
     for path in missing:

@@ -1,0 +1,113 @@
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+from candidate import seal, validate_dispatch, verify
+from maven import sha
+
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
+VERSION = "1.4.0-alpha02"
+SOURCE = "a" * 40
+WORKFLOW_SHA = "b" * 40
+
+
+class DispatchTest(unittest.TestCase):
+    def test_only_complete_disjoint_operations_are_accepted(self):
+        digest = "d" * 64
+        validate_dispatch("prepare", VERSION, SOURCE, "", "")
+        validate_dispatch("publish", "", "", "12", digest)
+        for args in (("prepare", "", SOURCE, "", ""), ("prepare", VERSION, "main", "", ""),
+                     ("prepare", "1.4.0", SOURCE, "", ""), ("prepare", VERSION, SOURCE, "12", digest),
+                     ("publish", VERSION, "", "12", digest), ("publish", "", SOURCE, "12", digest),
+                     ("publish", "", "", "12", ""), ("publish", "", "", "", digest),
+                     ("publish", "", "", "-1", digest), ("publish", "", "", "12", digest[:12]),
+                     ("", "", "", "", "")):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                validate_dispatch(*args)
+
+    def test_only_manual_mobile_dispatch_and_stack_queue_is_shared(self):
+        mobile = (WORKFLOWS / "mobile-wallet-release.yml").read_text()
+        stack = (WORKFLOWS / "release-candidate.yml").read_text()
+        triggers = mobile.split("\non:\n", 1)[1].split("\n\n", 1)[0].splitlines()
+        self.assertEqual([line for line in triggers if line.startswith("  ") and not line.startswith("   ")],
+                         ["  workflow_dispatch:"])
+        self.assertNotIn("uses: ./.github/workflows/release-candidate.yml", mobile)
+        self.assertNotIn("mobile_wallet_sha", stack)
+        self.assertNotIn("scripts/mobile-wallet/", stack)
+        self.assertIn("group: release-pipeline", stack)
+        prepare, publish = mobile.split("\n  mobile-publish:\n")
+        self.assertIn("if: inputs.operation == 'prepare'", prepare)
+        self.assertNotIn("MAVEN_PASSWORD", prepare)
+        self.assertIn("if: inputs.operation == 'publish'", publish)
+        self.assertIn("group: release-pipeline", publish)
+        self.assertLess(publish.index("candidate.py verify"), publish.index("MAVEN_PASSWORD"))
+        self.assertNotIn("stage.py", publish)
+
+    def test_actual_stack_guard_blocks_mobile_versions_before_tagging(self):
+        stack = (WORKFLOWS / "release-candidate.yml").read_text()
+        guard = stack.split("\n  guard:\n", 1)[1].split("\n  tag:\n", 1)[0]
+        script = textwrap.dedent(guard.split("run: |\n", 1)[1])
+        self.assertIn("needs: [ version, guard ]", stack)
+        for version, ref, expected in ((VERSION, "main", 1), ("1.4.0", "main", 0), ("1.4.0", "other", 1),
+                                       ("1.4.1", "release/v1.4.x", 0), ("1.4.1", "main", 1),
+                                       ("1.4.0-rc1", "other", 0)):
+            with self.subTest(version=version, ref=ref):
+                result = subprocess.run(["bash", "-ec", script], env={"VERSION": version, "REF": ref},
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+
+class CandidateTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.bundle = Path(temporary.name)
+        for name in ("inventory.sha256", "repository/sdk.aar", "release-indexes.json", "LICENSE",
+                     "NOTICE.md", "THIRD-PARTY-NOTICE.md", "LICENSES/library.txt",
+                     "evidence/android-candidate/debug-runtime.txt", "evidence/android-candidate/release-runtime.txt",
+                     "evidence/demo-candidate/previewDebug-runtime.txt", "evidence/demo-candidate/previewRelease-runtime.txt"):
+            path = self.bundle / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+        receipt = dict(version=VERSION, revision=SOURCE, scope="full", inventory_sha256=sha(b"inventory.sha256"))
+        (self.bundle / "build.json").write_text(json.dumps(receipt))
+        self.run_info = dict(id=12, run_attempt=2, path=".github/workflows/mobile-wallet-release.yml",
+                             event="workflow_dispatch", status="completed", conclusion="success", head_sha=WORKFLOW_SHA)
+
+    def test_receipt_must_match_reviewed_source_before_sealing(self):
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            seal(self.bundle, VERSION, WORKFLOW_SHA, WORKFLOW_SHA, 12, 2)
+        (self.bundle / "evidence/demo-candidate/previewRelease-runtime.txt").unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
+        self.assertFalse((self.bundle / "candidate.json").exists())
+
+    def test_run_identity_includes_workflow_revision_and_attempt(self):
+        digest = seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
+        result = verify(self.bundle, "12", digest, self.run_info)
+        self.assertEqual((result["version"], result["revision"]), (VERSION, SOURCE))
+        for change in (dict(id=13), dict(run_attempt=3), dict(head_sha=SOURCE), dict(event="push"),
+                       dict(conclusion="failure"), dict(status="in_progress"), dict(path="release-candidate.yml")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Wrong candidate"):
+                verify(self.bundle, "12", digest, {**self.run_info, **change})
+        with self.assertRaisesRegex(ValueError, "Wrong candidate"):
+            verify(self.bundle, "13", digest, self.run_info)
+        with self.assertRaisesRegex(ValueError, "digest differs"):
+            verify(self.bundle, "12", "f" * 64, self.run_info)
+
+    def test_approval_covers_retained_bytes_including_the_original_indexes(self):
+        digest = seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
+        for name in ("repository/sdk.aar", "release-indexes.json", "LICENSES/library.txt",
+                     "evidence/android-candidate/debug-runtime.txt", "build.json", "candidate.json"):
+            path = self.bundle / name
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "differ"):
+                verify(self.bundle, "12", digest, self.run_info)
+            path.write_bytes(original)
+        (self.bundle / "stray").write_text("extra")
+        with self.assertRaisesRegex(ValueError, "differ"):
+            verify(self.bundle, "12", digest, self.run_info)

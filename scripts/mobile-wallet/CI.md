@@ -1,36 +1,28 @@
-# Publish a mobile Maven alpha
+# Prepare and publish a mobile Wallet SDK alpha
 
-Use [Release candidate on manual push](../../.github/workflows/release-candidate.yml) twice on the same reviewed commit. **Leaving all mobile fields empty starts a stack release.** Before merge, use the CLI to [select the branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). Stop if GitHub rejects the mobile inputs.
+Use the [dedicated manual workflow](../../.github/workflows/mobile-wallet-release.yml) on the default branch. The workflow revision and the full reviewed Identity source SHA are separate inputs to the release record. Choose a new numbered alpha. [Alpha01](https://github.com/walt-id/waltid-identity/tree/mobile-wallet/1.4.0-alpha01) is already public.
 
-The upload uses the existing stack Maven credentials. Confirm write access, retention of unlisted versions, preservation of indexes during maintenance and protection against concurrent writes.
+## Prepare
 
-[Alpha01](https://github.com/walt-id/waltid-identity/tree/mobile-wallet/1.4.0-alpha01) is already public. Choose an unused version. Record the [COSE decision](README.md#cose-exception-for-evaluation-alphas) for each cut.
-
-## 1. Build
-
-Get permission first. Anyone with read access to this public repository can download the candidate. Set `REVIEWED_SHA` to the full commit you reviewed.
+For a private rehearsal, use [local staging](README.md#private-rehearsal). **Get permission before a hosted preparation.** Readers of this public repository can download the artifacts. Merging and pushing cannot start this workflow.
 
 ```sh
-branch=feature/wal-1970-mobile-wallet-alpha
-version="${NEW_VERSION:?Set an unused mobile version}"
-gh workflow run release-candidate.yml -R walt-id/waltid-identity --ref "$branch" \
-  -f release_version="$version" -f mobile_wallet_sha="${REVIEWED_SHA:?}"
+gh workflow run mobile-wallet-release.yml -R walt-id/waltid-identity --ref main \
+  -f operation=prepare -f version="${NEW_VERSION:?}" -f revision="${REVIEWED_SHA:?}"
 ```
 
-Wait for **Build mobile Maven** to succeed. It checks the packages, consumers and Maven destinations without publishing. Keep the run, `mobile-maven` bundle, original `mobile-indexes` and reports. [Try the exact packages](qualification/README.md) on device. Review the guide, notices, limitations and smoke results.
+Check the consumer results, [device journeys](qualification/README.md), notices, exact and dynamic version resolution and [COSE decision](README.md#cose-exception-for-evaluation-alphas). Preserve the successful run, `mobile-maven`, `mobile-record`, the runtime reports and approval outside Actions storage. The record includes the original Maven index bytes or explicit absence for each module.
 
-## 2. Publish
+## Publish
 
-**Dispatching again with the two extra inputs authorizes upload.** Anyone with workflow write access can do this. Record approval first. Take the run ID and SHA-256 of `inventory.sha256` from the successful preflight summary. The Actions archive has a different digest.
+Record explicit approval for that preparation run and the SHA-256 of **candidate.json** in its summary. The digest covers the Identity and workflow revisions, run attempt, artifacts, indexes, notices and reports. The inner Maven inventory and Actions archive have different digests. Workflow dispatch access alone does not establish a separate review.
 
 ```sh
-gh workflow run release-candidate.yml -R walt-id/waltid-identity --ref "${branch:?}" \
-  -f release_version="${version:?}" -f mobile_wallet_sha="${REVIEWED_SHA:?}" \
-  -f mobile_candidate_run="${CANDIDATE_RUN:?}" -f mobile_inventory_sha256="${INVENTORY_SHA256:?}"
+gh workflow run mobile-wallet-release.yml -R walt-id/waltid-identity --ref main \
+  -f operation=publish -f candidate_run="${CANDIDATE_RUN:?}" \
+  -f inventory_sha256="${APPROVED_SHA256:?}"
 ```
 
-**Publish mobile Maven** checks the run, revision, receipt, files and original indexes. It uploads those files to `https://maven.waltid.dev/releases`, reads them back anonymously and repeats the consumer checks against public Maven. Confirm the results before sharing the guides. Recheck stable selection after repository maintenance.
+The publisher verifies the run and retained bytes under the shared Maven queue. It takes the source and version from the approved record. It never rebuilds. Check anonymous readback, public installs and runtime comparisons before sharing the guides. Recheck stable selection and exact availability after maintenance or the next stable release.
 
-- If the branch moved, select a reviewed branch at the same commit or qualify a new build.
-- If an upload stops, investigate and retry failed jobs in the publication run. Keep both runs’ artifacts. Only identical files and unchanged indexes can be resumed.
-- For changed public builds, use a fresh version and repeat both steps. Update the guide pins for that version.
+If an upload stops, investigate before retrying the publication with the same preparation run and digest. Only missing files with unchanged indexes and matching existing bytes can resume. A new preparation attempt needs a new review. Never replace published files. Choose a new version for a changed public build.
