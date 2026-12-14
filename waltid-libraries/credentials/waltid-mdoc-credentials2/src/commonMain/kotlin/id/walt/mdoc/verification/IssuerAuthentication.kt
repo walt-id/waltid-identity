@@ -2,10 +2,12 @@ package id.walt.mdoc.verification
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
-import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
-import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile
-import id.walt.certificate.x509.validation.ValidationContext
-import id.walt.certificate.x509.validation.validator.*
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.certificate.x509.validation.validator.X509CertificateBasicConstraintsValidator
+import id.walt.certificate.x509.validation.validator.X509CertificateCaHasKeyCertSignKeyUsageValidator
+import id.walt.certificate.x509.validation.validator.X509CertificateChainInOrderValidator
+import id.walt.certificate.x509.validation.validator.X509CertificateSigningKeyUsageValidator
+import id.walt.certificate.x509.validation.validator.X509CertificateValidityValidator
 import id.walt.cose.protectedAlgorithm
 import id.walt.cose.verify
 import id.walt.crypto2.keys.Key
@@ -23,10 +25,11 @@ data class IssuerAuthenticationVerification(
 )
 
 /**
- * Verifies mdoc issuerAuth possession and included certificate-chain constraints.
+ * Verifies the issuer COSE signature and baseline validity, signing usage and included-chain constraints.
  * Trust anchoring remains the responsibility of VICAL or trusted-list policies.
  * Set [validateCertificateConstraints] to false only for compatibility/conformance
- * tooling that intentionally verifies possession without enforcing the document-signer profile.
+ * tooling that intentionally verifies possession without enforcing baseline certificate constraints.
+ * Document-specific certificate profiles are checked separately by [verifyMdocCertificateProfile].
  */
 suspend fun verifyIssuerAuthentication(
     document: Document,
@@ -46,21 +49,25 @@ suspend fun verifyIssuerAuthentication(
         "IssuerAuth COSE_Sign1 signature is invalid"
     }
     if (validateCertificateConstraints) {
-        validateDocumentSignerCertificateChain(certificateChain, verificationTime)
+        validateIssuerCertificateChain(certificateChain, verificationTime)
     }
     val mso = document.issuerSigned.decodeMobileSecurityObject()
+    require(document.docType == mso.docType) { "Document docType differs from the signed MSO docType" }
     requireMdocSignedWithinCertificateValidity(mso.validityInfo.signed, certificateChain.first().data.validity)
     return IssuerAuthenticationVerification(certificateChain, parsed.signerKey, algorithm)
 }
 
-private suspend fun validateDocumentSignerCertificateChain(
+private suspend fun validateIssuerCertificateChain(
     certificateChain: List<X509Certificate>,
     verificationTime: Instant? = null,
 ) {
     require(certificateChain.isNotEmpty()) { "Document signer certificate chain is empty" }
     val certificateUtil = verificationTime?.let { issuerAuthenticationCertificateUtil(it) }
         ?: systemClockAuthenticationCertificateUtil
-    val validationResult = certificateUtil.validateCertificateChain(certificateChain)
+    // Check the supplied chain's signatures; IACA/VICAL policies establish external trust.
+    val validationResult = certificateUtil.validateCertificateChain(
+        certificateChain, InMemoryTrustStore(certificateChain.takeLast(1)),
+    )
     if (validationResult.hasErrors) {
         throw IllegalArgumentException(
             "Document signer certificate chain contains errors: ${
@@ -73,23 +80,12 @@ private val systemClockAuthenticationCertificateUtil = issuerAuthenticationCerti
 
 private fun issuerAuthenticationCertificateUtil(verificationTime: Instant? = null): X509CertificateUtil =
     X509CertificateUtil {
-        removeValidator(X509CertificateSignatureValidator.ID)
         addValidators(
+            X509CertificateBasicConstraintsValidator(leafCanBeCa = true),
             X509CertificateCaHasKeyCertSignKeyUsageValidator(),
             X509CertificateChainInOrderValidator(),
-            object : X509CertificateValidator {
-                override val id: String = IsoDocumentSignerX509CertificateProfile.ID
-
-                override suspend fun accepts(
-                    context: ValidationContext,
-                    x509Certificate: X509Certificate
-                ): Boolean = context.isLeaf
-
-                override suspend fun validate(
-                    context: ValidationContext,
-                    x509Certificate: X509Certificate
-                ) = IsoDocumentSignerX509CertificateProfile.validate(context, x509Certificate)
-            })
+            X509CertificateSigningKeyUsageValidator(),
+        )
 
         if (verificationTime != null) {
             addValidators(

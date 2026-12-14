@@ -8,6 +8,7 @@ group = "id.walt.credentials"
 
 kotlin {
     sourceSets {
+        commonTest { kotlin.srcDir("src/commonTestFixtures/kotlin") }
         commonMain.dependencies {
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
