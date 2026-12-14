@@ -33,7 +33,7 @@ final class WalletMigrationUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
-    private func openReview(passphrase: String) throws {
+    private func unlockFile(passphrase: String) throws {
         try tap("wallet.migrationImport")
         let passwordField = element("wallet.migrationPassword")
         XCTAssertTrue(passwordField.wait(for: \.isHittable, toEqual: true, timeout: 15))
@@ -43,11 +43,30 @@ final class WalletMigrationUITests: XCTestCase {
         }
         app.typeText(passphrase)
         try tap("wallet.migrationUnlock")
+    }
+    private func openReview(passphrase: String) throws {
+        try unlockFile(passphrase: passphrase)
         XCTAssertTrue(element("wallet.migrationItem.urn:example:migration:visitor").waitForExistence(timeout: 20))
     }
     private func leaveOnboarding() {
         let close = app.buttons["Close"].firstMatch
         if close.exists { close.tap() } else { app.buttons["Back"].firstMatch.tap() }
+    }
+
+    func testEmptyFileOffersNoRestore() throws {
+        continueAfterFailure = false
+        defer { app.terminate() }
+        // Same empty external JWE as MigrationJweInteropTest.readsFixedExternalDocument.
+        let empty = "eyJhbGciOiJQQkVTMi1IUzI1NitBMTI4S1ciLCJlbmMiOiJBMTI4R0NNIiwicDJzIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInAyYyI6NDA5Nn0.5_q-r-w2McrVTYYjDTlIQmqWpeQb7gGT.AAECAwQFBgcICQoL.ildgpSFzh5PRAHk4oUCOa5kxAuJLKeeeuX_eIxGz6fsRlzXf7Fio_vKeZzkROOH4pKKVfHLG4Vw1mDuicoXPUO26Gcbx9XctNGpt.5CNv5EnW7A9YGPSnrT8_5Q"
+        let id = "empty-" + UUID().uuidString
+        WalletE2EUI(app: app).launch(environment: [
+            "E2E_WALLET_ID": id, "WALLET_ID": id, "E2E_MIGRATION_DOCUMENT": Data(empty.utf8).base64EncodedString()
+        ], initializeSigningIdentity: false)
+        try tap("wallet.onboardingImport")
+        try unlockFile(passphrase: "wallet-fixture-v1")
+        XCTAssertTrue(app.staticTexts["This file has no credentials or history this wallet can restore."].waitForExistence(timeout: 15))
+        XCTAssertFalse(element("wallet.migrationHistory").exists)
+        XCTAssertFalse(element("wallet.migrationApply").exists)
     }
 
     func testOnboardingSelectionAndSettingsResume() async throws {

@@ -291,12 +291,52 @@
         }
       }
     },
-    "Include eligible credential values": {
+    "If you leave a value out, the file still includes its issuer reference.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Übertragbare Nachweiswerte einschließen"
+            "value": "Wenn du einen Wert weglässt, enthält die Datei weiterhin den Verweis auf den Aussteller."
+          }
+        }
+      }
+    },
+    "Include value": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wert einschließen"
+          }
+        }
+      }
+    },
+    "Issuer reference only": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Ausstellerverweis"
+          }
+        }
+      }
+    },
+    "This file has no credentials or history this wallet can restore.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Wallet kann aus der Datei weder Nachweise noch einen Verlauf wiederherstellen."
+          }
+        }
+      }
+    },
+    "No eligible credentials or history to export.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es gibt keine übertragbaren Nachweise und keinen Verlauf zum Exportieren."
           }
         }
       }

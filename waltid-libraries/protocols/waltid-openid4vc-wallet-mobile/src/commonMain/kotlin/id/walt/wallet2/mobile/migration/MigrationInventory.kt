@@ -36,7 +36,10 @@ private fun StoredCredential.credentialType(): String? = when (val parsed = cred
     else -> null
 }
 
-internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
+internal class MigrationInventory(
+    profiles: List<MigrationCredentialProfile>,
+    private val receiptTrust: CredentialReceiptTrust? = null,
+) {
     internal class Entry(val item: MigrationItem, val reference: CredentialInfo?, val value: PortableCredential? = null)
     internal class Verified(val profile: MigrationCredentialProfile, val stored: StoredCredential)
     private val authorities = profiles.groupBy {
@@ -63,14 +66,15 @@ internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
     }
 
     suspend fun prepare(value: PortableCredential): Verified? {
-        if (value.format !in setOf("dc+sd-jwt", "mso_mdoc")) return null
+        if (value.format != "dc+sd-jwt") return null
         val parsed = try { CredentialParser.detectAndParse(value.credential).second }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { return null }
         if (parsed.format != value.format) return null
         val stored = StoredCredential("migration-" + migrationDigest(value.credential), parsed)
         val verified = authenticate(stored) ?: return null
-        return verified.takeIf { stored.originalValue() == value.credential && transferable(stored, it.profile) }
+        if (stored.originalValue() != value.credential || !transferable(stored, verified.profile)) return null
+        return verified.takeIf { receiptTrust?.permitsRegistration(it.stored) != false }
     }
 
     suspend fun authenticatesIssuedCredential(record: StoredCredential, reference: CredentialInfo): Boolean {

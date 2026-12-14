@@ -28,13 +28,13 @@ internal class WalletMigration(
     private val queries: WalletPersistenceQueries,
     hostCredentials: WalletCredentialStore?,
     profiles: List<MigrationCredentialProfile>,
-    private val receiptTrust: CredentialReceiptTrust?,
+    receiptTrust: CredentialReceiptTrust?,
     private val writer: WalletWriter,
 ) {
     private val localCredentials = if (hostCredentials == null) SqlDelightCredentialStore(queries) else null
     val credentials = hostCredentials ?: checkNotNull(localCredentials)
     private val recordsDeletions = profiles.isNotEmpty()
-    private val inventory = MigrationInventory(profiles)
+    private val inventory = MigrationInventory(profiles, receiptTrust)
     private val mutex = Mutex()
     private var exporting: Pair<String, Revision>? = null
     private var importing: ImportSnapshot? = null
@@ -136,7 +136,6 @@ internal class WalletMigration(
             val writes = reviewed.items.filter { it.display.id in selected }.associateWith { item ->
                 val value = item.staged ?: return@associateWith ImportWrite.Queue
                 val credential = inventory.prepare(value)?.stored ?: error("Credential trust changed. Review the file again.")
-                require(receiptTrust?.permitsRegistration(credential) != false) { "Destination issuer trust changed" }
                 val identity = credential.migrationIdentity()
                 val existing = known.firstOrNull {
                     it.id == credential.id || it.originalValue() == value.credential || (identity != null && it.migrationIdentity() == identity)
@@ -220,7 +219,7 @@ internal class WalletMigration(
             val existing = credentials.getCredential(requireNotNull(row.credential_id))
             val restored = if (existing != null) existing.originalValue() == value.credential else {
                 val record = inventory.prepare(value)
-                if (record == null || receiptTrust?.permitsRegistration(record.stored) == false) false else {
+                if (record == null) false else {
                     credentials.addCredential(record.stored.copy(addedAt = Clock.System.now()))
                     true
                 }

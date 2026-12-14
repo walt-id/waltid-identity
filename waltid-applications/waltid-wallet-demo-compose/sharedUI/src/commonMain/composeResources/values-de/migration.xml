@@ -29,13 +29,16 @@
     <string name="migration_back">Zurück</string>
     <string name="migration_failed">Prüfe Passphrase, Datei und freien Speicher und versuche es erneut.</string>
     <string name="migration_issuer_failed">Prüfe den Ausstellerdienst und verwende dessen Angebot für den ausgewählten Nachweis.</string>
-    <string name="migration_include">Übertragbare Nachweisdaten einschließen</string>
+    <string name="migration_include">Wenn du einen Wert weglässt, enthält die Datei weiterhin den Verweis auf den Aussteller.</string>
+    <string name="migration_value">Wert einschließen</string>
+    <string name="migration_reference">Nur Ausstellerverweis</string>
+    <string name="migration_empty_import">Diese Wallet kann aus der Datei weder Nachweise noch einen Verlauf wiederherstellen.</string>
+    <string name="migration_empty_export">Es gibt keine übertragbaren Nachweise und keinen Verlauf zum Exportieren.</string>
     <string name="migration_history_count">Transaktionen: %1$d</string>
     <string name="migration_restored">Wiederhergestellt</string>
     <string name="migration_skipped">Übersprungen</string>
     <string name="migration_conflict">Konflikt</string>
     <string name="migration_reissued">Neu ausgestellt</string>
-    <string name="migration_cancel">Abbrechen</string>
     <string name="migration_create_identity">Richte den Signaturschlüssel ein, um Nachweise anzufordern.</string>
     <string name="migration_resume_deferred">Ausstellung fortsetzen</string>
 </resources>
