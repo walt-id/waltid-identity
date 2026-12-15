@@ -32,9 +32,11 @@ import id.walt.ktornotifications.core.KtorSessionUpdate
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
+import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.par.DuplicatePARRecordException
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.par.PARRecord
@@ -51,7 +53,9 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -87,6 +91,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -129,6 +134,78 @@ class Issuer2PARRouteTest {
         assertEquals(true, event.session.isEmpty())
         assertNull(event.error)
         assertNull(event.errorDescription)
+    }
+
+    @Test
+    fun `authorize without required PAR ignores the supplied callback and state`() =
+        testParApplication(serviceConfig = requiredParConfig()) { client ->
+            val response = client.get("/openid4vci/authorize") {
+                parameter("client_id", "test-client")
+                parameter("response_type", "code")
+                parameter("redirect_uri", "https://wallet.example/callback")
+                parameter("state", "untrusted-state")
+                parameter("scope", "openid")
+            }
+
+            response.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+        }
+
+    @Test
+    fun `authorize with another client's request URI returns a local error and leaves PAR pending`() {
+        val repository = InMemoryPARRepository()
+        testParApplication(serviceConfig = requiredParConfig(), parRepository = repository) { client ->
+            val requestUri = client.pushRequestUri()
+
+            val response = client.get("/openid4vci/authorize") {
+                parameter("client_id", "different-client")
+                parameter("request_uri", requestUri)
+                parameter("redirect_uri", "https://different-wallet.example/callback")
+                parameter("state", "different-state")
+            }
+
+            response.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            val requestId = assertNotNull(PushedAuthorizationResponse.extractRequestId(requestUri))
+            val pending = assertNotNull(repository.get(requestId, Clock.System.now()))
+            assertEquals("test-client", pending.clientId)
+            assertEquals("state123", pending.authorizationRequest.state)
+        }
+    }
+
+    @Test
+    fun `authorize with an expired request URI returns a local error during login retention`() {
+        val repository = InMemoryPARRepository(loginLifetime = 90.seconds)
+        testParApplication(serviceConfig = requiredParConfig(), parRepository = repository) { client ->
+            val requestUri = client.pushRequestUri()
+            val requestId = assertNotNull(PushedAuthorizationResponse.extractRequestId(requestUri))
+            val now = Clock.System.now()
+            val record = assertIs<DefaultPARRecord>(repository.consume(requestId, now))
+            repository.save(record.copy(createdAt = now - 2.seconds, expiresAt = now - 1.seconds))
+
+            val response = client.get("/openid4vci/authorize") {
+                parameter("client_id", "test-client")
+                parameter("request_uri", requestUri)
+            }
+
+            response.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST_URI)
+            assertNotNull(repository.consume(requestId, Clock.System.now()), "Pending login can still claim the record")
+        }
+    }
+
+    @Test
+    fun `authorize with a consumed request URI returns a local error`() {
+        val repository = InMemoryPARRepository()
+        testParApplication(serviceConfig = requiredParConfig(), parRepository = repository) { client ->
+            val requestUri = client.pushRequestUri()
+            val requestId = assertNotNull(PushedAuthorizationResponse.extractRequestId(requestUri))
+            assertNotNull(repository.consume(requestId, Clock.System.now()))
+
+            val response = client.get("/openid4vci/authorize") {
+                parameter("client_id", "test-client")
+                parameter("request_uri", requestUri)
+            }
+
+            response.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST_URI)
+        }
     }
 
     @Test
@@ -569,6 +646,7 @@ class Issuer2PARRouteTest {
             }
         }
         val client = createClient {
+            followRedirects = false
             install(ClientContentNegotiation) { json(json) }
         }
         return client
@@ -646,6 +724,25 @@ class Issuer2PARRouteTest {
                 issuerState?.let { append("issuer_state", it) }
             }
         )
+
+    private fun requiredParConfig() =
+        Issuer2ServiceConfig(baseUrl = "http://localhost", enforcePushedAuthorizationRequests = true)
+
+    private suspend fun HttpClient.pushRequestUri(): String {
+        val response = post("/openid4vci/par") { setBody(validParForm()) }
+        assertEquals(HttpStatusCode.Created, response.status)
+        return assertNotNull(response.body<JsonObject>()["request_uri"]?.jsonPrimitive?.contentOrNull)
+    }
+
+    private suspend fun HttpResponse.assertLocalAuthorizationError(expectedError: String) {
+        assertEquals(HttpStatusCode.BadRequest, status)
+        assertNull(headers[HttpHeaders.Location])
+        assertEquals("no-store", headers[HttpHeaders.CacheControl])
+        assertEquals(ContentType.Application.Json, contentType()?.withoutParameters())
+        val payload = body<JsonObject>()
+        assertEquals(expectedError, payload["error"]?.jsonPrimitive?.content)
+        assertTrue(payload.keys.all { it == "error" || it == "error_description" })
+    }
 
     private suspend fun HttpClient.postParAndCaptureEvent(
         requestId: String,
