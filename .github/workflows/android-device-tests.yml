@@ -140,6 +140,9 @@ jobs:
         if: github.repository == 'walt-id/waltid-identity' && github.event_name == 'pull_request' && github.workflow == 'Build and test' && github.event.pull_request.head.repo.full_name == github.repository && matrix.phase != 'dc-api-compose'
         env:
           GH_TOKEN: ${{ github.token }}
+          # Before rotating either Google Services config, clear this public revision.
+          # Set a new revision after rotation to re-enable evidence reuse for app tests.
+          ANDROID_GOOGLE_SERVICES_CONFIG_REVISION: ${{ vars.ANDROID_GOOGLE_SERVICES_CONFIG_REVISION }}
           PHASE: ${{ matrix.phase }}
           API: ${{ steps.android-device-phase.outputs.emulator_api_level }}
           TARGET: ${{ steps.android-device-phase.outputs.emulator_target }}
@@ -265,6 +268,7 @@ jobs:
           require_tests: true
 
       - name: Upload Android device test reports
+        id: reports
         if: always() && steps.evidence.outputs.reuse != 'true' && steps.android-device-phase.outputs.artifact_paths != ''
         uses: actions/upload-artifact@v7
         with:
@@ -272,6 +276,6 @@ jobs:
           path: ${{ steps.android-device-phase.outputs.artifact_paths }}
           retention-days: 30
 
-      - name: Validated Android phase ${{ steps.evidence.outputs.fingerprint }}
-        if: success() && steps.evidence.outputs.fingerprint != '' && steps.evidence.outputs.reuse != 'true'
+      - name: Validated Android phase ${{ steps.evidence.outputs.fingerprint }} with artifact ${{ steps.reports.outputs.artifact-id }}
+        if: success() && steps.evidence.outputs.fingerprint != '' && steps.evidence.outputs.reuse != 'true' && steps.reports.outputs.artifact-id != ''
         run: echo "Fresh device test and report completed."

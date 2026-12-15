@@ -12,10 +12,16 @@ def fingerprint(event, env):
     values = [str(pr["number"]), pr["head"]["sha"], pr["base"]["sha"]]
     values.extend(env[key] for key in ("GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_WORKFLOW_SHA",
                                        "PHASE", "RUNNER_ARCH", "ImageOS", "ImageVersion", "API", "TARGET"))
+    if env["PHASE"] in ("compose-demo", "enterprise-mobile"):
+        values.append(env.get("ANDROID_GOOGLE_SERVICES_CONFIG_REVISION", "").strip())
+        app_src = (Path(env["GITHUB_WORKSPACE"]) / "waltid-identity/waltid-applications"
+                   / "waltid-wallet-demo-compose/androidApp/src")
+        for flavor in ("preview", "production"):
+            values.append("present" if (app_src / flavor / "google-services.json").is_file() else "absent")
     for repo in (".", "waltid-identity", "waltid-identity-enterprise", "waltid-identity-enterprise-license"):
         values.append(subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip())
     if not all(values):
-        raise ValueError("incomplete runner or checkout identity")
+        raise ValueError("incomplete Android phase identity")
     digest = hashlib.sha256(json.dumps(values).encode())
     sdk = Path(env["ANDROID_HOME"])
     packages = ["emulator", "platform-tools", "build-tools/37.0.0", "platforms/android-34",
@@ -40,13 +46,18 @@ def previous_job(repository, head, run_id, phase, key, now, fetch=api):
         return None
     jobs = fetch(f"{root}/runs/{prior['id']}/attempts/{prior['run_attempt']}/jobs?per_page=100")
     for job in jobs["jobs"]:
-        if job["name"] != f"android-device-tests / android-device-tests ({phase})" or job["conclusion"] != "success":
+        if (job["name"] != f"android-device-tests / android-device-tests ({phase})"
+                or job["conclusion"] != "success" or job["run_attempt"] != prior["run_attempt"]):
             continue
         passed = {s["name"] for s in job["steps"] if s["conclusion"] == "success"}
-        if {"Run Android device tests", f"Validated Android phase {key}"} <= passed:
-            artifacts = fetch(f"{root}/runs/{prior['id']}/artifacts?name=android-device-test-reports-{phase}")
-            if any(not a["expired"] and a["name"] == f"android-device-test-reports-{phase}"
-                   for a in artifacts["artifacts"]):
+        marker = f"Validated Android phase {key} with artifact "
+        if "Run Android device tests" not in passed or not any(name.startswith(marker) for name in passed):
+            continue
+        report_name = f"android-device-test-reports-{phase}"
+        artifacts = fetch(f"{root}/runs/{prior['id']}/artifacts?name={report_name}")
+        for report in artifacts["artifacts"]:
+            if (report["name"] == report_name and not report["expired"]
+                    and f"{marker}{report['id']}" in passed):
                 return job["html_url"]
     return None
 
