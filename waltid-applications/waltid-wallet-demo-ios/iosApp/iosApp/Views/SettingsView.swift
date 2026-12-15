@@ -76,7 +76,7 @@ struct SettingsView: View {
                         viewModel.objectWillChange.send()
                     }
                 }
-            case .migration: WalletMigrationView(viewModel: viewModel, onboarding: false)
+            case .migration: WalletMigrationView(viewModel: viewModel)
             case .credentialStatus: CredentialStatusSettingsView(viewModel: viewModel)
             case .technicalDetails: TechnicalDetailsView(viewModel: viewModel)
             case .nearby: NearbySettingsView(viewModel: viewModel)

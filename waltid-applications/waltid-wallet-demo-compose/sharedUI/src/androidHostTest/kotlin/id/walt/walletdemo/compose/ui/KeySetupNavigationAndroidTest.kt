@@ -424,8 +424,40 @@ class KeySetupNavigationAndroidTest {
         onNodeWithTag("wallet.keySetupEdit.Recovery").assertTextContains("restore:prior")
         onNodeWithTag("wallet.onboardingImport").performScrollToContent(this).performClick()
         onNodeWithText("Cancel import").performClick()
+        onNodeWithTag("wallet.onboardingImport").assertTextContains("Choose an encrypted file")
         onNodeWithTag("wallet.keySetupEdit.Recovery").assertTextContains("restore:prior")
         onNodeWithText("Restore signing key").assertIsEnabled()
+    }
+
+    @Test
+    fun importSummaryReflectsTheLastConfirmedRestore() = runAndroidComposeUiTest<ComponentActivity> {
+        val restoration = StateRestorationTester(this)
+        var result: WalletImportSummary? = null
+        restoration.setContent {
+            IdentitySetupScreen(WalletDemoIdentitySetup.Choose(emptyList()), null, { _, _ -> }, {}, {}, {},
+                migration = { onRestored, close ->
+                    Button(onClick = {
+                        result?.let(requireNotNull(onRestored))
+                        close()
+                    }) { Text("Return") }
+                })
+        }
+        val row = onNodeWithTag("wallet.onboardingImport")
+        fun finish(summary: WalletImportSummary?, expected: String) {
+            result = summary
+            row.performScrollToContent(this).performClick()
+            onNodeWithText("Return").performClick()
+            row.assertTextContains(expected)
+        }
+        row.assertTextContains("Choose an encrypted file")
+        finish(WalletImportSummary(1, 0, false), "1 credential restored")
+        finish(WalletImportSummary(2, 0, true), "2 credentials restored")
+        finish(WalletImportSummary(0, 1, false), "1 awaiting reissuance")
+        finish(WalletImportSummary(0, 0, true), "Transaction history restored")
+        finish(WalletImportSummary(0, 0, false), "No new credentials restored")
+        finish(WalletImportSummary(1, 2, true), "1 restored · 2 awaiting reissuance")
+        restoration.emulateSaveAndRestore()
+        finish(null, "1 restored · 2 awaiting reissuance")
     }
 
     @Test
@@ -434,7 +466,7 @@ class KeySetupNavigationAndroidTest {
         setContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(emptyList(), recoveryUnavailableReasons = listOf("Sign in to your backup provider.")),
                 null, { _, _ -> }, {}, {}, { refreshed = true },
-                migration = { onboarding, _ -> if (onboarding) Text("Choose file") })
+                migration = { onRestored, _ -> if (onRestored != null) Text("Choose file") })
         }
         onNodeWithText("Sign in to your backup provider.").assertIsDisplayed()
         onAllNodesWithText("Check again").assertCountEquals(0)

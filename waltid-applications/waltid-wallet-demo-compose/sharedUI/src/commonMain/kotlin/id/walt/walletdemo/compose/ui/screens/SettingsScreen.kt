@@ -235,7 +235,7 @@ internal fun SettingsScreen(
                                         }
                                     }
                                 }
-                                SettingsDestination.ImportExport -> migration?.invoke(false, onBack)
+                                SettingsDestination.ImportExport -> migration?.invoke(null, onBack)
                                 SettingsDestination.SigningKey -> {
                                     when (val details = currentState.identityDetails) {
                                         WalletDemoIdentityDetailsState.Loading -> CircularProgressIndicator()

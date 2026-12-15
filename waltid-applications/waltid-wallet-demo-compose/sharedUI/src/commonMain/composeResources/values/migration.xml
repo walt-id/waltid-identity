@@ -1,7 +1,15 @@
 <resources>
     <string name="migration_title">Import and export</string>
     <string name="migration_summary">Credentials and history</string>
-    <string name="migration_import_summary">From an encrypted file</string>
+    <string name="migration_import_summary">Choose an encrypted file</string>
+    <string name="migration_result_mixed">%1$d restored · %2$d awaiting reissuance</string>
+    <plurals name="migration_result_restored">
+        <item quantity="one">%1$d credential restored</item>
+        <item quantity="other">%1$d credentials restored</item>
+    </plurals>
+    <string name="migration_result_pending">%1$d awaiting reissuance</string>
+    <string name="migration_result_history">Transaction history restored</string>
+    <string name="migration_result_unchanged">No new credentials restored</string>
     <string name="migration_key_notice">Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.</string>
     <string name="migration_export">Export wallet data</string>
     <string name="migration_import">Import wallet data</string>

@@ -31,12 +31,72 @@
         }
       }
     },
-    "From an encrypted file": {
+    "Choose an encrypted file": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aus einer verschlüsselten Datei"
+            "value": "Verschlüsselte Datei auswählen"
+          }
+        }
+      }
+    },
+    "%lld restored · %lld awaiting reissuance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld wiederhergestellt · Neuausstellung ausstehend: %lld"
+          }
+        }
+      }
+    },
+    "1 credential restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Nachweis wiederhergestellt"
+          }
+        }
+      }
+    },
+    "%lld credentials restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Nachweise wiederhergestellt"
+          }
+        }
+      }
+    },
+    "%lld awaiting reissuance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuausstellung ausstehend: %lld"
+          }
+        }
+      }
+    },
+    "Transaction history restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transaktionsverlauf wiederhergestellt"
+          }
+        }
+      }
+    },
+    "No new credentials restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine neuen Nachweise wiederhergestellt"
           }
         }
       }

@@ -117,8 +117,8 @@ fun WalletDemoHost(
     LaunchedEffect(walletState.proximityApprovalMode, walletState.proximityTransportProfile) {
         proximityController.refreshPreferences()
     }
-    val migrationContent: WalletMigrationDestination? = if (migrationWallet == null) null else { onboarding, close ->
-        WalletMigrationScreen(migrationWallet, onboarding, close,
+    val migrationContent: WalletMigrationDestination? = if (migrationWallet == null) null else { onRestored, close ->
+        WalletMigrationScreen(migrationWallet, onRestored, close,
             onChanged = controller::refreshCredentialsFromStore,
             onIssuance = { session -> controller.reviewMigrationIssuance(session.toDemoIssuanceSession()); close() },
             onDeferred = { id -> controller.resumeDeferredCredential(id); close() })

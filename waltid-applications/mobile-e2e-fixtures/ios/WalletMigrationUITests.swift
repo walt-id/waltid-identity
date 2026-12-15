@@ -48,6 +48,12 @@ final class WalletMigrationUITests: XCTestCase {
         try unlockFile(passphrase: passphrase)
         XCTAssertTrue(element("wallet.migrationItem.urn:example:migration:visitor").waitForExistence(timeout: 20))
     }
+    private func assertImportSummary(_ summary: String) {
+        let row = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND (label CONTAINS %@ OR value CONTAINS %@)", "wallet.onboardingImport", summary, summary))
+        XCTAssertTrue(row.firstMatch.waitForExistence(timeout: 10), "Expected import summary: " + summary)
+    }
+
     private func leaveOnboarding() {
         let close = app.buttons["Close"].firstMatch
         if close.exists { close.tap() } else { app.buttons["Back"].firstMatch.tap() }
@@ -81,6 +87,7 @@ final class WalletMigrationUITests: XCTestCase {
         capture("migration-authenticated-review")
         try toggle("wallet.migrationItem.urn:example:migration:visitor")
         leaveOnboarding()
+        assertImportSummary("Choose an encrypted file")
         try tap("wallet.onboardingImport")
         try openReview(passphrase: passphrase)
         XCTAssertFalse(element("wallet.migrationApply").isEnabled)
@@ -92,6 +99,7 @@ final class WalletMigrationUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Restored")).firstMatch.waitForExistence(timeout: 15))
         capture("migration-local-result")
         leaveOnboarding()
+        assertImportSummary("1 restored · 1 awaiting reissuance")
         try tap("wallet.keySetupEdit.Provider")
         try tap("wallet.provider.none")
         try tap("wallet.provider.continue")

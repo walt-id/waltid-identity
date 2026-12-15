@@ -10,9 +10,9 @@ struct SigningKeySetupContent: View {
     let onSelect: (String) -> Void
     let onEdit: (SigningKeySetting) -> Void
     var providerRow: WalletProviderRow? = nil
-    var onImport: (() -> Void)? = nil
+    var importRow: WalletImportRow? = nil
 
-    private var keyOnly: Bool { providerRow == nil && onImport == nil }
+    private var keyOnly: Bool { providerRow == nil && importRow == nil }
 
     private var selections: [WalletIdentityScreenModel.Selection] {
         step.options(options, selected: selected).compactMap(step.choice).reduce(into: []) { values, next in
@@ -54,11 +54,11 @@ struct SigningKeySetupContent: View {
                     storage: selected.storage.title, approval: requestedApproval?.title ?? selected.approval.title,
                     onEdit: onEdit)
                 providerRow
-                if let onImport { WalletImportRow(onImport: onImport) }
+                importRow
             } header: { if keyOnly { Text("Signing key") } } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(selected.recovery.detail)
-                    if onImport != nil {
+                    if importRow != nil {
                         Text("Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.")
                     }
                 }
@@ -143,10 +143,11 @@ struct SetupChoiceButton<Label: View>: View {
 }
 
 struct WalletImportRow: View {
+    var summary: String? = nil
     let onImport: () -> Void
 
     var body: some View {
-        WalletSetupRow(String(localized: "Import wallet data"), String(localized: "From an encrypted file"), onEdit: onImport)
+        WalletSetupRow(String(localized: "Import wallet data"), summary ?? String(localized: "Choose an encrypted file"), onEdit: onImport)
             .accessibilityIdentifier("wallet.onboardingImport")
     }
 }

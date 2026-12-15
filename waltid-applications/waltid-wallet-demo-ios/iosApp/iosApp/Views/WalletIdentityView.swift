@@ -6,7 +6,7 @@ struct WalletIdentityView: View {
     var biometricAvailability: DemoBiometricAvailability = .available
     var biometricKind: DemoBiometricKind = .generic
     @ObservedObject var model: WalletIdentityScreenModel
-    var onImport: (() -> Void)? = nil
+    var importRow: WalletImportRow? = nil
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosingProvider = false
     @State private var deletion: WalletIdentityScreenModel.Choice?
@@ -117,11 +117,11 @@ struct WalletIdentityView: View {
                 SigningKeySetupContent(options: model.setupOptions, selected: selected, step: step, requestedApproval: model.requestedApproval,
                     onSelect: model.select, onEdit: model.edit,
                     providerRow: model.providerStore.map { WalletProviderRow(store: $0, draft: model.providerDraft) { choosingProvider = true } },
-                    onImport: model.choices.isEmpty ? onImport : nil)
+                    importRow: model.choices.isEmpty ? importRow : nil)
             }
             if model.identity == nil && step == .summary && model.loaded && !model.refreshing {
-                if model.selected == nil, model.choices.isEmpty, let onImport {
-                    Section { WalletImportRow(onImport: onImport) }
+                if model.selected == nil, model.choices.isEmpty, let importRow {
+                    Section { importRow }
                 }
                 if model.approvalUnavailable && biometricAvailability == .available {
                     Section { Text("The selected signing approval is unavailable for this configuration. Choose compatible storage or explicitly choose another signing approval.").font(.callout).foregroundStyle(.secondary) }

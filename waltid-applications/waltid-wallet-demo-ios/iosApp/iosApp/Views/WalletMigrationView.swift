@@ -26,7 +26,8 @@ struct WalletMigrationMenu: View {
 
 struct WalletMigrationView: View {
     @ObservedObject var viewModel: WalletViewModel
-    let onboarding: Bool
+    var onRestored: ((String) -> Void)? = nil
+    private var onboarding: Bool { onRestored != nil }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     private enum PassphraseField { case passphrase, confirmation }
@@ -104,7 +105,11 @@ struct WalletMigrationView: View {
                             let receipt = try await review.restore(itemIDs: selected, restoreHistory: withHistory)
                             self.review = nil
                             restore = receipt
-                            if !onboarding { try await viewModel.refreshAfterMigration() }
+                            if let onRestored {
+                                onRestored(Self.importSummary(receipt.items.map(\.disposition), history: withHistory))
+                            } else {
+                                try await viewModel.refreshAfterMigration()
+                            }
                             step = try await receipt.nextReissuance()
                         } }.disabled(selected.isEmpty && !withHistory).accessibilityIdentifier("wallet.migrationApply")
                     }
@@ -222,6 +227,16 @@ struct WalletMigrationView: View {
         case .requestFromIssuer: exporting ? "Issuer reference only" : "Request from issuer"
         case .unavailable: "Unavailable"
         }
+    }
+
+    static func importSummary(_ outcomes: [MigrationItemResult.Disposition], history: Bool) -> String {
+        let restored = outcomes.count { $0 == .restored }
+        let pending = outcomes.count { $0 == .pending }
+        if restored > 0 && pending > 0 { return String(localized: "\(restored) restored · \(pending) awaiting reissuance") }
+        if restored == 1 { return String(localized: "1 credential restored") }
+        if restored > 1 { return String(localized: "\(restored) credentials restored") }
+        if pending > 0 { return String(localized: "\(pending) awaiting reissuance") }
+        return history ? String(localized: "Transaction history restored") : String(localized: "No new credentials restored")
     }
 
     private func label(_ disposition: MigrationItemResult.Disposition) -> LocalizedStringKey {

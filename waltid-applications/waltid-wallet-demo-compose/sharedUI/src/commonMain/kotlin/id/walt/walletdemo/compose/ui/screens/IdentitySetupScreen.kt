@@ -14,9 +14,11 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import id.walt.walletdemo.compose.ui.LocalWalletMigration
 import id.walt.walletdemo.compose.ui.LocalWalletVisualPreferences
+import id.walt.walletdemo.compose.ui.WalletImportSummary
 import id.walt.walletdemo.compose.ui.WalletMigrationDestination
 import id.walt.walletdemo.compose.ui.components.*
 import id.walt.walletdemo.compose.ui.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,9 +93,10 @@ internal fun IdentitySetupScreen(
     val latestSelectedConfiguration by rememberUpdatedState(selectedConfiguration)
     val savedPages = rememberSaveableStateHolder()
     // Keep the setup draft in composition while the import screen owns navigation.
+    var lastImport by rememberSaveable(stateSaver = importSummarySaver) { mutableStateOf<WalletImportSummary?>(null) }
     var importing by rememberSaveable { mutableStateOf(false) }
     if (importing && migration != null && setup is WalletDemoIdentitySetup.Choose) {
-        migration(true) { importing = false }
+        migration({ lastImport = it }) { importing = false }
         return
     }
     val reduceMotion = LocalWalletVisualPreferences.current.reduceMotion
@@ -217,7 +220,7 @@ internal fun IdentitySetupScreen(
                                                 if (selected != null) SettingsDivider()
                                                 WalletNavigationRow(stringResource(Res.string.migration_import), { importing = true },
                                                     Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
-                                                    summary = stringResource(Res.string.migration_import_summary))
+                                                    summary = lastImport?.label() ?: stringResource(Res.string.migration_import_summary))
                                             }
                                         }
                                     }
@@ -307,6 +310,20 @@ internal fun ProviderAvailability(reasons: List<String>, enabled: Boolean, onRef
         reasons.distinct().forEach { SettingsNotice(it) }
         SettingsActionRow(stringResource(Res.string.setup_check_again), onRefresh, enabled = enabled)
     }
+}
+
+private val importSummarySaver = Saver<WalletImportSummary?, List<Any>>(
+    save = { it?.let { result -> listOf(result.restored, result.pending, result.history) } },
+    restore = { WalletImportSummary(it[0] as Int, it[1] as Int, it[2] as Boolean) },
+)
+
+@Composable
+private fun WalletImportSummary.label(): String = when {
+    restored > 0 && pending > 0 -> stringResource(Res.string.migration_result_mixed, restored, pending)
+    restored > 0 -> pluralStringResource(Res.plurals.migration_result_restored, restored, restored)
+    pending > 0 -> stringResource(Res.string.migration_result_pending, pending)
+    history -> stringResource(Res.string.migration_result_history)
+    else -> stringResource(Res.string.migration_result_unchanged)
 }
 
 private val keyApprovalSaver = Saver<WalletDemoKeyChoice?, List<String>>(

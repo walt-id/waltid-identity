@@ -29,8 +29,9 @@ import kotlinx.io.readByteArray
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding: Boolean, close: () -> Unit,
+internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored: ((WalletImportSummary) -> Unit)?, close: () -> Unit,
     onChanged: () -> Unit, onIssuance: (IssuanceSession) -> Unit, onDeferred: (String) -> Unit) {
+    val onboarding = onRestored != null
     val draft = rememberMigrationDraft()
     val rotating = migrationRecreatingHost()
     var wallet by remember { mutableStateOf<Wallet?>(null) }
@@ -158,8 +159,16 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                     Text(stringResource(if (imp != null) Res.string.migration_empty_import else Res.string.migration_empty_export))
                 } else if (imp != null) {
                     WalletActions(primary = WalletAction(stringResource(Res.string.migration_apply), { runAction {
-                        restore = imp.restore(selected.toSet(), withHistory)
-                        review = null; onChanged(); step = restore!!.nextReissuance()
+                        val receipt = imp.restore(selected.toSet(), withHistory)
+                        restore = receipt
+                        review = null
+                        onRestored?.invoke(WalletImportSummary(
+                            restored = receipt.items.count { it.disposition == MigrationDisposition.Restored },
+                            pending = receipt.items.count { it.disposition == MigrationDisposition.Pending },
+                            history = withHistory,
+                        ))
+                        onChanged()
+                        step = receipt.nextReissuance()
                     } }, !busy && (selected.isNotEmpty() || withHistory), testTag = "wallet.migrationApply"))
                 } else if (ex != null && (hasCredentials || withHistory)) {
                     MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass))

@@ -71,7 +71,7 @@ Keep the primary action's ordinary/payment/nearby wording. Selected revoked/inva
 
 Status settings show the latest manual batch as numeric outcome rows with conditional error/deferred explanation. Automatic or individual checks do not overwrite that report. Check errors can overlap completed/unchanged outcomes, so counts are not a success percentage. The Wallet group places **Import and export** after **Signing key** and the optional **Wallet Provider** row. Keep its two-way icon and chevron centered when the subtitle wraps. The destination offers **Export wallet data** and **Import wallet data**.
 
-On mobile, show **Import wallet data** as the last row in the same setup card, aligned with the other labels and without a leading icon. Keep it available on an idle setup summary even when there are no signing options. Returning from import retains supported choices. **Signing key recovery** restores an eligible key and its optional DID independently of the file.
+On mobile, show **Import wallet data** as the last row in the same setup card, aligned with the other labels and without a leading icon. Keep it available on an idle setup summary even when there are no signing options. Show **Choose an encrypted file** until the first confirmed restore. Then summarize the latest receipt, distinguishing restored credentials from pending issuer requests. Cancelling leaves the summary and setup choices intact. **Signing key recovery** restores an eligible key and its optional DID independently of the file.
 
 ## Structure and evidence workflow
 

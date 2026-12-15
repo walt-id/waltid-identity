@@ -1,7 +1,15 @@
 <resources>
     <string name="migration_title">Import und Export</string>
     <string name="migration_summary">Nachweise und Verlauf</string>
-    <string name="migration_import_summary">Aus einer verschlüsselten Datei</string>
+    <string name="migration_import_summary">Verschlüsselte Datei auswählen</string>
+    <string name="migration_result_mixed">%1$d wiederhergestellt · Neuausstellung ausstehend: %2$d</string>
+    <plurals name="migration_result_restored">
+        <item quantity="one">%1$d Nachweis wiederhergestellt</item>
+        <item quantity="other">%1$d Nachweise wiederhergestellt</item>
+    </plurals>
+    <string name="migration_result_pending">Neuausstellung ausstehend: %1$d</string>
+    <string name="migration_result_history">Transaktionsverlauf wiederhergestellt</string>
+    <string name="migration_result_unchanged">Keine neuen Nachweise wiederhergestellt</string>
     <string name="migration_key_notice">Die Wallet-Datei enthält keinen Signaturschlüssel. Wenn du eine Sicherung hast, wähle sie aus, bevor du einen neuen Schlüssel erstellst.</string>
     <string name="migration_export">Wallet-Daten exportieren</string>
     <string name="migration_import">Wallet-Daten importieren</string>
