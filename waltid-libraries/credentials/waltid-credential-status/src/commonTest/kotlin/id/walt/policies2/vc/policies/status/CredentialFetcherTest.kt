@@ -1,12 +1,15 @@
 package id.walt.policies2.vc.policies.status
 
+import id.walt.credentials.status.CredentialStatusLimits
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -20,10 +23,25 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 class CredentialFetcherTest {
+
+    @Test
+    fun `stalled request fails at the configured deadline`() = runTest {
+        val client = HttpClient(MockEngine { awaitCancellation() })
+        val fetcher = CredentialFetcher(client, Clock.System::now, CredentialStatusLimits(requestTimeout = 100.milliseconds))
+        try {
+            assertIs<HttpRequestTimeoutException>(fetcher.fetch("https://status.example/list").exceptionOrNull())
+        } finally {
+            fetcher.close()
+            client.close()
+        }
+    }
+
 
     @Test
     fun `max-age caches the status list until it expires`() = runTest {
