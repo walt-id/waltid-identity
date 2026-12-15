@@ -5,15 +5,23 @@ import id.walt.w3c.issuance.dataFunctionsFor
 import id.walt.w3c.utils.CredentialDataMergeUtils.FunctionCall
 import id.walt.w3c.utils.CredentialDataMergeUtils.getTemplateData
 import id.walt.w3c.utils.CredentialDataMergeUtils.isTemplate
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.*
 import kotlin.time.Duration
 import kotlin.time.Instant
 
-internal fun JsonObject.mdocNamespaceMapping(credentialData: JsonObject): JsonObject? =
-    JsonObject(filter { (namespace, value) -> credentialData[namespace] is JsonObject && value is JsonObject })
-        .takeIf { it.isNotEmpty() }
+private val log = KotlinLogging.logger {}
+
+internal fun JsonObject.mdocNamespaceMapping(credentialData: JsonObject): JsonObject? {
+    val applied = filter { (namespace, value) -> credentialData[namespace] is JsonObject && value is JsonObject }
+    val ignored = keys - applied.keys
+    if (ignored.isNotEmpty()) {
+        log.warn { "Ignoring mdoc mapping keys that are not namespace objects in credentialData: $ignored" }
+    }
+    return JsonObject(applied).takeIf { it.isNotEmpty() }
+}
 
 internal suspend fun JsonObject.mergeMdocPayloadWithMapping(
     mapping: JsonObject,

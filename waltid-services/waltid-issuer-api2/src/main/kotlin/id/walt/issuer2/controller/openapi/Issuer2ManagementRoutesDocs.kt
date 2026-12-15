@@ -72,6 +72,7 @@ object Issuer2ManagementRoutesDocs {
             idTokenClaimsMapping, mDocNameSpacesDataMappingConfig, msoData, x5Chain, and notifications.
             For mdoc, place claim mappings under a namespace present in credentialData.
             Use <date> and <date-in:365d> for ISO full-date fields such as issue_date and expiry_date.
+            <timestamp> yields a date-time and fails on fields converted with stringToFullDate.
             Configure the signed MSO validity window with msoData.
             credentialData is applied as a partial object patch over the configured profile data:
             nested objects are merged, while primitive, array, and null values replace the configured value.
