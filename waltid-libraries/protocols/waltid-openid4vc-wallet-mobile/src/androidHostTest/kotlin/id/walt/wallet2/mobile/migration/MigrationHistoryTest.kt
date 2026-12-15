@@ -23,4 +23,22 @@ class MigrationHistoryTest {
             assertFailsWith<IllegalArgumentException> { validateMigrationHistory(listOf(JsonObject(event - key))) }
         assertFailsWith<IllegalArgumentException> { validateMigrationHistory(listOf(event, event)) }
     }
+
+    @Test
+    fun acceptsNestedPresentationWithOffsetOnlyUnderItsOwnDetailMember() {
+        val event = Json.parseToJsonElement("""
+            {"transactionIdentifier":"shared","time":"2025-08-01T22:45:31+02:00","transactionType":"Presentation",
+             "transactionResult":"Completed","presentation":{
+             "interactingPartyIdentifier":{"type":"LEI","identifier":"example"},"interactingPartyName":"Example",
+             "interactingPartyType":"ServiceProvider","interactingPartyContact":["info@example.org"],
+             "isIntermediary":false,"registrarURL":"https://example.org","purpose":"Registration",
+             "privacyPolicy":{"policyURI":"https://example.org/privacy"},
+             "dpaName":"Authority","dpaCountry":"PL","dpaContact":["privacy@example.org"],
+             "listOfClaimsRequested":[{"credentialIdentifier":"test-pid","claims":["name"]}],
+             "listOfClaimsPresented":[{"credentialIdentifier":"test-pid","claims":["name"]}]}}
+        """).jsonObject
+        validateMigrationHistory(listOf(event))
+        val mismatched = JsonObject(event - "presentation" + ("credentialIssuance" to event.getValue("presentation")))
+        assertFailsWith<IllegalArgumentException> { validateMigrationHistory(listOf(mismatched)) }
+    }
 }
