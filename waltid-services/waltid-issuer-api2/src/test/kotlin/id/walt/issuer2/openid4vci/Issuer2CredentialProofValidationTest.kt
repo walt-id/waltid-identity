@@ -29,6 +29,7 @@ import id.walt.issuer2.testsupport.Issuer2TxCodeMode
 import id.walt.issuer2.testsupport.Issuer2WalletFlowDriver
 import id.walt.issuer2.testsupport.ResolvedCredentialOffer
 import id.walt.issuer2.testsupport.apiClient
+import id.walt.issuer2.testsupport.assertGenericServerErrorDescription
 import id.walt.issuer2.testsupport.clearIssuer2TestEnvironment
 import id.walt.issuer2.testsupport.createWalletFlowCredentialOffer
 import id.walt.issuer2.testsupport.credentialRequest
@@ -314,12 +315,13 @@ class Issuer2CredentialProofValidationTest {
         val response = flow.request(proof(key, flow.nonce()))
         assertEquals(1, attempts.get())
         assertEquals(HttpStatusCode.InternalServerError, response.status, response.bodyAsText())
-        assertEquals(buildJsonObject {
-            put("error", "server_error")
-            put("error_description", "Credential request processing failed")
-        }, response.body<JsonObject>())
+        val publicError = response.body<JsonObject>()
+        assertEquals(setOf("error", "error_description"), publicError.keys)
+        assertEquals("server_error", publicError.getValue("error").jsonPrimitive.content)
+        val description = publicError.getValue("error_description").jsonPrimitive.content
+        assertGenericServerErrorDescription("Credential request processing failed", description)
         val event = events.replayCache.single { it.target == flow.sessionId && it.error == "server_error" }
-        assertEquals("Credential request processing failed", event.errorDescription)
+        assertEquals(description, event.errorDescription)
 
         assertEquals(HttpStatusCode.OK, flow.request(proof(key, flow.nonce())).status)
         assertEquals(2, attempts.get())
