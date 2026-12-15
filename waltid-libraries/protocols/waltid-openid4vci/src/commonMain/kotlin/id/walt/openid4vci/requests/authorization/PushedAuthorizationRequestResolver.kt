@@ -11,6 +11,7 @@ import kotlin.time.Clock
 internal class PushedAuthorizationRequestResolver(
     private val config: PushedAuthorizationConfig?,
     private val validator: AuthorizationRequestValidator,
+    private val issuer: String?,
 ) {
     sealed interface Resolution {
         data object Direct : Resolution
@@ -78,7 +79,7 @@ internal class PushedAuthorizationRequestResolver(
         val clientId = parameters["client_id"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
         val supplied = parameters["redirect_uri"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
         val registered = validator.resolveRegisteredRedirectUri(clientId) ?: return null
-        return if (registered == supplied) Failure.RegisteredRedirect(registered) else null
+        return if (registered == supplied) Failure.RegisteredRedirect(registered, issuer) else null
     }
 
     private fun reject(code: String, description: String): Resolution.Rejected =

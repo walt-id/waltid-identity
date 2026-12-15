@@ -20,6 +20,8 @@ import id.walt.openid4vci.requests.notification.NotificationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponse
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
+import id.walt.openid4vci.responses.authorization.authorizationErrorRedirect
+import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseHttp
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
@@ -67,9 +69,17 @@ interface OAuth2Provider {
 
     fun writeAuthorizationError(error: OAuthError): AuthorizationResponseHttp
 
-    /** Write the error using any redirect validated during authorization request resolution. */
-    fun writeAuthorizationError(failure: AuthorizationRequestResult.Failure): AuthorizationResponseHttp =
-        writeAuthorizationError(failure.error)
+    /** A rejected request can redirect only to a verified callback and never carries browser state. */
+    fun writeAuthorizationError(failure: AuthorizationRequestResult.Failure): AuthorizationResponseHttp {
+        val redirect = failure.redirect ?: return writeAuthorizationError(failure.error)
+        return authorizationErrorRedirect(
+            redirectUri = redirect.uri,
+            error = failure.error,
+            state = null,
+            issuer = redirect.issuer,
+            headers = OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA,
+        )
+    }
 
     fun writeAuthorizationError(
         authorizationRequest: AuthorizationRequest,

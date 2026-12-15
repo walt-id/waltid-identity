@@ -57,6 +57,8 @@ import id.walt.openid4vci.requests.credential.encryption.CredentialRequestEncryp
 import id.walt.openid4vci.responses.authorization.AuthorizationResponse
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
+import id.walt.openid4vci.responses.authorization.appendQueryParameters
+import id.walt.openid4vci.responses.authorization.authorizationErrorRedirect
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseHttp
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
@@ -139,7 +141,9 @@ class DefaultOAuth2Provider(
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
     private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
     private val pushedAuthorizationRequestResolver = PushedAuthorizationRequestResolver(
-        config.pushedAuthorizationConfig, config.authorizationRequestValidator,
+        config.pushedAuthorizationConfig,
+        config.authorizationRequestValidator,
+        config.authorizationServerIssuer,
     )
 
     override suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
@@ -219,14 +223,6 @@ class DefaultOAuth2Provider(
             body = JsonObject(oauthErrorPayload(error)).toString(),
         )
 
-    override fun writeAuthorizationError(failure: AuthorizationRequestResult.Failure): AuthorizationResponseHttp {
-        val redirect = failure.redirect ?: return writeAuthorizationError(failure.error)
-        val response = writeAuthorizationErrorRedirect(
-            redirect.uri, failure.error, state = null, issuer = config.authorizationServerIssuer,
-        )
-        return response.copy(headers = response.headers + OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA)
-    }
-
     override fun writeAuthorizationError(
         authorizationRequest: AuthorizationRequest,
         error: OAuthError
@@ -235,28 +231,7 @@ class DefaultOAuth2Provider(
             ?: authorizationRequest.client.redirectUris.firstOrNull()
             ?: return writeAuthorizationError(error)
 
-        return writeAuthorizationErrorRedirect(baseRedirect, error, authorizationRequest.state, authorizationRequest.issClaim)
-    }
-
-    private fun writeAuthorizationErrorRedirect(
-        redirectUri: String,
-        error: OAuthError,
-        state: String?,
-        issuer: String?,
-    ): AuthorizationResponseHttp {
-        val parameters = buildMap {
-            put("error", error.error)
-            error.description?.let { put("error_description", it) }
-            state?.let { put("state", it) }
-            issuer?.let { put("iss", it) }
-        }
-        val location = appendParams(redirectUri, parameters)
-        return AuthorizationResponseHttp(
-            status = 302,
-            redirectUri = location,
-            parameters = parameters,
-            headers = mapOf("Location" to location),
-        )
+        return authorizationErrorRedirect(baseRedirect, error, authorizationRequest.state, authorizationRequest.issClaim)
     }
 
     override fun writeAuthorizationResponse(
@@ -271,7 +246,7 @@ class DefaultOAuth2Provider(
         }
 
         val location = when (response.responseMode) {
-            ResponseMode.QUERY -> appendParams(response.redirectUri, params)
+            ResponseMode.QUERY -> appendQueryParameters(response.redirectUri, params)
             ResponseMode.FRAGMENT -> appendFragment(response.redirectUri, params)
         }
 
@@ -1385,15 +1360,6 @@ class DefaultOAuth2Provider(
             }
             key to listOf(encoded)
         }
-
-    private fun appendParams(base: String, parameters: Map<String, String>): String {
-        if (parameters.isEmpty()) return base
-        val separator = if (base.contains("?")) "&" else "?"
-        val query = parameters.entries.joinToString("&") { (key, value) ->
-            "${urlEncode(key)}=${urlEncode(value)}"
-        }
-        return base + separator + query
-    }
 
     private fun appendFragment(base: String, parameters: Map<String, String>): String {
         if (parameters.isEmpty()) return base

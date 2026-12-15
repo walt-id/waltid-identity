@@ -19,7 +19,10 @@ sealed class AuthorizationRequestResult {
         }
 
         /** A registered destination validated against the rejected authorization request. */
-        class RegisteredRedirect internal constructor(internal val uri: String)
+        class RegisteredRedirect internal constructor(
+            internal val uri: String,
+            internal val issuer: String?,
+        )
     }
 
     fun isSuccess(): Boolean = this is Success

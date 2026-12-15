@@ -605,6 +605,7 @@ class ProviderPushedAuthorizationFlowTest {
         val provider = buildOAuth2Provider(createTestConfig().copy(
             authorizationRequestValidator = validator,
             issuerStateValidator = { _, _ -> null },
+            authorizationServerIssuer = "https://issuer.example",
             pushedAuthorizationConfig = PushedAuthorizationConfig(
                 repository = InMemoryPARRepository(),
                 enforcePushedAuthorizationRequests = { true },
@@ -625,8 +626,13 @@ class ProviderPushedAuthorizationFlowTest {
         val response = provider.writeAuthorizationError(verified)
         assertEquals(302, response.status)
         assertEquals(callback, response.redirectUri?.substringBefore('?'))
+        assertEquals("https://issuer.example", response.parameters["iss"])
+        assertEquals("no-store", response.headers["Cache-Control"])
+        assertEquals("no-cache", response.headers["Pragma"])
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.parameters["error"])
         assertNull(response.parameters["state"])
+        val writerWithoutRegistrations = buildOAuth2Provider(createTestConfig())
+        assertEquals(response, writerWithoutRegistrations.writeAuthorizationError(verified))
         assertEquals(listOf("demo-client", "demo-client"), lookups)
     }
 
