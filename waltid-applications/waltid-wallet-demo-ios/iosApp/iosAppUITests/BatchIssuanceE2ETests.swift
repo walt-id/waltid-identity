@@ -76,7 +76,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
         filter.tap()
         let issuanceFilter = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == %@ OR label == %@", "history.filter.CredentialIssuance", "CredentialIssuance")
+            NSPredicate(format: "identifier == %@ OR label == %@", "history.filter.CredentialIssuance", "Issuance")
         ).firstMatch
         XCTAssertTrue(issuanceFilter.waitForExistence(timeout: 10))
         issuanceFilter.tap()

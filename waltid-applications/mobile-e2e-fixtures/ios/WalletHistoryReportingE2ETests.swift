@@ -41,12 +41,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         ui.openWalletLink(try XCTUnwrap(request["request"] as? String))
         let share = element("wallet.presentationSubmitButton")
         XCTAssertTrue(share.waitForExistence(timeout: 45))
-        // Native and Compose can start with different choices. Withhold the only optional field.
-        let birthDate = prefix("wallet.presentationDisclosureToggle.")
-        reach(birthDate)
-        if ["1", "Shared"].contains(birthDate.value as? String ?? "") { tapAfterScrolling(birthDate) }
-        XCTAssertTrue(share.waitForExistence(timeout: 10))
-        share.tap()
+        try withholdBirthDateAndShare(share)
         let state = try XCTUnwrap(request["state"] as? String)
         let received = try await receivedFields(base, state: state)
         XCTAssertEqual(received, ["age_over_18", "given_name", "family_name"])
@@ -104,6 +99,35 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 10))
         event.tap()
         reach(app.staticTexts.matching(NSPredicate(format: "label == 'Cancelled'")).firstMatch)
+    }
+
+    private func withholdBirthDateAndShare(_ share: XCUIElement) throws {
+        // Native and Compose can start with different choices. Withhold the only optional field.
+        let birthDate = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@", "wallet.presentationDisclosureToggle.", "birth_date"
+        )).firstMatch
+        reach(birthDate)
+        func selected() -> Bool? {
+            guard birthDate.exists, birthDate.isEnabled else { return nil }
+            if let value = birthDate.value as? NSNumber { return value.boolValue }
+            switch (birthDate.value as? String)?.components(separatedBy: " · ").first {
+            case "1", "Shared": return true
+            case "0", "Not shared": return false
+            default: return nil
+            }
+        }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in selected() != nil }, object: nil)
+        guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
+            return XCTFail("Birth date choice unavailable: " + birthDate.description)
+        }
+        if try XCTUnwrap(selected()) { tapAfterScrolling(birthDate) }
+        let withheld = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            selected() == false && share.isEnabled
+        }, object: nil)
+        guard XCTWaiter.wait(for: [withheld], timeout: 10) == .completed else {
+            return XCTFail("Birth date still selected: " + birthDate.description)
+        }
+        share.tap()
     }
 
     private func selectFilter(_ type: String) {

@@ -60,6 +60,21 @@ class HistoryDetailsTest {
     }
 
     @Test
+    fun issuanceShowsTheIssuerHostAndKeepsTheFullAddressInDetails() {
+        for ((address, host) in mapOf(
+            "http://127.0.0.1:33334/issuer" to "127.0.0.1:33334",
+            "https://issuer.example/tenant" to "issuer.example",
+        )) {
+            val entry = HistoryEntry("id", null, "CredentialIssuance", "Completed", HistoryProvenance.Wallet,
+                HistoryFacts(HistoryOutcome.Completed, issuer = address))
+            assertEquals(host, entry.summary().name)
+            val issuer = assertNotNull(entry.details().identity)
+            assertEquals(host, issuer.name)
+            assertTrue(HistoryDetailRow("Issuer address", address) in issuer.rows)
+        }
+    }
+
+    @Test
     fun offlineDetailsDistinguishDeclinedUncertainLegacyAndInformationalRecords() {
         val auth = HistoryAuthentication("owner", ByteArray(32) { 4 })
         for ((kind, title) in mapOf("KeyLifecycle" to "Key event", "StatusListSync" to "Status-list sync", "SecurityException" to "Security event")) {

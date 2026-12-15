@@ -117,7 +117,7 @@ internal fun PendingCredentialRow(credential: WalletDemoDeferredCredential, busy
     Column(Modifier.padding(16.dp).testTag("issuance-pending-${credential.id}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CredentialSummaryRow(art, statusText)
         if (credential.status == WalletDemoContinuationStatus.AwaitingIssuer) credential.intervalSeconds?.takeIf { it > 0 }?.let {
-            Text(stringResource(Res.string.issuance_poll_interval, it), style = MaterialTheme.typography.bodySmall,
+            Text(pluralStringResource(Res.plurals.issuance_poll_interval, it.toInt(), it), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (credential.status.canResume) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
