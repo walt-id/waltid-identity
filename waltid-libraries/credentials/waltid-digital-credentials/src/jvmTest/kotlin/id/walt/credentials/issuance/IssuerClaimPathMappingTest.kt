@@ -1,5 +1,7 @@
 package id.walt.credentials.issuance
 
+import id.walt.errors.ClientFacingError
+import id.walt.errors.ClientRequestException
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import kotlinx.serialization.json.JsonNull
@@ -55,15 +57,24 @@ class IssuerClaimPathMappingTest {
     }
 
     @Test
+    fun `a missing login claim is a caller refusal`() {
+        val error = assertFailsWith<ClientRequestException> {
+            IssuerClaimPathMapping.map(claims, credential, mapOf("$.missing" to "$.name"))
+        }
+        assertEquals("JSON path #1 does not exist or evaluates to null in login claims", error.message)
+        assertNull(error.cause)
+    }
+
+    @Test
     fun `reports invalid and missing paths without including their inputs`() {
         for ((mapping, expectedMessage) in listOf(
-            mapOf("$.missing" to "$.name") to "JSON path #1 does not exist or evaluates to null in login claims",
             mapOf("$.name" to "$.missing") to "JSON path #1 does not exist or evaluates to null in credential data",
             mapOf("$['private-path-value" to "$.name") to "Invalid JSON path #1 for login claims",
         )) {
             val error = assertFailsWith<IllegalArgumentException> {
                 IssuerClaimPathMapping.map(claims, credential, mapping)
             }
+            assertFalse(error is ClientFacingError)
             assertEquals(expectedMessage, error.message)
             assertNull(error.cause)
         }

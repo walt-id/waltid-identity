@@ -141,6 +141,18 @@ class Issuer2CredentialOfferEndpointTest {
     }
 
     @Test
+    fun malformedOfferDoesNotDiscloseSubmittedValues() = testApplication {
+        installIssuer2WithConfigFiles()
+        val response = apiClient().post("/issuer2/credential-offers") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"profileId":"example","authMethod":"PRIVATE_OFFER_VALUE"}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val message = response.bodyAsText()
+        assertFalse("PRIVATE_OFFER_VALUE" in message, message)
+    }
+
+    @Test
     fun shouldRejectInvalidOrConflictingContractSelectors() = testApplication {
         installIssuer2WithConfigFiles()
         val client = apiClient()
@@ -188,7 +200,7 @@ class Issuer2CredentialOfferEndpointTest {
                         val includesState = mode == "\"INCLUDE\""
                         if (withOverrides && !includesState) {
                             assertEquals(HttpStatusCode.BadRequest, response.status, "$body: ${response.bodyAsText()}")
-                            assertTrue(response.bodyAsText().contains("runtimeOverrides require issuerStateMode INCLUDE"), body)
+                            assertTrue(response.bodyAsText().contains("runtimeOverrides require issuerStateMode INCLUDE"), response.bodyAsText())
                         } else {
                             assertEquals(HttpStatusCode.Created, response.status, "$body: ${response.bodyAsText()}")
                             val receipt = json.parseToJsonElement(response.bodyAsText()).jsonObject
@@ -641,7 +653,7 @@ class Issuer2CredentialOfferEndpointTest {
         }
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertTrue(response.bodyAsText().contains("validUntil"))
+        assertTrue(response.bodyAsText().contains("validUntil"), response.bodyAsText())
     }
 
     @Test
@@ -656,7 +668,7 @@ class Issuer2CredentialOfferEndpointTest {
         }
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertTrue(response.bodyAsText().contains("validFrom"))
+        assertTrue(response.bodyAsText().contains("validFrom"), response.bodyAsText())
     }
 
     @Test

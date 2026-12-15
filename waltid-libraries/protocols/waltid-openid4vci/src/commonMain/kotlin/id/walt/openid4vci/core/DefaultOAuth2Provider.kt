@@ -1,5 +1,7 @@
 package id.walt.openid4vci.core
 
+import id.walt.errors.ClientRequestException
+import id.walt.openid4vci.errors.clientErrorDescription
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.exportPublicJwk
 import id.walt.openid4vci.attestation.*
@@ -489,7 +491,7 @@ class DefaultOAuth2Provider(
         if (cause is DPoPReplayUnavailableException) {
             OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, cause.message, httpStatus = 503)
         } else {
-            OAuthError(invalidProofCode, cause.message ?: "Invalid DPoP proof")
+            OAuthError(invalidProofCode, clientErrorDescription(cause, "DPoP proof could not be verified"))
         }
 
     private suspend fun verifyOptionalDPoPProof(
@@ -505,7 +507,7 @@ class DefaultOAuth2Provider(
 
         return try {
             val proof = proofHeaders.singleOrNull()?.takeIf { it.isNotBlank() }
-                ?: throw IllegalArgumentException("Request must contain exactly one DPoP proof")
+                ?: throw ClientRequestException("Request must contain exactly one DPoP proof")
             val verifier = requireNotNull(config.dpopProofVerifier) { "DPoP proof verification is not configured" }
             val targetUri = requireNotNull(endpointUri?.takeIf { it.isNotBlank() }) {
                 "Endpoint URI is required for DPoP verification"
@@ -790,7 +792,10 @@ class DefaultOAuth2Provider(
             throw e
         } catch (e: Exception) {
             return CredentialResponseResult.Failure(
-                CredentialError(CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS, e.message ?: "Credential response encryption failed"),
+                CredentialError(
+                    CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS,
+                    clientErrorDescription(e, "Credential response encryption failed"),
+                ),
             )
         }
         // Encryption may await a remote key provider; validity is checked before returning success.
@@ -871,6 +876,8 @@ class DefaultOAuth2Provider(
             )
         val parameters = try {
             decryptor.decrypt(encryptedCredentialRequest).toParametersMap()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: CredentialRequestEncryptionNotSupported) {
             return CredentialRequestResult.Failure(
                 CredentialError(CredentialErrorCodes.INVALID_CREDENTIAL_REQUEST, e.message)
@@ -879,7 +886,7 @@ class DefaultOAuth2Provider(
             return CredentialRequestResult.Failure(
                 CredentialError(
                     CredentialErrorCodes.INVALID_CREDENTIAL_REQUEST,
-                    e.message
+                    clientErrorDescription(e, "Credential request could not be decrypted"),
                 )
             )
         }
@@ -1030,7 +1037,10 @@ class DefaultOAuth2Provider(
         } catch (e: Exception) {
             return writeCredentialError(
                 request,
-                CredentialError(CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS, e.message ?: "Credential response encryption failed"),
+                CredentialError(
+                    CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS,
+                    clientErrorDescription(e, "Credential response encryption failed"),
+                ),
             )
         }
         return CredentialResponseHttp(status = if (response.isDeferred) 202 else 200, body = body, retryable = response.isDeferred)
@@ -1124,7 +1134,7 @@ class DefaultOAuth2Provider(
             throw e
         } catch (e: Exception) {
             AccessTokenVerification.Failure(
-                invalidAccessToken(e.message ?: "Access token is invalid"),
+                invalidAccessToken(clientErrorDescription(e, "Access token could not be verified")),
             )
         }
     }

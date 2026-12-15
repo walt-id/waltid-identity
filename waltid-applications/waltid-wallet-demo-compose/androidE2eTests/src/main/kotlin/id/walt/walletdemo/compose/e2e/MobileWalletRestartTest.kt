@@ -116,17 +116,16 @@ class MobileWalletRestartTest {
         }
     }
 
-    private fun signingIdentity(): Pair<String, String> {
+    private fun signingIdentity(): String {
         clickByTag(device, "wallet.settingsButton")
         clickByTag(device, "wallet.settingsTechnicalDetails")
-        val did = requireNotNull(waitForResource(device, "wallet.settingsDid", UI_ELEMENT_TIMEOUT)?.text)
         val keyId = requireNotNull(waitForResource(device, "wallet.settingsKeyId", UI_ELEMENT_TIMEOUT)?.text)
-        assertTrue("Wallet DID must be available", did.startsWith("did:"))
+        assertFalse(device.hasObject(By.res("wallet.settingsDid")))
         assertTrue("Wallet key ID must be available", keyId.isNotBlank() && keyId != "Unavailable")
         clickByTag(device, "wallet.settingsBack")
         assertReview("wallet.settingsSigningKey")
         clickByTag(device, "wallet.settingsBack")
         assertReview("wallet.scanButton")
-        return did to keyId
+        return keyId
     }
 }

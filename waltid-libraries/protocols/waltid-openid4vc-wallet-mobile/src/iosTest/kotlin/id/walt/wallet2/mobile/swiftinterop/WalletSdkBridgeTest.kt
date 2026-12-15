@@ -40,6 +40,7 @@ import id.walt.wallet2.mobile.MobileWalletRequestAuthentication
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
+import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.mobile.WalletAttestationConfig
@@ -145,6 +146,13 @@ class WalletSdkBridgeTest {
         assertEquals("credential-1", result.value.single().id)
         assertEquals("https://issuer.example", result.value.single().issuer)
         assertEquals("""{"given_name":"Ada"}""", result.value.single().credentialDataJson)
+    }
+
+    @Test
+    fun reportsWhetherIssuanceHolderChoicesCanChange() = runTest {
+        val bridge = WalletSdkBridge.forOperations(FakeWalletSdkBridgeOperations())
+        val result = bridge.issuanceReviewState("retained")
+        assertEquals(WalletIssuanceReviewState.ACCEPTED, assertIs<WalletBridgeResult.Success<WalletIssuanceReviewState>>(result).value)
     }
 
     @Test
@@ -747,11 +755,14 @@ class WalletSdkBridgeTest {
         ): KeyUseAuthorizationSupport = error("Not used by this test fake")
 
         override suspend fun createIssuanceHolderKeys(
-            count: Int, keyType: MobileWalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+            count: Int, keyType: MobileWalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
         ): List<MobileWalletHolderBinding> = List(count) { MobileWalletHolderBinding("holder-$it", "did:key:holder-$it") }
 
         override suspend fun startIssuance(request: MobileWalletIssuanceRequest) =
             error("Not used by this test fake")
+
+        override suspend fun issuanceReviewState(sessionId: String) =
+            if (sessionId == "retained") WalletIssuanceReviewState.ACCEPTED else WalletIssuanceReviewState.UNAVAILABLE
 
         override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization =
             error("Not used by this test fake")

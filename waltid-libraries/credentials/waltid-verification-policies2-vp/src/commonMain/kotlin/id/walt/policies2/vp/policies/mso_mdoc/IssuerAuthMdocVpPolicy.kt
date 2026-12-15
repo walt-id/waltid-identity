@@ -12,7 +12,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
-import kotlin.time.Clock
 
 private const val policyId = "mso_mdoc/issuer_auth"
 
@@ -21,7 +20,7 @@ private const val policyId = "mso_mdoc/issuer_auth"
 class IssuerAuthMdocVpPolicy : MdocVPPolicy() {
 
     override val id = policyId
-    override val description = "Verify issuer authentication"
+    override val description = "Verify the issuer COSE signature and baseline X.509 validity, signing key usage and chain consistency"
 
     companion object {
         private val log = KotlinLogging.logger { }

@@ -48,6 +48,7 @@ kotlin {
             implementation(identityLibs.kotlincrypto.hash.sha2)
         }
         jvmMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             implementation(identityLibs.jaywayjsonpath)
             implementation(identityLibs.jsonpathkt)
         }
