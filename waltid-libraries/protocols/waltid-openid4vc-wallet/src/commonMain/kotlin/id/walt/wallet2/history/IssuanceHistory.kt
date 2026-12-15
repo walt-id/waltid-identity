@@ -65,6 +65,6 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             else -> null
         }
         facts.copy(outcome = stage, reason = reason, copiesSaved = ids.size) to
-            links.copy(credentialIds = ids, pendingId = pending.firstOrNull(), pendingIds = pending)
+            links.copy(credentialIds = ids, pendingIds = pending)
     }
 }

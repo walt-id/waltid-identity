@@ -26,7 +26,7 @@ public struct WalletHistoryFacts: Codable, Sendable {
 
 public struct WalletHistoryLinks: Codable, Sendable {
     public let credentialIds: [String]
-    public let pendingId, relatedId: String?
+    public let relatedId: String?
     public let pendingIds: [String]
 }
 

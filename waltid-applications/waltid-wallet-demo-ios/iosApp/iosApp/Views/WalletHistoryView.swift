@@ -251,7 +251,7 @@ private struct HistoryStackChild: View {
                 switch target {
                 case "card:" + id: allowed = links.credentialIds.contains(id)
                 case "technical:" + id: allowed = technicalParent == "card:" + id && links.credentialIds.contains(id)
-                case "pending:" + id: allowed = links.pendingId == id || links.pendingIds.contains(id)
+                case "pending:" + id: allowed = links.pendingIds.contains(id)
                 case "event:" + id: allowed = links.relatedId == id
                 default: allowed = false
                 }
@@ -297,7 +297,7 @@ private struct HistoryEventScreen: View {
                                 .accessibilityIdentifier("history.card." + card)
                         } else { Text("Original credential unavailable") }
                     }
-                    ForEach(Array(Set(record.entry.links.pendingIds + [record.entry.links.pendingId].compactMap { $0 })).sorted(), id: \.self) { pending in
+                    ForEach(record.entry.links.pendingIds, id: \.self) { pending in
                         Button("View pending issuance") { child("pending:" + pending).wrappedValue = true }
                             .accessibilityIdentifier("history.pending." + pending)
                     }
@@ -339,7 +339,7 @@ private struct HistoryEventScreen: View {
                 if let card = links.credentialIds.first(where: { target == "card:" + $0 }) {
                     HistoryCardView(viewModel: viewModel, id: card, technical: child("technical:" + card, level: depth + 1),
                         unavailable: { path = Array(path.prefix(depth)); message = "Original credential unavailable" })
-                } else if let pending = (links.pendingIds + [links.pendingId].compactMap { $0 }).first(where: { target == "pending:" + $0 }) {
+                } else if let pending = links.pendingIds.first(where: { target == "pending:" + $0 }) {
                     HistoryPendingView(wallet: wallet, viewModel: viewModel, id: pending, origin: id, refreshed: refreshPendingOutcome)
                 } else if let related = links.relatedId, !visited.contains(related), target == "event:" + related {
                     AnyView(HistoryEventScreen(wallet: wallet, viewModel: viewModel, id: related,
@@ -352,7 +352,7 @@ private struct HistoryEventScreen: View {
             if let record, path.indices.contains(depth) {
                 let links = record.entry.links
                 let valid = links.credentialIds.filter { card in viewModel.credentials.contains(where: { $0.id == card }) }.map { "card:" + $0 }
-                    + (links.pendingIds + [links.pendingId].compactMap { $0 }).map { "pending:" + $0 }
+                    + links.pendingIds.map { "pending:" + $0 }
                     + [links.relatedId].compactMap { $0 }.filter { !visited.contains($0) }.map { "event:" + $0 }
                 if !valid.contains(path[depth]) { path = Array(path.prefix(depth)); message = "Related item no longer available." }
             } else if record == nil { removed(id); dismiss() }
@@ -486,7 +486,7 @@ private struct HistoryPendingView: View {
 
     private func current() async throws -> DeferredCredential? {
         guard let links = try await wallet.historyEntry(id: origin)?.entry.links,
-              links.pendingId == id || links.pendingIds.contains(id) else { return nil }
+              links.pendingIds.contains(id) else { return nil }
         return try await wallet.listDeferredIssuance().first { $0.id.rawValue == id }
     }
 }

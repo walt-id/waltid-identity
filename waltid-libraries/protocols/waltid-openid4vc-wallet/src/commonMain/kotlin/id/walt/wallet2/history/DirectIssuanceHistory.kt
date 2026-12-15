@@ -54,7 +54,7 @@ internal class DirectIssuanceHistory(private val store: WalletHistoryStore) {
 
     suspend fun deferred(id: String) = store.advanceIssuance(sessionId) { facts, links ->
         val pending = (links.pendingIds + id).distinct()
-        facts.copy(reason = HistoryReason.PendingIssuance) to links.copy(pendingId = pending.first(), pendingIds = pending)
+        facts.copy(reason = HistoryReason.PendingIssuance) to links.copy(pendingIds = pending)
     }
 
     suspend fun finish() = store.advanceIssuance(sessionId) { facts, links ->

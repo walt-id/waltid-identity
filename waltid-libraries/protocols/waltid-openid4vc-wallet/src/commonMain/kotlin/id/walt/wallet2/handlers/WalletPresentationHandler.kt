@@ -2,6 +2,7 @@
 
 package id.walt.wallet2.handlers
 
+import kotlinx.coroutines.NonCancellable
 import id.waltid.openid4vp.wallet.PresentationKeys
 import id.waltid.openid4vp.wallet.WalletPresentationIntegrationApi
 import id.waltid.openid4vp.wallet.presentation.SelfIssuedIdTokenBuilder
@@ -893,8 +894,13 @@ object WalletPresentationHandler {
             allowedCredentialIds = credentialOptions.mapTo(mutableSetOf()) { it.credentialId },
             pickerCoversDisclosure = pickerCoversDisclosure,
         )
-        wallet.history?.record(dcPreview.historyEvent)
         val requestId = previewedDcApiRequests.create(wallet.presentationScope, dcPreview)
+        try {
+            wallet.history?.record(dcPreview.historyEvent)
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) { previewedDcApiRequests.discard(wallet.presentationScope, requestId) }
+            throw failure
+        }
 
         return PreviewDcApiPresentationResult(
             requestId = requestId,
@@ -2011,6 +2017,16 @@ object WalletPresentationHandler {
     suspend fun discardPreview(wallet: Wallet, handle: PresentationPreviewHandle) {
         previewedAuthorizationRequests.discard(walletId = wallet.presentationScope, id = handle.value)
     }
+
+    /** Serializes a short local erasure with preview creation and completion. Null means the whole wallet. */
+    suspend fun <R> eraseInactiveHistory(wallet: Wallet, entryId: String?, erase: suspend () -> R): R =
+        previewedAuthorizationRequests.whileInactive(wallet.presentationScope, { id, _ ->
+            entryId == null || PresentationPreviewHandle(id).historyEntryId == entryId
+        }) {
+            previewedDcApiRequests.whileInactive(wallet.presentationScope, { _, preview ->
+                entryId == null || preview.historyEvent.id == entryId
+            }, erase)
+        }
 
     /** Drops all pending requests in this wallet’s presentation scope. */
     suspend fun clearPreviews(wallet: Wallet) {
