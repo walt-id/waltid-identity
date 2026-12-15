@@ -1,13 +1,15 @@
+package id.walt.openid4vci.mdoc
+
+import id.walt.openid4vci.metadata.issuer.CredentialDisplay
+import id.walt.openid4vci.metadata.issuer.CredentialDisplayLogo
 import id.walt.w3c.issuance.dataFunctions
-import id.walt.w3c.issuance.dataFunctionsAt
-import id.walt.w3c.utils.CredentialDataMergeUtils.mdocNamespaceMapping
-import id.walt.w3c.utils.CredentialDataMergeUtils.mergeMdocPayloadWithMapping
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -17,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Instant
 
-class CredentialDataMergeUtilsMdocTest {
+class MdocNamespaceMappingTest {
 
     @Test
     fun `mdoc namespace mapping drops primitive and unknown keys`() {
@@ -53,7 +55,7 @@ class CredentialDataMergeUtilsMdocTest {
         val merged = credentialData.mergeMdocPayloadWithMapping(
             mapping = mapping,
             context = mapOf("issuerId" to JsonPrimitive("https://issuer.example")),
-            data = dataFunctions,
+            issuedAt = Instant.parse("2024-02-29T23:59:59.999Z"),
         )
         val namespace = merged.getValue("org.iso.18013.5.1") as JsonObject
         assertEquals("<issuerId>", namespace.getValue("unmapped").jsonPrimitive.content)
@@ -65,7 +67,10 @@ class CredentialDataMergeUtilsMdocTest {
     }
 
     @Test
-    fun `date functions emit YYYY-MM-DD`() = runTest {
+    fun `mdoc date functions use one UTC instant and remain local to mdoc mappings`() = runTest {
+        assertNull(dataFunctions["date"])
+        assertNull(dataFunctions["date-in"])
+        assertNull(dataFunctions["date-before"])
         val credentialData = buildJsonObject {
             putJsonObject("org.iso.18013.5.1") {
                 put("issue_date", "2019-10-20")
@@ -82,7 +87,7 @@ class CredentialDataMergeUtilsMdocTest {
         val merged = credentialData.mergeMdocPayloadWithMapping(
             mapping = mapping,
             context = emptyMap(),
-            data = dataFunctionsAt(Instant.parse("2024-02-29T23:59:59.999Z")),
+            issuedAt = Instant.parse("2024-02-29T23:59:59.999Z"),
         )
         val namespace = merged.getValue("org.iso.18013.5.1") as JsonObject
         val issueDate = namespace.getValue("issue_date").jsonPrimitive.content
@@ -90,5 +95,23 @@ class CredentialDataMergeUtilsMdocTest {
         assertEquals("2024-02-29", issueDate)
         assertEquals("2025-02-28", expiryDate)
         assertEquals("2024-02-28", namespace.getValue("previous_date").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `display mapping uses issuer2 logo URI with optional alternative text`() = runTest {
+        val data = buildJsonObject { putJsonObject("org.iso.23220.1") {} }
+        val mapping = buildJsonObject {
+            putJsonObject("org.iso.23220.1") { put("display", "<display>") }
+        }
+        val display = CredentialDisplay(name = "Photo ID", logo = CredentialDisplayLogo(uri = "https://issuer.example/logo"))
+        val merged = data.mergeMdocPayloadWithMapping(
+            mapping = mapping,
+            context = emptyMap(),
+            issuedAt = Instant.parse("2024-02-29T23:59:59Z"),
+            display = listOf(display),
+        )
+        val mapped = merged.getValue("org.iso.23220.1").jsonObject.getValue("display").jsonArray.single().jsonObject
+        assertEquals("Photo ID", mapped.getValue("name").jsonPrimitive.content)
+        assertEquals(buildJsonObject { put("url", "https://issuer.example/logo") }, mapped.getValue("logo"))
     }
 }

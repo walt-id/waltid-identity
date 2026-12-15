@@ -16,9 +16,8 @@ import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.openid4vci.responses.credential.IssuedCredential
 import id.walt.sdjwt.SDMap
-import id.walt.w3c.issuance.dataFunctionsAt
-import id.walt.w3c.utils.CredentialDataMergeUtils.mdocNamespaceMapping
-import id.walt.w3c.utils.CredentialDataMergeUtils.mergeMdocPayloadWithMapping
+import id.walt.openid4vci.mdoc.mdocNamespaceMapping
+import id.walt.openid4vci.mdoc.mergeMdocPayloadWithMapping
 import id.walt.x509.CertificateDer
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -146,7 +145,8 @@ class MdocCredentialHandler : CredentialEndpointHandler {
                         verifiedProof?.holderDid?.let { put("subjectDid", JsonPrimitive(it)) }
                         display?.takeIf { it.isNotEmpty() }?.let { put("display", Json.encodeToJsonElement(it)) }
                     },
-                    data = dataFunctionsAt(issuedAt),
+                    issuedAt = issuedAt,
+                    display = display,
                 )
             } ?: credentialData
             MdocCredentialSigner.generateMdocCredential(
