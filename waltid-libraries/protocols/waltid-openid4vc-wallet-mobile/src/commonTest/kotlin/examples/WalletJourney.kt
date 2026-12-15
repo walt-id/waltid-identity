@@ -406,3 +406,24 @@ suspend fun importWallet(wallet: Wallet, source: Source, passphrase: CharArray,
     return review.restore(selection.itemIds, selection.restoreHistory)
 }
 // doc-snippet:end kotlin-wallet-migration
+
+// doc-snippet:start kotlin-history-page
+suspend fun latestPresentationPaths(wallet: Wallet): List<List<String>>? {
+    val page = wallet.historyPage(type = "Presentation", limit = 25)
+    val id = page.entries.firstOrNull()?.id ?: return null
+    val entry = wallet.historyEntry(id) ?: return null
+    return entry.facts?.disclosed?.map { it.path }
+}
+// doc-snippet:end kotlin-history-page
+
+// doc-snippet:start kotlin-history-report
+suspend fun prepareReceipt(wallet: Wallet, id: String): String {
+    val receipt = wallet.prepareHistoryReport(id)
+    return receipt.jws
+}
+// doc-snippet:end kotlin-history-report
+
+// doc-snippet:start kotlin-history-purge
+suspend fun deleteHistoryEntry(wallet: Wallet, id: String): Boolean =
+    wallet.purgeHistoryEntry(id)
+// doc-snippet:end kotlin-history-purge
