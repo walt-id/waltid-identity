@@ -13,6 +13,8 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         }
         let base = try XCTUnwrap(URL(string: address))
         XCTAssertTrue(["127.0.0.1", "localhost"].contains(base.host))
+        // The issuer advertises localhost even when the runner connects through 127.0.0.1.
+        let issuerPort = try XCTUnwrap(base.port)
         let trust = try await response(base, "history/trust")
         let (profiles, _) = try await URLSession.shared.data(from: base.appendingPathComponent("profiles"))
         let walletID = "history-report-" + UUID().uuidString
@@ -20,6 +22,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
             "E2E_WALLET_ID": walletID, "WALLET_ID": walletID,
             "WALLET_SIGNING_PROTECTION_MODE": "disabled",
             "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": "",
+            "WALLET_TEST_HTTP_ORIGIN": "http://localhost:\(issuerPort)",
             "WALLET_MIGRATION_PROFILES": String(decoding: profiles, as: UTF8.self),
             "WALLET_HISTORY_TEST_CA_PEM": try XCTUnwrap(trust["pem"] as? String),
         ]
@@ -38,7 +41,11 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         ui.openWalletLink(try XCTUnwrap(request["request"] as? String))
         let share = element("wallet.presentationSubmitButton")
         XCTAssertTrue(share.waitForExistence(timeout: 45))
-        // The fixture offers birth date as an optional disclosure. Leave it withheld.
+        // The first complete claim set includes birth date. Deselect the only optional field.
+        let birthDate = prefix("wallet.presentationDisclosureToggle.")
+        reach(birthDate)
+        birthDate.tap()
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
         share.tap()
         let state = try XCTUnwrap(request["state"] as? String)
         let received = try await receivedFields(base, state: state)
