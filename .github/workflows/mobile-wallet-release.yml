@@ -66,9 +66,33 @@ jobs:
           ENABLED: ${{ vars.MOBILE_WALLET_RELEASES_ENABLED }}
         run: test "$ENABLED" = true
 
-  mobile-build:
+  approve-candidate:
+    name: Approve sharing ${{ inputs.version }} from ${{ inputs.revision }}
     needs: dispatch
     if: inputs.operation == 'prepare'
+    environment: mobile-wallet-candidate
+    permissions:
+      actions: read
+    runs-on: ubuntu-24.04
+    steps:
+      # GitHub can create a missing environment without any protection rules.
+      - name: Require independent approval for this candidate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[];
+              .state == "approved" and .user.login and
+              .user.login != env.GITHUB_ACTOR and .user.login != env.GITHUB_TRIGGERING_ACTOR and
+              any(.environments[]; .name == "mobile-wallet-candidate")
+            )' >/dev/null || {
+              echo "::error::Missing independent approval for mobile-wallet-candidate."
+              exit 1
+            }
+
+  mobile-build:
+    needs: approve-candidate
     runs-on: xcode-27
     timeout-minutes: 120
     env:
@@ -107,8 +131,7 @@ jobs:
           compression-level: 0
 
   mobile-apple:
-    needs: dispatch
-    if: inputs.operation == 'prepare'
+    needs: approve-candidate
     runs-on: xcode-27
     timeout-minutes: 210
     env:
