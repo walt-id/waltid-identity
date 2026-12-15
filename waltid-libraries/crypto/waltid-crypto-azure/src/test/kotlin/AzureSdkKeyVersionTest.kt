@@ -63,6 +63,17 @@ class AzureSdkKeyVersionTest {
     }
 
     @Test
+    fun `restored SDK key retains its published P-256K key ID`() = runTest {
+        WaltCryptoAzure.init()
+        val record = requireNotNull(javaClass.getResource("/serialized/azure-sdk-secp256k1.json")).readText()
+        val key = assertIs<AzureKey>(KeyManager.resolveSerializedKey(record))
+        val savedKid = "4DlVckERsBSrzHOp1N97mEyWZHzbwbC8xtCfbf-ddZ4"
+
+        assertEquals(savedKid, key.getKeyId())
+        assertEquals(JsonPrimitive(savedKid), key.exportJWKObject()["kid"])
+    }
+
+    @Test
     fun `real Azure SDK HSM key JSON is rejected by an unnormalized RFC JWK parser`() = runTest {
         for (type in listOf(KeyType.secp256r1, KeyType.RSA)) {
             val publicKey = JWKKey.generate(type).getPublicKey()

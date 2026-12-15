@@ -49,7 +49,7 @@ class AzureKey(
     // Older serialized SDK keys used "keys/<name>"; Azure KeyClient expects the bare name.
     private val keyName: String get() = id.removePrefix("keys/")
 
-    override suspend fun getKeyId(): String = getPublicKey().getThumbprint()
+    override suspend fun getKeyId(): String = exportJWKObject().getValue("kid").jsonPrimitive.content
 
     override suspend fun getThumbprint(): String = getPublicKey().getThumbprint()
 
