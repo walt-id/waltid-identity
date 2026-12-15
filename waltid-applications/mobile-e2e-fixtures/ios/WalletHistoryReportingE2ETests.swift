@@ -69,16 +69,15 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         reach(forward)
         XCTAssertTrue(element("history.signedData").exists)
         tapAfterScrolling(forward)
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
-        start.press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
-        let cancelledByHolder = button("I cancelled sharing")
-        if cancelledByHolder.waitForExistence(timeout: 3), cancelledByHolder.isHittable { cancelledByHolder.tap() }
-        if !report.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.17))
-                .press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
-            if cancelledByHolder.exists, cancelledByHolder.isHittable { cancelledByHolder.tap() }
-        }
-        reach(report)
+        let activity = element("ActivityListView")
+        XCTAssertTrue(activity.waitForExistence(timeout: 10), app.debugDescription)
+        // Drag from the header of the activity sheet, whether full height or compact.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: activity.frame.minY > app.frame.midY ? 0.64 : 0.17))
+        start.press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(activity.waitForNonExistence(timeout: 8))
+        let cancelled = element("history.cancelReport")
+        if cancelled.waitForExistence(timeout: 2), cancelled.isHittable { tapAfterScrolling(cancelled) }
+        XCTAssertTrue(report.waitForExistence(timeout: 10), app.debugDescription)
         let delete = element("history.delete")
         reach(delete)
         tapAfterScrolling(delete)
@@ -118,10 +117,6 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
 
     private func prefix(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", id)).firstMatch
-    }
-
-    private func button(_ title: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
     }
 
     private func reach(_ element: XCUIElement) {

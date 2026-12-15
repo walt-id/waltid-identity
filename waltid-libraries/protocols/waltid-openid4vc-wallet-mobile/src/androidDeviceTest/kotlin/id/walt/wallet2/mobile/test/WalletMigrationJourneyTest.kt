@@ -5,7 +5,14 @@ import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.wallet2.history.*
+import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.EncodedKey
+import id.walt.crypto2.keys.KeyId
+import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
+import id.walt.crypto2.keys.toStoredSoftwareKey
+import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.crypto2.serialization.BinaryData
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.*
 import id.walt.wallet2.mobile.identity.*
@@ -305,8 +312,10 @@ class WalletMigrationJourneyTest {
                 destination.close()
                 Wallet.open(context, destinationConfig).also { destination = it }
             }
-            checkMixedIssuance(destination, offer("mixed"), ::get) {
-                Wallet.open(context, destinationConfig).also { destination = it }
+            for (eraseOffer in listOf(false, true)) {
+                checkMixedIssuance(destination, offer("mixed"), ::get, eraseOffer) {
+                    Wallet.open(context, destinationConfig).also { destination = it }
+                }
             }
         } finally {
             password.fill(0.toChar())
@@ -317,7 +326,8 @@ class WalletMigrationJourneyTest {
     }
 
     private suspend fun checkMixedIssuance(
-        initial: Wallet, mixedOffer: IssuanceRequest, get: (String) -> JsonElement, reopen: suspend () -> Wallet,
+        initial: Wallet, mixedOffer: IssuanceRequest, get: (String) -> JsonElement,
+        eraseOffer: Boolean, reopen: suspend () -> Wallet,
     ) {
         var destination = initial
         val mixed = assertIs<IssuanceSession.PreAuthorized>(destination.startIssuance(mixedOffer))
@@ -335,9 +345,18 @@ class WalletMigrationJourneyTest {
         assertEquals(retained, destination.historyEntry(retained.id))
         assertEquals("badge", destination.listDeferredIssuance().single { it.id == pending }.credentialConfigurationId)
         assertEquals(requests, get("/counts").jsonObject.getValue("protocolRequests"))
+        if (eraseOffer) assertTrue(destination.purgeHistoryEntry(retained.id))
         // Respect the retry interval returned by this issuer before the explicit poll.
         kotlinx.coroutines.delay(requireNotNull(partial.credentials.single().intervalSeconds) * 1_000L)
-        assertIs<WalletIssuanceOutcome.Stored>(destination.resumeDeferredIssuance(DeferredIssuanceId(pending)))
+        val delivered = assertIs<WalletIssuanceOutcome.Stored>(destination.resumeDeferredIssuance(DeferredIssuanceId(pending)))
+        if (eraseOffer) {
+            assertNull(destination.historyEntry(retained.id))
+            val fresh = destination.historyPage("CredentialIssuance").entries.first()
+            assertEquals(delivered.credentialIds, fresh.links.credentialIds)
+            assertFalse(savedFromMixedOffer in fresh.links.credentialIds)
+            assertTrue(fresh.links.pendingIds.isEmpty())
+            return
+        }
         val completed = assertNotNull(destination.historyEntry(retained.id))
         assertEquals(retained.time, completed.time)
         assertEquals(HistoryOutcome.Completed, completed.facts?.outcome)
@@ -382,7 +401,19 @@ class WalletMigrationJourneyTest {
         val enrolledPublicKey = destination.enrollReceiptVerificationKey()
         val signed = destination.prepareHistoryReport(auditEntry.id)
         assertEquals(enrolledPublicKey, signed.verificationKey)
+        val enrolled = EncodedKey.Jwk(BinaryData(enrolledPublicKey.toString().encodeToByteArray()), privateMaterial = false)
+            .toStoredSoftwareKey(KeyId("enrolled-receipt-key"), setOf(KeyUsage.VERIFY))
+        val trusted = CryptoRuntime(defaultSoftwareKeyProviders()).restore(enrolled)
+        val payload = WalletReceiptSigner.verify(signed.jws, trusted)
+        assertEquals(auditEntry.id, payload.getValue("transactionIdentifier").jsonPrimitive.content)
+        assertEquals(payload, Json.parseToJsonElement(signed.review().signedJson))
+        val evidence = Json.decodeFromJsonElement(HistoryFacts.serializer(), payload.getValue("evidence"))
+        assertEquals(received, evidence.disclosed.map { it.path.single() }.toSet())
+        assertFalse("2000-01-01" in payload.toString())
+        destination.recordReportHandoff(signed.reportId, ReportHandoff.Started)
+        assertEquals(HistoryOutcome.HandoffStarted, destination.historyEntry(signed.reportId)?.facts?.outcome)
         destination.recordReportHandoff(signed.reportId, ReportHandoff.Cancelled)
+        assertEquals(HistoryOutcome.Cancelled, destination.historyEntry(signed.reportId)?.facts?.outcome)
         val exportedLog = Buffer()
         destination.exportTransactionLog(password, exportedLog)
         val decodedLog = Json.parseToJsonElement(MigrationDocument.read(exportedLog, password).decodeToString()).jsonArray

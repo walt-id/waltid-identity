@@ -238,7 +238,13 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
             error = "Finish or dismiss any active sharing request and try again."
         }
     }
+    // Keep the confirmation and the review in separate modal presentations.
+    var confirmPurge by remember(selected) { mutableStateOf(false) }
     if (clearAll) HistoryDeletionDialog(true, { clearAll = false }) { erase(null) }
+    if (confirmPurge && selected != null) {
+        HistoryDeletionDialog(false, { confirmPurge = false }) { erase(selected) }
+        return
+    }
     val signed = receipt?.takeIf { visible == "receipt" }
     val review = remember(signed) { signed?.review() }
     var handedOff by remember(signed) { mutableStateOf(false) }
@@ -252,7 +258,6 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         else if (initialEntry != null) close()
         else { route = emptyList(); receipt = null }
     }, dismissOnBackPress = route.size <= 1) {
-        var confirmPurge by remember(selected) { mutableStateOf(false) }
         val popVisiblePage = { if (route.lastOrNull() == visible) leavePage() }
         NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = !busy, onBackCompleted = popVisiblePage)
         // The UIKit sheet is a separate Compose window and does not forward its edge pan
@@ -364,9 +369,6 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                     }
                 }
             }
-        }
-        if (confirmPurge && selected != null) {
-            HistoryDeletionDialog(false, { confirmPurge = false }) { erase(selected) }
         }
     }
 }
