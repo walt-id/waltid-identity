@@ -31,6 +31,7 @@ import id.walt.openid4vci.validation.AuthorizationRequestValidator
 import id.walt.openid4vci.validation.DefaultAuthorizationRequestValidator
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
+import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
 import id.walt.openid4vci.responses.token.AccessTokenResponseResult
@@ -634,6 +635,28 @@ class ProviderPushedAuthorizationFlowTest {
         val writerWithoutRegistrations = buildOAuth2Provider(createTestConfig())
         assertEquals(response, writerWithoutRegistrations.writeAuthorizationError(verified))
         assertEquals(listOf("demo-client", "demo-client"), lookups)
+    }
+
+    @Test
+    fun `custom provider can delegate a rejection to its own local error writer`() = runTest {
+        val delegate = buildParProvider(enforcePushedAuthorizationRequests = true)
+        val provider: OAuth2Provider = object : OAuth2Provider by delegate {
+            override fun writeAuthorizationError(failure: AuthorizationRequestResult.Failure): AuthorizationResponseHttp {
+                assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUIRED, failure.reason)
+                return super<OAuth2Provider>.writeAuthorizationError(failure)
+            }
+
+            override fun writeAuthorizationError(error: OAuthError): AuthorizationResponseHttp =
+                delegate.writeAuthorizationError(error).copy(body = error.error)
+        }
+
+        val failure = assertIs<AuthorizationRequestResult.Failure>(
+            provider.createAuthorizationRequest(validPushedParameters()),
+        )
+        val response = provider.writeAuthorizationError(failure)
+        assertEquals(400, response.status)
+        assertNull(response.redirectUri)
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.body)
     }
 
     @Test

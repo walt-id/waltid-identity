@@ -1,7 +1,23 @@
 package id.walt.openid4vci.responses.authorization
 
+import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.platform.urlEncode
+import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
+import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
+
+internal fun OAuth2Provider.writeAuthorizationFailure(
+    failure: AuthorizationRequestResult.Failure,
+): AuthorizationResponseHttp {
+    val redirect = failure.redirect ?: return writeAuthorizationError(failure.error)
+    return authorizationErrorRedirect(
+        redirectUri = redirect.uri,
+        error = failure.error,
+        state = null,
+        issuer = redirect.issuer,
+        headers = OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA,
+    )
+}
 
 internal fun authorizationErrorRedirect(
     redirectUri: String,
