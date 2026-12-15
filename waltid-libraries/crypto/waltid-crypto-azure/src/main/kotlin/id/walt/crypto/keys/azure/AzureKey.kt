@@ -276,35 +276,24 @@ class AzureKey(
         suspend fun generateKey(keyType: KeyType, config: AzureKeyMetadataSDK): AzureKey {
             return try {
                 val keyClient = KeyVaultClientFactory.keyClient(config.auth.keyVaultUrl)
-
-
                 val keyName = config.keyName
                     ?.takeIf { it.isNotBlank() }
                     ?: "key-${System.currentTimeMillis()}"
 
+                val keyVaultKey = when (keyType) {
+                    KeyType.secp256r1, KeyType.secp256k1 -> keyClient.createEcKey(
+                        CreateEcKeyOptions(keyName)
+                            .setCurveName(if (keyType == KeyType.secp256k1) KeyCurveName.P_256K else KeyCurveName.P_256)
+                            .setTags(config.tags)
+                    )
 
-                val createKeyOptions = when (keyType) {
-                    KeyType.secp256r1 -> CreateEcKeyOptions(keyName).apply {
-                        curveName = KeyCurveName.P_256
-                        tags = config.tags
-                    }
+                    KeyType.RSA -> keyClient.createRsaKey(
+                        CreateRsaKeyOptions(keyName).setKeySize(2048).setTags(config.tags)
+                    )
 
-                    KeyType.secp256k1 -> CreateEcKeyOptions(keyName).apply {
-                        curveName = KeyCurveName.P_256K
-                        tags = config.tags
-                    }
-
-                    KeyType.RSA -> CreateRsaKeyOptions(keyName).apply {
-                        keySize = 2048
-                        tags = config.tags
-                    }
-
-                    else -> {
-                        throw KeyTypeNotSupportedException(keyType.name)
-                    }
+                    else -> throw KeyTypeNotSupportedException(keyType.name)
                 }
 
-                val keyVaultKey = keyClient.createKey(createKeyOptions)
                 val editedConfig = config.copy(tags = null)
                 AzureKey(
                     config = editedConfig,

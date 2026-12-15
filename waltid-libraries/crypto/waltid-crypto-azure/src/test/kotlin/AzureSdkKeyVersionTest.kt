@@ -11,6 +11,7 @@ import com.azure.security.keyvault.keys.cryptography.CryptographyAsyncClient
 import com.azure.security.keyvault.keys.cryptography.models.SignResult
 import com.azure.security.keyvault.keys.cryptography.models.SignatureAlgorithm
 import com.azure.security.keyvault.keys.cryptography.models.VerifyResult
+import com.azure.security.keyvault.keys.models.KeyCurveName
 import com.azure.security.keyvault.keys.models.KeyProperties
 import com.azure.security.keyvault.keys.models.KeyVaultKey
 import id.walt.crypto.exceptions.KeyNotFoundException
@@ -71,6 +72,17 @@ class AzureSdkKeyVersionTest {
 
         assertEquals(savedKid, key.getKeyId())
         assertEquals(JsonPrimitive(savedKid), key.exportJWKObject()["kid"])
+    }
+
+    @Test
+    fun `SDK generation requests the secp256k1 curve from Key Vault`() = runTest {
+        val publicKey = JWKKey.generate(KeyType.secp256k1).getPublicKey()
+        val response = remoteKey(ORIGINAL_VERSION, publicKey)
+        every { keyClient.createEcKey(match { it.name == NAME && it.curveName == KeyCurveName.P_256K }) } returns response
+
+        val key = AzureKey.generateKey(KeyType.secp256k1, AzureKeyMetadataSDK(AzureSDKAuth(VAULT), keyName = NAME))
+
+        assertEquals(publicKey.getThumbprint(), key.getPublicKey().getThumbprint())
     }
 
     @Test
