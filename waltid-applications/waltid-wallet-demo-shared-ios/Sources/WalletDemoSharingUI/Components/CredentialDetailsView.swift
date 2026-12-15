@@ -4,12 +4,17 @@ import SwiftUI
 public struct CredentialDetailsView: View {
     public let details: CredentialDetails
     @State private var technicalOpen = false
+    private let restoredTechnicalPage: Binding<Bool>?
 
-    public init(details: CredentialDetails) { self.details = details }
+    public init(details: CredentialDetails, technicalPage: Binding<Bool>? = nil) {
+        self.details = details
+        self.restoredTechnicalPage = technicalPage
+    }
 
     public var body: some View {
-        CredentialDetailsBody(details: details, onTechnicalDetails: { technicalOpen = true })
-            .walletDetailDestination(isPresented: $technicalOpen) {
+        let isPresented = restoredTechnicalPage ?? $technicalOpen
+        CredentialDetailsBody(details: details, onTechnicalDetails: { isPresented.wrappedValue = true })
+            .walletDetailDestination(isPresented: isPresented) {
                 WalletDetailPage(String(localized: "Technical details", bundle: .module)) {
                     CredentialTechnicalInformation(details: details)
                 }

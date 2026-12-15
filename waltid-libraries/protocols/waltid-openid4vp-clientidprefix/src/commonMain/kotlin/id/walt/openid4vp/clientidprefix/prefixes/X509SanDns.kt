@@ -2,6 +2,8 @@
 
 package id.walt.openid4vp.clientidprefix.prefixes
 
+import id.walt.openid4vp.clientidprefix.wrpacIdentity
+
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
 import id.walt.certificate.x509.model.GeneralName
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
@@ -136,10 +138,6 @@ data class X509SanDns(val dnsName: String, override val rawValue: String) : Clie
         val metadataJson = context.clientMetadata
             ?: return ClientValidationResult.Failure(ClientIdError.MissingClientMetadata)
 
-        return runCatching { metadataJson }
-            .fold(
-                onSuccess = { ClientValidationResult.Success(it) },
-                onFailure = { ClientValidationResult.Failure(ClientIdError.InvalidSignature) }
-            )
+        return ClientValidationResult.Success(metadataJson, certificates.first().wrpacIdentity())
     }
 }

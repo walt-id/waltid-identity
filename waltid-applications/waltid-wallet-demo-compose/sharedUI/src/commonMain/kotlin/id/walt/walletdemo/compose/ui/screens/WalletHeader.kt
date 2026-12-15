@@ -12,9 +12,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.settings_history
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.WalletDemoUiState
@@ -35,6 +44,8 @@ internal fun WalletHeader(
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
     title: String? = null,
+    onHistory: (() -> Unit)? = null,
+    onReturnToHistoryClock: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -59,6 +70,15 @@ internal fun WalletHeader(
             onScan?.let { scan ->
                 WalletHeaderButton(onClick = scan, modifier = Modifier.testTag(WalletUiTestTags.ScanButton)) {
                     WalletIcon(WalletSymbol.Scan, "Scan or paste a link")
+                }
+            }
+            onHistory?.let { open ->
+                val clock = remember { FocusRequester() }
+                WalletHeaderButton(open, Modifier.focusRequester(clock).testTag("wallet.transactionHistory").semantics { contentDescription = "Transaction history" }) {
+                    Icon(painterResource(Res.drawable.settings_history), contentDescription = null)
+                }
+                LaunchedEffect(onReturnToHistoryClock != null) {
+                    if (onReturnToHistoryClock != null) { clock.requestFocus(); onReturnToHistoryClock() }
                 }
             }
             onSettings?.let { settings ->

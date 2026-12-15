@@ -4,6 +4,8 @@ package id.walt.wallet2.mobile
 
 import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.handlers.WalletIssuanceReviewState
+import id.walt.wallet2.mobile.history.integrityChecked
+
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
@@ -39,6 +41,8 @@ import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.migration.*
+import id.walt.wallet2.history.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.io.Source
 import kotlinx.io.Sink
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
@@ -179,6 +183,7 @@ public class Wallet internal constructor(
     private val scaAuthorizer: NativeScaPresentationAuthorizer? = null,
     paymentMetadataHttpClient: HttpClient? = null,
     private val migrationStore: WalletMigration? = null,
+    private val receiptKey: (suspend () -> id.walt.crypto2.keys.Key)? = null,
     createSigningIdentityManager: ((WalletLifecycle, suspend () -> Unit) -> SigningIdentityManager)? = null,
 ) {
     /** Platform entry point for opening persistent wallets. */
@@ -195,7 +200,11 @@ public class Wallet internal constructor(
         get() = lifecycle.observe(eventStream)
 
     /** Reviews the wallet inventory before the holder chooses which credential values may leave the wallet. */
-    public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { migration.reviewExport(this) }
+    public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { retainedHistory.integrityChecked { migration.reviewExport(this) } }
+
+    /** Exports only the holder's transaction log as the encrypted TS10 section 4.1 array. */
+    public suspend fun exportTransactionLog(passphrase: CharArray, destination: Sink): Unit =
+        lifecycle.use { retainedHistory.integrityChecked { migration.exportHistory(passphrase, destination) } }
 
     /** Authenticates the complete document and creates a wallet-owned, single-use review. */
     public suspend fun previewMigrationImport(source: Source, passphrase: CharArray): MigrationImportReview =
@@ -208,7 +217,57 @@ public class Wallet internal constructor(
     }
 
     /** Reads retained TS10 transactions from the wallet's encrypted log. */
-    public suspend fun transactionHistory(): List<JsonObject> = lifecycle.use { migration.history() }
+    public suspend fun transactionHistory(): List<JsonObject> = lifecycle.use { retainedHistory.integrityChecked { migration.history() } }
+
+    /** Returns up to 512 events, in commit order, following the given transaction identifier (exclusive). */
+    public suspend fun transactionHistoryPage(afterTransactionId: String? = null, limit: Int = 64): List<JsonObject> =
+        lifecycle.use { retainedHistory.integrityChecked { migration.historyPage(afterTransactionId, limit) } }
+
+    internal val retainedHistory: id.walt.wallet2.mobile.history.ProtectedWalletHistory get() = migration.log
+
+    /** Reads one page in newest-recorded order, applying the filter before counting the page. */
+    public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): id.walt.wallet2.history.HistoryPage =
+        lifecycle.use { retainedHistory.integrityChecked { retainedHistory.page(type, cursor, limit) } }
+
+    /** Opens passive details in this wallet. */
+    public suspend fun historyEntry(id: String): id.walt.wallet2.history.HistoryEntry? = lifecycle.use { retainedHistory.integrityChecked { retainedHistory.get(id) } }
+
+    /** Deletes the selected local record and its links. Future exports omit the entry. */
+    public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use { retainedHistory.purge(id) }
+
+    private val reportMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** Checks local integrity before signing. The user chooses the recipient after reviewing the receipt. */
+    public suspend fun prepareHistoryReport(id: String): WalletReceipt = lifecycle.use {
+        reportMutex.withLock {
+            val entry = requireNotNull(retainedHistory.integrityChecked { retainedHistory.get(id) }) { "History entry unavailable" }
+            require(entry.reportable && entry.provenance != HistoryProvenance.Legacy)
+            val receipt = WalletReceiptSigner.sign(entry, requireNotNull(receiptKey).invoke())
+            val report = WalletHistoryEvent(type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
+                links = HistoryLinks(relatedId = id))
+            retainedHistory.integrityChecked { migration.log.recordPreparedReport(entry, report) }
+            receipt.copy(reportId = report.id)
+        }
+    }
+
+    /** Creates or opens the protected receipt key for explicit public-key enrollment. */
+    public suspend fun enrollReceiptVerificationKey(): kotlinx.serialization.json.JsonObject = lifecycle.use {
+        reportMutex.withLock { WalletReceiptSigner.publicVerificationKey(requireNotNull(receiptKey).invoke()) }
+    }
+
+    /** Records an explicitly initiated OS handoff or an observed cancellation. Neither establishes DPA delivery. */
+    public suspend fun recordReportHandoff(reportId: String, cancelled: Boolean): Unit = lifecycle.use {
+        reportMutex.withLock {
+            val current = requireNotNull(migration.log.get(reportId))
+            require(current.type == "DPAReport" && current.provenance == id.walt.wallet2.history.HistoryProvenance.Wallet)
+            val facts = requireNotNull(current.facts)
+            val outcome = if (cancelled) HistoryOutcome.Cancelled else HistoryOutcome.HandoffStarted
+            if (facts.outcome == outcome) return@withLock
+            require(facts.outcome == HistoryOutcome.Prepared || (cancelled && facts.outcome == HistoryOutcome.HandoffStarted))
+            migration.log.record(WalletHistoryEvent(current.id, kotlin.time.Instant.parse(requireNotNull(current.time)),
+                current.type, facts.copy(outcome = outcome), current.links))
+        }
+    }
 
     /** Erases retained local and previously imported history. */
     public suspend fun purgeTransactionHistory(): Unit = lifecycle.use { migration.purgeHistory() }
@@ -996,7 +1055,7 @@ public class Wallet internal constructor(
 
     /** Writes a TS10 compact JWE to the borrowed sink. The host closes and publishes the document. */
     internal suspend fun exportMigration(review: MigrationExportReview, includeValuesFor: Set<String>, passphrase: CharArray,
-        destination: Sink, includeHistory: Boolean): Unit = lifecycle.use { migration.export(review, includeValuesFor, passphrase, destination, includeHistory) }
+        destination: Sink, includeHistory: Boolean): Unit = lifecycle.use { retainedHistory.integrityChecked { migration.export(review, includeValuesFor, passphrase, destination, includeHistory) } }
 
     internal suspend fun discardMigrationReview(token: String) { migration.discard(token) }
 
@@ -1088,6 +1147,7 @@ public class Wallet internal constructor(
         didStore = didStore,
         holderDidPolicy = HolderDidPolicy.OptIn(automaticHolderDid),
         credentialStores = listOf(credentialStore),
+        history = migrationStore?.log,
     ).isolatePresentationPreviews().attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
         migrationStore?.let { created.attachIssuanceDelivery(it::delivery) }
         if (managedCredentialStatus) created.configureCredentialStatusService {

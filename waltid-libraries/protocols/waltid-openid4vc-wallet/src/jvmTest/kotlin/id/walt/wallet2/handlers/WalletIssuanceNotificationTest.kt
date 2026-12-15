@@ -25,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
+import id.walt.wallet2.history.*
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertIs
@@ -37,7 +38,8 @@ class WalletIssuanceNotificationTest {
     fun preAuthorizedReceivePostsCredentialAcceptedAfterStorage() = runTest {
         val notifications = mutableListOf<String>()
         val client = issuanceClient(notifications)
-        val wallet = wallet()
+        val history = DirectHistoryStore()
+        val wallet = wallet(history = history)
 
         val result = WalletIssuanceHandler.receiveCredential(
             wallet = wallet,
@@ -47,6 +49,11 @@ class WalletIssuanceNotificationTest {
 
         assertEquals(1, result.credentialIds.size)
         assertEquals("credential_accepted", notifications.single())
+        val event = history.entries.values.single()
+        assertEquals(HistoryOutcome.Completed, event.facts?.outcome)
+        assertEquals(result.credentialIds, event.links.credentialIds)
+        assertEquals(mapOf("pid" to 1), event.facts?.selectedCopies)
+        assertEquals(listOf("pid"), event.facts?.offered)
     }
 
     @Test
@@ -111,7 +118,8 @@ class WalletIssuanceNotificationTest {
     fun authorizationCodeReceivePostsCredentialAccepted() = runTest {
         val notifications = mutableListOf<String>()
         val client = issuanceClient(notifications)
-        val wallet = wallet()
+        val history = DirectHistoryStore()
+        val wallet = wallet(history = history)
 
         val result = WalletIssuanceHandler.receiveCredentialAuthCode(
             wallet = wallet,
@@ -126,6 +134,10 @@ class WalletIssuanceNotificationTest {
 
         assertEquals(1, result.credentialIds.size)
         assertEquals("credential_accepted", notifications.single())
+        val event = history.entries.values.single()
+        assertEquals(HistoryOutcome.Completed, event.facts?.outcome)
+        assertEquals(result.credentialIds, event.links.credentialIds)
+        assertTrue(event.facts?.offered.orEmpty().isEmpty())
     }
 
     @Test
@@ -339,9 +351,23 @@ class WalletIssuanceNotificationTest {
         assertTrue(error is IllegalArgumentException)
     }
 
-    private suspend fun wallet(store: WalletCredentialStore = RecordingCredentialStore()): Wallet =
+    private class DirectHistoryStore : WalletHistoryStore {
+        val entries = mutableMapOf<String, HistoryEntry>()
+        override suspend fun record(event: WalletHistoryEvent) {
+            entries[event.id]?.let(event::requireUpdateOf)
+            entries[event.id] = HistoryEntry(event.id, event.time.toString(), event.type,
+                event.portable().getValue("transactionResult").jsonPrimitive.content,
+                HistoryProvenance.Wallet, event.facts, event.links)
+        }
+        override suspend fun get(id: String) = entries[id]
+        override suspend fun purge(id: String) = entries.remove(id) != null
+        override suspend fun page(type: String?, cursor: String?, limit: Int) = error("Issuance never pages history")
+    }
+
+    private suspend fun wallet(store: WalletCredentialStore = RecordingCredentialStore(), history: WalletHistoryStore? = null): Wallet =
         Wallet(
             id = "notification-wallet",
+            history = history,
             staticKey = JWKKey.generate(KeyType.Ed25519),
             credentialStores = listOf(store),
         )

@@ -23,11 +23,15 @@ public suspend fun refreshDueStatusesForExistingWallet(
     crossProcessAccess: WalletAppGroupAccess? = null,
     maxItems: Int = 25,
     budget: Duration = 20.seconds,
-): CredentialStatusMaintenanceResult = runCredentialStatusMaintenance(binding, maxItems, budget, open = { enrolled ->
-    val factory = DriverFactory(crossProcessAccess?.appGroupIdentifier)
-    if (enrolled.location != factory.existingLocation()) null else {
-        val key = factory.managedKeyProvider(crossProcessAccess?.keychainAccessGroup)
-            .readExistingKey(enrolled.walletId, enrolled.databaseName)
-        key?.let { factory.openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId) }
-    }
-})
+): CredentialStatusMaintenanceResult = run {
+    var openedKey: id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey? = null
+    runCredentialStatusMaintenance(binding, maxItems, budget, open = { enrolled ->
+        val factory = DriverFactory(crossProcessAccess?.appGroupIdentifier)
+        if (enrolled.location != factory.existingLocation()) null else {
+            val key = factory.managedKeyProvider(crossProcessAccess?.keychainAccessGroup)
+                .readExistingKey(enrolled.walletId, enrolled.databaseName)
+            openedKey = key
+            key?.let { factory.openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId) }
+        }
+    }, auditKey = { openedKey?.material })
+}

@@ -15,6 +15,7 @@ from http.server import HTTPServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from status.issuer import GRANT, FixtureError, Handler, Issuer, b64, encoded, unb64
+from migration.history_verifier import HistoryVerifier
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
@@ -34,8 +35,13 @@ class MigrationIssuer(Issuer):
         self.public_vector = public_vector
         # The checked-in interoperability example is intentionally unlockable by anyone.
         self.interop_password = "wallet-migration-public-example" if public_vector else secrets.token_urlsafe(24)
+        self.pending = {}
+        self.mixed_remaining = {}
+        self.deferred_deliveries = 0
+        self.protocol_requests = {path: 0 for path in ("/token", "/credential", "/deferred")}
         self.documents = {}
         self.outage, self.values = False, {}
+        self.history_verifier = HistoryVerifier(origin)
 
     def kotlin_reference(self):
         return {"passphrase": self.interop_password, "profiles": self.profiles(),
@@ -57,18 +63,22 @@ class MigrationIssuer(Issuer):
                 config.update(cryptographic_binding_methods_supported=["jwk"], proof_types_supported={"jwt": {"proof_signing_alg_values_supported": ["ES256"]}})
             configs[name] = config
         return {"credential_issuer": self.url, "display": [{"name": "Migration Test Issuer", "locale": "en"}],
+                "deferred_credential_endpoint": self.url + "/deferred",
                 "credential_endpoint": self.url + "/credential", "nonce_endpoint": self.url + "/nonce", "credential_configurations_supported": configs}
 
     def offer(self, configuration):
-        if configuration not in TYPES:
+        configurations = ["pid", "badge"] if configuration == "mixed" else [configuration]
+        if any(item not in TYPES for item in configurations):
             raise FixtureError("unknown_configuration")
         code = self.remember(self.offers, configuration)
-        value = {"credential_issuer": self.url, "credential_configuration_ids": [configuration], "grants": {GRANT: {"pre-authorized_code": code}}}
+        value = {"credential_issuer": self.url, "credential_configuration_ids": configurations, "grants": {GRANT: {"pre-authorized_code": code}}}
         return {"credentialOffer": "openid-credential-offer://?" + urlencode({"credential_offer": encoded(value).decode()})}
 
     def credential(self, token, request):
-        config, client_id = self.lookup(self.tokens, token)
-        if request.get("credential_configuration_id") != config:
+        grant, client_id = self.lookup(self.tokens, token)
+        config = request.get("credential_configuration_id")
+        allowed = self.mixed_remaining.setdefault(token, {"pid", "badge"}) if grant == "mixed" else (grant,)
+        if config not in allowed:
             raise FixtureError("unknown_credential_configuration")
         now = int(time.time())
         disclosure = b64(encoded([secrets.token_urlsafe(16), "given_name", "Alex"]))
@@ -76,6 +86,12 @@ class MigrationIssuer(Issuer):
         expires = 4102444800 if self.public_vector and config == "pass" else now + 86400
         payload = {"iss": self.url, "iat": now, "exp": expires, "jti": secrets.token_hex(16), "vct": TYPES[config],
                    "_sd_alg": "sha-256", "_sd": [b64(hashlib.sha256(disclosure.encode()).digest())]}
+        disclosures = [disclosure]
+        if config == "pid":
+            for field, value in (("family_name", "Example"), ("birth_date", "2000-01-01")):
+                disclosures.append(b64(encoded([secrets.token_urlsafe(16), field, value])))
+            payload["age_over_18"] = True
+            payload["_sd"] = [b64(hashlib.sha256(item.encode()).digest()) for item in disclosures]
         if config != "pass":
             proofs = request.get("proofs", {}).get("jwt", [])
             if len(proofs) != 1:
@@ -86,35 +102,75 @@ class MigrationIssuer(Issuer):
         header = {"alg": "ES256", "typ": "dc+sd-jwt"}
         signing_input = b64(encoded(header)) + "." + b64(encoded(payload))
         r, s = decode_dss_signature(self.key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256())))
-        wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + disclosure + "~"
+        wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + "~".join(disclosures) + "~"
         self.issued.append(config)
-        del self.tokens[token]
+        if grant == "mixed":
+            allowed.remove(config)
+            if not allowed:
+                del self.mixed_remaining[token]
+        if grant != "mixed" or not allowed:
+            del self.tokens[token]
         return {"credentials": [{"credential": wire}]}
 
+    def history_request(self, mismatch):
+        nonce = secrets.token_urlsafe(24)
+        client = self.history_verifier.client_id(b64, mismatch)
+        state = self.remember(self.presentations, (nonce, True, client))
+        return self.history_verifier.request(self.url, state, nonce, TYPES["pid"], b64, encoded, client)
+
     def presentation(self):
-        state = self.remember(self.presentations, True)
+        nonce = secrets.token_urlsafe(24)
+        state = self.remember(self.presentations, (nonce, False, None))
         endpoint = self.url + "/response"
         query = {"credentials": [{"id": "visitor", "format": "dc+sd-jwt", "meta": {"vct_values": [TYPES["pass"]]},
                                    "require_cryptographic_holder_binding": False, "claims": [{"path": ["given_name"]}]}]}
         return {"request": "openid4vp://?" + urlencode({"client_id": "redirect_uri:" + endpoint, "response_uri": endpoint,
-            "response_type": "vp_token", "response_mode": "direct_post", "nonce": secrets.token_urlsafe(24), "state": state,
+            "response_type": "vp_token", "response_mode": "direct_post", "nonce": nonce, "state": state,
             "dcql_query": encoded(query).decode()})}
 
     def verify(self, fields):
         state = fields["state"][0]
-        self.lookup(self.presentations, state)
-        wire = json.loads(fields["vp_token"][0])["visitor"][0]
+        nonce, bound, history_client = self.lookup(self.presentations, state)
+        wire = json.loads(fields["vp_token"][0])["pid" if bound else "visitor"][0]
         jwt, *disclosures = wire.split("~")
         head, body, signature = jwt.split(".")
         raw = unb64(signature)
         self.key.public_key().verify(encode_dss_signature(int.from_bytes(raw[:32]), int.from_bytes(raw[32:])),
                                      (head + "." + body).encode(), ec.ECDSA(hashes.SHA256()))
         claims = json.loads(unb64(body))
-        if claims["iss"] != self.url or claims["vct"] != TYPES["pass"] or claims["exp"] < time.time():
+        if claims["iss"] != self.url or claims["vct"] != TYPES["pid" if bound else "pass"] or claims["exp"] < time.time():
             raise FixtureError("unexpected_credential")
+        if bound:
+            proof = disclosures.pop()
+            protected, payload, signature = proof.split(".")
+            header = json.loads(unb64(protected))
+            proof_claims = json.loads(unb64(payload))
+            sd_hash = b64(hashlib.sha256(wire[:len(wire) - len(proof)].encode()).digest())
+            if (header.get("alg") != "ES256" or header.get("typ") != "kb+jwt" or proof_claims.get("sd_hash") != sd_hash
+                    or proof_claims.get("aud") != (history_client or "redirect_uri:" + self.url + "/response")
+                    or proof_claims.get("nonce") != nonce or abs(time.time() - proof_claims["iat"]) > 300):
+                raise FixtureError("invalid_holder_proof")
+            # Verify against the key inside the original issuer-signed credential.
+            holder = claims["cnf"]["jwk"]
+            if holder["kty"] != "EC" or holder["crv"] != "P-256":
+                raise FixtureError("unexpected_holder_key")
+            public = ec.EllipticCurvePublicNumbers(int.from_bytes(unb64(holder["x"]), "big"),
+                int.from_bytes(unb64(holder["y"]), "big"), ec.SECP256R1()).public_key()
+            raw = unb64(signature)
+            if len(raw) != 64:
+                raise FixtureError("invalid_holder_proof")
+            public.verify(encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
+                          (protected + "." + payload).encode(), ec.ECDSA(hashes.SHA256()))
         if not any(b64(hashlib.sha256(value.encode()).digest()) in claims["_sd"] and
                    json.loads(unb64(value))[1:] == ["given_name", "Alex"] for value in disclosures if value):
             raise FixtureError("missing_disclosure")
+        if history_client:
+            names = {k for k in claims if k not in ("iss", "iat", "exp", "jti", "vct", "cnf", "_sd", "_sd_alg")}
+            for disclosure in filter(None, disclosures):
+                if b64(hashlib.sha256(disclosure.encode()).digest()) not in claims["_sd"]:
+                    raise FixtureError("unverified_disclosure")
+                names.add(json.loads(unb64(disclosure))[1])
+            self.history_verifier.results[state] = sorted(names)
         del self.presentations[state]
         self.verified.append(claims["jti"])
         return {}
@@ -125,6 +181,28 @@ class MigrationHandler(Handler):
         path = urlsplit(self.path).path
         fixture = self.server.fixture
         try:
+            bearer = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            if method == "POST" and path in fixture.protocol_requests:
+                fixture.protocol_requests[path] += 1
+            if method == "POST" and path in ("/credential", "/deferred"):
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 65536:
+                    raise FixtureError("invalid_request")
+                body = json.loads(self.rfile.read(length))
+                if path == "/credential":
+                    grant, _ = fixture.lookup(fixture.tokens, bearer)
+                    credential = fixture.credential(bearer, body)
+                    if grant != "mixed" or body.get("credential_configuration_id") != "badge":
+                        return self.reply(credential)
+                    transaction = fixture.remember(fixture.pending, (bearer, credential))
+                    return self.reply({"transaction_id": transaction, "interval": 1}, 202)
+                tx = body["transaction_id"]
+                expected, result = fixture.lookup(fixture.pending, tx)
+                if bearer != expected:
+                    raise FixtureError("invalid_token")
+                del fixture.pending[tx]
+                fixture.deferred_deliveries += 1
+                return self.reply(result)
             if method == "GET" and path == "/interop":
                 return self.reply({"passphrase": fixture.interop_password})
             if method == "GET" and path == "/interop/reference" and "/interop/kotlin" in fixture.documents:
@@ -141,10 +219,16 @@ class MigrationHandler(Handler):
                 if method == "GET" and path in fixture.documents:
                     return self.reply(fixture.documents[path], content_type="application/octet-stream")
                 return self.reply({"error": "no_document"}, 404)
+            if method == "GET" and path == "/history/trust":
+                return self.reply({"pem": fixture.history_verifier.anchor})
+            if method == "GET" and path in ("/history/presentation", "/history/mismatched-client"):
+                return self.reply(fixture.history_request(path.endswith("mismatched-client")))
+            if method == "GET" and path.startswith("/history/result/"):
+                return self.reply({"fields": fixture.history_verifier.results.get(path.rsplit("/", 1)[1], [])})
             if method == "GET" and path == "/profiles":
                 return self.reply(fixture.profiles())
             if method == "GET" and path == "/counts":
-                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified)})
+                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified), "deferredDeliveries": fixture.deferred_deliveries, "protocolRequests": fixture.protocol_requests})
             if method == "GET" and path == "/verify":
                 request = html.escape(fixture.presentation()["request"], quote=True)
                 page = f'<!doctype html><title>Migration Test Verifier</title><h1>Visitor pass</h1><a href="{request}">Present given name</a>'
@@ -183,6 +267,9 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=18740)
     parser.add_argument("--profiles", required=True, type=Path, help="Output public trust profiles for QA builds")
     parser.add_argument("--public-vector", type=Path, help="Write a public synthetic Kotlin export for the iOS test bundles")
+    parser.add_argument("--wrpac-anchor", type=Path, help="Write the disposable public verifier CA for QA builds")
     options = parser.parse_args()
     with migration_server(options.port, options.profiles, options.public_vector) as server:
+        if options.wrpac_anchor:
+            options.wrpac_anchor.write_text(server.fixture.history_verifier.anchor)
         server.serve_forever()
