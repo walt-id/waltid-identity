@@ -3778,6 +3778,26 @@ final class id.walt.wallet2.mobile.migration/MigrationExportReview { // id.walt.
     final suspend fun export(kotlin.collections/Set<kotlin/String>, kotlin/CharArray, kotlinx.io/Sink, kotlin/Boolean = ...) // id.walt.wallet2.mobile.migration/MigrationExportReview.export|export(kotlin.collections.Set<kotlin.String>;kotlin.CharArray;kotlinx.io.Sink;kotlin.Boolean){}[0]
 }
 
+final class id.walt.wallet2.mobile.migration/MigrationHistoryResult { // id.walt.wallet2.mobile.migration/MigrationHistoryResult|null[0]
+    final val added // id.walt.wallet2.mobile.migration/MigrationHistoryResult.added|{}added[0]
+        final fun <get-added>(): kotlin/Int // id.walt.wallet2.mobile.migration/MigrationHistoryResult.added.<get-added>|<get-added>(){}[0]
+    final val alreadyPresent // id.walt.wallet2.mobile.migration/MigrationHistoryResult.alreadyPresent|{}alreadyPresent[0]
+        final fun <get-alreadyPresent>(): kotlin/Int // id.walt.wallet2.mobile.migration/MigrationHistoryResult.alreadyPresent.<get-alreadyPresent>|<get-alreadyPresent>(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.migration/MigrationHistoryResult> { // id.walt.wallet2.mobile.migration/MigrationHistoryResult.$serializer|null[0]
+        final val descriptor // id.walt.wallet2.mobile.migration/MigrationHistoryResult.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.migration/MigrationHistoryResult.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.migration/MigrationHistoryResult.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.migration/MigrationHistoryResult // id.walt.wallet2.mobile.migration/MigrationHistoryResult.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.migration/MigrationHistoryResult) // id.walt.wallet2.mobile.migration/MigrationHistoryResult.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.migration.MigrationHistoryResult){}[0]
+    }
+
+    final object Companion { // id.walt.wallet2.mobile.migration/MigrationHistoryResult.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.migration/MigrationHistoryResult> // id.walt.wallet2.mobile.migration/MigrationHistoryResult.Companion.serializer|serializer(){}[0]
+    }
+}
+
 final class id.walt.wallet2.mobile.migration/MigrationImportReview { // id.walt.wallet2.mobile.migration/MigrationImportReview|null[0]
     final val historyCount // id.walt.wallet2.mobile.migration/MigrationImportReview.historyCount|{}historyCount[0]
         final fun <get-historyCount>(): kotlin/Int // id.walt.wallet2.mobile.migration/MigrationImportReview.historyCount.<get-historyCount>|<get-historyCount>(){}[0]
@@ -3845,6 +3865,8 @@ final class id.walt.wallet2.mobile.migration/MigrationItemResult { // id.walt.wa
 }
 
 final class id.walt.wallet2.mobile.migration/MigrationRestore { // id.walt.wallet2.mobile.migration/MigrationRestore|null[0]
+    final val history // id.walt.wallet2.mobile.migration/MigrationRestore.history|{}history[0]
+        final fun <get-history>(): id.walt.wallet2.mobile.migration/MigrationHistoryResult? // id.walt.wallet2.mobile.migration/MigrationRestore.history.<get-history>|<get-history>(){}[0]
     final val id // id.walt.wallet2.mobile.migration/MigrationRestore.id|{}id[0]
         final fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationRestore.id.<get-id>|<get-id>(){}[0]
     final val items // id.walt.wallet2.mobile.migration/MigrationRestore.items|{}items[0]

@@ -42,23 +42,7 @@ internal fun validateMigrationHistory(events: List<JsonObject>) {
             else -> throw IllegalArgumentException("Invalid transaction result")
         }
         val type = event.requiredString("transactionType")
-        val member = when (type) {
-            "CredentialReissuance" -> "credentialIssuance"
-            "PseudonymPresentation" -> "pseudonymousAuthentication"
-            "W2WPresentation" -> "w2wPresentation"
-            "W2WPresentationRequest" -> "w2wPresentationRequest"
-            "DPAReport" -> "dpaReport"
-            "Presentation", "CredentialIssuance", "CredentialDeletion", "PseudonymGeneration", "PseudonymDeletion",
-            "CertificateIssuance", "CertificateDeletion", "SigningSealing", "DataDeletionRequest", "OtherTransaction" ->
-                type.replaceFirstChar(Char::lowercaseChar)
-            else -> throw IllegalArgumentException("Unsupported migration transaction type")
-        }
-        val detailMembers = event.keys.intersect(requiredFields.keys)
-        // TS10 §3.1 nests the detail object. Its §4.1 example puts the same required fields on the transaction.
-        val detail = if (detailMembers.isEmpty()) event else {
-            require(detailMembers == setOf(member)) { "Transaction details do not match $type" }
-            requireNotNull(event[member] as? JsonObject) { "Missing $type transaction details" }
-        }
+        val (member, detail) = event.migrationDetails(type)
         for (key in requiredFields.getValue(member)) {
             require(validField(key, detail[key], member, completed)) { "Missing or invalid $type field $key" }
         }
@@ -67,6 +51,26 @@ internal fun validateMigrationHistory(events: List<JsonObject>) {
         }
         if (member == "presentation" && detail["isIntermediary"].flag() == false)
             require(listOf("intermediaryIdentifier", "intermediaryName", "intermediaryContact").none(detail::containsKey))
+    }
+}
+
+internal fun JsonObject.migrationDetails(type: String): Pair<String, JsonObject> {
+    val member = when (type) {
+        "CredentialReissuance" -> "credentialIssuance"
+        "PseudonymPresentation" -> "pseudonymousAuthentication"
+        "W2WPresentation" -> "w2wPresentation"
+        "W2WPresentationRequest" -> "w2wPresentationRequest"
+        "DPAReport" -> "dpaReport"
+        "Presentation", "CredentialIssuance", "CredentialDeletion", "PseudonymGeneration", "PseudonymDeletion",
+        "CertificateIssuance", "CertificateDeletion", "SigningSealing", "DataDeletionRequest", "OtherTransaction" ->
+            type.replaceFirstChar(Char::lowercaseChar)
+        else -> throw IllegalArgumentException("Unsupported migration transaction type")
+    }
+    val detailMembers = keys.intersect(requiredFields.keys)
+    // TS10 §3.1 nests the detail object. Its §4.1 example puts the same required fields on the transaction.
+    return member to if (detailMembers.isEmpty()) this else {
+        require(detailMembers == setOf(member)) { "Transaction details do not match $type" }
+        requireNotNull(get(member) as? JsonObject) { "Missing $type transaction details" }
     }
 }
 

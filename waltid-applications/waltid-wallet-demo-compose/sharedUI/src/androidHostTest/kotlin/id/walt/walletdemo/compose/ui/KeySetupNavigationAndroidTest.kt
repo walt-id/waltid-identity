@@ -450,14 +450,14 @@ class KeySetupNavigationAndroidTest {
             row.assertTextContains(expected)
         }
         row.assertTextContains("Choose an encrypted file")
-        finish(WalletImportSummary(1, 0, false), "1 credential restored")
-        finish(WalletImportSummary(2, 0, true), "2 credentials restored")
-        finish(WalletImportSummary(0, 1, false), "1 awaiting reissuance")
-        finish(WalletImportSummary(0, 0, true), "Transaction history restored")
-        finish(WalletImportSummary(0, 0, false), "No new credentials restored")
-        finish(WalletImportSummary(1, 2, true), "1 restored · 2 awaiting reissuance")
+        finish(WalletImportSummary(1, 0, null), "1 credential restored")
+        finish(WalletImportSummary(2, 0, 2), "2 credentials restored · 2 transactions added")
+        finish(WalletImportSummary(0, 1, null), "1 awaiting reissuance")
+        finish(WalletImportSummary(0, 0, 0), "No new transactions")
+        finish(WalletImportSummary(0, 0, null), "No new credentials restored")
+        finish(WalletImportSummary(1, 2, 1), "1 restored · 2 awaiting reissuance · 1 transaction added")
         restoration.emulateSaveAndRestore()
-        finish(null, "1 restored · 2 awaiting reissuance")
+        finish(null, "1 restored · 2 awaiting reissuance · 1 transaction added")
     }
 
     @Test

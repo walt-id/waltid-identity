@@ -81,12 +81,62 @@
         }
       }
     },
-    "Transaction history restored": {
+    "No new transactions": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transaktionsverlauf wiederhergestellt"
+            "value": "Keine neuen Transaktionen"
+          }
+        }
+      }
+    },
+    "1 transaction added": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Transaktion hinzugefügt"
+          }
+        }
+      }
+    },
+    "%lld transactions added": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Transaktionen hinzugefügt"
+          }
+        }
+      }
+    },
+    "Include transaction history": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transaktionsverlauf einschließen"
+          }
+        }
+      }
+    },
+    "Selected: %lld · Transactions: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgewählt: %lld · Transaktionen: %lld"
+          }
+        }
+      }
+    },
+    "Values: %lld · References: %lld · Transactions: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Werte: %lld · Verweise: %lld · Transaktionen: %lld"
           }
         }
       }

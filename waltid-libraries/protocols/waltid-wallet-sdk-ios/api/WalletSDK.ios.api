@@ -789,6 +789,10 @@ public struct MigrationExportReview : Sendable {
     public var historyCount: Int { get }
     public func export(includingValuesFor ids: Set<String>, includeHistory: Bool = true, passphrase: String, to destination: URL) async throws
 }
+public struct MigrationHistoryResult : Decodable, Sendable {
+    public let added: Int
+    public let alreadyPresent: Int
+}
 public struct MigrationImportReview : Sendable {
     public var items: [WalletSDK.MigrationItem] { get }
     public var historyCount: Int { get }
@@ -836,6 +840,7 @@ public struct MigrationRestore : Identifiable, Sendable, CustomStringConvertible
     public var description: String { get }
     public let id: String
     public let items: [WalletSDK.MigrationItemResult]
+    public let history: WalletSDK.MigrationHistoryResult?
     public func nextReissuance() async throws -> WalletSDK.MigrationReissuanceStep
 }
 public struct PartialPresentationRequest : Equatable, Sendable, CustomStringConvertible {

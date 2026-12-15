@@ -155,7 +155,11 @@ internal class WalletVisualScenarios(
                 WalletDemoTheme {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         CompositionLocalProvider(LocalCredentialStatusUi provides statusContext,
-                            LocalWalletMigration provides { onRestored, _ -> WalletMigrationMenu(onRestored != null, true, {}, {}) },
+                            LocalWalletMigration provides { onRestored, close ->
+                                MigrationMenuLayout(onRestored != null, close, false) {
+                                    WalletMigrationMenu(onRestored != null, true, {}, {})
+                                }
+                            },
                             content = body)
                     }
                 }

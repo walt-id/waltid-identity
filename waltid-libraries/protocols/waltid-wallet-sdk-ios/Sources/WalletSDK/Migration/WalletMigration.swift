@@ -148,6 +148,14 @@ public struct MigrationItemResult: Decodable, Sendable {
     public let disposition: Disposition
 }
 
+/// Transaction counts from the committed history merge.
+public struct MigrationHistoryResult: Decodable, Sendable {
+    /// New transactions stored by this attempt.
+    public let added: Int
+    /// Identical transactions already present.
+    public let alreadyPresent: Int
+}
+
 /// A receipt for the current selection. Reopening pending work returns only outstanding issuer requests.
 public struct MigrationRestore: Identifiable, Sendable, CustomStringConvertible {
     /// Omits private review and restore details from diagnostics.
@@ -157,10 +165,13 @@ public struct MigrationRestore: Identifiable, Sendable, CustomStringConvertible 
     public let id: String
     /// The per-credential outcomes at the time this receipt was read.
     public let items: [MigrationItemResult]
+    /// Absent if history was not selected or the caller reopened pending issuer work.
+    public let history: MigrationHistoryResult?
     let wallet: Wallet
     init(_ receipt: MigrationReceipt, wallet: Wallet) {
         id = receipt.id
         items = receipt.items
+        history = receipt.history
         self.wallet = wallet
     }
     /// Returns the next outstanding request for this document, including earlier selections, PID first.
@@ -262,7 +273,7 @@ struct MigrationReviewData: Decodable, Sendable, CustomStringConvertible {
     let historyCount: Int
 }
 
-struct MigrationReceipt: Decodable, Sendable { let id: String; let items: [MigrationItemResult] }
+struct MigrationReceipt: Decodable, Sendable { let id: String; let items: [MigrationItemResult]; let history: MigrationHistoryResult? }
 
 enum MigrationStepData: Decodable, Sendable {
     case visit(item: MigrationItem)

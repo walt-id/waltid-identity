@@ -313,18 +313,26 @@ internal fun ProviderAvailability(reasons: List<String>, enabled: Boolean, onRef
 }
 
 private val importSummarySaver = Saver<WalletImportSummary?, List<Any>>(
-    save = { it?.let { result -> listOf(result.restored, result.pending, result.history) } },
-    restore = { WalletImportSummary(it[0] as Int, it[1] as Int, it[2] as Boolean) },
+    save = { it?.let { result -> listOf(result.restored, result.pending, result.history ?: -1) } },
+    restore = { WalletImportSummary(it[0] as Int, it[1] as Int, (it[2] as Int).takeIf { count -> count >= 0 }) },
 )
 
 @Composable
-private fun WalletImportSummary.label(): String = when {
-    restored > 0 && pending > 0 -> stringResource(Res.string.migration_result_mixed, restored, pending)
-    restored > 0 -> pluralStringResource(Res.plurals.migration_result_restored, restored, restored)
-    pending > 0 -> stringResource(Res.string.migration_result_pending, pending)
-    history -> stringResource(Res.string.migration_result_history)
-    else -> stringResource(Res.string.migration_result_unchanged)
+private fun WalletImportSummary.label(): String {
+    val credentials = when {
+        restored > 0 && pending > 0 -> stringResource(Res.string.migration_result_mixed, restored, pending)
+        restored > 0 -> pluralStringResource(Res.plurals.migration_result_restored, restored, restored)
+        pending > 0 -> stringResource(Res.string.migration_result_pending, pending)
+        history == null -> stringResource(Res.string.migration_result_unchanged)
+        else -> null
+    }
+    return listOfNotNull(credentials, history?.let { historyResultLabel(it) }).joinToString(" · ")
 }
+
+@Composable
+internal fun historyResultLabel(count: Int): String =
+    if (count == 0) stringResource(Res.string.migration_result_no_history)
+    else pluralStringResource(Res.plurals.migration_result_history, count, count)
 
 private val keyApprovalSaver = Saver<WalletDemoKeyChoice?, List<String>>(
     save = { it?.let { choice -> listOf(choice.id, choice.title, choice.detail) } ?: emptyList() },

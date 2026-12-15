@@ -2,15 +2,16 @@ package id.walt.walletdemo.compose.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import id.walt.walletdemo.compose.ui.screens.historyResultLabel
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import id.walt.wallet2.mobile.Wallet
@@ -83,22 +84,76 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
         file = null; review = null; export = null; step = null; restore = null
         passphrase = ""; confirmation = ""; offer = ""; selected = emptyList(); history = false; error = false; saved = false
     }
-    val detail = export != null || file != null || review != null || restore != null || saved
-    SystemBackHandler(enabled = detail || onboarding) { if (!busy) { if (detail && !onboarding) reset() else close() } }
+    val detail = export != null || file != null || review != null || restore != null
+    val back = { if (!busy) { if (detail && !onboarding) reset() else close() } }
+    SystemBackHandler(enabled = detail || onboarding, onBack = back)
     val picker = rememberMigrationPicker(draft, onPicked = { reset(); file = it }, onSaved = { reset(); saved = true },
         onError = { error = true }, onCancel = { passphrase = ""; confirmation = "" })
     val unavailable = stringResource(Res.string.migration_unavailable)
-    val modifier = if (onboarding) Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)
-        else Modifier.fillMaxWidth().imePadding()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onboarding) Text(stringResource(Res.string.migration_import), style = MaterialTheme.typography.headlineSmall)
-        val dest = wallet
-        val ex = export
-        val imp = review
-        val bytes = file
-        val result = restore
+    val dest = wallet
+    val ex = export
+    val imp = review
+    val bytes = file
+    val result = restore
+    val items = ex?.items ?: imp?.items.orEmpty()
+    val eligible = items.count { it.action != MigrationAction.Unavailable }
+    val count = ex?.historyCount ?: imp?.historyCount ?: 0
+    val withHistory = count > 0 && history
+    val hasContent = withHistory || (if (ex != null) eligible > 0 else selected.isNotEmpty())
+    val reviewing = ex != null || imp != null
+    val included = if (withHistory) count else 0
+    if (!detail) {
+        MigrationMenuLayout(onboarding, back, busy) {
+            if (saved) Text(stringResource(Res.string.migration_saved))
+            WalletMigrationMenu(onboarding, !busy && dest != null, onExport = { runAction {
+                reset(); export = requireNotNull(dest).reviewMigrationExport(); history = true
+            } }, onImport = { error = false; picker.open() })
+            pending.forEach { receipt -> WalletNavigationRow(stringResource(Res.string.migration_resume), {
+                runAction { restore = receipt; step = receipt.nextReissuance() }
+            }, enabled = !busy) }
+            if (error) SettingsNotice(stringResource(Res.string.migration_failed), error = true)
+        }
+        return
+    }
+    ReviewScaffold(
+        modifier = if (onboarding) Modifier.safeDrawingPadding() else Modifier,
+        header = { MigrationHeader(onboarding, back, busy) },
+        feedback = if (!reviewing || (eligible == 0 && count == 0)) null else ({
+            Text(when {
+                !hasContent -> stringResource(Res.string.migration_none)
+                ex != null -> stringResource(Res.string.migration_export_summary, selected.size, eligible - selected.size, included)
+                else -> stringResource(Res.string.migration_selection_summary, selected.size, included)
+            }, style = MaterialTheme.typography.bodyMedium)
+        }),
+        actions = if (!reviewing || (eligible == 0 && count == 0)) null else ({
+            if (imp != null) {
+                WalletActions(primary = WalletAction(stringResource(Res.string.migration_apply), { runAction {
+                    val receipt = imp.restore(selected.toSet(), withHistory)
+                    restore = receipt
+                    review = null
+                    onRestored?.invoke(WalletImportSummary(
+                        restored = receipt.items.count { it.disposition == MigrationDisposition.Restored },
+                        pending = receipt.items.count { it.disposition == MigrationDisposition.Pending },
+                        history = receipt.history?.added,
+                    ))
+                    onChanged()
+                    step = receipt.nextReissuance()
+                } }, !busy && (selected.isNotEmpty() || withHistory), testTag = "wallet.migrationApply"))
+            } else if (ex != null) {
+                WalletActions(primary = WalletAction(stringResource(Res.string.migration_save), { runAction {
+                    val buffer = Buffer()
+                    val chars = passphrase.toCharArray()
+                    passphrase = ""; confirmation = ""
+                    try { ex.export(selected.toSet(), chars, buffer, includeHistory = withHistory) }
+                    finally { chars.fill(0.toChar()) }
+                    picker.save(buffer.readByteArray())
+                } }, !busy && hasContent && passphrase.isNotEmpty() && passphrase == confirmation))
+            }
+        }),
+    ) {
         when {
             result != null -> {
+                result.history?.let { Text(historyResultLabel(it.added)) }
                 result.items.forEach {
                     val label = when (it.disposition) {
                         MigrationDisposition.Restored -> Res.string.migration_restored
@@ -129,59 +184,39 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                         { runAction { step = result.nextReissuance() } }, !busy))
                 }
             }
-            ex != null || imp != null -> {
-                val items = ex?.items ?: requireNotNull(imp).items
-                val historyCount = ex?.historyCount ?: requireNotNull(imp).historyCount
-                val hasCredentials = items.any { it.action != MigrationAction.Unavailable }
-                val withHistory = historyCount > 0 && history
-                if (ex != null && hasCredentials) Text(stringResource(Res.string.migration_include))
-                for (item in items) {
-                    val selectable = item.action != MigrationAction.Unavailable && (imp != null || item.action == MigrationAction.RestoreFromFile)
-                    val action = when (item.action) {
-                        MigrationAction.RestoreFromFile -> stringResource(if (ex != null) Res.string.migration_value else Res.string.migration_direct)
-                        MigrationAction.RequestFromIssuer -> stringResource(if (ex != null) Res.string.migration_reference else Res.string.migration_request)
-                        MigrationAction.Unavailable -> unavailable
-                    }
-                    MigrationToggle(item.credentialType, listOfNotNull(item.issuer, action).joinToString(" · "), item.id in selected,
-                        !busy && selectable, "wallet.migrationItem." + item.credentialType) { checked -> selected = if (checked) selected + item.id else selected - item.id }
-                }
-                if (historyCount > 0) {
-                    Text(stringResource(Res.string.migration_history_count, historyCount))
-                    if (imp != null) {
-                        MigrationToggle(stringResource(Res.string.migration_history), null, history, !busy, "wallet.migrationHistory") { history = it }
-                    } else {
-                        MigrationToggle(stringResource(Res.string.migration_include_history),
-                            stringResource(Res.string.migration_history_limit), history, !busy,
-                            "wallet.migrationIncludeHistory") { history = it }
+            reviewing -> {
+                if (ex != null && eligible > 0) Text(stringResource(Res.string.migration_include))
+                if (items.isNotEmpty()) WalletSection {
+                    items.forEachIndexed { index, item ->
+                        if (index > 0) SettingsDivider()
+                        val checked = item.id in selected
+                        val selectable = item.action != MigrationAction.Unavailable && (imp != null || item.action == MigrationAction.RestoreFromFile)
+                        val action = when {
+                            item.action == MigrationAction.Unavailable -> unavailable
+                            ex != null -> stringResource(if (checked) Res.string.migration_value else Res.string.migration_reference)
+                            item.action == MigrationAction.RestoreFromFile -> stringResource(Res.string.migration_direct)
+                            else -> stringResource(Res.string.migration_request)
+                        }
+                        val detail = listOfNotNull(item.issuer, action).joinToString(" · ")
+                        val tag = Modifier.testTag("wallet.migrationItem." + item.credentialType)
+                        if (selectable) SettingsToggleRow(item.credentialType, checked, {
+                            selected = if (it) selected + item.id else selected - item.id
+                        }, tag, detail = detail, enabled = !busy)
+                        else ListItem({ Text(item.credentialType) }, tag, supportingContent = { Text(detail) },
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
                     }
                 }
-                if (!hasCredentials && historyCount == 0) {
+                if (count > 0) WalletSection {
+                    SettingsToggleRow(stringResource(if (ex != null) Res.string.migration_include_history else Res.string.migration_history),
+                        history, { history = it }, Modifier.testTag(if (ex != null) "wallet.migrationIncludeHistory" else "wallet.migrationHistory"),
+                        detail = stringResource(Res.string.migration_history_count, count), enabled = !busy)
+                }
+                if (eligible == 0 && count == 0) {
                     Text(stringResource(if (imp != null) Res.string.migration_empty_import else Res.string.migration_empty_export))
-                } else if (imp != null) {
-                    WalletActions(primary = WalletAction(stringResource(Res.string.migration_apply), { runAction {
-                        val receipt = imp.restore(selected.toSet(), withHistory)
-                        restore = receipt
-                        review = null
-                        onRestored?.invoke(WalletImportSummary(
-                            restored = receipt.items.count { it.disposition == MigrationDisposition.Restored },
-                            pending = receipt.items.count { it.disposition == MigrationDisposition.Pending },
-                            history = withHistory,
-                        ))
-                        onChanged()
-                        step = receipt.nextReissuance()
-                    } }, !busy && (selected.isNotEmpty() || withHistory), testTag = "wallet.migrationApply"))
-                } else if (ex != null && (hasCredentials || withHistory)) {
-                    MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass))
+                } else if (ex != null) {
+                    MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass), enabled = hasContent)
                     MigrationPassword(confirmation, { confirmation = it }, stringResource(Res.string.migration_confirm),
-                        confirmation.isNotEmpty() && confirmation != passphrase, tag = "wallet.migrationConfirmation")
-                    WalletActions(primary = WalletAction(stringResource(Res.string.migration_save), { runAction {
-                        val buffer = Buffer()
-                        val chars = passphrase.toCharArray()
-                        passphrase = ""; confirmation = ""
-                        try { ex.export(selected.toSet(), chars, buffer, includeHistory = withHistory) }
-                        finally { chars.fill(0.toChar()) }
-                        picker.save(buffer.readByteArray())
-                    } }, !busy && passphrase.isNotEmpty() && passphrase == confirmation))
+                        confirmation.isNotEmpty() && confirmation != passphrase, tag = "wallet.migrationConfirmation", enabled = hasContent)
                 }
             }
             bytes != null -> {
@@ -194,20 +229,8 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                     file = null; selected = emptyList(); history = false
                 } }, !busy && passphrase.isNotEmpty(), testTag = "wallet.migrationUnlock"))
             }
-            else -> {
-                if (saved) Text(stringResource(Res.string.migration_saved))
-                WalletMigrationMenu(onboarding, !busy && dest != null, onExport = { runAction {
-                    reset(); export = requireNotNull(dest).reviewMigrationExport(); history = true
-                } }, onImport = { error = false; picker.open() })
-                pending.forEach { receipt -> WalletNavigationRow(stringResource(Res.string.migration_resume), {
-                    runAction { restore = receipt; step = receipt.nextReissuance() }
-                }, enabled = !busy) }
-            }
         }
         if (error) SettingsNotice(stringResource(if (step is MigrationReissuanceStep.VisitIssuer) Res.string.migration_issuer_failed else Res.string.migration_failed), error = true)
-        if (detail || onboarding) TextButton(onClick = { if (onboarding) close() else reset() }, enabled = !busy) {
-            Text(stringResource(Res.string.migration_back))
-        }
     }
 }
 
@@ -221,16 +244,28 @@ internal fun WalletMigrationMenu(onboarding: Boolean, enabled: Boolean, onExport
 
 @Composable private fun MigrationPassword(
     value: String, update: (String) -> Unit, label: String,
-    mismatch: Boolean = false, tag: String = "wallet.migrationPassword",
+    mismatch: Boolean = false, tag: String = "wallet.migrationPassword", enabled: Boolean = true,
 ) {
     OutlinedTextField(value, update, Modifier.testTag(tag).fillMaxWidth(), label = { Text(label) }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(), isError = mismatch,
+        enabled = enabled, visualTransformation = PasswordVisualTransformation(), isError = mismatch,
         supportingText = if (mismatch) ({ Text(stringResource(Res.string.migration_mismatch)) }) else null,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
 }
 
-@Composable private fun MigrationToggle(title: String, summary: String?, checked: Boolean, enabled: Boolean, tag: String, change: (Boolean) -> Unit) {
-    ListItem(headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
-        trailingContent = { Checkbox(checked, null, enabled = enabled) },
-        modifier = Modifier.testTag(tag).fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, enabled, role = Role.Checkbox, onValueChange = change))
+@Composable
+private fun MigrationHeader(onboarding: Boolean, back: () -> Unit, busy: Boolean) {
+    WalletScreenHeader(stringResource(if (onboarding) Res.string.migration_import else Res.string.migration_title), leading = {
+        WalletHeaderButton(back, Modifier.testTag(WalletUiTestTags.SettingsBack), enabled = !busy) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.migration_back))
+        }
+    })
+}
+
+@Composable
+internal fun MigrationMenuLayout(onboarding: Boolean, back: () -> Unit, busy: Boolean, body: @Composable ColumnScope.() -> Unit) {
+    Column(if (onboarding) Modifier.fillMaxSize().safeDrawingPadding() else Modifier.fillMaxWidth()) {
+        MigrationHeader(onboarding, back, busy)
+        Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp), content = body)
+    }
 }

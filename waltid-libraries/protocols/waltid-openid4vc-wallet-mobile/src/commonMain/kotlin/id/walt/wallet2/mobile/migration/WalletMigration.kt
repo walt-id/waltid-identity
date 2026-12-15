@@ -150,12 +150,13 @@ internal class WalletMigration(
                 }
             }
             currentCoroutineContext().ensureActive()
-            queries.transaction {
+            val historyResult = queries.transactionWithResult {
                 checkRevision(before.revision)
-                if (restoreHistory) {
-                    for (event in reviewed.history) append(event, imported = true)
+                val history = if (restoreHistory) {
+                    val added = reviewed.history.count { append(it, imported = true) }
                     requireHistoryFits()
-                }
+                    MigrationHistoryResult(added, reviewed.history.size - added)
+                } else null
                 var count = before.records.size
                 var bytes = before.bytes
                 for ((item, write) in writes) {
@@ -174,6 +175,7 @@ internal class WalletMigration(
                             if (stage) "Staged" else write.state.name, credential?.id)
                     }
                 }
+                history
             }
             importing = null
             val completed = finishStaged()
@@ -189,7 +191,7 @@ internal class WalletMigration(
                 }
                 MigrationItemResult(item.display, disposition)
             }
-            MigrationRestore(reviewed.documentId, results, wallet)
+            MigrationRestore(reviewed.documentId, results, wallet, historyResult)
         } } }
         if (credentialsChanged) wallet.notifyCredentialInventoryChanged()
         return restore
@@ -389,11 +391,12 @@ internal class WalletMigration(
         queries.finishOverrideDeletion(id)
     }
 
-    private fun append(event: JsonObject, imported: Boolean) {
+    private fun append(event: JsonObject, imported: Boolean): Boolean {
         val id = event.requiredString("transactionIdentifier")
         val existing = queries.migrationHistoryById(id).executeAsOneOrNull()
         require(existing == null || Json.parseToJsonElement(existing) == event) { "A different history entry already uses this transaction ID" }
         if (existing == null) queries.appendMigrationHistory(id, event.toString(), if (imported) 1 else 0)
+        return existing == null
     }
 
     private fun requireHistoryFits() = queries.migrationHistoryBudget { count, bytes ->

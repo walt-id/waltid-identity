@@ -8,7 +8,14 @@
         <item quantity="other">%1$d Nachweise wiederhergestellt</item>
     </plurals>
     <string name="migration_result_pending">Neuausstellung ausstehend: %1$d</string>
-    <string name="migration_result_history">Transaktionsverlauf wiederhergestellt</string>
+    <string name="migration_result_no_history">Keine neuen Transaktionen</string>
+    <plurals name="migration_result_history">
+        <item quantity="one">%1$d Transaktion hinzugefügt</item>
+        <item quantity="other">%1$d Transaktionen hinzugefügt</item>
+    </plurals>
+    <string name="migration_none">Keine Daten ausgewählt</string>
+    <string name="migration_export_summary">Werte: %1$d · Verweise: %2$d · Transaktionen: %3$d</string>
+    <string name="migration_selection_summary">Ausgewählt: %1$d · Transaktionen: %2$d</string>
     <string name="migration_result_unchanged">Keine neuen Nachweise wiederhergestellt</string>
     <string name="migration_key_notice">Die Wallet-Datei enthält keinen Signaturschlüssel. Wenn du eine Sicherung hast, wähle sie aus, bevor du einen neuen Schlüssel erstellst.</string>
     <string name="migration_export">Wallet-Daten exportieren</string>
