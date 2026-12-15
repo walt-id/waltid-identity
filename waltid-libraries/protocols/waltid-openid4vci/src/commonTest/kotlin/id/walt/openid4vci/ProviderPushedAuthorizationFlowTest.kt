@@ -45,6 +45,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import id.walt.openid4vci.core.PushedAuthorizationConfig
@@ -462,6 +463,7 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, result.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_CLIENT_MISMATCH, result.reason)
         assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(mapOf(
             "client_id" to listOf("original-client"), "request_uri" to listOf(pushedResponse.requestUri),
         )))
@@ -481,6 +483,7 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, result.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.OTHER, result.reason)
     }
 
     @Test
@@ -542,6 +545,7 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, result.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUEST_UNAVAILABLE, result.reason)
     }
 
     @Test
@@ -572,6 +576,7 @@ class ProviderPushedAuthorizationFlowTest {
             provider.createAuthorizationRequest(parameters)
         )
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, directAuthorize.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUIRED, directAuthorize.reason)
 
         val pushedResponse = pushAuthorizationRequest(provider, parameters)
         val authorizeRequest = assertIs<AuthorizationRequestResult.Success>(
@@ -584,6 +589,30 @@ class ProviderPushedAuthorizationFlowTest {
         ).request
 
         assertEquals(parameters, authorizeRequest.requestForm)
+    }
+
+    @Test
+    fun `an OAuth error description does not authorize a redirect`() = runTest {
+        val parameters = validPushedParameters() + ("request_uri" to listOf("urn:ietf:params:oauth:request_uri:other-client"))
+        val error = OAuthError(
+            OAuthErrorCodes.INVALID_REQUEST,
+            "client_id mismatch between pushed and authorization requests",
+        )
+        val provider = buildOAuth2Provider(createTestConfig().copy(
+            registeredParErrorCallbacks = mapOf("demo-client" to parameters.getValue("redirect_uri").single()),
+        ))
+
+        assertEquals(400, provider.writeAuthorizationError(parameters, AuthorizationRequestResult.Failure(error)).status)
+        val response = provider.writeAuthorizationError(
+            parameters,
+            AuthorizationRequestResult.Failure(
+                error.copy(description = "The pushed request belongs to a different client"),
+                AuthorizationRequestResult.Failure.Reason.PAR_CLIENT_MISMATCH,
+            ),
+        )
+        assertEquals(302, response.status)
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.parameters["error"])
+        assertNull(response.parameters["state"])
     }
 
     @Test

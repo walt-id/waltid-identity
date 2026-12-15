@@ -63,6 +63,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
+import io.ktor.http.Url
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
@@ -151,6 +152,34 @@ class Issuer2PARRouteTest {
         }
 
     @Test
+    fun `authorize without PAR redirects an error only to the exact registered callback`() {
+        val callback = "https://wallet.example/callback"
+        val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf("test-client" to callback))
+        testParApplication(serviceConfig = config) { client ->
+            suspend fun authorize(
+                clientId: String = "test-client",
+                uri: String = callback,
+                extra: HttpRequestBuilder.() -> Unit = {},
+            ) = client.get("/openid4vci/authorize") {
+                parameter("client_id", clientId)
+                parameter("response_type", "code")
+                parameter("redirect_uri", uri)
+                parameter("state", "untrusted-state")
+                extra()
+            }
+
+            authorize().assertRegisteredAuthorizationError(OAuthErrorCodes.INVALID_REQUEST, callback)
+            authorize(clientId = "unknown-client").assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            authorize(uri = "$callback/other").assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            authorize(uri = "https://wallet.example:443/callback").assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            authorize { parameter("client_id", "test-client") }.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            authorize { parameter("redirect_uri", callback) }.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            authorize { parameter("request_uri", "") }.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            authorize { parameter("request", "unverified") }.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+        }
+    }
+
+    @Test
     fun `authorize with another client's request URI returns a local error and leaves PAR pending`() {
         val repository = InMemoryPARRepository()
         testParApplication(serviceConfig = requiredParConfig(), parRepository = repository) { client ->
@@ -166,6 +195,33 @@ class Issuer2PARRouteTest {
             response.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
             val requestId = assertNotNull(PushedAuthorizationResponse.extractRequestId(requestUri))
             val pending = assertNotNull(repository.get(requestId, Clock.System.now()))
+            assertEquals("test-client", pending.clientId)
+            assertEquals("state123", pending.authorizationRequest.state)
+        }
+    }
+
+    @Test
+    fun `wrong-client PAR rejection can use only the independently registered callback`() {
+        val originalCallback = "https://wallet.example/callback"
+        val otherCallback = "https://other-wallet.example/callback"
+        val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf(
+            "test-client" to originalCallback,
+            "different-client" to otherCallback,
+        ))
+        val repository = InMemoryPARRepository()
+        testParApplication(serviceConfig = config, parRepository = repository) { client ->
+            val requestUri = client.pushRequestUri()
+            suspend fun authorize(callback: String) = client.get("/openid4vci/authorize") {
+                parameter("client_id", "different-client")
+                parameter("request_uri", requestUri)
+                parameter("redirect_uri", callback)
+                parameter("state", "browser-state")
+            }
+
+            authorize(originalCallback).assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            authorize(otherCallback).assertRegisteredAuthorizationError(OAuthErrorCodes.INVALID_REQUEST, otherCallback)
+            val id = assertNotNull(PushedAuthorizationResponse.extractRequestId(requestUri))
+            val pending = assertNotNull(repository.get(id, Clock.System.now()))
             assertEquals("test-client", pending.clientId)
             assertEquals("state123", pending.authorizationRequest.state)
         }
@@ -205,6 +261,37 @@ class Issuer2PARRouteTest {
             }
 
             response.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST_URI)
+        }
+    }
+
+    @Test
+    fun `expired and consumed PAR references remain unusable with a registered callback`() {
+        val callback = "https://wallet.example/callback"
+        val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf("test-client" to callback))
+        val repository = InMemoryPARRepository(loginLifetime = 90.seconds)
+        testParApplication(serviceConfig = config, parRepository = repository) { client ->
+            suspend fun authorize(uri: String, redirect: String = callback) = client.get("/openid4vci/authorize") {
+                parameter("client_id", "test-client")
+                parameter("request_uri", uri)
+                parameter("redirect_uri", redirect)
+                parameter("state", "browser-state")
+            }
+
+            val expired = client.pushRequestUri()
+            val expiredId = assertNotNull(PushedAuthorizationResponse.extractRequestId(expired))
+            val now = Clock.System.now()
+            val record = assertIs<DefaultPARRecord>(repository.consume(expiredId, now))
+            repository.save(record.copy(createdAt = now - 2.seconds, expiresAt = now - 1.seconds))
+            authorize(expired).assertRegisteredAuthorizationError(OAuthErrorCodes.INVALID_REQUEST_URI, callback)
+            assertNull(repository.get(expiredId, Clock.System.now()))
+            assertNotNull(repository.consume(expiredId, Clock.System.now()), "Pending login can still claim the record")
+
+            val consumed = client.pushRequestUri()
+            val consumedId = assertNotNull(PushedAuthorizationResponse.extractRequestId(consumed))
+            assertNotNull(repository.consume(consumedId, Clock.System.now()))
+            authorize(consumed).assertRegisteredAuthorizationError(OAuthErrorCodes.INVALID_REQUEST_URI, callback)
+            authorize(consumed, "https://wallet.example/unregistered").assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST_URI)
+            assertNull(repository.consume(consumedId, Clock.System.now()))
         }
     }
 
@@ -742,6 +829,17 @@ class Issuer2PARRouteTest {
         val payload = body<JsonObject>()
         assertEquals(expectedError, payload["error"]?.jsonPrimitive?.content)
         assertTrue(payload.keys.all { it == "error" || it == "error_description" })
+    }
+
+    private fun HttpResponse.assertRegisteredAuthorizationError(expectedError: String, expectedCallback: String) {
+        assertEquals(HttpStatusCode.Found, status)
+        assertEquals("no-store", headers[HttpHeaders.CacheControl])
+        val location = assertNotNull(headers[HttpHeaders.Location])
+        assertEquals(expectedCallback, location.substringBefore('?'))
+        val parameters = Url(location).parameters
+        assertEquals(expectedError, parameters["error"])
+        assertEquals("http://localhost/openid4vci", parameters["iss"])
+        assertEquals(setOf("error", "error_description", "iss"), parameters.names())
     }
 
     private suspend fun HttpClient.postParAndCaptureEvent(

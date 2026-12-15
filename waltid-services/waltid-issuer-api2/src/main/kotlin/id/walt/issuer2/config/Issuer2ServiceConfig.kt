@@ -14,6 +14,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
 import kotlinx.coroutines.runBlocking
+import java.net.URI
 
 internal val issuer2MdocValidityPolicy = MdocValidityPolicy(roundTimestampFunctions = true)
 
@@ -41,6 +42,8 @@ data class Issuer2ServiceConfig(
     val authorizationCodeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
     /** Public distribution points for complete, CA-signed certificate revocation lists. */
     val crlDistribution: CrlDistributionConfig? = null,
+    /** Issuer-managed client IDs and their exact HTTPS callbacks for errors from rejected PAR authorization visits. */
+    val registeredParErrorCallbacks: Map<String, String> = emptyMap(),
 ) : WaltConfig() {
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(
@@ -75,6 +78,19 @@ data class Issuer2ServiceConfig(
     )
 
     init {
+        require(registeredParErrorCallbacks.isEmpty() || enforcePushedAuthorizationRequests) {
+            "registeredParErrorCallbacks requires enforcePushedAuthorizationRequests"
+        }
+        registeredParErrorCallbacks.forEach { (clientId, callback) ->
+            require(clientId.isNotBlank()) { "registeredParErrorCallbacks requires a non-blank client ID" }
+            val uri = runCatching { URI(callback) }.getOrNull()
+            require(uri?.scheme.equals("https", ignoreCase = true) && uri?.host != null &&
+                uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
+                (uri.port == -1 || uri.port in 1..65535)
+            ) {
+                "registeredParErrorCallbacks requires an absolute HTTPS URI without user info, a query, or a fragment"
+            }
+        }
         AuthorizationCodeConfig.requireValidLifetime(authorizationCodeLifetimeSeconds)
         credentialEncryptionKey?.let(CredentialEncryptionKeyConfig::validate)
     }

@@ -88,6 +88,8 @@ data class OAuth2ProviderConfig(
     /** Token endpoint proof policy for the issuer serving this request. */
     val requireDpop: suspend () -> Boolean = { false },
     val authorizationCodeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
+    /** Issuer-provisioned callbacks keyed by client ID, for errors from rejected PAR authorization visits. */
+    val registeredParErrorCallbacks: Map<String, String> = emptyMap(),
 )
 
 data class PushedAuthorizationConfig(

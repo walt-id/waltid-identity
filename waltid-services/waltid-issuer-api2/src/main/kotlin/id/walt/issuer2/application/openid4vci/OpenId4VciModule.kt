@@ -225,6 +225,7 @@ data class OpenId4VciModule(
                         repository = parRepository,
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
+                    registeredParErrorCallbacks = config.registeredParErrorCallbacks,
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
                         config, attestationChallengeService, attestationTrustEvaluator, proofReplayRepository,
                     ),

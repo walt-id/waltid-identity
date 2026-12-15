@@ -958,9 +958,23 @@ The wallet can reopen a valid URI before completing login. Each visit has its ow
 The first approval or explicit denial consumes the reference across all visits.
 Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
 
-If a wallet skips required PAR, presents an expired or consumed `request_uri`, or uses
-another client's reference, `/authorize` returns a local HTTP 400 OAuth error. These
-requests have no validated wallet callback. A wallet can start again with a fresh PAR.
+By default, if a wallet skips required PAR, presents an expired or consumed `request_uri`,
+or uses another client's reference, `/authorize` returns a local HTTP 400 OAuth error.
+
+An operator can opt into error redirects by provisioning callbacks in `issuer-service.conf`.
+
+```hocon
+enforcePushedAuthorizationRequests = true
+registeredParErrorCallbacks {
+  "example-wallet" = "https://wallet.example/callback"
+}
+```
+
+In these rejection cases, the issuer redirects only when the request supplies exactly
+one `client_id` and one `redirect_uri` that match a registration. The error carries
+no browser-supplied state. A wrong-client request can use only its own registration.
+Missing or mismatching registrations produce a local HTTP 400. Register absolute HTTPS
+URIs without user info, queries or fragments. Wallets can retry by starting a fresh PAR flow.
 
 When upgrading replicas that share Redis, stop the old replicas from writing PARs and
 drain them from authorization, callback, and session traffic. Before accepting browser
