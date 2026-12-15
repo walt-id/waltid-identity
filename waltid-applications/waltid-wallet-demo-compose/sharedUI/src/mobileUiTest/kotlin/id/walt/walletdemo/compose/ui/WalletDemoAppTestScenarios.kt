@@ -149,22 +149,25 @@ class WalletDemoAppTestScenarios(
         memory.setBiometricUnlockEnabled(true)
         val store = object : DemoPinStore by memory { override fun hasPin() = true }
         val gate = CompletableDeferred<DemoBiometricResult>()
-        var prompts = 0
+        val prompts = MutableStateFlow(0)
         val biometrics = object : DemoBiometricAuthenticator {
             override fun availability() = DemoBiometricAvailability.Available
-            override suspend fun authenticate(reason: String): DemoBiometricResult { prompts++; return gate.await() }
+            override suspend fun authenticate(reason: String): DemoBiometricResult { prompts.value++; return gate.await() }
         }
         val controller = WalletDemoController(WalletUiTestWallet(), store, biometrics)
         setWalletContent { WalletDemoApp(controller) }
-        waitUntil { prompts == 1 }
+        waitUntil { prompts.value == 1 }
         onNodeWithTag(WalletUiTestTags.PinInput).assert(isFocused().not()).assertIsNotEnabled()
         gate.complete(DemoBiometricResult.Failed)
-        waitUntil { !controller.state.value.isAuthenticating }
-        waitForIdle()
+        // Focus is requested on a later frame after the biometric prompt closes.
+        val focusedPin = hasTestTag(WalletUiTestTags.PinInput) and isEnabled() and isFocused()
+        waitUntil(timeoutMillis = 5_000) {
+            !controller.state.value.isAuthenticating && onAllNodes(focusedPin).fetchSemanticsNodes().size == 1
+        }
         onNodeWithTag(WalletUiTestTags.PinInput).assertIsFocused().assertIsEnabled()
         controller.handleApplicationForegrounded()
         waitForIdle()
-        assertEquals(1, prompts)
+        assertEquals(1, prompts.value)
     }
 
     fun pinSetupRequiresFourDigitsAndMatchingConfirmation() = runComposeUiTest {

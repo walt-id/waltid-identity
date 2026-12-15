@@ -33,6 +33,7 @@ class EtsiWalletProviderX509CertificateProfileTest {
                 subjectDn = "CN=Example Wallet Provider,O=Walt.id,OrganizationIdentifier=VATAT-U12345678,C=AT",
                 certificatePolicyOids = listOf("0.4.0.194112.1.2"),
                 caIssuerUri = "https://ca.example.com/root.crt",
+                ocspResponderUri = "https://ca.example.com/ocsp",
             )
         }
 
@@ -56,6 +57,7 @@ class EtsiWalletProviderX509CertificateProfileTest {
                 subjectDn = "CN=Example PID Provider,O=Walt.id,OrganizationIdentifier=VATAT-U12345678,C=AT",
                 certificatePolicyOids = listOf("0.4.0.194112.1.1"),
                 caIssuerUri = "https://ca.example.com/root.crt",
+                ocspResponderUri = "https://ca.example.com/ocsp",
             )
         }
 
