@@ -595,12 +595,20 @@ class ProviderPushedAuthorizationFlowTest {
     fun `PAR error response uses the callback verified during request resolution`() = runTest {
         val parameters = validPushedParameters() + ("state" to listOf("browser-state"))
         val callback = parameters.getValue("redirect_uri").single()
+        val lookups = mutableListOf<String>()
+        val validator = DefaultAuthorizationRequestValidator(
+            registeredRedirectUriResolver = { clientId ->
+                lookups.add(clientId)
+                callback.takeIf { clientId == "demo-client" }
+            },
+        )
         val provider = buildOAuth2Provider(createTestConfig().copy(
+            authorizationRequestValidator = validator,
+            issuerStateValidator = { _, _ -> null },
             pushedAuthorizationConfig = PushedAuthorizationConfig(
                 repository = InMemoryPARRepository(),
                 enforcePushedAuthorizationRequests = { true },
             ),
-            registeredParErrorCallback = { clientId -> callback.takeIf { clientId == "demo-client" } },
         ))
 
         val rejected = assertIs<AuthorizationRequestResult.Failure>(
@@ -619,6 +627,7 @@ class ProviderPushedAuthorizationFlowTest {
         assertEquals(callback, response.redirectUri?.substringBefore('?'))
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.parameters["error"])
         assertNull(response.parameters["state"])
+        assertEquals(listOf("demo-client", "demo-client"), lookups)
     }
 
     @Test

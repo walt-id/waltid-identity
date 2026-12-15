@@ -6,11 +6,23 @@ import id.walt.openid4vci.ResponseType
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
+import id.walt.openid4vci.resolvers.RegisteredRedirectUriResolver
 import kotlinx.serialization.SerializationException
+import kotlin.jvm.JvmOverloads
 
 class DefaultAuthorizationRequestValidator(
     private val issuerStateValidator: IssuerStateValidator? = null,
+    private val registeredRedirectUriResolver: RegisteredRedirectUriResolver?,
 ) : AuthorizationRequestValidator {
+
+    @JvmOverloads
+    constructor(issuerStateValidator: IssuerStateValidator? = null) : this(issuerStateValidator, null)
+
+    internal fun withIssuerStateValidator(validator: IssuerStateValidator) =
+        DefaultAuthorizationRequestValidator(validator, registeredRedirectUriResolver)
+
+    override fun resolveRegisteredRedirectUri(clientId: String): String? =
+        registeredRedirectUriResolver?.resolve(clientId)
 
     override fun validate(parameters: Map<String, List<String>>): AuthorizationRequestResult {
         return try {

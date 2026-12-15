@@ -5,11 +5,12 @@ import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult.Failure
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
+import id.walt.openid4vci.validation.AuthorizationRequestValidator
 import kotlin.time.Clock
 
 internal class PushedAuthorizationRequestResolver(
     private val config: PushedAuthorizationConfig?,
-    private val registeredCallback: suspend (clientId: String) -> String?,
+    private val validator: AuthorizationRequestValidator,
 ) {
     sealed interface Resolution {
         data object Direct : Resolution
@@ -72,11 +73,11 @@ internal class PushedAuthorizationRequestResolver(
         return Resolution.Pushed(requestId, entry.authorizationRequest)
     }
 
-    private suspend fun registeredRedirect(parameters: Map<String, List<String>>): Failure.RegisteredRedirect? {
+    private fun registeredRedirect(parameters: Map<String, List<String>>): Failure.RegisteredRedirect? {
         if ("request" in parameters) return null
         val clientId = parameters["client_id"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
         val supplied = parameters["redirect_uri"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
-        val registered = registeredCallback(clientId) ?: return null
+        val registered = validator.resolveRegisteredRedirectUri(clientId) ?: return null
         return if (registered == supplied) Failure.RegisteredRedirect(registered) else null
     }
 

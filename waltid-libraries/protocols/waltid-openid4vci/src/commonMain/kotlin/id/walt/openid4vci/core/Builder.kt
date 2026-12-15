@@ -87,9 +87,8 @@ private fun applyIssuerStateValidator(config: OAuth2ProviderConfig): OAuth2Provi
         config.authorizationRequestValidator is DefaultAuthorizationRequestValidator
     ) {
         config.copy(
-            authorizationRequestValidator = DefaultAuthorizationRequestValidator(
-                issuerStateValidator = config.issuerStateValidator,
-            ),
+            authorizationRequestValidator = config.authorizationRequestValidator
+                .withIssuerStateValidator(config.issuerStateValidator),
         )
     } else {
         config

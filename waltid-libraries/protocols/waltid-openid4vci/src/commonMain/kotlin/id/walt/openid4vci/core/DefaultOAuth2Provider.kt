@@ -139,7 +139,7 @@ class DefaultOAuth2Provider(
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
     private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
     private val pushedAuthorizationRequestResolver = PushedAuthorizationRequestResolver(
-        config.pushedAuthorizationConfig, config.registeredParErrorCallback,
+        config.pushedAuthorizationConfig, config.authorizationRequestValidator,
     )
 
     override suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =

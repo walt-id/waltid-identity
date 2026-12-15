@@ -15,6 +15,9 @@ import id.walt.openid4vci.requests.notification.NotificationRequestValidationRes
  */
 fun interface AuthorizationRequestValidator {
     fun validate(parameters: Map<String, List<String>>): AuthorizationRequestResult
+
+    /** Return a trusted, issuer-registered callback for PAR errors, or null to reject locally. */
+    fun resolveRegisteredRedirectUri(clientId: String): String? = null
 }
 
 fun interface AccessTokenRequestValidator {

@@ -203,7 +203,9 @@ data class OpenId4VciModule(
                     authorizationServerIssuer = config.openId4VciBaseUrl(),
                     pkceServiceConfig = pkceServiceConfig,
                     authorizationCodeConfig = AuthorizationCodeConfig { config.authorizationCodeLifetimeSeconds },
-                    authorizationRequestValidator = DefaultAuthorizationRequestValidator(),
+                    authorizationRequestValidator = DefaultAuthorizationRequestValidator(
+                        registeredRedirectUriResolver = registeredParErrorCallbacks::get,
+                    ),
                     authorizationEndpointHandlers = AuthorizationEndpointHandlers(),
                     tokenEndpointHandlers = TokenEndpointHandlers(),
                     credentialEndpointHandlers = CredentialEndpointHandlers().apply {
@@ -226,7 +228,6 @@ data class OpenId4VciModule(
                         repository = parRepository,
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
-                    registeredParErrorCallback = { clientId -> registeredParErrorCallbacks[clientId] },
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
                         config, attestationChallengeService, attestationTrustEvaluator, proofReplayRepository,
                     ),
