@@ -1277,6 +1277,7 @@ object WalletPresentationHandler {
      * Rejects a presentation by re-resolving [RejectPresentationByRequestUrlRequest.requestUrl].
      * No preview handle or server-side session is required.
      */
+    @OptIn(ExperimentalVersionOverloading::class)
     suspend fun rejectPresentationByRequestUrl(
         request: RejectPresentationByRequestUrlRequest,
         onEvent: suspend (WalletSessionEvent) -> Unit = {},
@@ -1284,7 +1285,7 @@ object WalletPresentationHandler {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy =
             AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
-        wallet: Wallet? = null,
+        @IntroducedAt("2") wallet: Wallet? = null,
     ): WalletPresentResult {
         val initial = declinedRequest(null)
         wallet?.history?.record(initial)

@@ -71,11 +71,17 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         tapAfterScrolling(forward)
         let activity = element("ActivityListView")
         XCTAssertTrue(activity.waitForExistence(timeout: 10), app.debugDescription)
-        // Drag from the header of the activity sheet, whether full height or compact.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: activity.frame.minY > app.frame.midY ? 0.64 : 0.17))
-        start.press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
-        XCTAssertTrue(activity.waitForNonExistence(timeout: 8))
         let cancelled = element("history.cancelReport")
+        // UIKit uses a compact popover or a full sheet inside the SwiftUI presentation.
+        func dragDown(from y: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+                .press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
+        }
+        let compact = activity.frame.minY > app.frame.midY
+        dragDown(from: compact ? 0.64 : 0.47)
+        if !compact && !activity.waitForNonExistence(timeout: 3) && !cancelled.isHittable {
+            dragDown(from: 0.17)
+        }
         if cancelled.waitForExistence(timeout: 2), cancelled.isHittable { tapAfterScrolling(cancelled) }
         XCTAssertTrue(report.waitForExistence(timeout: 10), app.debugDescription)
         let delete = element("history.delete")
