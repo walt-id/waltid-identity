@@ -125,6 +125,45 @@ class WalletMigrationUiTest {
             while (fixture("counts").getValue("verified").jsonPrimitive.int == verified &&
                 android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(200)
             assertEquals(verified + 1, fixture("counts").getValue("verified").jsonPrimitive.int)
+
+            // The reissued PID can now answer a signed request. Withhold the optional birth date.
+            WalletComposeE2EHelper.launch(context)
+            if (device.wait(Until.hasObject(By.res("wallet.pinInput")), 3_000)) WalletComposeE2EHelper.unlock(device)
+            val request = fixture("history/presentation")
+            WalletComposeE2EHelper.sendDeepLink(context, request.getValue("request").jsonPrimitive.content)
+            tagged("wallet.presentationSubmitButton")
+            val optional = By.res(java.util.regex.Pattern.compile("wallet[.]presentationDisclosureToggle[.].+"))
+            with(WalletComposeE2EHelper) {
+                while (!device.hasObject(optional) && device.scrollDown()) { /* reveal optional claims */ }
+            }
+            val birthDate = requireNotNull(device.wait(Until.findObject(optional), 5_000))
+            if (birthDate.isChecked) birthDate.click()
+            tagged("wallet.presentationSubmitButton").click()
+            val result = "history/result/" + request.getValue("state").jsonPrimitive.content
+            val timeout = android.os.SystemClock.elapsedRealtime() + 30_000
+            var received: List<String>
+            do {
+                android.os.SystemClock.sleep(250)
+                received = fixture(result)["fields"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
+            } while (received.isEmpty() && android.os.SystemClock.elapsedRealtime() < timeout)
+            assertEquals(setOf("age_over_18", "given_name", "family_name"), received.toSet())
+
+            WalletComposeE2EHelper.relaunchAndUnlock(context, device)
+            tagged("wallet.transactionHistory").click()
+            tagged("history.filter").click()
+            requireNotNull(device.wait(Until.findObject(By.text("Sharing")), 5_000)).click()
+            val row = By.res(java.util.regex.Pattern.compile("history[.]row[.].+"))
+            requireNotNull(device.wait(Until.findObject(row), 10_000)).click()
+            assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic History Verifier")), 10_000))
+            WalletGalleryEvidence.capture(device, "android-history-sharing")
+            tagged("history.prepareReport").click()
+            tagged("history.signedData").click()
+            WalletGalleryEvidence.capture(device, "android-history-report")
+            tagged("history.cancelReport").click()
+            tagged("history.delete").click()
+            assertTrue(device.wait(Until.hasObject(By.text("Delete this entry?")), 5_000))
+            requireNotNull(device.findObject(By.text("Delete entry"))).click()
+            assertTrue(device.wait(Until.gone(By.textContains("Synthetic History Verifier")), 10_000))
         } finally { resolver.delete(uri, null, null) }
     }
 }

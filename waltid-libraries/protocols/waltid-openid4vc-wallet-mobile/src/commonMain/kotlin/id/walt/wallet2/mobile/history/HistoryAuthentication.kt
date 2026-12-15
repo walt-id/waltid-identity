@@ -3,7 +3,7 @@ package id.walt.wallet2.mobile.history
 import id.walt.wallet2.history.*
 import kotlinx.serialization.json.*
 import org.kotlincrypto.macs.hmac.sha2.HmacSHA256
-import kotlin.time.Instant
+import id.walt.wallet2.mobile.migration.migrationDetails
 import kotlinx.coroutines.CancellationException
 import org.kotlincrypto.hash.sha2.SHA256
 
@@ -56,12 +56,12 @@ internal class HistoryAuthentication(walletId: String, databaseKey: ByteArray) {
         val json = Json.parseToJsonElement(row.record).jsonObject
         fun field(name: String) = (json[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (field("transactionIdentifier") != row.id) throw HistoryIntegrityFailure(row.id)
-        val time = field("time")?.let { runCatching { Instant.parse(it) }.getOrNull()?.toString() }
+        val time = field("time")
         val provenance = when {
             row.imported == 1L -> HistoryProvenance.Imported
             else -> HistoryProvenance.Wallet
         }
-        val facts = if (json["walletHistoryVersion"] == JsonPrimitive(1)) json["walletHistory"]?.let {
+        val facts = if (field("transactionType") == "OtherTransaction" && json["walletHistoryVersion"] == JsonPrimitive(1)) json["walletHistory"]?.let {
             if (provenance == HistoryProvenance.Imported) runCatching { Json.decodeFromJsonElement<HistoryFacts>(it) }.getOrNull()
             else Json.decodeFromJsonElement<HistoryFacts>(it)
         } else null
@@ -73,38 +73,39 @@ internal class HistoryAuthentication(walletId: String, databaseKey: ByteArray) {
                 "CredentialDeletion", "Presentation", "DPAReport",
             )
         } ?: portableType
+        val source = if (facts == null) runCatching { json.migrationDetails(portableType).second }.getOrNull() else null
         return HistoryEntry(row.id, time, kind,
             field("transactionResult")?.takeIf { it in setOf("Completed", "NotCompleted") } ?: "Unknown",
-            provenance, facts, links ?: HistoryLinks(), if (facts == null) recordedDetails(portableType, json) else emptyList())
+            provenance, if (row.imported == 1L) facts?.portableFacts(kind) else facts, links ?: HistoryLinks(),
+            source?.let(::recordedDetails).orEmpty(), source?.takeIf {
+                kind in setOf("Presentation", "W2WPresentation", "W2WPresentationRequest", "PseudonymPresentation")
+            }?.let(::recordedPresentation))
     }
 }
 
 /** Whitelisted TS10 facts are display values. Imported strings never become navigation or sharing destinations. */
-private fun recordedDetails(type: String, document: JsonObject): List<HistoryDetailRow> {
-    val field = when (type) {
-        "Presentation" -> "presentation"
-        "W2WPresentationRequest" -> "w2wPresentationRequest"
-        "W2WPresentation" -> "w2wPresentation"
-        "CredentialIssuance", "CredentialReissuance" -> "credentialIssuance"
-        "CredentialDeletion" -> "credentialDeletion"
-        "PseudonymGeneration" -> "pseudonymGeneration"
-        "PseudonymDeletion" -> "pseudonymDeletion"
-        "PseudonymPresentation" -> "pseudonymousAuthentication"
-        "CertificateIssuance" -> "certificateIssuance"
-        "CertificateDeletion" -> "certificateDeletion"
-        "SigningSealing" -> "signingSealing"
-        "DataDeletionRequest" -> "dataDeletionRequest"
-        "DPAReport" -> "dpaReport"
-        "OtherTransaction" -> "otherTransaction"
-        else -> return emptyList()
+private fun text(value: JsonElement?): String? {
+    val primitive = value as? JsonPrimitive ?: (value as? JsonObject)?.get("content") as? JsonPrimitive
+    return primitive?.takeIf { it.isString }?.content?.takeIf {
+        it.length in 1..256 && it.none(Char::isISOControl)
     }
-    val detail = document[field] as? JsonObject ?: return emptyList()
-    fun text(value: JsonElement?): String? {
-        val primitive = value as? JsonPrimitive ?: (value as? JsonObject)?.get("content") as? JsonPrimitive
-        return primitive?.takeIf { it.isString }?.content?.takeIf {
-            it.length in 1..256 && it.none(Char::isISOControl)
+}
+
+private fun recordedPresentation(detail: JsonObject): RecordedPresentation {
+    fun claims(key: String) = buildList {
+        (detail[key] as? JsonArray)?.take(32)?.filterIsInstance<JsonObject>()?.forEach { item ->
+            val credential = text(item["credentialIdentifier"]) ?: return@forEach
+            (item["claims"] as? JsonArray)?.take(32)?.mapNotNull(::text)?.forEach {
+                add(HistoryClaim(credential, listOf(it)))
+            }
         }
     }
+    val party = detail["interactingPartyName"]
+    return RecordedPresentation((party as? JsonArray ?: listOfNotNull(party)).take(32).mapNotNull(::text),
+        claims("listOfClaimsRequested"), claims("listOfClaimsPresented"))
+}
+
+private fun recordedDetails(detail: JsonObject): List<HistoryDetailRow> {
     return buildList {
         fun values(label: String, value: JsonElement?) {
             val items = value as? JsonArray ?: listOfNotNull(value)
@@ -113,7 +114,6 @@ private fun recordedDetails(type: String, document: JsonObject): List<HistoryDet
         fun count(label: String, key: String) {
             (detail[key] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }?.let { add(HistoryDetailRow(label, it.toString())) }
         }
-        values("Recorded party name", detail["interactingPartyName"])
         values("Credential type", detail["credentialIdentifier"])
         values("Issuer", detail["credentialIssuerName"])
         values("Certificate issuer", detail["certificateIssuerName"])
@@ -126,13 +126,10 @@ private fun recordedDetails(type: String, document: JsonObject): List<HistoryDet
         values("Recorded reason", detail["reasonOfNoncompletion"])
         count("Requested copies", "credentialNumberRequested")
         count("Issued copies", "credentialNumberIssued")
-        for ((key, label) in mapOf("listOfClaimsRequested" to "Requested", "listOfClaimsPresented" to
-            if (type == "W2WPresentationRequest") "Received" else "Shared", "listOfClaims" to "Erasure requested")) {
-            (detail[key] as? JsonArray)?.take(32)?.filterIsInstance<JsonObject>()?.forEach { item ->
-                val credential = text(item["credentialIdentifier"]) ?: return@forEach
-                (item["claims"] as? JsonArray)?.take(32)?.mapNotNull(::text)?.forEach {
-                    add(HistoryDetailRow(label, credential + " · " + it))
-                }
+        (detail["listOfClaims"] as? JsonArray)?.take(32)?.filterIsInstance<JsonObject>()?.forEach { item ->
+            val credential = text(item["credentialIdentifier"]) ?: return@forEach
+            (item["claims"] as? JsonArray)?.take(32)?.mapNotNull(::text)?.forEach {
+                add(HistoryDetailRow("Erasure requested", credential + " · " + it))
             }
         }
     }

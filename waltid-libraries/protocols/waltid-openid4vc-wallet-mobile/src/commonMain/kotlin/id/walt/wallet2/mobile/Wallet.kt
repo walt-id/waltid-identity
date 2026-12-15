@@ -216,23 +216,20 @@ public class Wallet internal constructor(
         migration.pending(this)
     }
 
-    /** Reads retained TS10 transactions from the wallet's encrypted log. */
-    public suspend fun transactionHistory(): List<JsonObject> = lifecycle.use { retainedHistory.integrityChecked { migration.history() } }
-
-    /** Returns up to 512 events, in commit order, following the given transaction identifier (exclusive). */
-    public suspend fun transactionHistoryPage(afterTransactionId: String? = null, limit: Int = 64): List<JsonObject> =
-        lifecycle.use { retainedHistory.integrityChecked { migration.historyPage(afterTransactionId, limit) } }
+    internal suspend fun transactionHistory(): List<JsonObject> = lifecycle.use {
+        retainedHistory.integrityChecked { migration.history() }
+    }
 
     internal val retainedHistory: id.walt.wallet2.mobile.history.ProtectedWalletHistory get() = migration.log
 
-    /** Reads one page in newest-recorded order, applying the filter before counting the page. */
-    public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): id.walt.wallet2.history.HistoryPage =
+    /** Returns the newest entries first. Reuse the cursor only with this wallet and type. The limit is 1 to 100. */
+    public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): HistoryPage =
         lifecycle.use { retainedHistory.integrityChecked { retainedHistory.page(type, cursor, limit) } }
 
-    /** Opens passive details in this wallet. */
-    public suspend fun historyEntry(id: String): id.walt.wallet2.history.HistoryEntry? = lifecycle.use { retainedHistory.integrityChecked { retainedHistory.get(id) } }
+    /** Reads the recorded decision offline, or returns null if the entry is gone. */
+    public suspend fun historyEntry(id: String): HistoryEntry? = lifecycle.use { retainedHistory.integrityChecked { retainedHistory.get(id) } }
 
-    /** Deletes the selected local record and its links. Future exports omit the entry. */
+    /** Erases one entry and prevents reimport into this wallet. Returns false if the entry was absent. */
     public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use {
         WalletPresentationHandler.eraseInactiveHistory(wallet, id) { retainedHistory.purge(id) }
     }
@@ -243,12 +240,12 @@ public class Wallet internal constructor(
     public suspend fun prepareHistoryReport(id: String): WalletReceipt = lifecycle.use {
         reportMutex.withLock {
             val entry = requireNotNull(retainedHistory.integrityChecked { retainedHistory.get(id) }) { "History entry unavailable" }
-            require(entry.reportable && entry.provenance != HistoryProvenance.Legacy)
+            require(entry.reportable)
             val receipt = WalletReceiptSigner.sign(entry, requireNotNull(receiptKey).invoke())
-            val report = WalletHistoryEvent(type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
+            val report = WalletHistoryEvent(id = receipt.reportId, type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
                 links = HistoryLinks(relatedId = id))
             retainedHistory.integrityChecked { migration.log.recordPreparedReport(entry, report) }
-            receipt.copy(reportId = report.id)
+            receipt
         }
     }
 
@@ -258,20 +255,23 @@ public class Wallet internal constructor(
     }
 
     /** Records an explicitly initiated OS handoff or an observed cancellation. Neither establishes DPA delivery. */
-    public suspend fun recordReportHandoff(reportId: String, cancelled: Boolean): Unit = lifecycle.use {
+    public suspend fun recordReportHandoff(reportId: String, handoff: ReportHandoff): Unit = lifecycle.use {
         reportMutex.withLock {
             val current = requireNotNull(migration.log.get(reportId))
-            require(current.type == "DPAReport" && current.provenance == id.walt.wallet2.history.HistoryProvenance.Wallet)
+            require(current.type == "DPAReport" && current.provenance == HistoryProvenance.Wallet)
             val facts = requireNotNull(current.facts)
-            val outcome = if (cancelled) HistoryOutcome.Cancelled else HistoryOutcome.HandoffStarted
+            val outcome = when (handoff) {
+                ReportHandoff.Started -> HistoryOutcome.HandoffStarted
+                ReportHandoff.Cancelled -> HistoryOutcome.Cancelled
+            }
             if (facts.outcome == outcome) return@withLock
-            require(facts.outcome == HistoryOutcome.Prepared || (cancelled && facts.outcome == HistoryOutcome.HandoffStarted))
+            require(facts.outcome == HistoryOutcome.Prepared || (handoff == ReportHandoff.Cancelled && facts.outcome == HistoryOutcome.HandoffStarted))
             migration.log.record(WalletHistoryEvent(current.id, kotlin.time.Instant.parse(requireNotNull(current.time)),
                 current.type, facts.copy(outcome = outcome), current.links))
         }
     }
 
-    /** Erases retained local and previously imported history. */
+    /** Erases all history, including security incidents. Finish active sharing requests first. */
     public suspend fun purgeTransactionHistory(): Unit = lifecycle.use {
         WalletPresentationHandler.eraseInactiveHistory(wallet, null) { migration.purgeHistory() }
     }
@@ -1233,3 +1233,11 @@ public class Wallet internal constructor(
 
 internal suspend fun WalletDidStore.didsForErasure(): List<String> =
     if (this is WalletDidIndex) listDidStrings() else listDids().map { it.did }.toList()
+
+/** Share actions the host can observe. The wallet cannot infer delivery to a recipient. */
+public enum class ReportHandoff {
+    /** The holder opened the system share sheet. */
+    Started,
+    /** The holder stopped before sharing or cancelled the share sheet. */
+    Cancelled,
+}

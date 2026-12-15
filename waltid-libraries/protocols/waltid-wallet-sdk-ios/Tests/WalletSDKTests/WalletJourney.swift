@@ -361,17 +361,21 @@ func importWallet(_ wallet: Wallet, from url: URL, passphrase: String,
 
 // doc-snippet:start swift-history-page
 func latestPresentationPaths(_ wallet: Wallet) async throws -> [[String]]? {
-    let page = try await wallet.historyPage(type: "Presentation", limit: 25)
-    guard let id = page.entries.first?.id,
-          let detail = try await wallet.historyEntry(id: id) else { return nil }
-    return detail.entry.facts?.disclosed.map { $0.path }
+    let page = try await wallet.historyPage(type: "Presentation", limit: 1)
+    return page.entries.first?.facts?.disclosed.map { $0.path }
 }
 // doc-snippet:end swift-history-page
 
 // doc-snippet:start swift-history-report
-func prepareReceipt(_ wallet: Wallet, id: String) async throws -> String {
+func reviewReport(
+    _ wallet: Wallet,
+    id: String,
+    confirm: (WalletTransactionReceipt.Review) async -> Bool
+) async throws -> WalletTransactionReceipt? {
     let receipt = try await wallet.prepareHistoryReport(id: id)
-    return receipt.jws
+    if await confirm(receipt.review) { return receipt }
+    try await wallet.recordReportHandoff(reportID: receipt.reportID, handoff: .cancelled)
+    return nil
 }
 // doc-snippet:end swift-history-report
 

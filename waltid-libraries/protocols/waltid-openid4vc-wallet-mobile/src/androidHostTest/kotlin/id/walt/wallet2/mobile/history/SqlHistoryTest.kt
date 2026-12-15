@@ -1,11 +1,16 @@
 package id.walt.wallet2.mobile.history
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.*
+import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
+import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.wallet2.history.*
 import id.walt.wallet2.data.WalletKeyStore
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletWriter
 import id.walt.wallet2.mobile.migration.WalletMigration
+import id.walt.wallet2.mobile.migration.validateMigrationHistory
 import id.walt.wallet2.persistence.keys.PolicyAwareWalletKeyStore
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
@@ -16,6 +21,52 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class SqlHistoryTest {
+    @Test fun importedPresentationsPreserveOriginalTimeAndClaimsInSignedExcerpt() = runTest {
+        val source = Json.parseToJsonElement("""
+        {"transactionIdentifier":"source-id","time":"2025-07-29T09:11:20","transactionType":"Presentation",
+         "transactionResult":"Completed","interactingPartyIdentifier":{"type":"example","identifier":"org42"},
+         "interactingPartyType":"ServiceProvider","interactingPartyName":"Example City",
+         "interactingPartyContact":["qa@example.invalid"],"isIntermediary":false,
+         "registrarURL":"https://example.invalid/r","purpose":"Age check","privacyPolicy":{"policyURI":"https://example.invalid/"},
+         "dpaName":"Example authority","dpaCountry":"AT","dpaContact":["authority@example.invalid"],
+         "listOfClaimsRequested":[{"credentialIdentifier":"urn:example:id","claims":["age_over_18"]}],
+         "listOfClaimsPresented":[{"credentialIdentifier":"urn:example:id","claims":["age_over_18"]}]}
+    """).jsonObject
+        val signer = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(GenerateSoftwareKeyRequest(
+            KeyId("receipt"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)))
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            WalletPersistenceDatabase.Schema.create(driver)
+            val store = SqlWalletHistory(WalletPersistenceDatabase(driver).walletPersistenceQueries, "test", ByteArray(32))
+            val envelope = setOf("transactionIdentifier", "time", "transactionType", "transactionResult")
+            for (nested in listOf(false, true)) for (offset in listOf("", "+02:00")) {
+                val id = "record-$nested-$offset"
+                val time = source.getValue("time").jsonPrimitive.content + offset
+                val document = buildJsonObject {
+                    if (nested) {
+                        source.filterKeys { it in envelope }.forEach { (k, v) -> put(k, v) }
+                        put("presentation", JsonObject(source - envelope))
+                    } else source.forEach { (k, v) -> put(k, v) }
+                    put("transactionIdentifier", id)
+                    put("time", time)
+                }
+                validateMigrationHistory(listOf(document))
+                store.appendPortable(document, true)
+                val entry = assertNotNull(store.get(id))
+                assertEquals(time, entry.time)
+                assertEquals(HistoryProvenance.Imported, entry.provenance)
+                val shared = HistoryDetailRow("Age over 18", "Shared")
+                assertTrue(shared in entry.details().rows)
+                val receipt = WalletReceiptSigner.sign(entry, signer)
+                val verified = WalletReceiptSigner.verify(receipt.jws, signer)
+                assertEquals(JsonPrimitive(time), verified["time"])
+                assertEquals(JsonPrimitive("Imported"), verified["provenance"])
+                assertTrue(shared in receipt.review().rows)
+            }
+            store.close()
+        } finally { driver.close() }
+    }
+
     @Test fun portableObservationsPassImportValidationAndRemainImportedAfterReopen() = runTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         try {
@@ -28,7 +79,7 @@ class SqlHistoryTest {
                     links = HistoryLinks(credentialIds = listOf("source-only")))
             }
             val portable = source.map { it.portable() }
-            id.walt.wallet2.mobile.migration.validateMigrationHistory(portable)
+            validateMigrationHistory(portable)
             val destination = open()
             repeat(2) { portable.forEach { destination.appendPortable(it, imported = true) } }
             destination.close()
@@ -44,7 +95,19 @@ class SqlHistoryTest {
             assertTrue(reopened.purge(source.first().id))
             reopened.appendPortable(portable.first(), imported = true)
             assertNull(reopened.get(source.first().id))
+            val incident = WalletHistoryEvent(type = "SecurityException",
+                facts = HistoryFacts(HistoryOutcome.Failed, HistoryReason.KeyUnavailable))
+            reopened.record(incident)
+            assertTrue(reopened.purge(incident.id))
+            assertNotNull(reopened.get(source.last().id))
+            reopened.purgeAll()
             reopened.close()
+            val afterPurge = open()
+            (portable + incident.portable()).forEach {
+                assertEquals(SqlWalletHistory.Merge.Suppressed, afterPurge.appendPortable(it, true))
+            }
+            assertTrue(afterPurge.page(null, null, 20).entries.isEmpty())
+            afterPurge.close()
         } finally { driver.close() }
     }
 
@@ -66,10 +129,12 @@ class SqlHistoryTest {
             WalletPersistenceDatabase.Schema.create(driver)
             val q = WalletPersistenceDatabase(driver).walletPersistenceQueries
             val store = SqlWalletHistory(q, "A", ByteArray(32) { 1 })
-            val original = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Completed),
+            val original = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Completed, approvedPayment = mapOf("payee.name" to "local-only")),
                 links = HistoryLinks(credentialIds = listOf("private-card")))
             store.record(original)
             assertFalse(store.verifiedPortable(original.id).toString().contains("private-card"))
+            assertFalse("local-only" in store.verifiedPortable(original.id).toString())
+            assertEquals(original.facts, store.get(original.id)?.facts)
             val imported = original.copy(id = "imported")
             store.appendPortable(imported.portable(), true)
             assertEquals(HistoryProvenance.Imported, store.get("imported")?.provenance)

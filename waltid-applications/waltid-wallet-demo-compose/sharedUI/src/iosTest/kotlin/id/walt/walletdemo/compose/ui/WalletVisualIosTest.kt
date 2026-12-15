@@ -72,6 +72,8 @@ class WalletVisualIosTest {
     @Test fun settingsReader() = scenario { settingsRoot("reader") }
     @Test fun settingsReaderRequired() = scenario { settingsRoot("reader_required") }
     @Test fun readerTrustImport() = scenario { readerTrustImport() }
+    @Test fun historySharing() = scenario { historyReview(issuance = false) }
+    @Test fun historyIssuance() = scenario { historyReview(issuance = true) }
     @Test fun settingsMigration() = scenario { settingsRoot("migration") }
     @Test fun settingsNearby() = scenario { settingsRoot("nearby") }
     @Test fun settingsConnection() = scenario { settingsRoot("connection") }

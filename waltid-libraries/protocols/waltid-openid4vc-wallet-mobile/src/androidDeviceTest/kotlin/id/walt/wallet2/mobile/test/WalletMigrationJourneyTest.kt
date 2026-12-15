@@ -308,9 +308,6 @@ class WalletMigrationJourneyTest {
             checkMixedIssuance(destination, offer("mixed"), ::get) {
                 Wallet.open(context, destinationConfig).also { destination = it }
             }
-            val firstEvent = destination.transactionHistoryPage(limit = 1).single()
-            assertEquals(fullHistory.first(), firstEvent)
-            assertEquals(destination.transactionHistory().drop(1), destination.transactionHistoryPage(firstEvent.getValue("transactionIdentifier").jsonPrimitive.content))
         } finally {
             password.fill(0.toChar())
             file.delete()
@@ -360,6 +357,10 @@ class WalletMigrationJourneyTest {
         val beforeConsent = assertNotNull(destination.historyEntry(reviewId))
         assertEquals(HistoryOutcome.Pending, beforeConsent.facts?.outcome)
         assertTrue(beforeConsent.facts?.disclosed.orEmpty().isEmpty())
+        val priorPage = destination.historyPage()
+        assertFailsWith<IllegalStateException> { destination.purgeHistoryEntry(reviewId) }
+        assertFailsWith<IllegalStateException> { destination.purgeTransactionHistory() }
+        assertEquals(priorPage, destination.historyPage())
         val auditApproval = destination.reviewPresentation(reviewRequest.previewHandle,
             PresentationSelection(listOf(reviewRequest.credentialOptions.single().selection), disclosures = emptyList()))
         assertIs<PresentationResult.Acknowledged>(destination.submitPresentation(auditApproval))
@@ -381,7 +382,7 @@ class WalletMigrationJourneyTest {
         val enrolledPublicKey = destination.enrollReceiptVerificationKey()
         val signed = destination.prepareHistoryReport(auditEntry.id)
         assertEquals(enrolledPublicKey, signed.verificationKey)
-        destination.recordReportHandoff(requireNotNull(signed.reportId), cancelled = true)
+        destination.recordReportHandoff(signed.reportId, ReportHandoff.Cancelled)
         val exportedLog = Buffer()
         destination.exportTransactionLog(password, exportedLog)
         val decodedLog = Json.parseToJsonElement(MigrationDocument.read(exportedLog, password).decodeToString()).jsonArray

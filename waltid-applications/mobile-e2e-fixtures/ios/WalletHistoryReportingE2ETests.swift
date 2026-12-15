@@ -41,10 +41,10 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         ui.openWalletLink(try XCTUnwrap(request["request"] as? String))
         let share = element("wallet.presentationSubmitButton")
         XCTAssertTrue(share.waitForExistence(timeout: 45))
-        // The first complete claim set includes birth date. Deselect the only optional field.
+        // Native and Compose can start with different choices. Withhold the only optional field.
         let birthDate = prefix("wallet.presentationDisclosureToggle.")
         reach(birthDate)
-        birthDate.tap()
+        if ["1", "Shared"].contains(birthDate.value as? String ?? "") { tapAfterScrolling(birthDate) }
         XCTAssertTrue(share.waitForExistence(timeout: 10))
         share.tap()
         let state = try XCTUnwrap(request["state"] as? String)
@@ -79,12 +79,14 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
             if cancelledByHolder.exists, cancelledByHolder.isHittable { cancelledByHolder.tap() }
         }
         reach(report)
-        let delete = button("Delete entry")
+        let delete = element("history.delete")
         reach(delete)
-        delete.tap()
-        let confirmation = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Delete entry'"))
-            .allElementsBoundByIndex.last(where: { $0.isHittable }))
-        confirmation.tap()
+        tapAfterScrolling(delete)
+        let confirmation = app.buttons.matching(NSPredicate(
+            format: "identifier == 'history.confirmDelete' OR (label == 'Delete entry' AND identifier != 'history.delete')"
+        )).firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8), app.debugDescription)
+        tapAfterScrolling(confirmation)
         let empty = app.staticTexts.matching(NSPredicate(format: "label == 'No transactions'")).firstMatch
         XCTAssertTrue(empty.waitForExistence(timeout: 15))
         app.terminate()

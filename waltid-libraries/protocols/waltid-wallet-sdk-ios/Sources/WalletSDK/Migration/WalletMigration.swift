@@ -239,7 +239,10 @@ public extension Wallet {
         try await MigrationExportReview(data: migration.migrationReview(), wallet: self)
     }
 
-    /// Exports the encrypted TS10 transaction log to the holder's chosen local file.
+    /// Saves the encrypted transaction log without transferring any credentials.
+    /// - Parameters:
+    ///   - passphrase: Holder-selected passphrase of 16–128 UTF-8 bytes for the new document.
+    ///   - destination: Local file URL selected by the holder.
     func exportTransactionLog(passphrase: String, to destination: URL) async throws {
         try await publishEncryptedFile(to: destination) { path in
             try await migration.writeHistory(passphrase: passphrase, path: path)

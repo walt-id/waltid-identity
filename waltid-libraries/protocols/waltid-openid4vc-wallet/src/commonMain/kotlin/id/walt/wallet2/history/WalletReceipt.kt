@@ -10,11 +10,13 @@ import kotlinx.serialization.json.*
 
 /** A machine-readable, single-entry report and the public material needed to identify the signing key. */
 @Serializable
-data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val reportId: String? = null)
+data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val reportId: String)
 
 /** Human-readable rows and the exact UTF-8 payload of a locally prepared receipt. */
 @Serializable
-data class WalletReceiptReview(val rows: List<HistoryDetailRow>, val signedJson: String)
+data class WalletReceiptReview(val detail: HistoryDetail, val signedJson: String) {
+    val rows: List<HistoryDetailRow> get() = detail.rows
+}
 
 /** Reads the bytes the wallet is about to share. Recipients authenticate them with [WalletReceiptSigner.verify]. */
 fun WalletReceipt.review(): WalletReceiptReview {
@@ -26,9 +28,9 @@ fun WalletReceipt.review(): WalletReceiptReview {
         id = field("transactionIdentifier"), time = field("time"), type = field("transactionType"),
         result = field("transactionResult"), provenance = HistoryProvenance.valueOf(field("provenance")),
         facts = payload["evidence"]?.let { Json.decodeFromJsonElement<HistoryFacts>(it) },
-        recordedDetails = payload["sourceRecord"]?.let { Json.decodeFromJsonElement<List<HistoryDetailRow>>(it) }.orEmpty(),
+        recordedPresentation = payload["sourceRecord"]?.let { Json.decodeFromJsonElement<RecordedPresentation>(it) },
     )
-    return WalletReceiptReview(entry.details().rows, signedJson)
+    return WalletReceiptReview(entry.details(), signedJson)
 }
 
 object WalletReceiptSigner {
@@ -39,7 +41,7 @@ object WalletReceiptSigner {
         JsonObject(Jwk.parse(key.exportPublicJwk()).filterKeys { it in setOf("kty", "crv", "x", "y") })
 
     suspend fun sign(entry: HistoryEntry, key: Key): WalletReceipt {
-        require(entry.reportable && entry.provenance != HistoryProvenance.Legacy) { "No authenticated reportable entry" }
+        require(entry.reportable) { "No authenticated reportable entry" }
         val publicKey = key.exportPublicJwk()
         val kid = Jwk.sha256Thumbprint(publicKey)
         val payload = buildJsonObject {
@@ -49,17 +51,16 @@ object WalletReceiptSigner {
             put("transactionType", entry.type)
             put("transactionResult", entry.result)
             put("provenance", entry.provenance.name)
-            entry.facts?.let { put("evidence", Json.encodeToJsonElement(HistoryFacts.serializer(), it.copy(approvedPayment = emptyMap()))) }
+            entry.facts?.let { put("evidence", Json.encodeToJsonElement(HistoryFacts.serializer(), it.reportFacts())) }
             if (entry.provenance == HistoryProvenance.Imported && entry.facts == null) {
-                val categories = entry.recordedDetails.filter { it.label in setOf("Requested", "Shared", "Received", "Recorded party name") }
-                if (categories.isNotEmpty()) put("sourceRecord", Json.encodeToJsonElement(categories))
+                entry.recordedPresentation?.let { put("sourceRecord", Json.encodeToJsonElement(it)) }
             }
         }
         val compact = CompactJws.sign(payload.toString().encodeToByteArray(), key, JwsAlgorithm.ES256, buildJsonObject {
             put("typ", MEDIA_TYPE)
             put("kid", kid)
         })
-        return WalletReceipt(compact, publicVerificationKey(key))
+        return WalletReceipt(compact, publicVerificationKey(key), kotlin.uuid.Uuid.random().toString())
     }
 
     /** The recipient supplies a key trusted for the wallet-receipt purpose independently of the envelope. */

@@ -14,6 +14,14 @@ public final class id/walt/wallet2/mobile/OpenWalletKt {
 	public static synthetic fun open$default (Lid/walt/wallet2/mobile/Wallet$Companion;Landroid/content/Context;Lid/walt/wallet2/mobile/WalletConfiguration;Lid/walt/wallet2/mobile/AndroidWalletNfcConfiguration;Lkotlin/jvm/functions/Function0;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
+public final class id/walt/wallet2/mobile/ReportHandoff : java/lang/Enum {
+	public static final field Cancelled Lid/walt/wallet2/mobile/ReportHandoff;
+	public static final field Started Lid/walt/wallet2/mobile/ReportHandoff;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/ReportHandoff;
+	public static fun values ()[Lid/walt/wallet2/mobile/ReportHandoff;
+}
+
 public final class id/walt/wallet2/mobile/Wallet {
 	public static final field Companion Lid/walt/wallet2/mobile/Wallet$Companion;
 	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/persistence/keys/PolicyAwareWalletKeyStore;Lid/walt/wallet2/data/WalletDidStore;Lid/walt/wallet2/data/WalletCredentialStore;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/handlers/WalletIssuanceSessionStore;Lkotlin/jvm/functions/Function3;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lkotlin/jvm/functions/Function3;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/waltid/openid4vci/wallet/attestation/WalletAttestationProvider;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Ljava/util/List;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/wallet2/mobile/digitalcredentials/RegistryProjection;Lid/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/WalletPersistenceOwner;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/credentials/StatusMaintenanceEnrollmentStore;ZLid/walt/mdoc/proximity/mobile/BleProximityTransportFactory;Lid/walt/mdoc/proximity/mobile/NfcHostPlatformAdapter;Lid/walt/mdoc/proximity/mobile/WifiAwareProximityTransportFactory;Lio/ktor/client/HttpClient;Ljava/util/Set;Lid/walt/wallet2/mobile/presentation/NativeScaPresentationAuthorizer;Lio/ktor/client/HttpClient;Lid/walt/wallet2/mobile/migration/WalletMigration;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -68,7 +76,7 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun recentIssuanceResults (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun reconcileCredentialStatusMaintenance (ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun reconcileCredentialStatusMaintenance$default (Lid/walt/wallet2/mobile/Wallet;ZZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public final fun recordReportHandoff (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun recordReportHandoff (Ljava/lang/String;Lid/walt/wallet2/mobile/ReportHandoff;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun refreshCredentialStatuses (Ljava/util/List;Lid/walt/wallet2/status/CredentialStatusRefreshMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun refreshCredentialStatuses$default (Lid/walt/wallet2/mobile/Wallet;Ljava/util/List;Lid/walt/wallet2/status/CredentialStatusRefreshMode;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun refreshDigitalCredentialRegistration (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -90,9 +98,6 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun submitDigitalCredentialPresentation (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialReview;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun submitPresentation (Lid/walt/wallet2/mobile/presentation/PresentationReview;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun submitStatusReviewedAnnexCPresentation (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCSubmission;Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun transactionHistory (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun transactionHistoryPage (Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun transactionHistoryPage$default (Lid/walt/wallet2/mobile/Wallet;Ljava/lang/String;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun withdrawDigitalCredentialRegistration (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

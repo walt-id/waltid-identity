@@ -26,13 +26,27 @@ internal suspend fun WalletHistoryStore.advanceIssuance(session: String,
 }
 
 internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOutcome, resolvedPending: String? = null) {
+    val saved = when (result) {
+        is WalletIssuanceOutcome.Stored -> result.credentialIds
+        is WalletIssuanceOutcome.Deferred -> result.storedCredentialIds
+        is WalletIssuanceOutcome.Failed -> result.storedCredentialIds
+        is WalletIssuanceOutcome.Cancelled -> emptyList()
+    }
+    val targets = when (result) {
+        is WalletIssuanceOutcome.Stored -> result.storedTargets
+        is WalletIssuanceOutcome.Deferred -> result.storedTargets
+        is WalletIssuanceOutcome.Failed -> result.storedTargets
+        is WalletIssuanceOutcome.Cancelled -> emptyMap()
+    }.mapValues { it.value.credentialConfigurationId }
+    // A real delivery after erasure gets a new identity, without reviving the deleted offer.
+    if (resolvedPending != null && saved.isNotEmpty() && get(issuanceHistoryId(result.sessionId)) == null) {
+        val delivery = issuanceHistoryId("delivery/$resolvedPending")
+        if (get(delivery) == null) record(WalletHistoryEvent(id = delivery, type = "CredentialIssuance",
+            facts = HistoryFacts(HistoryOutcome.Completed, copiesSaved = saved.size),
+            links = HistoryLinks(credentialIds = saved, configurationById = targets)))
+        return
+    }
     advanceIssuance(result.sessionId) { facts, links ->
-        val saved = when (result) {
-            is WalletIssuanceOutcome.Stored -> result.credentialIds
-            is WalletIssuanceOutcome.Deferred -> result.storedCredentialIds
-            is WalletIssuanceOutcome.Failed -> result.storedCredentialIds
-            is WalletIssuanceOutcome.Cancelled -> emptyList()
-        }
         val ids = (links.credentialIds + saved).distinct()
         val pending = when (result) {
             is WalletIssuanceOutcome.Cancelled -> emptyList()
@@ -64,7 +78,17 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             pending.isNotEmpty() -> HistoryReason.PendingIssuance
             else -> null
         }
+        val configurations = (links.configurationById + targets).toMutableMap()
+        val localSave = links.awaitingSave.intersect(pending.toSet()).toMutableSet()
+        if (result is WalletIssuanceOutcome.Deferred) result.credentials.forEach {
+            configurations[it.id] = it.credentialConfigurationId
+        }
+        if (result is WalletIssuanceOutcome.Failed) result.deferredCredentials.forEach { item ->
+            item.credentialConfigurationId?.let { configurations[item.id] = it }
+            if (item.status == WalletIssuanceContinuationStatus.AWAITING_LOCAL_SAVE) localSave.add(item.id)
+        }
         facts.copy(outcome = stage, reason = reason, copiesSaved = ids.size) to
-            links.copy(credentialIds = ids, pendingIds = pending)
+            links.copy(credentialIds = ids, pendingIds = pending, awaitingSave = localSave,
+                configurationById = configurations.filterKeys { it in ids || it in pending })
     }
 }

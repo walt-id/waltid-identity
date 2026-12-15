@@ -65,11 +65,37 @@ data class HistoryFacts(
     }
 }
 
+/** Fields safe to disclose in a report. Adding a local fact cannot extend this list implicitly. */
+internal fun HistoryFacts.reportFacts() = HistoryFacts(
+    outcome, reason, relyingParty, requested, selected, unavoidable, disclosed, constructed, notification,
+    trustedReaderNames = trustedReaderNames,
+)
+
+/** Only the fields observed for this kind of operation leave the wallet. */
+fun HistoryFacts.portableFacts(type: String): HistoryFacts = when (type) {
+    "SecurityException" -> HistoryFacts(outcome, reason)
+    "Presentation" -> reportFacts().copy(operation = operation)
+    "CredentialIssuance", "CredentialReissuance" -> HistoryFacts(outcome, reason, issuer = issuer,
+        issuerMetadataSigned = issuerMetadataSigned, offered = offered, selectedCopies = selectedCopies,
+        copiesRequested = copiesRequested, copiesSaved = copiesSaved)
+    else -> HistoryFacts(outcome, reason, operation = operation, protection = protection)
+}
+
+/** The bounded, inert presentation evidence supplied by an external TS10 writer. */
+@Serializable
+data class RecordedPresentation(
+    val parties: List<String> = emptyList(),
+    val requested: List<HistoryClaim> = emptyList(),
+    val presented: List<HistoryClaim> = emptyList(),
+)
+
 /** Local references never enter a portable log or a report. */
 @Serializable
 data class HistoryLinks(
     val credentialIds: List<String> = emptyList(),
     val relatedId: String? = null, val pendingIds: List<String> = emptyList(),
+    val configurationById: Map<String, String> = emptyMap(),
+    val awaitingSave: Set<String> = emptySet(),
 )
 
 @Serializable
@@ -81,8 +107,11 @@ data class HistoryEntry(
     val provenance: HistoryProvenance, val facts: HistoryFacts? = null,
     val links: HistoryLinks = HistoryLinks(),
     val recordedDetails: List<HistoryDetailRow> = emptyList(),
+    val recordedPresentation: RecordedPresentation? = null,
 ) {
-    val reportable: Boolean get() = type in setOf("Presentation", "W2WPresentation", "PseudonymPresentation")
+    /** An entry can be signed only when its source and original time are available. */
+    val reportable: Boolean get() = sharing && provenance != HistoryProvenance.Legacy && time != null
+    internal val sharing: Boolean get() = type in setOf("Presentation", "W2WPresentation", "PseudonymPresentation")
 }
 
 @Serializable
@@ -113,7 +142,7 @@ data class WalletHistoryEvent(
         }
     }
 
-    fun portable(): JsonObject = localRecord(facts.copy(approvedPayment = emptyMap()))
+    fun portable(): JsonObject = localRecord(facts.portableFacts(type))
 
     /** Includes the local authorization summary. Never transfer this projection. */
     fun localRecord(): JsonObject = localRecord(facts)
