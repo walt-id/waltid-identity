@@ -28,8 +28,10 @@ class AndroidPhaseEvidenceTest(unittest.TestCase):
 
     def test_reuse_requires_fresh_execution_matching_phase_and_retained_report(self):
         self.assertEqual(self.job["html_url"], self.lookup())
+        with patch.dict(self.run, conclusion="cancelled"):
+            self.assertEqual(self.job["html_url"], self.lookup())
         for obj, key, changed in [(self.run, "created_at", "2026-01-17T09:00:00Z"),
-                                  (self.run, "conclusion", "failure"), (self.run, "head_sha", "other"),
+                                  (self.job, "conclusion", "failure"), (self.run, "head_sha", "other"),
                                   (self.job, "conclusion", "cancelled"), (self.job, "name", "another phase"),
                                   (self.job["steps"][0], "conclusion", "skipped"),
                                   (self.job["steps"][1], "name", "Validated Android phase other"),

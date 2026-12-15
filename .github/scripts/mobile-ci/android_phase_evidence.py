@@ -33,7 +33,8 @@ def previous_job(repository, head, run_id, phase, key, now, fetch=api):
     root = f"repos/{repository}/actions"
     runs = fetch(f"{root}/workflows/build.yml/runs?event=pull_request&head_sha={head}&per_page=10")
     prior = next((r for r in runs["workflow_runs"] if r["id"] < run_id), None)
-    if not prior or prior["conclusion"] != "success" or prior["head_sha"] != head:
+    # A sibling can still be running or cancelled after this phase published its result.
+    if not prior or prior["head_sha"] != head:
         return None
     if now - datetime.fromisoformat(prior["created_at"].replace("Z", "+00:00")) > timedelta(hours=24):
         return None
