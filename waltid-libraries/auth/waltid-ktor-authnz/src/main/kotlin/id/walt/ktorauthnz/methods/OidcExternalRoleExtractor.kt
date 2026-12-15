@@ -1,6 +1,7 @@
 package id.walt.ktorauthnz.methods
 
 import id.walt.ktorauthnz.methods.config.OidcAuthConfiguration
+import id.walt.ktorauthnz.methods.config.OidcExternalRoleExtractionConfiguration
 import id.walt.ktorauthnz.methods.sessiondata.OidcExternalRoles
 import kotlinx.serialization.json.*
 
@@ -11,18 +12,29 @@ object OidcExternalRoleExtractor {
         config: OidcAuthConfiguration,
         issuer: String,
         subject: String,
+    ): OidcExternalRoles? = extract(idTokenPayload, config.externalRoleExtraction, config.clientId, issuer, subject)
+
+    /**
+     * The roles in the claims [payload] of a token, as [extractionConfig] locates them; null if extraction is off.
+     * Client roles are kept only for [OidcExternalRoleExtractionConfiguration.clientId], or else [defaultClientId].
+     */
+    fun extract(
+        payload: JsonObject,
+        extractionConfig: OidcExternalRoleExtractionConfiguration,
+        defaultClientId: String?,
+        issuer: String,
+        subject: String,
     ): OidcExternalRoles? {
-        val extractionConfig = config.externalRoleExtraction
         if (!extractionConfig.enabled) {
             return null
         }
 
-        val realmRoles = resolvePath(idTokenPayload, extractionConfig.realmRolesClaimPath)
+        val realmRoles = resolvePath(payload, extractionConfig.realmRolesClaimPath)
             ?.asStringSet()
             ?: emptySet()
 
-        val configuredClientId = extractionConfig.clientId ?: config.clientId
-        val clientRolesRoot = resolvePath(idTokenPayload, extractionConfig.clientRolesClaimPath) as? JsonObject
+        val configuredClientId = extractionConfig.clientId ?: defaultClientId
+        val clientRolesRoot = resolvePath(payload, extractionConfig.clientRolesClaimPath) as? JsonObject
 
         val allClientRoles = clientRolesRoot
             ?.mapValues { (_, value) ->
@@ -42,8 +54,11 @@ object OidcExternalRoleExtractor {
         )
     }
 
-    /** [path] is the name of a claim, which may itself contain dots (`https://example.com/roles`), or a dotted path. */
-    private fun resolvePath(input: JsonObject, path: String): JsonElement? {
+    /**
+     * The claim at [path] in [input]: the name of a claim, which may itself contain dots (`https://example.com/roles`),
+     * or a dotted path into nested objects. Null if there is none.
+     */
+    fun resolvePath(input: JsonObject, path: String): JsonElement? {
         if (path.isBlank()) return null
         input[path]?.let { return it }
 
