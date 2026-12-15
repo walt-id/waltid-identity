@@ -301,13 +301,6 @@ SELECT count(*) FROM migration_history;
 migrationHistory:
 SELECT id FROM migration_history ORDER BY sequence;
 
-migrationHistoryPage:
-SELECT id FROM migration_history
-WHERE sequence > :after_sequence ORDER BY sequence LIMIT :page_size;
-
-migrationHistorySequence:
-SELECT sequence FROM migration_history WHERE id = ?;
-
 migrationHistoryById:
 SELECT record FROM migration_history WHERE id = ?;
 

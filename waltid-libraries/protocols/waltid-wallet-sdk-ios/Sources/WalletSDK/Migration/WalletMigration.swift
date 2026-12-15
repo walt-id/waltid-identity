@@ -150,6 +150,8 @@ public struct MigrationHistoryResult: Decodable, Sendable {
     public let added: Int
     /// Identical transactions already present.
     public let alreadyPresent: Int
+    /// Previously erased transactions skipped in this wallet.
+    public let suppressed: Int
 }
 
 /// A receipt for the current selection. Reopening pending work returns only outstanding issuer requests.
@@ -224,7 +226,10 @@ public extension Wallet {
         try await MigrationExportReview(data: migration.migrationReview(), wallet: self)
     }
 
-    /// Exports the encrypted TS10 transaction log to the holder's chosen local file.
+    /// Saves the encrypted transaction log without transferring any credentials.
+    /// - Parameters:
+    ///   - passphrase: The holder’s passphrase for this export.
+    ///   - destination: Local file URL selected by the holder.
     func exportTransactionLog(passphrase: String, to destination: URL) async throws {
         try await publishEncryptedFile(to: destination) { path in
             try await migration.writeHistory(passphrase: passphrase, path: path)

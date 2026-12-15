@@ -77,6 +77,10 @@ func storedCards() async throws -> [CredentialSummary] {
 
 For signing, [configure the wallet and its identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk). Follow the [issuance](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presentation](https://docs.walt.id/community-stack/mobile-wallet/present-credentials) guides alongside the [compiled Swift example](Tests/WalletSDKTests/WalletJourney.swift). It covers browser callbacks, consent and cleanup.
 
+## Transaction history
+
+The open wallet records its own operations. Use [transaction history](https://docs.walt.id/community-stack/mobile-wallet/transaction-history) to review a decision offline or prepare a signed report. The app asks the holder before sharing the report or erasing an entry.
+
 ## Contributing
 
 [Build, test and qualify the SDK](../../../docs/mobile-wallet-development.md). The [native iOS demo](../../../waltid-applications/waltid-wallet-demo-ios/README.md) shows the Swift API in an app.

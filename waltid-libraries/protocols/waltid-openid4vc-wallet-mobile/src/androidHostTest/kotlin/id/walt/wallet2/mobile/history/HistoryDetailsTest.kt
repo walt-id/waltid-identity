@@ -45,8 +45,12 @@ class HistoryDetailsTest {
             val entry = auth.decode(raw.copy(tag = auth.tag(raw, raw.links)))
             val detail = entry.details()
             assertEquals(sample.title, detail.title)
-            assertEquals("2026-11-29T01:00:00Z", entry.time)
-            assertEquals(if (sample.key.startsWith("listOf")) "PID · age_over_18" else "test", detail.rows.single { it.label == sample.label }.value)
+            assertEquals("2026-11-29T02:00:00+01:00", entry.time)
+            when (sample.key) {
+                "listOfClaimsPresented" -> assertTrue(HistoryDetailRow("Age over 18", sample.label) in detail.rows)
+                "listOfClaims" -> assertTrue(HistoryDetailRow(sample.label, "PID · age_over_18") in detail.rows)
+                else -> assertTrue(HistoryDetailRow(sample.label, "test") in detail.rows)
+            }
             assertEquals(HistoryProvenance.Imported, entry.provenance)
             assertEquals(HistoryLinks(), entry.links)
             assertEquals(sample.kind in setOf("Presentation", "PseudonymPresentation", "W2WPresentation"), detail.reportable)
@@ -64,7 +68,7 @@ class HistoryDetailsTest {
             val detail = auth.decode(raw.copy(tag = auth.tag(raw, null))).details()
             assertEquals(title, detail.title)
             assertFalse(detail.reportable)
-            assertTrue(HistoryDetailRow("Reason", "KeyUnavailable") in detail.rows)
+            assertTrue(HistoryDetailRow("Reason", "Key unavailable") in detail.rows)
         }
         for ((outcome, text) in mapOf(HistoryOutcome.Declined to "Declined before sharing", HistoryOutcome.DeliveryUnconfirmed to "Delivery unconfirmed")) {
             val event = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(outcome))
@@ -73,7 +77,7 @@ class HistoryDetailsTest {
             assertTrue(detail.reportable)
             assertTrue(HistoryDetailRow("Outcome", text) in detail.rows)
             assertTrue(HistoryDetailRow("Relying party", "Authenticated identity unavailable") in detail.rows)
-            assertTrue(detail.rows.none { it.label == "Shared" })
+            assertTrue(detail.rows.none { it.value.startsWith("Shared") })
         }
         val raw = HistoryAuthentication.Row(1, "old", """{"transactionIdentifier":"old","transactionType":"FutureEvent"}""", 0, null, null)
         assertFailsWith<HistoryIntegrityFailure> { auth.decode(raw) }

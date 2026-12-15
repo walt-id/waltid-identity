@@ -136,6 +136,8 @@ public class MigrationHistoryResult internal constructor(
     public val added: Int,
     /** Identical transactions already in this wallet. */
     public val alreadyPresent: Int,
+    /** Entries previously erased from this wallet and therefore skipped. */
+    public val suppressed: Int,
 )
 
 /** One result per reviewed item. Unselected items and identical values already present are skipped.

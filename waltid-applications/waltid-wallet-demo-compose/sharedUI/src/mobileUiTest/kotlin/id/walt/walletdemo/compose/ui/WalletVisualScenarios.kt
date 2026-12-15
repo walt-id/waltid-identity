@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.ui
 
+import id.walt.wallet2.history.*
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertTextEquals
 
@@ -375,6 +376,26 @@ internal class WalletVisualScenarios(
             background = paused, setBackground = {}, checkAll = {})
         captureIdentifier = if (paused) "status.settings.background_paused" else "status.settings.background_off"
         settingsRoot("credential_status")
+    }
+
+    fun historyReview(issuance: Boolean) = with(test) {
+        val age = HistoryClaim("Identity card", listOf("age_over_18"))
+        val facts = if (issuance) HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance,
+            issuer = "https://city.example", issuerMetadataSigned = true,
+            offered = listOf("Identity card", "Staff badge"),
+            selectedCopies = linkedMapOf("Identity card" to 1, "Staff badge" to 1), copiesRequested = 2, copiesSaved = 1)
+        else HistoryFacts(HistoryOutcome.Completed, relyingParty = HistoryRelyingParty("Cedar Bank", "CB-01", "AT", "00"),
+            requested = listOf(age, HistoryClaim("Identity card", listOf("birth_date"))), selected = listOf(age),
+            constructed = listOf(age), disclosed = listOf(age))
+        val detail = HistoryEntry("review", "2026-11-20T12:00:00Z", if (issuance) "CredentialIssuance" else "Presentation",
+            if (issuance) "NotCompleted" else "Completed", HistoryProvenance.Wallet, facts).details()
+        content {
+            ReviewScaffold(header = { WalletScreenHeader(detail.title) }) { HistoryReviewContent(detail) }
+        }
+        onNodeWithText(if (issuance) "Saved copies" else "Not shared", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("wallet.presentationSubmitButton").assertDoesNotExist()
+        onNodeWithTag("wallet.offerAcceptButton").assertDoesNotExist()
+        capture(if (issuance) "history.issuance" else "history.sharing")
     }
 
     fun controls(rtl: Boolean = false) = with(test) {
@@ -765,7 +786,8 @@ internal class WalletVisualScenarios(
         )
         content {
             Column(Modifier.fillMaxSize()) {
-                WalletHeader(state, onSettings = {}, onScan = {}, onShareNearby = {})
+                WalletHeader(state, onSettings = {}, onScan = {}, onShareNearby = {},
+                    onHistory = if (notice == null) ({}) else null)
                 CredentialsTab(state, modifier = Modifier.weight(1f), isVisible = true)
             }
         }

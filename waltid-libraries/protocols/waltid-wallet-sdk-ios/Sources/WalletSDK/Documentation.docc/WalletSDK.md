@@ -127,6 +127,16 @@ For optional providers, see [Keychain recovery](https://ios-sdk.docs.walt.id/doc
 - ``AnnexCSubmission``
 - ``DigitalCredentialResponse``
 
+### Transaction history
+
+- ``Wallet/historyPage(type:cursor:limit:)``
+- ``Wallet/historyEntry(id:)``
+- ``Wallet/prepareHistoryReport(id:)``
+- ``Wallet/recordReportHandoff(reportID:handoff:)``
+- ``Wallet/enrollReceiptVerificationKey()``
+- ``Wallet/purgeHistoryEntry(id:)``
+- ``Wallet/purgeTransactionHistory()``
+
 ### Events, errors and lifecycle
 
 - <doc:ObservingEventsAndErrors>

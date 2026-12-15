@@ -15,18 +15,21 @@ internal class SqlWalletHistory(
     private fun row(id: String) = queries.walletHistoryEntry(id, ::Row).executeAsOneOrNull()
     fun close() = auth.close()
 
+    enum class Merge { Added, AlreadyPresent, Suppressed }
+
     /** Insert a validated portability record in the caller's transaction. A collision cannot change its origin. */
-    fun appendPortable(event: JsonObject, imported: Boolean) = queries.transaction {
+    fun appendPortable(event: JsonObject, imported: Boolean): Merge = queries.transactionWithResult {
         val id = event.getValue("transactionIdentifier").jsonPrimitive.content
-        if (queries.walletHistoryWasPurged(auth.mac("purged", id)).executeAsOne()) return@transaction
+        if (queries.walletHistoryWasPurged(auth.mac("purged", id)).executeAsOne()) return@transactionWithResult Merge.Suppressed
         val existing = row(id)
         if (existing == null) {
             queries.appendMigrationHistory(id, event.toString(), if (imported) 1 else 0)
             val inserted = checkNotNull(row(id))
             queries.sealWalletHistory(null, auth.tag(inserted, null), id)
+            Merge.Added
         } else {
-            auth.checkIntegrity(existing)
-            require(Json.parseToJsonElement(existing.record) == event) { "History identifier conflict" }
+            require(verifiedPortable(existing) == event) { "History identifier conflict" }
+            Merge.AlreadyPresent
         }
     }
 
@@ -96,13 +99,21 @@ internal class SqlWalletHistory(
         queries.purgeMigrationHistory()
     }
 
-    fun verifiedPortable(id: String): JsonObject {
-        val stored = checkNotNull(row(id)) { "History entry unavailable" }
+    fun verifiedPortable(id: String): JsonObject =
+        verifiedPortable(checkNotNull(row(id)) { "History entry unavailable" })
+
+    private fun verifiedPortable(stored: Row): JsonObject {
         auth.checkIntegrity(stored)
         val document = Json.parseToJsonElement(stored.record).jsonObject
-        val facts = document["walletHistory"] as? JsonObject ?: return document
-        if ("approvedPayment" !in facts) return document
-        return JsonObject(document + ("walletHistory" to JsonObject(facts - "approvedPayment")))
+        if (document["walletHistoryVersion"] != JsonPrimitive(1)) return document
+        val entry = auth.decode(stored)
+        val facts = entry.facts?.portableFacts(entry.type) ?: return JsonObject(document - "walletHistory")
+        return buildJsonObject {
+            document.forEach { (key, value) -> if (key != "walletHistory") put(key, value) }
+            put("walletHistory", Json.encodeToJsonElement(facts))
+            if (entry.type == "SecurityException") {
+                put("otherTransaction", buildJsonObject { put("description", entry.type) })
+            }
+        }
     }
-
 }

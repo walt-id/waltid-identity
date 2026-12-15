@@ -792,6 +792,7 @@ public struct MigrationExportReview : Sendable {
 public struct MigrationHistoryResult : Decodable, Sendable {
     public let added: Int
     public let alreadyPresent: Int
+    public let suppressed: Int
 }
 public struct MigrationImportReview : Sendable {
     public var items: [WalletSDK.MigrationItem] { get }
@@ -1729,6 +1730,10 @@ public enum ReaderTrust : Equatable, Sendable {
     case untrusted(reason: String)
     case trusted(certificateSubject: String)
 }
+public enum ReportHandoff : Sendable {
+    case started
+    case cancelled
+}
 public struct ResponseEncryptionDetails : Equatable, Sendable {
     public let keyManagementAlgorithm: String
     public let contentEncryptionAlgorithm: String
@@ -1993,8 +1998,9 @@ public actor Wallet {
 extension Wallet {
     public func historyPage(type: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> WalletSDK.WalletHistoryPage
     public func historyEntry(id: String) async throws -> WalletSDK.WalletHistoryDetail?
+    public func purgeTransactionHistory() async throws
     public func purgeHistoryEntry(id: String) async throws -> Bool
-    public func recordReportHandoff(reportID: String, cancelled: Bool) async throws
+    public func recordReportHandoff(reportID: String, handoff: WalletSDK.ReportHandoff) async throws
     public func enrollReceiptVerificationKey() async throws -> [String : String]
     public func prepareHistoryReport(id: String) async throws -> WalletSDK.WalletTransactionReceipt
 }
@@ -2133,34 +2139,65 @@ public enum WalletEventStatus : Equatable, Sendable {
     case completed
     case failed
 }
-public struct WalletHistoryClaim : Codable, Sendable, Equatable {
+public struct WalletHistoryClaim : Decodable, Sendable, Equatable {
     public let credentialType: String
     public let path: [String]
 }
-public struct WalletHistoryDetail : Decodable, Sendable {
-    public struct Row : Codable, Sendable {
+public struct WalletHistoryDetail : Decodable, Sendable, CustomStringConvertible {
+    public struct Row : Decodable, Sendable {
         public let label: String
         public let value: String
     }
-    public struct Content : Decodable, Sendable {
+    public struct Identity : Decodable, Sendable {
+        public let role: String
+        public let name: String
+        public let assurance: String
+        public let rows: [WalletSDK.WalletHistoryDetail.Row]
+    }
+    public struct Group : Decodable, Sendable {
         public let title: String
         public let rows: [WalletSDK.WalletHistoryDetail.Row]
+    }
+    public struct Content : Decodable, Sendable {
+        public let title: String
+        public let outcome: String
+        public let source: String
+        public let time: String?
+        public let identity: WalletSDK.WalletHistoryDetail.Identity?
+        public let sections: [WalletSDK.WalletHistoryDetail.Group]
         public let reportable: Bool
     }
     public let entry: WalletSDK.WalletHistoryEntry
     public let detail: WalletSDK.WalletHistoryDetail.Content
+    public var description: String { get }
 }
-public struct WalletHistoryEntry : Codable, Sendable, Identifiable {
+public struct WalletHistoryEntry : Decodable, Sendable, Identifiable, CustomStringConvertible {
+    public struct Summary : Decodable, Sendable {
+        public let name: String
+        public let action: String
+    }
     public let id: String
     public let type: String
+    public let time: String?
     public let result: String
     public let provenance: String
-    public let time: String?
+    public let summary: WalletSDK.WalletHistoryEntry.Summary
     public let facts: WalletSDK.WalletHistoryFacts?
     public let links: WalletSDK.WalletHistoryLinks
+    public var description: String { get }
 }
-public struct WalletHistoryFacts : Codable, Sendable {
-    public let outcome: String
+public struct WalletHistoryFacts : Decodable, Sendable, CustomStringConvertible {
+    public enum Outcome : String, Decodable, Sendable {
+        case pending
+        case completed
+        case declined
+        case failed
+        case deliveryUnconfirmed
+        case prepared
+        case handoffStarted
+        case cancelled
+    }
+    public let outcome: WalletSDK.WalletHistoryFacts.Outcome
     public let reason: String?
     public let notification: String?
     public let operation: String?
@@ -2173,28 +2210,31 @@ public struct WalletHistoryFacts : Codable, Sendable {
     public let constructed: [WalletSDK.WalletHistoryClaim]
     public let issuer: String?
     public let issuerMetadataSigned: Bool?
-    public let trustedReaderNames: [String]?
+    public let trustedReaderNames: [String]
     public let offered: [String]
     public let selectedCopies: [String : Int]
     public let copiesRequested: Int?
     public let copiesSaved: Int?
-    public let approvedPayment: [String : String]?
+    public let approvedPayment: [String : String]
+    public var description: String { get }
 }
-public struct WalletHistoryLinks : Codable, Sendable {
-    public let credentialIds: [String]
-    public let pendingId: String?
-    public let relatedId: String?
-    public let pendingIds: [String]
+public struct WalletHistoryLinks : Decodable, Sendable {
+    public let credentialIDs: [String]
+    public let relatedID: String?
+    public let pendingIDs: [String]
+    public let configurationByID: [String : String]
+    public let awaitingSave: Set<String>
 }
 public struct WalletHistoryPage : Decodable, Sendable {
     public let entries: [WalletSDK.WalletHistoryEntry]
     public let nextCursor: String?
+    public let filters: [String : String]
 }
-public struct WalletHistoryParty : Codable, Sendable {
+public struct WalletHistoryParty : Decodable, Sendable {
     public let legalName: String
     public let identifier: String
     public let memberState: String
-    public let certificateSha256: String
+    public let certificateSHA256: String
     public let contacts: [String]
 }
 public enum WalletKeyAuthorizationChoice : Sendable {
@@ -2319,13 +2359,14 @@ public enum WalletTransactionDataProfile : Equatable, Sendable {
     case payment(allowMdoc: Bool = false)
     case custom(type: String, detailsSchemaJSON: String, displayName: String? = nil)
 }
-public struct WalletTransactionReceipt : Codable, Sendable {
-    public struct Review : Codable, Sendable {
-        public let rows: [WalletSDK.WalletHistoryDetail.Row]
-        public let signedJson: String
+public struct WalletTransactionReceipt : Decodable, Sendable, CustomStringConvertible {
+    public struct Review : Decodable, Sendable {
+        public let detail: WalletSDK.WalletHistoryDetail.Content
+        public let signedJSON: String
     }
-    public let reportId: String?
+    public let reportID: String
     public let jws: String
     public let verificationKey: [String : String]
-    public let review: WalletSDK.WalletTransactionReceipt.Review?
+    public let review: WalletSDK.WalletTransactionReceipt.Review
+    public var description: String { get }
 }

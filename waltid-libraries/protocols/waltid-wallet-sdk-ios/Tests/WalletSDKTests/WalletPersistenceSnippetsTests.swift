@@ -81,6 +81,11 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         }
         let current = try await wallet.credential(id: "row")
         XCTAssertNil(current)
+        // Reconcile the interrupted host write without repeating the removal.
+        _ = try await wallet.pendingMigrationRestores()
+        let deletions = try await wallet.historyPage(type: "CredentialDeletion")
+        XCTAssertEqual(deletions.entries.count, 1)
+        XCTAssertEqual(deletions.entries.first?.facts?.outcome, .completed)
         let registration = try await wallet.refreshDigitalCredentialRegistration()
         guard case .unavailable = registration else { return XCTFail("The App Group is still unavailable") }
     }

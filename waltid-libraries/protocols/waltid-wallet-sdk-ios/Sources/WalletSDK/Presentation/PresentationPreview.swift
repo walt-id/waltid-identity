@@ -47,7 +47,9 @@ public struct PresentationPreviewError: Equatable, Sendable {
 public struct PresentationPreviewHandle: Equatable, Sendable, CustomStringConvertible {
     /// Creates a handle for bridge adapters and test fixtures. Production handles come from preview operations.
     ///
-    /// - Parameter value: Nonempty opaque handle value supplied by wallet core.
+    /// - Parameters:
+    ///   - value: Nonempty opaque handle value supplied by wallet core.
+    ///   - historyEntryID: Local history reference, when this preview was recorded.
     public init(value: String, historyEntryID: String? = nil) throws {
         guard isPresentationIdentifierNonBlank(value) else {
             throw WalletError.invalidInput("A presentation preview handle must contain a non-blank value.")

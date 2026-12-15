@@ -65,6 +65,10 @@ import kotlinx.io.Sink
 import kotlinx.io.Source
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import id.walt.wallet2.history.WalletReceipt
+import id.walt.wallet2.history.WalletReceiptReview
+import id.walt.wallet2.history.review
+import id.walt.wallet2.mobile.ReportHandoff
 
 // The host owns consent, a durable attempt marker and the last browser or platform handoff.
 private interface Screen {
@@ -409,17 +413,21 @@ suspend fun importWallet(wallet: Wallet, source: Source, passphrase: CharArray,
 
 // doc-snippet:start kotlin-history-page
 suspend fun latestPresentationPaths(wallet: Wallet): List<List<String>>? {
-    val page = wallet.historyPage(type = "Presentation", limit = 25)
-    val id = page.entries.firstOrNull()?.id ?: return null
-    val entry = wallet.historyEntry(id) ?: return null
-    return entry.facts?.disclosed?.map { it.path }
+    val page = wallet.historyPage(type = "Presentation", limit = 1)
+    return page.entries.firstOrNull()?.facts?.disclosed?.map { it.path }
 }
 // doc-snippet:end kotlin-history-page
 
 // doc-snippet:start kotlin-history-report
-suspend fun prepareReceipt(wallet: Wallet, id: String): String {
+suspend fun reviewReport(
+    wallet: Wallet,
+    id: String,
+    confirm: suspend (WalletReceiptReview) -> Boolean,
+): WalletReceipt? {
     val receipt = wallet.prepareHistoryReport(id)
-    return receipt.jws
+    if (confirm(receipt.review())) return receipt
+    wallet.recordReportHandoff(receipt.reportId, ReportHandoff.Cancelled)
+    return null
 }
 // doc-snippet:end kotlin-history-report
 

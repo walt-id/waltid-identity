@@ -35,7 +35,13 @@ with tempfile.TemporaryDirectory(prefix="wallet-migration-") as directory:
             if not options.loopback:
                 subprocess.run([*adb, "reverse", "--no-rebind", mapping, mapping], check=True)
                 forwarded = True
-            raise SystemExit(subprocess.call(command, env={**os.environ, "WALLET_MIGRATION_PROFILES_FILE": str(profiles)}))
+            anchor = profiles.with_name("history.pem")
+            anchor.write_text(server.fixture.history_verifier.anchor)
+            raise SystemExit(subprocess.call(command, env={
+                **os.environ,
+                "WALLET_MIGRATION_PROFILES_FILE": str(profiles),
+                "WALLET_HISTORY_TEST_CA_FILE": str(anchor),
+            }))
         finally:
             server.shutdown()
             if forwarded:

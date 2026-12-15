@@ -407,14 +407,14 @@ object WalletIssuanceHandler {
                 walletClientId = request.clientId),
             sessions = wallet.issuanceSessions(httpClient), sessionId = history?.sessionId, requestMetadata = requestMetadata, onEvent = onEvent,
             beforeCredentialsStored = beforeCredentialsStored,
-            onCredentialStored = { entry, _ ->
-                history?.saved(entry.id)
+            onCredentialStored = { entry, target ->
+                history?.saved(entry.id, target.credentialConfigurationId)
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)
             },
             onDeferredCredential = { target ->
-                target.deferredCredentialId?.let { history?.deferred(it) }
+                target.deferredCredentialId?.let { history?.deferred(it, target.credentialConfigurationId) }
                 onDeferredCredential(target)
             },
         )
@@ -1859,14 +1859,14 @@ object WalletIssuanceHandler {
             sessions = wallet.issuanceSessions(httpClient), sessionId = history?.sessionId, requestMetadata = request.metadata,
             labelFor = { request.label ?: issuerMetadata.credentialConfigurationsSupported.getValue(it).credentialMetadata?.display?.firstOrNull()?.name },
             onEvent = onEvent, beforeCredentialsStored = beforeCredentialsStored,
-            onCredentialStored = { entry, _ ->
-                history?.saved(entry.id)
+            onCredentialStored = { entry, target ->
+                history?.saved(entry.id, target.credentialConfigurationId)
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)
             },
             onDeferredCredential = { target ->
-                target.deferredCredentialId?.let { history?.deferred(it) }
+                target.deferredCredentialId?.let { history?.deferred(it, target.credentialConfigurationId) }
                 onDeferredCredential(target)
             },
         )

@@ -7,6 +7,7 @@ import id.walt.wallet2.history.markMigrationReissuance
 import id.walt.wallet2.mobile.history.SqlWalletHistory
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletWriter
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
@@ -40,6 +41,7 @@ internal class WalletMigration(
     private val localCredentials = if (hostCredentials == null) SqlDelightCredentialStore(queries) else null
     val credentials = hostCredentials ?: checkNotNull(localCredentials)
     private val inventory = MigrationInventory(profiles, receiptTrust)
+    private val hasIssuerProfiles = profiles.isNotEmpty()
     private val mutex = Mutex()
     private var exporting: Pair<String, Revision>? = null
     private var importing: ImportSnapshot? = null
@@ -366,8 +368,20 @@ internal class WalletMigration(
             // The host can commit an import and then throw. A later delete must win on restart.
             queries.clearStagedCredential(id)
         }
-        val record = credentials.getCredential(id) ?: return false
-        val ref = inventory.describe(record).reference
+        // Deleting by ID must work even when a damaged credential can no longer be decoded.
+        val expected = localCredentials?.let { queries.selectCredentialById(id).executeAsOneOrNull() ?: return false }
+        if (expected == null && !hostContains(id)) return false
+        val ref = if (!hasIssuerProfiles) null else {
+            val record = try {
+                credentials.getCredential(id) ?: return false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Existence was established independently. Omit issuer attribution if decoding fails.
+                null
+            }
+            record?.let { inventory.describe(it).reference }
+        }
         val event = if (ref == null) {
             WalletHistoryEvent(type = "CredentialDeletion", facts = HistoryFacts(HistoryOutcome.Completed)).portable()
         } else buildJsonObject {
@@ -383,7 +397,7 @@ internal class WalletMigration(
         }
         if (localCredentials != null) return queries.transactionWithResult {
             val current = queries.selectCredentialById(id).executeAsOneOrNull() ?: return@transactionWithResult false
-            if (current.serialized_credential != record.originalValue()) return@transactionWithResult false
+            if (current != expected) return@transactionWithResult false
             queries.deleteCredentialStatus(id)
             queries.deleteCredentialById(id)
             log.appendPortable(event, imported = false)
@@ -395,12 +409,16 @@ internal class WalletMigration(
         return removed
     }
 
+    private suspend fun hostContains(id: String): Boolean =
+        if (credentials is WalletCredentialIdIndex) id in credentials.orderedCredentialIds()
+        else credentials.getCredential(id) != null
+
     // Only reconcile the receipt. An ID can now refer to a replacement with different disclosures.
     // Removing any surviving record requires fresh consent, even if its signed issuer JWT matches.
     private suspend fun reconcileDeletions(): Boolean {
         var changed = false
         for (pending in queries.pendingOverrideDeletions().executeAsList()) {
-            val absent = credentials.getCredential(pending.credential_id) == null
+            val absent = !hostContains(pending.credential_id)
             finishDeletion(pending.credential_id, Json.parseToJsonElement(pending.event).jsonObject, absent)
             changed = changed || absent
         }
@@ -420,14 +438,6 @@ internal class WalletMigration(
 
     fun history(): List<JsonObject> = queries.transactionWithResult {
         queries.migrationHistory().executeAsList().map(log::verifiedPortable)
-    }
-
-    fun historyPage(afterId: String?, limit: Int): List<JsonObject> = queries.transactionWithResult {
-        require(limit in 1..512)
-        val start = if (afterId == null) 0L else requireNotNull(queries.migrationHistorySequence(afterId).executeAsOneOrNull()) {
-            "Unknown transaction identifier"
-        }
-        queries.migrationHistoryPage(start, limit.toLong()).executeAsList().map(log::verifiedPortable)
     }
 
     suspend fun exportHistory(password: CharArray, destination: Sink) = withContext(Dispatchers.Default) {

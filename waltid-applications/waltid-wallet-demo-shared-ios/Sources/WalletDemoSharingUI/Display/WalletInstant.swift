@@ -50,7 +50,7 @@ public struct WalletInstant: Equatable {
         return WalletInstantDisplay(date: dateText, time: time, timeZone: city.map { "\($0), \(name)" } ?? name)
     }
 
-    static func parseTimestamp(_ value: String) -> WalletInstant? {
+    public static func parseTimestamp(_ value: String) -> WalletInstant? {
         let raw = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard let match = timestamp.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)) else { return nil }
         func group(_ index: Int) -> String {

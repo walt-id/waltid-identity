@@ -126,6 +126,14 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
             "Should present persisted Enterprise credential for \(selectedScenario.displayName). Credentials: \(credentials), Result: \(presentResult)"
         )
         try await fixture.waitForVerifierSuccess(sessionID: session.sessionID, timeoutSeconds: verifierPollingTimeout)
+        let issued = try await wallet2.historyPage(type: "CredentialIssuance").entries
+        XCTAssertEqual(issued.count, 1)
+        XCTAssertEqual(Set(try XCTUnwrap(issued.first).links.credentialIDs), Set(credentialIDs))
+        let shared = try await wallet2.historyPage(type: "Presentation").entries
+        XCTAssertEqual(shared.count, 1)
+        XCTAssertEqual(shared.first?.id, preview.previewHandle.historyEntryID)
+        XCTAssertEqual(shared.first?.facts?.outcome, .completed)
+        XCTAssertFalse(try XCTUnwrap(shared.first?.facts).disclosed.isEmpty)
     }
 
     func testBatchHolderBindingsPresentEachCopyAfterWalletRecreation() async throws {

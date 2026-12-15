@@ -125,7 +125,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
             if identifier == storedIDs.sorted().first {
                 app.terminate()
                 app.launch()
-                XCTAssertTrue(ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN").waitForExistence(timeout: 10))
+                XCTAssertTrue(ui.pinInput.waitForExistence(timeout: 10))
                 XCTAssertFalse(technicalPage.exists)
                 ui.unlockWallet()
                 XCTAssertTrue(technicalPage.waitForExistence(timeout: 30), app.debugDescription)

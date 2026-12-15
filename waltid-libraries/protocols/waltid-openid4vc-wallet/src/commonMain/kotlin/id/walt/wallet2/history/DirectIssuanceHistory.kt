@@ -47,14 +47,14 @@ internal class DirectIssuanceHistory(private val store: WalletHistoryStore) {
         }
     }
 
-    suspend fun saved(id: String) = store.advanceIssuance(sessionId) { facts, links ->
+    suspend fun saved(id: String, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->
         val ids = (links.credentialIds + id).distinct()
-        facts.copy(copiesSaved = ids.size) to links.copy(credentialIds = ids)
+        facts.copy(copiesSaved = ids.size) to links.copy(credentialIds = ids, configurationById = links.configurationById + (id to configuration))
     }
 
-    suspend fun deferred(id: String) = store.advanceIssuance(sessionId) { facts, links ->
+    suspend fun deferred(id: String, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->
         val pending = (links.pendingIds + id).distinct()
-        facts.copy(reason = HistoryReason.PendingIssuance) to links.copy(pendingIds = pending)
+        facts.copy(reason = HistoryReason.PendingIssuance) to links.copy(pendingIds = pending, configurationById = links.configurationById + (id to configuration))
     }
 
     suspend fun finish() = store.advanceIssuance(sessionId) { facts, links ->
