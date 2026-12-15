@@ -1,8 +1,8 @@
 package id.walt.openid4vci.responses.credential
 
 import id.walt.openid4vci.clientauth.attestation.VerifiedClientAttestation
-import id.walt.openid4vci.deferred.AcceptedKeyAttestation
-import id.walt.openid4vci.deferred.toAccepted
+import id.walt.openid4vci.proofs.attestation.AcceptedKeyAttestation
+import id.walt.openid4vci.proofs.attestation.toAccepted
 import id.walt.openid4vci.proofs.VerifiedAttestationProof
 import id.walt.openid4vci.proofs.VerifiedCredentialProof
 import id.walt.openid4vci.proofs.VerifiedJwtProof
