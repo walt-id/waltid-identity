@@ -15,7 +15,9 @@ private val webDataFetcher = WebDataFetcher(WebDataFetcherId.DATA_FUNCTIONS)
 
 @OptIn(ExperimentalJsExport::class)
 @JsExport
-val dataFunctions = mapOf<String, suspend (call: CredentialDataMergeUtils.FunctionCall) -> JsonElement>(
+val dataFunctions = dataFunctionsFor(Clock.System::now)
+
+fun dataFunctionsFor(now: () -> Instant) = mapOf<String, suspend (call: CredentialDataMergeUtils.FunctionCall) -> JsonElement>(
     "subjectDid" to { it.fromContext() },
     "issuerDid" to { it.fromContext() },
     "issuerId" to { it.fromContext() },
@@ -70,19 +72,17 @@ val dataFunctions = mapOf<String, suspend (call: CredentialDataMergeUtils.Functi
         )
         displayJsonArray
     },
-    "timestamp-ebsi" to { JsonPrimitive(Clock.System.now().toIso8681WithoutSubSecondPrecision()) },
-    "timestamp-ebsi-in" to { JsonPrimitive((Clock.System.now() + Duration.parse(it.args!!)).toIso8681WithoutSubSecondPrecision()) },
+    "timestamp-ebsi" to { JsonPrimitive(now().toIso8681WithoutSubSecondPrecision()) },
+    "timestamp-ebsi-in" to { JsonPrimitive((now() + Duration.parse(it.args!!)).toIso8681WithoutSubSecondPrecision()) },
 
-    "timestamp" to { JsonPrimitive(Clock.System.now().toString()) },
+    "timestamp" to { JsonPrimitive(now().toString()) },
+    "timestamp-seconds" to { JsonPrimitive(now().epochSeconds) },
 
-    "timestamp" to { JsonPrimitive(Clock.System.now().toString()) },
-    "timestamp-seconds" to { JsonPrimitive(Clock.System.now().epochSeconds) },
+    "timestamp-in" to { JsonPrimitive((now() + Duration.parse(it.args!!)).toString()) },
+    "timestamp-in-seconds" to { JsonPrimitive((now() + Duration.parse(it.args!!)).epochSeconds) },
 
-    "timestamp-in" to { JsonPrimitive((Clock.System.now() + Duration.parse(it.args!!)).toString()) },
-    "timestamp-in-seconds" to { JsonPrimitive((Clock.System.now() + Duration.parse(it.args!!)).epochSeconds) },
-
-    "timestamp-before" to { JsonPrimitive((Clock.System.now() - Duration.parse(it.args!!)).toString()) },
-    "timestamp-before-seconds" to { JsonPrimitive((Clock.System.now() - Duration.parse(it.args!!)).epochSeconds) },
+    "timestamp-before" to { JsonPrimitive((now() - Duration.parse(it.args!!)).toString()) },
+    "timestamp-before-seconds" to { JsonPrimitive((now() - Duration.parse(it.args!!)).epochSeconds) },
 
     "uuid" to { JsonPrimitive("urn:uuid:${randomUUID()}") },
     "webhook" to { JsonPrimitive(webDataFetcher.fetch<String>(it.args!!).body) },

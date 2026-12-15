@@ -16,10 +16,16 @@ import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.openid4vci.responses.credential.IssuedCredential
 import id.walt.sdjwt.SDMap
+import id.walt.openid4vci.mdoc.mdocNamespaceMapping
+import id.walt.openid4vci.mdoc.mergeMdocPayloadWithMapping
 import id.walt.x509.CertificateDer
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -64,6 +70,9 @@ class MdocCredentialHandler : CredentialEndpointHandler {
                 request = request,
                 configuration = configuration,
                 issuerKey = issuerKey,
+                issuerId = issuerId,
+                display = display,
+                namespaceMapping = dataMapping?.mdocNamespaceMapping(credentialData),
                 credentialData = credentialData,
                 x5Chain = x5Chain,
                 mDocNameSpacesDataMappingConfig = mDocNameSpacesDataMappingConfig,
@@ -73,6 +82,8 @@ class MdocCredentialHandler : CredentialEndpointHandler {
                 expectedUpdate = expectedUpdate,
                 verifiedProofs = verifiedProofs,
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             CredentialResponseResult.Failure(e.toCredentialHandlerError())
         }
@@ -83,6 +94,9 @@ class MdocCredentialHandler : CredentialEndpointHandler {
         request: CredentialRequest,
         configuration: CredentialConfiguration,
         issuerKey: Key,
+        issuerId: String,
+        display: List<CredentialDisplay>?,
+        namespaceMapping: JsonObject?,
         credentialData: JsonObject,
         x5Chain: List<CertificateDer>?,
         mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
@@ -120,10 +134,24 @@ class MdocCredentialHandler : CredentialEndpointHandler {
         } else {
             verifiedProofs
         }
+        val issuedAt = Clock.System.now()
         val issuedCredentials = proofsToIssue.map { verifiedProof ->
+            val mappedData = namespaceMapping?.let { mapping ->
+                credentialData.mergeMdocPayloadWithMapping(
+                    mapping = mapping,
+                    context = buildMap<String, JsonElement> {
+                        put("issuerId", JsonPrimitive(issuerId))
+                        put("issuerDid", JsonPrimitive(issuerId))
+                        verifiedProof?.holderDid?.let { put("subjectDid", JsonPrimitive(it)) }
+                        display?.takeIf { it.isNotEmpty() }?.let { put("display", Json.encodeToJsonElement(it)) }
+                    },
+                    issuedAt = issuedAt,
+                    display = display,
+                )
+            } ?: credentialData
             MdocCredentialSigner.generateMdocCredential(
                 credentialRequest = request,
-                credentialData = credentialData,
+                credentialData = mappedData,
                 issuerKey = issuerKey,
                 issuerCertificate = issuerCertificateChain,
                 docType = docType,
