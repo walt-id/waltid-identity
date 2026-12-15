@@ -8,8 +8,8 @@ import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
 import id.walt.openid4vci.validation.AuthorizationRequestValidator
 import kotlin.time.Clock
 
-internal class PushedAuthorizationRequestResolver(
-    private val config: PushedAuthorizationConfig?,
+internal class AuthorizationRequestResolver(
+    private val pushedAuthorizationConfig: PushedAuthorizationConfig?,
     private val validator: AuthorizationRequestValidator,
     private val issuer: String?,
 ) {
@@ -26,7 +26,7 @@ internal class PushedAuthorizationRequestResolver(
         }
 
         val requestUri = requestUris.singleOrNull()?.takeIf { it.isNotBlank() }
-        val required = config?.enforcePushedAuthorizationRequests?.invoke() == true
+        val required = pushedAuthorizationConfig?.enforcePushedAuthorizationRequests?.invoke() == true
         if (requestUri == null) {
             if (!required) return Resolution.Direct
 
@@ -35,7 +35,7 @@ internal class PushedAuthorizationRequestResolver(
             return Resolution.Rejected(Failure(error, Failure.Reason.PAR_REQUIRED, redirect))
         }
 
-        if (config == null) {
+        if (pushedAuthorizationConfig == null) {
             return reject(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is not supported")
         }
 
@@ -46,14 +46,15 @@ internal class PushedAuthorizationRequestResolver(
             else -> return reject(OAuthErrorCodes.INVALID_REQUEST, "Multiple values for client_id not allowed")
         }
 
-        val requestId = PushedAuthorizationResponse.extractRequestId(requestUri, config.requestUriPrefix)
+        val requestUriPrefix = pushedAuthorizationConfig.requestUriPrefix
+        val requestId = PushedAuthorizationResponse.extractRequestId(requestUri, requestUriPrefix)
             ?: return reject(
-                if (required && !requestUri.startsWith(config.requestUriPrefix)) OAuthErrorCodes.INVALID_REQUEST
+                if (required && !requestUri.startsWith(requestUriPrefix)) OAuthErrorCodes.INVALID_REQUEST
                 else OAuthErrorCodes.INVALID_REQUEST_URI,
                 "request_uri is invalid",
             )
 
-        val entry = config.repository.get(requestId, Clock.System.now())
+        val entry = pushedAuthorizationConfig.repository.get(requestId, Clock.System.now())
             ?: return Resolution.Rejected(Failure(
                 OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is invalid, expired, or already consumed"),
                 Failure.Reason.PAR_REQUEST_UNAVAILABLE,

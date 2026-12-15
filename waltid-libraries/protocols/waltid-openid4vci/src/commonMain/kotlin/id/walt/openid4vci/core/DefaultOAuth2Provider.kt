@@ -46,8 +46,8 @@ import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
-import id.walt.openid4vci.requests.authorization.PushedAuthorizationRequestResolver
-import id.walt.openid4vci.requests.authorization.PushedAuthorizationRequestResolver.Resolution
+import id.walt.openid4vci.requests.authorization.AuthorizationRequestResolver
+import id.walt.openid4vci.requests.authorization.AuthorizationRequestResolver.Resolution
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
 import id.walt.openid4vci.requests.authorization.originalRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequest
@@ -140,14 +140,14 @@ class DefaultOAuth2Provider(
 ) : OAuth2Provider {
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
     private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
-    private val pushedAuthorizationRequestResolver = PushedAuthorizationRequestResolver(
-        config.pushedAuthorizationConfig,
-        config.authorizationRequestValidator,
-        config.authorizationServerIssuer,
+    private val authorizationRequestResolver = AuthorizationRequestResolver(
+        pushedAuthorizationConfig = config.pushedAuthorizationConfig,
+        validator = config.authorizationRequestValidator,
+        issuer = config.authorizationServerIssuer,
     )
 
     override suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
-        when (val resolution = pushedAuthorizationRequestResolver.resolve(parameters)) {
+        when (val resolution = authorizationRequestResolver.resolve(parameters)) {
             Resolution.Direct ->
                 when (val validation = validateAuthorizationParameters(parameters)) {
                     is AuthorizationRequestResult.Failure -> validation
