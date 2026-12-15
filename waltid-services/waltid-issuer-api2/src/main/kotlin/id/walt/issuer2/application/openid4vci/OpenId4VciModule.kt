@@ -195,6 +195,7 @@ data class OpenId4VciModule(
             } ?: JwtRefreshTokenVerifier(verificationKeyResolver)
             val attestationTrustEvaluator = createAttestationTrustEvaluator(config)
             val pkceServiceConfig = PkceServiceConfig(requirePkce = { config.requirePkce })
+            val registeredParErrorCallbacks = config.registeredParErrorCallbacks.toMap()
             val provider = buildOAuth2Provider(
                 OAuth2ProviderConfig(
 
@@ -225,7 +226,7 @@ data class OpenId4VciModule(
                         repository = parRepository,
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
-                    registeredParErrorCallbacks = config.registeredParErrorCallbacks,
+                    registeredParErrorCallback = { clientId -> registeredParErrorCallbacks[clientId] },
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
                         config, attestationChallengeService, attestationTrustEvaluator, proofReplayRepository,
                     ),

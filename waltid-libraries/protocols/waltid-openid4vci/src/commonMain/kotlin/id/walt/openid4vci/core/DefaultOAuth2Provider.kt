@@ -46,7 +46,8 @@ import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
-import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult.Failure.Reason as AuthorizationFailureReason
+import id.walt.openid4vci.requests.authorization.PushedAuthorizationRequestResolver
+import id.walt.openid4vci.requests.authorization.PushedAuthorizationRequestResolver.Resolution
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
 import id.walt.openid4vci.requests.authorization.originalRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequest
@@ -137,18 +138,20 @@ class DefaultOAuth2Provider(
 ) : OAuth2Provider {
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
     private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
-    private val registeredParErrorCallbacks = config.registeredParErrorCallbacks.toMap()
+    private val pushedAuthorizationRequestResolver = PushedAuthorizationRequestResolver(
+        config.pushedAuthorizationConfig, config.registeredParErrorCallback,
+    )
 
     override suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
-        when (val resolution = resolveAuthorizationParameters(parameters)) {
-            is AuthorizationParameterResolution.Direct ->
-                when (val validation = validateAuthorizationParameters(resolution.parameters)) {
+        when (val resolution = pushedAuthorizationRequestResolver.resolve(parameters)) {
+            Resolution.Direct ->
+                when (val validation = validateAuthorizationParameters(parameters)) {
                     is AuthorizationRequestResult.Failure -> validation
                     is AuthorizationRequestResult.Success ->
-                        bindAuthorizationRequestToDPoP(validation.request, resolution.parameters)
+                        bindAuthorizationRequestToDPoP(validation.request, parameters)
                 }
 
-            is AuthorizationParameterResolution.Pushed -> {
+            is Resolution.Pushed -> {
                 // RFC 9126 section 4: policy may have changed since the request was pushed.
                 when (val validation = validateAuthorizationParameters(resolution.request.requestForm)) {
                     is AuthorizationRequestResult.Failure -> {
@@ -161,8 +164,7 @@ class DefaultOAuth2Provider(
                 }
             }
 
-            is AuthorizationParameterResolution.Failure ->
-                AuthorizationRequestResult.Failure(resolution.error, resolution.reason)
+            is Resolution.Rejected -> resolution.failure
         }
 
     private suspend fun validateAuthorizationParameters(parameters: Map<String, List<String>>): AuthorizationRequestResult =
@@ -217,24 +219,10 @@ class DefaultOAuth2Provider(
             body = JsonObject(oauthErrorPayload(error)).toString(),
         )
 
-    override fun writeAuthorizationError(
-        parameters: Map<String, List<String>>,
-        failure: AuthorizationRequestResult.Failure,
-    ): AuthorizationResponseHttp {
-        val eligible = when (failure.reason) {
-            AuthorizationFailureReason.PAR_REQUIRED -> "request_uri" !in parameters
-            AuthorizationFailureReason.PAR_REQUEST_UNAVAILABLE,
-            AuthorizationFailureReason.PAR_CLIENT_MISMATCH -> !parameters["request_uri"]?.singleOrNull().isNullOrBlank()
-            AuthorizationFailureReason.OTHER -> false
-        }
-        val clientId = parameters["client_id"]?.singleOrNull() ?: return writeAuthorizationError(failure.error)
-        val registered = registeredParErrorCallbacks[clientId]
-        if (!eligible || "request" in parameters || registered == null ||
-            registered != parameters["redirect_uri"]?.singleOrNull()
-        ) return writeAuthorizationError(failure.error)
-
+    override fun writeAuthorizationError(failure: AuthorizationRequestResult.Failure): AuthorizationResponseHttp {
+        val redirect = failure.redirect ?: return writeAuthorizationError(failure.error)
         val response = writeAuthorizationErrorRedirect(
-            registered, failure.error, state = null, issuer = config.authorizationServerIssuer,
+            redirect.uri, failure.error, state = null, issuer = config.authorizationServerIssuer,
         )
         return response.copy(headers = response.headers + OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA)
     }
@@ -245,7 +233,6 @@ class DefaultOAuth2Provider(
     ): AuthorizationResponseHttp {
         val baseRedirect = authorizationRequest.redirectUri
             ?: authorizationRequest.client.redirectUris.firstOrNull()
-
             ?: return writeAuthorizationError(error)
 
         return writeAuthorizationErrorRedirect(baseRedirect, error, authorizationRequest.state, authorizationRequest.issClaim)
@@ -1418,99 +1405,6 @@ class DefaultOAuth2Provider(
         return "$baseWithoutFragment#$fragment"
     }
 
-    private suspend fun resolveAuthorizationParameters(
-        parameters: Map<String, List<String>>,
-    ): AuthorizationParameterResolution {
-        val requestUriValues = parameters["request_uri"].orEmpty()
-        if (requestUriValues.size > 1) {
-            return AuthorizationParameterResolution.Failure(
-                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Multiple values for request_uri not allowed")
-            )
-        }
-
-        val requestUri = requestUriValues.firstOrNull()?.takeIf { it.isNotBlank() }
-        val pushedAuthorizationConfig = config.pushedAuthorizationConfig
-        val required = pushedAuthorizationConfig?.enforcePushedAuthorizationRequests?.invoke() == true
-        if (requestUri == null) {
-            return if (required) {
-                AuthorizationParameterResolution.Failure(
-                    OAuthError(
-                        error = OAuthErrorCodes.INVALID_REQUEST,
-                        description = "Pushed authorization requests are required",
-                    ),
-                    AuthorizationFailureReason.PAR_REQUIRED,
-                )
-            } else {
-                AuthorizationParameterResolution.Direct(parameters)
-            }
-        }
-
-        if (pushedAuthorizationConfig == null) {
-            return AuthorizationParameterResolution.Failure(
-                OAuthError(
-                    error = OAuthErrorCodes.INVALID_REQUEST_URI,
-                    description = "request_uri is not supported",
-                )
-            )
-        }
-
-        val clientIdValues = parameters["client_id"].orEmpty()
-        val clientId = when (clientIdValues.size) {
-            0 -> return AuthorizationParameterResolution.Failure(
-                OAuthError(
-                    error = OAuthErrorCodes.INVALID_REQUEST,
-                    description = "client_id is required when using request_uri",
-                )
-            )
-
-            1 -> clientIdValues.first()
-            else -> return AuthorizationParameterResolution.Failure(
-                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Multiple values for client_id not allowed")
-            )
-        }
-
-        val requestId = PushedAuthorizationResponse.extractRequestId(
-            requestUri = requestUri,
-            requestUriPrefix = pushedAuthorizationConfig.requestUriPrefix,
-        ) ?: return AuthorizationParameterResolution.Failure(
-            OAuthError(
-                error = if (required && !requestUri.startsWith(pushedAuthorizationConfig.requestUriPrefix)) {
-                    OAuthErrorCodes.INVALID_REQUEST
-                } else {
-                    OAuthErrorCodes.INVALID_REQUEST_URI
-                },
-                description = "request_uri is invalid",
-            )
-        )
-
-        val entry = pushedAuthorizationConfig.repository.get(requestId, Clock.System.now())
-            ?: return AuthorizationParameterResolution.Failure(
-                OAuthError(
-                    error = OAuthErrorCodes.INVALID_REQUEST_URI,
-                    description = "request_uri is invalid, expired, or already consumed",
-                ),
-                AuthorizationFailureReason.PAR_REQUEST_UNAVAILABLE,
-            )
-
-        if (entry.clientId != clientId) {
-            return AuthorizationParameterResolution.Failure(
-                OAuthError(
-                    error = OAuthErrorCodes.INVALID_REQUEST,
-                    description = "client_id mismatch between pushed and authorization requests",
-                ),
-                AuthorizationFailureReason.PAR_CLIENT_MISMATCH,
-            )
-        }
-
-        if (entry.authorizationRequest.dpopBinding == null) {
-            return AuthorizationParameterResolution.Failure(
-                OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "Push a new authorization request"),
-            )
-        }
-
-        return AuthorizationParameterResolution.Pushed(requestId, entry.authorizationRequest)
-    }
-
     private fun oauthErrorPayload(error: OAuthError): Map<String, JsonElement> =
         buildMap {
             put("error", JsonPrimitive(error.error))
@@ -1558,15 +1452,6 @@ class DefaultOAuth2Provider(
         } else {
             ClientIdParameterResolution.Success(this)
         }
-    }
-
-    private sealed class AuthorizationParameterResolution {
-        data class Direct(val parameters: Map<String, List<String>>) : AuthorizationParameterResolution()
-        data class Pushed(val requestId: String, val request: AuthorizationRequest) : AuthorizationParameterResolution()
-        data class Failure(
-            val error: OAuthError,
-            val reason: AuthorizationFailureReason = AuthorizationFailureReason.OTHER,
-        ) : AuthorizationParameterResolution()
     }
 
     private sealed class ClientIdParameterResolution {

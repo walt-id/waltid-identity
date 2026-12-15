@@ -325,7 +325,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         error = result.error.error,
                         errorDescription = result.error.description,
                     )
-                    return oauth2Provider.writeAuthorizationError(parameters, result)
+                    return oauth2Provider.writeAuthorizationError(result)
                 }
             }
         } catch (e: CancellationException) {

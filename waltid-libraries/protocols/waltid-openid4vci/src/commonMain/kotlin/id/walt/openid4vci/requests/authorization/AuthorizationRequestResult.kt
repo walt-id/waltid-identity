@@ -8,6 +8,7 @@ sealed class AuthorizationRequestResult {
     data class Failure @JvmOverloads constructor(
         val error: OAuthError,
         val reason: Reason = Reason.OTHER,
+        internal val redirect: RegisteredRedirect? = null,
     ) : AuthorizationRequestResult() {
         /** The reason is internal to the issuer and is never part of the OAuth response. */
         enum class Reason {
@@ -16,6 +17,9 @@ sealed class AuthorizationRequestResult {
             PAR_CLIENT_MISMATCH,
             OTHER,
         }
+
+        /** A registered destination validated against the rejected authorization request. */
+        class RegisteredRedirect internal constructor(internal val uri: String)
     }
 
     fun isSuccess(): Boolean = this is Success

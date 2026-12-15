@@ -67,11 +67,9 @@ interface OAuth2Provider {
 
     fun writeAuthorizationError(error: OAuthError): AuthorizationResponseHttp
 
-    /** Write an error for the same front-channel request that produced [failure]. */
-    fun writeAuthorizationError(
-        parameters: Map<String, List<String>>,
-        failure: AuthorizationRequestResult.Failure,
-    ): AuthorizationResponseHttp = writeAuthorizationError(failure.error)
+    /** Write the error using any redirect validated during authorization request resolution. */
+    fun writeAuthorizationError(failure: AuthorizationRequestResult.Failure): AuthorizationResponseHttp =
+        writeAuthorizationError(failure.error)
 
     fun writeAuthorizationError(
         authorizationRequest: AuthorizationRequest,

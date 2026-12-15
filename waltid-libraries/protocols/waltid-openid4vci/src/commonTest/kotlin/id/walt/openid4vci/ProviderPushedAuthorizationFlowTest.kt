@@ -592,25 +592,31 @@ class ProviderPushedAuthorizationFlowTest {
     }
 
     @Test
-    fun `an OAuth error description does not authorize a redirect`() = runTest {
-        val parameters = validPushedParameters() + ("request_uri" to listOf("urn:ietf:params:oauth:request_uri:other-client"))
-        val error = OAuthError(
-            OAuthErrorCodes.INVALID_REQUEST,
-            "client_id mismatch between pushed and authorization requests",
-        )
+    fun `PAR error response uses the callback verified during request resolution`() = runTest {
+        val parameters = validPushedParameters() + ("state" to listOf("browser-state"))
+        val callback = parameters.getValue("redirect_uri").single()
         val provider = buildOAuth2Provider(createTestConfig().copy(
-            registeredParErrorCallbacks = mapOf("demo-client" to parameters.getValue("redirect_uri").single()),
+            pushedAuthorizationConfig = PushedAuthorizationConfig(
+                repository = InMemoryPARRepository(),
+                enforcePushedAuthorizationRequests = { true },
+            ),
+            registeredParErrorCallback = { clientId -> callback.takeIf { clientId == "demo-client" } },
         ))
 
-        assertEquals(400, provider.writeAuthorizationError(parameters, AuthorizationRequestResult.Failure(error)).status)
-        val response = provider.writeAuthorizationError(
-            parameters,
-            AuthorizationRequestResult.Failure(
-                error.copy(description = "The pushed request belongs to a different client"),
-                AuthorizationRequestResult.Failure.Reason.PAR_CLIENT_MISMATCH,
-            ),
+        val rejected = assertIs<AuthorizationRequestResult.Failure>(
+            provider.createAuthorizationRequest(parameters + ("redirect_uri" to listOf("$callback/"))),
         )
+        val verified = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(parameters))
+        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUIRED, verified.reason)
+        assertEquals(400, provider.writeAuthorizationError(rejected).status)
+        assertEquals(
+            400,
+            provider.writeAuthorizationError(AuthorizationRequestResult.Failure(verified.error, verified.reason)).status,
+        )
+
+        val response = provider.writeAuthorizationError(verified)
         assertEquals(302, response.status)
+        assertEquals(callback, response.redirectUri?.substringBefore('?'))
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.parameters["error"])
         assertNull(response.parameters["state"])
     }
