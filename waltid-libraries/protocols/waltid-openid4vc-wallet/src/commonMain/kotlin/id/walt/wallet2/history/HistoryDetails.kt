@@ -63,7 +63,7 @@ private fun HistoryEntry.title() = when (type) {
 
 private val HistoryEntry.issuance get() = type == "CredentialIssuance" || type == "CredentialReissuance"
 private val HistoryEntry.partyName get() = facts?.relyingParty?.legalName ?: facts?.trustedReaderNames?.firstOrNull()
-    ?: recordedPresentation?.parties?.firstOrNull() ?: facts?.issuer?.removePrefix("https://")?.substringBefore('/')
+    ?: recordedPresentation?.parties?.firstOrNull() ?: facts?.issuer?.substringAfter("://")?.substringBefore('/')?.substringAfterLast('@')
 
 fun HistoryEntry.summary(): HistorySummary {
     val action = when {

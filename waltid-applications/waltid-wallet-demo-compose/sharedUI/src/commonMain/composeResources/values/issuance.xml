@@ -34,7 +34,10 @@
     <string name="issuance_remote_uncertain">No confirmed reply. Check with the issuer before requesting again.</string>
     <string name="issuance_storage_uncertain">Saving is unconfirmed. Refresh status.</string>
     <string name="issuance_pending_unknown">Receiving paused.</string>
-    <string name="issuance_poll_interval">Allow %1$d seconds between checks.</string>
+    <plurals name="issuance_poll_interval">
+        <item quantity="one">Allow one second between checks.</item>
+        <item quantity="other">Allow %1$d seconds between checks.</item>
+    </plurals>
     <string name="issuance_finish_saving">Finish saving</string>
     <string name="issuance_check_issuer">Check with issuer</string>
     <string name="issuance_continue">Continue receiving</string>

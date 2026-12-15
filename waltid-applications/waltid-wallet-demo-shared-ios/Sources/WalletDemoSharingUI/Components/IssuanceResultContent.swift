@@ -179,7 +179,9 @@ private struct PendingCredentialRow: View {
         VStack(alignment: .leading, spacing: 8) {
             CredentialSummaryRow(summary: summary)
             if credential.status == .awaitingIssuer, let interval = credential.intervalSeconds, interval > 0 {
-                Text(String(format: String(localized: "Allow %lld seconds between checks.", bundle: .module), interval))
+                Text(interval == 1
+                    ? String(localized: "Allow one second between checks.", bundle: .module)
+                    : String(format: String(localized: "Allow %lld seconds between checks.", bundle: .module), interval))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if credential.canResume {

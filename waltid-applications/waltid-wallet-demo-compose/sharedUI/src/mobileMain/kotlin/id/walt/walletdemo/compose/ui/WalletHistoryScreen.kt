@@ -345,7 +345,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                         HistoryReviewContent(detail)
                         val links = item.links
                         links.credentialIds.forEachIndexed { index, id ->
-                            val label = if (links.credentialIds.size > 1) "View current credential · copy ${index + 1}" else "View current credential"
+                            val label = if (links.credentialIds.size > 1) "View current credential · ${index + 1} of ${links.credentialIds.size}" else "View current credential"
                             if (credentials.any { it.id == id }) WalletNavigationRow(label, { push("card:" + id) },
                                 Modifier.testTag("history.card." + id), links.configurationById[id])
                             else Text("Original credential unavailable")

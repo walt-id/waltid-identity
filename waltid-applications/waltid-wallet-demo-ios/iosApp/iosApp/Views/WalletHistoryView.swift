@@ -340,7 +340,7 @@ private struct HistoryEventScreen: View {
                             child("card:" + card).wrappedValue = true
                         } label: {
                             VStack(alignment: .leading) {
-                                if links.credentialIDs.count > 1 { Text("View current credential · copy \(index + 1)") }
+                                if links.credentialIDs.count > 1 { Text("View current credential · \(index + 1) of \(links.credentialIDs.count)") }
                                 else { Text("View current credential") }
                                 if let name = links.configurationByID[card] { Text(name).font(.caption) }
                             }
@@ -561,6 +561,15 @@ private struct HistoryPendingView: View {
     @State private var busy = false
 
     var body: some View {
+        ScrollView { content.padding() }.navigationTitle("Pending issuance").task {
+            do {
+                pending = try await current()
+                if pending == nil { try await refreshed(); dismiss() }
+            } catch { message = "Pending issuance unavailable" }
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading) {
             if let message { Text(message) }
             if let pending {
@@ -580,11 +589,6 @@ private struct HistoryPendingView: View {
                     }
                 }
             }
-        }.navigationTitle("Pending issuance").task {
-            do {
-                pending = try await current()
-                if pending == nil { try await refreshed(); dismiss() }
-            } catch { message = "Pending issuance unavailable" }
         }
     }
 

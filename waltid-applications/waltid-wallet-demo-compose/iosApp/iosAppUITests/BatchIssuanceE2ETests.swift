@@ -74,7 +74,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
         filter.tap()
         let issuanceFilter = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == %@ OR label == %@", "history.filter.CredentialIssuance", "CredentialIssuance")
+            NSPredicate(format: "identifier == %@ OR label == %@", "history.filter.CredentialIssuance", "Issuance")
         ).firstMatch
         XCTAssertTrue(issuanceFilter.waitForExistence(timeout: 10))
         issuanceFilter.tap()
@@ -120,7 +120,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
             let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
             scrollTo(technical)
             technical.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            let technicalPage = app.staticTexts["history.technical." + cardID]
+            let technicalPage = app.descendants(matching: .any)["history.technical." + cardID].firstMatch
             XCTAssertTrue(technicalPage.waitForExistence(timeout: 10), app.debugDescription)
             if identifier == storedIDs.sorted().first {
                 app.terminate()

@@ -132,12 +132,15 @@ class WalletMigrationUiTest {
             val request = fixture("history/presentation")
             WalletComposeE2EHelper.sendDeepLink(context, request.getValue("request").jsonPrimitive.content)
             tagged("wallet.presentationSubmitButton")
-            val optional = By.res(java.util.regex.Pattern.compile("wallet[.]presentationDisclosureToggle[.].+"))
+            val birthDate = java.util.regex.Pattern.compile("wallet[.]presentationDisclosureToggle[.].*birth_date.*")
+            val optional = By.res(birthDate).checkable(true).enabled(true)
             with(WalletComposeE2EHelper) {
                 while (!device.hasObject(optional) && device.scrollDown()) { /* reveal optional claims */ }
             }
-            val birthDate = requireNotNull(device.wait(Until.findObject(optional), 5_000))
-            if (birthDate.isChecked) birthDate.click()
+            val toggle = requireNotNull(device.wait(Until.findObject(optional), 5_000))
+            if (toggle.isChecked) toggle.click()
+            assertTrue("Birth date was not withheld",
+                device.wait(Until.hasObject(By.res(birthDate).checkable(true).checked(false)), 5_000))
             tagged("wallet.presentationSubmitButton").click()
             val result = "history/result/" + request.getValue("state").jsonPrimitive.content
             val timeout = android.os.SystemClock.elapsedRealtime() + 30_000
