@@ -131,7 +131,8 @@ final class WalletMigrationUITests: XCTestCase {
         try tap("wallet.migrationApply")
         XCTAssertTrue(app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", "Restored")).firstMatch.waitForExistence(timeout: 15))
-        for _ in 0..<2 {
+        // Compose returns through the transfer menu before leaving Settings.
+        for _ in 0..<3 {
             let settingsBack = element("wallet.settingsBack")
             if settingsBack.exists && settingsBack.isHittable { settingsBack.tap() }
             else if app.buttons["Back"].firstMatch.exists { app.buttons["Back"].firstMatch.tap() }
