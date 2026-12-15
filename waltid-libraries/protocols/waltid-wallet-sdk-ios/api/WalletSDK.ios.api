@@ -152,6 +152,7 @@ public enum CredentialStatusDiscoveryProblem : String, Decodable, Sendable {
 public enum CredentialStatusEntry : Decodable, Equatable, Sendable {
     case token(referenceID: String, check: WalletSDK.CredentialStatusCheck<WalletSDK.CredentialTokenStatus>)
     case mso(referenceID: String, check: WalletSDK.CredentialStatusCheck<WalletSDK.CredentialMsoStatus>)
+    case msoIdentifierList(referenceID: String, check: WalletSDK.CredentialStatusCheck<WalletSDK.CredentialMsoStatus>)
     case bitstring(referenceID: String, purpose: WalletSDK.CredentialBitstringPurpose, check: WalletSDK.CredentialStatusCheck<UInt8>)
     case legacy(referenceID: String, purpose: WalletSDK.CredentialLegacyPurpose, check: WalletSDK.CredentialStatusCheck<Bool>)
     case unsupported(referenceID: String, method: String)

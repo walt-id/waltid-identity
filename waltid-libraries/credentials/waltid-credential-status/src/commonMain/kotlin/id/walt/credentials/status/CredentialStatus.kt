@@ -103,14 +103,14 @@ sealed interface TokenStatus {
 }
 
 /**
- * Revocation under the one-bit CWT status-list profile for the mobile security object in
+ * Revocation reported by a one-bit status list or an identifier list for the mobile security object in
  * [ISO/IEC 18013-5 edition 2](https://www.iso.org/standard/91081.html).
  */
 @Serializable
 enum class MsoStatus {
-    /** The one-bit revocation flag is unset. */
+    /** The revocation bit is unset or the identifier is absent from the verified list. */
     CLEAR,
-    /** The one-bit revocation flag is set. */
+    /** The revocation bit is set or the identifier appears in the verified list. */
     REVOKED,
 }
 
@@ -363,7 +363,7 @@ sealed class CredentialStatusEntry {
     ) : CredentialStatusEntry() {
         init { require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible) }
     }
-    /** Mobile security object entry using the one-bit revocation profile. */
+    /** One revocation reference from the mobile security object, with its own list and check. */
     @Serializable
     class Mso internal constructor(
         /** Opaque identity within this credential. */
@@ -376,7 +376,8 @@ sealed class CredentialStatusEntry {
         internal constructor(referenceId: String, check: Check<MsoStatus>) : this(referenceId, check, StatusProtocol.ISO_MSO_STATUS_LIST)
         init {
             require(protocol == StatusProtocol.ISO_MSO_STATUS_LIST || protocol == StatusProtocol.ISO_MSO_IDENTIFIER_LIST)
-            require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible)
+            require(referenceId.isNotBlank())
+            require(check !is Check.Conflict || irreversible)
         }
     }
     /** W3C Bitstring entry with a purpose-specific numeric value. */

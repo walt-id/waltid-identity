@@ -162,6 +162,28 @@ final class CredentialStatusTests: XCTestCase {
             json: #"{"type":"discovery_failed","problem":"RESOURCE_LIMIT"}"#), .discoveryFailed(.resourceLimit))
     }
 
+    func testMsoListsRetainTheirProtocolAndRejectInvalidTags() throws {
+        let json = #"""
+        {"type":"references","entries":[
+          {"type":"mso","referenceId":"bits","protocol":"ISO_MSO_STATUS_LIST","check":{"type":"not_checked"}},
+          {"type":"mso","referenceId":"ids","protocol":"ISO_MSO_IDENTIFIER_LIST","check":{"type":"observed",
+            "observation":{"value":"REVOKED","checkedAt":"2026-11-12T09:00:00Z","freshUntil":"2026-11-12T09:15:00Z"}}}
+        ]}
+        """#
+        let metadata = try decodeCredentialStatus(CredentialStatusMetadata.self, json: json)
+        XCTAssertEqual(metadata.entries.map(\.referenceID), ["bits", "ids"])
+        guard case .mso(_, .notChecked) = metadata.entries[0],
+              case .msoIdentifierList(_, .observed(let observation)) = metadata.entries[1] else {
+            return XCTFail("The two MSO mechanisms must remain distinguishable")
+        }
+        XCTAssertEqual(observation.value, .revoked)
+        XCTAssertFalse(metadata.hasCheckError)
+        for invalid in [#""TOKEN_STATUS_LIST""#, #""future""#, "null"] {
+            let malformed = json.replacingOccurrences(of: #""ISO_MSO_IDENTIFIER_LIST""#, with: invalid)
+            XCTAssertThrowsError(try decodeCredentialStatus(CredentialStatusMetadata.self, json: malformed))
+        }
+    }
+
     func testInvalidEvidenceCannotDecodeAsClearAndErrorsDoNotExposePayloads() throws {
         let invalid = [
             Self.snapshot.replacingOccurrences(of: #""value":1"#, with: #""value":256"#),

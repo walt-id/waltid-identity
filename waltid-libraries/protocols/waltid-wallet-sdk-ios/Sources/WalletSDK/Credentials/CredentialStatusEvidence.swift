@@ -85,7 +85,7 @@ public struct CredentialTokenStatus: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws { code = try decoder.singleValueContainer().decode(UInt8.self) }
 }
 
-/// The supported one-bit ISO MSO status profile has no suspension value.
+/// Revocation reported by an ISO mobile security object's status list or identifier list.
 public enum CredentialMsoStatus: String, Decodable, Sendable {
     /// No revocation signal.
     case clear = "CLEAR"
@@ -265,8 +265,10 @@ public enum CredentialStatusCheckFailure: Decodable, Equatable, Sendable {
 public enum CredentialStatusEntry: Decodable, Equatable, Sendable {
     /// Token Status List with its own scalar classification.
     case token(referenceID: String, check: CredentialStatusCheck<CredentialTokenStatus>)
-    /// One-bit MSO revocation, with no arbitrary purpose.
+    /// One-bit MSO status list, including older records without a protocol tag.
     case mso(referenceID: String, check: CredentialStatusCheck<CredentialMsoStatus>)
+    /// MSO identifier list. A listed identifier means the credential is revoked.
+    case msoIdentifierList(referenceID: String, check: CredentialStatusCheck<CredentialMsoStatus>)
     /// W3C Bitstring purpose and up to eight-bit wallet-profile value.
     case bitstring(referenceID: String, purpose: CredentialBitstringPurpose, check: CredentialStatusCheck<UInt8>)
     /// Legacy purpose and single-bit value.
@@ -281,7 +283,8 @@ public enum CredentialStatusEntry: Decodable, Equatable, Sendable {
     /// The opaque reference identity; future variants have no usable identity.
     public var referenceID: String? {
         switch self {
-        case .token(let id, _), .mso(let id, _), .bitstring(let id, _, _), .legacy(let id, _, _), .unsupported(let id, _), .malformed(let id, _): id
+        case .token(let id, _), .mso(let id, _), .msoIdentifierList(let id, _),
+             .bitstring(let id, _, _), .legacy(let id, _, _), .unsupported(let id, _), .malformed(let id, _): id
         case .unknown: nil
         }
     }
@@ -289,7 +292,7 @@ public enum CredentialStatusEntry: Decodable, Equatable, Sendable {
     public var hasCheckError: Bool {
         switch self {
         case .token(_, let check): check.hasError
-        case .mso(_, let check): check.hasError
+        case .mso(_, let check), .msoIdentifierList(_, let check): check.hasError
         case .bitstring(_, _, let check): check.hasError
         case .legacy(_, _, let check): check.hasError
         case .malformed, .unknown: true
@@ -311,10 +314,15 @@ public enum CredentialStatusEntry: Decodable, Equatable, Sendable {
             if case .conflict = check { throw invalidStatusData(decoder) }
             self = .token(referenceID: id, check: check)
         case "mso":
-            try validateStatusFields(decoder, allowed: ["type", "referenceId", "check"])
+            try validateStatusFields(decoder, allowed: ["type", "referenceId", "check", "protocol"])
             let check = try c.decode(CredentialStatusCheck<CredentialMsoStatus>.self, forKey: .check)
             if case .conflict(_, let retained) = check, retained.value != .revoked { throw invalidStatusData(decoder) }
-            self = .mso(referenceID: id, check: check)
+            let list = c.contains(.listProtocol) ? try c.decode(String.self, forKey: .listProtocol) : "ISO_MSO_STATUS_LIST"
+            switch list {
+            case "ISO_MSO_STATUS_LIST": self = .mso(referenceID: id, check: check)
+            case "ISO_MSO_IDENTIFIER_LIST": self = .msoIdentifierList(referenceID: id, check: check)
+            default: throw invalidStatusData(decoder)
+            }
         case "bitstring":
             try validateStatusFields(decoder, allowed: ["type", "referenceId", "purpose", "check"])
             let purpose = try c.decode(CredentialBitstringPurpose.self, forKey: .purpose)
@@ -338,7 +346,7 @@ public enum CredentialStatusEntry: Decodable, Equatable, Sendable {
         default: self = .unknown
         }
     }
-    private enum CodingKeys: String, CodingKey { case type, referenceId, purpose, check, method, problem }
+    private enum CodingKeys: String, CodingKey { case type, referenceId, purpose, check, method, problem, listProtocol = "protocol" }
 }
 
 func validateStatusFields(_ decoder: Decoder, allowed: Set<String>) throws {
