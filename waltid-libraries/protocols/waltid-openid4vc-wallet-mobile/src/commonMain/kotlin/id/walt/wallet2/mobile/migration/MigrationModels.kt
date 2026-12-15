@@ -129,6 +129,15 @@ public class MigrationItemResult internal constructor(
     public val disposition: MigrationDisposition,
 )
 
+/** Counts from the committed history merge. */
+@Serializable
+public class MigrationHistoryResult internal constructor(
+    /** New transactions stored by this attempt. */
+    public val added: Int,
+    /** Identical transactions already in this wallet. */
+    public val alreadyPresent: Int,
+)
+
 /** One result per reviewed item. Unselected items and identical values already present are skipped.
  * Reopening pending work returns only outstanding issuer requests for the document. */
 public class MigrationRestore internal constructor(
@@ -137,6 +146,8 @@ public class MigrationRestore internal constructor(
     /** Credential entries for this review or receipt. */
     public val items: List<MigrationItemResult>,
     private val wallet: Wallet,
+    /** Absent when history was not selected or when resuming issuer work. */
+    public val history: MigrationHistoryResult? = null,
 ) {
     /** Returns the next outstanding request for this document, including earlier selections, PID first. */
     public suspend fun nextReissuance(): MigrationReissuanceStep = wallet.nextMigrationReissuance(id)

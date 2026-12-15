@@ -16,9 +16,9 @@ import kotlinx.serialization.json.*
 @Serializable
 private data class ReviewSummary(val token: String, val items: List<MigrationItem>, val historyCount: Int)
 @Serializable
-private data class RestoreSummary(val id: String, val items: List<MigrationItemResult>)
+private data class RestoreSummary(val id: String, val items: List<MigrationItemResult>, val history: MigrationHistoryResult?)
 
-private fun MigrationRestore.summary() = RestoreSummary(id, items)
+private fun MigrationRestore.summary() = RestoreSummary(id, items, history)
 
 /** Wallet-scoped Swift bridge for local files and opaque review tokens. */
 public class WalletBridgeMigration internal constructor(private val wallet: Wallet) {

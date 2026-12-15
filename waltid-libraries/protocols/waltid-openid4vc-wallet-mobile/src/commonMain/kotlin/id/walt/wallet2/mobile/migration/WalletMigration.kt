@@ -155,12 +155,21 @@ internal class WalletMigration(
                 }
             }
             currentCoroutineContext().ensureActive()
-            queries.transaction {
+            val historyResult = queries.transactionWithResult {
                 checkRevision(before.revision)
-                if (restoreHistory) {
-                    for (event in reviewed.history) log.appendPortable(event, imported = true)
+                val history = if (restoreHistory) {
+                    var added = 0
+                    var suppressed = 0
+                    for (event in reviewed.history) {
+                        when (log.appendPortable(event, imported = true)) {
+                            SqlWalletHistory.Merge.Added -> added++
+                            SqlWalletHistory.Merge.Suppressed -> suppressed++
+                            SqlWalletHistory.Merge.AlreadyPresent -> Unit
+                        }
+                    }
                     requireHistoryFits()
-                }
+                    MigrationHistoryResult(added, reviewed.history.size - added - suppressed, suppressed)
+                } else null
                 var count = before.records.size
                 var bytes = before.bytes
                 for ((item, write) in writes) {
@@ -179,6 +188,7 @@ internal class WalletMigration(
                             if (stage) "Staged" else write.state.name, credential?.id)
                     }
                 }
+                history
             }
             importing = null
             val completed = finishStaged()
@@ -194,7 +204,7 @@ internal class WalletMigration(
                 }
                 MigrationItemResult(item.display, disposition)
             }
-            MigrationRestore(reviewed.documentId, results, wallet)
+            MigrationRestore(reviewed.documentId, results, wallet, historyResult)
         } } }
         if (credentialsChanged) wallet.notifyCredentialInventoryChanged()
         return restore

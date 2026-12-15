@@ -2023,6 +2023,27 @@ public final class id/walt/wallet2/mobile/migration/MigrationExportReview {
 	public final fun getItems ()Ljava/util/List;
 }
 
+public final class id/walt/wallet2/mobile/migration/MigrationHistoryResult {
+	public static final field Companion Lid/walt/wallet2/mobile/migration/MigrationHistoryResult$Companion;
+	public final fun getAdded ()I
+	public final fun getAlreadyPresent ()I
+}
+
+public final synthetic class id/walt/wallet2/mobile/migration/MigrationHistoryResult$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/migration/MigrationHistoryResult$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/migration/MigrationHistoryResult;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/migration/MigrationHistoryResult;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class id/walt/wallet2/mobile/migration/MigrationHistoryResult$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class id/walt/wallet2/mobile/migration/MigrationImportReview {
 	public final fun discard (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getHistoryCount ()I
@@ -2124,6 +2145,7 @@ public final class id/walt/wallet2/mobile/migration/MigrationReissuanceStep$Visi
 }
 
 public final class id/walt/wallet2/mobile/migration/MigrationRestore {
+	public final fun getHistory ()Lid/walt/wallet2/mobile/migration/MigrationHistoryResult;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getItems ()Ljava/util/List;
 	public final fun nextReissuance (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

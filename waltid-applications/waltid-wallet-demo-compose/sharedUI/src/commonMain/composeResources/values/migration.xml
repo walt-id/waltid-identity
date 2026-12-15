@@ -8,7 +8,14 @@
         <item quantity="other">%1$d credentials restored</item>
     </plurals>
     <string name="migration_result_pending">%1$d awaiting reissuance</string>
-    <string name="migration_result_history">Transaction history restored</string>
+    <string name="migration_result_no_history">No new transactions</string>
+    <plurals name="migration_result_history">
+        <item quantity="one">%1$d transaction added</item>
+        <item quantity="other">%1$d transactions added</item>
+    </plurals>
+    <string name="migration_none">Nothing selected</string>
+    <string name="migration_export_summary">Values: %1$d · References: %2$d · Transactions: %3$d</string>
+    <string name="migration_selection_summary">Selected: %1$d · Transactions: %2$d</string>
     <string name="migration_result_unchanged">No new credentials restored</string>
     <string name="migration_key_notice">Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.</string>
     <string name="migration_export">Export wallet data</string>
