@@ -115,9 +115,11 @@ kotlin {
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.datetime)
             implementation(identityLibs.kotlincrypto.hash.sha2)
+            implementation(identityLibs.kotlincrypto.macs.hmac.sha2)
             implementation(identityLibs.ktor.client.core)
         }
         commonTest {
+            kotlin.srcDir("src/testFixtures/kotlin")
             kotlin.srcDir("src/scaTestFixtures/kotlin")
             kotlin.srcDir("src/issuanceTestFixtures/kotlin")
             kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
@@ -182,6 +184,7 @@ kotlin {
         }
         if (enableAndroidBuild) {
             val androidDeviceTest = getByName("androidDeviceTest") {
+                kotlin.srcDir("src/testFixtures/kotlin")
                 kotlin.srcDir("../../../waltid-services/waltid-openid4vp-conformance-runners/src/deviceShared/kotlin")
                 kotlin.srcDir("src/scaTestFixtures/kotlin")
                 if (enableProximityPhysicalTests) {

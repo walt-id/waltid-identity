@@ -346,6 +346,10 @@ sealed interface MdocRequestPreparation {
 
 /** Wallet-owned matching, trust checks and response construction for a single holder session. */
 interface MdocHolderRequestProcessor {
+    /** The holder has refused this request, before the independent transport notification. */
+    suspend fun declined(context: MdocHolderRequestContext) {}
+    /** The bearer accepted a response for this exchange. Reader receipt is unconfirmed. */
+    suspend fun responseSent(context: MdocHolderRequestContext) {}
     /** Returns a review by default. Override to distinguish an unmatched request from a policy refusal. */
     suspend fun prepare(context: MdocHolderRequestContext): MdocRequestPreparation =
         MdocRequestPreparation.Review(preview(context))
@@ -892,6 +896,7 @@ class MdocHolderProtocolEngine(
                     ProximityError.Security("stale_consent", "Consent does not belong to the active request preview")
                 )
                 if (decision is MdocConsentDecision.Deny) {
+                    requestProcessor.declined(context)
                     mutableState.value = MdocHolderSessionState.Terminating(exchange)
                     phase(
                         timeouts.gracefulTermination,
@@ -926,6 +931,7 @@ class MdocHolderProtocolEngine(
                         budget,
                         disclosure = exchange,
                     )
+                    requestProcessor.responseSent(context)
                 }
                 if (terminate) {
                     mutableState.value = MdocHolderSessionState.Terminating(exchange)

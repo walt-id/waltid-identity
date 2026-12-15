@@ -1,6 +1,8 @@
 package id.walt.wallet2.handlers
 
 import id.walt.wallet2.data.HolderDidPolicy
+import id.walt.wallet2.history.*
+
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
@@ -313,6 +315,8 @@ class WalletIssuanceSessionService(
         }
     }
 
+    private val history get() = wallet.history as? WalletHistoryStore
+
     private suspend fun startSession(
         request: WalletIssuanceOfferRequest,
         preferredLocales: List<String>,
@@ -321,14 +325,29 @@ class WalletIssuanceSessionService(
     ): ActiveSession {
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         ensureOpen()
-        val keyMaterial = resolveIssuanceKeyMaterial(request.key, request.keyId)
-        checkPolicy(keyMaterial.keyId, request.requiredKeyPolicy)
-        val resolved = request.resolveSessionOffer(httpClient, metadataTrustResolver, preferredLocales, endpoints)
         val sessionId = Uuid.random().toString()
+        history?.record(WalletHistoryEvent(id = issuanceHistoryId(sessionId), type = "CredentialIssuance",
+            facts = HistoryFacts(HistoryOutcome.Pending, HistoryReason.Interrupted)))
+        val (keyMaterial, resolved) = try {
+            val material = resolveIssuanceKeyMaterial(request.key, request.keyId)
+            checkPolicy(material.keyId, request.requiredKeyPolicy)
+            material to request.resolveSessionOffer(httpClient, metadataTrustResolver, preferredLocales, endpoints)
+        } catch (error: CancellationException) { throw error } catch (error: Exception) {
+            history?.advanceIssuance(sessionId) { facts, links ->
+                facts.copy(outcome = HistoryOutcome.Failed, reason = HistoryReason.ProtocolFailure) to links
+            }
+            throw error
+        }
         val publicSession = WalletIssuanceSession(
             id = sessionId,
             offer = resolved.toPreview(preferredLocales),
         )
+        history?.advanceIssuance(sessionId) { facts, links ->
+            val issuer = publicSession.offer.issuer
+            facts.copy(issuer = issuer.identifier.substringBefore('?').substringBefore('#').take(512),
+                issuerMetadataSigned = issuer.metadataProvenance is WalletIssuanceMetadataProvenance.Signed,
+                offered = publicSession.offer.credentials.map { it.configurationId.take(256) }) to links
+        }
         val selectedKeyId = request.keyId ?: if (request.key == null) {
             keyMaterial.keyId.takeIf { it.isNotBlank() }
                 ?: wallet.defaultKeyId
@@ -720,7 +739,7 @@ class WalletIssuanceSessionService(
         } catch (error: Exception) {
             log.error { "Could not cancel issuance session (${error::class.simpleName})" }
             failed(sessionId, WalletIssuanceErrorCode.STORAGE)
-        }
+        }.also { if (it is WalletIssuanceOutcome.Cancelled) history?.issuanceResult(it) }
     }
 
     /**
@@ -903,6 +922,7 @@ class WalletIssuanceSessionService(
         if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(sessionId = "")
         try {
             return resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored).also {
+                history?.issuanceResult(it, deferredCredentialId)
                 if (it is WalletIssuanceOutcome.Stored) emitEvent(WalletSessionEvent.issuance_completed)
             }
         } finally {
@@ -1205,6 +1225,14 @@ class WalletIssuanceSessionService(
     }
 
     private suspend fun complete(
+        active: ActiveSession,
+        acceptedProvider: KeyAttestationProvider? = null,
+        retryTokenRejection: Boolean = false,
+        obtainToken: (suspend (suspend () -> Unit) -> TokenRequestBuilder.TokenResponse)? = null,
+    ): WalletIssuanceOutcome = completeIssuance(active, acceptedProvider, retryTokenRejection, obtainToken)
+        .also { history?.issuanceResult(it) }
+
+    private suspend fun completeIssuance(
         active: ActiveSession,
         acceptedProvider: KeyAttestationProvider? = null,
         retryTokenRejection: Boolean = false,
@@ -1624,6 +1652,11 @@ class WalletIssuanceSessionService(
         verifyKeyPolicy(active, selected)
         val provider = resolveProvider(active, selected)
         active.selections = selected
+        history?.advanceIssuance(active.public.id) { facts, links ->
+            val copies = active.selections.orEmpty().groupBy { it.selection.credentialConfigurationId }
+                .mapValues { (_, targets) -> targets.sumOf { it.bindings.size } }
+            facts.copy(selectedCopies = copies, copiesRequested = copies.values.sum()) to links
+        }
         return provider
     }
 

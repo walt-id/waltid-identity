@@ -85,6 +85,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
                 config = config,
                 db = WalletPersistenceDatabase(driver),
                 overrides = overrides,
+                historyKey = encryptionKey.material,
                 keyProvider = platformKeyProvider,
                 registry = registry,
                 registrationProjection = registrationProjection,
@@ -125,6 +126,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
 internal fun openSqlDelightWallet(
     config: WalletConfiguration,
     db: WalletPersistenceDatabase,
+    historyKey: ByteArray,
     keyProvider: PlatformManagedKeyProvider,
     overrides: WalletStoreOverrides = WalletStoreOverrides(config),
     issuanceHttpClient: HttpClient? = null,
@@ -140,9 +142,11 @@ internal fun openSqlDelightWallet(
 ): Wallet {
     val queries = db.walletPersistenceQueries
     val managedStatus = config.persistence.databaseKeySource == DatabaseKeySource.Managed && overrides.credentials == null
-    val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
+    val history = id.walt.wallet2.mobile.history.SqlWalletHistory(queries, config.walletId, historyKey)
+    val auditedKeys = id.walt.wallet2.mobile.history.AuditedKeyProvider(keyProvider, history)
+    val keyStore = SqlDelightKeyStore(auditedKeys, queries, config.walletId)
     val writer = persistenceOwner?.storageLease?.writer ?: WalletWriter(db)
-    val migration = WalletMigration(queries, overrides.credentials, config.issuance.migrationProfiles, config.issuance.receiptTrust, writer)
+    val migration = WalletMigration(queries, overrides.credentials, config.issuance.migrationProfiles, config.issuance.receiptTrust, writer, history)
     val didStore = overrides.dids?.let { delegate ->
         object : WalletDidStore by delegate, WalletDidIndex {
             override suspend fun listDidStrings(): List<String> = delegate.didsForErasure()
@@ -153,12 +157,12 @@ internal fun openSqlDelightWallet(
     } ?: SqlDelightDidStore(queries, config.walletId)
     val issuanceSessionStore = SqlDelightIssuanceSessionStore(queries)
     return Wallet(
-        scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider),
+        scaAuthorizer = NativeScaPresentationAuthorizer(auditedKeys, history),
         walletId = config.walletId,
         createSigningIdentityManager = { lifecycle, onActive ->
             SigningIdentityManager(
                 config.walletId, config.signingIdentity, config.keyAuthorization.policy, config.keyAuthorization.prompt,
-                keyStore, didStore, keyProvider, queries, didService, onActive, lifecycle,
+                keyStore, didStore, auditedKeys, queries, didService, onActive, lifecycle,
                 writer,
             )
         },
@@ -172,6 +176,18 @@ internal fun openSqlDelightWallet(
             if (managedStatus) maintenanceLocation() else null
         },
         credentialStore = migration.credentials,
+        receiptKey = {
+            val receiptId = "wallet_receipt_" + id.walt.wallet2.mobile.migration.migrationDigest(config.walletId)
+            keyStore.getCrypto2Key(receiptId, setOf(KeyUsage.SIGN)) ?: keyStore.generateKey(WalletKeyCreationRequest(
+                id = KeyId(receiptId),
+                requirements = WalletKeyRequirements(
+                    spec = id.walt.crypto2.keys.KeySpec.Ec(id.walt.crypto2.keys.EcCurve.P256),
+                    usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
+                    protection = id.walt.wallet2.persistence.keys.WalletKeyProtection.NativeStorage,
+                ),
+                prompt = config.keyAuthorization.prompt,
+            ))
+        },
         migrationStore = migration,
         issuanceSessionStore = issuanceSessionStore,
         issuanceHttpClient = issuanceHttpClient,

@@ -26,6 +26,7 @@ import id.walt.mdoc.readertrust.MdocReaderAuthenticationTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderTrustState
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.history.*
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.resolveHolderKey
 import id.walt.wallet2.handlers.PreviewSessionStore
@@ -83,12 +84,32 @@ internal class AnnexCPresentationEngine(
 
     suspend fun preview(request: AnnexCRequest): AnnexCPreview {
         requireNotNull(readerPolicy) { "Configure an Annex C reader policy before requesting consent" }
-        val validated = validate(request)
-        val options = matchWalletDocuments(validated)
-        val reader = authenticateReader(validated)
+        val attempt = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Pending,
+            HistoryReason.Interrupted, operation = "ISO 18013-7 Annex C"))
+        wallet.history?.record(attempt)
+        val validated: ValidatedRequest
+        val options: List<Match>
+        val reader: ReaderReview
+        try {
+            validated = validate(request)
+            options = matchWalletDocuments(validated)
+            reader = authenticateReader(validated)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            wallet.history?.record(attempt.copy(facts = attempt.facts.copy(outcome = HistoryOutcome.Failed,
+                reason = if (failure is HolderKeyBindingException) HistoryReason.KeyUnavailable else HistoryReason.RequestNotVerified)))
+            throw failure
+        }
+        val requested = validated.parsedRequest.documents.flatMap { document ->
+            document.intentToRetain.flatMap { (namespace, elements) -> elements.keys.map { HistoryClaim(document.docType, listOf(namespace, it)) } }
+        }.distinct()
+        val event = attempt.copy(facts = attempt.facts.copy(requested = requested, trustedReaderNames = reader.names()))
+        wallet.history?.record(event)
         val requestId = retainedRequests.create(
             walletId = wallet.id,
             value = RetainedRequest(
+                event = event,
                 parsedRequest = validated.parsedRequest,
                 verifiedOrigin = validated.origin,
                 rawRequest = validated.rawRequest,
@@ -110,11 +131,25 @@ internal class AnnexCPresentationEngine(
 
     suspend fun submit(submission: AnnexCSubmission): DigitalCredentialResponse =
         retainedRequests.usePreparedRetainingOnFailure(wallet.id, submission.requestId) { retained ->
-            val confirmed = confirmRequestUnchangedAfterConsent(submission, retained)
-            currentCoroutineContext()[PresentationReviewGuard]?.check()
-            val documents = buildSelectedDocuments(submission.selectedCredentialOptions, retained, confirmed.transcript)
-            currentCoroutineContext()[PresentationReviewGuard]?.check()
-            encryptAnnexCDeviceResponse(submission.requestId, documents, confirmed.encryptionInfo, confirmed.transcript)
+            val event = retained.event
+            try {
+                val confirmed = confirmRequestUnchangedAfterConsent(submission, retained)
+                currentCoroutineContext()[PresentationReviewGuard]?.check()
+                val documents = buildSelectedDocuments(submission.selectedCredentialOptions, retained, confirmed.transcript)
+                currentCoroutineContext()[PresentationReviewGuard]?.check()
+                val response = encryptAnnexCDeviceResponse(submission.requestId, documents, confirmed.encryptionInfo, confirmed.transcript)
+                val constructed = documents.flatMap { it.disclosedHistoryPaths() }.distinct()
+                wallet.history?.record(event.copy(facts = event.facts.copy(outcome = HistoryOutcome.Prepared,
+                    reason = HistoryReason.DeliveryUnknown, trustedReaderNames = confirmed.reader.names(),
+                    selected = event.facts.requested, constructed = constructed),
+                    links = HistoryLinks(credentialIds = submission.selectedCredentialOptions.map { it.credentialId })))
+                response
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                wallet.history?.record(event.copy(facts = event.facts.copy(reason = HistoryReason.ProtocolFailure)))
+                throw failure
+            }
         }
 
     /** A request that passed validation, with everything later steps need already decoded. */
@@ -140,6 +175,7 @@ internal class AnnexCPresentationEngine(
     )
 
     private class RetainedRequest(
+        val event: WalletHistoryEvent,
         val parsedRequest: AnnexCParsedRequest,
         val verifiedOrigin: String,
         val rawRequest: RawRequest?,
@@ -163,6 +199,7 @@ internal class AnnexCPresentationEngine(
     private data class ConfirmedRequest(
         val transcript: SessionTranscript,
         val encryptionInfo: DCAPIEncryptionInfo,
+        val reader: ReaderReview,
     )
 
     private val retainedRequests =
@@ -224,6 +261,13 @@ internal class AnnexCPresentationEngine(
         return options
     }
 
+    private fun ReaderReview.names(): List<String> {
+        val trust = (display as? DigitalCredentialReaderAuthentication.Verified)?.trust ?: return emptyList()
+        return listOfNotNull(trust.displayName?.takeIf {
+            trust.state == ReaderTrustState.TRUSTED && it.length in 1..256 && it.none(Char::isISOControl)
+        })
+    }
+
     private suspend fun authenticateReader(request: ValidatedRequest): ReaderReview =
         if (request.deviceRequest == null) ReaderReview(DigitalCredentialReaderAuthentication.PendingRawRequest)
         else verifyReaderAuthentication(
@@ -280,7 +324,7 @@ internal class AnnexCPresentationEngine(
             "Annex C reader trust changed. Ask the holder to review the request again"
         }
         retained.requiresFreshConsent = false
-        return ConfirmedRequest(transcript = transcript, encryptionInfo = encryptionInfo)
+        return ConfirmedRequest(transcript = transcript, encryptionInfo = encryptionInfo, reader = reader)
     }
 
     /** Validate every selected document and resolve all bound keys before the first signature. */

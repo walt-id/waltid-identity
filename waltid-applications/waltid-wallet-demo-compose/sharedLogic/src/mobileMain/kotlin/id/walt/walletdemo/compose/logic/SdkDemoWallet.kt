@@ -545,7 +545,7 @@ internal fun PresentationPreviewResult.toDemoPreviewResult(): WalletDemoPresenta
             WalletDemoPresentationPreviewResult.Invalid(
                 WalletDemoPresentationError(
                     requestEvidence = request.requestAuthentication.toDemoEvidence(request.verifierMetadata),
-                    previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value),
+                    previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value, previewHandle.historyEntryId),
                     verifierMetadata = request.verifierMetadata?.toDemoMetadata(),
                     clientId = request.clientId,
                     responseUri = request.responseUri,
@@ -567,7 +567,7 @@ private fun PresentationRequestAuthentication.toDemoEvidence(metadata: VerifierM
 
 private fun PresentationPreview.toDemoPreview(): WalletDemoPresentationPreview =
     WalletDemoPresentationPreview(
-        previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value),
+        previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value, previewHandle.historyEntryId),
         requiresPaymentConsent = request.transactionData.any { it.type == "urn:eudi:sca:payment:1" } && credentialOptions.any { it.credential.format == "dc+sd-jwt" },
         requestEvidence = request.requestAuthentication.toDemoEvidence(request.verifierMetadata),
         verifierMetadata = request.verifierMetadata?.toDemoMetadata(),

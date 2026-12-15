@@ -1247,6 +1247,7 @@ class SigningIdentityManagerTest {
         init { WalletPersistenceDatabase.Schema.create(driver) }
         val wallet = reopen()
         fun reopen(signingIdentity: SigningIdentityConfiguration = config.signingIdentity) = openSqlDelightWallet(
+            historyKey = ByteArray(32) { 7 },
             config = config.copy(signingIdentity = signingIdentity),
             db = db,
             issuanceHttpClient = issuanceHttpClient,
