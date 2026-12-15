@@ -1,5 +1,7 @@
 package id.walt.issuer2.service
 
+import java.net.URI
+import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
@@ -147,7 +149,7 @@ internal class DeferredOfferCompletionService(
         (request.credentialData["display"] as? JsonArray)?.let { Json.decodeFromJsonElement<List<CredentialDisplay>>(it) }
         when (configuration.format) {
             CredentialFormat.JWT_VC, CredentialFormat.JWT_VC_JSON -> {
-                val issuerUrl = java.net.URI(metadata.issuerBaseUrl())
+                val issuerUrl = URI(metadata.issuerBaseUrl())
                 require(request.issuerDid != null || certificates != null ||
                     (issuerUrl.scheme.equals("https", ignoreCase = true) && issuerUrl.host != null)
                 ) {
@@ -163,6 +165,7 @@ internal class DeferredOfferCompletionService(
         }
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private suspend fun validateMdocSettings(request: IssuanceRequest, signerValidity: X509Certificate.Validity) {
         require(request.credentialData.isNotEmpty() && request.credentialData.values.all { it is JsonObject }) {
             "mso_mdoc credentialData must contain namespace objects"
