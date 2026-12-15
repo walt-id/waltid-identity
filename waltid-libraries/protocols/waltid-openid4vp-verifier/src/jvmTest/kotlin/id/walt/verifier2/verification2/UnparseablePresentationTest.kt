@@ -47,6 +47,14 @@ class UnparseablePresentationTest {
     )
 
     @Test
+    fun `unknown credential format omits the submitted value`() = runTest {
+        val error = assertFailsWith<IllegalArgumentException> {
+            id.walt.credentials.CredentialParser.detectAndParse("private credential value")
+        }
+        assertEquals("Unsupported credential format", error.message)
+    }
+
+    @Test
     fun `an SD-JWT with an unsupported _sd_alg is rejected with its parse reason`() = runTest {
         val issuer = JWKKey.generate(KeyType.secp256r1)
         val holder = JWKKey.generate(KeyType.secp256r1)

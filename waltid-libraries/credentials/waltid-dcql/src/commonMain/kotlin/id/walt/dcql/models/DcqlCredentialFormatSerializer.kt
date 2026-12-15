@@ -1,5 +1,6 @@
 package id.walt.dcql.models
 
+import id.walt.errors.ClientFacingError
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -27,10 +28,14 @@ internal object DcqlCredentialFormatSerializer : KSerializer<CredentialFormat> {
         val format = decoder.decodeString()
         val index = descriptor.getElementIndex(format)
         if (index == CompositeDecoder.UNKNOWN_NAME) {
-            throw SerializationException(unsupportedFormatMessage(format))
+            val message = unsupportedFormatMessage(format)
+            if (format == LEGACY_SD_JWT_VC_FORMAT) throw LegacyCredentialFormatException(message)
+            throw SerializationException(message)
         }
         return CredentialFormat.entries[index]
     }
+
+    private class LegacyCredentialFormatException(message: String) : SerializationException(message), ClientFacingError
 
     private fun unsupportedFormatMessage(format: String): String {
         val recognized = (0 until descriptor.elementsCount).joinToString { descriptor.getElementName(it) }

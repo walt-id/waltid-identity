@@ -1,5 +1,6 @@
 package id.walt.certificate.x509.signum.extension
 
+import kotlinx.io.bytestring.ByteString
 import at.asitplus.signum.indispensable.CryptoPublicKey
 import at.asitplus.signum.indispensable.asn1.Asn1Element
 import at.asitplus.signum.indispensable.asn1.Asn1EncapsulatingOctetString
@@ -27,6 +28,8 @@ object SignumExtensionFactory {
             CertificatePoliciesExtension.OID -> SignumCertificatePoliciesExtension(extension)
             AuthorityInfoAccessExtension.OID -> SignumAuthorityInfoAccessExtension(extension)
             QcStatementsExtension.OID -> SignumQcStatementsExtension(extension)
+            CertificateStatusIndicator.VALIDITY_ASSURED, CertificateStatusIndicator.NO_REVOCATION_AVAILABLE ->
+                CertificateStatusIndicator(extension.oid.toString(), extension.critical, ByteString(extension.value.asOctetString().content))
             else -> SignumGenericExtension(extension)
         }
 
@@ -75,6 +78,9 @@ object SignumExtensionFactory {
             extension,
             SignumQcStatementsExtension.createExtension(extension as QcStatementsExtension)
         )
+
+        CertificateStatusIndicator.VALIDITY_ASSURED, CertificateStatusIndicator.NO_REVOCATION_AVAILABLE ->
+            createExtension(extension, Asn1PrimitiveOctetString((extension as CertificateStatusIndicator).valueDer.toByteArray()))
 
         else -> error("Unknown Signum Extension type OID: ${extension.oid}")
     }

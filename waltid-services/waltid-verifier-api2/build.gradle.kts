@@ -15,6 +15,7 @@ tasks.test {
 
 dependencies {
     implementation(project(":waltid-libraries:waltid-library-commons"))
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     api(project(":waltid-services:waltid-service-commons"))
 
     /* -- KTOR -- */
@@ -77,6 +78,7 @@ dependencies {
     testImplementation(project(":waltid-services:waltid-service-commons-test"))
     testImplementation(project(":waltid-libraries:protocols:waltid-openid4vp-wallet"))
     testImplementation(project(":waltid-libraries:credentials:waltid-holder-policies"))
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     testImplementation(project(":waltid-libraries:credentials:waltid-verification-policies2-vp"))
 
     api(project(":waltid-libraries:credentials:waltid-dcql"))
@@ -111,6 +113,7 @@ x509 {
     }
 }
 sourceSets.test {
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
     resources.srcDir(files(x509.outputDirectory).builtBy(tasks.generateX509Certificates))
 }
 

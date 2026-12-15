@@ -262,8 +262,10 @@ internal fun SettingsScreen(
                                     }
                                 }
                                 SettingsDestination.Technical -> {
-                                    SettingsCopyRow(stringResource(Res.string.settings_did), (currentState.session as? WalletSessionState.Ready)?.did,
-                                        WalletUiTestTags.SettingsDid, WalletUiTestTags.SettingsDidCopy, stringResource(Res.string.settings_copy_did), stringResource(Res.string.settings_did_copied))
+                                    (currentState.session as? WalletSessionState.Ready)?.did?.let { did ->
+                                        SettingsCopyRow(stringResource(Res.string.settings_did), did,
+                                            WalletUiTestTags.SettingsDid, WalletUiTestTags.SettingsDidCopy, stringResource(Res.string.settings_copy_did), stringResource(Res.string.settings_did_copied))
+                                    }
                                     SettingsCopyRow(stringResource(Res.string.settings_key_id), (currentState.session as? WalletSessionState.Ready)?.keyId,
                                         WalletUiTestTags.SettingsKeyId, WalletUiTestTags.SettingsKeyIdCopy, stringResource(Res.string.settings_copy_key_id), stringResource(Res.string.settings_key_id_copied))
                                     SettingsCopyRow(stringResource(Res.string.settings_public_key), (currentState.session as? WalletSessionState.Ready)?.publicJwk,
@@ -339,7 +341,7 @@ internal fun SettingsScreen(
     }
     currentState.pendingSigningProtectionChange?.let { target ->
         AlertDialog(onDismissRequest = onCancelSigningProtectionChange, title = { Text("Change signing protection?") },
-            text = { Text("Changing to ${target.title().lowercase()} creates a new wallet key and DID. Your current credentials will be removed and must be issued again.") },
+            text = { Text("Changing to ${target.title().lowercase()} creates a new wallet key. Your current credentials will be removed and must be issued again.") },
             confirmButton = { TextButton(onConfirmSigningProtectionChange, Modifier.testTag(WalletUiTestTags.SigningProtectionConfirm), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Create new wallet") } },
             dismissButton = { TextButton(onCancelSigningProtectionChange) { Text(stringResource(Res.string.settings_cancel)) } })
     }

@@ -266,7 +266,16 @@ A wallet instance composed of pluggable storage backends:
 | `credentialStores` | List of credential stores (first store for writes, all for reads) |
 | `didStore`         | Optional DID store                                                |
 | `staticKey`        | Fallback key when no key stores are configured                    |
-| `staticDid`        | Fallback DID when no DID store is configured                      |
+| `staticDid`        | Last fallback under `WalletDefault`                               |
+| `holderDidPolicy`  | How issuance and presentation select an existing holder DID       |
+
+Wallet API v2 uses `HolderDidPolicy.WalletDefault`, including for web clients. When the caller
+omits a DID, the wallet tries `defaultDidId`, the store default, then `staticDid`. This lookup
+never creates a DID.
+
+The Android and iOS SDKs select `HolderDidPolicy.OptIn`. SD-JWT VC and mdoc prefer direct key binding
+when available. Proof-bound W3C JWT credentials and DID-only offers require a matching holder DID.
+The app can supply it explicitly or enable automatic selection.
 
 
 ### StoredCredential

@@ -132,7 +132,6 @@ data class DcSdJwtPresentation(
         // Reconstruct and verify sd_hash
         // The hash must be calculated over the presented disclosures in the exact same way the Wallet did.
 
-        log.trace { "Verifier received presentation: Recalculating hash for SD-JWT kb from: $presentationStringHashable" }
         val recalculatedSdHash = ShaUtils.calculateSha256Base64Url(presentationStringHashable)
         presentationRequire(sdHash == recalculatedSdHash, DcSdJwtPresentationValidationError.SD_HASH_MISMATCH)
 
@@ -162,9 +161,6 @@ data class DcSdJwtPresentation(
             val presentedDisclosures = if (parts.size > 2) parts.subList(1, parts.size - 1) else emptyList()
 
             log.trace { "Parsed SD-JWT Presentation: Core parts=${parts.size - presentedDisclosures.size - 1}, Disclosures=${presentedDisclosures.size}, KB-JWT parts=1" }
-            log.trace { "SD-JWT Core Part: $sdJwtCore" }
-            log.trace { "Disclosures: $presentedDisclosures" }
-            log.trace { "KB JWT: $kbJwt" }
 
 
             // 2.1 Parse the SD-JWT core (without verifying signature yet) to get the holder's public key reference (`cnf` claim)

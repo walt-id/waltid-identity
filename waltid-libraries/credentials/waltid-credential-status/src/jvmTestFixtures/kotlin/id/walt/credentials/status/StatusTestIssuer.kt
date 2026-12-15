@@ -41,9 +41,9 @@ class StatusTestIssuer private constructor(val key: JWKKey, val did: String, val
                 putJsonArray("type") { add("VerifiableCredential") }
                 put("issuer", did)
                 putJsonObject("credentialSubject") { put("id", "urn:example:holder") }
-                putJsonObject("status") {
-                    putJsonObject("status_list") { put("idx", index); put("uri", uri) }
-                }
+            }
+            putJsonObject("status") {
+                putJsonObject("status_list") { put("idx", index); put("uri", uri) }
             }
         })).second
 
