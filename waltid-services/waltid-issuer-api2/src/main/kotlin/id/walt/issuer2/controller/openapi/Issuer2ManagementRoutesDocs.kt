@@ -70,6 +70,9 @@ object Issuer2ManagementRoutesDocs {
             by reference or by value. Runtime overrides can be applied for one offer only. Supported
             override fields are: issuerDid, credentialData, mapping, selectiveDisclosure,
             idTokenClaimsMapping, mDocNameSpacesDataMappingConfig, msoData, x5Chain, and notifications.
+            For mdoc, place claim mappings under a namespace present in credentialData.
+            Use <date> and <date-in:365d> for ISO full-date fields such as issue_date and expiry_date.
+            Configure the signed MSO validity window with msoData.
             credentialData is applied as a partial object patch over the configured profile data:
             nested objects are merged, while primitive, array, and null values replace the configured value.
             Authorization-code offers include issuer_state by default. Set issuerStateMode to OMIT only
