@@ -40,7 +40,7 @@ internal class SqlWalletHistory(
     private fun writeEvent(event: WalletHistoryEvent) {
         if (queries.walletHistoryWasPurged(auth.mac("purged", event.id)).executeAsOne()) return
         val existing = row(event.id)
-        val data = event.portable().toString()
+        val data = event.localRecord().toString()
         val links = Json.encodeToString(HistoryLinks.serializer(), event.links)
         if (existing == null) {
             queries.appendMigrationHistory(event.id, data, 0)
@@ -99,7 +99,10 @@ internal class SqlWalletHistory(
     fun verifiedPortable(id: String): JsonObject {
         val stored = checkNotNull(row(id)) { "History entry unavailable" }
         auth.checkIntegrity(stored)
-        return Json.parseToJsonElement(stored.record).jsonObject
+        val document = Json.parseToJsonElement(stored.record).jsonObject
+        val facts = document["walletHistory"] as? JsonObject ?: return document
+        if ("approvedPayment" !in facts) return document
+        return JsonObject(document + ("walletHistory" to JsonObject(facts - "approvedPayment")))
     }
 
 }

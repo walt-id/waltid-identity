@@ -68,7 +68,7 @@ data class HistoryFacts(
 /** Local references never enter a portable log or a report. */
 @Serializable
 data class HistoryLinks(
-    val credentialIds: List<String> = emptyList(), val pendingId: String? = null,
+    val credentialIds: List<String> = emptyList(),
     val relatedId: String? = null, val pendingIds: List<String> = emptyList(),
 )
 
@@ -113,7 +113,12 @@ data class WalletHistoryEvent(
         }
     }
 
-    fun portable(): JsonObject = buildJsonObject {
+    fun portable(): JsonObject = localRecord(facts.copy(approvedPayment = emptyMap()))
+
+    /** Includes the local authorization summary. Never transfer this projection. */
+    fun localRecord(): JsonObject = localRecord(facts)
+
+    private fun localRecord(facts: HistoryFacts): JsonObject = buildJsonObject {
         put("transactionIdentifier", id)
         put("time", time.toString())
         // A wallet observation may lack mandatory TS10 party, purpose or issuer details.

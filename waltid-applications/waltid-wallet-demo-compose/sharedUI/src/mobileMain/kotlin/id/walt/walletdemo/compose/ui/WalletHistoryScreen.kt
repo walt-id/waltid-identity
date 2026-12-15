@@ -154,7 +154,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 }
             } else if (visible?.startsWith("pending:") == true) {
                 val id = visible.substringAfter(':')
-                val item = current.listDeferredIssuance().firstOrNull { it.id == id && (id == retained.links.pendingId || id in retained.links.pendingIds) }
+                val item = current.listDeferredIssuance().firstOrNull { it.id == id && id in retained.links.pendingIds }
                 if (item == null) { back(); error = "Pending issuance no longer available." }
                 else pending = item.toDemoDeferredCredential()
             } else if (visible == "receipt" && receipt == null) back()
@@ -276,7 +276,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                             PendingCredentialRow(continuation, busy) { id -> action {
                                 val current = requireNotNull(wallet)
                                 val origin = current.historyEntry(requireNotNull(selected))
-                                if (origin != null && (id == origin.links.pendingId || id in origin.links.pendingIds) &&
+                                if (origin != null && id in origin.links.pendingIds &&
                                     current.listDeferredIssuance().any { it.id == id }) {
                                     current.resumeDeferredIssuance(DeferredIssuanceId(id))
                                     onCredentialsChanged()
@@ -293,7 +293,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                                 else Text("Original credential unavailable")
                             }
                             WalletSection { detail.rows.forEach { fact -> ListItem({ Text(fact.label) }, supportingContent = { Text(fact.value) }) } }
-                            (item.links.pendingIds + listOfNotNull(item.links.pendingId)).distinct().forEach { id ->
+                            item.links.pendingIds.forEach { id ->
                                 WalletNavigationRow("View pending issuance", { push("pending:" + id) }, Modifier.testTag("history.pending." + id))
                             }
                             item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->

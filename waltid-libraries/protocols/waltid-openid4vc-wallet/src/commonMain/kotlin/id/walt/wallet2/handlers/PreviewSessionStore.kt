@@ -307,6 +307,16 @@ public class PreviewSessionStore<T>(
         tombstones.entries.removeAll { (_, tombstone) -> tombstone.walletId == walletId }
     }
 
+    internal suspend fun <R> whileInactive(
+        walletId: String, matches: (String, T) -> Boolean, block: suspend () -> R,
+    ): R = mutex.withLock {
+        cleanupExpired(now())
+        check(entries.none { (id, entry) -> entry.walletId == walletId && matches(id, entry.value) }) {
+            "Finish or dismiss the active sharing request before deleting its history."
+        }
+        block()
+    }
+
     internal suspend fun activeIds(): List<String> = mutex.withLock {
         cleanupExpired(now())
         entries.keys.toList()

@@ -233,7 +233,9 @@ public class Wallet internal constructor(
     public suspend fun historyEntry(id: String): id.walt.wallet2.history.HistoryEntry? = lifecycle.use { retainedHistory.integrityChecked { retainedHistory.get(id) } }
 
     /** Deletes the selected local record and its links. Future exports omit the entry. */
-    public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use { retainedHistory.purge(id) }
+    public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use {
+        WalletPresentationHandler.eraseInactiveHistory(wallet, id) { retainedHistory.purge(id) }
+    }
 
     private val reportMutex = kotlinx.coroutines.sync.Mutex()
 
@@ -270,7 +272,9 @@ public class Wallet internal constructor(
     }
 
     /** Erases retained local and previously imported history. */
-    public suspend fun purgeTransactionHistory(): Unit = lifecycle.use { migration.purgeHistory() }
+    public suspend fun purgeTransactionHistory(): Unit = lifecycle.use {
+        WalletPresentationHandler.eraseInactiveHistory(wallet, null) { migration.purgeHistory() }
+    }
 
     /** Signing identity creation, backup and restoration; recovery integrations are explicitly configured. */
     public val signingIdentity: SigningIdentityManager
