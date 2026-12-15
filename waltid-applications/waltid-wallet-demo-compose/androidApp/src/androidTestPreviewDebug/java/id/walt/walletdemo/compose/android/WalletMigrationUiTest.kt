@@ -137,10 +137,11 @@ class WalletMigrationUiTest {
             with(WalletComposeE2EHelper) {
                 while (!device.hasObject(optional) && device.scrollDown()) { /* reveal optional claims */ }
             }
-            val toggle = requireNotNull(device.wait(Until.findObject(optional), 5_000))
-            if (toggle.isChecked) toggle.click()
+            // The accessibility tree includes controls behind the fixed review footer.
+            val tag = requireNotNull(device.wait(Until.findObject(optional), 5_000)).resourceName
+            if (tagged(tag).isChecked) WalletComposeE2EHelper.clickByTag(device, tag)
             assertTrue("Birth date was not withheld",
-                device.wait(Until.hasObject(By.res(birthDate).checkable(true).checked(false)), 5_000))
+                device.wait(Until.hasObject(By.res(tag).checkable(true).checked(false)), 5_000))
             tagged("wallet.presentationSubmitButton").click()
             val result = "history/result/" + request.getValue("state").jsonPrimitive.content
             val timeout = android.os.SystemClock.elapsedRealtime() + 30_000
