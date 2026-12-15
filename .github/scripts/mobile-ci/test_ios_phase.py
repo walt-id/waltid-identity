@@ -120,9 +120,13 @@ class IosPhaseTest(unittest.TestCase):
             with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "identity").symlink_to(SCRIPT.parents[3], target_is_directory=True)
-                # The action runs in a child interpreter. Stub only the upstream HTTPS catalogue.
+                # Stand in for the preceding fixture setup step. Exercise the real cancellation path.
+                interpreter = root / "wallet-history/bin/python"
+                interpreter.parent.mkdir(parents=True)
+                interpreter.symlink_to(sys.executable)
                 (root / "sitecustomize.py").write_text(
-                    "import io, urllib.request, unittest.mock\n"
+                    "import io, sys, urllib.request, unittest.mock\n"
+                    "sys.modules['migration.issuer'] = unittest.mock.MagicMock()\n"
                     "urllib.request.build_opener = unittest.mock.Mock()\n"
                     "urllib.request.build_opener.return_value.open.return_value = io.BytesIO(b'[{}]')\n"
                 )
@@ -144,13 +148,13 @@ class IosPhaseTest(unittest.TestCase):
                 for tool in ("xcrun", "xcodebuild"):
                     (root / tool).chmod(0o755)
                 env = {**os.environ, "PYTHONPATH": directory, "PATH": directory + os.pathsep + os.environ["PATH"],
-                       "TEST_PRODUCTS_ARTIFACT": "", "XCODE_TEST_DIAGNOSTICS": "never"}
+                       "RUNNER_TEMP": directory, "TEST_PRODUCTS_ARTIFACT": "", "XCODE_TEST_DIAGNOSTICS": "never"}
                 process = subprocess.Popen(["bash", "-ec", script], cwd=root, env=env)
                 try:
                     deadline = time.monotonic() + 10
                     while not (root / "ready").exists() and process.poll() is None and time.monotonic() < deadline:
                         time.sleep(0.05)
-                    self.assertTrue((root / "ready").exists())
+                    self.assertTrue((root / "ready").exists(), f"xcodebuild never started (exit code {process.poll()})")
                     process.terminate()
                     self.assertEqual(process.wait(timeout=10), 143)
                     self.assertTrue((root / "disposable.deleted").exists())
