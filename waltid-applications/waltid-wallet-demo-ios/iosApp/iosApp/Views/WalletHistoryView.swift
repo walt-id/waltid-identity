@@ -255,7 +255,9 @@ private struct HistoryRows: View {
             Section(header: Text(day.date).textCase(nil)) {
                 ForEach(day.entries, id: \.row.id) { item in
                     let row = item.row
-                    WalletNavigationRow(row.name, subtitle: item.time == nil ? [row.action, row.time].compactMap { $0 }.joined(separator: " · ") : row.action,
+                    let subtitle = [row.name == nil ? nil : row.action, item.time == nil ? row.time : nil]
+                        .compactMap { $0 }.joined(separator: " · ")
+                    WalletNavigationRow(row.name ?? row.action, subtitle: subtitle.isEmpty ? nil : subtitle,
                                         symbol: symbol(row), trailingText: item.time) { open(row.id) }
                         .listRowInsets(EdgeInsets()).id(row.id)
                         .accessibilityIdentifier("history.row." + row.id).accessibilityFocused(focused, equals: row.id)
@@ -266,7 +268,10 @@ private struct HistoryRows: View {
 
     private func symbol(_ row: WalletHistorySummary) -> String {
         if row.outcome == .declined || row.outcome == .cancelled { return "xmark.circle" }
-        if row.outcome == .failed || row.type == "SecurityException" { return "exclamationmark.triangle" }
+        if row.outcome == .pending { return "clock" }
+        if row.outcome == .deliveryUnconfirmed { return "questionmark.circle" }
+        if row.type == "SecurityException" { return "shield" }
+        if row.outcome == .failed { return "exclamationmark.triangle" }
         switch row.type {
         case "CredentialIssuance", "CredentialReissuance": return "arrow.down.left"
         case "Presentation", "W2WPresentation": return "arrow.up.right"
@@ -402,38 +407,22 @@ private struct HistoryEventScreen: View {
         WalletReviewScaffold(showsActions: receipt != nil) {
             if let message { Text(message).foregroundStyle(.red) }
             if let receipt {
-                HistoryReviewContent(detail: receipt.review.detail)
+                HistoryReviewContent(detail: receipt.review.detail, receipt: true)
                 DisclosureGroup("Show signed data") { Text(receipt.review.signedJSON).font(.caption.monospaced()) }
                     .accessibilityIdentifier("history.signedData")
             } else if let record {
-                HistoryReviewContent(detail: record.detail)
                 let links = record.entry.links
-                ForEach(Array(links.credentialIDs.enumerated()), id: \.element) { index, card in
-                    if availableCopies?.contains(card) == true {
-                        let position = links.credentialIDs.count > 1 ? " · \(index + 1) of \(links.credentialIDs.count)" : ""
-                        WalletNavigationRow("View current credential" + position, subtitle: links.configurationByID[card],
-                            symbol: "creditcard") { open(.card(card)) }
-                            .accessibilityIdentifier("history.card." + card)
-                    } else if availableCopies != nil { Text("Original credential unavailable") }
-                }
-                ForEach(links.pendingIDs, id: \.self) { pending in
-                    WalletNavigationRow(links.awaitingSave.contains(pending) ? "Waiting to save" : "View pending issuance",
-                        subtitle: links.configurationByID[pending], symbol: "clock") { open(.pending(pending)) }
-                        .accessibilityIdentifier("history.pending." + pending)
-                }
+                HistoryReviewContent(detail: record.detail, imported: record.entry.provenance == .imported,
+                                     availableCopies: availableCopies, pending: links.pendingIDs, open: open)
                 if let related = links.relatedID, related != id, related != parent, !path.contains(.event(related)) {
                     WalletNavigationRow("View related transaction") { open(.event(related)) }
                 }
-                if record.detail.reportable {
-                    Button(activeRequest ? "Prepare signed receipt" : "Report this request") { act {
+                HistoryActions(reportable: record.detail.reportable, active: activeRequest, report: {
+                    act {
                         receipt = try await wallet.prepareHistoryReport(id: id)
                         handedOff = false
-                    } }.accessibilityIdentifier("history.prepareReport")
-                }
-                if !activeRequest {
-                    Button("Delete entry", role: .destructive) { confirm = true }
-                        .accessibilityIdentifier("history.delete")
-                }
+                    }
+                }, delete: { confirm = true })
             } else if message == nil { ProgressView() }
         } actions: {
             if let receipt {
@@ -450,15 +439,8 @@ private struct HistoryEventScreen: View {
         .disabled(busy)
         .interactiveDismissDisabled(busy || (receipt != nil && !handedOff))
         .navigationBarBackButtonHidden(receipt != nil && !handedOff)
-        .navigationTitle(receipt == nil ? record?.detail.title ?? "Transaction details" : "Review signed receipt")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if depth == 0 && (receipt == nil || handedOff) {
-                    Button("Close", action: close).disabled(busy).accessibilityIdentifier("history.back")
-                }
-            }
-        }
+        .historyHeader(receipt == nil ? record?.detail.title ?? "Transaction details" : "Review signed receipt",
+                       close: depth == 0 && (receipt == nil || handedOff) ? close : nil, busy: busy)
         .task(id: viewModel.credentialRevision) {
             do {
                 if let parent, try await wallet.historyEntry(id: parent)?.entry.links.relatedID != id {
@@ -517,19 +499,53 @@ private struct HistoryEventScreen: View {
 
 private let historyDeletionWarning = "You may lose evidence needed for a complaint, including security incidents. Earlier exports and shared reports keep their copies."
 
+extension View {
+    func historyHeader(_ title: String, close: (() -> Void)?, busy: Bool = false) -> some View {
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if let close {
+                    Button("Close", action: close).disabled(busy).accessibilityIdentifier("history.back")
+                }
+            }
+        }
+    }
+}
+
+struct HistoryActions: View {
+    let reportable: Bool
+    let active: Bool
+    let report: () -> Void
+    let delete: () -> Void
+
+    var body: some View {
+        if reportable {
+            Button(active ? "Prepare signed receipt" : "Report this request", action: report)
+                .accessibilityIdentifier("history.prepareReport")
+        }
+        if !active {
+            Button("Delete entry", role: .destructive, action: delete).accessibilityIdentifier("history.delete")
+        }
+    }
+}
+
 struct HistoryReviewContent: View {
     let detail: WalletHistoryDetail.Content
+    var receipt = false
+    var imported = false
+    var availableCopies: Set<String>?
+    var pending: [String] = []
+    var open: (HistoryTarget) -> Void = { _ in }
     @State private var expanded = false
 
     var body: some View {
         Text(detail.outcome).font(.title2.bold())
-        VStack(alignment: .leading) {
-            if let time = detail.time {
-                if let instant = WalletInstant.parseTimestamp(time) { WalletInstantText(instant, font: .caption) }
-                else { Text("\(time) · offset unknown").font(.caption) }
-            }
-            Text(detail.source).font(.caption)
-        }.foregroundStyle(.secondary)
+        if let time = detail.time {
+            if let instant = WalletInstant.parseTimestamp(time) {
+                WalletInstantText(receipt ? instant : instant.wholeSeconds, font: .caption)
+                    .foregroundStyle(.secondary)
+            } else { Text("\(time) · offset unknown").font(.caption).foregroundStyle(.secondary) }
+        }
+        if receipt || imported { Text(detail.source).font(.caption).foregroundStyle(.secondary) }
         if let party = detail.identity {
             let identity = MetadataIdentityView(display: nil, fallbackName: party.name, supportingText: party.assurance)
             if party.rows.isEmpty {
@@ -540,29 +556,50 @@ struct HistoryReviewContent: View {
                 }
             }
         }
-        ForEach(Array(detail.sections.enumerated()), id: \.offset) { _, section in
-            switch section.kind {
-            case .claims:
-                WalletSection("Disclosure review") {
-                    ReviewInformationGroup(title: section.title) {
-                        ForEach(Array(section.rows.enumerated()), id: \.offset) { index, field in
-                            ClaimValueRow(item: ClaimItem(path: ClaimItemPath(id: String(index)), label: field.label,
-                                                         value: .text(field.value), rawValue: nil))
-                        }
-                    }
-                }
-            case .credentials:
+        let other = detail.sections.filter { $0.kind != .claims }
+        ForEach(Array(other.enumerated()), id: \.offset) { _, section in
+            if section.kind == .credentials {
                 WalletSection(section.title) {
                     VStack(spacing: 0) {
                         ForEach(Array(section.rows.enumerated()), id: \.offset) { index, item in
                             if index > 0 { Divider() }
-                            CredentialSummaryRow(summary: CredentialCardSummary(title: item.label, issuer: item.value)).padding(16)
+                            credential(item)
                         }
                     }
                 }
-            case .metadata:
+            } else {
                 ReviewMetadataSection(title: section.title) { fields(section.rows) }
             }
+        }
+        let claims = detail.sections.filter { $0.kind == .claims }
+        if !claims.isEmpty {
+            WalletSection("Disclosure review") {
+                VStack(spacing: 0) {
+                    ForEach(Array(claims.enumerated()), id: \.offset) { _, section in
+                        ReviewInformationGroup(title: section.title) {
+                            ForEach(Array(section.rows.enumerated()), id: \.offset) { index, field in
+                                ClaimValueRow(item: ClaimItem(path: ClaimItemPath(id: String(index)), label: field.label,
+                                                             value: .text(field.value), rawValue: nil))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func credential(_ row: WalletHistoryDetail.Row) -> some View {
+        let summary = CredentialCardSummary(title: row.label, issuer: row.value)
+        if let id = row.linkID, pending.contains(id) {
+            CredentialSummaryLink(summary: summary) { open(.pending(id)) }
+                .accessibilityIdentifier("history.pending." + id)
+        } else if let id = row.linkID, availableCopies?.contains(id) == true {
+            CredentialSummaryLink(summary: summary) { open(.card(id)) }
+                .accessibilityIdentifier("history.card." + id)
+        } else {
+            let unavailable = row.linkID != nil && availableCopies != nil
+            CredentialSummaryRow(summary: unavailable
+                ? CredentialCardSummary(title: row.label, issuer: row.value + " · original unavailable") : summary).padding(16)
         }
     }
 

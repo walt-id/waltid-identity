@@ -18,6 +18,9 @@ public struct WalletInstant: Equatable {
         self.init(epochSeconds: Int64(seconds), nanoseconds: Int(milliseconds - seconds * 1_000) * 1_000_000)
     }
 
+    /// Whole-second precision for event summaries. The recorded instant keeps its original precision.
+    public var wholeSeconds: WalletInstant { WalletInstant(epochSeconds: epochSeconds, nanoseconds: 0) }
+
     private var date: Date { Date(timeIntervalSince1970: TimeInterval(epochSeconds)) }
 
     public func formatted(timeZone: TimeZone = .current, locale: Locale = .current) -> WalletInstantDisplay {

@@ -2180,6 +2180,7 @@ public struct WalletHistoryDetail : Decodable, Sendable, CustomStringConvertible
     public struct Row : Decodable, Sendable {
         public let label: String
         public let value: String
+        public let linkID: String?
     }
     public struct Identity : Decodable, Sendable {
         public let role: String
@@ -2307,7 +2308,7 @@ public struct WalletHistorySummary : Decodable, Sendable, Identifiable, CustomSt
     public let result: String
     public let provenance: WalletSDK.WalletHistoryProvenance
     public let outcome: WalletSDK.WalletHistoryFacts.Outcome?
-    public let name: String
+    public let name: String?
     public let action: String
     public var description: String { get }
 }

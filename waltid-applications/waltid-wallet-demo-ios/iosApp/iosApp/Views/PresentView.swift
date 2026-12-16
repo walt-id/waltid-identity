@@ -50,8 +50,8 @@ struct PresentView: View {
             .navigationTitle(nearbySheet || proximityPresentation.active ? "Share nearby" : viewModel.presentationCompleted ? "Sharing result" : "Share credentials")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if requestHistoryID != nil && !viewModel.presentationCompleted && !nearbySheet {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if requestHistoryID != nil && !viewModel.presentationCompleted && !nearbySheet {
                         Button { showingHistory = true } label: {
                             Label("Report this request", systemImage: "flag")
                         }.accessibilityLabel("Report this request")

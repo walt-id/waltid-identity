@@ -4,6 +4,14 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import id.walt.walletdemo.compose.ui.resources.*
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -286,13 +294,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         }
         pages.SaveableStateProvider(visible) {
             ReviewScaffold(modifier = edgeBack, header = {
-                WalletScreenHeader(title, titleTag = "history.details", leading = {
-                    WalletHeaderButton(::leavePage,
-                        Modifier.testTag("history.back"), enabled = !busy) {
-                        if (route.size > 1) Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                        else Icon(Icons.Filled.Close, "Close")
-                    }
-                })
+                HistoryHeader(title, route.size > 1, busy, if (signed == null || handedOff) ::leavePage else null)
             }, actions = if (signed == null) null else ({
                 WalletActions(
                     primary = if (handedOff) null else WalletAction("Share signed receipt", { action {
@@ -308,7 +310,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 when {
                     review != null -> {
-                        HistoryReviewContent(review.detail)
+                        HistoryReviewContent(review.detail, receipt = true)
                         TextButton({ showPayload = !showPayload }, Modifier.testTag("history.signedData")) {
                             Text(if (showPayload) "Hide signed data" else "Show signed data")
                         }
@@ -340,30 +342,16 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                         } }
                     }
                     item != null && detail != null -> {
-                        HistoryReviewContent(detail)
-                        val links = item.links
-                        links.credentialIds.forEachIndexed { index, id ->
-                            val label = if (links.credentialIds.size > 1) "View current credential · ${index + 1} of ${links.credentialIds.size}" else "View current credential"
-                            if (id in availableCopies.orEmpty()) WalletNavigationRow(label, { push("card:" + id) },
-                                Modifier.testTag("history.card." + id), links.configurationById[id])
-                            else if (availableCopies != null) Text("Original credential unavailable")
-                        }
-                        links.pendingIds.forEach { id ->
-                            val state = if (id in links.awaitingSave) "Waiting to save" else "Pending issuance"
-                            WalletNavigationRow(state, { push("pending:" + id) }, Modifier.testTag("history.pending." + id),
-                                links.configurationById[id])
-                        }
+                        HistoryReviewContent(detail, imported = item.provenance == HistoryProvenance.Imported,
+                            availableCopies = availableCopies, pending = item.links.pendingIds, open = ::push)
                         item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->
                             WalletNavigationRow("View related transaction", { push("event:" + id) })
                         }
-                        if (detail.reportable) TextButton({ action {
+                        HistoryActions(detail.reportable, initialEntry != null, busy, { action {
                             receipt = requireNotNull(wallet).prepareHistoryReport(item.id)
                             push("receipt")
                             refresh++
-                        } }, Modifier.testTag("history.prepareReport"), enabled = !busy) {
-                            Text(if (initialEntry != null) "Prepare signed receipt" else "Report this request")
-                        }
-                        if (initialEntry == null) TextButton({ confirmPurge = true }, Modifier.testTag("history.delete"), enabled = !busy) { Text("Delete entry", color = MaterialTheme.colorScheme.error) }
+                        } }, { confirmPurge = true })
                     }
                 }
             }
@@ -387,16 +375,37 @@ private fun HistoryDeletionDialog(all: Boolean, dismiss: () -> Unit, confirm: ()
 }
 
 @Composable
-private fun historyTime(value: String): String {
-    val instant = WalletDateTime.parseTimestamp(value) ?: return "$value · offset unknown"
-    return LocalWalletTimeFormatter.current(instant).fullText
+internal fun HistoryHeader(title: String, nested: Boolean, busy: Boolean, leave: (() -> Unit)?) {
+    WalletScreenHeader(title, titleTag = "history.details", leading = {
+        if (leave != null) WalletHeaderButton(leave, Modifier.testTag("history.back"), enabled = !busy) {
+            if (nested) Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") else Icon(Icons.Filled.Close, "Close")
+        }
+    })
 }
 
 @Composable
-internal fun HistoryReviewContent(detail: HistoryDetail) {
+internal fun HistoryActions(reportable: Boolean, active: Boolean, busy: Boolean, report: () -> Unit, delete: () -> Unit) {
+    if (reportable) TextButton(report, Modifier.testTag("history.prepareReport"), enabled = !busy) {
+        Text(if (active) "Prepare signed receipt" else "Report this request")
+    }
+    if (!active) TextButton(delete, Modifier.testTag("history.delete"), enabled = !busy) {
+        Text("Delete entry", color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+internal fun HistoryReviewContent(
+    detail: HistoryDetail, receipt: Boolean = false, imported: Boolean = false,
+    availableCopies: Set<String>? = null, pending: List<String> = emptyList(), open: (String) -> Unit = {},
+) {
     Text(detail.outcome, style = MaterialTheme.typography.headlineSmall)
-    Text(listOfNotNull(detail.time?.let { historyTime(it) }, detail.source).joinToString(" · "),
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val time = detail.time?.let { raw ->
+        WalletDateTime.parseTimestamp(raw)?.let {
+            LocalWalletTimeFormatter.current(if (receipt) it else Instant.fromEpochSeconds(it.epochSeconds)).fullText
+        } ?: "$raw · offset unknown"
+    }
+    val caption = listOfNotNull(time, detail.source.takeIf { receipt || imported }).joinToString(" · ")
+    if (caption.isNotEmpty()) Text(caption, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     detail.identity?.let { party ->
         var expanded by rememberSaveable { mutableStateOf(false) }
         val summary = @Composable { MetadataIdentityRow(null, party.name, party.assurance) }
@@ -405,29 +414,41 @@ internal fun HistoryReviewContent(detail: HistoryDetail) {
             MetadataDetailList(party.rows.map { MetadataDetailItem(it.label, it.value) })
         })
     }
-    detail.sections.forEach { section ->
-        when (section.kind) {
-            HistorySection.Kind.Claims -> WalletSection("Disclosure review") {
-                ReviewInformationGroup(section.title) {
-                    section.rows.forEachIndexed { index, field ->
-                        ClaimValueRow(ClaimItem(ClaimItemPath.root().indexedChild(index), label = field.label,
-                            value = DisplayValue.Text(field.value)))
-                    }
+    val (claims, other) = detail.sections.partition { it.kind == HistorySection.Kind.Claims }
+    other.forEach { section ->
+        if (section.kind == HistorySection.Kind.Credentials) WalletSection(section.title) {
+            section.rows.forEachIndexed { index, row ->
+                if (index > 0) HorizontalDivider()
+                val id = row.linkId
+                val target = when {
+                    id == null -> null
+                    id in pending -> "pending"
+                    id in availableCopies.orEmpty() -> "card"
+                    else -> null
+                }
+                val art = CredentialCardArtModel(row.label, row.label)
+                if (target != null) {
+                    CredentialSummaryLink(art, row.value, Modifier.testTag("history.$target.$id")) { open("$target:$id") }
+                } else {
+                    val status = if (id != null && availableCopies != null) "${row.value} · original unavailable" else row.value
+                    CredentialSummaryRow(art, status, Modifier.padding(16.dp))
                 }
             }
-            HistorySection.Kind.Credentials -> WalletSection(section.title) {
-                section.rows.forEachIndexed { index, row ->
-                    if (index > 0) HorizontalDivider()
-                    CredentialSummaryRow(CredentialCardArtModel(row.label, row.label), row.value, Modifier.padding(16.dp))
+        } else ReviewMetadataSection(section.title) {
+            MetadataDetailList(section.rows.map { MetadataDetailItem(it.label, it.value) })
+        }
+    }
+    if (claims.isNotEmpty()) WalletSection("Disclosure review") {
+        claims.forEach { section ->
+            ReviewInformationGroup(section.title) {
+                section.rows.forEachIndexed { index, field ->
+                    ClaimValueRow(ClaimItem(ClaimItemPath.root().indexedChild(index), label = field.label,
+                        value = DisplayValue.Text(field.value)))
                 }
-            }
-            HistorySection.Kind.Metadata -> ReviewMetadataSection(section.title) {
-                MetadataDetailList(section.rows.map { MetadataDetailItem(it.label, it.value) })
             }
         }
     }
 }
-
 
 @Composable
 internal fun HistoryList(
@@ -445,7 +466,10 @@ internal fun HistoryList(
         } })
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.weight(1f, fill = false)) {
-                TextButton({ filters = true }, Modifier.testTag("history.filter")) { Text(type?.let(historyFilters::get) ?: "All transactions") }
+                TextButton({ filters = true }, Modifier.testTag("history.filter")) {
+                    Text(type?.let(historyFilters::get) ?: "All transactions", Modifier.weight(1f, fill = false))
+                    Icon(Icons.Filled.ArrowDropDown, null)
+                }
                 DropdownMenu(filters, { filters = false }) {
                     (listOf<String?>(null) + historyFilters.keys).forEach { filter ->
                         DropdownMenuItem({ Text(filter?.let(historyFilters::get) ?: "All transactions") }, {
@@ -489,9 +513,13 @@ internal fun HistoryList(
                 Surface(shape = RoundedCornerShape(
                     topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom,
                 )) {
-                    WalletNavigationRow(row.name, { onOpen(index, row.id) }, focus.testTag("history.row." + row.id),
-                        summary = if (date == null && row.time != null) row.action + " · " + row.time else row.action,
-                        trailingText = date?.time, icon = { WalletIcon(row.symbol(), null) })
+                    Column {
+                        val subtitle = listOfNotNull(row.action.takeIf { row.name != null }, row.time.takeIf { date == null })
+                        WalletNavigationRow(row.name ?: row.action, { onOpen(index, row.id) }, focus.testTag("history.row." + row.id),
+                            summary = subtitle.joinToString(" · ").ifEmpty { null },
+                            trailingText = date?.time, icon = { HistoryIcon(row) })
+                        if (!last) HorizontalDivider(Modifier.padding(start = 52.dp))
+                    }
                 }
                 LaunchedEffect(focusTarget) { if (focusTarget == row.id) { returnFocus.requestFocus(); onFocused() } }
             }
@@ -500,13 +528,22 @@ internal fun HistoryList(
     }
 }
 
-private fun HistorySummary.symbol() = when {
-    outcome == HistoryOutcome.Declined || outcome == HistoryOutcome.Cancelled -> WalletSymbol.Decline
-    outcome == HistoryOutcome.Failed || type == "SecurityException" -> WalletSymbol.StatusWarning
-    type == "KeyLifecycle" -> WalletSymbol.Key
-    type == "CredentialDeletion" -> WalletSymbol.Delete
-    type == "StatusListSync" -> WalletSymbol.Retry
-    type == "CredentialIssuance" || type == "CredentialReissuance" -> WalletSymbol.Receive
-    type == "Presentation" || type == "W2WPresentation" -> WalletSymbol.Share
-    else -> WalletSymbol.Info
+@Composable
+private fun HistoryIcon(row: HistorySummary) {
+    val incoming = row.type == "CredentialIssuance" || row.type == "CredentialReissuance"
+    val icon = when {
+        row.outcome == HistoryOutcome.Declined || row.outcome == HistoryOutcome.Cancelled -> painterResource(Res.drawable.history_cancelled)
+        row.outcome == HistoryOutcome.DeliveryUnconfirmed -> painterResource(Res.drawable.history_unconfirmed)
+        row.outcome == HistoryOutcome.Pending -> painterResource(Res.drawable.history_pending)
+        row.type == "SecurityException" -> painterResource(Res.drawable.settings_shield)
+        row.outcome == HistoryOutcome.Failed -> rememberVectorPainter(Icons.Outlined.Warning)
+        row.type == "KeyLifecycle" -> painterResource(Res.drawable.history_key)
+        row.type == "DPAReport" -> painterResource(Res.drawable.history_report)
+        row.type == "CredentialDeletion" -> rememberVectorPainter(Icons.Outlined.Delete)
+        row.type == "StatusListSync" -> rememberVectorPainter(Icons.Outlined.Refresh)
+        incoming -> painterResource(Res.drawable.history_incoming)
+        row.type == "Presentation" || row.type == "W2WPresentation" -> painterResource(Res.drawable.history_outgoing)
+        else -> rememberVectorPainter(Icons.Outlined.Info)
+    }
+    Icon(icon, null, Modifier.size(20.dp))
 }

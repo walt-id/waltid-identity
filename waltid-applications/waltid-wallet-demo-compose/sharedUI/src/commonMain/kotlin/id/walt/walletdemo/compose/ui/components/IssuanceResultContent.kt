@@ -88,16 +88,21 @@ private fun SavedCredentialRow(credential: WalletDemoCredential) {
     var detailsOpen by rememberSaveable(credential.id) { mutableStateOf(false) }
     val navigation = LocalWalletReviewNavigation.current
     val summary = remember(credential) { credential.toCardDisplayData() }
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+    CredentialSummaryLink(summary.toCardArt(), summary.issuer, Modifier.testTag("issuance-saved-${credential.id}")) {
         if (navigation != null) navigation.openStored(credential.id) else detailsOpen = true
-    }
-        .testTag("issuance-saved-${credential.id}").padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        CredentialSummaryRow(summary.toCardArt(), summary.issuer, Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
     }
     if (detailsOpen) {
         val details = remember(credential) { credential.toCredentialDetails() }
         CredentialInformationSheet(details, onDismiss = { detailsOpen = false })
+    }
+}
+
+@Composable
+internal fun CredentialSummaryLink(art: CredentialCardArtModel, status: String?, modifier: Modifier, open: () -> Unit) {
+    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        CredentialSummaryRow(art, status, Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
     }
 }
 

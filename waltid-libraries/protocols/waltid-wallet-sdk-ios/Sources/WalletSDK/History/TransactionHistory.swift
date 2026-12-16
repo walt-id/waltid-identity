@@ -191,8 +191,8 @@ public struct WalletHistorySummary: Decodable, Sendable, Identifiable, CustomStr
     public let provenance: WalletHistoryProvenance
     /// Last stage observed, if included by the source wallet.
     public let outcome: WalletHistoryFacts.Outcome?
-    /// Suggested party name or operation label.
-    public let name: String
+    /// Suggested counterparty name. If absent, lead with the action.
+    public let name: String?
     /// Suggested description of the outcome.
     public let action: String
     /// Omits party names from diagnostic output.
@@ -242,6 +242,13 @@ public struct WalletHistoryDetail: Decodable, Sendable, CustomStringConvertible 
         public let label: String
         /// Display text for the recorded value or its availability.
         public let value: String
+        /// Local credential or pending item in the entry’s links. Imported records and receipts have none.
+        public let linkID: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case label, value
+            case linkID = "linkId"
+        }
     }
 
     /// The counterparty and the evidence available at the time.
