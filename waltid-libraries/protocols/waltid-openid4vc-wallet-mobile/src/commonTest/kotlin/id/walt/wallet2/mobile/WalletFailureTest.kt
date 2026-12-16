@@ -26,18 +26,23 @@ import kotlin.test.assertFalse
 class WalletFailureTest {
     @Test
     fun configuredFetchRejectionsRetainOnlyTheStatusAndCancellationStillEscapes() = runTest {
-        val url = "https://issuer.example/private-request"
+        val host = "issuer.example"
+        val path = "private-request"
+        val responseBody = "private response"
         val client = HttpClient(MockEngine { request ->
             if (request.url.encodedPath == "/cancel") throw CancellationException("cancelled")
-            respond("private response", HttpStatusCode.Forbidden)
+            respond(responseBody, HttpStatusCode.Forbidden)
         })
         val config = WebDataFetchingConfiguration(request = RequestConfiguration(expectSuccess = true))
         WebDataFetcher.wrapping(client, "wallet-failure", config).use { fetcher ->
-            val rejected = assertFailsWith<DataFetchingException> { fetcher.rawFetch(url) }
+            val rejected = assertFailsWith<DataFetchingException> { fetcher.rawFetch("https://$host/$path") }
             assertEquals(403, rejected.statusCode)
             assertEquals(WalletFailure.remoteResponse, WalletFailure.classify(rejected))
-            assertFalse("private" in rejected.stackTraceToString())
-            assertFailsWith<CancellationException> { fetcher.fetch<String>("https://issuer.example/cancel") }
+            val trace = rejected.stackTraceToString()
+            assertFalse(host in trace)
+            assertFalse(path in trace)
+            assertFalse(responseBody in trace)
+            assertFailsWith<CancellationException> { fetcher.fetch<String>("https://$host/cancel") }
         }
     }
 
