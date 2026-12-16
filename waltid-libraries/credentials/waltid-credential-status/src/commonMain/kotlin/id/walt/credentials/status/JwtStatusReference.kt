@@ -6,6 +6,7 @@ import id.walt.policies2.vc.policies.status.StatusListContent
 import id.walt.statuslist.token.IetfStatusListToken
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -31,7 +32,15 @@ suspend fun requireClearJwtStatus(
     require(index >= 0) { "Status-list index cannot be negative" }
     val transport = StatusListTransport(client, this, { Clock.System.now() }, limits)
     try {
-        val resource = transport.fetch(StatusListRequest(uri, StatusListRepresentation.TOKEN_JWT), force = true)
+        val resource = try {
+            transport.fetch(StatusListRequest(uri, StatusListRepresentation.TOKEN_JWT), force = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: CredentialStatusException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw CredentialStatusException(CheckFailure.Reason.TRANSPORT, failure)
+        }
         val jwt = requireNotNull(resource.content as? StatusListContent.Text) { "A JWT status list is required" }.content
         require(issuerKey.verifyJws(jwt).isSuccess) { "Status list is not signed by the authenticated JWT issuer" }
         val decoded = CompactJws.decodeUnverified(jwt)
