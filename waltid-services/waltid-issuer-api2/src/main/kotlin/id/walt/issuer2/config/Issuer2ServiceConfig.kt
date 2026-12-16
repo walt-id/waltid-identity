@@ -14,10 +14,11 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
 import kotlinx.coroutines.runBlocking
-import id.walt.openid4vci.core.requireValidParErrorCallbacks
+import id.walt.openid4vci.validation.requireValidParErrorCallbacks
 
 internal val issuer2MdocValidityPolicy = MdocValidityPolicy(roundTimestampFunctions = true)
 
+@OptIn(ExperimentalVersionOverloading::class)
 data class Issuer2ServiceConfig(
     val baseUrl: String,
     /** Legacy token key retained as the validation sidecar and in-memory migration source. */
@@ -43,7 +44,7 @@ data class Issuer2ServiceConfig(
     /** Public distribution points for complete, CA-signed certificate revocation lists. */
     val crlDistribution: CrlDistributionConfig? = null,
     /** Issuer-managed client IDs and their exact HTTPS callbacks for errors from rejected PAR authorization visits. */
-    val registeredParErrorCallbacks: Map<String, String> = emptyMap(),
+    @IntroducedAt("2") val registeredParErrorCallbacks: Map<String, String> = emptyMap(),
 ) : WaltConfig() {
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(

@@ -139,10 +139,13 @@ class DefaultOAuth2Provider(
 ) : OAuth2Provider {
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
     private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
-    private val authorizationRequestResolver = AuthorizationRequestResolver(config.pushedAuthorizationConfig)
+    private val authorizationRequestResolver = AuthorizationRequestResolver(
+        pushedAuthorizationConfig = config.pushedAuthorizationConfig,
+        revalidate = ::validateAuthorizationParameters,
+    )
 
     override suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
-        when (val resolution = authorizationRequestResolver.resolve(parameters, ::validateAuthorizationParameters)) {
+        when (val resolution = authorizationRequestResolver.resolve(parameters)) {
             Resolution.Direct ->
                 when (val validation = validateAuthorizationParameters(parameters)) {
                     is AuthorizationRequestResult.Failure -> validation

@@ -12,6 +12,7 @@ import kotlin.time.Clock
 
 internal class AuthorizationRequestResolver(
     private val pushedAuthorizationConfig: PushedAuthorizationConfig?,
+    private val revalidate: suspend (Map<String, List<String>>) -> AuthorizationRequestResult,
 ) {
     sealed interface Resolution {
         data object Direct : Resolution
@@ -19,10 +20,7 @@ internal class AuthorizationRequestResolver(
         data class Rejected(val failure: Failure) : Resolution
     }
 
-    suspend fun resolve(
-        parameters: Map<String, List<String>>,
-        revalidate: suspend (Map<String, List<String>>) -> AuthorizationRequestResult,
-    ): Resolution {
+    suspend fun resolve(parameters: Map<String, List<String>>): Resolution {
         val requestUri: String?
         val clientId: String?
         try {
@@ -38,7 +36,7 @@ internal class AuthorizationRequestResolver(
             if (!required) return Resolution.Direct
 
             val error = OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Pushed authorization requests are required")
-            val redirect = if ("request_uri" in parameters) null else registeredRedirect(clientId, parameters)
+            val redirect = if ("request_uri" in parameters) null else verifiedRedirect(clientId, parameters)
             return Resolution.Rejected(Failure(error, Failure.Reason.PAR_REQUIRED, redirect))
         }
 
@@ -62,14 +60,14 @@ internal class AuthorizationRequestResolver(
             ?: return Resolution.Rejected(Failure(
                 OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is invalid, expired, or already consumed"),
                 Failure.Reason.PAR_REQUEST_UNAVAILABLE,
-                registeredRedirect(clientId, parameters),
+                verifiedRedirect(clientId, parameters),
             ))
 
         if (entry.clientId != clientId) {
             return Resolution.Rejected(Failure(
                 OAuthError(OAuthErrorCodes.INVALID_REQUEST, "client_id mismatch between pushed and authorization requests"),
                 Failure.Reason.PAR_CLIENT_MISMATCH,
-                registeredRedirect(clientId, parameters),
+                verifiedRedirect(clientId, parameters),
             ))
         }
 
@@ -88,14 +86,14 @@ internal class AuthorizationRequestResolver(
         }
     }
 
-    private suspend fun registeredRedirect(
+    private suspend fun verifiedRedirect(
         clientId: String?,
         parameters: Map<String, List<String>>,
-    ): Failure.RegisteredRedirect? {
+    ): Failure.VerifiedRedirectUri? {
         if (clientId == null || "request" in parameters) return null
         val supplied = parameters["redirect_uri"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
         val registered = pushedAuthorizationConfig?.registeredRedirectUriResolver?.resolve(clientId) ?: return null
-        return if (registered.uri == supplied) Failure.RegisteredRedirect(registered.uri, registered.issuer) else null
+        return if (registered.uri == supplied) Failure.VerifiedRedirectUri(registered.uri, registered.issuer) else null
     }
 
     private fun reject(code: String, description: String): Resolution.Rejected =

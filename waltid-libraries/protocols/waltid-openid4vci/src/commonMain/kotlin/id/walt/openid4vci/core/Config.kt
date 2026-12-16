@@ -95,18 +95,26 @@ data class PushedAuthorizationConfig(
     val repository: PARRepository,
     val requestUriPrefix: String = PushedAuthorizationResponse.DEFAULT_REQUEST_URI_PREFIX,
     val lifetimeSeconds: Int = 90,
-    /** Optional issuer-managed callbacks for PAR errors. Unregistered callbacks always fail locally. */
-    val registeredRedirectUriResolver: RegisteredRedirectUriResolver? = null,
     /** Evaluated for each authorization request, including providers shared by multiple issuers. */
     val enforcePushedAuthorizationRequests: suspend () -> Boolean = { false },
+    /** Optional issuer-managed callbacks for PAR errors. Unregistered callbacks always fail locally. */
+    val registeredRedirectUriResolver: RegisteredRedirectUriResolver?,
 ) {
-    // Preserve the original four-argument constructor for positional callers.
+    // Keep the published signatures and trailing lambdas bound to the enforcement policy.
     constructor(
         repository: PARRepository,
-        requestUriPrefix: String,
-        lifetimeSeconds: Int,
-        enforcePushedAuthorizationRequests: suspend () -> Boolean,
-    ) : this(repository, requestUriPrefix, lifetimeSeconds, null, enforcePushedAuthorizationRequests)
+        requestUriPrefix: String = PushedAuthorizationResponse.DEFAULT_REQUEST_URI_PREFIX,
+        lifetimeSeconds: Int = 90,
+        enforcePushedAuthorizationRequests: suspend () -> Boolean = { false },
+    ) : this(repository, requestUriPrefix, lifetimeSeconds, enforcePushedAuthorizationRequests, null)
+
+    fun copy(
+        repository: PARRepository = this.repository,
+        requestUriPrefix: String = this.requestUriPrefix,
+        lifetimeSeconds: Int = this.lifetimeSeconds,
+        enforcePushedAuthorizationRequests: suspend () -> Boolean = this.enforcePushedAuthorizationRequests,
+    ): PushedAuthorizationConfig =
+        copy(repository, requestUriPrefix, lifetimeSeconds, enforcePushedAuthorizationRequests, registeredRedirectUriResolver)
 
     init {
         require(requestUriPrefix.isNotBlank()) { "PAR requestUriPrefix must not be blank" }
