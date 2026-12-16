@@ -3,6 +3,11 @@ package id.walt.registration
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateTrustStore
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.certificate.x509.validation.X509CertificateChain
+import id.walt.certificate.x509.validation.X509CertificateChainValidator
+import id.walt.certificate.x509.validation.validator.X509CertificateSigningKeyUsageValidator
+import id.walt.certificate.x509.validation.validator.X509CertificateValidityValidator
 import id.walt.crypto.keys.Key
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
 import id.walt.crypto2.keys.Key as Crypto2Key
@@ -47,6 +52,7 @@ class RegistrationCertificate private constructor(
 
     /** Signature validation alone does not establish registrar trust or check revocation. */
     suspend fun verifySignature() {
+        requireSigningKeyUsage(certificateChain)
         val key = certificateChain.first().restoreSubjectPublicKey(X509CertificateUtil.services.cryptoRuntime)
         CompactJws.verify(jwt, key, CompactJws.decodeUnverified(jwt).algorithm)
     }
@@ -63,7 +69,12 @@ class RegistrationCertificate private constructor(
     ) {
         require(subject == expectedSubject) { "Registration certificate subject does not match the authenticated relying party" }
         verifySignature()
-        require(X509CertificateUtil.validateCertificateChain(certificateChain, trustStore).valid) {
+        val certificateUtil = X509CertificateUtil {
+            addValidators(X509CertificateValidityValidator(clock = object : Clock {
+                override fun now(): Instant = now
+            }))
+        }
+        require(certificateUtil.validateCertificateChain(certificateChain, trustStore).valid) {
             "Registration certificate signer does not reach a trusted registrar"
         }
         require(certificateChain.all { now >= it.data.validity.notBefore && now < it.data.validity.notAfter }) {
@@ -73,7 +84,7 @@ class RegistrationCertificate private constructor(
         require(issuedAt <= now) { "Registration certificate was issued in the future" }
         claims["exp"]?.let {
             val expiresAt = claims.timestamp("exp")
-            require(expiresAt > issuedAt && now < expiresAt && expiresAt <= issuedAt.plus(1, DateTimeUnit.YEAR, TimeZone.UTC)) {
+            require(now < expiresAt) {
                 "Registration certificate is expired or has an invalid validity interval"
             }
         }
@@ -92,10 +103,7 @@ class RegistrationCertificate private constructor(
             require(decoded.protectedHeader.string("typ") == TYPE) { "Expected rc-wrp+jwt" }
             val chain = requireNotNull(decoded.protectedHeader["x5c"] as? JsonArray) { "Registration certificate requires x5c" }
             require(chain.isNotEmpty()) { "Registration certificate requires a non-empty x5c chain" }
-            val certificates = chain.map { value ->
-                val encoded = requireNotNull((value as? JsonPrimitive)?.takeIf { it.isString }?.content) { "Invalid x5c certificate" }
-                X509CertificateUtil.parseCertificateDerEncoded(ByteString(encoded.decodeFromBase64()))
-            }
+            val certificates = parseCertificateChain(chain)
             val claims = Json.parseToJsonElement(decoded.payload.decodeToString(throwOnInvalidSequence = true)).jsonObject
             validateClaims(claims)
             return RegistrationCertificate(jwt, claims, certificates)
@@ -113,8 +121,8 @@ class RegistrationCertificate private constructor(
 
         private suspend fun generateSigned(claims: JsonObject, x5c: List<String>, sign: suspend (JsonObject) -> String): String {
             validateClaims(claims)
-            claims.timestamp("iat")
             require(x5c.isNotEmpty()) { "Registrar certificate chain is required" }
+            requireSigningKeyUsage(parseCertificateChain(JsonArray(x5c.map(::JsonPrimitive))))
             val jwt = sign(buildJsonObject {
                 put("typ", TYPE)
                 put("x5c", JsonArray(x5c.map(::JsonPrimitive)))
@@ -123,7 +131,30 @@ class RegistrationCertificate private constructor(
             return jwt
         }
 
+        private fun parseCertificateChain(chain: JsonArray): List<X509Certificate> = chain.map { value ->
+            val encoded = requireNotNull((value as? JsonPrimitive)?.takeIf { it.isString }?.content) { "Invalid x5c certificate" }
+            X509CertificateUtil.parseCertificateDerEncoded(ByteString(encoded.decodeFromBase64()))
+        }.also {
+            require(X509CertificateChain.of(it).isProvidedLeafFirst) {
+                "Registration x5c must be ordered leaf first without duplicate certificates"
+            }
+        }
+
+        private suspend fun requireSigningKeyUsage(chain: List<X509Certificate>) {
+            val result = X509CertificateChainValidator(
+                listOf(X509CertificateSigningKeyUsageValidator()), InMemoryTrustStore(),
+            ).validate(X509CertificateUtil.services.cryptoRuntime, chain)
+            require(result.valid) { "Registration certificate key usage does not permit signing" }
+        }
+
         private fun validateClaims(claims: JsonObject) {
+            val issuedAt = claims.timestamp("iat")
+            claims["exp"]?.let {
+                val expiresAt = claims.timestamp("exp")
+                require(expiresAt > issuedAt && expiresAt <= issuedAt.plus(1, DateTimeUnit.YEAR, TimeZone.UTC)) {
+                    "Registration certificate expiration must follow issuance by at most twelve months"
+                }
+            }
             require(!claims.string("sub").isNullOrBlank()) { "Registration certificate requires a registered sub" }
             val entitlements = claims["entitlements"] as? JsonArray
             require(!entitlements.isNullOrEmpty() && entitlements.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }) {
