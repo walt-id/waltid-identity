@@ -1,17 +1,23 @@
 package id.walt.trust
 
+import com.sun.net.httpserver.HttpServer
+import id.walt.trust.fetcher.SourceFetcher
 import id.walt.trust.model.*
 import id.walt.trust.service.DefaultTrustRegistryService
 import id.walt.trust.store.InMemoryTrustStore
 import id.walt.trust.utils.HashUtils
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
+import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.Signature
@@ -196,6 +202,44 @@ class Wal1186TrustRegistryTest {
         assertTrue(source.assurance.accepted)
         assertEquals("JWS_COMPACT", source.metadata["signatureFormat"])
         assertNotNull(source.metadata["signerCertificateSha256"])
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
+    fun `loads and refreshes a compact JWS LoTE from a URL with a pinned signer`() = runBlocking {
+        val signer = TestCertificates.createChain("URL Source Signer")
+        val body = compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private).toByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/pid-provider.jwt") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "application/jwt")
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        val previousConfig = SourceFetcher.securityConfig
+        server.start()
+        try {
+            SourceFetcher.securityConfig = previousConfig.copy(allowedHosts = setOf("127.0.0.1"), blockLoopback = false)
+            val url = "http://127.0.0.1:${server.address.port}/pid-provider.jwt"
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            val strict = SourceLoadOptions(acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED)
+
+            val rejected = service.loadSourceFromUrl("pid", url, strict)
+            assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, rejected.errorCode)
+            assertEquals(null, service.listSources().firstOrNull())
+
+            val options = strict.copy(trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root)))
+            val loaded = service.loadSourceFromUrl("pid", url, options)
+            assertTrue(loaded.success, loaded.error)
+            assertEquals(1, loaded.entitiesLoaded)
+            assertEquals(AuthenticityState.AUTHENTICATED, loaded.assurance?.authenticityState)
+
+            val refreshed = service.refreshSource("pid")
+            assertTrue(refreshed.success, refreshed.error)
+            assertEquals(AuthenticityState.AUTHENTICATED, refreshed.assurance?.authenticityState)
+        } finally {
+            SourceFetcher.securityConfig = previousConfig
+            server.stop(0)
+        }
     }
 
     @Test

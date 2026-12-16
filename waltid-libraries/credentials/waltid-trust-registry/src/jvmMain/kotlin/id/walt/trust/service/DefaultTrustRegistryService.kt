@@ -909,8 +909,9 @@ class DefaultTrustRegistryService(
             content.contains("TrustServiceStatusList") || content.contains("TrustServiceProviderList") -> SourceFamily.TSL
             content.contains("ListOfTrustedEntities") || content.contains("TrustedEntity") -> SourceFamily.LOTE
             content.trimStart().startsWith("{") || content.trimStart().startsWith("[") -> SourceFamily.LOTE
+            CompactJwsValidator.isCompactJws(content) -> SourceFamily.LOTE
             else -> throw IllegalArgumentException(
-                "Unknown trust-list format; expected ETSI TS 119 612 XML or ETSI TS 119 602 JSON/XML"
+                "Unknown trust-list format; expected ETSI TS 119 612 XML, ETSI TS 119 602 JSON/XML, or compact JWS LoTE"
             )
         }
     }
