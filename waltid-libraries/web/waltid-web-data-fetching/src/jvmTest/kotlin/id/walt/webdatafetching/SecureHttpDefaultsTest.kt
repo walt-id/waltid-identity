@@ -289,6 +289,18 @@ class SecureHttpDefaultsTest {
     }
 
     @Test
+    fun `webhook VC policies receive the original HTTP decision despite general fetch defaults`() {
+        val defaults = WebDataFetchingConfiguration(
+            request = RequestConfiguration(expectSuccess = true),
+            engine = RequestEngineConfiguration(followRedirects = true),
+        )
+        val policy = WebDataFetcherManager.getConfigurationForId(WebDataFetcherId.WEBHOOK_POLICY2.name, defaults)
+        assertEquals(false, policy.request?.expectSuccess)
+        assertEquals(false, policy.engine?.followRedirects)
+        assertEquals(defaults.request, WebDataFetcherManager.getConfigurationForId("ordinary", defaults).request)
+    }
+
+    @Test
     fun `a wallet response is sent once and returns the actual status despite general fetch defaults`() = runTest {
         val requests = ConcurrentLinkedQueue<String>()
         val server = localServer { exchange ->

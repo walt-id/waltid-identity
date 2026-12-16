@@ -73,6 +73,7 @@ internal data class W3cPolicyHttpCase(
     val notBeforeOffset: Long? = -10,
     val expirationOffset: Long? = 3600,
     val sameDevice: Boolean = false,
+    val checkSession: (Verification2Session) -> Unit = {},
 )
 
 /** Runs real service startup and signed wallet HTTP presentations against the configured policies. */
@@ -156,6 +157,7 @@ internal fun runW3cPolicyHttpCases(cases: List<W3cPolicyHttpCase>, port: Int = 0
                 val session = Json.decodeFromJsonElement<Verification2Session>(sessionJson)
                 assertEquals(if (case.accepted) Verification2Session.VerificationSessionStatus.SUCCESSFUL else Verification2Session.VerificationSessionStatus.FAILED, session.status)
                 assertEquals(case.accepted, assertNotNull(session.policyResults).overallSuccess)
+                case.checkSession(session)
                 if (case.sameDevice && !case.accepted) {
                     assertIs<SessionFailure.VcPolicyViolations>(session.failure)
                     assertNotNull(session.statusReason)

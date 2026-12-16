@@ -813,7 +813,7 @@ object PresentationVerificationEngine {
             val credentialPolicyResults = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
                 session.policies,
                 allSuccessfullyValidatedAndProcessedData,
-                metadataPolicyContext
+                metadataPolicyContext.withVerificationSessionId(session.id)
             )
             log.debug { "Verification phases: credentialPolicies=${credentialPolicyStart.elapsedNow()}" }
 
@@ -828,8 +828,8 @@ object PresentationVerificationEngine {
             )
 
             val vcPolicyViolations =
-                credentialPolicyResults.vcPolicies.filter { !it.success } +
-                        credentialPolicyResults.specificVcPolicies.values.flatten().filter { !it.success }
+                verificationSessionPolicyResults.vcPolicies.filter { !it.success } +
+                        verificationSessionPolicyResults.specificVcPolicies.values.flatten().filter { !it.success }
 
             if (verificationSessionPolicyResults.overallSuccess && session.redirects?.successRedirectUri != null) {
                 session.responseCode = Verifier2VPDirectPostHandler.generateResponseCode()

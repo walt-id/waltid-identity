@@ -144,7 +144,7 @@ object ExternalReaderVerification {
             },
         )
         val credentialResults = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
-            policies, session.presentedCredentials!!, policyContext,
+            policies, session.presentedCredentials!!, policyContext.withVerificationSessionId(session.id),
         )
         val results = Verifier2PolicyResults(
             vpPolicies = vpResults,
