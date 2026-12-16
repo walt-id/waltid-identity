@@ -1,0 +1,155 @@
+package id.walt.openid4vp.conformance.testplans
+
+import id.walt.openid4vp.conformance.report.FullPlanEvidence
+import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
+import id.walt.openid4vp.conformance.testplans.http.IssuerInterface
+import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
+import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.*
+import id.walt.openid4vp.conformance.testplans.runner.IssuerTestPlanRunner
+import kotlinx.coroutines.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+internal object HaipIssuerMatrix {
+    // Each created plan already contains both response encryption groups.
+    val variants = expandIssuerProofModes(
+        IssuerVariantMatrix.haip().distinctBy { it.testPlanCreationVariant() },
+        listOf("jwt", "attestation"),
+    )
+    private val json = Json { prettyPrint = true; encodeDefaults = true }
+
+    @Serializable
+    data class Finding(val level: String, val condition: String?, val message: String?, val entryId: String?)
+
+    @Serializable
+    data class Case(val module: String, val variant: JsonObject, val outcome: String = "blocked",
+        val testId: String? = null, val status: String? = null, val result: String? = null,
+        val detail: String? = "Pending execution", val findings: List<Finding> = emptyList(),
+        val successfulChecks: List<String> = emptyList())
+
+    @Serializable
+    data class Report(val format: String, val flow: String, val proof: String, val planId: String? = null,
+        val error: String? = "Pending plan creation", val cases: List<Case> = emptyList())
+
+    private class Plan(val file: Path, var report: Report) {
+        lateinit var runner: IssuerTestPlanRunner
+        fun save() {
+            val tmp = file.resolveSibling("${file.fileName}.tmp")
+            Files.writeString(tmp, json.encodeToString(report))
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    fun requireCompleteSelection(environment: Map<String, String>) {
+        val incompatible = setOf("MODULE_GROUPS", "MODULES", "ADDITIONAL_MODULES", "EXCLUDED_MODULES",
+            "VARIANTS", "VARIANT_ID", "DISCOVERY_ONLY", "MATRIX", "ISSUANCE_MODE", "PROOF_MODES")
+        environment.filterKeys { it.startsWith("OPENID4VCI_CONFORMANCE_") }.forEach { (key, value) ->
+            val selector = key.removePrefix("OPENID4VCI_CONFORMANCE_")
+            require(value.isBlank() || (selector !in incompatible && !selector.startsWith("FILTER_"))) {
+                "Full issuer run does not accept $key"
+            }
+        }
+    }
+
+    fun configurationId(variant: IssuerVariant): String {
+        val base = if (variant.credentialFormat == "mdoc") "org.iso.18013.5.1.mDL.haip" else "identity_credential_haip"
+        return if (variant.credentialProofType == "attestation") "$base.attestation" else base
+    }
+
+    fun inventory(modules: List<CreateTestPlanResponse.Module>) = modules.map { Case(it.testModule, it.variant) }
+
+    fun outcome(module: IssuerVariantModuleRunResult): String = when {
+        module.result == "FAILED" -> "failed"
+        module.result == "WARNING" -> "warning"
+        module.result == "REVIEW" -> "review"
+        module.result == "SKIPPED" -> "skipped"
+        module.accepted && module.status == "FINISHED" && module.result == "PASSED" -> "passed"
+        module.result == "PASSED" && module.error != null -> "failed"
+        else -> "blocked"
+    }
+
+    suspend fun run(root: Path, issuerUrl: String, suite: ConformanceInterface, clientKeys: JsonObject,
+        keyAttester: JsonObject, sdJwtRoot: String, mdocRoot: String, metadata: JsonObject) {
+        requireCompleteSelection(System.getenv())
+        FullPlanEvidence.requirePinnedSuite(suite.getServerInfo())
+        val plans = variants.map { variant ->
+            val proof = requireNotNull(variant.credentialProofType)
+            Plan(root.resolve("${variant.credentialFormat}-${variant.authorizationCodeFlowVariant}-$proof.json"),
+                Report(variant.credentialFormat, variant.authorizationCodeFlowVariant, proof)).also { it.save() }
+        }
+        IssuerInterface(issuerUrl.substringBeforeLast('/')).use { issuer ->
+            plans.zip(variants).forEach { (plan, variant) ->
+                try {
+                    val id = configurationId(variant)
+                    requireIssuerConfigurationPreflight(preflightIssuerConfigurations(metadata, listOf(variant)) { id })
+                    val config = Oid4vciIssuerVariantPlan(issuerUrl, id, variant, "https://client-attestation.example.com",
+                        clientKeys, credentialProofTypeHint = variant.credentialProofType, keyAttesterJwks = keyAttester,
+                        credentialTrustAnchorPem = if (variant.credentialFormat == "mdoc") mdocRoot else sdJwtRoot,
+                        statusListTrustAnchorPem = sdJwtRoot).config
+                    val profile = issuer.listProfiles().single { it.credentialConfigurationId == id }
+                    require(profile.profileId == config.credentialProfileId)
+                    val created = suite.createTestPlan(suite.createTestPlanUrlWithConfig(config.testPlanCreationUrl),
+                        config.testPlanCreationConfiguration, root.toString())
+                    plan.runner = IssuerTestPlanRunner(config, suite, issuer)
+                    plan.report = plan.report.copy(planId = created.id, error = null, cases = inventory(created.modules))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    plan.report = plan.report.copy(error = e.message ?: e.javaClass.simpleName)
+                }
+                plan.save()
+            }
+            // Complete one plain happy flow per profile before starting the rest of the offered cases.
+            for (smoke in listOf(true, false)) coroutineScope {
+                plans.filter { it.report.planId != null }.map { plan ->
+                    async(Dispatchers.IO) { runCases(plan, suite, root, smoke) }
+                }.awaitAll()
+            }
+        }
+        check(plans.all { it.report.error == null && it.report.cases.isNotEmpty() &&
+            it.report.cases.any { c -> c.outcome == "passed" } &&
+            it.report.cases.all { c -> c.outcome in setOf("passed", "skipped") &&
+                c.findings.none { f -> f.level in setOf("WARNING", "REVIEW") } } }) { "Outstanding issuer results in $root" }
+    }
+
+    private suspend fun runCases(plan: Plan, suite: ConformanceInterface, root: Path, smoke: Boolean) {
+        for ((i, case) in plan.report.cases.withIndex()) {
+            val isSmoke = plan.report.proof == "jwt" && case.module == "oid4vci-1_0-issuer-happy-flow" &&
+                case.variant["vci_credential_encryption"]?.jsonPrimitive?.content == "plain"
+            if (isSmoke != smoke) continue
+            val result = try {
+                execute(plan, case, suite)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                case.copy(detail = e.message ?: e.javaClass.simpleName)
+            }
+            plan.report = plan.report.copy(cases = plan.report.cases.toMutableList().apply { set(i, result) })
+            plan.save()
+            FullPlanEvidence.record(requireNotNull(plan.report.planId), i,
+                CreateTestPlanResponse.Module(case.module, variant = case.variant), result.outcome,
+                result.testId, result.status, result.result, result.detail, reportRoot = root.toString())
+        }
+    }
+
+    private suspend fun execute(plan: Plan, case: Case, suite: ConformanceInterface): Case {
+        val module = plan.runner.runModuleRetryingGateway(requireNotNull(plan.report.planId), case.module, case.variant, plan.report.proof)
+        val result = case.copy(outcome = outcome(module), testId = module.testId, status = module.status,
+            result = module.result, detail = module.failureSummary ?: module.error)
+        val testId = module.testId ?: return result
+        val log = try {
+            suite.getTestLog(testId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return result.copy(outcome = "blocked", detail = "Could not read suite log: ${e.javaClass.simpleName}")
+        }
+        return result.copy(
+            successfulChecks = log.filter { it.result == "SUCCESS" }.mapNotNull { it.src }.distinct(),
+            findings = log.filter { it.result in setOf("WARNING", "REVIEW", "FAILURE") }
+            .map { Finding(requireNotNull(it.result), it.src, it.msg, it.id) })
+    }
+}

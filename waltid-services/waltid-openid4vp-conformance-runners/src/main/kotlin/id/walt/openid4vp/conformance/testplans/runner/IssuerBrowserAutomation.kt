@@ -59,7 +59,7 @@ internal class IssuerConformanceBrowserAutomation(
     private val conformanceHost: String,
     private val conformancePort: Int,
 ) {
-    fun complete(interaction: BrowserInteraction) {
+    fun complete(interaction: BrowserInteraction, rejectLogin: Boolean = false) {
         val browser = ConformanceBrowser.open()
         val navigationEvents = ArrayDeque<String>()
         fun recordNavigation(event: String) {
@@ -145,6 +145,16 @@ internal class IssuerConformanceBrowserAutomation(
                     error("Keycloak page error: $pageError (url=$currentUrl)")
                 }
 
+                if (rejectLogin) {
+                    if (!loginSubmitted) {
+                        browser.firstVisibleEnabled("button[name='decision'][value='deny']")?.let {
+                            it.click()
+                            loginSubmitted = true
+                        }
+                    }
+                    page.waitForTimeout(100.0)
+                    continue
+                }
                 val submitButton = browser.firstVisibleEnabled("#kc-login")
                     ?: browser.firstVisibleEnabled("button[type='submit']")
                     ?: browser.firstVisibleEnabled("input[type='submit']")

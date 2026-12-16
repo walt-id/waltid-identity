@@ -1187,3 +1187,36 @@ Stop and remove the local conformance containers when their logs are no longer n
 ```bash
 docker compose -f docker-compose-walt.yml down
 ```
+
+## Local full HAIP issuer matrix
+
+From the unified checkout, run
+
+```bash
+CONFORMANCE_SUITE_SOURCE_DIR=/path/to/conformance-suite \
+OPENID4VCI_CONFORMANCE_PRESET=haip-full-issuer \
+bash waltid-identity/waltid-services/waltid-openid4vp-conformance-runners/run-issuer-conformance-local.sh
+```
+
+Use the release-v5.3.4 checkout at `23353b36957d6466010de767c812d2c91ed37638`.
+The launcher uses Java 21, Maven (when building the suite jar), Docker with MongoDB
+6.0.28, Caddy, OpenSSL, keytool, unzip, jq, Python 3 and the runner's Playwright
+Chromium installation. It binds the suite, its TLS proxy, OSS issuer2 and a
+synthetic upstream login provider to loopback. The upstream provider registers
+the issuer callback and supports both consent and cancellation.
+
+The eight plans cover the four issuer profiles with JWT and standalone attestation
+proofs. The suite supplies the module variants, including response encryption and
+applicable FAPI modules. Each issuer-initiated offer uses the profile matched to
+the selected configuration ID. Wallet-initiated issuance uses that configuration's
+scope. The mdoc signer names issuer2's local signed CRL. The suite requires a
+status-list anchor even when the credential has no status entry. These profiles
+use the test issuer CA for that setting and issue credentials without status lists.
+
+Each invocation prints a fresh directory under `build/reports/haip-issuer/`.
+It contains the reported suite build, source revisions, metadata, complete plan
+inventories and one JSON report per format, flow and proof. Each case starts
+blocked until its result arrives. The summary reconciles terminal outcomes and
+lists log-level warnings, failures and review items. Reports and raw runtime
+files are local and can contain test credentials. To regenerate the summary
+for an interrupted run, pass its directory to `python3 haip-issuer-summary.py`.

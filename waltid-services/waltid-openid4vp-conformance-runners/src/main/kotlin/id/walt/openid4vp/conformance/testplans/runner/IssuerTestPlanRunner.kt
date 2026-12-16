@@ -159,7 +159,7 @@ class IssuerTestPlanRunner(
      * The second attempt is the result that is reported. A module that finished with a verdict is
      * never run again.
      */
-    private suspend fun runModuleRetryingGateway(
+    internal suspend fun runModuleRetryingGateway(
         testPlanId: String,
         testModule: String,
         moduleVariant: JsonObject,
@@ -221,7 +221,11 @@ class IssuerTestPlanRunner(
             println("Waiting for conformance suite to complete issuer test...")
 
             stage = "Wait for test completion"
-            waitForIssuerTestCompletion(testId, credentialOfferProviderFor(testModule, offerIds))
+            val fullHaip = System.getenv("OPENID4VCI_CONFORMANCE_PRESET") == "haip-full-issuer"
+            waitForIssuerTestCompletion(testId, credentialOfferProviderFor(testModule, offerIds),
+                runningPollLimit = if (fullHaip && testModule in EXPIRY_MODULES) 31 * 60 else 60,
+                rejectLogin = testModule == "fapi2-security-profile-final-user-rejects-authentication" &&
+                    fullHaip)
 
             stage = "Read test result"
             val testRunInfo = conformance.getTestRunInfo(testId)
@@ -362,6 +366,10 @@ class IssuerTestPlanRunner(
     private companion object {
         // The encrypted happy-flow module also tests a second issuance after collection.
         // Use the standard single-request module for deferred collection coverage.
+        val EXPIRY_MODULES = setOf(
+            "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code",
+            "fapi2-security-profile-final-par-attempt-to-use-expired-request_uri",
+        )
         val DEFERRED_MODULES = setOf("oid4vci-1_0-issuer-happy-flow-skip-notification", "oid4vci-1_0-issuer-batch-issuance")
         const val PRE_AUTHORIZATION_CODE = "pre_authorization_code"
         const val CLIENT_ATTESTATION = "client_attestation"
@@ -410,6 +418,8 @@ class IssuerTestPlanRunner(
     private suspend fun waitForIssuerTestCompletion(
         testId: String,
         credentialOfferProvider: (suspend () -> String)? = null,
+        runningPollLimit: Int = 60,
+        rejectLogin: Boolean = false,
     ) {
         var counter = 0
         val attemptedBrowserUrls = mutableSetOf<String>()
@@ -426,7 +436,7 @@ class IssuerTestPlanRunner(
             if (
                 testRunInfo.status == "WAITING" &&
                 browserAutomationConfig.enabled &&
-                attemptBrowserAutomation(testId, attemptedBrowserUrls, shouldLog = counter == 1 || counter % 10 == 0)
+                attemptBrowserAutomation(testId, attemptedBrowserUrls, rejectLogin, shouldLog = counter == 1 || counter % 10 == 0)
             ) {
                 counter = 0
             }
@@ -444,7 +454,7 @@ class IssuerTestPlanRunner(
                 counter = 0
             }
 
-            if (counter > 60) {
+            if (counter > (if (testRunInfo.status == "RUNNING") runningPollLimit else 60)) {
                 if (testRunInfo.status == "WAITING") {
                     throw IllegalStateException(
                         "Test $testId is stuck in WAITING status after ${counter - 1} seconds. " +
@@ -514,6 +524,7 @@ class IssuerTestPlanRunner(
     private suspend fun attemptBrowserAutomation(
         testId: String,
         attemptedBrowserUrls: MutableSet<String>,
+        rejectLogin: Boolean,
         shouldLog: Boolean,
     ): Boolean {
         val testRun = runCatching { conformance.getTestRun(testId) }
@@ -556,7 +567,7 @@ class IssuerTestPlanRunner(
             println("Warning: could not mark conformance browser URL as visited: ${it.compactMessage()}")
         }
 
-        browserAutomation.complete(interaction)
+        browserAutomation.complete(interaction, rejectLogin)
 
         return true
     }

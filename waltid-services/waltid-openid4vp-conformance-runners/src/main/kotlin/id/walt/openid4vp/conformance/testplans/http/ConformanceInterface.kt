@@ -101,9 +101,9 @@ class ConformanceInterface(
     }
 
     /** Get conformance suite version (mostly for healthcheck) */
-    suspend fun getServerVersion() =
-        conformanceHttp.get("/api/server")
-            .body<JsonObject>()["version"]?.jsonPrimitive?.content
+    suspend fun getServerInfo(): JsonObject = conformanceHttp.get("/api/server").body()
+
+    suspend fun getServerVersion() = getServerInfo()["version"]?.jsonPrimitive?.content
 
     /**
      * Every test module the suite publishes, keyed by module name, with its variant metadata.
@@ -140,7 +140,8 @@ class ConformanceInterface(
      */
     suspend fun createTestPlan(
         createTestPlanUrl: Url,
-        testPlanCreationConfiguration: JsonObject
+        testPlanCreationConfiguration: JsonObject,
+        evidenceRoot: String = id.walt.openid4vp.conformance.report.ConformanceReportWriter.DEFAULT_REPORT_ROOT,
     ): CreateTestPlanResponse {
         val fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
         val server = if (fullPlan) conformanceHttp.get("/api/server").body<JsonObject>().also {
@@ -159,7 +160,7 @@ class ConformanceInterface(
         }
 
         return response.fromJson<CreateTestPlanResponse>().also { plan ->
-            if (server != null) FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration)
+            if (server != null) FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration, evidenceRoot)
         }
     }
 

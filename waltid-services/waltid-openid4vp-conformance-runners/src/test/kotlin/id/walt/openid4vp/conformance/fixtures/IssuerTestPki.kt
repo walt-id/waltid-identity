@@ -40,6 +40,7 @@ import java.util.Date
 /** Per-run credential signer and fresh, signed CRL; only committed public test keys are used. */
 internal class IssuerTestPki(
     crlUrl: String,
+    signerPublicKey: java.security.PublicKey = ECKey.parse(TestKeyMaterial.CREDENTIAL_ISSUER_KEY_WITH_X5C).toECPublicKey(),
 ) {
     val trustAnchorPem: String
     val signerCertificate: ByteArray
@@ -103,7 +104,7 @@ internal class IssuerTestPki(
             .build()
         val now = Instant.now()
         root.checkValidity(Date.from(now))
-        val publicKey = ECKey.parse(TestKeyMaterial.CREDENTIAL_ISSUER_KEY_WITH_X5C).toECPublicKey()
+        val publicKey = signerPublicKey
         val extensions = JcaX509ExtensionUtils()
         val authorityKeyId = extensions.createAuthorityKeyIdentifier(root)
         val builder = JcaX509v3CertificateBuilder(

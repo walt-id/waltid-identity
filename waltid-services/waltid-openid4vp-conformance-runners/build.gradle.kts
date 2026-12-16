@@ -389,6 +389,7 @@ fun registerHaipFullPlanTask(taskName: String, testFilter: String, role: String)
             "verifier" -> "vp-verifier"
             "VP wallet" -> "vp-wallet"
             "VCI wallet" -> "vci-wallet"
+            "VCI issuer" -> "vci-issuer"
             else -> error("Unknown full-plan role: $role")
         }
         val roleReport = layout.buildDirectory.dir("reports/openid-conformance-full-plan/$roleDirectory")
@@ -413,3 +414,9 @@ registerHaipFullPlanTask(
     "id.walt.openid4vp.conformance.VciWalletConformanceTests.*AuthorizationCodeHaipFullTarget",
     "VCI wallet",
 )
+
+registerHaipFullPlanTask("haipFullPlanIssuerTest", "id.walt.openid4vp.conformance.LocalHaipIssuerTest", "VCI issuer")
+tasks.named<Test>("haipFullPlanIssuerTest") {
+    environment("OPENID4VCI_CONFORMANCE_PRESET", "haip-full-issuer")
+    dependsOn(":waltid-services:waltid-issuer-api2:installDist")
+}

@@ -1,0 +1,62 @@
+package id.walt.openid4vp.conformance
+
+import com.typesafe.config.ConfigFactory
+import com.typesafe.config.ConfigUtil
+import id.walt.openid4vp.conformance.testplans.HaipIssuerMatrix
+import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
+import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.IssuerVariantModuleRunResult
+import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.deriveIssuerCredentialProfileId
+import id.walt.openid4vp.conformance.testplans.runner.req.CredentialOfferAuthMethod
+import kotlinx.serialization.json.*
+import kotlin.test.*
+
+class HaipIssuerMatrixTest {
+    private fun fixture(name: String) = ConfigFactory.parseString(
+        requireNotNull(javaClass.getResource("/issuer2/$name.conf")).readText()).resolve()
+
+    @Test
+    fun fullPlansCoverBothProofsAndSelectTheAdvertisedDataset() {
+        val metadata = fixture("credential-issuer-metadata-key-attestation").getConfig("credentialConfigurations")
+        val profiles = fixture("issuer2-profiles-ci").getConfig("profiles")
+        val variants = HaipIssuerMatrix.variants
+        assertEquals(8, variants.size)
+        assertEquals(4, variants.distinctBy { it.testPlanCreationVariant() }.size)
+        for (v in variants) {
+            assertEquals("oid4vci-1_0-issuer-haip-test-plan", v.conformanceTestPlanName)
+            val id = HaipIssuerMatrix.configurationId(v)
+            val profile = profiles.getConfig(deriveIssuerCredentialProfileId(id))
+            val catalog = metadata.getConfig(ConfigUtil.quoteString(id))
+            assertEquals(id, catalog.getString("scope"))
+            assertEquals(id, profile.getString("credentialConfigurationId"))
+            assertEquals(setOf(v.credentialProofType), catalog.getConfig("proof_types_supported").root().keys)
+            assertEquals(if (v.authorizationCodeFlowVariant == "issuer_initiated") CredentialOfferAuthMethod.AUTHORIZED else null,
+                v.credentialOfferAuthMethod)
+            for (claim in catalog.getConfigList("credential_metadata.claims")) {
+                val path = claim.getStringList("path")
+                assertTrue(profile.getConfig("credentialData").hasPath(ConfigUtil.joinPath(path)), path.toString())
+                if (v.credentialFormat == "sd_jwt_vc") assertTrue(profile.getBoolean("selectiveDisclosure.fields.${path.first()}.sd"))
+            }
+        }
+    }
+
+    @Test
+    fun inventoryKeepsRepeatedNamesAndPendingFapiCases() {
+        fun module(encryption: String) = Module("happy-flow", variant = buildJsonObject { put("vci_credential_encryption", encryption) })
+        val modules = listOf(module("plain"), module("encrypted"), Module("fapi2-discovery"))
+        val cases = HaipIssuerMatrix.inventory(modules)
+        assertEquals(modules.map { it.testModule to it.variant }, cases.map { it.module to it.variant })
+        assertTrue(cases.all { it.outcome == "blocked" && it.testId == null })
+        listOf("FILTER_FORMATS", "MODULE_GROUPS", "MODULES", "EXCLUDED_MODULES", "VARIANT_ID", "PROOF_MODES").forEach {
+            assertFailsWith<IllegalArgumentException> { HaipIssuerMatrix.requireCompleteSelection(mapOf("OPENID4VCI_CONFORMANCE_$it" to "partial")) }
+        }
+    }
+
+    @Test
+    fun terminalVerdictsAreCountedIndividually() {
+        for (result in listOf("WARNING", "REVIEW", "SKIPPED", "FAILED")) {
+            assertEquals(result.lowercase(), HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("test", status = "FINISHED", result = result)))
+        }
+        assertEquals("passed", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("negative", status = "FINISHED", result = "PASSED", accepted = true)))
+        assertEquals("blocked", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("pending", status = "WAITING")))
+    }
+}
