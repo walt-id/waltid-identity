@@ -198,7 +198,7 @@ class SessionUsageHttpTest {
             malformed.body<Map<String, String>>(),
         )
         val stackTrace = assertNotNull(debugEvents.single { it.message == "Invalid presentation response" }.stackTrace)
-        assertTrue("IllegalArgumentException: Invalid JSON in encrypted response" in stackTrace)
+        assertTrue("MalformedEncryptedResponse: Invalid JSON in encrypted response" in stackTrace)
         assertFalse("Caused by:" in stackTrace)
         assertTrue(debugEvents.none { marker in it.message || marker in it.stackTrace.orEmpty() })
         assertFalse(stored(id).attempted)

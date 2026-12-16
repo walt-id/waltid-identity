@@ -1,5 +1,9 @@
 package id.walt.issuer2.service.openid4vci
 
+import id.walt.issuer2.domain.CredentialStatusConfiguration
+import id.walt.issuer2.service.validateApprovalClaimProperties
+import id.walt.issuer2.domain.IssuanceRequest
+import id.walt.sdjwt.metadata.type.validateIssuanceInput
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningKeyReferenceResolver
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningCertificateReferenceResolver
 
@@ -152,6 +156,32 @@ class MetadataService @JvmOverloads constructor(
                 jwksUri = metadata.jwksUri,
             )
         }
+
+    internal suspend fun validateIssuanceInput(
+        issuance: IssuanceRequest,
+        configuration: CredentialConfiguration,
+        pendingLoginDestinations: Collection<String>,
+        explicitClaims: JsonObject?,
+    ) {
+        typeMetadata.resolve(configuration)?.use { context ->
+            context.resolved.validateIssuanceInput(
+                issuance.credentialData, issuance.selectiveDisclosure,
+                issuance.mapping.orEmpty().keys + setOf("iss", "cnf", "vct", "vct#integrity", "_sd_alg", "display", "status") +
+                    if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
+            )
+            val status = issuance.credentialStatus
+            val preallocatedStatuses = if (CredentialStatusConfiguration.isPreallocated(status)) {
+                requireNotNull(status).jsonArray.map { group ->
+                    CredentialStatusConfiguration.credentialValue(group.jsonArray, configuration.format)
+                }
+            } else emptyList()
+            val claims = if (status != null && preallocatedStatuses.isEmpty()) JsonObject(issuance.credentialData + ("status" to status))
+                else issuance.credentialData
+            context.validateApprovalClaimProperties(
+                claims, issuance.mapping, preallocatedStatuses, pendingLoginDestinations, explicitClaims,
+            )
+        }
+    }
 
     fun getCredentialConfiguration(credentialConfigurationId: String): CredentialConfiguration? =
         credentialConfigurations[credentialConfigurationId]

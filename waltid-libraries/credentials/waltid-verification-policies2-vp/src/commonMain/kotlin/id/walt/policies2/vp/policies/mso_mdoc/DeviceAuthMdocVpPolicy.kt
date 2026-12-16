@@ -35,7 +35,6 @@ class DeviceAuthMdocVpPolicy : MdocVPPolicy() {
         }
 
         log.trace { "--- Verifying device authentication ---" }
-        log.trace { "Using verification context: $verificationContext" }
 
         val devicePublicKeyJwk = mso.deviceKeyInfo.deviceKey.toJWK()
         addResult("device_public_jwk", devicePublicKeyJwk)
@@ -43,8 +42,6 @@ class DeviceAuthMdocVpPolicy : MdocVPPolicy() {
         val sessionTranscript = verificationContext.mdocSessionTranscript
             ?: MdocVerifier.buildSessionTranscriptForContext(verificationContext.toMdocVerificationContext())
         val verification = verifyDeviceAuthentication(document, mso, sessionTranscript)
-        log.trace { "Device public key: ${verification.deviceKey}" }
-        log.trace { "Device auth bytes (hex): ${verification.deviceAuthenticationBytes.toHexString()}" }
         addResult("device_auth_bytes_hex", verification.deviceAuthenticationBytes.toHexString())
         return success()
     }

@@ -6,7 +6,6 @@ import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import co.touchlab.sqliter.DatabaseConfiguration
 import co.touchlab.sqliter.DatabaseFileContext
 import co.touchlab.sqliter.JournalMode
-import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import platform.Foundation.NSApplicationSupportDirectory
@@ -45,7 +44,7 @@ public actual class DriverFactory {
     ): SqlDriver {
         val driver = runCatching {
             NativeSqliteDriver(
-                schema = WalletPersistenceDatabase.Schema,
+                schema = EncryptedWalletSchema,
                 name = "$databaseName.db",
                 onConfiguration = { configuration ->
                     configuration.copy(
@@ -58,6 +57,7 @@ public actual class DriverFactory {
                 },
             )
         }.getOrElse { cause ->
+            if (cause is WalletPersistenceException.RequiredHolderDidDatabase) throw cause
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, cause)
         }
 
@@ -82,19 +82,11 @@ public actual class DriverFactory {
                 throw WalletPersistenceException.EncryptionConfigurationFailed(walletId)
             }
 
-            driver.executeQuery(
-                identifier = null,
-                sql = "SELECT count(*) FROM sqlite_master",
-                mapper = { cursor ->
-                    QueryResult.Value(cursor.next().value)
-                },
-                parameters = 0,
-                binders = null,
-            )
+            driver.requireOptionalHolderDid()
             driver
         }.getOrElse { cause ->
             driver.close()
-            if (cause is WalletPersistenceException.EncryptionConfigurationFailed) {
+            if (cause is WalletPersistenceException.EncryptionConfigurationFailed || cause is WalletPersistenceException.RequiredHolderDidDatabase) {
                 throw cause
             }
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, cause)

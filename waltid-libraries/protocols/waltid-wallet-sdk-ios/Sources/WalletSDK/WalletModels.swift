@@ -876,6 +876,18 @@ public enum IssuanceGrant: Equatable, Sendable {
     case authorizationCode
 }
 
+/// Whether a local review is retained and its holder choices can change.
+public enum IssuanceReviewState: Equatable, Sendable {
+    /// The wallet retains the offer and can accept updated holder choices.
+    case editable
+
+    /// The wallet retains the accepted keys and requires the same choices on retry.
+    case accepted
+
+    /// The session can no longer accept this review.
+    case unavailable
+}
+
 /// Transaction-code input requested by a pre-authorized credential offer.
 public struct IssuanceTransactionCode: Equatable, Sendable {
     /// Expected input mode, such as numeric or text.
