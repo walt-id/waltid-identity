@@ -2,6 +2,7 @@ package id.walt.ktorauthnz.methods
 
 import id.walt.ktorauthnz.accounts.registerAccount
 import id.walt.ktorauthnz.utils.MetadataCache
+import id.walt.ktorauthnz.tokens.jwks.JwksSignatureVerifier
 import id.walt.ktorauthnz.methods.sessiondata.IdentifiedSessionData
 import id.walt.ktorauthnz.exceptions.AuthSessionNotFoundException
 import id.walt.ktorauthnz.exceptions.ExpiredTokenException
@@ -9,16 +10,8 @@ import id.walt.ktorauthnz.exceptions.InvalidTokenException
 import id.walt.ktorauthnz.auth.getEffectiveRequestAuthToken
 import kotlin.uuid.Uuid
 import id.walt.crypto.utils.JwsUtils.decodeJws
-import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
-import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.JwsAlgorithm
-import id.walt.crypto2.keys.EncodedKey
-import id.walt.crypto2.keys.KeyId
-import id.walt.crypto2.keys.KeyUsage
-import id.walt.crypto2.keys.toStoredSoftwareKey
-import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
-import id.walt.crypto2.serialization.BinaryData
 import id.walt.ktorauthnz.AuthContext
 import id.walt.ktorauthnz.KtorAuthnzManager
 import id.walt.ktorauthnz.accounts.identifiers.methods.OIDCIdentifier
@@ -82,8 +75,8 @@ object OIDC : AuthenticationMethod("oidc") {
     val configurationCache = MetadataCache<Url, OpenIdConfiguration>("OpenID configuration")
 
     /** Signing keys of identity providers; a key id they lack is looked up again at most once a minute. */
-    val jwksCache = MetadataCache<String, List<JsonObject>>("JWKS")
-    private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+    private val jwks = JwksSignatureVerifier(http = http)
+    val jwksCache: MetadataCache<String, List<JsonObject>> get() = jwks.cache
 
     suspend fun resolveConfiguration(configUrl: Url): OpenIdConfiguration {
         return configurationCache.get(configUrl) {
@@ -534,19 +527,14 @@ object OIDC : AuthenticationMethod("oidc") {
         token: String,
         clientId: String
     ): JsonObject {
-        val decoded = CompactJws.decodeUnverified(token)
-        val algorithm = decoded.algorithm
+        val algorithm = CompactJws.decodeUnverified(token).algorithm
         require(oidcConfig.idTokenSigningAlgorithms.isNotEmpty()) {
             "OpenID Provider metadata did not advertise ID Token signing algorithms"
         }
         require(algorithm.identifier in oidcConfig.idTokenSigningAlgorithms) {
             "JWS algorithm is not advertised by the OpenID Provider"
         }
-        val kid = decoded.protectedHeader["kid"]?.jsonPrimitive?.content
-            ?: throw IllegalArgumentException("JWS header is missing 'kid' (Key ID).")
-        val verifiedPayload = verifyOidcSignatureWithRefresh(token, algorithm) { forceRefresh ->
-            resolveOidcVerificationKey(oidcConfig.idpJwksUrl, kid, forceRefresh)
-        }
+        val verifiedPayload = jwks.verify(token, oidcConfig.idpJwksUrl, setOf(algorithm)).payload
         val payload = Json.parseToJsonElement(verifiedPayload.decodeToString()).jsonObject
 
         if (payload["iss"]?.jsonPrimitive?.content != oidcConfig.idpIss) {
@@ -599,43 +587,7 @@ object OIDC : AuthenticationMethod("oidc") {
         token: String,
         algorithm: JwsAlgorithm,
         resolveKey: suspend (forceRefresh: Boolean) -> Crypto2Key,
-    ): ByteArray {
-        return try {
-            CompactJws.verify(token, resolveKey(false), setOf(algorithm)).payload
-        } catch (cause: CancellationException) {
-            throw cause
-        } catch (_: IllegalArgumentException) {
-            CompactJws.verify(token, resolveKey(true), setOf(algorithm)).payload
-        }
-    }
-
-    private suspend fun resolveOidcVerificationKey(
-        jwksUrl: String,
-        kid: String,
-        forceRefresh: Boolean = false,
-    ): Crypto2Key {
-        suspend fun fetch(): List<JsonObject> {
-            val response = http.get(jwksUrl)
-            check(response.status.isSuccess()) { "JWKS at $jwksUrl answered ${response.status}" }
-            return response.body<JsonObject>()["keys"]?.jsonArray?.map { it.jsonObject }
-                ?: throw IllegalArgumentException("OIDC JWKS response is missing keys")
-        }
-        fun List<JsonObject>.hasKid() = any { it["kid"]?.jsonPrimitive?.contentOrNull == kid }
-
-        var keys = jwksCache.get(jwksUrl, ::fetch)
-        // The provider may have rotated its keys: look again, but not more than once a minute.
-        if (forceRefresh || !keys.hasKid()) keys = jwksCache.refresh(jwksUrl, ::fetch)
-        val matches = keys.filter { it["kid"]?.jsonPrimitive?.contentOrNull == kid }
-        require(matches.size == 1) { "OIDC JWKS must contain exactly one key for kid: $kid" }
-        val jwk = matches.single()
-        require(!Jwk.containsPrivateMaterial(jwk)) { "OIDC JWKS verification key must be public" }
-        val encoded = EncodedKey.Jwk(
-            data = BinaryData(Json.encodeToString(jwk).encodeToByteArray()),
-            privateMaterial = false,
-        )
-        val stored = encoded.toStoredSoftwareKey(KeyId(kid), setOf(KeyUsage.VERIFY))
-        return crypto2Runtime.restore(stored)
-    }
+    ): ByteArray = JwksSignatureVerifier.verifyWithRefresh(token, algorithm, resolveKey).payload
 
     private suspend fun validateIdToken(
         oidcConfig: OidcTokenValidationPolicyData,

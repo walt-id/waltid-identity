@@ -55,29 +55,7 @@ class DefaultKtorAuthnzAuthentication internal constructor(
             return
         }
 
-        val handler = KtorAuthnzManager.tokenHandler
-        val principal = runCatching {
-            if (!handler.validateToken(token)) return@runCatching null
-            val principal = KtorAuthnzPrincipal(
-                token = token,
-                accountId = handler.getTokenAccountId(token),
-                sessionId = runCatching { handler.getTokenSessionId(token) }.getOrNull(),
-                tenant = runCatching { handler.getTokenTenant(token) }.getOrNull(),
-            ).let { p ->
-                runCatching { handler.getTokenLogin(token) }.getOrNull()
-                    ?.let { p.copy(authenticatedAt = it.authenticatedAt, methods = it.methods) } ?: p
-            }
-            // Under a tenant scope, a login to another tenant (or to none) does not count.
-            val tenant = call.authnzTenant
-            if (tenant != null && principal.tenant != tenant) {
-                log.debug { "Token is for tenant ${principal.tenant}, not $tenant" }
-                return@runCatching null
-            }
-            principal
-        }.getOrElse {
-            log.debug { "Token rejected: ${it.message}" }
-            null
-        }?.let { config.validate(call, it) }
+        val principal = call.authenticateKtorAuthnzToken(token)?.let { config.validate(call, it) }
 
         if (principal == null) {
             log.debug { "Missing principal (Invalid Credentials) for request" }
@@ -100,6 +78,39 @@ class DefaultKtorAuthnzAuthentication internal constructor(
         fun validate(block: suspend io.ktor.server.application.ApplicationCall.(KtorAuthnzPrincipal) -> Any?) {
             validate = { call, principal -> call.block(principal) }
         }
+    }
+}
+
+private val tokenLog = logger("KtorAuthnzToken")
+
+/**
+ * The caller that [token] authenticates, as the ktor-authnz provider decides it: the configured token handler accepts
+ * the token and, under a tenant scope ([authnzTenant]), it was issued for that tenant. Null otherwise, also if the
+ * handler fails. For providers that take the token from elsewhere or combine ktor-authnz with other credentials.
+ */
+suspend fun io.ktor.server.application.ApplicationCall.authenticateKtorAuthnzToken(token: String): KtorAuthnzPrincipal? {
+    val handler = KtorAuthnzManager.tokenHandler
+    return runCatching {
+        if (!handler.validateToken(token)) return@runCatching null
+        val principal = KtorAuthnzPrincipal(
+            token = token,
+            accountId = handler.getTokenAccountId(token),
+            sessionId = runCatching { handler.getTokenSessionId(token) }.getOrNull(),
+            tenant = runCatching { handler.getTokenTenant(token) }.getOrNull(),
+        ).let { p ->
+            runCatching { handler.getTokenLogin(token) }.getOrNull()
+                ?.let { p.copy(authenticatedAt = it.authenticatedAt, methods = it.methods) } ?: p
+        }
+        // Under a tenant scope, a login to another tenant (or to none) does not count.
+        val tenant = authnzTenant
+        if (tenant != null && principal.tenant != tenant) {
+            tokenLog.debug { "Token is for tenant ${principal.tenant}, not $tenant" }
+            return@runCatching null
+        }
+        principal
+    }.getOrElse {
+        tokenLog.debug { "Token rejected: ${it.message}" }
+        null
     }
 }
 
