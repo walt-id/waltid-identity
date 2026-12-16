@@ -64,6 +64,25 @@ internal object HaipIssuerMatrix {
 
     fun inventory(modules: List<CreateTestPlanResponse.Module>) = modules.map { Case(it.testModule, it.variant) }
 
+    @Serializable
+    private data class ModuleGroup(val variant: JsonObject, val modules: List<String>)
+
+    // Minimum inventory observed in every issuer plan on the pinned stock suite.
+    // Always execute the suite's own list, including any additional cases.
+    internal val requiredCases by lazy {
+        val resource = requireNotNull(javaClass.getResource("/haip-issuer-5.3.4.json"))
+        json.decodeFromString<List<ModuleGroup>>(resource.readText()).flatMap { group ->
+            group.modules.map { Case(it, group.variant) }
+        }
+    }
+
+    fun coverageProblems(cases: List<Case>, batchRequired: Boolean): List<String> {
+        val offered = cases.mapTo(mutableSetOf()) { it.module to it.variant }
+        return requiredCases.filter { batchRequired || it.module != BATCH }
+            .filterNot { (it.module to it.variant) in offered }
+            .map { "Missing HAIP case ${it.module} ${it.variant}" }
+    }
+
     fun outcome(module: IssuerVariantModuleRunResult): String = when {
         module.status == "INTERRUPTED" && module.result == "FAILED" -> "failed"
         module.status != "FINISHED" -> "blocked"
@@ -134,7 +153,8 @@ internal object HaipIssuerMatrix {
         }
         val batchRequired = batchConfigured || "batch_credential_issuance" in metadata
         val problems = plans.flatMap { plan ->
-            acceptanceProblems(plan.report, batchRequired).map { "${plan.file.fileName}: $it" }
+            val coverage = if (plan.report.error == null) coverageProblems(plan.report.cases, batchRequired) else emptyList()
+            (coverage + acceptanceProblems(plan.report, batchRequired)).map { "${plan.file.fileName}: $it" }
         }
         check(problems.isEmpty()) { "Outstanding issuer results in $root\n${problems.joinToString("\n")}" }
     }

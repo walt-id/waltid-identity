@@ -1205,9 +1205,25 @@ Chromium installation. It binds the suite, its TLS proxy, OSS issuer2 and a
 synthetic upstream login provider to loopback. The upstream provider registers
 the issuer callback and supports both consent and cancellation.
 
-The eight plans cover the four issuer profiles with JWT and standalone attestation
-proofs. The suite supplies the module variants, including response encryption and
-applicable FAPI modules. Each issuer-initiated offer uses the profile matched to
+The OIDF plan `oid4vci-1_0-issuer-haip-test-plan` takes two selectors,
+`credential_format` and `vci_authorization_code_flow_variant`. The runner creates
+each combination twice, selecting a different credential proof through the issuer
+configuration ID.
+
+| Format | Authorization-code initiation | JWT proof | Standalone attestation proof |
+| --- | --- | ---: | ---: |
+| `sd_jwt_vc` | `wallet_initiated` | 63 | 63 |
+| `sd_jwt_vc` | `issuer_initiated` | 63 | 63 |
+| `mdoc` | `wallet_initiated` | 63 | 63 |
+| `mdoc` | `issuer_initiated` | 63 | 63 |
+
+Each cell counts cases from the pinned suite, including 23 OpenID4VCI and
+40 FAPI cases. Plain and encrypted responses run within the same plan.
+The runner executes every offered case and compares each plan against
+[`haip-issuer-5.3.4.json`](../src/main/resources/haip-issuer-5.3.4.json)
+by module name and full variant. Review this inventory when upgrading the suite.
+
+Each issuer-initiated offer uses the profile matched to
 the selected configuration ID. Wallet-initiated issuance uses that configuration's
 scope. The mdoc signer names issuer2's local signed CRL. The suite requires a
 status-list anchor even when the credential has no status entry. These profiles

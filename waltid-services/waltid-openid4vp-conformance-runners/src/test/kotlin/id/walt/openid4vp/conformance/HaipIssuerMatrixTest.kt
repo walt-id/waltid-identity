@@ -19,11 +19,36 @@ class HaipIssuerMatrixTest {
         requireNotNull(javaClass.getResource("/issuer2/$name.conf")).readText()).resolve()
 
     @Test
+    fun certificationCoverageRequiresEachModuleWithItsSuiteVariant() {
+        val cases = HaipIssuerMatrix.requiredCases
+        assertEquals(63, cases.distinctBy { it.module to it.variant }.size)
+        assertTrue(HaipIssuerMatrix.coverageProblems(cases.reversed(), true).isEmpty())
+        val happy = cases.filter { it.module == "oid4vci-1_0-issuer-happy-flow" }
+        val plain = happy.single { it.variant["vci_credential_encryption"] == JsonPrimitive("plain") }
+        val encrypted = happy.single { it.variant["vci_credential_encryption"] == JsonPrimitive("encrypted") }
+        val missing = HaipIssuerMatrix.coverageProblems(cases - encrypted + plain, true)
+        assertContains(missing.single(), "encrypted")
+        val withoutFapi = cases.filterNot { it.module.startsWith("fapi2-") }
+        assertEquals(40, HaipIssuerMatrix.coverageProblems(withoutFapi, true).size)
+        val withoutBatch = cases.filterNot { it.module.endsWith("-batch-issuance") }
+        assertContains(HaipIssuerMatrix.coverageProblems(withoutBatch, true).single(), "batch-issuance")
+        assertTrue(HaipIssuerMatrix.coverageProblems(withoutBatch, false).isEmpty())
+    }
+
+    @Test
     fun fullPlansCoverBothProofsAndSelectTheAdvertisedDataset() {
         val metadata = fixture("credential-issuer-metadata-key-attestation").getConfig("credentialConfigurations")
         val profiles = fixture("issuer2-profiles-ci").getConfig("profiles")
         val variants = HaipIssuerMatrix.variants
-        assertEquals(8, variants.size)
+        val expected = listOf("sd_jwt_vc", "mdoc").flatMap { format ->
+            listOf("wallet_initiated", "issuer_initiated").flatMap { flow ->
+                listOf("jwt", "attestation").map { proof -> Triple(format, flow, proof) }
+            }
+        }
+        assertEquals(expected.size, variants.size)
+        assertEquals(expected.toSet(), variants.map {
+            Triple(it.credentialFormat, it.authorizationCodeFlowVariant, requireNotNull(it.credentialProofType))
+        }.toSet())
         assertEquals(4, variants.distinctBy { it.testPlanCreationVariant() }.size)
         for (v in variants) {
             assertEquals("oid4vci-1_0-issuer-haip-test-plan", v.conformanceTestPlanName)
