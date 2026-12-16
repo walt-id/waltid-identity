@@ -42,6 +42,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -945,6 +946,28 @@ class WalletCredentialStatusServiceTest {
             assertEquals(1, requests)
         } finally { service.close(); client.close() }
     }
+    @Test
+    fun observerSeesCredentialAddedDuringInitialReadWithoutAnotherNotification() = runTest {
+        val added = StoredCredential("new", StatusTestIssuer.create().credential())
+        lateinit var wallet: Wallet
+        val store = object : Store() {
+            override suspend fun listCredentials() = super.listCredentials().also {
+                // Commit after capturing the empty inventory, before returning it to the observer.
+                if (credentials.isEmpty()) wallet.addCredential(added)
+            }
+        }
+        wallet = Wallet("wallet", credentialStores = listOf(store))
+        val service = WalletCredentialStatusService(wallet, parentScope = backgroundScope)
+        wallet.attachCredentialStatusService(service)
+        val lastSnapshot = async { service.observe().last() }
+        try {
+            runCurrent()
+        } finally {
+            service.close()
+        }
+        assertEquals(listOf(added.id), lastSnapshot.await().credentials.map { it.reference.credentialId })
+    }
+
     @Test
     fun noStorePurgesTheManagedSnapshotAndClosingFinishesObservers() = runTest {
         val issuer = StatusTestIssuer.create()

@@ -55,7 +55,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.buffer
@@ -456,7 +456,7 @@ class WalletCredentialStatusService private constructor(
     fun observe(): Flow<WalletCredentialStatusSnapshot> = channelFlow {
         if (!job.isActive) { close(); return@channelFlow }
         val collector = scope.async {
-            changes.onStart { emit(Unit) }.transformLatest {
+            changes.onSubscription { emit(Unit) }.transformLatest {
                 while (currentCoroutineContext().isActive) {
                     val snapshot = snapshot()
                     emit(snapshot)
