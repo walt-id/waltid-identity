@@ -47,9 +47,10 @@ struct WalletHistoryView: View {
     @ObservedObject var location: WalletHistoryLocation
     let close: () -> Void
     @State private var wallet: Wallet?
-    @State private var rows: [WalletHistoryEntry] = []
+    @State private var rows: [WalletHistorySummary] = []
     @State private var cursor: String?
-    @State private var selected: WalletHistoryEntry?
+    private struct Selection: Identifiable { let id: String }
+    @State private var selected: Selection?
     @State private var message: String?
     @State private var loading = false
     @AccessibilityFocusState private var focused: String?
@@ -89,11 +90,11 @@ struct WalletHistoryView: View {
                             location.route?.entry = row.id
                             location.route?.anchor = row.id
                             location.route?.children = []
-                            selected = row
+                            selected = Selection(id: row.id)
                         } label: {
                             VStack(alignment: .leading) {
-                                Text(row.summary.name).font(.headline)
-                                Text(row.summary.action).foregroundStyle(.secondary)
+                                Text(row.name).font(.headline)
+                                Text(row.action).foregroundStyle(.secondary)
                                 HistoryTime(value: row.time)
                             }
                         }.buttonStyle(.plain).id(row.id).accessibilityIdentifier("history.row." + row.id).accessibilityFocused($focused, equals: row.id)
@@ -164,13 +165,13 @@ struct WalletHistoryView: View {
             let current: Wallet
             if let wallet { current = wallet }
             else { current = try await viewModel.migrationWallet(); wallet = current }
+            if filters.isEmpty { filters = try await current.historyFilters }
             var next = reset ? nil : cursor
-            var fetched: [WalletHistoryEntry] = []
+            var fetched: [WalletHistorySummary] = []
             let count = reset ? (location.route?.pages ?? 1) : 1
             for _ in 0..<count {
                 let page = try await current.historyPage(type: type, cursor: next, limit: 32)
                 guard !Task.isCancelled, generation == request, scope == location.route?.scope else { return }
-                filters = page.filters
                 fetched += page.entries
                 next = page.nextCursor
                 if next == nil { break }
@@ -180,15 +181,7 @@ struct WalletHistoryView: View {
             cursor = next
             if !reset { location.route?.pages += 1 }
             if let id = location.route?.entry, selected == nil {
-                let restored = try await current.historyEntry(id: id)?.entry
-                guard !Task.isCancelled, generation == request, id == location.route?.entry else { return }
-                if let restored { selected = restored }
-                else {
-                    location.route?.entry = nil
-                    location.route?.children = []
-                    message = "Transaction no longer available."
-                    location.route?.anchor = rows.first?.id
-                }
+                selected = Selection(id: id)
             }
         } catch is CancellationError {} catch {
             if generation == request { message = "Transaction history is unavailable." }
@@ -282,7 +275,7 @@ private struct HistoryStackChild: View {
         Group {
             if allowed {
                 if target.hasPrefix("card:") || target.hasPrefix("technical:") {
-                    HistoryCardView(viewModel: viewModel, id: id, technical: .constant(false), unavailable: unavailable,
+                    HistoryCardView(viewModel: viewModel, wallet: wallet, origin: origin, id: id, technical: .constant(false), unavailable: unavailable,
                         openTechnical: openTechnical, technicalOnly: target.hasPrefix("technical:"))
                 } else if target.hasPrefix("pending:") {
                     HistoryPendingView(wallet: wallet, viewModel: viewModel, id: id, origin: origin, refreshed: viewModel.refreshAfterMigration)
@@ -395,7 +388,7 @@ private struct HistoryEventScreen: View {
             if let links = record?.entry.links, path.indices.contains(depth) {
                 let target = path[depth]
                 if let card = links.credentialIDs.first(where: { target == "card:" + $0 }) {
-                    HistoryCardView(viewModel: viewModel, id: card, technical: child("technical:" + card, level: depth + 1),
+                    HistoryCardView(viewModel: viewModel, wallet: wallet, origin: id, id: card, technical: child("technical:" + card, level: depth + 1),
                         unavailable: { path = Array(path.prefix(depth)); message = "Original credential unavailable" })
                 } else if let pending = links.pendingIDs.first(where: { target == "pending:" + $0 }) {
                     HistoryPendingView(wallet: wallet, viewModel: viewModel, id: pending, origin: id, refreshed: refreshPendingOutcome)
@@ -519,7 +512,8 @@ private struct ReceiptActivity: UIViewControllerRepresentable {
 
 private struct HistoryCardView: View {
     @ObservedObject var viewModel: WalletViewModel
-    let id: String
+    let wallet: Wallet
+    let origin, id: String
     @Binding var technical: Bool
     let unavailable: () -> Void
     var openTechnical: ((String) -> Void)?
@@ -537,7 +531,7 @@ private struct HistoryCardView: View {
         }.task(id: viewModel.credentialRevision) {
             details = nil
             do {
-                guard let card = try await viewModel.credential(id: id) else {
+                guard let card = try await wallet.historyCredential(entryID: origin, credentialID: id) else {
                     if !Task.isCancelled { unavailable() }
                     return
                 }

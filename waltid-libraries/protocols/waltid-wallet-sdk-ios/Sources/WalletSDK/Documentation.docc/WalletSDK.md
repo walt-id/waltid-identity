@@ -129,8 +129,12 @@ For optional providers, see [Keychain recovery](https://ios-sdk.docs.walt.id/doc
 
 ### Transaction history
 
+- ``Wallet/historyFilters``
 - ``Wallet/historyPage(type:cursor:limit:)``
+- ``WalletHistorySummary``
 - ``Wallet/historyEntry(id:)``
+- ``WalletHistoryEntry``
+- ``Wallet/historyCredential(entryID:credentialID:)``
 - ``Wallet/prepareHistoryReport(id:)``
 - ``Wallet/recordReportHandoff(reportID:handoff:)``
 - ``Wallet/enrollReceiptVerificationKey()``

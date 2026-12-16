@@ -2,17 +2,32 @@ package id.walt.wallet2.history
 
 import kotlinx.serialization.Serializable
 
+/** Display a list without retaining claim paths, payment terms or local navigation targets. */
 @Serializable
-data class HistorySummary(val name: String, val action: String)
+data class HistorySummary(
+    val id: String, val type: String, val time: String?, val provenance: HistoryProvenance,
+    val result: String, val outcome: HistoryOutcome?, val name: String, val action: String,
+) {
+    override fun toString(): String = "HistorySummary(<redacted>)"
+}
 
 @Serializable
-data class HistoryDetailRow(val label: String, val value: String)
+data class HistorySummaryPage(val entries: List<HistorySummary>, val nextCursor: String?)
 
 @Serializable
-data class HistorySection(val title: String, val rows: List<HistoryDetailRow>)
+data class HistoryDetailRow(val label: String, val value: String) {
+    override fun toString(): String = "HistoryDetailRow(<redacted>)"
+}
 
 @Serializable
-data class HistoryIdentity(val role: String, val name: String, val assurance: String, val rows: List<HistoryDetailRow>)
+data class HistorySection(val title: String, val rows: List<HistoryDetailRow>) {
+    override fun toString(): String = "HistorySection(<redacted>)"
+}
+
+@Serializable
+data class HistoryIdentity(val role: String, val name: String, val assurance: String, val rows: List<HistoryDetailRow>) {
+    override fun toString(): String = "HistoryIdentity(<redacted>)"
+}
 
 /** Passive review content, independent of the current inventory, request processor and network. */
 @Serializable
@@ -20,6 +35,7 @@ data class HistoryDetail(
     val title: String, val time: String?, val outcome: String, val source: String, val reportable: Boolean,
     val identity: HistoryIdentity?, val sections: List<HistorySection>,
 ) {
+    override fun toString(): String = "HistoryDetail(<redacted>)"
     val rows: List<HistoryDetailRow> get() = buildList {
         add(HistoryDetailRow("Time", time ?: "Unavailable"))
         add(HistoryDetailRow("Outcome", outcome))
@@ -43,14 +59,14 @@ val historyFilters: Map<String, String> = mapOf(
 
 private fun HistoryEntry.title() = when (type) {
         "Presentation" -> "Sharing details"
-        "W2WPresentation" -> "Shared with another wallet"
-        "W2WPresentationRequest" -> "Requested from another wallet"
+        "W2WPresentation" -> if (result == "Completed") "Shared with another wallet" else "Wallet sharing"
+        "W2WPresentationRequest" -> if (result == "Completed") "Requested from another wallet" else "Wallet request"
         "CredentialIssuance", "CredentialReissuance" -> "Issuance details"
         "CredentialDeletion" -> if (result == "Completed") "Credential removed" else "Credential removal"
         "KeyLifecycle" -> "Key event"
         "StatusListSync" -> "Status-list sync"
         "SecurityException" -> "Security event"
-        "PseudonymGeneration" -> "Pseudonym created"
+        "PseudonymGeneration" -> if (result == "Completed") "Pseudonym created" else "Pseudonym creation"
         "PseudonymDeletion" -> "Pseudonym removal"
         "PseudonymPresentation" -> "Pseudonymous sign-in"
         "CertificateIssuance" -> "Certificate issuance"
@@ -63,14 +79,17 @@ private fun HistoryEntry.title() = when (type) {
 
 private val HistoryEntry.issuance get() = type == "CredentialIssuance" || type == "CredentialReissuance"
 private val HistoryEntry.partyName get() = facts?.relyingParty?.legalName ?: facts?.trustedReaderNames?.firstOrNull()
-    ?: recordedPresentation?.parties?.firstOrNull() ?: facts?.issuer?.substringAfter("://")?.substringBefore('/')?.substringAfterLast('@')
+    ?: recordedPresentation?.parties?.firstOrNull() ?: recordedDetails["interactingPartyName"]?.firstOrNull()
+    ?: recordedDetails["credentialIssuerName"]?.firstOrNull()
+    ?: facts?.issuance?.issuer?.substringAfter("://")?.substringBefore('/')?.substringAfterLast('@')
 
 fun HistoryEntry.summary(): HistorySummary {
     val action = when {
         type == "DPAReport" -> when (facts?.outcome) {
             HistoryOutcome.Cancelled -> "Report cancelled"
             HistoryOutcome.HandoffStarted -> "Report handoff started"
-            else -> "Report prepared"
+            HistoryOutcome.Prepared -> "Report prepared"
+            else -> title()
         }
         sharing -> when (facts?.outcome) {
             HistoryOutcome.Declined -> "Declined request"
@@ -89,7 +108,7 @@ fun HistoryEntry.summary(): HistorySummary {
         }
         else -> facts?.operation ?: title()
     }
-    return HistorySummary(partyName ?: when {
+    return HistorySummary(id, type, time, provenance, result, facts?.outcome, partyName ?: when {
         sharing -> "Unknown requester"
         issuance -> "Unknown issuer"
         else -> "Wallet"
@@ -110,17 +129,17 @@ fun HistoryEntry.details(): HistoryDetail {
     val source = when (provenance) {
         HistoryProvenance.Wallet -> "This wallet"
         HistoryProvenance.Imported -> "Imported history"
-        HistoryProvenance.Legacy -> "Earlier wallet record"
     }
     val party = facts?.relyingParty
-    val identity = if (!sharing && !issuance) null else HistoryIdentity(
+    val issue = facts?.issuance
+    val identity = if (!sharing && !issuance && type != "DataDeletionRequest") null else HistoryIdentity(
         if (issuance) "Issuer" else "Relying party",
         partyName ?: "Authenticated identity unavailable",
         when {
             provenance != HistoryProvenance.Wallet -> "As recorded by the source wallet"
             party != null || !facts?.trustedReaderNames.isNullOrEmpty() -> "Verified at the time"
-            facts?.issuerMetadataSigned == true -> "Signed issuer metadata"
-            facts?.issuer != null -> "Issuer address"
+            issue?.issuerMetadataSigned == true -> "Signed issuer metadata"
+            issue?.issuer != null -> "Issuer address"
             else -> "No verified name recorded"
         },
         buildList {
@@ -130,8 +149,8 @@ fun HistoryEntry.details(): HistoryDetail {
                 it.contacts.forEach { value -> add(HistoryDetailRow("Certificate contact", value)) }
                 add(HistoryDetailRow("Certificate SHA-256", it.certificateSha256))
             }
-            facts?.issuer?.let { add(HistoryDetailRow("Issuer address", it)) }
-            recordedPresentation?.parties?.forEach { add(HistoryDetailRow("Recorded party name", it)) }
+            issue?.issuer?.let { add(HistoryDetailRow("Issuer address", it)) }
+            (recordedPresentation?.parties ?: recordedDetails["interactingPartyName"])?.forEach { add(HistoryDetailRow("Recorded party name", it)) }
         })
     val sections = buildList {
         fun section(title: String, block: MutableList<HistoryDetailRow>.() -> Unit) {
@@ -142,25 +161,58 @@ fun HistoryEntry.details(): HistoryDetail {
             if (!value.isNullOrBlank()) add(HistoryDetailRow(label, value))
         }
         section("Transaction") {
-            addAll(recordedDetails)
-            if (facts == null && recordedDetails.isEmpty() && recordedPresentation == null)
+            recordedDetails.forEach { (key, values) ->
+                val label = when (key) {
+                    "credentialIdentifier" -> "Credential type"
+                    "credentialIssuerName" -> "Issuer"
+                    "certificateIssuerName" -> "Certificate issuer"
+                    "interactingPartyName" -> if (identity == null) "Recorded party name" else return@forEach
+                    "purpose" -> "Purpose"
+                    "dpaName" -> "Authority"
+                    "dpaCountry" -> "Authority country"
+                    "fileName" -> "Document label"
+                    "alias" -> "Alias"
+                    "description" -> "Description"
+                    "reasonOfNoncompletion" -> "Recorded reason"
+                    "credentialNumberRequested" -> "Requested copies"
+                    "credentialNumberIssued" -> "Issued copies"
+                    else -> return@forEach
+                }
+                values.forEach { row(label, it) }
+            }
+            erasureClaims.forEach { row("Erasure requested", it.credentialType + " · " + it.path.joinToString(" › ")) }
+            if (facts == null && recordedDetails.isEmpty() && erasureClaims.isEmpty() && recordedPresentation == null)
                 row("Decision", "Decision details weren’t recorded")
             row("Operation", facts?.operation)
             row("Protection", facts?.protection)
-            row("Reason", facts?.reason?.name?.words())
+            if (facts?.reason != HistoryReason.PendingIssuance) row("Reason", facts?.reason?.name?.words())
             row("Verifier notification", facts?.notification?.name?.words())
         }
         section("Credentials") {
-            facts?.offered?.distinct()?.forEach { configuration ->
-                val count = facts.selectedCopies[configuration]
-                row(configuration, count?.let { "Selected × $it" } ?: "Offered")
+            val offered = issue?.offered.orEmpty()
+            val selected = issue?.selectedCopies.orEmpty()
+            fun configurations(ids: Collection<String>) = ids.mapNotNull(links.configurationById::get).groupingBy { it }.eachCount()
+            val saved = configurations(links.credentialIds)
+            val waiting = configurations(links.pendingIds - links.awaitingSave)
+            val local = configurations(links.awaitingSave)
+            for (configuration in (offered + selected.keys).distinct()) {
+                val count = selected[configuration]
+                val states = listOfNotNull(
+                    saved[configuration]?.let { "Saved × $it" },
+                    waiting[configuration]?.let { "Pending × $it" },
+                    local[configuration]?.let { "Waiting to save × $it" },
+                )
+                row(configuration, when {
+                    states.isNotEmpty() -> states.joinToString(" · ")
+                    count != null -> "Selected × $count"
+                    else -> "Offered"
+                })
             }
-            facts?.selectedCopies?.filterKeys { it !in facts.offered }?.forEach { (name, count) -> row(name, "Selected × $count") }
-            row("Requested copies", facts?.copiesRequested?.toString())
-            row("Saved copies", facts?.copiesSaved?.toString())
+            row("Requested copies", issue?.copiesRequested?.toString())
+            row("Saved copies", issue?.copiesSaved?.toString())
         }
         val requested = facts?.requested ?: recordedPresentation?.requested.orEmpty()
-        val shared = facts?.disclosed ?: recordedPresentation?.presented.orEmpty()
+        val shared = (facts?.disclosed ?: recordedPresentation?.presented.orEmpty()).toSet()
         val prepared = facts?.constructed.orEmpty()
         val selected = facts?.selected.orEmpty()
         val inherent = facts?.unavoidable.orEmpty()

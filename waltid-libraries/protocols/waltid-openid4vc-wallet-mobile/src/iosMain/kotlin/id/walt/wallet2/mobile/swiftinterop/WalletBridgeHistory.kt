@@ -9,27 +9,22 @@ import kotlinx.serialization.json.*
 public class WalletBridgeHistory internal constructor(private val wallet: Wallet) {
     private val json = Json { encodeDefaults = true }
 
-    private fun entryJson(entry: HistoryEntry) = buildJsonObject {
-        json.encodeToJsonElement(entry).jsonObject.forEach { (key, value) -> put(key, value) }
-        put("summary", json.encodeToJsonElement(entry.summary()))
-    }
+    /** Stable filter identifiers with default labels shared by both demos. */
+    public val filters: Map<String, String> get() = historyFilters
 
-    /** Read one filtered page. */
+    /** Read a page of summaries without local references or claim details. */
     public suspend fun page(type: String?, cursor: String?, limit: Int): WalletBridgeResult<String> =
-        walletBridgeCall {
-            val page = wallet.historyPage(type, cursor, limit)
-            buildJsonObject {
-                put("entries", JsonArray(page.entries.map(::entryJson)))
-                put("nextCursor", page.nextCursor)
-                put("filters", json.encodeToJsonElement(historyFilters))
-            }.toString()
-        }
+        walletBridgeCall { json.encodeToString(HistorySummaryPage.serializer(), wallet.historyPage(type, cursor, limit)) }
+
+    /** Revalidate the linked copy before returning its details. */
+    public suspend fun credential(entryId: String, credentialId: String): WalletBridgeResult<WalletBridgeCredentialRead?> =
+        walletBridgeCall { wallet.historyCredential(entryId, credentialId)?.toStatusBridgeRead() }
 
     /** Read the selected entry once. */
     public suspend fun entry(id: String): WalletBridgeResult<String> = walletBridgeCall {
         wallet.historyEntry(id)?.let { entry ->
             buildJsonObject {
-                put("entry", entryJson(entry))
+                put("entry", json.encodeToJsonElement(entry))
                 put("detail", json.encodeToJsonElement(HistoryDetail.serializer(), entry.details()))
             }.toString()
         } ?: "null"

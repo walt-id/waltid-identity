@@ -1,10 +1,10 @@
 package id.walt.wallet2.history
 
+import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
+import id.walt.wallet2.data.StoredCredential
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
+import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -12,9 +12,11 @@ import kotlin.uuid.Uuid
 /** A credential type and a path within it. Mdoc paths start with the namespace. */
 @Serializable
 data class HistoryClaim(val credentialType: String, val path: List<String>) {
+    override fun toString(): String = "HistoryClaim(<redacted>)"
+
     init {
-        require(credentialType.length in 1..1024 && path.size in 1..32)
-        require(path.all { it.length in 1..256 })
+        require(credentialType.isNotBlank() && path.size in 1..32)
+        require(path.all { it.isNotBlank() })
     }
 }
 
@@ -23,7 +25,9 @@ data class HistoryClaim(val credentialType: String, val path: List<String>) {
 data class HistoryRelyingParty(
     val legalName: String, val identifier: String, val memberState: String,
     val certificateSha256: String, val contacts: List<String> = emptyList(),
-)
+) {
+    override fun toString(): String = "HistoryRelyingParty(<redacted>)"
+}
 
 @Serializable
 enum class HistoryOutcome {
@@ -36,7 +40,25 @@ enum class HistoryReason { UserDeclined, RequestNotVerified, AuthenticationRejec
 @Serializable
 enum class HistoryNotification { Unattempted, Unconfirmed, Delivered, PreparedForHost }
 
-/** Values and protocol payloads are deliberately absent. Only producers that observed a stage populate it. */
+/** Configurations offered by the issuer, the holder’s choices and the observed save count. */
+@Serializable
+data class HistoryIssuance(
+    val issuer: String? = null,
+    val issuerMetadataSigned: Boolean? = null,
+    val offered: List<String> = emptyList(),
+    val selectedCopies: Map<String, Int> = emptyMap(),
+    val copiesRequested: Int? = null,
+    val copiesSaved: Int? = null,
+) {
+    override fun toString(): String = "HistoryIssuance(<redacted>)"
+
+    init {
+        require(copiesRequested == null || copiesRequested >= 0)
+        require(copiesSaved == null || copiesSaved >= 0)
+    }
+}
+
+/** Recorded decisions without credential values. Payment terms remain local to the wallet. */
 @Serializable
 data class HistoryFacts(
     val outcome: HistoryOutcome,
@@ -51,18 +73,10 @@ data class HistoryFacts(
     val operation: String? = null,
     val protection: String? = null,
     val trustedReaderNames: List<String> = emptyList(),
-    val issuer: String? = null,
-    val issuerMetadataSigned: Boolean? = null,
-    val offered: List<String> = emptyList(),
-    val selectedCopies: Map<String, Int> = emptyMap(),
-    val copiesRequested: Int? = null,
-    val copiesSaved: Int? = null,
+    val issuance: HistoryIssuance? = null,
     val approvedPayment: Map<String, String> = emptyMap(),
 ) {
-    init {
-        require(copiesRequested == null || copiesRequested >= 0)
-        require(copiesSaved == null || copiesSaved >= 0)
-    }
+    override fun toString(): String = "HistoryFacts(<redacted>)"
 }
 
 /** Fields safe to disclose in a report. Adding a local fact cannot extend this list implicitly. */
@@ -75,19 +89,19 @@ internal fun HistoryFacts.reportFacts() = HistoryFacts(
 fun HistoryFacts.portableFacts(type: String): HistoryFacts = when (type) {
     "SecurityException" -> HistoryFacts(outcome, reason)
     "Presentation" -> reportFacts().copy(operation = operation)
-    "CredentialIssuance", "CredentialReissuance" -> HistoryFacts(outcome, reason, issuer = issuer,
-        issuerMetadataSigned = issuerMetadataSigned, offered = offered, selectedCopies = selectedCopies,
-        copiesRequested = copiesRequested, copiesSaved = copiesSaved)
+    "CredentialIssuance", "CredentialReissuance" -> HistoryFacts(outcome, reason, issuance = issuance)
     else -> HistoryFacts(outcome, reason, operation = operation, protection = protection)
 }
 
-/** The bounded, inert presentation evidence supplied by an external TS10 writer. */
+/** The source presentation evidence supplied by an external TS10 writer. */
 @Serializable
 data class RecordedPresentation(
     val parties: List<String> = emptyList(),
     val requested: List<HistoryClaim> = emptyList(),
     val presented: List<HistoryClaim> = emptyList(),
-)
+) {
+    override fun toString(): String = "RecordedPresentation(<redacted>)"
+}
 
 /** Local references never enter a portable log or a report. */
 @Serializable
@@ -96,21 +110,51 @@ data class HistoryLinks(
     val relatedId: String? = null, val pendingIds: List<String> = emptyList(),
     val configurationById: Map<String, String> = emptyMap(),
     val awaitingSave: Set<String> = emptySet(),
-)
+    private val versions: Map<String, String> = emptyMap(),
+) {
+    /** Pin the copies observed at issuance or presentation, before the host can replace them. */
+    fun withCredentials(records: List<StoredCredential>): HistoryLinks = copy(
+        credentialIds = (credentialIds + records.map { it.id }).distinct(),
+        versions = records.associate { it.id to it.historyVersion() } + versions,
+    )
+
+    /** Compare the same snapshot that will be displayed. An ID alone is insufficient. */
+    fun matches(record: StoredCredential): Boolean =
+        record.id in credentialIds && versions[record.id] == record.historyVersion()
+
+    override fun toString(): String = "HistoryLinks(<redacted>)"
+}
+
+// A signed SD-JWT can be re-stored with different disclosures under the same ID.
+private fun StoredCredential.historyVersion(): String {
+    val sd = credential as? SelectivelyDisclosableVerifiableCredential
+    val material = buildJsonArray {
+        add(credential.format)
+        add(credential.signed)
+        add(sd?.signedWithDisclosures)
+        add(Json.encodeToJsonElement(sd?.disclosures))
+        add(Json.encodeToJsonElement(holderKeyBinding))
+    }
+    return SHA256().digest(material.toString().encodeToByteArray()).toHexString()
+}
 
 @Serializable
-enum class HistoryProvenance { Wallet, Imported, Legacy }
+enum class HistoryProvenance { Wallet, Imported }
 
 @Serializable
 data class HistoryEntry(
     val id: String, val time: String?, val type: String, val result: String,
     val provenance: HistoryProvenance, val facts: HistoryFacts? = null,
     val links: HistoryLinks = HistoryLinks(),
-    val recordedDetails: List<HistoryDetailRow> = emptyList(),
+    /** Allowlisted source fields keyed by their TS10 member names. These are unverified display values. */
+    val recordedDetails: Map<String, List<String>> = emptyMap(),
+    val erasureClaims: List<HistoryClaim> = emptyList(),
     val recordedPresentation: RecordedPresentation? = null,
 ) {
+    override fun toString(): String = "HistoryEntry(<redacted>)"
+
     /** An entry can be signed only when its source and original time are available. */
-    val reportable: Boolean get() = sharing && provenance != HistoryProvenance.Legacy && time != null
+    val reportable: Boolean get() = sharing && time != null
     internal val sharing: Boolean get() = type in setOf("Presentation", "W2WPresentation", "PseudonymPresentation")
 }
 
@@ -122,6 +166,8 @@ data class WalletHistoryEvent(
     val id: String = Uuid.random().toString(), val time: Instant = Clock.System.now(),
     val type: String, val facts: HistoryFacts, val links: HistoryLinks = HistoryLinks(),
 ) {
+    override fun toString(): String = "WalletHistoryEvent(<redacted>)"
+
     fun requireUpdateOf(prior: HistoryEntry) {
         require(prior.provenance == HistoryProvenance.Wallet && prior.time == time.toString())
         if (prior.type == "CredentialIssuance" && type == "CredentialReissuance") {

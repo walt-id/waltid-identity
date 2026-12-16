@@ -31,8 +31,12 @@ class WalletReceiptTest {
         assertEquals(record.id, payload["transactionIdentifier"]?.jsonPrimitive?.content)
         assertFalse("private-card-id" in payload.toString())
         assertFalse("private-merchant" in payload.toString())
+        assertFalse("private-merchant" in HistoryPage(listOf(record), null).toString())
+        assertFalse("private-merchant" in record.facts.toString())
+        assertFalse(receipt.jws in receipt.toString())
+        assertFalse(review.signedJson in review.toString())
         val imported = record.copy(provenance = HistoryProvenance.Imported, facts = null,
-            recordedDetails = listOf(HistoryDetailRow("Description", "unrelated")),
+            recordedDetails = mapOf("description" to listOf("unrelated")),
             recordedPresentation = RecordedPresentation(requested = listOf(HistoryClaim("PID", listOf("age_over_18")))))
         val sourceReceipt = WalletReceiptSigner.sign(imported, signer)
         val excerpt = WalletReceiptSigner.verify(sourceReceipt.jws, signer)

@@ -300,7 +300,10 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     }
 
     func credential(id: String) async throws -> Credential? {
-        let result = try await bridge.credentialWithStatus(credentialId: id)
+        try await Self.decodeCredential(bridge.credentialWithStatus(credentialId: id))
+    }
+
+    static func decodeCredential(_ result: any WalletBridgeResult) throws -> Credential? {
         guard let value = try Self.successOptionalValue(result, operation: "read credential") else { return nil }
         guard let read = value as? WalletBridgeCredentialRead else {
             throw WalletError.internalFailure("Unexpected credential detail result")

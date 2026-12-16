@@ -152,12 +152,15 @@ class WalletMigrationUiTest {
             } while (received.isEmpty() && android.os.SystemClock.elapsedRealtime() < timeout)
             assertEquals(setOf("age_over_18", "given_name", "family_name"), received.toSet())
 
-            WalletComposeE2EHelper.relaunchAndUnlock(context, device)
-            tagged("wallet.transactionHistory").click()
-            tagged("history.filter").click()
-            requireNotNull(device.wait(Until.findObject(By.text("Sharing")), 5_000)).click()
-            val row = By.res(java.util.regex.Pattern.compile("history[.]row[.].+"))
-            requireNotNull(device.wait(Until.findObject(row), 10_000)).click()
+            fun firstTransaction(filter: String): UiObject2 {
+                WalletComposeE2EHelper.relaunchAndUnlock(context, device)
+                tagged("wallet.transactionHistory").click()
+                tagged("history.filter").click()
+                requireNotNull(device.wait(Until.findObject(By.text(filter)), 5_000)).click()
+                val row = By.res(java.util.regex.Pattern.compile("history[.]row[.].+"))
+                return requireNotNull(device.wait(Until.findObject(row), 10_000))
+            }
+            firstTransaction("Sharing").click()
             assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic History Verifier")), 10_000))
             WalletGalleryEvidence.capture(device, "android-history-sharing")
             tagged("history.prepareReport").click()
@@ -168,6 +171,36 @@ class WalletMigrationUiTest {
             assertTrue(device.wait(Until.hasObject(By.text("Delete this entry?")), 5_000))
             requireNotNull(device.findObject(By.text("Delete entry"))).click()
             assertTrue(device.wait(Until.gone(By.textContains("Synthetic History Verifier")), 10_000))
+
+            tagged("history.close").click()
+            tagged("wallet.transactionHistory")
+
+            // Complete the deferred copy from a restored event without replaying issuance.
+            WalletComposeE2EHelper.sendDeepLink(context, fixture("offer/mixed").getValue("credentialOffer").jsonPrimitive.content)
+            tagged("wallet.offerAcceptButton").click()
+            requireNotNull(WalletComposeE2EHelper.waitForResource(device, "issuance-done", 90_000)).click()
+            fun requests() = fixture("counts").getValue("protocolRequests").jsonObject
+            val beforeMixed = requests()
+            val issuance = firstTransaction("Issuance")
+            val mixedId = issuance.resourceName
+            issuance.click()
+            val pendingId = By.res(java.util.regex.Pattern.compile("history[.]pending[.].+"))
+            val cards = By.res(java.util.regex.Pattern.compile("history[.]card[.].+"))
+            val resume = By.res(java.util.regex.Pattern.compile("issuance-resume-.+"))
+            requireNotNull(device.wait(Until.findObject(pendingId), 10_000)).click()
+            val action = requireNotNull(device.wait(Until.findObject(resume), 10_000))
+            assertEquals(beforeMixed, requests())
+            action.click()
+            assertTrue(device.wait(Until.gone(resume), 15_000))
+            assertTrue(device.wait(Until.hasObject(cards), 10_000))
+            assertTrue(device.wait(Until.gone(pendingId), 10_000))
+            assertEquals(beforeMixed.getValue("/deferred").jsonPrimitive.int + 1, requests().getValue("/deferred").jsonPrimitive.int)
+            WalletComposeE2EHelper.launchAndUnlock(context, device, initializeSigningIdentity = false)
+            assertTrue(device.wait(Until.hasObject(cards), 15_000))
+            assertEquals(2, device.findObjects(cards).size)
+            assertFalse(device.hasObject(pendingId))
+            device.pressBack()
+            tagged(mixedId)
         } finally { resolver.delete(uri, null, null) }
     }
 }

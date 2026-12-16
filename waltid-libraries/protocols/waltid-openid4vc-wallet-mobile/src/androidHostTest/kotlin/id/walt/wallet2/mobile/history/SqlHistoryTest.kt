@@ -42,16 +42,28 @@ class SqlHistoryTest {
             for (nested in listOf(false, true)) for (offset in listOf("", "+02:00")) {
                 val id = "record-$nested-$offset"
                 val time = source.getValue("time").jsonPrimitive.content + offset
+                val count = if (nested) 33 else 32
+                val names = listOf("age_over_18") + (2 until count).map { "claim_$it" } + "long".repeat(90)
+                val groups = buildJsonArray {
+                    repeat(count) { index ->
+                        add(buildJsonObject {
+                            put("credentialIdentifier", "urn:test:$index")
+                            put("claims", JsonArray((if (index == 0) names else listOf("field_$index")).map(::JsonPrimitive)))
+                        })
+                    }
+                }
+                val record = JsonObject(source + mapOf("listOfClaimsRequested" to groups, "listOfClaimsPresented" to groups))
                 val document = buildJsonObject {
                     if (nested) {
-                        source.filterKeys { it in envelope }.forEach { (k, v) -> put(k, v) }
-                        put("presentation", JsonObject(source - envelope))
-                    } else source.forEach { (k, v) -> put(k, v) }
+                        record.filterKeys { it in envelope }.forEach { (k, v) -> put(k, v) }
+                        put("presentation", JsonObject(record - envelope))
+                    } else record.forEach { (k, v) -> put(k, v) }
                     put("transactionIdentifier", id)
                     put("time", time)
                 }
                 validateMigrationHistory(listOf(document))
                 store.appendPortable(document, true)
+                assertEquals(id, store.page("Presentation", null, 1).entries.single().id)
                 val entry = assertNotNull(store.get(id))
                 assertEquals(time, entry.time)
                 assertEquals(HistoryProvenance.Imported, entry.provenance)
@@ -61,7 +73,15 @@ class SqlHistoryTest {
                 val verified = WalletReceiptSigner.verify(receipt.jws, signer)
                 assertEquals(JsonPrimitive(time), verified["time"])
                 assertEquals(JsonPrimitive("Imported"), verified["provenance"])
-                assertTrue(shared in receipt.review().rows)
+                val expected = names + (1 until count).map { "field_$it" }
+                val sourceRecord = verified.getValue("sourceRecord").jsonObject
+                for (field in listOf("requested", "presented")) {
+                    assertEquals(expected, sourceRecord.getValue(field).jsonArray.map {
+                        it.jsonObject.getValue("path").jsonArray.single().jsonPrimitive.content
+                    })
+                }
+                assertEquals(expected.size, entry.details().rows.count { it.value == "Shared" })
+                assertEquals(entry.details().rows.filter { it.value == "Shared" }, receipt.review().rows.filter { it.value == "Shared" })
             }
             store.close()
         } finally { driver.close() }

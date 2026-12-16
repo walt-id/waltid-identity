@@ -41,15 +41,15 @@ internal class DirectIssuanceHistory(private val store: WalletHistoryStore) {
         val copies = selections.groupBy { it.selection.credentialConfigurationId }
             .mapValues { (_, targets) -> targets.sumOf { it.bindings.size } }
         store.advanceIssuance(sessionId) { facts, links ->
-            facts.copy(issuer = issuer.substringBefore('?').substringBefore('#').take(512),
+            facts.copy(issuance = HistoryIssuance(issuer = issuer.substringBefore('?').substringBefore('#').take(512),
                 issuerMetadataSigned = signed, offered = offered.map { it.take(256) },
-                selectedCopies = copies, copiesRequested = copies.values.sum()) to links
+                selectedCopies = copies, copiesRequested = copies.values.sum())) to links
         }
     }
 
     suspend fun saved(id: String, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->
         val ids = (links.credentialIds + id).distinct()
-        facts.copy(copiesSaved = ids.size) to links.copy(credentialIds = ids, configurationById = links.configurationById + (id to configuration))
+        facts.copy(issuance = (facts.issuance ?: HistoryIssuance()).copy(copiesSaved = ids.size)) to links.copy(credentialIds = ids, configurationById = links.configurationById + (id to configuration))
     }
 
     suspend fun deferred(id: String, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->

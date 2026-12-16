@@ -48,12 +48,50 @@ public struct WalletHistoryFacts: Decodable, Sendable, CustomStringConvertible {
         case cancelled = "Cancelled"
     }
 
+    /// Why an operation stopped or is awaiting another step.
+    public enum Reason: String, Decodable, Sendable {
+        /// The holder declined.
+        case userDeclined = "UserDeclined"
+        /// The wallet could not verify the request.
+        case requestNotVerified = "RequestNotVerified"
+        /// Authentication failed or was cancelled.
+        case authenticationRejected = "AuthenticationRejected"
+        /// The required key was unavailable.
+        case keyUnavailable = "KeyUnavailable"
+        /// The wallet could not access local storage.
+        case storageUnavailable = "StorageUnavailable"
+        /// The peer was unreachable.
+        case networkUnavailable = "NetworkUnavailable"
+        /// At least one credential is pending.
+        case pendingIssuance = "PendingIssuance"
+        /// The exchange failed a protocol check.
+        case protocolFailure = "ProtocolFailure"
+        /// Local evidence failed verification.
+        case integrityFailure = "IntegrityFailure"
+        /// The operation was interrupted.
+        case interrupted = "Interrupted"
+        /// The recipient did not confirm delivery.
+        case deliveryUnknown = "DeliveryUnknown"
+    }
+
+    /// The outcome of notifying the requester, independent of the holder’s decision.
+    public enum Notification: String, Decodable, Sendable {
+        /// No attempt was made.
+        case unattempted = "Unattempted"
+        /// Delivery could not be established.
+        case unconfirmed = "Unconfirmed"
+        /// The peer acknowledged the notification.
+        case delivered = "Delivered"
+        /// The host received a response to send.
+        case preparedForHost = "PreparedForHost"
+    }
+
     /// Last stage the wallet could establish.
     public let outcome: Outcome
     /// Recorded failure or interruption code, if known.
-    public let reason: String?
+    public let reason: Reason?
     /// How far the refusal or error notification progressed.
-    public let notification: String?
+    public let notification: Notification?
     /// Key or maintenance operation performed.
     public let operation: String?
     /// Key protection in effect at the time of the operation.
@@ -70,12 +108,22 @@ public struct WalletHistoryFacts: Decodable, Sendable, CustomStringConvertible {
     public let disclosed: [WalletHistoryClaim]
     /// Fields in a prepared response whose delivery may still be unknown.
     public let constructed: [WalletHistoryClaim]
+    /// Names of readers that passed the wallet’s trust checks.
+    public let trustedReaderNames: [String]
+    /// Issuer, offer and copy counts for an issuance or reissuance.
+    public let issuance: WalletHistoryIssuance?
+    /// Local payment consent terms. Settlement is outside the wallet’s knowledge.
+    public let approvedPayment: [String: String]
+    /// Omits private data from diagnostic output.
+    public var description: String { "WalletHistoryFacts(<redacted>)" }
+}
+
+/// The recorded offer, selection and local save counts.
+public struct WalletHistoryIssuance: Decodable, Sendable, CustomStringConvertible {
     /// Issuer identifier recorded during issuance.
     public let issuer: String?
     /// Whether the issuer metadata was signed, when recorded.
     public let issuerMetadataSigned: Bool?
-    /// Names of readers that passed the wallet’s trust checks.
-    public let trustedReaderNames: [String]
     /// Credential configuration identifiers from the offer.
     public let offered: [String]
     /// Number of copies chosen for each configuration.
@@ -84,10 +132,28 @@ public struct WalletHistoryFacts: Decodable, Sendable, CustomStringConvertible {
     public let copiesRequested: Int?
     /// Copies the wallet saved.
     public let copiesSaved: Int?
-    /// Local payment consent terms. Settlement is outside the wallet’s knowledge.
-    public let approvedPayment: [String: String]
-    /// Omits private data from diagnostic output.
-    public var description: String { "WalletHistoryFacts(<redacted>)" }
+    /// Omits issuer and credential details from diagnostic output.
+    public var description: String { "WalletHistoryIssuance(<redacted>)" }
+}
+
+/// Names and field paths supplied by another wallet. No local verification is implied.
+public struct RecordedPresentation: Decodable, Sendable, CustomStringConvertible {
+    /// Names supplied by the source wallet.
+    public let parties: [String]
+    /// Fields requested by the other party.
+    public let requested: [WalletHistoryClaim]
+    /// Fields the source wallet says were exchanged.
+    public let presented: [WalletHistoryClaim]
+    /// Omits the parties and fields from diagnostic output.
+    public var description: String { "RecordedPresentation(<redacted>)" }
+}
+
+/// Origin of the transaction evidence.
+public enum WalletHistoryProvenance: String, Decodable, Sendable {
+    /// Observed by this wallet.
+    case wallet = "Wallet"
+    /// Supplied by a wallet transfer.
+    case imported = "Imported"
 }
 
 /// Local references for opening related items that still exist in this wallet.
@@ -111,16 +177,8 @@ public struct WalletHistoryLinks: Decodable, Sendable {
     }
 }
 
-/// A single event in the open wallet’s transaction history.
-public struct WalletHistoryEntry: Decodable, Sendable, Identifiable, CustomStringConvertible {
-    /// A default title and subtitle for the transaction list.
-    public struct Summary: Decodable, Sendable {
-        /// Recorded party or a description of the operation.
-        public let name: String
-        /// Short account of the decision or result.
-        public let action: String
-    }
-
+/// A list item without claim details, payment terms or local links.
+public struct WalletHistorySummary: Decodable, Sendable, Identifiable, CustomStringConvertible {
     /// Stable identifier used to reopen or erase this entry.
     public let id: String
     /// Transaction type accepted by the history filter.
@@ -130,9 +188,35 @@ public struct WalletHistoryEntry: Decodable, Sendable, Identifiable, CustomStrin
     /// Transaction result in the portable record.
     public let result: String
     /// Origin of the evidence, such as this wallet or an import.
-    public let provenance: String
-    /// Suggested text for the list.
-    public let summary: Summary
+    public let provenance: WalletHistoryProvenance
+    /// Last stage observed, if included by the source wallet.
+    public let outcome: WalletHistoryFacts.Outcome?
+    /// Suggested party name or operation label.
+    public let name: String
+    /// Suggested description of the outcome.
+    public let action: String
+    /// Omits party names from diagnostic output.
+    public var description: String { "WalletHistorySummary(<redacted>)" }
+}
+
+/// A single event in the open wallet’s transaction history.
+public struct WalletHistoryEntry: Decodable, Sendable, Identifiable, CustomStringConvertible {
+    /// Stable identifier used to reopen or erase this entry.
+    public let id: String
+    /// Transaction type accepted by the history filter.
+    public let type: String
+    /// Original time as recorded. An imported time can lack a UTC offset.
+    public let time: String?
+    /// Transaction result in the portable record.
+    public let result: String
+    /// Origin of the evidence, such as this wallet or an import.
+    public let provenance: WalletHistoryProvenance
+    /// Source fields indexed by TS10 member name, without navigation targets.
+    public let recordedDetails: [String: [String]]
+    /// Recorded categories in a source wallet’s erasure request.
+    public let erasureClaims: [WalletHistoryClaim]
+    /// Imported presentation evidence when no wallet decision snapshot is available.
+    public let recordedPresentation: RecordedPresentation?
     /// Decision evidence, if supplied by the originating wallet.
     public let facts: WalletHistoryFacts?
     /// Local navigation targets. Resolve them again before opening them.
@@ -141,14 +225,13 @@ public struct WalletHistoryEntry: Decodable, Sendable, Identifiable, CustomStrin
     public var description: String { "WalletHistoryEntry(<redacted>)" }
 }
 
-/// A page of matching transactions in newest-first order.
+/// Transactions in reverse order of addition. Restoring an older entry keeps its original
+/// time and places it above previously added entries.
 public struct WalletHistoryPage: Decodable, Sendable {
     /// Matching entries in the selected wallet.
-    public let entries: [WalletHistoryEntry]
+    public let entries: [WalletHistorySummary]
     /// Continuation for this wallet and filter, or nil after the last page.
     public let nextCursor: String?
-    /// Transaction type identifiers and suggested labels for a filter menu.
-    public let filters: [String: String]
 }
 
 /// A stored transaction and its read-only review.
@@ -241,6 +324,8 @@ public enum ReportHandoff: Sendable {
 }
 
 protocol HistoryCore: Sendable {
+    var historyFilters: [String: String] { get throws }
+    func historyCredential(entryID: String, credentialID: String) async throws -> Credential?
     func readHistory(type: String?, cursor: String?, limit: Int32) async throws -> WalletHistoryPage
     func readEntry(id: String) async throws -> WalletHistoryDetail?
     func purgeEntry(id: String) async throws -> Bool
@@ -258,13 +343,24 @@ public extension Wallet {
         }
     }
 
-    /// Reads one page of this wallet’s retained transactions.
+    /// Supported transaction types and suggested labels for a filter menu.
+    var historyFilters: [String: String] { get throws { try history.historyFilters } }
+
+    /// Returns the linked copy if the entry and the original credential still exist.
     /// - Parameters:
-    ///   - type: A transaction type from the page’s filters, or nil for all entries.
+    ///   - entryID: Identifier of the transaction that linked the credential.
+    ///   - credentialID: Local credential identifier from that entry.
+    func historyCredential(entryID: String, credentialID: String) async throws -> Credential? {
+        try await history.historyCredential(entryID: entryID, credentialID: credentialID)
+    }
+
+    /// Reads one page of this wallet’s retained transactions, most recently added first.
+    /// - Parameters:
+    ///   - type: A transaction type from historyFilters, or nil for all entries.
     ///   - cursor: The preceding page’s continuation for this wallet and type.
     ///   - limit: Number of entries to return, from 1 to 100.
     func historyPage(type: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> WalletHistoryPage {
-        guard (1...100).contains(limit) else { throw WalletError.internalFailure("Invalid history page size") }
+        guard (1...100).contains(limit) else { throw WalletError.invalidInput("Invalid history page size") }
         return try await history.readHistory(type: type, cursor: cursor, limit: Int32(limit))
     }
 

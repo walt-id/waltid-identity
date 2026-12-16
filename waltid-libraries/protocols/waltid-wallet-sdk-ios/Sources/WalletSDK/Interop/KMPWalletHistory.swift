@@ -12,6 +12,12 @@ extension KMPWalletCoreBridge: HistoryCore {
         }
     }
 
+    var historyFilters: [String: String] { get throws { try walletHistory.filters } }
+
+    func historyCredential(entryID: String, credentialID: String) async throws -> Credential? {
+        try await Self.decodeCredential(walletHistory.credential(entryId: entryID, credentialId: credentialID))
+    }
+
     private func historyValue<T: Decodable>(_ result: any WalletBridgeResult) throws -> T {
         let text = try Self.successValue(result, as: String.self, operation: "access wallet history")
         return try JSONDecoder().decode(T.self, from: Data(text.utf8))

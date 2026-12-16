@@ -35,6 +35,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoDeferredCredential
 import id.walt.walletdemo.compose.logic.toDemoDeferredCredential
 import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.toCredentialDetails
+import id.walt.walletdemo.compose.logic.toDemoCredential
 import id.walt.walletdemo.compose.ui.components.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -51,10 +52,11 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     var type by rememberSaveable { mutableStateOf(restored?.filter) }
     var loaded by rememberSaveable { mutableIntStateOf(restored?.pages ?: 1) }
     var refresh by remember { mutableIntStateOf(0) }
-    var rows by remember(type) { mutableStateOf(emptyList<HistoryEntry>()) }
+    var rows by remember(type) { mutableStateOf(emptyList<HistorySummary>()) }
     var listReady by remember(type) { mutableStateOf(false) }
     var next by remember(type) { mutableStateOf<String?>(null) }
     var route by rememberSaveable(initialEntry) { mutableStateOf(restored?.routes ?: listOfNotNull(initialEntry?.let { "event:" + it })) }
+    var linkedCard by remember { mutableStateOf<WalletDemoCredential?>(null) }
     var entry by remember { mutableStateOf<HistoryEntry?>(null) }
     var receipt by remember { mutableStateOf<WalletReceipt?>(null) }
     var pending by remember { mutableStateOf<WalletDemoDeferredCredential?>(null) }
@@ -112,7 +114,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         val current = wallet ?: return@LaunchedEffect
         try {
             var cursor: String? = null
-            val entries = mutableListOf<HistoryEntry>()
+            val entries = mutableListOf<HistorySummary>()
             for (i in 0 until loaded) {
                 val page = current.historyPage(filter, cursor, 32)
                 entries += page.entries
@@ -133,6 +135,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     LaunchedEffect(wallet, route, credentials, refresh) {
         val path = route
         val current = wallet ?: return@LaunchedEffect
+        linkedCard = null
         if (entry?.id != selected) entry = null
         pending = null
         if (selected == null) return@LaunchedEffect
@@ -155,10 +158,12 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
             entry = retained
             if (visible?.startsWith("card:") == true || visible?.startsWith("technical:") == true) {
                 val id = visible.substringAfter(':')
-                if (id !in retained.links.credentialIds || credentials.none { it.id == id }) {
+                val copy = current.historyCredential(retained.id, id)?.credential?.toDemoCredential()
+                if (path != route) return@LaunchedEffect
+                if (copy == null) {
                     route = route.take(route.lastIndexOf("event:" + selected) + 1)
                     error = "Original credential unavailable"
-                }
+                } else linkedCard = copy
             } else if (visible?.startsWith("pending:") == true) {
                 val id = visible.substringAfter(':')
                 val item = current.listDeferredIssuance().firstOrNull { it.id == id && id in retained.links.pendingIds }
@@ -203,12 +208,11 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
             }
             items(rows, key = { it.id }) { item ->
                 val focus = if (focusTarget == item.id) Modifier.focusRequester(returnFocus) else Modifier
-                val summary = item.summary()
-                WalletNavigationRow(summary.name, {
+                WalletNavigationRow(item.name, {
                     returnEntry = item.id
                     returnIndex = rows.indexOf(item)
                     push("event:" + item.id)
-                }, focus.testTag("history.row." + item.id), listOfNotNull(summary.action, item.time?.let { historyTime(it) }).joinToString(" · "))
+                }, focus.testTag("history.row." + item.id), listOfNotNull(item.action, item.time?.let { historyTime(it) }).joinToString(" · "))
                 LaunchedEffect(focusTarget) { if (focusTarget == item.id) { returnFocus.requestFocus(); returnEntry = null } }
             }
             if (next != null) item { TextButton({ action {
@@ -318,7 +322,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                     }
                     visible.startsWith("card:") || visible.startsWith("technical:") -> {
                         val id = visible.substringAfter(':')
-                        val card = credentials.firstOrNull { it.id == id }
+                        val card = linkedCard?.takeIf { it.id == id }
                         if (card != null && item?.links?.credentialIds?.contains(id) == true) {
                             val details = remember(card) { card.toCredentialDetails() }
                             if (visible.startsWith("technical:")) Column(Modifier.testTag("history.technical." + id)) {
