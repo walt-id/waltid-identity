@@ -1,5 +1,19 @@
 {
   "schemaVersion": 1,
+  "history": [
+    {"id": "0", "name": "Cedar Bank", "action": "Shared identity details", "type": "Presentation", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-20T16:06:00Z"},
+    {"id": "1", "name": "City of Linden", "action": "Some credentials still pending", "type": "CredentialIssuance", "result": "NotCompleted", "outcome": "Pending", "provenance": "Wallet", "time": "2026-11-20T13:13:00Z"},
+    {"id": "2", "name": "Cedar Bank", "action": "Declined request", "type": "Presentation", "result": "NotCompleted", "outcome": "Declined", "provenance": "Wallet", "time": "2026-11-20T10:20:00Z"},
+    {"id": "3", "name": "Rail Pass", "action": "Delivery unconfirmed", "type": "Presentation", "result": "NotCompleted", "outcome": "DeliveryUnconfirmed", "provenance": "Wallet", "time": "2026-11-19T16:27:00Z"},
+    {"id": "4", "name": "City of Linden", "action": "Credential reissued", "type": "CredentialReissuance", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-19T13:34:00Z"},
+    {"id": "5", "name": "Wallet", "action": "Credential removed", "type": "CredentialDeletion", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-19T10:41:00Z"},
+    {"id": "6", "name": "Wallet", "action": "Key generation", "type": "KeyLifecycle", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-18T16:48:00Z"},
+    {"id": "7", "name": "Wallet", "action": "Status update failed", "type": "StatusListSync", "result": "NotCompleted", "outcome": "Failed", "provenance": "Wallet", "time": "2026-11-18T13:55:00Z"},
+    {"id": "8", "name": "Wallet", "action": "Security incident", "type": "SecurityException", "result": "NotCompleted", "outcome": "Failed", "provenance": "Wallet", "time": "2026-11-18T10:02:00Z"},
+    {"id": "9", "name": "Cedar Bank", "action": "Report cancelled", "type": "DPAReport", "result": "NotCompleted", "outcome": "Cancelled", "provenance": "Wallet", "time": "2026-11-17T16:09:00Z"},
+    {"id": "10", "name": "Wallet", "action": "Key destruction", "type": "KeyLifecycle", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-17T13:16:00Z"},
+    {"id": "11", "name": "Unknown issuer", "action": "Received credentials", "type": "CredentialIssuance", "result": "Completed", "outcome": null, "provenance": "Imported", "time": "2026-11-17T10:23:00"}
+  ],
   "issuer": {
     "identifier": "https://issuer.example",
     "name": "Example City"

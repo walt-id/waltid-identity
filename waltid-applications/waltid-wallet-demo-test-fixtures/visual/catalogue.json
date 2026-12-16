@@ -116,6 +116,20 @@
       "title": "Settings"
     },
     {
+      "id": "history.list",
+      "requirements": ["Sharing, pending issuance, decline, unknown delivery, reissuance and removal"],
+      "composeTest": "historyList",
+      "swiftTest": "testHistoryList",
+      "title": "Transaction history"
+    },
+    {
+      "id": "history.activity",
+      "requirements": ["Keys, failed status sync, security incident, cancelled report and imported issuance"],
+      "composeTest": "historyActivity",
+      "swiftTest": "testHistoryActivity",
+      "title": "Wallet activity"
+    },
+    {
       "id": "history.sharing",
       "requirements": ["Read-only requester identity, age proof shared and birth date withheld"],
       "composeTest": "historySharing",
@@ -1725,6 +1739,8 @@
     "payment.recurring.details",
     "components.dates",
     "wallet.home.credential",
+    "history.list",
+    "history.activity",
     "history.sharing",
     "history.issuance",
     "onboarding.wallet_provider.summary",

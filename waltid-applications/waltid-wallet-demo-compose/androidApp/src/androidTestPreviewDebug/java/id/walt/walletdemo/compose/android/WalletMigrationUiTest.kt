@@ -152,21 +152,35 @@ class WalletMigrationUiTest {
             } while (received.isEmpty() && android.os.SystemClock.elapsedRealtime() < timeout)
             assertEquals(setOf("age_over_18", "given_name", "family_name"), received.toSet())
 
-            fun firstTransaction(filter: String): UiObject2 {
+            val historyRow = By.res(java.util.regex.Pattern.compile("history[.]row[.].+"))
+            fun openHistory() {
                 WalletComposeE2EHelper.relaunchAndUnlock(context, device)
                 tagged("wallet.transactionHistory").click()
+                assertTrue(device.wait(Until.hasObject(historyRow), 10_000))
+            }
+            fun firstTransaction(filter: String): UiObject2 {
                 tagged("history.filter").click()
                 requireNotNull(device.wait(Until.findObject(By.text(filter)), 5_000)).click()
-                val row = By.res(java.util.regex.Pattern.compile("history[.]row[.].+"))
-                return requireNotNull(device.wait(Until.findObject(row), 10_000))
+                return requireNotNull(device.wait(Until.findObject(historyRow), 10_000))
             }
-            firstTransaction("Sharing").click()
+            openHistory()
+            val shared = requireNotNull(device.wait(Until.findObject(By.textContains("Shared identity details")), 10_000))
+            WalletGalleryEvidence.capture(device, "android-history-list")
+            shared.click()
             assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic History Verifier")), 10_000))
             WalletGalleryEvidence.capture(device, "android-history-sharing")
             tagged("history.prepareReport").click()
             tagged("history.signedData").click()
             WalletGalleryEvidence.capture(device, "android-history-report")
             tagged("history.cancelReport").click()
+            tagged("history.prepareReport")
+            tagged("history.back").click()
+            tagged("history.filter")
+            WalletGalleryEvidence.capture(device, "android-history-return")
+            assertTrue(device.wait(Until.hasObject(By.textContains("Report cancelled")), 10_000))
+            firstTransaction("Sharing")
+            WalletGalleryEvidence.capture(device, "android-history-filtered")
+            requireNotNull(device.wait(Until.findObject(By.textContains("Shared identity details")), 10_000)).click()
             tagged("history.delete").click()
             assertTrue(device.wait(Until.hasObject(By.text("Delete this entry?")), 5_000))
             requireNotNull(device.findObject(By.text("Delete entry"))).click()
@@ -181,6 +195,7 @@ class WalletMigrationUiTest {
             requireNotNull(WalletComposeE2EHelper.waitForResource(device, "issuance-done", 90_000)).click()
             fun requests() = fixture("counts").getValue("protocolRequests").jsonObject
             val beforeMixed = requests()
+            openHistory()
             val issuance = firstTransaction("Issuance")
             val mixedId = issuance.resourceName
             issuance.click()
