@@ -348,7 +348,7 @@ class Issuer2MetadataEndpointTest {
         val registrar = MetadataCertificateFixture(leafSubject = "CN=Test registrar")
         val chain = Json.encodeToString(registrar.chain.map { Base64.getEncoder().encodeToString(it.encoded) })
         val header = """{"alg":"ES256","typ":"rc-wrp+jwt","x5c":$chain}"""
-        val claims = """{"sub":"DE-123","name":"Metadata","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"],
+        val claims = """{"iat":1767225600,"sub":"DE-123","name":"Metadata","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"],
             "provides_attestations":[{"format":"mso_mdoc","meta":{"doctype_value":"org.iso.18013.5.1.mDL"}}]}"""
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val input = listOf(header, claims).joinToString(".") { encoder.encodeToString(it.encodeToByteArray()) }
