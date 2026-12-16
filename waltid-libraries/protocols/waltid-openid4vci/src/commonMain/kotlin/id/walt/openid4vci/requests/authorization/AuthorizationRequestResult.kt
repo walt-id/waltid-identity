@@ -9,21 +9,16 @@ sealed class AuthorizationRequestResult {
     data class Failure(
         val error: OAuthError,
         @IntroducedAt("2") val reason: Reason = Reason.OTHER,
-        @IntroducedAt("2") internal val redirect: VerifiedRedirectUri? = null,
+        @IntroducedAt("2") val pendingError: PendingAuthorizationError? = null,
     ) : AuthorizationRequestResult() {
         /** The reason is internal to the issuer and is never part of the OAuth response. */
+        @kotlinx.serialization.Serializable
         enum class Reason {
             PAR_REQUIRED,
             PAR_REQUEST_UNAVAILABLE,
             PAR_CLIENT_MISMATCH,
             OTHER,
         }
-
-        /** A registered destination validated against the rejected authorization request. */
-        class VerifiedRedirectUri internal constructor(
-            internal val uri: String,
-            internal val issuer: String,
-        )
     }
 
     fun isSuccess(): Boolean = this is Success

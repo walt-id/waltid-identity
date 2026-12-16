@@ -35,9 +35,9 @@ internal class AuthorizationRequestResolver(
         if (requestUri == null) {
             if (!required) return Resolution.Direct
 
-            val error = OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Pushed authorization requests are required")
-            val redirect = if ("request_uri" in parameters) null else verifiedRedirect(clientId, parameters)
-            return Resolution.Rejected(Failure(error, Failure.Reason.PAR_REQUIRED, redirect))
+            return rejectedPar(
+                Failure.Reason.PAR_REQUIRED, clientId, parameters, eligible = "request_uri" !in parameters,
+            )
         }
 
         if (pushedAuthorizationConfig == null) {
@@ -57,18 +57,14 @@ internal class AuthorizationRequestResolver(
             )
 
         val entry = pushedAuthorizationConfig.repository.get(requestId, Clock.System.now())
-            ?: return Resolution.Rejected(Failure(
-                OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is invalid, expired, or already consumed"),
-                Failure.Reason.PAR_REQUEST_UNAVAILABLE,
-                verifiedRedirect(clientId, parameters),
-            ))
+            ?: return rejectedPar(
+                Failure.Reason.PAR_REQUEST_UNAVAILABLE, clientId, parameters, eligible = required,
+            )
 
         if (entry.clientId != clientId) {
-            return Resolution.Rejected(Failure(
-                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "client_id mismatch between pushed and authorization requests"),
-                Failure.Reason.PAR_CLIENT_MISMATCH,
-                verifiedRedirect(clientId, parameters),
-            ))
+            return rejectedPar(
+                Failure.Reason.PAR_CLIENT_MISMATCH, clientId, parameters, eligible = required,
+            )
         }
 
         if (entry.authorizationRequest.dpopBinding == null) {
@@ -86,14 +82,34 @@ internal class AuthorizationRequestResolver(
         }
     }
 
-    private suspend fun verifiedRedirect(
+    private suspend fun rejectedPar(
+        reason: Failure.Reason,
         clientId: String?,
         parameters: Map<String, List<String>>,
-    ): Failure.VerifiedRedirectUri? {
-        if (clientId == null || "request" in parameters) return null
-        val supplied = parameters["redirect_uri"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
-        val registered = pushedAuthorizationConfig?.registeredRedirectUriResolver?.resolve(clientId) ?: return null
-        return if (registered.uri == supplied) Failure.VerifiedRedirectUri(registered.uri, registered.issuer) else null
+        eligible: Boolean,
+    ): Resolution.Rejected {
+        val error = reason.authorizationError()
+        fun local() = Resolution.Rejected(Failure(error, reason))
+        if (!eligible || clientId == null || "request" in parameters) return local()
+        val state = parameters["state"]
+        if (state != null && state.size != 1) return local()
+        val supplied = parameters["redirect_uri"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return local()
+        val registered = pushedAuthorizationConfig?.registeredRedirectUriResolver?.resolve(clientId) ?: return local()
+        if (registered.uri != supplied) return local()
+
+        // Only a direct request has its own wallet state. A failed PAR reference proves no state.
+        val pending = PendingAuthorizationError(
+            reason, clientId, registered.uri, registered.issuer,
+            directState = if (reason == Failure.Reason.PAR_REQUIRED) state?.single() else null,
+        )
+        return Resolution.Rejected(Failure(error, reason, pending))
+    }
+
+    suspend fun isStillRegistered(pending: PendingAuthorizationError): Boolean {
+        val config = pushedAuthorizationConfig ?: return false
+        if (!config.enforcePushedAuthorizationRequests()) return false
+        val current = config.registeredRedirectUriResolver?.resolve(pending.clientId) ?: return false
+        return current.issuer == pending.issuer && current.uri == pending.callback
     }
 
     private fun reject(code: String, description: String): Resolution.Rejected =

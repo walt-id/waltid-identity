@@ -970,11 +970,16 @@ registeredParErrorCallbacks {
 }
 ```
 
-In these rejection cases, the issuer redirects only when the request supplies exactly
-one `client_id` and one `redirect_uri` that match a registration. The error carries
-no browser-supplied state. A wrong-client request can use only its own registration.
-Missing or mismatching registrations produce a local HTTP 400. Register absolute HTTPS
-URIs without user info, queries or fragments. Wallets can retry by starting a fresh PAR flow.
+An exact match for the presented client ID and callback starts external login. The issuer
+stores only a terminal error for up to five minutes. It cannot issue credentials or an
+authorization code from that login. After successful authentication the issuer checks
+the current registration again and returns the original error with HTTP 303.
+
+A direct request rejected for missing PAR retains its single original `state` if supplied.
+A rejected PAR reference never supplies wallet state. A wrong-client visit leaves the
+original PAR pending and can use only the visiting client's own registration. Missing
+authentication configuration, ambiguous parameters or failed verification keep the
+error local. Use absolute HTTPS URIs without user info, queries or fragments.
 
 When upgrading replicas that share Redis, stop the old replicas from writing PARs and
 drain them from authorization, callback, and session traffic. Before accepting browser

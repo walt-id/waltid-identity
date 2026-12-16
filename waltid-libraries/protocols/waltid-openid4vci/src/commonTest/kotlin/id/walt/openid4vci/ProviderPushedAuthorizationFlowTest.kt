@@ -594,71 +594,71 @@ class ProviderPushedAuthorizationFlowTest {
     }
 
     @Test
-    fun `PAR error response uses the callback verified during request resolution`() = runTest {
-        val parameters = validPushedParameters() + ("state" to listOf("browser-state"))
+    fun `authenticated rejection preserves only direct state and rechecks policy and registration`() = runTest {
+        val state = " wallet +&%=é "
+        val parameters = validPushedParameters() + ("state" to listOf(state))
         val callback = parameters.getValue("redirect_uri").single()
-        val lookups = mutableListOf<String>()
-        var issuer = "https://issuer.example"
+        val registration = RegisteredRedirectUri(callback, "https://issuer.example")
+        var current: RegisteredRedirectUri? = registration
+        var required = true
+        var lookups = 0
         val provider = buildOAuth2Provider(createTestConfig().copy(
             issuerStateValidator = { _, _ -> null },
             pushedAuthorizationConfig = PushedAuthorizationConfig(
                 repository = InMemoryPARRepository(),
                 registeredRedirectUriResolver = { clientId ->
-                    kotlinx.coroutines.yield()
-                    lookups.add(clientId)
-                    if (clientId == "demo-client") RegisteredRedirectUri(callback, issuer) else null
+                    assertEquals("demo-client", clientId)
+                    lookups++
+                    current
                 },
-                enforcePushedAuthorizationRequests = { true },
+                enforcePushedAuthorizationRequests = { required },
             ),
         ))
+        suspend fun reject(form: Map<String, List<String>>) =
+            assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(form))
 
-        val rejected = assertIs<AuthorizationRequestResult.Failure>(
-            provider.createAuthorizationRequest(parameters + ("redirect_uri" to listOf("$callback/"))),
-        )
-        val verified = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(parameters))
-        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUIRED, verified.reason)
-        assertEquals(400, provider.writeAuthorizationError(rejected).status)
-        assertEquals(
-            400,
-            provider.writeAuthorizationError(AuthorizationRequestResult.Failure(verified.error, verified.reason)).status,
-        )
-
-        issuer = "https://another-issuer.example"
-        val second = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(parameters))
-        assertEquals(issuer, provider.writeAuthorizationError(second).parameters["iss"])
-        val response = provider.writeAuthorizationError(verified)
-        assertEquals(302, response.status)
+        assertNull(reject(parameters + ("redirect_uri" to listOf("$callback/"))).pendingError)
+        assertNull(reject(parameters + ("state" to listOf("first", "second"))).pendingError)
+        val direct = reject(parameters)
+        assertEquals(400, provider.writeAuthorizationError(direct.error).status)
+        val pending = assertNotNull(direct.pendingError)
+        val response = provider.writeAuthenticatedAuthorizationError(pending)
+        assertEquals(303, response.status)
         assertEquals(callback, response.redirectUri?.substringBefore('?'))
-        assertEquals("https://issuer.example", response.parameters["iss"])
+        assertEquals(registration.issuer, response.parameters["iss"])
         assertEquals("no-store", response.headers["Cache-Control"])
         assertEquals("no-cache", response.headers["Pragma"])
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.parameters["error"])
-        assertNull(response.parameters["state"])
-        val writerWithoutRegistrations = buildOAuth2Provider(createTestConfig())
-        assertEquals(response, writerWithoutRegistrations.writeAuthorizationError(verified))
-        assertEquals(List(3) { "demo-client" }, lookups)
+        assertEquals(state, response.parameters["state"])
+        val noState = assertNotNull(reject(parameters - "state").pendingError)
+        assertNull(provider.writeAuthenticatedAuthorizationError(noState).parameters["state"])
+        for (replacement in listOf(null, registration.copy(uri = "$callback/"), registration.copy(issuer = "https://other.example"))) {
+            current = replacement
+            assertEquals(400, provider.writeAuthenticatedAuthorizationError(pending).status)
+        }
+        current = registration
+        required = false
+        val before = lookups
+        assertEquals(400, provider.writeAuthenticatedAuthorizationError(pending).status)
+        assertEquals(before, lookups)
     }
 
     @Test
-    fun `custom provider can delegate a rejection to its own local error writer`() = runTest {
-        val delegate = buildParProvider(enforcePushedAuthorizationRequests = true)
-        val provider: OAuth2Provider = object : OAuth2Provider by delegate {
-            override fun writeAuthorizationError(failure: AuthorizationRequestResult.Failure): AuthorizationResponseHttp {
-                assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUIRED, failure.reason)
-                return super<OAuth2Provider>.writeAuthorizationError(failure)
-            }
-
-            override fun writeAuthorizationError(error: OAuthError): AuthorizationResponseHttp =
-                delegate.writeAuthorizationError(error).copy(body = error.error)
+    fun `optional PAR never looks up an error callback even for unavailable and wrong client requests`() = runTest {
+        val provider = buildOAuth2Provider(createTestConfig().copy(
+            issuerStateValidator = { _, _ -> null },
+            pushedAuthorizationConfig = PushedAuthorizationConfig(
+                repository = InMemoryPARRepository(),
+                registeredRedirectUriResolver = { error("Optional PAR looked up a registration") },
+            ),
+        ))
+        val pushed = pushAuthorizationRequest(provider, validPushedParameters())
+        for (uri in listOf(pushed.requestUri, pushed.requestUri + "-unknown")) {
+            val form = validPushedParameters("other") + ("request_uri" to listOf(uri))
+            val failure = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(form))
+            assertNull(failure.pendingError)
+            assertEquals(400, provider.writeAuthorizationError(failure.error).status)
         }
-
-        val failure = assertIs<AuthorizationRequestResult.Failure>(
-            provider.createAuthorizationRequest(validPushedParameters()),
-        )
-        val response = provider.writeAuthorizationError(failure)
-        assertEquals(400, response.status)
-        assertNull(response.redirectUri)
-        assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.body)
     }
 
     @Test

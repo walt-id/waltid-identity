@@ -45,6 +45,7 @@ import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
+import id.walt.openid4vci.requests.authorization.PendingAuthorizationError
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResolver
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResolver.Resolution
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
@@ -196,6 +197,18 @@ class DefaultOAuth2Provider(
                 description = authorizationRequest.responseTypes.joinToString(" ")
                     .ifBlank { "No authorize handler could handle the requested response type." },
             ),
+        )
+    }
+
+    override suspend fun writeAuthenticatedAuthorizationError(pending: PendingAuthorizationError): AuthorizationResponseHttp {
+        if (!authorizationRequestResolver.isStillRegistered(pending)) return writeAuthorizationError(pending.error)
+        return authorizationErrorRedirect(
+            redirectUri = pending.callback,
+            error = pending.error,
+            state = pending.walletState,
+            issuer = pending.issuer,
+            headers = OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA,
+            status = 303,
         )
     }
 

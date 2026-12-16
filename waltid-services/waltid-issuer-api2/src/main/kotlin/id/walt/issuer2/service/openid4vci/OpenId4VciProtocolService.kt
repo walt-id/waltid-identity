@@ -1,5 +1,6 @@
 package id.walt.issuer2.service.openid4vci
 
+import id.walt.issuer2.repository.openid4vci.AuthorizationErrorLoginStore
 import kotlin.time.Duration.Companion.seconds
 import id.walt.openid4vci.deferred.*
 import id.walt.openid4vci.responses.credential.CredentialResponse
@@ -133,6 +134,16 @@ private const val INTERNAL_LOGIN_VISIT_PARAMETER = "_issuer2_login_visit"
 private const val TOKEN_ENDPOINT_PATH = "token"
 private const val CREDENTIAL_ENDPOINT_PATH = "credential"
 
+private const val ERROR_LOGIN_REFERENCE = "_authorization_error_login"
+
+// Only use the token supplied by the existing OAuth provider after its back-channel exchange.
+private fun hasAuthenticatedSubject(idToken: String?): Boolean = try {
+    val subject = idToken?.decodeJws()?.payload?.get("sub") as? JsonPrimitive
+    subject != null && subject.isString && subject.content.isNotBlank()
+} catch (_: IllegalArgumentException) {
+    false
+}
+
 private fun NotificationEvent.toIssuanceSessionEvent(): IssuanceSessionEvent = when (this) {
     NotificationEvent.CREDENTIAL_ACCEPTED -> IssuanceSessionEvent.WALLET_CREDENTIAL_ACCEPTED
     NotificationEvent.CREDENTIAL_FAILURE -> IssuanceSessionEvent.WALLET_CREDENTIAL_FAILURE
@@ -171,6 +182,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
     private val deferredConfig: DeferredIssuanceConfig = DeferredIssuanceConfig(),
     private val credentialStatusConsumption: CredentialStatusConsumptionRepository? = null,
     private val parRepository: PARRepository? = null,
+    private val errorLogins: AuthorizationErrorLoginStore? = null,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -309,9 +321,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         return response
     }
 
+    @JvmOverloads
     suspend fun processAuthorizeRequest(
         parameters: Map<String, List<String>>,
         requestId: String,
+        externalLoginAvailable: Boolean = true,
     ): AuthorizationResponseHttp {
         val visitStartedAt = Clock.System.now()
         val authorizationRequest = try {
@@ -325,7 +339,14 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         error = result.error.error,
                         errorDescription = result.error.description,
                     )
-                    return oauth2Provider.writeAuthorizationError(result)
+                    val pending = result.pendingError
+                    if (pending == null || errorLogins == null || !externalLoginAvailable) {
+                        return oauth2Provider.writeAuthorizationError(result.error)
+                    }
+                    val envelope = mapOf(ERROR_LOGIN_REFERENCE to listOf(errorLogins.prepare(pending)))
+                        .encodeExternalLoginAuthorizationParameters()
+                    val location = "${metadataService.issuerBaseUrl()}/external_login/$envelope"
+                    return AuthorizationResponseHttp(302, location, headers = mapOf("Location" to location, "Cache-Control" to "no-store"))
                 }
             }
         } catch (e: CancellationException) {
@@ -445,6 +466,10 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         return session
     }
 
+    private fun externalLoginState(location: String?): String =
+        location?.substringAfter("?", "")?.let { parseQueryParameters(it)["state"]?.singleOrNull() }
+            ?.takeIf(String::isNotBlank) ?: throw ClientRequestException("Missing external authorization state")
+
     suspend fun processExternalLoginInterception(
         externalAuthorizationRequest: String?,
         authorizationRequestEnvelope: String?,
@@ -452,6 +477,12 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
     ) {
         val (session, visitId) = try {
             val parameters = requireNotNull(authorizationRequestEnvelope).decodeExternalLoginAuthorizationParameters()
+            if (parameters.keys == setOf(ERROR_LOGIN_REFERENCE)) {
+                val reference = parameters.getValue(ERROR_LOGIN_REFERENCE).single()
+                val store = errorLogins ?: throw ClientRequestException("Error login is unavailable")
+                store.start(reference, metadataService.issuerBaseUrl(), externalLoginState(externalAuthorizationRequest))
+                return
+            }
             val session = resolveExternalLoginSession(parameters)
             val visitId = parameters[INTERNAL_LOGIN_VISIT_PARAMETER]?.single()
             if (visitId == null && (session.externalLoginStarted || session.externalAuthorizationState != null)) {
@@ -473,12 +504,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         }
 
         try {
-            val externalState = externalAuthorizationRequest
-                ?.substringAfter("?", missingDelimiterValue = "")
-                ?.takeIf { it.isNotBlank() }
-                ?.let { parseQueryParameters(it)["state"]?.singleOrNull() }
-                ?: throw IllegalArgumentException("Missing state in external authorization request")
-
+            val externalState = externalLoginState(externalAuthorizationRequest)
             if (!sessionService.startExternalLogin(session, externalState, visitId)) {
                 throw ClientRequestException("Login reference has already been used or the session has changed")
             }
@@ -519,6 +545,13 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         }
 
         val pendingSession = try {
+            // Terminal path: consume before checking denial, identity or registration. Never load an issuance session.
+            errorLogins?.consume(resolvedAuthServerState, metadataService.issuerBaseUrl())?.let { pending ->
+                if (accessDenied || !hasAuthenticatedSubject(idToken)) {
+                    return oauth2Provider.writeAuthorizationError(OAuthError(OAuthErrorCodes.INVALID_REQUEST))
+                }
+                return oauth2Provider.writeAuthenticatedAuthorizationError(pending)
+            }
             sessionService.findByExternalAuthorizationState(resolvedAuthServerState)
         } catch (e: CancellationException) {
             throw e
