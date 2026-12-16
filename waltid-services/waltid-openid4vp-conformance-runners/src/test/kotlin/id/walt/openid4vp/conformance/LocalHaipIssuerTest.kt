@@ -40,7 +40,8 @@ class LocalHaipIssuerTest {
         Files.writeString(run.resolve("profiles.conf"), profileText +
             "\ndefaultHaipMdocIssuerX5chain = [\"\"\"$signerPem\"\"\"]\n")
         Files.write(run.resolve("mdoc.crl"), pki.crl)
-        Files.writeString(run.resolve("service.conf"), Files.readString(fixtures.resolve("issuer-service-key-attestation.conf")) +
+        val serviceConfig = Files.readString(fixtures.resolve("issuer-service-key-attestation.conf"))
+        Files.writeString(run.resolve("service.conf"), serviceConfig +
             "\ncrlDistribution.points = [{name = mdoc.crl, trustedCaCertificatePem = \"\"\"${pki.trustAnchorPem}\"\"\", " +
             "sourceFile = \"${run.resolve("mdoc.crl")}\"}]\n")
         LocalOAuthIdentityProvider("$base/openid4vci/external/oauth/callback").use { idp ->
@@ -82,7 +83,9 @@ class LocalHaipIssuerTest {
                     val root = Files.readString(fixtures.resolve("../certs/issuer2-haip-root-ca.pem"))
                     ConformanceInterface("localhost", 8443).use { suite ->
                         HaipIssuerMatrix.run(run, "$base/openid4vci", suite, IssuerConformanceTests.clientAttesterJwks,
-                            requireNotNull(IssuerConformanceTests.keyAttesterJwks), root, pki.trustAnchorPem, Json.parseToJsonElement(metadata).jsonObject)
+                            requireNotNull(IssuerConformanceTests.keyAttesterJwks), root, pki.trustAnchorPem,
+                            Json.parseToJsonElement(metadata).jsonObject,
+                            batchConfigured = ConfigFactory.parseString(serviceConfig).resolve().hasPath("batchCredentialIssuance"))
                     }
                 }
             } finally {

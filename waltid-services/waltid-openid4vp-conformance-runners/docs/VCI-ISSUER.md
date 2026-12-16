@@ -1213,6 +1213,14 @@ scope. The mdoc signer names issuer2's local signed CRL. The suite requires a
 status-list anchor even when the credential has no status entry. These profiles
 use the test issuer CA for that setting and issue credentials without status lists.
 
+The full HAIP issuer runner requires an executed pass in every plan. It accepts a
+completed skip for the invalid JWT signature test only with standalone attestation.
+Batch issuance may be skipped only when both the issuer configuration and published
+metadata omit batch support. The supplied fixture configures a batch size of ten,
+so each plan must include a passing batch test. Any other skip fails the run.
+Terminal warnings, reviews, failures and blocked cases also fail this strict check.
+Intermediate log findings remain visible alongside the final verdict.
+
 Each invocation prints a fresh directory under `build/reports/haip-issuer/`.
 It contains the reported suite build, source revisions, metadata, complete plan
 inventories and one JSON report per format, flow and proof. Each case starts

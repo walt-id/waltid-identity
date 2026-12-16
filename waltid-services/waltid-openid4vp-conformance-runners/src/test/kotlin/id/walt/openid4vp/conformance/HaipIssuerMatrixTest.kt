@@ -86,6 +86,51 @@ class HaipIssuerMatrixTest {
     }
 
     @Test
+    fun onlyAttestationPlansCanSkipTheInvalidJwtSignatureCase() {
+        val signature = "oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature"
+        val report = reportWithSkip(signature)
+        assertTrue(HaipIssuerMatrix.acceptanceProblems(report, batchRequired = false).isEmpty())
+        assertTrue(HaipIssuerMatrix.acceptanceProblems(report.copy(proof = "jwt"), batchRequired = false).isNotEmpty())
+        val unexpected = reportWithSkip("oid4vci-1_0-issuer-happy-flow")
+        assertTrue(HaipIssuerMatrix.acceptanceProblems(unexpected, batchRequired = false).isNotEmpty())
+    }
+
+    @Test
+    fun batchCoverageIsRequiredForBothProofsWhenSupported() {
+        val batch = "oid4vci-1_0-issuer-batch-issuance"
+        for (proof in listOf("attestation", "jwt")) {
+            val report = reportWithSkip(batch).copy(proof = proof)
+            assertTrue(HaipIssuerMatrix.acceptanceProblems(report, batchRequired = false).isEmpty())
+            assertTrue(HaipIssuerMatrix.acceptanceProblems(report, batchRequired = true).isNotEmpty())
+            val missing = report.copy(cases = report.cases.take(1))
+            assertTrue(HaipIssuerMatrix.acceptanceProblems(missing, batchRequired = true).isNotEmpty())
+            val covered = report.copy(cases = listOf(report.cases.first().copy(module = batch)))
+            assertTrue(HaipIssuerMatrix.acceptanceProblems(covered, batchRequired = true).isEmpty())
+        }
+    }
+
+    @Test
+    fun terminalVerdictControlsAcceptanceAndAllSkippedPlansFail() {
+        val report = reportWithSkip("oid4vci-1_0-issuer-batch-issuance")
+        val prompt = HaipIssuerMatrix.Finding("REVIEW", "ErrorPage", "Provide a screenshot", null)
+        val passed = report.cases.first().copy(findings = listOf(prompt))
+        assertTrue(HaipIssuerMatrix.acceptanceProblems(report.copy(cases = listOf(passed)), false).isEmpty())
+        assertTrue(HaipIssuerMatrix.acceptanceProblems(report.copy(cases = report.cases.drop(1)), false).isNotEmpty())
+        for (verdict in listOf("WARNING", "REVIEW", "FAILED")) {
+            val other = passed.copy(result = verdict, outcome = verdict.lowercase())
+            assertTrue(HaipIssuerMatrix.acceptanceProblems(report.copy(cases = listOf(passed, other)), false).isNotEmpty())
+        }
+    }
+
+    private fun reportWithSkip(module: String): HaipIssuerMatrix.Report {
+        val passed = HaipIssuerMatrix.Case("oid4vci-1_0-issuer-metadata-test", JsonObject(emptyMap()),
+            outcome = "passed", testId = "metadata", status = "FINISHED", result = "PASSED", detail = null)
+        val skipped = passed.copy(module = module, testId = "skipped", outcome = "skipped", result = "SKIPPED")
+        return HaipIssuerMatrix.Report("mdoc", "wallet_initiated", "attestation", planId = "plan",
+            error = null, cases = listOf(passed, skipped))
+    }
+
+    @Test
     fun terminalVerdictsAreCountedIndividually() {
         for (result in listOf("WARNING", "REVIEW", "SKIPPED", "FAILED")) {
             assertEquals(result.lowercase(), HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("test", status = "FINISHED", result = result)))

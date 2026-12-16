@@ -14,6 +14,9 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
 internal object HaipIssuerMatrix {
+    private const val BATCH = "oid4vci-1_0-issuer-batch-issuance"
+    private const val INVALID_JWT_SIGNATURE = "oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature"
+
     // Each created plan already contains both response encryption groups.
     val variants = expandIssuerProofModes(
         IssuerVariantMatrix.haip().distinctBy { it.testPlanCreationVariant() },
@@ -73,8 +76,26 @@ internal object HaipIssuerMatrix {
         else -> "blocked"
     }
 
+    // Only the dedicated HAIP issuer plan uses these applicability rules.
+    fun acceptanceProblems(report: Report, batchRequired: Boolean): List<String> = buildList {
+        report.error?.let { add(it) }
+        val passed = report.cases.filter { it.outcome == "passed" }
+        if (passed.isEmpty()) add("No executed passes")
+        if (batchRequired && passed.none { it.module == BATCH }) add("Missing batch issuance pass")
+
+        for (case in report.cases) {
+            // Intermediate screenshot prompts remain in findings after a terminal pass.
+            if (case.outcome == "passed") continue
+            if (case.outcome == "skipped" && case.status == "FINISHED" && case.result == "SKIPPED") {
+                if (case.module == INVALID_JWT_SIGNATURE && report.proof == "attestation") continue
+                if (case.module == BATCH && !batchRequired) continue
+            }
+            add("${case.module} (${case.testId}): ${case.outcome}")
+        }
+    }
+
     suspend fun run(root: Path, issuerUrl: String, suite: ConformanceInterface, clientKeys: JsonObject,
-        keyAttester: JsonObject, sdJwtRoot: String, mdocRoot: String, metadata: JsonObject) {
+        keyAttester: JsonObject, sdJwtRoot: String, mdocRoot: String, metadata: JsonObject, batchConfigured: Boolean) {
         requireCompleteSelection(System.getenv())
         FullPlanEvidence.requirePinnedSuite(suite.getServerInfo())
         val plans = variants.map { variant ->
@@ -111,10 +132,11 @@ internal object HaipIssuerMatrix {
                 }.awaitAll()
             }
         }
-        check(plans.all { it.report.error == null && it.report.cases.isNotEmpty() &&
-            it.report.cases.any { c -> c.outcome == "passed" } &&
-            it.report.cases.all { c -> c.outcome in setOf("passed", "skipped") &&
-                c.findings.none { f -> f.level in setOf("WARNING", "REVIEW") } } }) { "Outstanding issuer results in $root" }
+        val batchRequired = batchConfigured || "batch_credential_issuance" in metadata
+        val problems = plans.flatMap { plan ->
+            acceptanceProblems(plan.report, batchRequired).map { "${plan.file.fileName}: $it" }
+        }
+        check(problems.isEmpty()) { "Outstanding issuer results in $root\n${problems.joinToString("\n")}" }
     }
 
     private suspend fun runCases(plan: Plan, suite: ConformanceInterface, root: Path, smoke: Boolean) {
