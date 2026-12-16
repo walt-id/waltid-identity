@@ -13,6 +13,7 @@ import id.walt.statuslist.token.IetfStatusListToken
 import io.ktor.http.Url
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
@@ -35,6 +36,8 @@ data class AttestationStatusPolicy(
     }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class AttestationStatusReference(val uri: String, val index: Int)
 
@@ -42,6 +45,8 @@ data class AttestationStatusReference(val uri: String, val index: Int)
  * Private, verified evidence with the policy captured at verification.
  * A null reference records a known optional omission, not missing evidence.
  */
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class VerifiedAttestationStatus(
     val capturedAt: Long,

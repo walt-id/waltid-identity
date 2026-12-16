@@ -5,6 +5,7 @@ import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.clientauth.attestation.withClientAuthentication
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
+import id.walt.openid4vci.clientauth.attestation.readSessionClientAttestation
 import id.walt.openid4vci.DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS
 import id.walt.openid4vci.DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS
 import id.walt.openid4vci.GrantType
@@ -234,6 +235,7 @@ class AuthorizationCodeTokenEndpoint(
             return AccessTokenResponseResult.Success(
                 request = scopedRequest,
                 credentialAuthorization = credentialAuthorization,
+                clientAttestation = readSessionClientAttestation(session),
                 response = AccessTokenResponse(
                     accessToken = accessToken,
                     tokenType = scopedRequest.accessTokenType(),
