@@ -37,8 +37,8 @@ class VerifierVariantMatrixTest {
         assertEquals(listOf("signature", "credential-status"),
             ConformanceVerifierPolicies.fullPlan()
                 .vc_policies!!.policies.map { it.id })
-        assertEquals(null, ConformanceVerifierPolicies.withoutMdocIssuerAuth().vc_policies)
-        assertTrue(ConformanceVerifierPolicies.fullPlan().vp_policies!!.msoMdoc.any { it.id == "mso_mdoc/issuer_auth" })
+        assertEquals(null, ConformanceVerifierPolicies.fullPlan().vp_policies,
+            "Full plans must inherit the service presentation policies")
         assertTrue(ConformanceVerifierPolicies.unsupportedModuleReason(
             "oid4vp-1final-verifier-present-credential-on-identifier-list")!!.contains("not implemented"))
         assertEquals(null, ConformanceVerifierPolicies.unsupportedModuleReason(

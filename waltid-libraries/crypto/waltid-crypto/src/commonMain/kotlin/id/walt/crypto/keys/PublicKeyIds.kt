@@ -33,11 +33,10 @@ object PublicKeyIds {
      */
     suspend fun Key.publicJwkForPublish(): JsonObject {
         val publicKey = getPublicKey()
-        val thumbprint = publicKey.getThumbprint()
         val jwk = publicKey.exportJWKObject().toMutableMap()
         val existingKid = jwk["kid"]?.jsonPrimitive?.contentOrNull
         if (existingKid == null || isHttpKeyId(existingKid)) {
-            jwk["kid"] = JsonPrimitive(thumbprint)
+            jwk["kid"] = JsonPrimitive(publicKey.getThumbprint())
         }
         return JsonObject(jwk)
     }

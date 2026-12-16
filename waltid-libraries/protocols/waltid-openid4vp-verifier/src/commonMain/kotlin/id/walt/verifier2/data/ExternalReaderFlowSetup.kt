@@ -1,6 +1,7 @@
 package id.walt.verifier2.data
 
 import id.walt.dcql.models.CredentialFormat
+import id.walt.errors.ClientRequestException
 import id.walt.mdoc.proximity.MdocProximityVerifier
 import id.walt.mdoc.proximity.MdocSessionHandover
 import kotlinx.io.bytestring.ByteString
@@ -20,15 +21,15 @@ data class ExternalReaderFlowSetup(
 ) : VerificationSessionSetup {
     init {
         core.requestedElements?.let(::buildRequestedElementsDcqlQuery)
-        require(core.dcqlQuery?.credentials.orEmpty().all { it.format == CredentialFormat.MSO_MDOC }) {
-            "External-reader queries must use mso_mdoc"
+        if (core.dcqlQuery?.credentials.orEmpty().any { it.format != CredentialFormat.MSO_MDOC }) {
+            throw ClientRequestException("External-reader queries must use mso_mdoc")
         }
-        require(core.policies.vp_policies?.let { it.jwtVcJson.isEmpty() && it.dcSdJwt.isEmpty() } != false) {
-            "External-reader presentation policies must use mso_mdoc"
+        if (core.policies.vp_policies?.let { it.jwtVcJson.isNotEmpty() || it.dcSdJwt.isNotEmpty() } == true) {
+            throw ClientRequestException("External-reader presentation policies must use mso_mdoc")
         }
-        require(core.sessionId == null) { "External-reader sessions always receive a new session id" }
-        require(!core.signedRequest && !core.encryptedResponse && core.key == null) {
-            "Reader request signing and session encryption belong to the external reader"
+        if (core.sessionId != null) throw ClientRequestException("External-reader sessions always receive a new session id")
+        if (core.signedRequest || core.encryptedResponse || core.key != null) {
+            throw ClientRequestException("Reader request signing and session encryption belong to the external reader")
         }
     }
 }
@@ -48,7 +49,7 @@ data class ExternalReaderDeviceResponse(
         require(flowType == "iso_18013_5_external_reader") { "Expected iso_18013_5_external_reader flow_type" }
     }
 
-    fun parse(): MdocProximityVerifier.Submission {
+    fun parse(): MdocProximityVerifier.Submission = try {
         // Validate setup before spending time on cryptography or storing a session.
         ExternalReaderFlowSetup(core)
         val parsedHandover = if (handover == JsonPrimitive("qr")) MdocSessionHandover.Qr else {
@@ -59,9 +60,15 @@ data class ExternalReaderDeviceResponse(
                 nfc.handoverRequest?.let { ByteString(Base64.decode(it)) },
             )
         }
-        return MdocProximityVerifier.parse(
+        MdocProximityVerifier.parse(
             Base64.decode(deviceResponse), Base64.decode(deviceEngagement), Base64.decode(eReaderKey), parsedHandover,
         )
+    } catch (e: ClientRequestException) {
+        throw e
+    } catch (e: MdocProximityVerifier.PrivateReaderKeyException) {
+        throw ClientRequestException("eReaderKey must contain public key material only", e)
+    } catch (e: IllegalArgumentException) {
+        throw ClientRequestException("Malformed reader submission", e)
     }
 }
 

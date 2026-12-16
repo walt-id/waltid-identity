@@ -272,25 +272,4 @@ class CredentialOfferService(
             else -> Clock.System.now().plus(expiresInSeconds.seconds)
         }
 
-    private fun JsonObject.mergeCredentialDataOverride(override: JsonObject?): JsonObject =
-        override?.let { mergeCredentialDataPatch(it) } ?: this
-
-    private fun JsonObject.mergeCredentialDataPatch(patch: JsonObject): JsonObject =
-        JsonObject(
-            toMutableMap().apply {
-                patch.forEach { (key, patchValue) ->
-                    this[key] = mergeCredentialDataValue(this[key], patchValue)
-                }
-            }
-        )
-
-    private fun mergeCredentialDataValue(
-        configuredValue: JsonElement?,
-        patchValue: JsonElement,
-    ): JsonElement =
-        if (configuredValue is JsonObject && patchValue is JsonObject) {
-            configuredValue.mergeCredentialDataPatch(patchValue)
-        } else {
-            patchValue
-        }
 }

@@ -176,7 +176,7 @@ kotlinx-browser = "0.5.0"
 # renovate: datasource=npm depName=canonicalize
 canonicalize-npm = "2.1.0"
 # renovate: datasource=npm depName=uuid
-uuid-npm = "9.0.1"
+uuid-npm = "11.1.1"
 hoplite = "2.9.0"
 typesafe-config = "1.4.9"
 playwright = "1.65.1"
@@ -195,13 +195,14 @@ sqlite-wallet = "3.54.1.0"
 hikaricp-wallet = "6.3.3"
 mockk-wallet = "1.14.12"
 sqlite-migration = "3.54.1.0"
-postgres-migration = "42.7.3"
+postgres-migration = "42.7.14"
 # The unmaintained standalone service needs its build and wallet integration restored before migration.
 kotlin-web3login = "2.0.0"
 ktor-web3login = "3.3.3"
 nftkit-web3login = "1.2311291144.0"
 
 [libraries]
+kuri = { module = "org.dexpace:kuri", version = "0.1.0" }
 swagger-ui = { module = "org.webjars:swagger-ui", version = "5.36.0" }
 google-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 google-play-services-base = { module = "com.google.android.gms:play-services-base", version = "18.11.1" }

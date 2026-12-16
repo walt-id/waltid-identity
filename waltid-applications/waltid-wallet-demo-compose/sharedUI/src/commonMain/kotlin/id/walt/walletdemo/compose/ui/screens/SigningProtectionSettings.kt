@@ -37,7 +37,7 @@ internal fun SigningProtectionSettings(
         Text("Signing protection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Current: ${current?.title() ?: "Unavailable"}", style = MaterialTheme.typography.bodyLarge)
         Text(
-            "Changing signing protection creates a new wallet key and DID.",
+            "Changing signing protection creates a new wallet key.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

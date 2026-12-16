@@ -12,6 +12,7 @@ import id.walt.openid4vp.conformance.testplans.runner.req.TestPlanConfiguration
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.UrlConfig
+import id.walt.verifier2.data.Verification2Session.DefinedVerificationPolicies
 import id.walt.verifier2.data.Verification2Session.VerificationSessionRedirects
 import io.ktor.http.Url
 import kotlinx.serialization.json.Json
@@ -118,7 +119,7 @@ class Oid4vpVerifierVariantPlan(
             core = GeneralFlowConfig(
                 dcqlQuery = Json.decodeFromString(dcqlQuery),
                 policies = if (executionMode == ConformanceExecutionMode.FULL_PLAN) ConformanceVerifierPolicies.fullPlan()
-                else ConformanceVerifierPolicies.withoutMdocIssuerAuth(),
+                else DefinedVerificationPolicies(),
 
                 signedRequest = variant.signedRequest,
                 encryptedResponse = variant.encryptedResponse,

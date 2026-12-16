@@ -45,7 +45,8 @@ object X5cTrustAnchors {
     /** Whether [certificate] is an X.509 certificate in PEM or base64-encoded DER. */
     fun isParsable(certificate: String): Boolean = runCatching { parseCertificate(certificate) }.isSuccess
 
-    private fun parseCertificate(value: String): X509Certificate {
+    /** Parse a caller-configured trust certificate in either supported representation. */
+    fun parseCertificate(value: String): X509Certificate {
         val trimmed = value.trim()
         return if (trimmed.startsWith("-----BEGIN")) {
             X509CertificateUtil.parseCertificatePem(trimmed)

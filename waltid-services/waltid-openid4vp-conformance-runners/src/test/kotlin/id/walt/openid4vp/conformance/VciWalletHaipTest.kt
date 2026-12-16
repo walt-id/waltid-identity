@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance
 
 import com.nimbusds.jose.jwk.ECKey
+import id.walt.certificate.x509.extension.QcStatementsExtension
 import id.walt.openid4vp.conformance.testplans.keys.ClientAttestationTestAuthority
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletHaip
 import kotlinx.coroutines.runBlocking
@@ -14,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class VciWalletHaipTest {
@@ -44,7 +46,8 @@ class VciWalletHaipTest {
         leaf.checkValidity()
         assertEquals(key.toECPublicKey(), leaf.publicKey)
         assertTrue(leaf.keyUsage[0])
-        assertTrue("1.0.18013.5.1.2" in leaf.extendedKeyUsage)
+        assertEquals(-1, leaf.basicConstraints)
+        assertNotNull(leaf.getExtensionValue(QcStatementsExtension.OID), "Expected the ETSI PID signing certificate")
     }
 
     @Test

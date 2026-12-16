@@ -15,6 +15,17 @@ import kotlin.test.assertTrue
 class DemoTestBackendContractTest {
 
     @Test
+    fun optionalBirthDateQueryUsesTheDemoPidClaimName() {
+        val query = DemoTestBackend.optionalBirthDatePresentationScenario.verifierCredentialQuery
+        val claim = query.getValue("claims").jsonArray.map { it.jsonObject }
+            .single { it["id"]?.jsonPrimitive?.content == "birthdate" }
+        assertEquals("birthdate", claim.getValue("path").jsonArray.single().jsonPrimitive.content)
+        assertEquals(listOf(listOf("given_name", "family_name"), listOf("given_name", "family_name", "birthdate")),
+            query.getValue("claim_sets").jsonArray.map { set -> set.jsonArray.map { it.jsonPrimitive.content } })
+    }
+
+
+    @Test
     fun scheduledAndRecurringVectorsKeepExactNumbersAndRefreshDates() {
         val now = Instant.parse("2026-11-06T12:00:00Z")
         val scheduled = DemoPayment.SCHEDULED.payload(now)
