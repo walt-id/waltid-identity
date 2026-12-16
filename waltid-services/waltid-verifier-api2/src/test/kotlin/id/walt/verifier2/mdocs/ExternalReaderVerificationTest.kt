@@ -339,28 +339,38 @@ class ExternalReaderVerificationTest {
             val policyUrl = webhook.policyEndpoint { call ->
                 call.use {
                     val id = requireNotNull(it.requestHeaders.getFirst("X-Verification-Session-Id"))
-                    val denial = buildJsonObject { put("reason", "review_required"); put("reference", id) }.toString().encodeToByteArray()
+                    val denial = buildJsonObject {
+                        put("reason", "review_required")
+                        put("reference", id)
+                        if (it.requestURI.rawQuery == "expanded") repeat(80) { index -> put("note_$index", "x".repeat(900)) }
+                    }.toString().encodeToByteArray()
                     it.responseHeaders.set("Content-Type", "application/json")
                     it.sendResponseHeaders(403, denial.size.toLong())
                     it.responseBody.write(denial)
                 }
             }
-            val policyRequest = request.copy(core = GeneralFlowConfig(
-                policies = Verification2Session.DefinedVerificationPolicies(
-                    vc_policies = VCPolicyList(listOf(WebhookPolicy(policyUrl))),
-                ), notifications = webhook.notifications(),
-            ))
-            val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(policyRequest) }
-            assertEquals(HttpStatusCode.OK, response.status)
-            val session = response.body<Verification2Session>()
-            assertEquals(VerificationSessionStatus.FAILED, session.status)
-            assertTrue(!assertNotNull(session.policyResults).overallSuccess)
-            webhook.assertReceivedInOrder(session.id, listOf(SessionEvent.credential_policy_results_available))
-            val callback = Json.decodeFromJsonElement(Verification2Session.serializer(), webhook.awaitEvents(session.id).single().session)
-            val denial = callback.policyResults!!.vcPolicies.single { it.policy is WebhookPolicy }
-            assertEquals("review_required", denial.error)
-            assertEquals(buildJsonObject { put("reason", "review_required"); put("reference", session.id) }, denial.result)
-            assertNull(session.policyResults!!.vcPolicies.single { it.policy is WebhookPolicy }.result)
+            for (expanded in listOf(false, true)) {
+                val policyRequest = request.copy(core = GeneralFlowConfig(
+                    policies = Verification2Session.DefinedVerificationPolicies(
+                        vc_policies = VCPolicyList(listOf(WebhookPolicy(if (expanded) "$policyUrl?expanded" else policyUrl))),
+                    ), notifications = webhook.notifications(),
+                ))
+                val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(policyRequest) }
+                assertEquals(HttpStatusCode.OK, response.status)
+                val session = response.body<Verification2Session>()
+                assertEquals(VerificationSessionStatus.FAILED, session.status)
+                assertTrue(!assertNotNull(session.policyResults).overallSuccess)
+                webhook.assertReceivedInOrder(session.id, listOf(SessionEvent.credential_policy_results_available))
+                val callback = Json.decodeFromJsonElement(Verification2Session.serializer(), webhook.awaitEvents(session.id).single().session)
+                val denial = callback.policyResults!!.vcPolicies.single { it.policy is WebhookPolicy }
+                assertEquals("review_required", denial.error)
+                assertEquals(expanded, denial.resultTruncated)
+                if (expanded) assertNull(denial.result)
+                else assertEquals(buildJsonObject { put("reason", "review_required"); put("reference", session.id) }, denial.result)
+                val publicEntry = session.policyResults!!.vcPolicies.single { it.policy is WebhookPolicy }
+                assertFalse(publicEntry.resultTruncated)
+                assertNull(publicEntry.result)
+            }
         }
     }
 

@@ -27,8 +27,7 @@ import id.walt.verifier2.data.effectiveRetentionDate
 import id.walt.verifier2.handlers.vpresponse.Verifier2SessionCredentialPolicyValidation
 import id.walt.verifier2.verification.DcqlFulfillmentChecker
 import id.walt.verifier2.verification2.PresentationVerificationEngine
-import id.walt.verifier2.verification2.Verifier2PolicyResults
-import id.walt.verifier2.verification2.boundedForStorage
+import id.walt.verifier2.verification2.forStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToByteArray
@@ -146,11 +145,7 @@ object ExternalReaderVerification {
         val credentialResults = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
             policies, session.presentedCredentials!!, policyContext.withVerificationSessionId(session.id),
         )
-        val results = Verifier2PolicyResults(
-            vpPolicies = vpResults,
-            vcPolicies = credentialResults.vcPolicies.map { it.boundedForStorage() },
-            specificVcPolicies = credentialResults.specificVcPolicies.mapValues { (_, values) -> values.map { it.boundedForStorage() } },
-        )
+        val results = credentialResults.forStorage(vpResults)
         val queryFailure = query?.let {
             PresentationVerificationEngine.matchCredentialsToQueries(
                 it, credentialsByQuery, matchClaims = setup.core.dcqlQuery != null, enforceMdocDisclosure = false,

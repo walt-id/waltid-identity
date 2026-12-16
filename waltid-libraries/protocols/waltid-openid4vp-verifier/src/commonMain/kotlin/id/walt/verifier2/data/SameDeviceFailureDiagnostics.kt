@@ -7,7 +7,7 @@ import id.walt.verifier2.verification2.Verifier2PolicyResults
 
 /** Only a policy endpoint's explicit JSON denial is intended for its relying party. */
 private fun CredentialPolicyResult.webhookDenial(includeWebhookDenials: Boolean): CredentialPolicyResult? =
-    if (includeWebhookDenials && !success && policy is WebhookPolicy && result != null)
+    if (includeWebhookDenials && !success && policy is WebhookPolicy && (result != null || resultTruncated))
         copy(policy = policy.publicView())
     else null
 
@@ -15,6 +15,7 @@ private fun CredentialPolicyResult.webhookDenial(includeWebhookDenials: Boolean)
 internal fun CredentialPolicyResult.diagnosticView(includeWebhookDenials: Boolean = false) = webhookDenial(includeWebhookDenials) ?: copy(
     policy = policy.publicView(),
     result = null,
+    resultTruncated = false,
     error = if (success) null else "Policy '${policy.id}' failed.",
 )
 
@@ -59,6 +60,7 @@ internal fun Map<String, Map<String, VPPolicy2.PolicyRunResult>>.publicPolicyRes
 
 internal fun CredentialPolicyResult.publicPolicyResult(includeWebhookDenials: Boolean = false) = webhookDenial(includeWebhookDenials) ?: copy(
     result = result.takeIf { success },
+    resultTruncated = false,
     policy = policy.publicView(),
     error = when {
         success -> null
