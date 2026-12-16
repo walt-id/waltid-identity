@@ -107,19 +107,19 @@ final class BatchIssuanceE2ETests: XCTestCase {
                 XCTAssertTrue(element.exists && element.isHittable, app.debugDescription)
             }
             scrollTo(card)
-            card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            card.tapAfterScrolling()
             let current = app.descendants(matching: .any)["history.credential." + cardID].firstMatch
             XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
             let claims = app.buttons["wallet.claimGroup.Credential_data"]
             if claims.exists && claims.value as? String == "Expanded" {
                 scrollTo(claims)
-                claims.tap()
+                claims.tapAfterScrolling()
                 let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Collapsed"), object: claims)
                 XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed, app.debugDescription)
             }
             let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
             scrollTo(technical)
-            technical.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            technical.tapAfterScrolling()
             let technicalPage = app.descendants(matching: .any)["history.technical." + cardID].firstMatch
             XCTAssertTrue(technicalPage.waitForExistence(timeout: 10), app.debugDescription)
             if identifier == storedIDs.sorted().first {
