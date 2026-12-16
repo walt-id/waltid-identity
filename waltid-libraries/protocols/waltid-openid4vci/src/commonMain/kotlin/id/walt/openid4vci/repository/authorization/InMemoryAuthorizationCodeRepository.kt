@@ -25,7 +25,9 @@ open class InMemoryAuthorizationCodeRepository(
                     nextCleanup = now + 1.minutes
                 }
                 if (records[key]?.let { it.retainUntil > now } == true) throw DuplicateCodeException()
-            } else if (records[key] != expected || expected.retainUntil <= now) {
+            } else if (records[key] != expected ||
+                (expected.retainUntil <= now && grant.state != AuthorizationGrantState.REVOKED)
+            ) {
                 return@synchronized false
             }
             records[key] = grant

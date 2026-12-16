@@ -252,9 +252,10 @@ class AuthorizationCodeTokenEndpoint(
 
     private suspend fun consumeCode(id: String, binding: AuthorizationGrantBinding?): AuthorizationCodeRecord? {
         var current = codeRepository.get(id) ?: return null
-        while (current.retainUntil > codeConfig.clock.now()) {
+        while (true) {
             when (current.state) {
                 AuthorizationGrantState.PENDING -> {
+                    if (current.retainUntil <= codeConfig.clock.now()) return null
                     val codeDeadline = binding?.let { codeConfig.claimDeadline(current.record) }
                     if (codeDeadline != null && codeDeadline < current.retainUntil) {
                         // A shorter issuer policy must be visible to the store before a claim can win.
@@ -280,7 +281,6 @@ class AuthorizationCodeTokenEndpoint(
             if (latest.revision == current.revision) return null
             current = latest
         }
-        return null
     }
 
     private suspend fun activate(id: String, retainUntil: Instant): Boolean {

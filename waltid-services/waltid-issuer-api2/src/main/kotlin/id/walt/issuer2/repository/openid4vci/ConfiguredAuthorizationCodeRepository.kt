@@ -5,6 +5,7 @@ import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.crypto.utils.ShaUtils
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantState
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import kotlinx.serialization.json.Json
 import kotlin.time.Duration.Companion.minutes
@@ -25,7 +26,8 @@ class ConfiguredAuthorizationCodeRepository internal constructor(
 
     override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
         require(grant.isNextRevisionOf(expected))
-        val saved = records.compareAndSetUntil(grant.id, expected, grant, expected?.retainUntil, grant.retainUntil)
+        val writeDeadline = if (grant.state == AuthorizationGrantState.REVOKED) null else expected?.retainUntil
+        val saved = records.compareAndSetUntil(grant.id, expected, grant, writeDeadline, grant.retainUntil)
         if (!saved && expected == null) throw DuplicateCodeException()
         return saved
     }

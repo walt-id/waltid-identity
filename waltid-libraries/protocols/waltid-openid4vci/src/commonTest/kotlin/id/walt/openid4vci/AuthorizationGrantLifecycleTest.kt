@@ -267,7 +267,12 @@ class AuthorizationGrantLifecycleTest {
             val code = provider.authorize()
             val winner = async { provider.exchange(code) }
             saving.await()
-            val repeat = provider.exchange(code, if (matching) "wallet-key" else "different-key")
+            val claim = assertNotNull(config.authorizationCodeRepository.get(AuthorizationGrant.idFor(code)))
+            val replica = buildOAuth2Provider(createTestConfig().copy(
+                authorizationCodeRepository = config.authorizationCodeRepository,
+                authorizationCodeConfig = AuthorizationCodeConfig(object : Clock { override fun now() = claim.retainUntil }),
+            ))
+            val repeat = replica.exchange(code, if (matching) "wallet-key" else "different-key")
             assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(repeat).error.error)
             finish.complete(Unit)
             if (matching) assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(winner.await()).error.error)
@@ -358,6 +363,56 @@ class AuthorizationGrantLifecycleTest {
         val missing = assertIs<DeferredCredentialRequestResult.OAuthFailure>(poll("tracked")).error
         assertEquals("invalid_token", missing.error)
         assertEquals(401, provider.writeDeferredCredentialError(missing).status)
+    }
+
+    @Test
+    fun matchingReplayAtProviderDeadlineRevokesAcrossReplicas() = runTest {
+        verifyReplayAtRetentionBoundary(advanceStore = false)
+    }
+
+    @Test
+    fun matchingReplayAtStoreDeadlineRevokesForSlowerProvider() = runTest {
+        verifyReplayAtRetentionBoundary(advanceStore = true)
+    }
+
+    private suspend fun verifyReplayAtRetentionBoundary(advanceStore: Boolean) {
+        val start = Clock.System.now()
+        var replayTime = start
+        var storeTime = start
+        val repository = InMemoryAuthorizationCodeRepository(storeClock = object : Clock { override fun now() = storeTime })
+        val issuer = object : AccessTokenIssuer {
+            override suspend fun issue(claims: Map<String, Any?>) = claims.getValue(AuthorizationGrant.TOKEN_CLAIM) as String
+        }
+        val verifier = object : AccessTokenVerifier {
+            override suspend fun verify(token: String, expectedIssuer: String?, expectedAudience: String?) =
+                buildJsonObject { put(AuthorizationGrant.TOKEN_CLAIM, token) }
+        }
+        val config = createTestConfig(accessTokenIssuer = issuer, accessTokenVerifier = verifier).copy(
+            authorizationCodeRepository = repository,
+            authorizationCodeConfig = AuthorizationCodeConfig(object : Clock { override fun now() = start }),
+        )
+        val slow = buildOAuth2Provider(config)
+        val replica = buildOAuth2Provider(createTestConfig(accessTokenIssuer = issuer, accessTokenVerifier = verifier).copy(
+            authorizationCodeRepository = repository,
+            authorizationCodeConfig = AuthorizationCodeConfig(object : Clock { override fun now() = replayTime }),
+        ))
+        val code = slow.authorize()
+        val original = assertIs<AccessTokenResponseResult.Success>(slow.exchange(code, null)).response.accessToken
+        val sibling = assertIs<AccessTokenResponseResult.Success>(slow.exchange(slow.authorize(), null)).response.accessToken
+        val deadline = assertNotNull(repository.get(AuthorizationGrant.idFor(code))).retainUntil
+        if (advanceStore) storeTime = deadline else replayTime = deadline
+        suspend fun poll(token: String) = slow.createDeferredCredentialRequest(
+            mapOf("transaction_id" to listOf("transaction")), ProtectedResourceAccessTokenContext(
+                AccessTokenAuthorization(AccessTokenAuthorizationScheme.BEARER, token), expectedIssuer = "issuer",
+            ),
+        )
+        assertIs<DeferredCredentialRequestResult.Success>(poll(original))
+        assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(replica.exchange(code, null)).error.error)
+        assertEquals(AuthorizationGrantState.REVOKED, repository.get(AuthorizationGrant.idFor(code))?.state)
+        val error = assertIs<DeferredCredentialRequestResult.OAuthFailure>(poll(original)).error
+        assertEquals("invalid_token", error.error)
+        assertEquals(401, slow.writeDeferredCredentialError(error).status)
+        assertIs<DeferredCredentialRequestResult.Success>(poll(sibling))
     }
 
     @Test
