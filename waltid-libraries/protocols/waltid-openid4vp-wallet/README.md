@@ -395,6 +395,10 @@ clientIdTrust.copy(
 
 DID and pre-registered clients require the wallet-controlled `subjects` mapping. For authenticated X.509 requests, the wallet otherwise uses `organizationIdentifier` (or `serialNumber`) from the access certificate and checks the registered name against its CN. Trust is never taken from the request itself.
 
+OpenID4VP accepts the base64url-wrapped registration JWT and the direct compact JWT. Unsigned URL and DC API requests reject supplied registrations.
+
 A registration's `credential_ids` must reference existing queries. Every query must be covered, including optional alternatives; overlapping registrations must each authorize their declared scope. Whole-credential requests cannot bypass attribute permissions.
 
-The default status checker supports an HTTPS IETF JWT status list signed by the registrar key. It uses the shared bounded transport and requires status zero. Applications can supply `checkStatus` for other authorized signer arrangements. Invalid registration or permissions return 400 through the API; temporary status retrieval failures return 503. Unsigned requests cannot borrow a registration certificate.
+Platform origin, registrar trust, permissions and full query coverage are checked before any status lookup. Retained URL and DC API previews expire with the registration or its signing certificates; submission and retries recheck that deadline before signing and delivery.
+
+The default status checker supports an HTTPS IETF JWT status list signed by the registrar key. It uses the shared bounded transport and requires status zero. Applications can supply `checkStatus` for other authorized signer arrangements. Invalid registration or permissions return 400 through the API; temporary status retrieval failures return 503. Malformed registrar PEM anchors are rejected when configuration is loaded.
