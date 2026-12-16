@@ -1,0 +1,35 @@
+package id.waltid.openid4vp.wallet.presentation
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+class RegistrationDeadlineTest {
+    @Test
+    fun `the retained deadline is exclusive and preserves the host review guard`() = runTest {
+        val expiresAt = Instant.fromEpochSeconds(1_800_000_000)
+        var now = expiresAt - 1.seconds
+        val clock = object : Clock { override fun now(): Instant = now }
+        var hostChecks = 0
+        withContext(PresentationReviewGuard { hostChecks++ }) {
+            assertEquals("presentation", withRegistrationValidity(expiresAt, clock) { "presentation" })
+            val checked = hostChecks
+            assertFailsWith<IllegalArgumentException> {
+                withRegistrationValidity(expiresAt, clock) {
+                    now = expiresAt
+                    requireCurrentPresentationReview()
+                    error("No signature may be produced at the deadline")
+                }
+            }
+            assertEquals(true, hostChecks > checked)
+            assertFailsWith<IllegalArgumentException> {
+                withRegistrationValidity(expiresAt, clock) { error("An expired retry must fail before signing") }
+            }
+        }
+    }
+}
