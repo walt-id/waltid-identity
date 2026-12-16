@@ -4,6 +4,7 @@ import id.walt.credentials.status.EvaluatedCredentialStatus
 import id.walt.credentials.status.CheckFailure
 import id.walt.credentials.status.certificateDeadline
 import id.walt.credentials.status.CredentialStatusException
+import id.walt.credentials.status.code
 import id.walt.credentials.status.authenticateStatusList
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
