@@ -1,6 +1,9 @@
 package id.waltid.openid4vp.wallet.presentation
 
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -16,4 +19,25 @@ class PresentationReviewGuard(private val requireCurrent: suspend () -> Unit) : 
 
 internal suspend fun requireCurrentPresentationReview() {
     currentCoroutineContext()[PresentationReviewGuard]?.check()
+}
+
+/** Retain the verified deadline without refetching or replacing the reviewed request. */
+suspend fun <T> withRegistrationValidity(
+    expiresAt: Instant?,
+    clock: Clock = Clock.System,
+    block: suspend () -> T,
+): T {
+    if (expiresAt == null) return block()
+    val hostGuard = currentCoroutineContext()[PresentationReviewGuard]
+    return withContext(PresentationReviewGuard {
+        hostGuard?.check()
+        requireCurrentRegistration(expiresAt, clock.now())
+    }) {
+        requireCurrentPresentationReview()
+        block().also { requireCurrentPresentationReview() }
+    }
+}
+
+internal fun requireCurrentRegistration(expiresAt: Instant?, now: Instant) {
+    require(expiresAt == null || now < expiresAt) { "Relying-party registration expired; preview the request again" }
 }
