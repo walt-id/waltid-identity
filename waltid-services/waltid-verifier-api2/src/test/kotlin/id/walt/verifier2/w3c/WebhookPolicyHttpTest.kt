@@ -9,6 +9,7 @@ import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.events.Verifier2WebhookRecorder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
+import java.net.URLDecoder
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,6 +19,36 @@ import kotlin.test.assertNull
 
 class WebhookPolicyHttpTest {
     private data class Reply(val status: Int, val body: String, val error: String?)
+
+    @Test
+    fun providerRecoversCustomSessionIdsFromFixedEndpoint() {
+        val examples = mapOf(
+            "ref-12" to "ref-12",
+            "審査-6" to "%E5%AF%A9%E6%9F%BB-6",
+            " ref-12" to "%20ref-12",
+            "ref+12" to "ref%2B12",
+        )
+        Verifier2WebhookRecorder().start().use { recorder ->
+            val received = ConcurrentLinkedQueue<String>()
+            val url = recorder.policyEndpoint { exchange ->
+                exchange.use {
+                    received.add(it.requestHeaders.getValue("X-Verification-Session-Id").single())
+                    it.responseHeaders.set("Content-Type", "application/json")
+                    it.sendResponseHeaders(200, 2)
+                    it.responseBody.write("{}".encodeToByteArray())
+                }
+            }
+            val policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(WebhookPolicy(url))))
+            runW3cPolicyHttpCases(examples.map { (id, expectedHeader) ->
+                W3cPolicyHttpCase("session ID '$id'", true, policies, sessionId = id) { session ->
+                    val header = received.remove()
+                    assertEquals(expectedHeader, header)
+                    assertEquals(id, URLDecoder.decode(header, Charsets.UTF_8))
+                    assertEquals(id, session.id)
+                }
+            })
+        }
+    }
 
     @Test
     fun fixedPolicyEndpointReceivesSessionIdAndReportsJsonDenialsToCallback() {

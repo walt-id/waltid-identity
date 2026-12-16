@@ -10,6 +10,7 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -57,7 +58,7 @@ data class WebhookPolicy(
                 method = web.dataFetcherConfiguration.request?.method?.ktorHttpMethod ?: HttpMethod.Post
                 contentType(ContentType.Application.Json)
                 context.getService<String>(PolicyServiceKey.VERIFICATION_SESSION_ID)?.let {
-                    headers["X-Verification-Session-Id"] = it
+                    headers["X-Verification-Session-Id"] = it.encodeURLParameter()
                 }
                 setBody(credential)
             }

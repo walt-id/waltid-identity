@@ -73,6 +73,7 @@ internal data class W3cPolicyHttpCase(
     val notBeforeOffset: Long? = -10,
     val expirationOffset: Long? = 3600,
     val sameDevice: Boolean = false,
+    val sessionId: String? = null,
     val checkSession: ((Verification2Session) -> Unit)? = null,
 )
 
@@ -117,6 +118,7 @@ internal fun runW3cPolicyHttpCases(cases: List<W3cPolicyHttpCase>, port: Int = 0
         try {
             for (case in cases) testAndReturn(case.name) {
                 val core = GeneralFlowConfig(
+                    sessionId = case.sessionId,
                     dcqlQuery = DcqlQuery(listOf(CredentialQuery("credential", CredentialFormat.JWT_VC_JSON,
                         meta = JwtVcJsonMeta(typeValues = listOf(listOf("VerifiableCredential")))))),
                     policies = case.policies, notifications = webhook?.notifications(),

@@ -26,8 +26,8 @@ object VerificationSessionCreateOpenApi {
             
             **Important Notes:**
             - Returns both bootstrap and full authorization request URLs for wallet interaction
-            - The webhook VC policy sends the credential body and the X-Verification-Session-Id header to its configured URL.
-            - A non-2xx JSON policy response is reported in the configured session callback's policy results and violations.
+            - The webhook VC policy sends the credential body and a UTF-8 percent-encoded X-Verification-Session-Id header to its configured URL. Decode the ID once.
+            - A non-2xx JSON policy response is reported in the configured session callback's matching policy result. The denial also appears in failure.violations when failure.type is vc_policy_violations.
             - Supports multiple verification policies including signature, revocation, status list, and VICAL validation
             - DCQL query allows requesting specific claims from credentials using JSON path notation
             - Sessions expire after 10 minutes if unused and are retained for 10 years by default
