@@ -1852,6 +1852,7 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceRequest {
 }
 
 public abstract class id/walt/wallet2/mobile/issuance/IssuanceSession {
+	public final fun bindingRequirement (Lid/walt/wallet2/handlers/WalletIssuanceCredentialPreview;)Lid/walt/wallet2/handlers/IssuanceBindingRequirement;
 	public final fun getAcceptedCredentials ()Ljava/util/List;
 	public final fun getAuthorizationServer ()Ljava/lang/String;
 	public final fun getBatchSize ()Ljava/lang/Integer;
@@ -2023,6 +2024,10 @@ public final class id/walt/wallet2/mobile/migration/MigrationDisposition$Compani
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class id/walt/wallet2/mobile/migration/MigrationDocumentKt {
+	public static final fun validExportPassphrase (Ljava/lang/String;)Z
+}
+
 public final class id/walt/wallet2/mobile/migration/MigrationExportReview {
 	public final fun export (Ljava/util/Set;[CLkotlinx/io/Sink;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun export$default (Lid/walt/wallet2/mobile/migration/MigrationExportReview;Ljava/util/Set;[CLkotlinx/io/Sink;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -2075,11 +2080,17 @@ public final class id/walt/wallet2/mobile/migration/MigrationItem {
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Lid/walt/wallet2/mobile/migration/MigrationAction;
+	public final fun component5 ()Ljava/lang/Long;
+	public final fun component6 ()Ljava/lang/Long;
+	public final fun component7 ()Ljava/lang/Integer;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAction ()Lid/walt/wallet2/mobile/migration/MigrationAction;
 	public final fun getCredentialType ()Ljava/lang/String;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getIssuer ()Ljava/lang/String;
+	public final fun getReviewNumber ()Ljava/lang/Integer;
+	public final fun getValidFrom ()Ljava/lang/Long;
+	public final fun getValidUntil ()Ljava/lang/Long;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -2143,6 +2154,7 @@ public final class id/walt/wallet2/mobile/migration/MigrationReissuanceStep$Revi
 }
 
 public final class id/walt/wallet2/mobile/migration/MigrationReissuanceStep$Unavailable : id/walt/wallet2/mobile/migration/MigrationReissuanceStep {
+	public final fun getCanPostpone ()Z
 	public final fun getItem ()Lid/walt/wallet2/mobile/migration/MigrationItem;
 }
 
@@ -2157,6 +2169,7 @@ public final class id/walt/wallet2/mobile/migration/MigrationRestore {
 	public final fun getId ()Ljava/lang/String;
 	public final fun getItems ()Ljava/util/List;
 	public final fun nextReissuance (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun postponeUnavailable (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class id/walt/wallet2/mobile/persistence/DatabaseKeySource {

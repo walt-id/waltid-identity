@@ -1,6 +1,12 @@
 import Foundation
 import WalletSDK
 
+struct DeliveryResult: Sendable {
+    let id: DeferredIssuanceID
+    let saved: [String]
+    let complete: Bool
+}
+
 struct ReviewedIssuanceOffer: Sendable {
     let id: IssuanceSessionID
     let offer: IssuanceOfferPreview
@@ -38,6 +44,7 @@ protocol WalletClient {
     func credentialSummaries() async throws -> [CredentialSummary]
     func credential(id: String) async throws -> Credential?
     func listDeferredIssuance() async throws -> [DeferredCredential]
+    func deliveryResults(_ sessionID: IssuanceSessionID) async throws -> [DeliveryResult]
     func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState
     func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer
     func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest
@@ -56,6 +63,7 @@ protocol WalletClient {
 }
 
 extension WalletClient {
+    func deliveryResults(_ sessionID: IssuanceSessionID) async throws -> [DeliveryResult] { [] }
     func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState { .unavailable }
     func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? { nil }
     func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
@@ -155,6 +163,12 @@ final class SDKWalletClient: WalletClient {
     func credential(id: String) async throws -> Credential? { try await wallet().credential(id: id) }
 
     func listDeferredIssuance() async throws -> [DeferredCredential] { try await wallet().listDeferredIssuance() }
+    func deliveryResults(_ sessionID: IssuanceSessionID) async throws -> [DeliveryResult] {
+        try await wallet().recentIssuanceResults(sessionID: sessionID).compactMap { receipt in
+            guard let id = receipt.deliveryID else { return nil }
+            return DeliveryResult(id: id, saved: receipt.storedCredentialIDs, complete: receipt.status == .stored)
+        }
+    }
     func issuanceReviewState(sessionID: IssuanceSessionID) async throws -> IssuanceReviewState {
         try await wallet().issuanceReviewState(sessionID: sessionID)
     }

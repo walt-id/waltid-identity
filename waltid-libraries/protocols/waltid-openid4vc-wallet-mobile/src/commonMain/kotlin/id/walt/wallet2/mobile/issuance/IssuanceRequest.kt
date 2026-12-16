@@ -117,7 +117,8 @@ public sealed interface IssuanceHolders {
 
     /**
      * Creates distinct platform keys inside acceptance, using the active signing identity's
-     * authorization policy. This option requires a general-purpose issuance request.
+     * authorization policy. This option requires a general-purpose issuance request. For DID binding,
+     * supply [Existing] keys with matching DIDs instead.
      * Repeating this choice on an accepted offer reuses those keys. Start another offer for fresh keys.
      *
      * @constructor Request at least one instance. The wallet creates the keys during acceptance.

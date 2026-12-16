@@ -3,6 +3,7 @@ package id.walt.credentials.status
 import kotlinx.coroutines.CancellationException
 import id.walt.policies2.vc.policies.status.StatusListContent
 import id.walt.policies2.vc.policies.status.runStatusCheck
+import id.walt.webdatafetching.webDataUrlPolicyRevision
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.api.SendingRequest
 import io.ktor.client.plugins.api.createClientPlugin
@@ -93,8 +94,15 @@ internal enum class StatusListRepresentation(val accept: String) {
     VC_JWT("application/vc+jwt"),
 }
 
-/** Negotiated bytes and their validators belong to both the endpoint and the requested representation. */
-internal data class StatusListRequest(val uri: String, val representation: StatusListRepresentation)
+/** Cached bytes, validators and shared requests belong to the URL policy that admitted them. */
+internal data class StatusListRequest(
+    val uri: String,
+    val representation: StatusListRepresentation,
+    private val urlPolicyRevision: String? = null,
+)
+
+internal fun HttpClient.statusListRequest(uri: String, representation: StatusListRepresentation) =
+    StatusListRequest(uri, representation, webDataUrlPolicyRevision)
 
 /**
  * One instance belongs to one wallet/trust partition. Byte reuse never implies signer authorization.

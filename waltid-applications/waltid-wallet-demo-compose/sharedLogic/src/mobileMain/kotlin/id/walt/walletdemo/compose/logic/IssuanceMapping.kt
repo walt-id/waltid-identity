@@ -79,12 +79,19 @@ fun WalletIssuanceReviewState.toDemoReviewState(): IssuanceReviewState = when (t
     WalletIssuanceReviewState.UNAVAILABLE -> IssuanceReviewState.Unavailable
 }
 
+suspend fun id.walt.wallet2.mobile.Wallet.deliveryResults(sessionId: String): List<WalletDemoDeliveryResult> =
+    recentIssuanceResults(id.walt.wallet2.mobile.issuance.IssuanceSessionId(sessionId)).mapNotNull { result ->
+        result.deliveryId?.let {
+            WalletDemoDeliveryResult(it, result.storedCredentialIds, result.status == id.walt.wallet2.handlers.IssuanceReceiptStatus.STORED)
+        }
+    }
+
 fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
     when (this) {
         is WalletIssuanceOutcome.Stored -> WalletDemoIssuanceOutcome.Stored(credentialIds)
         is WalletIssuanceOutcome.Deferred -> WalletDemoIssuanceOutcome.Deferred(
             storedCredentialIds = storedCredentialIds,
-            credentials = credentials.map { it.toDemoDeferredCredential() },
+            credentials = credentials.map { it.toDemoDeferredCredential().copy(sessionId = sessionId) },
         )
         is WalletIssuanceOutcome.Cancelled -> WalletDemoIssuanceOutcome.Cancelled
         is WalletIssuanceOutcome.Failed -> WalletDemoIssuanceOutcome.Failed(
@@ -94,7 +101,7 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
                 else -> error.message
             },
             storedCredentialIds = storedCredentialIds,
-            deferredCredentials = deferredCredentials.map { it.toDemoDeferredCredential() },
+            deferredCredentials = deferredCredentials.map { it.toDemoDeferredCredential().copy(sessionId = sessionId.takeIf(String::isNotBlank)) },
             failedTargetCount = if (failure == null) 0 else 1,
             notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
             retry = when (retry) {
@@ -132,6 +139,8 @@ fun WalletIssuanceContinuation.toDemoDeferredCredential() = WalletDemoDeferredCr
         WalletIssuanceContinuationStatus.STORAGE_OUTCOME_UNCERTAIN -> WalletDemoContinuationStatus.StorageOutcomeUncertain
     },
     displayMetadataJson = displayMetadataJson,
+    sessionId = retention?.sessionId,
+    persisted = retention?.persisted,
 )
 
 private fun WalletIssuanceTransactionCode.toDemoRequirement(): WalletDemoTransactionCodeRequirement =

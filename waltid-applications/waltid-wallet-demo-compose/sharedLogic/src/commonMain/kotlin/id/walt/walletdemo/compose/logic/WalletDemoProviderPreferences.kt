@@ -123,6 +123,9 @@ class WalletDemoProviderPreferences internal constructor(
         if (record == WalletDemoProviderRecord.Resetting) throw WalletDemoProviderActionRequired.finishReset()
     }
 
+    /** Local recovery is available during provider repair, but cannot race a wallet reset. */
+    fun checkWalletAccess() = requireResetComplete()
+
     /** Only an explicit opt-out permits issuance without a provider. */
     fun providerForIssuance(): WalletDemoProviderDescriptor? {
         val choice = load()

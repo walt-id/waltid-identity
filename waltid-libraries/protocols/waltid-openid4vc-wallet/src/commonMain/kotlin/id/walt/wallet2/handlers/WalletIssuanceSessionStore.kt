@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * What the wallet keeps under a record key. Recompile exhaustive `when` expressions with a
- * branch for [RESULT]. A receipt cannot resume an exchange. See [WalletIssuanceSessionStore]
+ * branch for [RESULT] and [AUTHORIZATION_BINDING]. A receipt cannot resume an exchange. See [WalletIssuanceSessionStore]
  * for upgrade requirements even when receipt retention is off.
  * [WalletIssuanceSessionState] defaults to retention off. Mobile wallets enable it.
  */
@@ -18,6 +18,8 @@ enum class WalletIssuanceSessionRecordKind {
     CLIENT_ATTESTATION_FRESHNESS,
     /** Short-lived outcome and local identifiers. Never a resumable protocol request. */
     RESULT,
+    /** Private split browser claims and DPoP sender bindings. Older readers cannot decode this kind. */
+    AUTHORIZATION_BINDING,
 }
 
 /**

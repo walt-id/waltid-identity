@@ -2,7 +2,6 @@ package id.walt.credentials.status
 
 import id.walt.policies2.vc.policies.status.signature.IetfStatusListTokenClaims
 import id.walt.cose.CoseSign1
-import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.Crypto2VerificationAlgorithms
 import id.walt.credentials.formats.DigitalCredential
@@ -102,11 +101,13 @@ data class CredentialStatusResolution(
  *
  * @constructor Supply an isolated `client` with safe egress and no sensitive logging or external response
  * caching. The caller owns that client and the `scope` for shared work. `now` and `limits` bound checks and
- * freshness. `referenceAuthorizer` can require extra issuer approval. `signerAuthorizer` can admit an
- * additional signer where the profile permits it. It cannot override an explicit MSO trust point.
+ * freshness. `referenceAuthorizer` can require extra issuer approval. An ordinary `signerAuthorizer`
+ * can admit another signer where the profile permits it. With the PID revocation service policy,
+ * that service must authorize the signer even when direct trust would otherwise suffice.
+ * An explicit MSO trust point always applies.
  */
 class CredentialStatusResolver(
-    client: HttpClient,
+    private val client: HttpClient,
     scope: CoroutineScope,
     private val now: () -> Instant,
     private val limits: CredentialStatusLimits = CredentialStatusLimits(),
@@ -219,7 +220,7 @@ class CredentialStatusResolver(
                 StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> StatusListRepresentation.IDENTIFIER_LIST_CWT
                 StatusProtocol.BITSTRING_STATUS_LIST, StatusProtocol.STATUS_LIST_2021 -> StatusListRepresentation.VC_JWT
             }
-            val request = StatusListRequest(reference.entry.uri, representation)
+            val request = client.statusListRequest(reference.entry.uri, representation)
             var resource: StatusListResource? = null
             results[reference.id] = try {
                 resource = transport.fetch(request, force, session)

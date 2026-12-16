@@ -37,7 +37,8 @@ internal data class PersistedRequest(
     val tokenRequestHeaders: Map<String, String>,
     val requiredKeyPolicy: String? = null,
     val requiresKeyAttestationResolver: Boolean = false,
-    val sharedRedirect: Boolean = false,
+    // Older sharedRedirect=false also meant "unknown". Only a positive binding permits omission of iss.
+    val dedicatedAuthorizationServer: String? = null,
 )
 
 @Serializable
@@ -71,6 +72,8 @@ internal class PendingIssuanceProof(
     val storedIds: List<String>,
     val deferredIds: List<String>,
     val storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
+    /** Only this local save can release the next unrequested target. */
+    val afterDelivery: String? = null,
 )
 
 /** Exact flat shape published in 1.1.0; confined to the persistence decoder. */

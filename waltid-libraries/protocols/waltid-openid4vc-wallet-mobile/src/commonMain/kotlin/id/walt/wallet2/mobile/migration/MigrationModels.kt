@@ -71,6 +71,12 @@ public data class MigrationItem internal constructor(
     public val issuer: String?,
     /** Operation available to the destination. */
     public val action: MigrationAction,
+    /** Verified start of validity or issuance time, in Unix seconds, when supplied. */
+    public val validFrom: Long? = null,
+    /** Verified expiry in Unix seconds, when supplied. */
+    public val validUntil: Long? = null,
+    /** One-based position among items of the same type, only when needed to distinguish them. */
+    public val reviewNumber: Int? = null,
 ) {
     /** Keep review tokens, issuer names and credential identifiers out of diagnostics. */
     override fun toString(): String = "MigrationItem(action=$action)"
@@ -87,7 +93,7 @@ public class MigrationExportReview internal constructor(
 ) {
     /** Writes the selected credential values and history to a borrowed sink. The host closes and publishes it.
      * @param includeValuesFor IDs from [items] whose signed values the holder chose to transfer.
-     * @param passphrase Holder-selected passphrase for this export.
+     * @param passphrase Holder-selected passphrase of 16–128 UTF-8 bytes. See [validExportPassphrase].
      * @param destination Writable document sink supplied by the host.
      * @param includeHistory Include all retained transactions. Set to false to leave them in the source wallet only.
      */
@@ -153,6 +159,12 @@ public class MigrationRestore internal constructor(
 ) {
     /** Returns the next outstanding request for this document, including earlier selections, PID first. */
     public suspend fun nextReissuance(): MigrationReissuanceStep = wallet.nextMigrationReissuance(id)
+
+    /** With explicit consent, set aside this unavailable PID and continue the other requests. */
+    public suspend fun postponeUnavailable(itemId: String): MigrationReissuanceStep {
+        wallet.postponeMigrationItem(id, itemId)
+        return nextReissuance()
+    }
 }
 
 /** Work a host can present after the local restore commit. */
@@ -190,6 +202,8 @@ public sealed interface MigrationReissuanceStep {
     public class Unavailable internal constructor(
         /** Credential whose trusted issuer service is unavailable. */
         public val item: MigrationItem,
+        /** Whether the holder can set this PID aside to continue another selected request. */
+        public val canPostpone: Boolean,
     ) : MigrationReissuanceStep
     /** All selected work has reached a terminal disposition. */
     public data object Complete : MigrationReissuanceStep

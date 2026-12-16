@@ -135,12 +135,21 @@ public final class IOSNfcHostBridge: @unchecked Sendable {
         process: @escaping @Sendable (Data) async throws -> IOSNfcHostReply,
         deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
     ) async -> IOSNfcHostBridgePreparation {
+        await prepare(process: process, deactivate: deactivate, tryResetAfterFieldLoss: { false })
+    }
+
+    /// Continue the same prepared session only when the common router cleared an idle NFC field.
+    public func prepare(
+        process: @escaping @Sendable (Data) async throws -> IOSNfcHostReply,
+        deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void,
+        tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool
+    ) async -> IOSNfcHostBridgePreparation {
         if case let .unavailable(reason) = await capability() {
             return .unavailable(reason)
         }
         do {
             let session = try await coordinator.prepare(
-                router: ClosureNfcHostApduRouter(process: process, deactivate: deactivate)
+                router: ClosureNfcHostApduRouter(processClosure: process, deactivateClosure: deactivate, reset: tryResetAfterFieldLoss)
             )
             return .ready(session)
         } catch let failure as CardSessionNfcHostError {
@@ -180,6 +189,11 @@ public final class IOSNfcHostBridge: @unchecked Sendable {
 protocol IOSNfcHostApduRouting: Sendable {
     func process(_ command: Data) async throws -> IOSNfcHostReply
     func deactivate(reason: IOSNfcHostBridgeCloseReason) async
+    func tryResetAfterFieldLoss() async -> Bool
+}
+
+extension IOSNfcHostApduRouting {
+    func tryResetAfterFieldLoss() async -> Bool { false }
 }
 
 /// Synchronous observation prevents a background notification from overtaking stream delivery.
@@ -210,13 +224,9 @@ private struct ClosureNfcHostApduRouter: IOSNfcHostApduRouting, @unchecked Senda
     let processClosure: @Sendable (Data) async throws -> IOSNfcHostReply
     let deactivateClosure: @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
 
-    init(
-        process: @escaping @Sendable (Data) async throws -> IOSNfcHostReply,
-        deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
-    ) {
-        processClosure = process
-        deactivateClosure = deactivate
-    }
+    let reset: @Sendable () async -> Bool
+
+    func tryResetAfterFieldLoss() async -> Bool { await reset() }
 
     func process(_ command: Data) async throws -> IOSNfcHostReply {
         try await processClosure(command)

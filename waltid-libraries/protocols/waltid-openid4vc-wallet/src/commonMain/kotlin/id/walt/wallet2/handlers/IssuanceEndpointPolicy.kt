@@ -57,7 +57,7 @@ internal class IssuanceEndpointPolicy(developmentHttpOrigins: Set<String>) {
         // RFC 6749 §3.1 retains endpoint query values. Reject controls supplied by the wallet
         // or by its pushed request before appending parameters or submitting PAR.
         val reserved = setOf("response_type", "client_id", "redirect_uri", "state", "authorization_details",
-            "scope", "issuer_state", "code_challenge", "code_challenge_method", "dpop_jkt", "request", "request_uri")
+            "scope", "resource", "issuer_state", "code_challenge", "code_challenge_method", "dpop_jkt", "request", "request_uri")
         require(Url(endpoint).parameters.names().none { it.lowercase() in reserved }) {
             "Authorization endpoint query conflicts with the wallet request"
         }

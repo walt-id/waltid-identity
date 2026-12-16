@@ -19,11 +19,14 @@
 
 The built-in `OPENID4VP_WALLET_POST_TOKEN` client sends approvals and refusals by POST.
 It disables automatic retries, redirects and HTTP logging after merging global, instance
-and per-ID settings. The wallet receives the verifier's HTTP status even on failure.
+and per-ID settings. It returns the verifier's HTTP status when available, including HTTP errors.
 Destination restrictions, timeouts and response size limits still apply.
 
-A failed connection can leave delivery uncertain. Applications that supply their own
-HTTP client are responsible for its transport policy.
+In browser JS, Fetch stops at a redirect and exposes an opaque response with status `0`.
+The original HTTP status is unavailable. An opaque redirect or lost response can leave the
+outcome of the original POST uncertain. See the [Fetch standard](https://fetch.spec.whatwg.org/#concept-filtered-response-opaque-redirect).
+
+Applications that supply their own HTTP client are responsible for its transport policy.
 
 ## Features
 
@@ -42,6 +45,10 @@ HTTP client are responsible for its transport policy.
   `"hosts": { "whitelist": [ "localhost", "127.0.0.1" ], "blacklist": [ "google.com" ] }`
 - Configure allowed/disallowed URLs:
   `"urls": { "whitelist": [ "https://example.org/allowed" ], "blacklist": [ "https://example.org/disallowed" ] }`
+
+With URL rules enabled, the JavaScript client checks each redirect destination that Fetch exposes. Browsers hide manual
+redirect destinations, so a redirected request fails there. Credential status, issuer metadata and JWKS clients also
+use this behavior to prevent HTTPS downgrades. Node can follow allowed redirects when `followRedirects` is enabled.
 
 ### Configurable caching
 
@@ -93,6 +100,12 @@ HTTP client are responsible for its transport policy.
     - Browser: `{"type": "browser"}`
 
 ### Engine
+
+`STATUS_POLICY`, `STATUS_POLICY2`, `JWKS_KEY_PROVIDER` and `WELL_KNOWN_KEY_RESOLVER` disable wire logging.
+On JVM and Android, they use direct OkHttp connections and check the addresses used to connect. JVM system proxies
+are ignored. An effective `engine.proxy` for these IDs in `httpclient.conf` fails service startup with the fetcher ID.
+Use `WebDataFetcher.direct("my-fetcher")` to apply the same policy to a custom ID. With
+`WebDataFetcher.wrapping(client, id)`, the caller controls the injected client's transport.
 
 - Enable / disable follow redirects: `"followRedirects": false`
 - Configurable proxy (HTTP or SOCKS):

@@ -33,6 +33,7 @@
     <string name="issuance_awaiting_local_save">Received. Finish saving it to this wallet.</string>
     <string name="issuance_remote_uncertain">No confirmed reply. Check with the issuer before requesting again.</string>
     <string name="issuance_storage_uncertain">Saving is unconfirmed. Refresh status.</string>
+    <string name="issuance_missing_delivery">Save unconfirmed. Refresh status before starting another request.</string>
     <string name="issuance_pending_unknown">Receiving paused.</string>
     <plurals name="issuance_poll_interval">
         <item quantity="one">Allow one second between checks.</item>

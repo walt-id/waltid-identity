@@ -101,8 +101,11 @@ The `wallet-visual-browser` CI job also runs this journey, using the existing pi
 container and `run-browser-live-status-e2e.sh`. It builds Wallet API 2 from the same revision,
 starts isolated persistence and a controlled HTTPS issuer with a generated test CA, and stops
 the owned processes on exit. Real journey evidence is retained separately from visual comparisons.
-The public verifier uses its default acceptance policy; independent status-policy rejection is
-covered by the Enterprise issuer2/status-service/wallet2/verifier2 integration journey.
+For this session the public verifier checks both signatures and applies its credential-status
+policy to the PID only. The workplace status list is local to the runner. The wallet verifies
+revocation and asks the holder to confirm sharing. A successful presentation here proves delivery
+after confirmation. The Enterprise issuer2/status-service/wallet2/verifier2 integration journey
+separately verifies rejection of revoked credentials.
 
 Start the built app and an immutable copy of the current wallet-service JAR on loopback, and run
 the [controlled issuer](../../../mobile-e2e-fixtures/status/README.md). Keep its control port private.

@@ -76,6 +76,12 @@ public struct MigrationItem: Decodable, Identifiable, Sendable, CustomStringConv
     public let issuer: String?
     /// The operation the host can offer for this item.
     public let action: Action
+    /// Verified start or issuance time in Unix seconds, when supplied.
+    public let validFrom: Int64?
+    /// Verified expiry in Unix seconds, when supplied.
+    public let validUntil: Int64?
+    /// One-based position among items of the same type when multiple are present.
+    public let reviewNumber: Int?
 }
 
 /// A source-wallet inventory for choosing which eligible credential values to export.
@@ -92,7 +98,7 @@ public struct MigrationExportReview: Sendable {
     /// - Parameters:
     ///   - ids: Identifiers of eligible credentials whose signed values the holder agreed to include.
     ///   - includeHistory: Include all retained transactions. Set to false to leave them on this device only.
-    ///   - passphrase: Holder-selected passphrase for encrypting the document.
+    ///   - passphrase: Holder-selected passphrase of 16–128 UTF-8 bytes for the new document.
     ///   - destination: Writable file URL chosen by the holder.
     public func export(includingValuesFor ids: Set<String>, includeHistory: Bool = true, passphrase: String, to destination: URL) async throws {
         try await wallet.publishEncryptedFile(to: destination) { path in
@@ -150,7 +156,7 @@ public struct MigrationHistoryResult: Decodable, Sendable {
     public let added: Int
     /// Identical transactions already present.
     public let alreadyPresent: Int
-    /// Previously erased transactions skipped in this wallet.
+    /// Entries previously erased from this wallet and therefore skipped.
     public let suppressed: Int
 }
 
@@ -174,6 +180,13 @@ public struct MigrationRestore: Identifiable, Sendable, CustomStringConvertible 
     }
     /// Returns the next outstanding request for this document, including earlier selections, PID first.
     public func nextReissuance() async throws -> MigrationReissuanceStep { try await wallet.nextMigrationReissuance(id) }
+
+    /// Set aside the unavailable PID after explicit consent and continue the other requests.
+    /// - Parameter itemID: The unavailable PID’s item ID from the current reissuance step.
+    public func postponeUnavailable(itemID: String) async throws -> MigrationReissuanceStep {
+        try await wallet.migration.postpone(restore: id, item: itemID)
+        return try await nextReissuance()
+    }
 }
 
 /// The next host action for the selected credentials that need an issuer.
@@ -187,7 +200,7 @@ public enum MigrationReissuanceStep: Sendable {
     /// The wallet has an existing issuance session for this item.
     case awaitingIssuance(IssuanceSessionID)
     /// Show the item whose issuer registration is unavailable.
-    case unavailable(MigrationItem)
+    case unavailable(MigrationItem, canPostpone: Bool)
     /// All selected issuer work in this restore has completed.
     case complete
 }
@@ -228,7 +241,7 @@ public extension Wallet {
 
     /// Saves the encrypted transaction log without transferring any credentials.
     /// - Parameters:
-    ///   - passphrase: The holder’s passphrase for this export.
+    ///   - passphrase: Holder-selected passphrase of 16–128 UTF-8 bytes for the new document.
     ///   - destination: Local file URL selected by the holder.
     func exportTransactionLog(passphrase: String, to destination: URL) async throws {
         try await publishEncryptedFile(to: destination) { path in
@@ -266,7 +279,7 @@ public extension Wallet {
     fileprivate func nextMigrationReissuance(_ id: String) async throws -> MigrationReissuanceStep {
         switch try await migration.next(id: id) {
         case .visit(let item): return .visitIssuer(MigrationIssuerVisit(item: item, wallet: self, restoreID: id))
-        case .unavailable(let item): return .unavailable(item)
+        case .unavailable(let item, let allowed): return .unavailable(item, canPostpone: allowed)
         case .deferred(let id): return .resumeDeferred(id)
         case .awaiting(let id): return .awaitingIssuance(id)
         case .review(let id):
@@ -299,7 +312,7 @@ enum MigrationStepData: Decodable, Sendable {
     case review(session: IssuanceSessionID)
     case deferred(continuation: DeferredIssuanceID)
     case awaiting(session: IssuanceSessionID)
-    case unavailable(item: MigrationItem)
+    case unavailable(item: MigrationItem, canPostpone: Bool)
     case complete
 }
 
@@ -312,6 +325,7 @@ protocol MigrationCore: Sendable {
     func apply(token: String, ids: [String], history: Bool) async throws -> MigrationReceipt
     func pending() async throws -> [MigrationReceipt]
     func next(id: String) async throws -> MigrationStepData
+    func postpone(restore: String, item: String) async throws
     func beginVisit(restore: String, item: String) async throws -> String
     func submitOffer(restore: String, item: String, request: IssuanceRequest) async throws -> String
 }

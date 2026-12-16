@@ -58,6 +58,7 @@ interface DemoWallet {
     suspend fun pendingReview(retry: WalletDemoIssuanceRetry): WalletDemoIssuanceReview? = null
     suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing approval unavailable")
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")
+    suspend fun deliveryResults(sessionId: String): List<WalletDemoDeliveryResult> = emptyList()
     suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential>
     suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String? = null): WalletDemoIssuanceSession
     suspend fun issuanceReviewState(sessionId: String): IssuanceReviewState = IssuanceReviewState.Editable
@@ -76,6 +77,7 @@ interface DemoWallet {
         callbackUri: String,
     ): WalletDemoIssuanceOutcome
     suspend fun cancelIssuance(sessionId: String): WalletDemoIssuanceOutcome
+    suspend fun discardDeferredIssuance(deferredCredentialId: String): Unit = error("Delivery discard unavailable")
     suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletDemoIssuanceOutcome
     suspend fun previewPresentation(requestUrl: String): WalletDemoPresentationPreviewResult
     val supportsClaimReview: Boolean get() = false

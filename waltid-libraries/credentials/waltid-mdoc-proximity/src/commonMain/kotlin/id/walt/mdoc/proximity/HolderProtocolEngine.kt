@@ -683,6 +683,7 @@ class MdocHolderProtocolEngine(
     val connectedRoute: MdocConnectedRoute? get() = mutableConnectedRoute.value
     private val startMutex = Mutex()
     private var started = false
+    private var terminalReplyQueued = false
     private lateinit var messageSequencer: MdocSessionMessageSequencer
 
     init {
@@ -984,6 +985,7 @@ class MdocHolderProtocolEngine(
             }
         } catch (failure: ProximityException) {
             closeReason = when {
+                terminalReplyQueued -> ProximityCloseReason.COMPLETED
                 failure.error.code.endsWith("timeout") -> ProximityCloseReason.TIMEOUT
                 failure.error.code == "peer_disconnected" -> ProximityCloseReason.PEER_DISCONNECTED
                 else -> closeReason
@@ -1164,6 +1166,7 @@ class MdocHolderProtocolEngine(
         val observer = consentHandler as? MdocResponseObserver
         if (disclosure != null) observer?.sending(disclosure)
         connection.send(encoded)
+        if (message.status != null) terminalReplyQueued = true
         if (disclosure != null) observer?.sent(disclosure)
     }
 
@@ -1176,6 +1179,7 @@ class MdocHolderProtocolEngine(
             requireWithinTransportLimit(encoded)
             limits.requireSessionMessage(encoded)
             connection.send(encoded)
+            terminalReplyQueued = true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

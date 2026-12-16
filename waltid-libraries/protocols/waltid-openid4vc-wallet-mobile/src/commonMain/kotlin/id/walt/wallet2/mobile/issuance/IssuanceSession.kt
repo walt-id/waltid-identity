@@ -3,6 +3,9 @@ package id.walt.wallet2.mobile.issuance
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceGrant
+import id.walt.wallet2.handlers.IssuanceBindingRequirement
+import id.walt.wallet2.handlers.IssuanceBindingException
+import id.walt.wallet2.handlers.WalletIssuanceCredentialPreview
 import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
@@ -72,6 +75,14 @@ public sealed class IssuanceSession private constructor(
     public val authorizationServer: String get() = snapshot.authorizationServer
     /** Issuer and credentials to show before acceptance. */
     public val offer: WalletIssuanceOfferPreview get() = snapshot.session.offer
+
+    /**
+     * Check a credential from [offer] before asking for approval. Returns null for a configuration ID
+     * outside this offer. Acceptance checks the selected key and any required DID again.
+     */
+    public fun bindingRequirement(credential: WalletIssuanceCredentialPreview): IssuanceBindingRequirement? =
+        snapshot.bindingRequirement(credential)
+
     /**
      * Maximum copies per selected target. When the issuer advertises no batch size, this is null and
      * the wallet permits one copy. Check the outcome for actual delivery.
@@ -95,12 +106,15 @@ public sealed class IssuanceSession private constructor(
     ) : IssuanceSession(snapshot) {
         /**
          * Accepts the reviewed offer for browser authorization with [registration] at [authorizationServer].
+         *
          * Preparation can create holder keys and contact the server before the browser opens.
          * Omit [credentials] only for a single configuration with the default holder.
          * For a retry, pass the reopened session's [acceptedCredentials] when present.
          * The wallet reuses the same keys and proof bindings.
          * Before launching the system browser, index the wallet, session and authorization IDs by request state
          * in protected storage. A shared redirect requires an issuer response on both success and error.
+         *
+         * @throws IssuanceBindingException when the holder needs to correct a binding before browser handoff.
          */
         public suspend fun beginAuthorization(
             registration: IssuanceClientRegistration,
@@ -140,6 +154,10 @@ public sealed class IssuanceSession private constructor(
          * Omit [credentials] only for a single configuration with the default holder.
          * For a retry, pass the reopened session's [acceptedCredentials] when present.
          * The wallet reuses the same keys and proof bindings.
+         *
+         * Check `error.bindingFailure` before retrying an invalid holder choice. A protected key can prompt
+         * separately for the token, holder proof and credential request. The wallet skips optional
+         * notifications that would require interactive signing. Authentication never replaces holder consent.
          *
          * Inspect the outcome even on failure. Earlier targets may already be stored or awaiting
          * deferred collection. Before repeating an interrupted

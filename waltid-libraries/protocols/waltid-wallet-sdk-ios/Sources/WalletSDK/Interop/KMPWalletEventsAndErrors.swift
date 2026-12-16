@@ -40,6 +40,7 @@ extension WalletBridgeError {
                 responseSafetyFailure: presentationValidationFailure.responseSafetyFailure
             )
         case .invalidInput:
+            if let bindingFailure { return .issuanceBinding(bindingFailure.toSwiftBindingFailure()) }
             return .invalidInput(message)
         case .storageInUse:
             return .storageInUse(message)

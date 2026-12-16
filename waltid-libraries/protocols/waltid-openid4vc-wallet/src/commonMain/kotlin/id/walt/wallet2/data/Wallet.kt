@@ -1,5 +1,6 @@
 package id.walt.wallet2.data
 
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.walt.errors.ClientRequestException
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.Key
@@ -180,12 +181,14 @@ data class Wallet(
         issuanceSessionState = state
     }
 
+    private fun issuanceState() = issuanceSessionState ?: WalletIssuanceSessionState(id).also { issuanceSessionState = it }
+
+    internal suspend fun authorizationBindings() = issuanceSessionMutex.withLock { issuanceState().authorizationBindings }
+
     internal suspend fun clientAttestationChallenges(issuer: String, clientId: String, key: Crypto2Key, flowId: String):
             id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext {
         val publicKey = requireNotNull(key.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(key.spec)
-        val state = issuanceSessionMutex.withLock {
-            issuanceSessionState ?: WalletIssuanceSessionState(id).also { issuanceSessionState = it }
-        }
+        val state = issuanceSessionMutex.withLock { issuanceState() }
         return state.challengeContext(issuer, clientId, Jwk.sha256Thumbprint(publicKey), flowId = flowId)
     }
 
@@ -195,7 +198,7 @@ data class Wallet(
 
     /** Shared retained engine for full REST issuance and opaque deferred handles. */
     suspend fun issuanceSessions(httpClient: HttpClient? = null): WalletIssuanceSessionService = issuanceSessionMutex.withLock {
-        issuanceSessionService ?: WalletIssuanceSessionService(this, runtimeState = issuanceSessionState, httpClient = httpClient)
+        issuanceSessionService ?: WalletIssuanceSessionService(this, runtimeState = issuanceState(), httpClient = httpClient)
             .also { issuanceSessionService = it }
     }
 
@@ -209,11 +212,24 @@ data class Wallet(
      */
     fun attachReceiptTrust(policy: CredentialReceiptTrust?): Wallet = apply { receiptTrust = policy }
 
-    private var validateIssuanceSave: (suspend (String, StoredCredential) -> Unit)? = null
+    /** Session-specific storage for an issuance linked to a durable wallet operation. */
+    interface IssuanceDelivery {
+        /** Bind the first grant and return the targets still owed to this operation on later grants. */
+        fun outstandingTargets(granted: Set<CredentialIssuanceTarget>): Set<CredentialIssuanceTarget>
+        /** Reject the entire response before staging or replaying it. */
+        suspend fun validate(entries: List<StoredCredential>)
+        /** Confirm writes even when a later holder deletion removed the card. */
+        suspend fun committedIds(deliveryId: String): Set<String>
+        /** Persist a validated entry and checkpoint the operation before returning. */
+        suspend fun store(deliveryId: String, entry: StoredCredential, completes: CredentialIssuanceTarget?)
+    }
 
-    /** Adds a destination-owned receipt check for correlated issuance sessions before saving. */
-    fun attachIssuanceSaveValidation(validator: suspend (String, StoredCredential) -> Unit): Wallet = apply {
-        validateIssuanceSave = validator
+    internal var issuanceDelivery: (String) -> IssuanceDelivery? = { null }
+        private set
+
+    /** Resolve linked deliveries from the actual session, independently of editable metadata. */
+    fun attachIssuanceDelivery(resolve: (String) -> IssuanceDelivery?): Wallet = apply {
+        issuanceDelivery = resolve
     }
 
     /** Attach a runtime wallet-provider service without persisting it in the wallet model. */
@@ -390,8 +406,6 @@ data class Wallet(
     suspend fun addCredential(entry: StoredCredential) {
         val store = credentialStores.firstOrNull()
             ?: error("Wallet '$id' has no credential stores configured")
-        val session = entry.metadata?.get("walt.id:issuance-session") as? kotlinx.serialization.json.JsonPrimitive
-        if (session != null) validateIssuanceSave?.invoke(session.content, entry)
         store.addCredential(entry)
         notifyCredentialStatusInventoryChanged()
     }

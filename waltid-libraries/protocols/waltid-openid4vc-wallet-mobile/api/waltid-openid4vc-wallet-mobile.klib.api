@@ -1664,6 +1664,8 @@ sealed interface id.walt.wallet2.mobile.migration/MigrationReissuanceStep { // i
     }
 
     final class Unavailable : id.walt.wallet2.mobile.migration/MigrationReissuanceStep { // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.Unavailable|null[0]
+        final val canPostpone // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.Unavailable.canPostpone|{}canPostpone[0]
+            final fun <get-canPostpone>(): kotlin/Boolean // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.Unavailable.canPostpone.<get-canPostpone>|<get-canPostpone>(){}[0]
         final val item // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.Unavailable.item|{}item[0]
             final fun <get-item>(): id.walt.wallet2.mobile.migration/MigrationItem // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.Unavailable.item.<get-item>|<get-item>(){}[0]
     }
@@ -3830,11 +3832,20 @@ final class id.walt.wallet2.mobile.migration/MigrationItem { // id.walt.wallet2.
         final fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationItem.id.<get-id>|<get-id>(){}[0]
     final val issuer // id.walt.wallet2.mobile.migration/MigrationItem.issuer|{}issuer[0]
         final fun <get-issuer>(): kotlin/String? // id.walt.wallet2.mobile.migration/MigrationItem.issuer.<get-issuer>|<get-issuer>(){}[0]
+    final val reviewNumber // id.walt.wallet2.mobile.migration/MigrationItem.reviewNumber|{}reviewNumber[0]
+        final fun <get-reviewNumber>(): kotlin/Int? // id.walt.wallet2.mobile.migration/MigrationItem.reviewNumber.<get-reviewNumber>|<get-reviewNumber>(){}[0]
+    final val validFrom // id.walt.wallet2.mobile.migration/MigrationItem.validFrom|{}validFrom[0]
+        final fun <get-validFrom>(): kotlin/Long? // id.walt.wallet2.mobile.migration/MigrationItem.validFrom.<get-validFrom>|<get-validFrom>(){}[0]
+    final val validUntil // id.walt.wallet2.mobile.migration/MigrationItem.validUntil|{}validUntil[0]
+        final fun <get-validUntil>(): kotlin/Long? // id.walt.wallet2.mobile.migration/MigrationItem.validUntil.<get-validUntil>|<get-validUntil>(){}[0]
 
     final fun component1(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationItem.component1|component1(){}[0]
     final fun component2(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationItem.component2|component2(){}[0]
     final fun component3(): kotlin/String? // id.walt.wallet2.mobile.migration/MigrationItem.component3|component3(){}[0]
     final fun component4(): id.walt.wallet2.mobile.migration/MigrationAction // id.walt.wallet2.mobile.migration/MigrationItem.component4|component4(){}[0]
+    final fun component5(): kotlin/Long? // id.walt.wallet2.mobile.migration/MigrationItem.component5|component5(){}[0]
+    final fun component6(): kotlin/Long? // id.walt.wallet2.mobile.migration/MigrationItem.component6|component6(){}[0]
+    final fun component7(): kotlin/Int? // id.walt.wallet2.mobile.migration/MigrationItem.component7|component7(){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.migration/MigrationItem.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.migration/MigrationItem.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationItem.toString|toString(){}[0]
@@ -3886,6 +3897,7 @@ final class id.walt.wallet2.mobile.migration/MigrationRestore { // id.walt.walle
         final fun <get-items>(): kotlin.collections/List<id.walt.wallet2.mobile.migration/MigrationItemResult> // id.walt.wallet2.mobile.migration/MigrationRestore.items.<get-items>|<get-items>(){}[0]
 
     final suspend fun nextReissuance(): id.walt.wallet2.mobile.migration/MigrationReissuanceStep // id.walt.wallet2.mobile.migration/MigrationRestore.nextReissuance|nextReissuance(){}[0]
+    final suspend fun postponeUnavailable(kotlin/String): id.walt.wallet2.mobile.migration/MigrationReissuanceStep // id.walt.wallet2.mobile.migration/MigrationRestore.postponeUnavailable|postponeUnavailable(kotlin.String){}[0]
 }
 
 final class id.walt.wallet2.mobile.persistence/WalletPersistence { // id.walt.wallet2.mobile.persistence/WalletPersistence|null[0]
@@ -5455,6 +5467,8 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialRead { // 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeError { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError|null[0]
     final val authorizationFailure // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.authorizationFailure|{}authorizationFailure[0]
         final fun <get-authorizationFailure>(): id.walt.crypto2.keys/KeyUseAuthorizationFailure? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.authorizationFailure.<get-authorizationFailure>|<get-authorizationFailure>(){}[0]
+    final val bindingFailure // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.bindingFailure|{}bindingFailure[0]
+        final fun <get-bindingFailure>(): id.walt.wallet2.handlers/IssuanceBindingFailure? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.bindingFailure.<get-bindingFailure>|<get-bindingFailure>(){}[0]
     final val category // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.category|{}category[0]
         final fun <get-category>(): id.walt.wallet2.mobile/WalletFailure // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.category.<get-category>|<get-category>(){}[0]
     final val causeClass // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.causeClass|{}causeClass[0]
@@ -5658,6 +5672,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration { // id.wa
     final suspend fun discard(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.discard|discard(kotlin.String){}[0]
     final suspend fun next(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.next|next(kotlin.String){}[0]
     final suspend fun pending(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.pending|pending(){}[0]
+    final suspend fun postpone(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.postpone|postpone(kotlin.String;kotlin.String){}[0]
     final suspend fun preview(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.preview|preview(kotlin.String;kotlin.String){}[0]
     final suspend fun reviewExport(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.reviewExport|reviewExport(){}[0]
     final suspend fun submitOffer(kotlin/String, kotlin/String, id.walt.wallet2.mobile.issuance/IssuanceRequest): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.submitOffer|submitOffer(kotlin.String;kotlin.String;id.walt.wallet2.mobile.issuance.IssuanceRequest){}[0]
@@ -6159,6 +6174,8 @@ sealed class id.walt.wallet2.mobile.issuance/IssuanceSession { // id.walt.wallet
     final val offer // id.walt.wallet2.mobile.issuance/IssuanceSession.offer|{}offer[0]
         final fun <get-offer>(): id.walt.wallet2.handlers/WalletIssuanceOfferPreview // id.walt.wallet2.mobile.issuance/IssuanceSession.offer.<get-offer>|<get-offer>(){}[0]
 
+    final fun bindingRequirement(id.walt.wallet2.handlers/WalletIssuanceCredentialPreview): id.walt.wallet2.handlers/IssuanceBindingRequirement? // id.walt.wallet2.mobile.issuance/IssuanceSession.bindingRequirement|bindingRequirement(id.walt.wallet2.handlers.WalletIssuanceCredentialPreview){}[0]
+
     final class AuthorizationCode : id.walt.wallet2.mobile.issuance/IssuanceSession { // id.walt.wallet2.mobile.issuance/IssuanceSession.AuthorizationCode|null[0]
         final suspend fun beginAuthorization(id.walt.wallet2.mobile.issuance/IssuanceClientRegistration, kotlin.collections/List<id.walt.wallet2.mobile.issuance/IssuanceCredentialSelection>? = ...): id.walt.wallet2.mobile.issuance/PendingIssuanceAuthorization // id.walt.wallet2.mobile.issuance/IssuanceSession.AuthorizationCode.beginAuthorization|beginAuthorization(id.walt.wallet2.mobile.issuance.IssuanceClientRegistration;kotlin.collections.List<id.walt.wallet2.mobile.issuance.IssuanceCredentialSelection>?){}[0]
     }
@@ -6262,5 +6279,6 @@ final val id.walt.wallet2.mobile.issuance/offerSessionId // id.walt.wallet2.mobi
 final val id.walt.wallet2.mobile.proximity/legalActions // id.walt.wallet2.mobile.proximity/legalActions|@id.walt.wallet2.mobile.proximity.ProximityState{}legalActions[0]
     final fun (id.walt.wallet2.mobile.proximity/ProximityState).<get-legalActions>(): kotlin.collections/Set<id.walt.wallet2.mobile.proximity/ProximityActionType> // id.walt.wallet2.mobile.proximity/legalActions.<get-legalActions>|<get-legalActions>@id.walt.wallet2.mobile.proximity.ProximityState(){}[0]
 
+final fun id.walt.wallet2.mobile.migration/validExportPassphrase(kotlin/String): kotlin/Boolean // id.walt.wallet2.mobile.migration/validExportPassphrase|validExportPassphrase(kotlin.String){}[0]
 final suspend fun (id.walt.wallet2.mobile/Wallet.Companion).id.walt.wallet2.mobile/open(id.walt.wallet2.mobile/WalletConfiguration = ..., id.walt.mdoc.proximity.mobile/NfcHostPlatformAdapter? = ...): id.walt.wallet2.mobile/Wallet // id.walt.wallet2.mobile/open|open@id.walt.wallet2.mobile.Wallet.Companion(id.walt.wallet2.mobile.WalletConfiguration;id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter?){}[0]
 final suspend fun id.walt.wallet2.mobile.credentials/refreshDueStatusesForExistingWallet(kotlin/String, id.walt.wallet2.mobile.digitalcredentials/WalletAppGroupAccess? = ..., kotlin/Int = ..., kotlin.time/Duration = ...): id.walt.wallet2.mobile.credentials/CredentialStatusMaintenanceResult // id.walt.wallet2.mobile.credentials/refreshDueStatusesForExistingWallet|refreshDueStatusesForExistingWallet(kotlin.String;id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess?;kotlin.Int;kotlin.time.Duration){}[0]

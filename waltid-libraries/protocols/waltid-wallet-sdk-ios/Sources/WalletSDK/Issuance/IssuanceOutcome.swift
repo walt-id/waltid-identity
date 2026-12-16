@@ -120,6 +120,9 @@ public struct IssuanceFailure: Equatable, Sendable {
     /// Stable error category suitable for application control flow.
     public let code: IssuanceErrorCode
 
+    /// A specific correction for an invalid holder choice, if applicable.
+    public let bindingFailure: IssuanceBindingFailure?
+
     /// Public error description that excludes protocol secrets.
     public let message: String
 
@@ -136,11 +139,21 @@ public struct IssuanceFailure: Equatable, Sendable {
     ///   - message: A public description that excludes protocol secrets.
     ///   - targetFailure: The failed credential target and any unattempted targets, when available.
     ///   - retry: The action still available on this session, if any.
-    public init(code: IssuanceErrorCode, message: String, targetFailure: IssuanceTargetFailure? = nil, retry: IssuanceRetry? = nil) {
+    public init(code: IssuanceErrorCode, message: String, targetFailure: IssuanceTargetFailure? = nil,
+                retry: IssuanceRetry? = nil) {
         self.code = code
+        self.bindingFailure = nil
         self.message = message
         self.targetFailure = targetFailure
         self.retry = retry
+    }
+
+    init(bindingFailure: IssuanceBindingFailure, message: String, canRetryOffer: Bool) {
+        self.code = .invalidInput
+        self.bindingFailure = bindingFailure
+        self.message = message
+        self.targetFailure = nil
+        self.retry = canRetryOffer ? .offer : nil
     }
 }
 

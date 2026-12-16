@@ -251,3 +251,11 @@ Use
 The shared SDK accounts for whole-request coverage while preserving malformed,
 invalid, and revoked authentication warnings. Raw authentication entries remain
 available for detailed inspection.
+
+### NFC handover and delivery
+
+On Android, override `AndroidMdocHostApduService.onIdleNdefSelected()` to invite the holder to open sharing. The default does nothing. Wait for unlock, check prerequisites and obtain consent. The reader must select again once sharing is ready. The Compose demo’s `DemoMdocHostApduService` uses a short-lived, process-local request.
+
+On an eligible iPhone, start NFC sharing from the wallet. The demo entitlements support an active [CardSession](https://developer.apple.com/documentation/corenfc/cardsession). Launching the default contactless app requires separate Apple approval. If the reader briefly drops the field during an NDEF probe, the adapter can continue emulation after the router clears idle field state. In-flight commands, committed handovers and direct retrieval cannot restart this way. BLE can continue after a conventional handover when the NFC sheet closes.
+
+Both platforms allow queued GATT notifications to drain. After a terminal reply the End write has a 30-second inactivity timeout. The transport then waits for peer disconnect or up to one more second. Observe the session until it finishes. Only the reader can confirm acceptance.

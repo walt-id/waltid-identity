@@ -202,7 +202,10 @@ public class Wallet internal constructor(
     /** Reviews the wallet inventory before the holder chooses which credential values may leave the wallet. */
     public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { retainedHistory.integrityChecked { migration.reviewExport(this) } }
 
-    /** Exports only the holder's transaction log as the encrypted TS10 section 4.1 array. */
+    /**
+     * Exports only the transaction log as an encrypted TS10 section 4.1 array.
+     * The [passphrase] must encode to 16–128 UTF-8 bytes.
+     */
     public suspend fun exportTransactionLog(passphrase: CharArray, destination: Sink): Unit =
         lifecycle.use { retainedHistory.integrityChecked { migration.exportHistory(passphrase, destination) } }
 
@@ -497,15 +500,17 @@ public class Wallet internal constructor(
     }
 
     /**
-     * Resumes retained issuance work. An early poll returns the remaining wait without contacting the issuer.
-     * A pending local save skips collection but can still send an authenticated issuer notification.
+     * Your app schedules collection with the wallet-local delivery ID and the latest `intervalSeconds`.
+     * Opening the wallet and listing deliveries never poll. An early poll returns the remaining wait.
+     * A pending local save skips collection and can notify the issuer only without interactive signing.
+     * After a migration save, the wallet can request the remaining datasets under the original approval.
      * Supplying receipt verification on resume makes it required for later attempts, even on an early poll.
      * See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
      */
     public suspend fun resumeDeferredIssuance(
         id: DeferredIssuanceId,
     ): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.resumeDeferred(id.value).alsoRefreshDigitalCredentialRegistration()
+        localSessions.resumeDeferred(id.value).alsoRefreshDigitalCredentialRegistration()
     }
 
     /**
@@ -1102,6 +1107,8 @@ public class Wallet internal constructor(
     internal suspend fun submitMigrationOffer(restoreId: String, itemId: String, offer: IssuanceRequest): IssuanceSession =
         lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
 
+    internal suspend fun postponeMigrationItem(id: String, item: String) = lifecycle.use { migration.postpone(id, item) }
+
     internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
     internal suspend fun migrationIssuanceStep(sessionId: String): MigrationReissuanceStep? {
         val state = issuanceSessions.offerState(sessionId)
@@ -1179,7 +1186,7 @@ public class Wallet internal constructor(
         credentialStores = listOf(credentialStore),
         history = migrationStore?.log,
     ).isolatePresentationPreviews().attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
-        migrationStore?.let { created.attachIssuanceSaveValidation(it::verifyIssuance) }
+        migrationStore?.let { created.attachIssuanceDelivery(it::delivery) }
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, disclosureReader ?: EmptyCoroutineContext, ::managedCredentialStatusTrustPolicy)
         }
@@ -1217,6 +1224,7 @@ public class Wallet internal constructor(
             checkKeyPolicy = issuanceKeys::checkPolicy,
             developmentHttpOrigins = developmentHttpOrigins,
             canDelegateKeyAttestation = { issuanceProviders.canDelegateKeys },
+            canSignNotification = { keyStore.keyUseAuthorizationPolicy(it) == KeyUseAuthorizationPolicy.None },
         )
     }
     private val localSessions by issuanceService

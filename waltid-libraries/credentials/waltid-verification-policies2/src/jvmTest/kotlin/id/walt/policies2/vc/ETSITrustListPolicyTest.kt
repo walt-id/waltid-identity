@@ -24,6 +24,7 @@ import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.DidResolver
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
+import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.x509.X509ValidityPeriod
@@ -51,6 +52,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import kotlin.io.encoding.Base64
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -173,6 +175,43 @@ class ETSITrustListPolicyTest {
         )
 
         assertTrue(result.isSuccess)
+    }
+
+    @Test
+    fun `revocation decisions require the same admitted registry entry across lookups`() = runTest {
+        fun decision(role: String, source: String = "list", entry: String = "revision-a") =
+            ETSITrustListPolicy.TrustDecisionResponse(
+                decision = "TRUSTED", sourceFreshness = "FRESH", authenticity = "AUTHENTICATED",
+                matchedSource = ETSITrustListPolicy.MatchedSourceDto(source, "LOTE", "List"),
+                matchedEntity = ETSITrustListPolicy.MatchedEntityDto("provider", source, "PID_PROVIDER", "Provider"),
+                matchedService = ETSITrustListPolicy.MatchedServiceDto(role, source, "provider", role, "GRANTED"),
+                evidence = listOf(ETSITrustListPolicy.TrustEvidenceDto("PID_PROVIDER_ENTRY", entry)),
+            )
+
+        val policy = ETSITrustListPolicy(requireAuthenticated = true)
+        val issuer = decision(ETSITrustListPolicy.PID_ISSUANCE)
+        val revocation = decision(ETSITrustListPolicy.PID_REVOCATION)
+        var registryResponse = revocation
+        lateinit var trust: VerifiedStatusSignerTrust.PidProvider
+        policy.evaluateCertificateDecision(issuer, listOf("issuer leaf"), { trust = it as VerifiedStatusSignerTrust.PidProvider }) { registryResponse }.getOrThrow()
+
+        assertTrue(trust.verifyRevocationChain(listOf("status leaf"), null))
+        assertFalse(trust.verifyRevocationChain(listOf("status leaf"), "explicit anchor"))
+        for (different in listOf(
+            decision(ETSITrustListPolicy.PID_REVOCATION, source = "other list"),
+            decision(ETSITrustListPolicy.PID_REVOCATION, entry = "revision-b"),
+            revocation.copy(evidence = emptyList()),
+            revocation.copy(authenticity = "UNVERIFIED"),
+        )) {
+            registryResponse = different
+            assertFalse(trust.verifyRevocationChain(listOf("status leaf"), null))
+        }
+        // A registry missing provider-entry evidence cannot authorize the signer through a fallback.
+        lateinit var incomplete: VerifiedStatusSignerTrust.PidProvider
+        policy.evaluateCertificateDecision(issuer.copy(evidence = emptyList()), listOf("issuer leaf"), {
+            incomplete = it as VerifiedStatusSignerTrust.PidProvider
+        }) { error("Missing issuer entry must prevent a status lookup") }.getOrThrow()
+        assertFalse(incomplete.verifyRevocationChain(listOf("status leaf"), null))
     }
 
     @Test
@@ -307,9 +346,13 @@ class ETSITrustListPolicyTest {
         val credential = CredentialParser.detectAndParse(x5cFixture("wal-1638", fixture)).second
         val policy = ETSITrustListPolicy(trustLists = listOf(x5cFixture("wal-1638", "lote-iaca-root.json")))
 
-        val result = policy.verify(credential, PolicyExecutionContext.Empty)
+        var issuingCa: String? = null
+        val result = policy.verifyWithStatusSignerTrust(credential, PolicyExecutionContext.Empty) {
+            issuingCa = (it as? VerifiedStatusSignerTrust.IssuingCa)?.certificate
+        }
 
         assertEquals(trusted, result.isSuccess, result.exceptionOrNull()?.message)
+        assertEquals(fixture == "sd-jwt-x5c-ds.txt" || fixture == "mdoc-x5chain-ds.txt", issuingCa != null)
     }
 
     // ---------------------------------------------------------------------------

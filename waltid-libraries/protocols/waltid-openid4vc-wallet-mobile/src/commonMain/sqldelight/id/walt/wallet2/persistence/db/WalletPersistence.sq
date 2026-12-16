@@ -229,6 +229,9 @@ CREATE TABLE migration_restore_items (
     item TEXT NOT NULL,
     state TEXT NOT NULL,
     session_id TEXT UNIQUE,
+    granted_targets TEXT,
+    remaining_targets TEXT,
+    postponed INTEGER NOT NULL DEFAULT 0,
     credential_id TEXT
 );
 
@@ -272,14 +275,6 @@ walletHistoryWindow:
 SELECT sequence, id, record, imported, local_links, authentication FROM migration_history
 WHERE sequence < :before_sequence ORDER BY sequence DESC LIMIT :page_size;
 
-CREATE TABLE wallet_history_purge (digest TEXT NOT NULL PRIMARY KEY);
-
-walletHistoryWasPurged:
-SELECT EXISTS(SELECT 1 FROM wallet_history_purge WHERE digest = ?);
-
-rememberPurgedWalletHistory:
-INSERT OR IGNORE INTO wallet_history_purge(digest) VALUES (?);
-
 walletHistoryEntry:
 SELECT sequence, id, record, imported, local_links, authentication FROM migration_history WHERE id = ?;
 
@@ -303,6 +298,14 @@ SELECT sequence, id, record, imported, local_links, authentication FROM migratio
 
 appendMigrationHistory:
 INSERT INTO migration_history(id, record, imported) VALUES (?, ?, ?);
+
+CREATE TABLE wallet_history_purge (digest TEXT NOT NULL PRIMARY KEY);
+
+walletHistoryWasPurged:
+SELECT EXISTS(SELECT 1 FROM wallet_history_purge WHERE digest = ?);
+
+rememberPurgedWalletHistory:
+INSERT OR IGNORE INTO wallet_history_purge(digest) VALUES (?);
 
 purgeMigrationHistory:
 DELETE FROM migration_history;
@@ -328,8 +331,8 @@ DELETE FROM migration_restore_items;
 clearOverrideDeletions:
 DELETE FROM pending_override_deletions;
 
-migrationCredentialBudget:
-SELECT count(*), coalesce(sum(length(CAST(serialized_credential AS BLOB))), 0) FROM credentials;
+migrationCredentialPage:
+SELECT * FROM credentials ORDER BY rowid LIMIT 16 OFFSET ?;
 
 migrationHistoryBudget:
 SELECT count(*), coalesce(sum(length(CAST(record AS BLOB))), 0) FROM migration_history;
@@ -349,20 +352,58 @@ SELECT * FROM migration_restore_items WHERE id = ?;
 insertMigrationItem:
 INSERT INTO migration_restore_items(id, document_id, item, state, credential_id) VALUES (?, ?, ?, ?, ?);
 
+postponeMigrationItem:
+UPDATE migration_restore_items SET postponed = 1 WHERE id = ? AND state = 'Pending' AND session_id IS NULL;
+
 setMigrationVisit:
 UPDATE migration_state SET visiting_item = :id WHERE singleton = 1;
 
 clearMigrationVisit:
 UPDATE migration_state SET visiting_item = NULL WHERE visiting_item = :id;
 
+-- A fingerprint is only needed until a host write has been confirmed.
+CREATE TABLE migration_delivery (
+    session_id TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
+    credential_id TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT,
+    final_target TEXT
+);
+
+recordMigrationGrant:
+UPDATE migration_restore_items SET granted_targets = ? WHERE session_id = ? AND state = 'Pending';
+
+completeMigrationTarget:
+UPDATE migration_restore_items SET granted_targets = NULL, remaining_targets = :remaining,
+    state = CASE WHEN :remaining IS NULL THEN 'Reissued' ELSE 'Pending' END
+WHERE session_id = :session AND state = 'Pending';
+
+recordMigrationWrite:
+INSERT OR REPLACE INTO migration_delivery VALUES (?, ?, ?, ?, ?);
+
+unconfirmedMigrationWrites:
+SELECT * FROM migration_delivery WHERE fingerprint IS NOT NULL;
+
+committedMigrationIds:
+SELECT credential_id FROM migration_delivery WHERE session_id = ? AND delivery_id = ? AND fingerprint IS NULL;
+
+clearSettledMigrationDeliveries:
+DELETE FROM migration_delivery WHERE session_id IN (
+    SELECT session_id FROM migration_restore_items WHERE state = 'Reissued'
+    EXCEPT SELECT session_id FROM issuance_session_records WHERE kind = 'DEFERRED_CREDENTIAL'
+);
+
+clearMigrationDelivery:
+DELETE FROM migration_delivery WHERE session_id = ?;
+
+clearMigrationDeliveries:
+DELETE FROM migration_delivery;
+
 releaseMigrationSession:
-UPDATE migration_restore_items SET session_id = NULL WHERE session_id = :sessionId AND state = 'Pending';
+UPDATE migration_restore_items SET session_id = NULL, granted_targets = NULL WHERE session_id = :sessionId AND state = 'Pending';
 
 linkMigrationSession:
 UPDATE migration_restore_items SET session_id = :session_id WHERE id = :id AND state = 'Pending' AND session_id IS NULL;
-
-finishMigrationIssuance:
-UPDATE migration_restore_items SET state = 'Reissued', credential_id = :credential_id WHERE session_id = :session_id AND state = 'Pending';
 
 clearStagedCredential:
 DELETE FROM migration_restore_items WHERE state = 'Staged' AND credential_id = ?;

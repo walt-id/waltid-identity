@@ -10,6 +10,10 @@ final class WalletAPITests: XCTestCase {
               case .awaiting(let session) = try decode(#"{"awaiting":{"session":"session-id"}}"#) else {
             return XCTFail("Expected the retained issuance handles")
         }
+        let blocked = #"{"unavailable":{"item":{"action":"RequestFromIssuer","credentialType":"PID","id":"p","reviewNumber":2},"canPostpone":true}}"#
+        guard case .unavailable(let item, let allowed) = try decode(blocked) else { return XCTFail("Expected pending PID") }
+        XCTAssertEqual(item.reviewNumber, 2)
+        XCTAssertTrue(allowed)
         XCTAssertEqual(continuation.rawValue, "deferred-id")
         XCTAssertEqual(session.rawValue, "session-id")
         XCTAssertThrowsError(try decode(#"{"deferred":{"session":"session-id"}}"#))
@@ -829,7 +833,7 @@ final class WalletAPITests: XCTestCase {
         let preAuthorizedOutcome = try await preAuthorized.accept(transactionCode: "1234", credentials: selections, clientID: "ios-client")
         bridge.issuanceSessionResult = .init(id: session.id.rawValue,
             offer: .init(grant: .authorizationCode, issuer: session.offer.issuer, credentials: [], transactionCode: nil),
-            authorizationServer: "https://browser.example", clientIDRequiredFor: [], acceptedCredentials: nil)
+            authorizationServer: "https://browser.example", clientIDRequiredFor: [], holderBindingRequirements: [:], acceptedCredentials: nil)
         let browserSession = try await wallet.startIssuance(request)
         guard case .authorizationCode(let browser) = browserSession.grant else { return XCTFail("Expected browser offer") }
         XCTAssertEqual(browser.authorizationServer, "https://browser.example")
@@ -1432,7 +1436,8 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
             credentials: [],
             transactionCode: nil
         ),
-        authorizationServer: "https://authorization.example", clientIDRequiredFor: ["identity"], acceptedCredentials: nil
+        authorizationServer: "https://authorization.example", clientIDRequiredFor: ["identity"],
+        holderBindingRequirements: [:], acceptedCredentials: nil
     )
     var issuanceOutcomeResult = IssuanceOutcome.stored(sessionID: IssuanceSessionID(rawValue: "issuance-session-1")!, stored: [])
     var credentialsResult: [Credential] = []

@@ -73,6 +73,11 @@ internal suspend fun executeCredentialTargets(
                         issuerMetadata.credentialIssuer, nonce, access.proofIssuer, access.walletClientId, access.keyAttestationProvider)
                 } },
                 onProofGenerated = { if (algorithms != null) onEvent.emitSafely(WalletSessionEvent.issuance_proof_signed) },
+                onNonceRejected = {
+                    // A nonce refresh can fail before the next proof or request even starts.
+                    progress?.answered()
+                    progress?.finish(IssuanceReceiptStatus.FAILED)
+                },
                 dpop = access.dpop,
                 issuerMetadata = issuerMetadata,
                 onStage = {
@@ -126,6 +131,7 @@ internal suspend fun executeCredentialTargets(
                     accessToken = access.accessToken,
                     tokenType = access.tokenType,
                     dpopProofFactory = access.dpop?.toProofFactory(access.accessToken),
+                    canSign = { sessions.canSignNotification(access.senderKey.keyId) },
                 )
                 val prepared = try {
                     wallet.prepareIssuedCredentials(rawCredentials.map {

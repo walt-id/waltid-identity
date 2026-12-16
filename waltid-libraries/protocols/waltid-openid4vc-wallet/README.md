@@ -401,10 +401,56 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 
 `generateBatchAuthorizationUrl(GenerateBatchAuthorizationUrlRequest)` authorizes the selected configurations (all offered configurations by default), negotiates authorization details or scopes from metadata, and returns `credentialConfigurationIds`. Both use the same metadata, PKCE and PAR implementation. The wallet-aware overload supplies signing capability and client attestation when required by PAR. REST adapters expose the batch contract at `credentials/receive/authorization-url/batch`; the original `authorization-url` endpoint retains the single contract.
 
+**Migration for browser codes.** Start with the wallet-aware overload and S256 PKCE. Keep the
+original wallet, credential issuer, selection, client, redirect URI and verifier. Check the exact
+redirect, state and authorization server before accepting a code or error. A shared redirect
+requires one matching `iss`. Use a dedicated registration for a server that cannot identify itself.
+Use a retained session if the server choice is ambiguous. All Wallet2 launches require S256.
+An explicit `usePkce = false` fails before discovery, including on walletless calls.
+
+For native schemes, pass the registered string directly as `rawRedirectUri` on Kotlin launch
+and completion requests, or use the session’s `ClientConfiguration` registration. For example,
+`com.example.app:/oauth/callback?tenant=one` must retain its single slash and fixed query.
+A Ktor `Url` constructed from that string already contains a host and cannot recover the
+original spelling. JSON clients continue to send the exact string in `redirectUri`.
+
+Exchange or complete through that wallet within ten minutes. Both operations share one attempt.
+Restart after an upgrade without a launch record, lost state, expiry or an uncertain exchange.
+A wallet without a store needs the original runtime. Independently initiated and walletless
+logins must exchange directly with the original authorization server. Older readers cannot
+decode `AUTHORIZATION_BINDING`. Upgrade all readers of a shared store before enabling writes.
+
+For a DPoP token, keep the same wallet, issuer and `dpopKeyId` through fetch and polling.
+Changing the default key does not move the binding. A manual proof must be signed by a
+recoverable wallet key and match any PAR binding. The wallet retains a digest and sender
+reference until token expiry, or for one hour when the issuer omits the lifetime.
+For one more hour the wallet rejects the expired token even after cleanup, which keeps
+only a digest and expiry marker. Reads do not extend that window. After the cutoff, or
+if all evidence of the exchange is lost, the wallet treats the token as independent. The independent contract requires exactly one declared server and the original key.
+It cannot prove the token’s origin.
 
 `WalletIssuanceSessionService.start` retains the released `WalletIssuanceSession` and four-field offer preview. `startBatch` returns `WalletIssuanceBatchSession` with the same ID/offer and an additional `batchSize`. Both use one retained-session implementation. Batch acceptance after recreation reads the limit from the persisted issuer-metadata snapshot. The mobile SDK uses the batch result; its Swift facade continues exposing `offer.batchSize`.
 
 `ResolveOfferResult` retains its released shape. Callers needing the batch limit use `resolveOfferDetailed` and read `resolvedIssuerMetadata.metadata.batchCredentialIssuance?.batchSize`; the metadata is already resolved. The REST `/resolve-offer/batch` response wraps the existing offer details with this limit.
+
+For isolated pre-authorized redemption, pass the exact `authorizationServerIssuer` when known,
+alongside `credentialIssuer` and `tokenEndpoint`. Wallet2 checks only that declared server, its
+grant support and endpoint. Without the selector, metadata-assisted redemption must establish
+unique endpoint ownership. A raw caller-managed request without discovery remains available.
+A selector states the caller's choice. Only a retained offer proves what the wallet reviewed.
+
+When issuer metadata declares authorization servers, Wallet2 adds the issuer to the
+`locations` of credential details and sends it as `resource` for credential scopes.
+A conflicting location fails before redemption. Raw callers without issuer discovery must
+supply any required locations. If either authorization or redemption requested credential
+details, the token must grant usable dataset identifiers. An omitted or conflicting dataset
+grant consumes that exchange. Restart with a fresh grant. A scope-only request can return
+narrower scopes or explicit datasets. Keep the granted selection through recovery.
+
+For isolated `signProof` and `signProofs`, call `requestNonce` first when issuer metadata
+advertises `nonce_endpoint`. Pass the fresh challenge as `nonce` on the signing request.
+One challenge covers every proof in the batch. The DPoP nonce belongs to a different proof.
+Check support before using the field with an older deployment that may ignore unknown fields.
 
 `requestToken` and `exchangeCode` retain the released three-field `RequestTokenResult` (`accessToken`, `expiresIn`, `tokenType`). Isolated batch callers use `requestTokenDetailed` and `exchangeCodeDetailed` to retain granted `authorizationDetails` and `scope`. Both delegate to the same token exchange implementation. REST adapters expose the detailed result at `credentials/receive/request-token/batch` and `credentials/receive/exchange-code/batch`; each code is redeemed once through the chosen contract.
 
@@ -433,7 +479,7 @@ progress; detailed requests retain HTTP 200 pending and HTTP 207 partial progres
 
 Wallet2 uses the shared [client attestation challenge implementation](../waltid-openid4vci-wallet/README.md#client-attestation-challenges) for pre-authorized token exchange and authorization-code issuance, including PAR and the later code exchange. Existing attester configuration enables this behavior; no new REST request fields are required. Both OSS and ES Wallet2 inherit it through this library.
 
-Freshness is scoped to an issuance flow, wallet, authorization server, client ID and instance key. Every new flow retrieves an advertised challenge before its first authenticated PAR or token request. Session-based issuance persists preparation and response freshness so reopening the same session after PAR does not refetch. Legacy split authorization calls correlate through a hash of the existing PKCE verifier; uncorrelated calls fetch afresh without new request fields. Completed flow state is removed; legacy correlation expires after ten minutes of inactivity. Old wallet-wide freshness records cannot suppress a new fetch. The existing protected issuance store and atomic adapters are retained without a schema migration. The attestation JWT is reused during retries; each PoP is freshly signed.
+Freshness is scoped to an issuance flow, wallet, authorization server, client ID and instance key. Every new flow retrieves an advertised challenge before its first authenticated PAR or token request. Session-based issuance persists preparation and response freshness so reopening the same session after PAR does not refetch. Split authorization uses a separate verifier digest for challenge freshness. Completed challenge state is removed. A new challenge cannot recreate a missing browser launch. Old wallet-wide freshness records cannot suppress a new fetch. The existing protected issuance store and atomic adapters are retained without a schema migration. The attestation JWT is reused during retries; each PoP is freshly signed.
 
 The OSS and ES `Wallet2ClientAttestationChallengeIntegrationTest` suites each cover both grants through credential storage, with endpoint discovery and with real issuer2 challenge errors. Their forwarding fixture hides unsigned `challenge_endpoint` metadata for response-only cases and injects an invalid remembered challenge after successful PAR. Issuer2 itself produces the challenge errors and validates the retried proofs. The tests check preserved grant parameters, fresh proofs, replacement challenges, and stored credentials. A local test identity provider supplies login for the real authorization-code/PKCE flow.
 

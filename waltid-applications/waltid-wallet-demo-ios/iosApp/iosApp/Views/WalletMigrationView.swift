@@ -60,9 +60,13 @@ struct WalletMigrationView: View {
             if let receipt = restore {
                 Section {
                     ForEach(receipt.items, id: \.item.id) { entry in
-                        VStack(alignment: .leading) { Text(entry.item.credentialType); Text(label(entry.disposition)).foregroundStyle(.secondary) }
+                        VStack(alignment: .leading) {
+                            itemTitle(entry.item)
+                            Text(label(entry.disposition)).foregroundStyle(.secondary)
+                        }
                     }
                     if let count = receipt.history?.added { Text(Self.historyLabel(count)) }
+                    if let count = receipt.history?.suppressed, count > 0 { Text("Previously deleted transactions skipped: \(count)") }
                     nextStep
                 }
             } else if let export {
@@ -83,9 +87,11 @@ struct WalletMigrationView: View {
                 }
                 if hasCredentials || export.historyCount > 0 {
                     Section {
+                        Text("Use a unique passphrase of 16–128 UTF-8 bytes. Some characters use more than one byte.")
+                            .font(.footnote).foregroundStyle(.secondary)
                         passwordInput(.passphrase, creating: true)
                         passwordInput(.confirmation, creating: true)
-                        if !confirmation.isEmpty && confirmation != passphrase { Text("Enter the same passphrase in both fields.").foregroundStyle(.red) }
+                        if !confirmation.isEmpty && !confirmation.utf8.elementsEqual(passphrase.utf8) { Text("Enter the same passphrase in both fields.").foregroundStyle(.red) }
                     }.disabled(!hasCredentials && !includeHistory)
                 } else if export.historyCount == 0 {
                     Text("No eligible credentials or history to export.")
@@ -180,7 +186,7 @@ struct WalletMigrationView: View {
             WalletFooter {
                 Text("Values: \(selected.count) · References: \(eligible - selected.count) · Transactions: \(count)").font(.subheadline)
                 WalletActions(primary: WalletAction(String(localized: "Save encrypted file"),
-                    enabled: (eligible > 0 || count > 0) && !passphrase.isEmpty && passphrase == confirmation) {
+                    enabled: (eligible > 0 || count > 0) && (16...128).contains(passphrase.utf8.count) && passphrase.utf8.elementsEqual(confirmation.utf8)) {
                     run { try await stage(export) }
                 })
             }
@@ -222,17 +228,36 @@ struct WalletMigrationView: View {
                 try await viewModel.resumeMigrationIssuance(id)
             } }.disabled(onboarding)
         case .awaitingIssuance: Text("Return to issuance to finish the pending request.")
-        case .unavailable: Text("Unavailable")
+        case .unavailable(let item, let canPostpone):
+            Text("\(item.credentialType) is unavailable. The request will stay pending.")
+            if canPostpone, let restore {
+                Button("Continue without this PID") { run {
+                    offer = ""
+                    step = try await restore.postponeUnavailable(itemID: item.id)
+                } }
+            }
         case .complete: Text("Restore complete")
         case nil: EmptyView()
         }
+    }
+
+    @ViewBuilder private func itemTitle(_ item: MigrationItem) -> some View {
+        if let number = item.reviewNumber {
+            Text("\(item.credentialType) · #\(number)")
+            if let start = item.validFrom {
+                Text("From \(Date(timeIntervalSince1970: TimeInterval(start)).formatted())").font(.footnote)
+            }
+            if let end = item.validUntil {
+                Text("Until \(Date(timeIntervalSince1970: TimeInterval(end)).formatted())").font(.footnote)
+            }
+        } else { Text(item.credentialType) }
     }
 
     private func choices(_ items: [MigrationItem], exporting: Bool) -> some View {
         ForEach(items) { item in
             let selectable = item.action != .unavailable && (!exporting || item.action == .restoreFromFile)
             let label = VStack(alignment: .leading, spacing: 4) {
-                Text(item.credentialType)
+                itemTitle(item)
                 if let issuer = item.issuer { Text(issuer).font(.subheadline) }
                 let reference = exporting && !selected.contains(item.id) && item.action == .restoreFromFile
                 Text(actionLabel(reference ? .requestFromIssuer : item.action, exporting: exporting))
@@ -241,7 +266,7 @@ struct WalletMigrationView: View {
             if selectable {
                 Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: { yes in
                     if yes { selected.insert(item.id) } else { selected.remove(item.id) }
-                })) { label }.accessibilityIdentifier("wallet.migrationItem." + item.credentialType)
+                })) { label }.accessibilityIdentifier("wallet.migrationItem." + item.credentialType + (item.reviewNumber.map { ".\($0)" } ?? ""))
             } else {
                 label.accessibilityElement(children: .combine)
             }

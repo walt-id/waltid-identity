@@ -33,7 +33,6 @@ import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetchingConfiguration
 import id.walt.webdatafetching.config.TimeoutConfiguration
-import id.walt.webdatafetching.config.LoggingConfiguration
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -238,13 +237,16 @@ class WalletCredentialStatusService private constructor(
     private class RecordRemoved : CancellationException("Credential removed or replaced")
     private class Flight(val result: Deferred<CredentialStatusRefreshResult>, var owners: Int = 0)
 
+    // Validate the transport before attaching a child job to the caller.
+    private val ownedFetcher = if (client == null) WebDataFetcher.direct(
+        "wallet-credential-status",
+        WebDataFetchingConfiguration(
+            maxResponseBytes = limits.maxResponseBytes.toLong(),
+            timeouts = TimeoutConfiguration(requestTimeout = limits.requestTimeout),
+        ),
+    ) else null
     private val job = SupervisorJob(parentContext?.get(Job))
     private val scope = CoroutineScope((parentContext ?: Dispatchers.Default) + job)
-    private val ownedFetcher = if (client == null) WebDataFetcher("wallet-credential-status", WebDataFetchingConfiguration(
-        maxResponseBytes = limits.maxResponseBytes.toLong(),
-        logging = LoggingConfiguration(enable = false),
-        timeouts = TimeoutConfiguration(requestTimeout = limits.requestTimeout),
-    )) else null
     private val resolver = CredentialStatusResolver(client ?: requireNotNull(ownedFetcher).httpClient, scope, now,
         limits, signerAuthorizer, referenceAuthorizer)
     private fun observeTokenFetches(writer: WalletHistoryWriter) {

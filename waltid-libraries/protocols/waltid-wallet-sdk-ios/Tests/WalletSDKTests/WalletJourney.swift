@@ -7,7 +7,7 @@ import WalletSDK
     func chooseIdentity(_ manager: SigningIdentityManager, state: SigningIdentityState) async throws -> SigningIdentityOperationResult?
     func setup(_ result: SigningIdentityOperationResult)
     func permits(_ session: IssuanceSession) -> Bool
-    func accept(_ offer: IssuanceOfferPreview) async -> Bool
+    func accept(_ session: IssuanceSession) async -> Bool
     func code(_ requirement: IssuanceTransactionCode) async -> String?
     func saveSession(_ session: IssuanceSession) async throws
     func saveAuthorization(state: String, session: IssuanceSessionID, id: IssuanceAuthorizationID) async throws
@@ -131,7 +131,7 @@ private extension JourneyScreen {
     // doc-snippet:start swift-receive-offer
     let session = try await wallet.startIssuance(.init(offer: offerURL))
     try await ui.saveSession(session)
-    guard ui.permits(session), await ui.accept(session.offer) else {
+    guard ui.permits(session), await ui.accept(session) else {
         try await ui.received(wallet.cancelIssuance(sessionID: session.id))
         return
     }
@@ -183,7 +183,8 @@ private func permitsStaffOffer(_ session: IssuanceSession) -> Bool {
         server == "https://login.example" &&
         signer.trustType == .trustedIssuer &&
         !offer.credentials.isEmpty && offer.credentials.allSatisfy {
-            $0.format == "dc+sd-jwt" && $0.vct == "https://issuer.example/staff"
+            $0.format == "dc+sd-jwt" && $0.vct == "https://issuer.example/staff" &&
+                session.bindingRequirement(for: $0) == .directKey
         }
 }
 // doc-snippet:end swift-issuer-policy

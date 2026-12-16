@@ -84,8 +84,8 @@ internal suspend fun openEncryptedSqlDelightWallet(
             openSqlDelightWallet(
                 config = config,
                 db = WalletPersistenceDatabase(driver),
-                overrides = overrides,
                 historyKey = encryptionKey.material,
+                overrides = overrides,
                 keyProvider = platformKeyProvider,
                 registry = registry,
                 registrationProjection = registrationProjection,

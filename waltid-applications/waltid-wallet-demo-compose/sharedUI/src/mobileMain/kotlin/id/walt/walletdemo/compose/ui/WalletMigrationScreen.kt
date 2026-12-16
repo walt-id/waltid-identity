@@ -21,6 +21,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.migration.*
 import id.walt.walletdemo.compose.ui.components.*
 import id.walt.walletdemo.compose.ui.resources.*
+import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -147,13 +148,16 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                     try { ex.export(selected.toSet(), chars, buffer, includeHistory = withHistory) }
                     finally { chars.fill(0.toChar()) }
                     picker.save(buffer.readByteArray())
-                } }, !busy && hasContent && passphrase.isNotEmpty() && passphrase == confirmation))
+                } }, !busy && hasContent && validExportPassphrase(passphrase) && passphrase == confirmation))
             }
         }),
     ) {
         when {
             result != null -> {
-                result.history?.let { Text(historyResultLabel(it.added)) }
+                result.history?.let {
+                    Text(historyResultLabel(it.added))
+                    if (it.suppressed > 0) Text(stringResource(Res.string.migration_suppressed, it.suppressed))
+                }
                 result.items.forEach {
                     val label = when (it.disposition) {
                         MigrationDisposition.Restored -> Res.string.migration_restored
@@ -162,7 +166,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                         MigrationDisposition.Pending -> Res.string.migration_request
                         MigrationDisposition.Reissued -> Res.string.migration_reissued
                     }
-                    ListItem(headlineContent = { Text(it.item.credentialType) }, supportingContent = { Text(stringResource(label)) })
+                    ListItem(headlineContent = { Text(it.item.reviewTitle()) }, supportingContent = { Text(stringResource(label)) })
                 }
                 when (val next = step) {
                     is MigrationReissuanceStep.VisitIssuer -> if (onboarding) Text(stringResource(Res.string.migration_create_identity)) else {
@@ -178,7 +182,13 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                     is MigrationReissuanceStep.ResumeDeferred -> WalletActions(primary = WalletAction(stringResource(Res.string.migration_resume_deferred),
                         { onDeferred(next.continuationId.value) }, !onboarding && !busy))
                     is MigrationReissuanceStep.AwaitingIssuance -> Text(stringResource(Res.string.migration_pending))
-                    is MigrationReissuanceStep.Unavailable -> Text(unavailable)
+                    is MigrationReissuanceStep.Unavailable -> {
+                        Text(stringResource(Res.string.migration_waiting, next.item.credentialType))
+                        if (next.canPostpone) TextButton(onClick = { runAction {
+                            offer = ""
+                            step = result.postponeUnavailable(next.item.id)
+                        } }) { Text(stringResource(Res.string.migration_postpone)) }
+                    }
                     MigrationReissuanceStep.Complete -> Text(stringResource(Res.string.migration_done))
                     null -> WalletActions(primary = WalletAction(stringResource(Res.string.migration_continue),
                         { runAction { step = result.nextReissuance() } }, !busy))
@@ -198,11 +208,11 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                             else -> stringResource(Res.string.migration_request)
                         }
                         val detail = listOfNotNull(item.issuer, action).joinToString(" · ")
-                        val tag = Modifier.testTag("wallet.migrationItem." + item.credentialType)
-                        if (selectable) SettingsToggleRow(item.credentialType, checked, {
+                        val tag = Modifier.testTag("wallet.migrationItem." + item.credentialType + (item.reviewNumber?.let { ".$it" } ?: ""))
+                        if (selectable) SettingsToggleRow(item.reviewTitle(), checked, {
                             selected = if (it) selected + item.id else selected - item.id
                         }, tag, detail = detail, enabled = !busy)
-                        else ListItem({ Text(item.credentialType) }, tag, supportingContent = { Text(detail) },
+                        else ListItem({ Text(item.reviewTitle()) }, tag, supportingContent = { Text(detail) },
                             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
                     }
                 }
@@ -214,6 +224,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                 if (eligible == 0 && count == 0) {
                     Text(stringResource(if (imp != null) Res.string.migration_empty_import else Res.string.migration_empty_export))
                 } else if (ex != null) {
+                    Text(stringResource(Res.string.migration_password_rules), style = MaterialTheme.typography.bodySmall)
                     MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass), enabled = hasContent)
                     MigrationPassword(confirmation, { confirmation = it }, stringResource(Res.string.migration_confirm),
                         confirmation.isNotEmpty() && confirmation != passphrase, tag = "wallet.migrationConfirmation", enabled = hasContent)
@@ -232,6 +243,16 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
         }
         if (error) SettingsNotice(stringResource(if (step is MigrationReissuanceStep.VisitIssuer) Res.string.migration_issuer_failed else Res.string.migration_failed), error = true)
     }
+}
+
+@Composable
+private fun MigrationItem.reviewTitle(): String {
+    val number = reviewNumber ?: return credentialType
+    val format = LocalWalletTimeFormatter.current
+    return listOfNotNull("$credentialType · #$number",
+        validFrom?.let { stringResource(Res.string.migration_from, format(Instant.fromEpochSeconds(it)).fullText) },
+        validUntil?.let { stringResource(Res.string.migration_until, format(Instant.fromEpochSeconds(it)).fullText) },
+    ).joinToString("\n")
 }
 
 @Composable

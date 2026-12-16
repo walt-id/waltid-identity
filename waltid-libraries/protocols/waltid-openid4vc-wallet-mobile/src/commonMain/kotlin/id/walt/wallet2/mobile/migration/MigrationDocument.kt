@@ -15,6 +15,17 @@ import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 
+/** RFC 7518 §8.8 recommends 16–128 octets for PBES2-HS256+A128KW. Import accepts existing files. */
+public fun validExportPassphrase(passphrase: String): Boolean {
+    if (passphrase.length > 128) return false
+    val bytes = try {
+        passphrase.encodeToByteArray(throwOnInvalidSequence = true)
+    } catch (_: CharacterCodingException) {
+        return false
+    }
+    return try { bytes.size in 16..128 } finally { bytes.fill(0) }
+}
+
 /** Compact JWE with the password and content algorithms required by TS10 §5. */
 internal object MigrationDocument {
     const val maxPlaintext = 4 * 1024 * 1024
@@ -26,7 +37,7 @@ internal object MigrationDocument {
 
     suspend fun write(plaintext: ByteArray, password: CharArray, destination: Sink) = withContext(Dispatchers.Default) {
         require(plaintext.size <= maxPlaintext) { "Wallet data exceeds the migration file limit" }
-        require(password.isNotEmpty()) { "Enter a passphrase" }
+        require(validExportPassphrase(password.concatToString())) { "Use 16–128 UTF-8 bytes for the export passphrase" }
         val salt = CryptographyRandom.nextBytes(16)
         val header = buildJsonObject {
             put("alg", algorithm)

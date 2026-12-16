@@ -124,7 +124,7 @@ class WalletIssuanceNotificationTest {
         val result = WalletIssuanceHandler.receiveCredentialAuthCode(
             wallet = wallet,
             request = ReceiveAuthorizedCredentialRequest(
-                code = "authorization-code",
+                code = "authorization-code", codeVerifier = wallet.launchVerifier(client, ISSUER, "pid"),
                 credentialIssuer = ISSUER,
                 credentialEndpoint = Url("$ISSUER/credential"),
                 credentialConfigurationId = "pid",
@@ -137,7 +137,11 @@ class WalletIssuanceNotificationTest {
         val event = history.events.values.single()
         assertEquals(HistoryOutcome.Completed, event.facts.outcome)
         assertEquals(result.credentialIds, event.links.credentialIds)
-        assertTrue(event.facts.issuance?.offered.orEmpty().isEmpty())
+        val issuance = assertNotNull(event.facts.issuance)
+        assertEquals(ISSUER, issuance.issuer)
+        assertEquals(false, issuance.issuerMetadataSigned)
+        assertTrue(issuance.offered.isEmpty())
+        assertEquals(1, (client.engine as MockEngine).requestHistory.count { it.url.toString() == "$ISSUER/.well-known/openid-credential-issuer" })
     }
 
     @Test
@@ -370,7 +374,7 @@ class WalletIssuanceNotificationTest {
                     when (request.url.toString()) {
                         "$ISSUER/.well-known/openid-credential-issuer" -> respondJson(ISSUER_METADATA)
                         "$ISSUER/.well-known/oauth-authorization-server" -> respondJson(AUTHORIZATION_SERVER_METADATA)
-                        "$ISSUER/token" -> respondJson("""{"access_token":"access-token","token_type":"Bearer"}""")
+                        "$ISSUER/token" -> respondJson(grantedToken("access-token", configurations = listOf("pid")))
                         "$ISSUER/credential", "$ISSUER/deferred" -> respondJson(credentialResponse(credential, credentialCount))
                         "$ISSUER/notification" -> {
                             notifications += Json.parseToJsonElement(request.bodyText()).jsonObject
@@ -451,6 +455,7 @@ class WalletIssuanceNotificationTest {
               "authorization_endpoint": "$ISSUER/authorize",
               "token_endpoint": "$ISSUER/token",
               "response_types_supported": ["code"],
+              "authorization_details_types_supported": ["openid_credential"],
               "dpop_signing_alg_values_supported": ["EdDSA"]
             }
         """

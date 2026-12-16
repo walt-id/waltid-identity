@@ -15,6 +15,55 @@ final class BrowserIssuanceTests: XCTestCase {
         return .init(offer: url, keyID: "holder")
     }
 
+    func testMissingDIDStopsBothGrantsBeforeDispatch() async throws {
+        let browser = BrowserIssuer()
+        browser.requiresDid = true
+        let wallet = try await open(browser)
+        let session = try await wallet.startIssuance(request())
+        let credential = try XCTUnwrap(session.offer.credentials.first)
+        XCTAssertEqual(session.bindingRequirement(for: credential), .did(methods: ["key"]))
+        XCTAssertNil(session.bindingRequirement(for: .init(configurationID: "unknown", format: credential.format)))
+        guard case .authorizationCode(let grant) = session.grant else { return XCTFail("Expected browser grant") }
+        do {
+            _ = try await grant.beginAuthorization(using: .init(
+                clientID: "client", redirectURI: XCTUnwrap(URL(string: "wallet.example:/callback?tenant=one"))))
+            XCTFail("Unexpected browser handoff")
+        } catch WalletSDK.WalletError.issuanceBinding(let failure) {
+            XCTAssertEqual(failure.reason, .missingDID)
+            XCTAssertEqual(failure.selectionIndex, 0)
+            XCTAssertEqual(failure.holderIndex, 0)
+        }
+        XCTAssertEqual(browser.exchanges, 0)
+        try await wallet.close()
+
+        let issuer = SigningRecoveryIssuer(issueW3c: true)
+        let core = try await issuer.openWallet()
+        let other = WalletSDK.Wallet(bridge: KMPWalletCoreBridge(bridge: WalletSdkBridge(wallet: core)))
+        let offer = try await other.startIssuance(.init(offer: XCTUnwrap(URL(string: issuer.offer)), keyID: "holder"))
+        guard case .preAuthorized(let preAuthorized) = offer.grant,
+              case .failed(_, let error, _, _) = try await preAuthorized.accept() else {
+            return XCTFail("Expected a correctable holder selection")
+        }
+        XCTAssertEqual(error.code, .invalidInput)
+        XCTAssertEqual(error.retry, .offer)
+        XCTAssertNil(error.targetFailure)
+        let failure = try XCTUnwrap(error.bindingFailure)
+        XCTAssertEqual(failure.reason, .missingDID)
+        XCTAssertEqual(failure.selectionIndex, 0)
+        XCTAssertEqual(failure.holderIndex, 0)
+        let configurationID = try XCTUnwrap(offer.offer.credentials.first).configurationID
+        let generated = try IssuanceCredentialSelection(configurationID: configurationID, holders: .newKeys(count: 1))
+        guard case .failed(_, let rejected, _, _) = try await preAuthorized.accept(credentials: [generated]) else {
+            return XCTFail("Expected a selection-wide rejection before generating a key")
+        }
+        let choice = try XCTUnwrap(rejected.bindingFailure)
+        XCTAssertEqual(choice.reason, .missingDID)
+        XCTAssertEqual(choice.selectionIndex, 0)
+        XCTAssertNil(choice.holderIndex)
+        XCTAssertEqual(issuer.exchanges, 0)
+        try await other.close()
+    }
+
     private func authorize(_ wallet: WalletSDK.Wallet, dedicated: String? = nil) async throws -> WalletSDK.PendingIssuanceAuthorization {
         let session = try await wallet.startIssuance(request())
         guard case .authorizationCode(let grant) = session.grant else { throw WalletSDK.WalletError.invalidInput("Expected browser offer") }
@@ -51,6 +100,8 @@ final class BrowserIssuanceTests: XCTestCase {
         let issuer = peer.server
         peer.server = "https://another.example"
         let second = try await authorize(wallet)
+        let identified = try await authorize(wallet, dedicated: peer.server)
+        peer.advertisesIssuer = false
         let dedicated = try await authorize(wallet, dedicated: peer.server)
         try await wallet.close()
         let resumed = try await open(peer)
@@ -70,6 +121,13 @@ final class BrowserIssuanceTests: XCTestCase {
             XCTAssertEqual(error.code, .invalidCallback)
         }
         XCTAssertEqual(peer.exchanges, 0)
+        guard case .failed(_, let missingIssuer, _, _) = try await resumed.completeAuthorization(
+            identified.id, callback: callback(identified, "error=access_denied")
+        ) else { return XCTFail("The advertised issuer is required even on a dedicated redirect") }
+        XCTAssertEqual(missingIssuer.code, .invalidCallback)
+        guard case .cancelled = try await resumed.completeAuthorization(
+            identified.id, callback: callback(identified, "error=access_denied&iss=\(peer.server)")
+        ) else { return XCTFail("The corrected denial must still be accepted") }
         guard case .cancelled = try await resumed.completeAuthorization(dedicated.id, callback: callback(dedicated, "error=access_denied")) else {
             return XCTFail("Expected the dedicated redirect to accept the denial without iss")
         }

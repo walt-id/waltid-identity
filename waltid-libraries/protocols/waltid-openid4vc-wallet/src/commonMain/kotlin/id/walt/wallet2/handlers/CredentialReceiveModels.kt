@@ -6,7 +6,10 @@ import id.walt.wallet2.handlers.WalletIssuanceHandler.pollDeferredFlow
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import io.ktor.http.Url
 import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -256,13 +259,15 @@ data class DeferredCredentialTransaction(
  *
  * @constructor Supply a checked authorization code, its original registration and the selected configuration.
  */
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = ReceiveAuthorizedCredentialRequestSerializer::class)
 data class ReceiveAuthorizedCredentialRequest(
     /** Authorization code from the redirect callback. */
     val code: String,
-    /** PKCE verifier returned by `authorization-url`; required whenever PKCE was used. */
+    /** Required PKCE verifier from this wallet’s `authorization-url` request. */
     val codeVerifier: String? = null,
-    /** Credential Issuer Identifier, used to re-resolve issuer and authorization server metadata. */
+    /** Credential issuer identifier from the original wallet launch. */
     val credentialIssuer: String,
     /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,
@@ -297,6 +302,10 @@ data class ReceiveAuthorizedCredentialRequest(
     val metadata: JsonObject? = null,
     /** Optional label override; otherwise derived from the credential configuration display. */
     val label: String? = null,
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 ) {
     init {
         require(code.isNotBlank()) { "Authorization code must not be blank" }
@@ -310,15 +319,17 @@ data class ReceiveAuthorizedCredentialRequest(
  *
  * @constructor Supply the checked code and the same credential choices approved before browser launch.
  */
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = ReceiveAuthorizedCredentialsRequestSerializer::class)
 data class ReceiveAuthorizedCredentialsRequest(
     /** Targets accepted during authorization, with the holder bindings for each credential. */
     val credentials: List<WalletCredentialSelection>,
     /** Authorization code from the redirect callback. */
     val code: String,
-    /** PKCE verifier returned by `authorization-url`; required whenever PKCE was used. */
+    /** Required PKCE verifier from this wallet’s `authorization-url` request. */
     val codeVerifier: String? = null,
-    /** Credential Issuer Identifier, used to re-resolve issuer and authorization server metadata. */
+    /** Credential issuer identifier from the original wallet launch. */
     val credentialIssuer: String,
     /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,
@@ -341,6 +352,10 @@ data class ReceiveAuthorizedCredentialsRequest(
     val metadata: JsonObject? = null,
     /** Optional label override; otherwise derived from the credential configuration display. */
     val label: String? = null,
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 ) {
     init {
         require(code.isNotBlank()) { "Authorization code must not be blank" }

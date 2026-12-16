@@ -24,6 +24,16 @@ import kotlin.test.assertTrue
 
 class WalletApi2MappingsTest {
     @Test
+    fun onlyRecognizedActionableDeliveryStatesEnableResume() {
+        for (status in listOf(null, "NEW_STATUS", "UNRESOLVED", "REMOTE_OUTCOME_UNCERTAIN", "STORAGE_OUTCOME_UNCERTAIN")) {
+            assertFalse(DeferredCredentialHandleDto("id", status = status).toDemoDeferred().status.canResume)
+        }
+        for (status in listOf("AWAITING_ISSUER", "AWAITING_LOCAL_SAVE")) {
+            assertTrue(DeferredCredentialHandleDto("id", status = status).toDemoDeferred().status.canResume)
+        }
+    }
+
+    @Test
     fun missingServerEncryptionDetailsDoNotImplyAnUnencryptedRefusal() {
         fun protection(encryption: PreviewResponseEncryptionDto?) = assertIs<WalletDemoPresentationPreviewResult.Invalid>(
             PresentationPreviewResponseDto(valid = false, responseEncryption = encryption).toDemoPreview("openid4vp://request")

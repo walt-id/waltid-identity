@@ -4,20 +4,15 @@ import id.walt.crypto2.keys.Key
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.wallet2.handlers.WalletIssuanceSessionService.DeferredRequest
 import id.waltid.openid4vci.wallet.credential.PreparedCredentialRequest
-import id.waltid.openid4vci.wallet.credential.acceptCredentialResponse
-import id.waltid.openid4vci.wallet.credential.isApplicationJwt
 import id.waltid.openid4vci.wallet.dpop.DPOP_HEADER
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_ATTEMPTS
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_HEADER
 import id.waltid.openid4vci.wallet.dpop.USE_DPOP_NONCE
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 
@@ -36,7 +31,8 @@ internal class DeferredCredentialResponse(
 internal suspend fun HttpClient.pollDeferredCredential(
     request: DeferredRequest,
     prepared: PreparedCredentialRequest,
-    beforeFirstSend: suspend () -> Unit,
+    onNonceChallenge: suspend (String) -> Unit,
+    beforeSend: suspend () -> Unit,
 ): DeferredCredentialResponse {
     var nonce = request.dpopNonce
     repeat(DPOP_NONCE_ATTEMPTS) { attempt ->
@@ -55,14 +51,11 @@ internal suspend fun HttpClient.pollDeferredCredential(
         } catch (error: Exception) {
             throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
         }
-        if (attempt == 0) beforeFirstSend()
+        beforeSend()
         val response = try {
-            post(request.endpoint) {
+            postCredential(request.endpoint, prepared) {
                 header(HttpHeaders.Authorization, "${authorizationScheme(request.tokenType)} ${request.accessToken}")
                 proof?.let { header(DPOP_HEADER, it) }
-                if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()
-                contentType(prepared.contentType)
-                setBody(prepared.body)
             }
         } catch (error: CancellationException) {
             throw error
@@ -76,8 +69,9 @@ internal suspend fun HttpClient.pollDeferredCredential(
             proof != null &&
             response.status == HttpStatusCode.Unauthorized &&
             oauthError == USE_DPOP_NONCE &&
-            !suppliedNonce.isNullOrBlank()
+            !suppliedNonce.isNullOrBlank() && suppliedNonce != nonce
         ) {
+            onNonceChallenge(suppliedNonce)
             nonce = suppliedNonce
             return@repeat
         }

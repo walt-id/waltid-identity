@@ -20,6 +20,10 @@ import id.waltid.openid4vci.wallet.nonce.NonceRequestBuilder
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.plugins.pluginOrNull
+import io.ktor.client.plugins.retry
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -29,7 +33,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -53,6 +59,7 @@ internal suspend fun exchangeCredentialWithNonceRetry(
     httpClient: HttpClient,
     buildProof: (suspend (String?) -> Proofs?)?,
     onProofGenerated: suspend () -> Unit = {},
+    onNonceRejected: suspend () -> Unit = {},
     dpop: DpopRequestContext? = null,
     issuerMetadata: CredentialIssuerMetadata? = null,
     onStage: suspend (CredentialIssuanceStage) -> Unit = {},
@@ -73,6 +80,7 @@ internal suspend fun exchangeCredentialWithNonceRetry(
         if (!error.isInvalidNonce || buildProof == null || nonceEndpoint == null) {
             throw error
         }
+        onNonceRejected()
         log.info { "Credential issuer rejected the proof nonce; obtaining a fresh nonce and retrying once" }
         fetchWithFreshProof()
     }
@@ -121,12 +129,9 @@ internal suspend fun HttpClient.requestCredentialResponse(
             )
         }
         onStage(CredentialIssuanceStage.REQUEST)
-        val response = postFollowingRedirects(endpoint) {
+        val response = postCredential(endpoint, prepared, allowBearerRedirect = proof == null) {
             header(HttpHeaders.Authorization, "$scheme ${accessToken}")
             proof?.let { header(DPOP_HEADER, it) }
-            contentType(prepared.contentType)
-            if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()
-            setBody(prepared.body)
         }
         dpop?.nonce = response.headers[DPOP_NONCE_HEADER] ?: dpopNonce
         if (response.status.isSuccess()) {
@@ -202,18 +207,38 @@ private val endpointJson = Json { ignoreUnknownKeys = true }
 
 private val log = KotlinLogging.logger {}
 
-private suspend fun HttpClient.postFollowingRedirects(
+// Even an injected redirect plugin configured for POST must yield to protocol decisions.
+// The derived client shares the engine and post() buffers the response before it closes.
+internal suspend fun HttpClient.postCredential(
     url: String,
+    prepared: PreparedCredentialRequest,
+    allowBearerRedirect: Boolean = false,
     block: HttpRequestBuilder.() -> Unit
 ): HttpResponse {
-    var response = post(url, block)
-    if (response.status.value in REDIRECT_STATUS_CODES) {
+    suspend fun HttpClient.sendOnce(endpoint: String) = post(endpoint) {
+        expectSuccess = false
+        retry { noRetry() }
+        block()
+        if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()
+        // Ktor retry settings do not cover OkHttp's own retries. A channel body is one-shot there.
+        val bytes = prepared.body.encodeToByteArray()
+        setBody(object : OutgoingContent.ReadChannelContent() {
+            override val contentType = prepared.contentType
+            override val contentLength = bytes.size.toLong()
+            override fun readFrom() = ByteReadChannel(bytes)
+        })
+    }
+    suspend fun send(endpoint: String) = if (pluginOrNull(HttpRedirect) == null) sendOnce(endpoint)
+        else config { install(HttpRedirect) { checkHttpMethod = true } }.use { it.sendOnce(endpoint) }
+
+    var response = send(url)
+    if (allowBearerRedirect && response.status.value in REDIRECT_STATUS_CODES) {
         val location = response.headers[HttpHeaders.Location]
         if (location != null) {
             check(isSameOrigin(url, location)) {
                 "Cross-origin redirect is not supported for wallet POST requests"
             }
-            response = post(location, block)
+            response = send(location)
         }
     }
     return response

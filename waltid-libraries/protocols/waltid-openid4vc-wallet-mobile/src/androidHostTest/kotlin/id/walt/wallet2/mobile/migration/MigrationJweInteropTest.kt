@@ -10,6 +10,26 @@ import kotlinx.io.writeString
 import kotlin.test.*
 
 class MigrationJweInteropTest {
+    @Test fun exportChecksUtf8BytesWithoutRestrictingImport() = runTest {
+        val payload = "{}".encodeToByteArray()
+        assertFalse(validExportPassphrase("a".repeat(16) + '\uD800'))
+        for (size in listOf(15, 16, 128, 129)) {
+            val text = "é".repeat(size / 2) + "a".repeat(size % 2)
+            val sink = Buffer()
+            if (size == 16 || size == 128) {
+                MigrationDocument.write(payload, text.toCharArray(), sink)
+                assertContentEquals(payload, MigrationDocument.read(sink, text.toCharArray()))
+            } else {
+                assertFailsWith<IllegalArgumentException> { MigrationDocument.write(payload, text.toCharArray(), sink) }
+                assertTrue(sink.exhausted())
+            }
+        }
+        val external = JWEObject(JWEHeader(JWEAlgorithm.PBES2_HS256_A128KW, EncryptionMethod.A128GCM), Payload(payload))
+        external.encrypt(PasswordBasedEncrypter("short", 16, 4096))
+        val input = Buffer().apply { writeString(external.serialize()) }
+        assertContentEquals(payload, MigrationDocument.read(input, "short".toCharArray()))
+    }
+
     /** Produced by Python cryptography AESGCM and aes_key_wrap with hashlib.pbkdf2_hmac. */
     @Test fun readsFixedExternalDocument() = runTest {
         val compact = "eyJhbGciOiJQQkVTMi1IUzI1NitBMTI4S1ciLCJlbmMiOiJBMTI4R0NNIiwicDJzIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInAyYyI6NDA5Nn0.5_q-r-w2McrVTYYjDTlIQmqWpeQb7gGT.AAECAwQFBgcICQoL.ildgpSFzh5PRAHk4oUCOa5kxAuJLKeeeuX_eIxGz6fsRlzXf7Fio_vKeZzkROOH4pKKVfHLG4Vw1mDuicoXPUO26Gcbx9XctNGpt.5CNv5EnW7A9YGPSnrT8_5Q"

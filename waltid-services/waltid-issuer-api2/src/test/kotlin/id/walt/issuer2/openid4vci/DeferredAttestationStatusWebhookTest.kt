@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
@@ -167,13 +168,13 @@ class DeferredAttestationStatusWebhookTest {
                     it.isAccessible = true
                     it.get(module) as ConfiguredAuthorizationCodeRepository
                 }
-                codes.save(DefaultAuthorizationCodeRecord(
+                codes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
                     code, clientId, "https://wallet.example/callback", setOf(configurationId), emptySet(),
                     DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)), session.expiresAt,
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
                     dpopBinding = DPoPBinding.Unbound,
                     issuedAt = Clock.System.now(),
-                ))
+                )))
             }
             val tokenParameters = Parameters.build {
                 append("client_id", clientId)

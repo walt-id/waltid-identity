@@ -35,7 +35,8 @@ public class BrowserIssuer {
     internal var credential: String? = null
 
     public var authorizationQuery: String = "lang=en"
-    public var advertisesIssuer: Boolean = false
+    public var advertisesIssuer: Boolean = true
+    public var requiresDid: Boolean = false
 
     public suspend fun openWallet(): Wallet = openWallet(emptySet())
 
@@ -67,7 +68,8 @@ public class BrowserIssuer {
                      "deferred_credential_endpoint":"${endpoint("deferred", "$issuer/deferred")}",
                      "nonce_endpoint":"${endpoint("nonce", "$issuer/nonce")}",
                      "notification_endpoint":"${endpoint("notification", "$issuer/notification")}",
-                     "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity"}}}
+                     "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity"
+                     ${if (requiresDid) ""","cryptographic_binding_methods_supported":["did:key"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}""" else ""}}}}
                 """
                 "/.well-known/oauth-authorization-server" -> """
                     {"issuer":"$server","response_types_supported":["code"],
@@ -78,7 +80,7 @@ public class BrowserIssuer {
                      "challenge_endpoint":"${endpoint("challenge", "$server/challenge")}"
                      ${if (unsafeField == "par") ""","pushed_authorization_request_endpoint":"http://server.example/par"""" else ""}}
                 """
-                "/token" -> """{"access_token":"access","token_type":"Bearer"}"""
+                "/token" -> issuanceToken("identity")
                 "/nonce" -> """{"c_nonce":"nonce"}"""
                 "/credential" -> credential?.let { """{"credentials":[{"credential":${JsonPrimitive(it)}}]}""" }
                     ?: return@addHandler respond("""{"transaction_id":"delivery","interval":5}""",

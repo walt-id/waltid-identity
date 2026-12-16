@@ -336,12 +336,56 @@ final class WalletViewModelReceiveTests: XCTestCase {
         }
     }
 
+    func testFailedLookupAndMissingDeliveryDoNotConfirmSave() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil)
+        let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
+        model.unlockForTests()
+        try await waitUntil { model.isReady }
+        let owner = IssuanceSessionID(rawValue: "transaction-code-session")!
+        let item = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential",
+            intervalSeconds: 5, status: .awaitingIssuer, retention: .init(sessionID: owner, persisted: false))
+        model.deferredCredentials = [item]
+        model.issuanceReceipt = IssuanceResultSummary(pendingIDs: [item.id], sessionID: owner)
+        model.lastReceivedCredentialIDs = ["earlier"]
+        await client.setPendingRead { throw WalletError.invalidInput("Unavailable") }
+        model.resumeDeferredCredential(item)
+        try await waitUntil { !model.isLoading }
+        XCTAssertEqual(model.issuanceReceipt?.pendingIDs, [item.id])
+        XCTAssertTrue(model.deferredCredentials.isEmpty)
+        let other = DeferredCredential(id: item.id, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5,
+            status: .awaitingIssuer, retention: .init(sessionID: IssuanceSessionID(rawValue: "other")!, persisted: true))
+        await client.setPendingRead { [other] }
+        model.refreshIssuanceStatus()
+        try await waitUntil { !model.isLoading }
+        XCTAssertEqual(model.issuanceReceipt?.contains(other), false)
+        model.resumeDeferredCredential(other)
+        XCTAssertFalse(model.isLoading)
+        await client.setPendingRead { [item] }
+        model.refreshIssuanceStatus()
+        try await waitUntil { !model.isLoading }
+        XCTAssertEqual(model.deferredCredentials, [item])
+        await client.setPendingRead { [] }
+        await client.setResults([.init(id: .init(rawValue: "other")!, saved: ["unrelated"], complete: true)])
+        model.refreshIssuanceStatus()
+        try await waitUntil { !model.isLoading }
+        XCTAssertFalse(model.receiveCompleted)
+        XCTAssertEqual(model.issuanceReceipt?.pendingIDs, [item.id])
+        await client.setResults([.init(id: item.id, saved: ["second"], complete: true)])
+        model.refreshIssuanceStatus()
+        try await waitUntil { !model.isLoading }
+        XCTAssertEqual(model.issuanceReceipt?.pendingIDs, [])
+        XCTAssertEqual(model.lastReceivedCredentialIDs, ["earlier", "second"])
+        XCTAssertTrue(model.receivedDetailsUnavailable)
+        let calls = await client.resumedDeferredCredentialIDs
+        XCTAssertEqual(calls, ["pending"])
+    }
+
     func testReceiptKeepsEarlierSavedIdsAcrossContinuation() async throws {
         let client = TransactionCodeWalletClient(transactionCode: nil, deferWithProgress: true)
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
-        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)
+        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5, status: .awaitingIssuer)
         model.deferredCredentials = [pending]
         model.issuanceReceipt = IssuanceResultSummary(pendingIDs: [.init(rawValue: "pending")!])
         model.lastReceivedCredentialIDs = ["earlier-saved"]
@@ -352,6 +396,24 @@ final class WalletViewModelReceiveTests: XCTestCase {
         model.resumeDeferredCredential(pending)
         try await waitUntil { !model.isLoading }
         XCTAssertEqual(model.lastReceivedCredentialIDs, ["earlier-saved", "credential-1"])
+    }
+
+    func testResumeRequiresAMatchingLiveDelivery() {
+        let owner = IssuanceSessionID(rawValue: "session")!
+        let item = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "pid", intervalSeconds: 5,
+            status: .awaitingIssuer, retention: .init(sessionID: owner, persisted: false))
+        let outcome = IssuanceOutcome.deferred(sessionID: owner, stored: [], credentials: [item])
+        let other = DeferredCredential(id: item.id, credentialConfigurationID: "pid", intervalSeconds: 5,
+            status: .awaitingIssuer, retention: .init(sessionID: IssuanceSessionID(rawValue: "other")!, persisted: true))
+        let unknown = DeferredCredential(id: item.id, credentialConfigurationID: "pid", intervalSeconds: 5)
+        for live: [DeferredCredential]? in [nil, [], [other], [unknown]] {
+            guard case let .deferred(_, _, pending) = outcome.withContinuations(live) else { return XCTFail() }
+            XCTAssertEqual(pending.first?.id, item.id)
+            XCTAssertEqual(pending.first?.retention, item.retention)
+            XCTAssertEqual(pending.first?.canResume, false)
+        }
+        guard case let .deferred(_, _, pending) = outcome.withContinuations([item]) else { return XCTFail() }
+        XCTAssertEqual(pending.first?.canResume, true)
     }
 
     func testRetainedPresentationDoesNotEraseNewIntervalOrUncertainFailure() {
@@ -448,7 +510,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
-        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)
+        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5, status: .awaitingIssuer)
         model.deferredCredentials = [pending]
         XCTAssertTrue(model.credentials.isEmpty)
         model.resumeDeferredCredential(pending)
@@ -589,6 +651,20 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertEqual(model.deferredCredentials.map(\.id.rawValue), ["pending"])
     }
 
+    func testSigningKeepsAnUnconfirmedDeliveryOnTheReceiptWithoutOfferingAnotherAttempt() async throws {
+        let (model, client) = try await signingReview(withProgress: true)
+        let earlier = try XCTUnwrap(model.deferredCredentials.first)
+        await client.setPendingRead { [] }
+        model.acceptOffer()
+        try await waitUntil { model.issuanceReceipt != nil && !model.isLoading }
+        XCTAssertEqual(model.issuanceReceipt?.pendingIDs, [earlier.id])
+        XCTAssertTrue(model.deferredCredentials.isEmpty)
+        XCTAssertFalse(model.receiveCompleted)
+        model.resumeDeferredCredential(earlier)
+        let attempts = await client.resumedDeferredCredentialIDs
+        XCTAssertTrue(attempts.isEmpty)
+    }
+
     func testSuccessfulSigningReconcilesOnlyEarlierDeliveriesAfterAConfirmedRead() async throws {
         let unrelated = DeferredCredential(id: .init(rawValue: "other-session")!, credentialConfigurationID: "other", intervalSeconds: 5)
         let newDelivery = DeferredCredential(id: .init(rawValue: "new")!, credentialConfigurationID: "second", intervalSeconds: 5)
@@ -605,12 +681,13 @@ final class WalletViewModelReceiveTests: XCTestCase {
                 if readFails { throw WalletError.invalidInput("Status unavailable") }
                 return [unrelated] + next
             }
+            if !readFails { await client.setResults([.init(id: earlier.id, saved: ["credential-1"], complete: true)]) }
             if deferred { await client.deferSigningApproval([earlier] + next) }
             model.acceptOffer()
             try await waitUntil { model.issuanceReceipt != nil && !model.isLoading }
             let expected = [unrelated] + (readFails ? [earlier] : next)
             XCTAssertEqual(Set(model.deferredCredentials.map(\.id)), Set(expected.map(\.id)))
-            XCTAssertEqual(model.issuanceReceipt?.pendingIDs, Set(next.map(\.id)))
+            XCTAssertEqual(model.issuanceReceipt?.pendingIDs, readFails ? [earlier.id] : Set(next.map(\.id)))
             if deferred && next.isEmpty { XCTAssertTrue(model.receiveCompleted) }
         }
     }
@@ -699,6 +776,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
             let copies = model.issuanceCopyCounts
             XCTAssertEqual(model.deferredCredentials.map(\.id.rawValue), ["pending"])
             await client.setPendingRead { [] }
+            await client.setResults([.init(id: .init(rawValue: "pending")!, saved: [saved], complete: true)])
             if refreshOnly {
                 model.refreshIssuanceStatus()
             } else {
@@ -1650,12 +1728,18 @@ private actor TransactionCodeWalletClient: WalletClient {
     func setVisibleReceivedIDs(_ ids: Set<String>) { visibleReceivedIDs = ids }
     func setUnreadableID(_ id: String?) { unreadableID = id }
 
+    private var results: [DeliveryResult] = []
+    func setResults(_ results: [DeliveryResult]) { self.results = results }
+    func deliveryResults(_ sessionID: IssuanceSessionID) async throws -> [DeliveryResult] {
+        sessionID == reviewedOffer.id ? results : []
+    }
+
     private var pendingRead: (@Sendable () async throws -> [DeferredCredential])?
 
     func setPendingRead(_ read: (@Sendable () async throws -> [DeferredCredential])?) { pendingRead = read }
 
     private var reportedPending: [DeferredCredential] {
-        (failWithProgress || deferWithProgress) && credentialIssued ? [.init(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)] : []
+        (failWithProgress || deferWithProgress) && credentialIssued ? [.init(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5, status: .awaitingIssuer)] : []
     }
 
     func listDeferredIssuance() async throws -> [DeferredCredential] {

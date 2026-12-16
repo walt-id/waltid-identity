@@ -4,6 +4,7 @@ import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.selectJwsAlgorithm
 import id.walt.crypto2.keys.EncodedKey
@@ -13,7 +14,10 @@ import id.walt.crypto2.keys.toStoredSoftwareKey
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
+import id.walt.errors.ClientRequestException
+import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletKeyStoreEntry
+import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.publicKeyThumbprint
 import id.waltid.openid4vci.wallet.dpop.DPoPProofBuilder
 import id.waltid.openid4vci.wallet.dpop.USE_DPOP_NONCE
@@ -29,6 +33,7 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -50,6 +55,40 @@ import kotlinx.serialization.json.jsonPrimitive
 
 private val log = KotlinLogging.logger {}
 private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+
+/** A supplied proof identifies a sender only after signature, destination and wallet key checks.
+ * The authorization server remains responsible for nonce, freshness and replay policy.
+ */
+internal suspend fun Wallet.verifyTokenSender(
+    proof: String, server: AuthorizationServerMetadata, bound: WalletKeyStoreEntry?,
+): WalletKeyStoreEntry {
+    val thumbprint = try {
+        val jws = CompactJws.decodeUnverified(proof)
+        require(jws.protectedHeader["typ"]?.jsonPrimitive?.content == "dpop+jwt")
+        require(jws.algorithm.identifier in server.dpopSigningAlgorithms().orEmpty())
+        val jwk = jws.protectedHeader["jwk"] as JsonObject
+        require("d" !in jwk && "k" !in jwk)
+        val publicKey = JWKKey.importJWK(jwk.toString()).getOrThrow()
+        require(publicKey.verifyJws(proof).isSuccess)
+        val payload = Json.parseToJsonElement(jws.payload.decodeToString()).jsonObject
+        require(payload["htm"]?.jsonPrimitive?.content == "POST")
+        require(payload["htu"]?.jsonPrimitive?.content == DPoPProofBuilder().normalizedTargetUri(requireNotNull(server.tokenEndpoint)))
+        publicKey.getThumbprint()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        throw ClientRequestException("Invalid DPoP token proof")
+    }
+    if (bound != null) {
+        if (bound.jwkThumbprint() != thumbprint) throw ClientRequestException("DPoP proof does not match the PAR key")
+        return bound
+    }
+    for (info in listAllKeys()) {
+        val material = resolveKeyMaterial(info.keyId, setOf(KeyUsage.SIGN)) ?: continue
+        if (material.jwkThumbprint() == thumbprint) return material
+    }
+    throw ClientRequestException("DPoP proof requires a signing key available to this wallet")
+}
 
 /** DPoP signing algorithms the authorization server advertises, or null when it advertises none. */
 internal fun AuthorizationServerMetadata.dpopSigningAlgorithms(): Set<String>? =
