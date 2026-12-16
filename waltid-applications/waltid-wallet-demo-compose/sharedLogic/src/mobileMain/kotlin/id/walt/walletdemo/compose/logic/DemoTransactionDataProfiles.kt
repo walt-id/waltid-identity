@@ -10,6 +10,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.seconds
 
 internal data class DemoTransactionDataProfilesResult(
     val profiles: List<MobileWalletTransactionDataProfile>,
@@ -55,8 +56,8 @@ private fun transactionDataProfilesUnavailable(reason: String): DemoTransactionD
 private val transactionDataProfilesClient: HttpClient
     get() = HttpClient {
         install(HttpTimeout) {
-            requestTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT_MS
-            connectTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT_MS
+            requestTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT.inWholeMilliseconds
+            connectTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT.inWholeMilliseconds
         }
         install(ContentNegotiation) {
             json(
@@ -75,4 +76,5 @@ private data class TransactionDataProfileDto(
     val fields: List<String> = emptyList(),
 )
 
-private const val TRANSACTION_DATA_PROFILES_TIMEOUT_MS = 3_000L
+// Loading profiles is part of cold startup, which can suspend networking on busy simulators.
+private val TRANSACTION_DATA_PROFILES_TIMEOUT = 30.seconds
