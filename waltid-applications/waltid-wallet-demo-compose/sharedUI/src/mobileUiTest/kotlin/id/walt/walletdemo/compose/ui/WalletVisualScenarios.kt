@@ -401,15 +401,22 @@ internal class WalletVisualScenarios(
         else HistoryFacts(HistoryOutcome.Completed, relyingParty = HistoryRelyingParty("Cedar Bank", "CB-01", "AT", "00"),
             requested = listOf(age, HistoryClaim("Identity card", listOf("birth_date"))), selected = listOf(age),
             constructed = listOf(age), disclosed = listOf(age))
-        val detail = HistoryEntry("review", "2026-11-20T12:00:00Z", if (issuance) "CredentialIssuance" else "Presentation",
+        val detail = HistoryEntry("review", if (issuance) "2026-11-20T12:00:00Z" else "2026-11-20T12:00:09.234567Z", if (issuance) "CredentialIssuance" else "Presentation",
             if (issuance) "NotCompleted" else "Completed", HistoryProvenance.Wallet, facts,
             if (issuance) HistoryLinks(credentialIds = listOf("saved"), pendingIds = listOf("pending"),
                 configurationById = mapOf("saved" to "Identity card", "pending" to "Staff badge")) else HistoryLinks()).details()
         check(detail == WalletVisualFixtures.historyReview(id))
         content {
-            ReviewScaffold(header = { WalletScreenHeader(detail.title) }) { HistoryReviewContent(detail) }
+            ReviewScaffold(header = { HistoryHeader(detail.title, nested = false, busy = false) {} }) {
+                HistoryReviewContent(detail, availableCopies = setOf("saved"), pending = listOf("pending"))
+                HistoryActions(detail.reportable, active = false, busy = false, report = {}, delete = {})
+            }
         }
-        onNodeWithText(if (issuance) "Saved copies" else "Not shared", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText(if (issuance) "Pending issuance" else "Not shared", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("history.back").assertIsDisplayed()
+        onNodeWithTag(if (issuance) "history.card.saved" else "history.prepareReport").assertIsDisplayed()
+        onNodeWithTag("history.delete").assertIsDisplayed()
+        onNodeWithText(detail.source, substring = true, useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("wallet.presentationSubmitButton").assertDoesNotExist()
         onNodeWithTag("wallet.offerAcceptButton").assertDoesNotExist()
         capture(id)

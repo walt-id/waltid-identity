@@ -67,6 +67,8 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let forward = element("history.shareReceipt")
         reach(forward)
         XCTAssertTrue(element("history.signedData").exists)
+        XCTAssertFalse(element("history.back").exists)
+        attachScreenshot(app, name: "Review signed receipt")
         forward.tapAfterScrolling()
         let activity = element("ActivityListView")
         XCTAssertTrue(activity.waitForExistence(timeout: 10), app.debugDescription)

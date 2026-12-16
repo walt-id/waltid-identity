@@ -118,12 +118,31 @@ class HistoryDetailsTest {
     }
 
     @Test
+    fun issuanceRowsIdentifyOnlyTheCopiesOfEachConfiguration() {
+        val issue = HistoryIssuance(offered = listOf("PID", "Badge"), copiesRequested = 3, copiesSaved = 2)
+        val mixed = HistoryEntry("event", null, "CredentialIssuance", "NotCompleted", HistoryProvenance.Wallet,
+            HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance, issuance = issue),
+            HistoryLinks(credentialIds = listOf("p1", "b"), pendingIds = listOf("p2"),
+                configurationById = mapOf("p1" to "PID", "b" to "Badge", "p2" to "PID")))
+        assertEquals(listOf(
+            HistoryDetailRow("PID", "Saved · 1 of 2", "p1"),
+            HistoryDetailRow("PID", "Pending issuance · 2 of 2", "p2"),
+            HistoryDetailRow("Badge", "Saved", "b"),
+        ), mixed.details().sections.single().rows)
+        val imported = mixed.copy(provenance = HistoryProvenance.Imported).details()
+        assertTrue(imported.sections.flatMap { it.rows }.all { it.linkId == null })
+        assertEquals(listOf("3", "2"), imported.sections.last().rows.map { it.value })
+    }
+
+    @Test
     fun offlineDetailsDistinguishDeclinedUncertainAndInformationalRecords() {
         val auth = HistoryAuthentication("owner", ByteArray(32) { 4 })
         for ((kind, title) in mapOf("KeyLifecycle" to "Key event", "StatusListSync" to "Status-list sync", "SecurityException" to "Security event")) {
             val event = WalletHistoryEvent(type = kind, facts = HistoryFacts(HistoryOutcome.Failed, HistoryReason.KeyUnavailable, operation = "Test operation"))
             val raw = HistoryAuthentication.Row(1, event.id, event.portable().toString(), 0, null, null)
-            val detail = auth.decode(raw.copy(tag = auth.tag(raw, null))).details()
+            val entry = auth.decode(raw.copy(tag = auth.tag(raw, null)))
+            assertNull(entry.summary().name)
+            val detail = entry.details()
             assertEquals(title, detail.title)
             assertFalse(detail.reportable)
             assertTrue(HistoryDetailRow("Reason", "Key unavailable") in detail.sections.single().rows)

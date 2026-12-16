@@ -3,11 +3,14 @@ package id.walt.wallet2.history
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Display a list without retaining claim paths, payment terms or local navigation targets. */
+/**
+ * A list item without claim paths, payment terms or navigation targets.
+ * [name] is absent for events without a counterparty. In that case, lead with [action].
+ */
 @Serializable
 data class HistorySummary(
     val id: String, val type: String, val time: String?, val provenance: HistoryProvenance,
-    val result: String, val outcome: HistoryOutcome?, val name: String, val action: String,
+    val result: String, val outcome: HistoryOutcome?, val name: String?, val action: String,
 ) {
     override fun toString(): String = "HistorySummary(<redacted>)"
 }
@@ -16,7 +19,11 @@ data class HistorySummary(
 data class HistorySummaryPage(val entries: List<HistorySummary>, val nextCursor: String?)
 
 @Serializable
-data class HistoryDetailRow(val label: String, val value: String) {
+data class HistoryDetailRow(
+    val label: String, val value: String,
+    /** Local credential or pending item in [HistoryEntry.links], absent for imported or signed evidence. */
+    val linkId: String? = null,
+) {
     override fun toString(): String = "HistoryDetailRow(<redacted>)"
 }
 
@@ -135,7 +142,7 @@ fun HistoryEntry.summary(): HistorySummary {
     return HistorySummary(id, type, time, provenance, result, facts?.outcome, partyName ?: when {
         sharing -> "Unknown requester"
         issuance -> "Unknown issuer"
-        else -> "Wallet"
+        else -> null
     }, action)
 }
 
@@ -144,6 +151,12 @@ private fun String.words() = replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z]
 
 fun HistoryEntry.details(): HistoryDetail {
     val outcome = when (facts?.outcome) {
+        HistoryOutcome.Completed -> when {
+            sharing -> if (facts.disclosed.isEmpty()) "Sharing completed" else "Identity details shared"
+            issuance -> if (type == "CredentialReissuance") "Credentials reissued" else "Credentials received"
+            type == "KeyLifecycle" || type == "StatusListSync" -> summary().action
+            else -> "Completed"
+        }
         HistoryOutcome.Declined -> if (sharing) "Declined before sharing" else "Declined"
         HistoryOutcome.DeliveryUnconfirmed -> "Delivery unconfirmed"
         HistoryOutcome.HandoffStarted -> "Handoff started"
@@ -151,7 +164,7 @@ fun HistoryEntry.details(): HistoryDetail {
         else -> facts?.outcome?.name ?: if (result == "NotCompleted") "Not completed" else result
     }
     val source = when (provenance) {
-        HistoryProvenance.Wallet -> "This wallet"
+        HistoryProvenance.Wallet -> "Recorded by this wallet"
         HistoryProvenance.Imported -> "Imported history"
     }
     val party = facts?.relyingParty
@@ -212,30 +225,32 @@ fun HistoryEntry.details(): HistoryDetail {
             if (facts?.reason != HistoryReason.PendingIssuance) row("Reason", facts?.reason?.name?.words())
             row("Verifier notification", facts?.notification?.name?.words())
         }
+        val local = if (issuance && provenance == HistoryProvenance.Wallet) links else HistoryLinks()
+        val saved = local.credentialIds.toSet()
+        val copies = (local.credentialIds + local.pendingIds).groupBy(local.configurationById::get)
         section("Credentials", HistorySection.Kind.Credentials) {
-            val offered = issue?.offered.orEmpty()
             val selected = issue?.selectedCopies.orEmpty()
-            fun configurations(ids: Collection<String>) = ids.mapNotNull(links.configurationById::get).groupingBy { it }.eachCount()
-            val saved = configurations(links.credentialIds)
-            val waiting = configurations(links.pendingIds - links.awaitingSave)
-            val local = configurations(links.awaitingSave)
-            for (configuration in (offered + selected.keys).distinct()) {
-                val count = selected[configuration]
-                val states = listOfNotNull(
-                    saved[configuration]?.let { "Saved × $it" },
-                    waiting[configuration]?.let { "Pending × $it" },
-                    local[configuration]?.let { "Waiting to save × $it" },
-                )
-                row(configuration, when {
-                    states.isNotEmpty() -> states.joinToString(" · ")
-                    count != null -> "Selected × $count"
-                    else -> "Offered"
-                })
+            for (configuration in (issue?.offered.orEmpty() + selected.keys + copies.keys).distinct()) {
+                val ids = copies[configuration].orEmpty()
+                if (ids.isEmpty() && configuration != null) {
+                    row(configuration, selected[configuration]?.let { "Selected × $it" } ?: "Offered")
+                }
+                ids.forEachIndexed { index, id ->
+                    val state = when (id) {
+                        in saved -> "Saved"
+                        in local.awaitingSave -> "Waiting to save"
+                        else -> "Pending issuance"
+                    }
+                    val status = if (ids.size > 1) "$state · ${index + 1} of ${ids.size}" else state
+                    add(HistoryDetailRow(configuration ?: "Credential", status, id))
+                }
             }
         }
+        // Keep totals when individual rows cannot account for every copy, for example after import.
         section("Copies") {
-            row("Requested copies", issue?.copiesRequested?.toString())
-            row("Saved copies", issue?.copiesSaved?.toString())
+            val known = saved.size + local.pendingIds.size
+            row("Requested copies", issue?.copiesRequested?.takeIf { known == 0 || it != known }?.toString())
+            row("Saved copies", issue?.copiesSaved?.takeIf { known == 0 || it != saved.size }?.toString())
         }
         val requested = facts?.requested ?: recordedPresentation?.requested.orEmpty()
         val shared = (facts?.disclosed ?: recordedPresentation?.presented.orEmpty()).toSet()

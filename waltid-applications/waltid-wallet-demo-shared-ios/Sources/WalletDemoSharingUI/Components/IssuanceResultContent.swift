@@ -113,6 +113,26 @@ public struct IssuanceResultContent: View {
     }
 }
 
+public struct CredentialSummaryLink: View {
+    let summary: CredentialCardSummary
+    let open: () -> Void
+
+    public init(summary: CredentialCardSummary, open: @escaping () -> Void) {
+        self.summary = summary
+        self.open = open
+    }
+
+    public var body: some View {
+        Button(action: open) {
+            HStack {
+                CredentialSummaryRow(summary: summary)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }.padding(16).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
 private struct SavedCredentialRow: View {
     let credential: CredentialSummary
     let revision: UInt
@@ -121,15 +141,10 @@ private struct SavedCredentialRow: View {
     @Environment(\.walletReviewNavigationAvailable) private var hasNavigation
     @Environment(\.retainWalletReceipt) private var retainReceipt
     var body: some View {
-        Button {
+        CredentialSummaryLink(summary: .stored(from: credential)) {
             retainReceipt()
             detailsOpen = true
-        } label: {
-            HStack {
-                CredentialSummaryRow(summary: .stored(from: credential))
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tint)
-            }.padding(16).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("issuance-saved-\(credential.id)")
+        }.accessibilityIdentifier("issuance-saved-\(credential.id)")
         .walletReviewDestination(isPresented: $detailsOpen) {
             if hasNavigation {
                 WalletDetailPage(String(localized: "Credential information", bundle: .module)) {
