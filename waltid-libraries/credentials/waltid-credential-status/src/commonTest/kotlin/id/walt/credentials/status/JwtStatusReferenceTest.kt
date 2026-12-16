@@ -15,6 +15,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CancellationException
+import kotlinx.io.IOException
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -103,4 +105,29 @@ class JwtStatusReferenceTest {
             assertEquals(before + 1, calls)
         } finally { http.close() }
     }
+    @Test
+    fun `connection failures and outages remain temporary while cancellation propagates`() = runTest {
+        val issuer = JWKKey.generate(KeyType.Ed25519)
+        for (mode in listOf("connection", "outage", "cancelled")) {
+            val http = HttpClient(MockEngine(MockEngineConfig().apply {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler {
+                    when (mode) {
+                        "connection" -> throw IOException("connection unavailable")
+                        "cancelled" -> throw CancellationException("cancelled")
+                        else -> respond("", HttpStatusCode.ServiceUnavailable)
+                    }
+                }
+            }))
+            try {
+                if (mode == "cancelled") {
+                    assertFailsWith<CancellationException> { requireClearJwtStatus(reference(), issuer, http) }
+                } else {
+                    val failure = assertFailsWith<CredentialStatusException> { requireClearJwtStatus(reference(), issuer, http) }
+                    assertEquals(CheckFailure.Reason.TRANSPORT, failure.reason)
+                }
+            } finally { http.close() }
+        }
+    }
+
 }
