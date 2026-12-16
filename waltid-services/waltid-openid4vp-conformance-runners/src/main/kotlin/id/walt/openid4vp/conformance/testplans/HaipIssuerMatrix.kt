@@ -62,7 +62,8 @@ internal object HaipIssuerMatrix {
     fun inventory(modules: List<CreateTestPlanResponse.Module>) = modules.map { Case(it.testModule, it.variant) }
 
     fun outcome(module: IssuerVariantModuleRunResult): String = when {
-        module.status != "FINISHED" && module.status != "INTERRUPTED" -> "blocked"
+        module.status == "INTERRUPTED" && module.result == "FAILED" -> "failed"
+        module.status != "FINISHED" -> "blocked"
         module.result == "FAILED" -> "failed"
         module.result == "WARNING" -> "warning"
         module.result == "REVIEW" -> "review"

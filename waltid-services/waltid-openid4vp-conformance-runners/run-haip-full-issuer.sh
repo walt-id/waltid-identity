@@ -13,13 +13,20 @@ for name in ${!OPENID4VCI_CONFORMANCE_@}; do
       [[ -z "${!name}" ]] || { echo "Full issuer run does not accept $name" >&2; exit 2; } ;;
   esac
 done
-[[ "$(git -C "$suite" rev-parse HEAD)" == "$revision" ]] && git -C "$suite" diff --quiet HEAD || {
+[[ "$(git -C "$suite" rev-parse HEAD)" == "$revision" && -z "$(git -C "$suite" status --porcelain)" ]] || {
   echo "CONFORMANCE_SUITE_SOURCE_DIR must contain clean suite revision $revision" >&2; exit 1;
 }
 jar=$suite/target/fapi-test-suite.jar
-if [[ ! -f "$jar" ]] || ! unzip -p "$jar" BOOT-INF/classes/git.properties | grep -Fx 'git.commit.id.abbrev=23353b3' >/dev/null; then
+jar_matches_suite() {
+  local properties
+  [[ -f "$jar" ]] && properties=$(unzip -p "$jar" BOOT-INF/classes/git.properties) &&
+    grep -Fxq "git.commit.id=$revision" <<< "$properties" &&
+    grep -Fxq 'git.dirty=false' <<< "$properties"
+}
+if ! jar_matches_suite; then
   (cd "$suite" && mvn -B -Dmaven.test.skip -Dpmd.skip package)
 fi
+jar_matches_suite || { echo "Suite JAR does not match the clean checkout" >&2; exit 1; }
 mkdir -p build/reports/haip-issuer
 run=$(mktemp -d "$runner/build/reports/haip-issuer/run-XXXXXXXX")
 echo "Local evidence: $run"
@@ -29,9 +36,9 @@ git -C "$unified" rev-parse HEAD > "$run/unified.sha"
 mongo=$(docker run --detach --rm --publish 127.0.0.1::27017 mongo:6.0.28)
 pids=()
 cleanup() {
-  python3 "$runner/haip-issuer-summary.py" "$run"
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   docker stop "$mongo" >/dev/null
+  python3 "$runner/haip-issuer-summary.py" "$run"
 }
 trap cleanup EXIT
 mongoport=$(docker port "$mongo" 27017/tcp)

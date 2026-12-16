@@ -94,5 +94,9 @@ class HaipIssuerMatrixTest {
         assertEquals("blocked", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("pending", status = "WAITING")))
         assertEquals("blocked", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("pending", status = "WAITING", result = "WARNING")))
         assertEquals("failed", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("fatal", status = "INTERRUPTED", result = "FAILED")))
+        for (verdict in listOf("SKIPPED", "WARNING", "REVIEW", "PASSED")) {
+            val interrupted = IssuerVariantModuleRunResult("unfinished", status = "INTERRUPTED", result = verdict)
+            assertEquals("blocked", HaipIssuerMatrix.outcome(interrupted))
+        }
     }
 }

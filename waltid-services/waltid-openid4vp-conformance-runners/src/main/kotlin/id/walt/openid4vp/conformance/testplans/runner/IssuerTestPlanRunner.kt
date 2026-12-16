@@ -15,6 +15,8 @@ import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.IssuerVariantRun
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.IssuerVariantRunStatus
 import id.walt.openid4vp.conformance.testplans.runner.req.IssuerTestPlanConfiguration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -364,6 +366,9 @@ class IssuerTestPlanRunner(
         listOfNotNull(javaClass.simpleName, message).joinToString(": ")
 
     private companion object {
+        // Eight issuer plans run concurrently. Limit only the Chromium sessions.
+        private val browserSlots = Semaphore(4)
+
         // The encrypted happy-flow module also tests a second issuance after collection.
         // Use the standard single-request module for deferred collection coverage.
         val EXPIRY_MODULES = setOf(
@@ -597,7 +602,13 @@ class IssuerTestPlanRunner(
             }
         }
         if (action != IssuerLoginAction.VISIT) markVisited()
-        val screenshot = browserAutomation.complete(interaction, action, prompt?.let { URI.create(config.issuerUrl) })
+        val screenshot = if (fullPlan) {
+            browserSlots.withPermit {
+                browserAutomation.complete(interaction, action, prompt?.let { URI.create(config.issuerUrl) })
+            }
+        } else {
+            browserAutomation.complete(interaction, action)
+        }
         if (action == IssuerLoginAction.VISIT) markVisited()
         if (prompt != null && screenshot != null) {
             require(testId.matches(Regex("[a-zA-Z0-9_-]+")))
