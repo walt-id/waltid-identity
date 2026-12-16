@@ -12,6 +12,9 @@ internal object WalletVisualFixtures {
         Json.parseToJsonElement(SyntheticCredentialImageFiles.read("wallet-visual-data.json").decodeToString()).jsonObject
             .also { check(it.getValue("schemaVersion").jsonPrimitive.int == 1) }
     }
+    val history by lazy {
+        Json.decodeFromJsonElement<List<id.walt.wallet2.history.HistorySummary>>(data.getValue("history"))
+    }
     val statusData by lazy {
         Json.parseToJsonElement(SyntheticCredentialImageFiles.read("credential-status.json").decodeToString())
             .jsonObject.getValue("values").jsonObject

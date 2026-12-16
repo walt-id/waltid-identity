@@ -471,6 +471,28 @@ final class WalletVisualTests: XCTestCase {
             id: empty ? "wallet.home.empty" : "wallet.home.credential")
     }
 
+    private struct HistorySample: View {
+        let rows: [WalletHistorySummary]
+        @AccessibilityFocusState private var focused: String?
+
+        var body: some View {
+            NavigationView {
+                HistoryList(rows: rows, focused: $focused, filters: [], filter: .constant(nil),
+                            message: nil, loading: false, close: {}, clear: {}, reload: {}, loadMore: nil, open: { _ in })
+            }.navigationViewStyle(.stack)
+        }
+    }
+
+    func testHistoryList() throws {
+        let rows = try WalletVisualFixtures().history().prefix(6)
+        try capture(HistorySample(rows: Array(rows)), id: "history.list")
+    }
+
+    func testHistoryActivity() throws {
+        let rows = try WalletVisualFixtures().history().dropFirst(6)
+        try capture(HistorySample(rows: Array(rows)), id: "history.activity")
+    }
+
     func testHistorySharing() throws { try historyReview(issuance: false) }
     func testHistoryIssuance() throws { try historyReview(issuance: true) }
 
@@ -481,10 +503,11 @@ final class WalletVisualTests: XCTestCase {
             assurance: issuance ? "Signed issuer metadata" : "Verified at the time",
             rows: [Row(label: "Registered identifier", value: "CB-01")])
         let sections: [WalletHistoryDetail.Group] = issuance ? [
-            .init(title: "Credentials", rows: [Row(label: "Identity card", value: "Saved × 1"),
-                Row(label: "Staff badge", value: "Pending × 1"), Row(label: "Requested copies", value: "2"),
+            .init(kind: .credentials, title: "Credentials", rows: [Row(label: "Identity card", value: "Saved × 1"),
+                Row(label: "Staff badge", value: "Pending × 1")]),
+            .init(kind: .metadata, title: "Copies", rows: [Row(label: "Requested copies", value: "2"),
                 Row(label: "Saved copies", value: "1")])
-        ] : [.init(title: "Identity card", rows: [Row(label: "Age over 18", value: "Shared"),
+        ] : [.init(kind: .claims, title: "Identity card", rows: [Row(label: "Age over 18", value: "Shared"),
             Row(label: "Birth date", value: "Not shared")])]
         let detail = WalletHistoryDetail.Content(title: issuance ? "Issuance details" : "Sharing details",
             outcome: issuance ? "Issuance pending" : "Completed", source: "This wallet",

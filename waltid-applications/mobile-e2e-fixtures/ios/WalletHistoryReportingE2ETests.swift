@@ -51,10 +51,12 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
         ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
-        selectFilter("Presentation")
         let event = prefix("history.row.")
         XCTAssertTrue(event.waitForExistence(timeout: 12))
-        event.tap()
+        let shared = labelled("Shared identity details")
+        XCTAssertTrue(shared.waitForExistence(timeout: 10), app.debugDescription)
+        capture("Transaction history after sharing")
+        shared.tap()
         let party = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier")).firstMatch
         reach(party)
         capture("Verified requester in saved sharing details")
@@ -81,6 +83,14 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         }
         if cancelled.waitForExistence(timeout: 2), cancelled.isHittable { tapAfterScrolling(cancelled) }
         XCTAssertTrue(report.waitForExistence(timeout: 10), app.debugDescription)
+        let back = element("history.back")
+        if back.isHittable { back.tap() } else { app.buttons["Close"].tap() }
+        XCTAssertTrue(labelled("Report cancelled").waitForExistence(timeout: 12), app.debugDescription)
+        capture("Cancelled report in transaction history")
+        selectFilter("Presentation")
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        capture("Sharing history after filtering")
+        shared.tap()
         let delete = element("history.delete")
         reach(delete)
         tapAfterScrolling(delete)
@@ -173,6 +183,10 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
             return XCTFail("Birth date still selected: " + birthDate.description)
         }
         share.tap()
+    }
+
+    private func labelled(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func selectFilter(_ type: String) {

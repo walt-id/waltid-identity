@@ -378,6 +378,14 @@ internal class WalletVisualScenarios(
         settingsRoot("credential_status")
     }
 
+    fun historyList(more: Boolean) = with(test) {
+        val history = WalletVisualFixtures.history
+        val rows = if (more) history.drop(6) else history.take(6)
+        content { HistoryList(rows, null, {}, {}, {}, { _, _ -> }) }
+        onNodeWithText(rows.first().action, useUnmergedTree = true).assertIsDisplayed()
+        capture(if (more) "history.activity" else "history.list")
+    }
+
     fun historyReview(issuance: Boolean) = with(test) {
         val age = HistoryClaim("Identity card", listOf("age_over_18"))
         val facts = if (issuance) HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance,
