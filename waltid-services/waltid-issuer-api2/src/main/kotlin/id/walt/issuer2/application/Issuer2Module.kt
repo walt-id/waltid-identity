@@ -1,5 +1,6 @@
 package id.walt.issuer2.application
 
+import id.walt.commons.auth.ExternalIdTokenValidator
 import id.walt.issuer2.config.AuthenticationServiceConfig
 import id.walt.issuer2.repository.openid4vci.AuthorizationErrorLoginStore
 import id.walt.openid4vci.proofs.attestation.KeyAttestationKeyReferenceResolver
@@ -48,7 +49,9 @@ class Issuer2Module @JvmOverloads constructor(
     authentication: AuthenticationServiceConfig? = null,
 ) : AutoCloseable {
     private val typeMetadata = IssuerTypeMetadataCatalogue(serviceConfig, metadataConfig)
+    private val errorLoginValidator = authentication?.let { ExternalIdTokenValidator.create(it.idTokenTrust, it.clientId) }
     private val errorLogins = if (
+        errorLoginValidator != null &&
         serviceConfig.registeredParErrorCallbacks.isNotEmpty() && authentication != null &&
         authentication.clientSecret.isNotBlank() && authentication.clientId.isNotBlank() &&
         authentication.authorizeUrl.isNotBlank() && authentication.accessTokenUrl.isNotBlank()
@@ -128,6 +131,7 @@ class Issuer2Module @JvmOverloads constructor(
                 deferredConfig = serviceConfig.deferredIssuance,
                 credentialStatusConsumption = statusConsumption,
                 errorLogins = errorLogins,
+                errorLoginValidator = errorLoginValidator,
             )
 
             managementController = Issuer2ManagementController(

@@ -1,5 +1,6 @@
 package id.walt.issuer2.service.openid4vci
 
+import id.walt.commons.auth.ExternalIdTokenValidator
 import id.walt.issuer2.repository.openid4vci.AuthorizationErrorLoginStore
 import kotlin.time.Duration.Companion.seconds
 import id.walt.openid4vci.deferred.*
@@ -136,14 +137,6 @@ private const val CREDENTIAL_ENDPOINT_PATH = "credential"
 
 private const val ERROR_LOGIN_REFERENCE = "_authorization_error_login"
 
-// Only use the token supplied by the existing OAuth provider after its back-channel exchange.
-private fun hasAuthenticatedSubject(idToken: String?): Boolean = try {
-    val subject = idToken?.decodeJws()?.payload?.get("sub") as? JsonPrimitive
-    subject != null && subject.isString && subject.content.isNotBlank()
-} catch (_: IllegalArgumentException) {
-    false
-}
-
 private fun NotificationEvent.toIssuanceSessionEvent(): IssuanceSessionEvent = when (this) {
     NotificationEvent.CREDENTIAL_ACCEPTED -> IssuanceSessionEvent.WALLET_CREDENTIAL_ACCEPTED
     NotificationEvent.CREDENTIAL_FAILURE -> IssuanceSessionEvent.WALLET_CREDENTIAL_FAILURE
@@ -183,6 +176,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
     private val credentialStatusConsumption: CredentialStatusConsumptionRepository? = null,
     private val parRepository: PARRepository? = null,
     private val errorLogins: AuthorizationErrorLoginStore? = null,
+    private val errorLoginValidator: ExternalIdTokenValidator? = null,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -340,7 +334,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         errorDescription = result.error.description,
                     )
                     val pending = result.pendingError
-                    if (pending == null || errorLogins == null || !externalLoginAvailable) {
+                    if (pending == null || errorLogins == null || errorLoginValidator == null || !externalLoginAvailable) {
                         return oauth2Provider.writeAuthorizationError(result.error)
                     }
                     val envelope = mapOf(ERROR_LOGIN_REFERENCE to listOf(errorLogins.prepare(pending)))
@@ -466,9 +460,12 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         return session
     }
 
-    private fun externalLoginState(location: String?): String =
-        location?.substringAfter("?", "")?.let { parseQueryParameters(it)["state"]?.singleOrNull() }
-            ?.takeIf(String::isNotBlank) ?: throw ClientRequestException("Missing external authorization state")
+    private fun externalLoginParameters(location: String?): Map<String, List<String>> =
+        parseQueryParameters(location?.substringAfter("?", "").orEmpty())
+
+    private fun externalLoginState(parameters: Map<String, List<String>>): String =
+        parameters["state"]?.singleOrNull()?.takeIf(String::isNotBlank)
+            ?: throw ClientRequestException("Missing external authorization state")
 
     suspend fun processExternalLoginInterception(
         externalAuthorizationRequest: String?,
@@ -480,7 +477,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             if (parameters.keys == setOf(ERROR_LOGIN_REFERENCE)) {
                 val reference = parameters.getValue(ERROR_LOGIN_REFERENCE).single()
                 val store = errorLogins ?: throw ClientRequestException("Error login is unavailable")
-                store.start(reference, metadataService.issuerBaseUrl(), externalLoginState(externalAuthorizationRequest))
+                val challenge = externalLoginParameters(externalAuthorizationRequest)
+                val nonce = challenge["nonce"]?.let { values ->
+                    values.singleOrNull()?.takeIf(String::isNotBlank) ?: throw ClientRequestException("Invalid external nonce")
+                }
+                store.start(reference, metadataService.issuerBaseUrl(), externalLoginState(challenge), nonce)
                 return
             }
             val session = resolveExternalLoginSession(parameters)
@@ -504,7 +505,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         }
 
         try {
-            val externalState = externalLoginState(externalAuthorizationRequest)
+            val externalState = externalLoginState(externalLoginParameters(externalAuthorizationRequest))
             if (!sessionService.startExternalLogin(session, externalState, visitId)) {
                 throw ClientRequestException("Login reference has already been used or the session has changed")
             }
@@ -546,11 +547,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
 
         val pendingSession = try {
             // Terminal path: consume before checking denial, identity or registration. Never load an issuance session.
-            errorLogins?.consume(resolvedAuthServerState, metadataService.issuerBaseUrl())?.let { pending ->
-                if (accessDenied || !hasAuthenticatedSubject(idToken)) {
+            errorLogins?.consume(resolvedAuthServerState, metadataService.issuerBaseUrl())?.let { login ->
+                if (accessDenied || errorLoginValidator?.validate(idToken, login.nonce) == null) {
                     return oauth2Provider.writeAuthorizationError(OAuthError(OAuthErrorCodes.INVALID_REQUEST))
                 }
-                return oauth2Provider.writeAuthenticatedAuthorizationError(pending)
+                return oauth2Provider.writeAuthenticatedAuthorizationError(login.pending)
             }
             sessionService.findByExternalAuthorizationState(resolvedAuthServerState)
         } catch (e: CancellationException) {

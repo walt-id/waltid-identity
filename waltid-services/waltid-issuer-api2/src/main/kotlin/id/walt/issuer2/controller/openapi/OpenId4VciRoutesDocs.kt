@@ -232,7 +232,7 @@ object OpenId4VciRoutesDocs {
                 "When enforcePushedAuthorizationRequests is true, use /par first, then /authorize?client_id=wallet&request_uri=urn:ietf:params:oauth:request_uri:example. " +
                 "For PKCE, include code_challenge and code_challenge_method=S256 as shown in the PAR example and retain the verifier for /token. " +
                 "For direct authorization, dpop_jkt can bind the code to a DPoP key. With request_uri, the binding comes from PAR. " +
-                "An exact registeredParErrorCallbacks match can start external login for a rejected PAR visit. Only successful authentication can return the error via HTTP 303. Only direct requests retain wallet state."
+                "An exact registeredParErrorCallbacks match can start external login for a rejected PAR visit. An ID token verified against idTokenTrust is required for the HTTP 303 error response. Only direct requests retain wallet state."
         response {
             HttpStatusCode.Found to {
                 description = "Redirect containing authorization response parameters"

@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.crypto.utils.ShaUtils
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
 import id.walt.errors.ClientRequestException
@@ -18,28 +19,31 @@ class AuthorizationErrorLoginStore(
     ),
 ) : AutoCloseable {
     @Serializable
-    private class Login(val pending: PendingAuthorizationError, val expiresAt: Instant)
+    internal class Login(val pending: PendingAuthorizationError, val expiresAt: Instant, val nonce: String? = null)
+
+    private fun key(issuer: String, suffix: String) = "${ShaUtils.calculateSha256Base64Url(issuer)}:$suffix"
 
     internal fun prepare(pending: PendingAuthorizationError): String {
         val id = UUID.randomUUID().toString()
         val login = Login(pending, Clock.System.now() + LIFETIME)
-        check(records.compareAndSet("ref:$id", null, Json.encodeToString(login), LIFETIME))
+        check(records.compareAndSet(key(pending.issuer, "ref:$id"), null, Json.encodeToString(login), LIFETIME))
         return id
     }
 
-    internal fun start(id: String, issuer: String, state: String) {
+    internal fun start(id: String, issuer: String, state: String, nonce: String?) {
         val login = take("ref:$id", issuer) ?: throw ClientRequestException("Invalid error login reference")
         val remaining = login.expiresAt - Clock.System.now()
-        if (!remaining.isPositive() || !records.compareAndSet("state:$state", null, Json.encodeToString(login), remaining)) {
+        val started = Login(login.pending, login.expiresAt, nonce)
+        if (!remaining.isPositive() || !records.compareAndSet(key(issuer, "state:$state"), null, Json.encodeToString(started), remaining)) {
             throw ClientRequestException("Invalid error login transaction")
         }
     }
 
-    internal fun consume(state: String, issuer: String): PendingAuthorizationError? =
-        take("state:$state", issuer)?.pending
+    internal fun consume(state: String, issuer: String): Login? = take("state:$state", issuer)
 
-    private fun take(key: String, issuer: String): Login? {
-        val login = records.getAndRemove(key)?.let { Json.decodeFromString<Login>(it) } ?: return null
+    private fun take(suffix: String, issuer: String): Login? {
+        val record = records.getAndRemove(key(issuer, suffix)) ?: return null
+        val login = Json.decodeFromString<Login>(record)
         if (login.pending.issuer != issuer || Clock.System.now() >= login.expiresAt) {
             throw ClientRequestException("Expired or invalid error login")
         }

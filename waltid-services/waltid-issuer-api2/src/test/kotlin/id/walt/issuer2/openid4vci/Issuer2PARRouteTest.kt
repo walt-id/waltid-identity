@@ -1,5 +1,7 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.issuer2.service.openid4vci.decodeExternalLoginAuthorizationParameters
+import id.walt.commons.auth.ExternalIdTokenValidator
 import id.walt.issuer2.web.plugins.isExternalAuthorizationDenial
 import io.ktor.http.HttpMethod
 import io.ktor.server.auth.OAuthServerSettings
@@ -738,6 +740,71 @@ class Issuer2PARRouteTest {
     }
 
     @Test
+    fun `invalid identity tokens consume the error login without redirecting or issuing`() = testApplication {
+        val sessions = TestIssuanceSessionRepository()
+        val callback = "https://wallet.example/cb"
+        val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf("test-client" to callback))
+        LocalOAuthIdentityProvider().use { idp ->
+            HttpClient().use { upstream ->
+                val client = createParTestClient(config, sessions, login = idp, upstream = upstream)
+                for (fault in LocalOAuthIdentityProvider.InvalidToken.entries) {
+                    val challenge = client.beginErrorLogin(client.get("/openid4vci/authorize") {
+                        parameter("client_id", "test-client")
+                        parameter("redirect_uri", callback)
+                    })
+                    idp.invalidToken = fault
+                    client.finishErrorLogin(challenge).assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+                    idp.invalidToken = null
+                    client.finishErrorLogin(challenge).assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+                    assertTrue(sessions.list().isEmpty(), fault.name)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a different issuer cannot consume a shared login reference or its state`() = testApplication {
+        val records = InMemoryPersistence<String>("shared-errors", 300.seconds)
+        val owner = AuthorizationErrorLoginStore(records)
+        val other = AuthorizationErrorLoginStore(records)
+        val callback = "https://wallet.example/cb"
+        val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf("test-client" to callback))
+        LocalOAuthIdentityProvider().use { idp ->
+            HttpClient().use { upstream ->
+                val client = createParTestClient(config, login = idp, upstream = upstream, errorLogins = owner)
+                val response = client.get("/openid4vci/authorize") {
+                    parameter("client_id", "test-client")
+                    parameter("redirect_uri", callback)
+                }
+                val envelope = assertNotNull(response.headers[HttpHeaders.Location]).substringAfterLast("/")
+                val reference = envelope.decodeExternalLoginAuthorizationParameters().values.single().single()
+                val wrongIssuer = "https://other.example/openid4vci"
+                kotlin.test.assertFailsWith<id.walt.errors.ClientRequestException> {
+                    other.start(reference, wrongIssuer, "other-state", null)
+                }
+                val challenge = client.beginErrorLogin(response)
+                assertNull(other.consume(assertNotNull(challenge.parameters["state"]), wrongIssuer))
+                client.finishErrorLogin(challenge).assertRegisteredAuthorizationError(OAuthErrorCodes.INVALID_REQUEST, callback)
+                client.finishErrorLogin(challenge).assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            }
+        }
+    }
+
+    @Test
+    fun `only the configured signing key and matching nonce are accepted`() {
+        LocalOAuthIdentityProvider().use { idp ->
+            val validator = assertNotNull(ExternalIdTokenValidator.create(idp.trust, "issuer"))
+            val signed = idp.issueIdToken(nonce = "original")
+            assertEquals("challenge-holder", validator.validate(signed, "original")?.subject)
+            assertNull(validator.validate(signed, "different"))
+            assertNull(validator.validate(idp.issueIdToken(), "original"))
+            assertNull(validator.validate("malformed"))
+            assertNull(ExternalIdTokenValidator.create(null, "issuer"))
+            assertNull(ExternalIdTokenValidator.create(idp.trust.copy(jwks = "{}"), "issuer"))
+        }
+    }
+
+    @Test
     fun `abandoned error login expires before callback and cannot start issuance`() = testApplication {
         val time = kotlin.time.TestTimeSource()
         val logins = AuthorizationErrorLoginStore(InMemoryPersistence("errors", 300.seconds, time))
@@ -746,7 +813,7 @@ class Issuer2PARRouteTest {
         val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf("test-client" to callback))
         LocalOAuthIdentityProvider().use { idp ->
             HttpClient().use { upstream ->
-                val client = createParTestClient(config, sessions, login = idp.baseUrl, upstream = upstream, errorLogins = logins)
+                val client = createParTestClient(config, sessions, login = idp, upstream = upstream, errorLogins = logins)
                 val response = client.get("/openid4vci/authorize") {
                     parameter("client_id", "test-client")
                     parameter("redirect_uri", callback)
@@ -782,7 +849,7 @@ class Issuer2PARRouteTest {
         } else LocalOAuthIdentityProvider().use { idp ->
             HttpClient().use { upstream ->
                 test(createParTestClient(
-                    serviceConfig, issuanceSessionRepository, parRepository, login = idp.baseUrl, upstream = upstream,
+                    serviceConfig, issuanceSessionRepository, parRepository, login = idp, upstream = upstream,
                 ))
             }
         }
@@ -793,7 +860,7 @@ class Issuer2PARRouteTest {
         issuanceSessionRepository: IssuanceSessionRepository = NoopIssuanceSessionRepository,
         parRepository: PARRepository = InMemoryPARRepository(),
         proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
-        login: String? = null,
+        login: LocalOAuthIdentityProvider? = null,
         upstream: HttpClient? = null,
         errorLogins: AuthorizationErrorLoginStore? = login?.let {
             AuthorizationErrorLoginStore(InMemoryPersistence("errors", 300.seconds))
@@ -808,7 +875,7 @@ class Issuer2PARRouteTest {
                     client = requireNotNull(upstream)
                     providerLookup = {
                         OAuthServerSettings.OAuth2ServerSettings(
-                            name = "test", authorizeUrl = "$login/authorize", accessTokenUrl = "$login/token",
+                            name = "test", authorizeUrl = "${login.baseUrl}/authorize", accessTokenUrl = "${login.baseUrl}/token",
                             clientId = "issuer", clientSecret = "test", requestMethod = HttpMethod.Post,
                         )
                     }
@@ -822,6 +889,7 @@ class Issuer2PARRouteTest {
                     parRepository = parRepository,
                     proofReplayRepository = proofReplayRepository,
                     errorLogins = errorLogins,
+                    errorLoginValidator = ExternalIdTokenValidator.create(login?.trust, "issuer"),
                 ).register(this)
             }
         }
@@ -838,6 +906,7 @@ class Issuer2PARRouteTest {
         parRepository: PARRepository = InMemoryPARRepository(),
         proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
         errorLogins: AuthorizationErrorLoginStore? = null,
+        errorLoginValidator: ExternalIdTokenValidator? = null,
     ): OpenId4VciController {
         val metadataConfig = Issuer2MetadataConfig()
         val profileService = CredentialProfileService(
@@ -873,6 +942,7 @@ class Issuer2PARRouteTest {
             protocolService = OpenId4VciProtocolService(
                 parRepository = parRepository,
                 errorLogins = errorLogins,
+                errorLoginValidator = errorLoginValidator,
                 oauth2Provider = openId4VciModule.oauth2Provider,
                 sessionService = sessionService,
                 profileService = profileService,

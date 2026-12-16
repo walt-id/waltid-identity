@@ -970,6 +970,21 @@ registeredParErrorCallbacks {
 }
 ```
 
+For these redirects, set the external provider's exact issuer and public signing keys in
+`authentication-service.conf` alongside the existing OAuth client settings.
+
+```hocon
+idTokenTrust {
+  issuer = "https://idp.example/realms/issuer"
+  jwks = ${EXTERNAL_ID_TOKEN_PUBLIC_JWKS}
+}
+```
+
+Supply the provider's public JWK Set as a JSON string from a trusted source. Use RS256
+signing keys of at least 2048 bits. Include both public keys with distinct key IDs during
+rotation and reload the configuration. The token must identify the configured client as
+its sole audience. Missing trust settings or invalid tokens keep the error local.
+
 An exact match for the presented client ID and callback starts external login. The issuer
 stores only a terminal error for up to five minutes. It cannot issue credentials or an
 authorization code from that login. After successful authentication the issuer checks
