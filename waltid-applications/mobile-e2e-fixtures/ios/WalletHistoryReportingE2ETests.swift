@@ -63,11 +63,11 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let report = element("history.prepareReport")
         reach(report)
         capture("Requested and shared fields")
-        tapAfterScrolling(report)
+        report.tapAfterScrolling()
         let forward = element("history.shareReceipt")
         reach(forward)
         XCTAssertTrue(element("history.signedData").exists)
-        tapAfterScrolling(forward)
+        forward.tapAfterScrolling()
         let activity = element("ActivityListView")
         XCTAssertTrue(activity.waitForExistence(timeout: 10), app.debugDescription)
         let cancelled = element("history.cancelReport")
@@ -81,7 +81,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         if !compact && !activity.waitForNonExistence(timeout: 3) && !cancelled.isHittable {
             dragDown(from: 0.17)
         }
-        if cancelled.waitForExistence(timeout: 2), cancelled.isHittable { tapAfterScrolling(cancelled) }
+        if cancelled.waitForExistence(timeout: 2), cancelled.isHittable { cancelled.tapAfterScrolling() }
         XCTAssertTrue(report.waitForExistence(timeout: 10), app.debugDescription)
         let back = element("history.back")
         if back.isHittable { back.tap() } else { app.buttons["Close"].tap() }
@@ -93,12 +93,12 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         shared.tap()
         let delete = element("history.delete")
         reach(delete)
-        tapAfterScrolling(delete)
+        delete.tapAfterScrolling()
         let confirmation = app.buttons.matching(NSPredicate(
             format: "identifier == 'history.confirmDelete' OR (label == 'Delete entry' AND identifier != 'history.delete')"
         )).firstMatch
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8), app.debugDescription)
-        tapAfterScrolling(confirmation)
+        confirmation.tapAfterScrolling()
         let empty = app.staticTexts.matching(NSPredicate(format: "label == 'No transactions'")).firstMatch
         XCTAssertTrue(empty.waitForExistence(timeout: 15))
         app.terminate()
@@ -131,13 +131,13 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         reach(pending)
         XCTAssertTrue(prefix("history.card.").exists)
         capture("Saved PID and pending badge")
-        tapAfterScrolling(pending)
+        pending.tapAfterScrolling()
         let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'issuance-resume-' OR label == 'Check with issuer'")).firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 10), app.debugDescription)
         reach(resume)
         let afterInspection = try await counts()
         XCTAssertEqual(before, afterInspection)
-        tapAfterScrolling(resume)
+        resume.tapAfterScrolling()
         XCTAssertTrue(resume.waitForNonExistence(timeout: 15))
         XCTAssertTrue(pending.waitForNonExistence(timeout: 10))
         let afterResume = try await counts()
@@ -175,7 +175,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         guard XCTWaiter.wait(for: [ready], timeout: 10) == .completed else {
             return XCTFail("Birth date choice unavailable: " + birthDate.description)
         }
-        if try XCTUnwrap(selected()) { tapAfterScrolling(birthDate) }
+        if try XCTUnwrap(selected()) { birthDate.tapAfterScrolling() }
         let withheld = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             selected() == false && share.isEnabled
         }, object: nil)
@@ -213,17 +213,6 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(element.isHittable, "Control unavailable: " + element.description)
     }
 
-    private func tapAfterScrolling(_ control: XCUIElement) {
-        var previous = CGRect.null
-        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let frame = control.frame
-            defer { previous = frame }
-            return control.isHittable && !frame.isEmpty && frame == previous
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
-        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    }
-
     private func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -247,5 +236,21 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         return []
+    }
+}
+
+// A Compose sheet can report a hittable row before it reaches its final position.
+@MainActor
+extension XCUIElement {
+    func tapAfterScrolling() {
+        let control = self
+        var previous = CGRect.null
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = control.frame
+            defer { previous = frame }
+            return control.isHittable && !frame.isEmpty && frame == previous
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 }
