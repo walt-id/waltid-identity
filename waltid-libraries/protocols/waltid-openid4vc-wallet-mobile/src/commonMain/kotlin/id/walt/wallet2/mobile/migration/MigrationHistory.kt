@@ -1,9 +1,11 @@
 package id.walt.wallet2.mobile.migration
 
 import kotlinx.serialization.json.*
+import io.ktor.http.parseUrl
 import kotlin.time.Instant
 
 // TS10 §§3.1–3.15. Unrecognized extension fields survive a round trip.
+private val countryCode = Regex("[A-Z]{2}")
 private val party = listOf("interactingPartyIdentifier", "interactingPartyName")
 private val service = party + listOf("interactingPartyType", "interactingPartyContact")
 private val claims = listOf("listOfClaimsRequested", "listOfClaimsPresented")
@@ -95,10 +97,27 @@ private fun validField(key: String, value: JsonElement?, member: String, complet
     "credentialIssuerName", "certificateIssuerName", "interactingPartyName", "dpaName", "dpaCountry", "purpose" -> value.oneOrMore {
         it.isText() || (it is JsonObject && it["content"].isText())
     }
-    "privacyPolicy" -> value.oneOrMore { it is JsonObject && it.isNotEmpty() }
+    // TS10 §3.2 requires the TS2 §2.8.6 Privacy Statement, despite the different §4 example.
+    "privacyPolicy" -> value.oneOrMore {
+        it is JsonObject && it["type"] == JsonPrimitive("http://data.europa.eu/eudi/policy/privacy-statement") &&
+            it.requiredString("policyURI").let { uri ->
+                val authority = uri.substringAfter("://", "").takeWhile { it != '/' && it != '?' && it != '#' }
+                authority.isNotBlank() && uri.none(Char::isWhitespace) && parseUrl(uri)?.host?.isNotEmpty() == true
+            }
+    }
+    "interactingPartyType" -> value is JsonPrimitive && value.isString && when (member) {
+        "presentation" -> value.content == "ServiceProvider"
+        "credentialIssuance" -> MigrationIssuerType.entries.any { it.name == value.content }
+        "pseudonymousAuthentication" -> value.content in setOf("ServiceProvider", "NaturalPerson")
+        "certificateIssuance" -> value.content in setOf("QCertForESealProvider", "QCertForESigProvider")
+        "signingSealing" -> value.content == "ESigESealCreationProvider"
+        else -> false
+    }
     "isIntermediary", "isUserTriggered" -> value.flag() != null
     "credentialNumberRequested", "credentialNumberIssued" -> value is JsonPrimitive && !value.isString && (value.intOrNull ?: -1) >= 0
-    "interactingPartyContact", "dpaContact" -> value is JsonArray && value.isNotEmpty() && value.all { it.isText() }
+    "interactingPartyContact" -> value is JsonArray && value.size >= 2 && value.all { it.isText() } &&
+        value.count { it.jsonPrimitive.content.matches(countryCode) } == 1
+    "dpaContact" -> value is JsonArray && value.isNotEmpty() && value.all { it.isText() }
     "listOfClaims", "listOfClaimsRequested", "listOfClaimsPresented" -> value is JsonArray &&
         (value.isNotEmpty() || (!completed && key == "listOfClaimsPresented")) && value.all {
         val paths = (it as? JsonObject)?.get("claims") as? JsonArray

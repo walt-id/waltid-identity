@@ -101,6 +101,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -2463,12 +2464,31 @@ class WalletIssuanceSessionServiceTest {
     fun trustDenialStopsImmediateDeferredAndPendingLocalWrites() = runTest {
         val holder = JWKKey.generate(KeyType.secp256r1)
         val credential = signedTestCredential(holder)
-        for (stage in listOf("immediate", "deferred", "local-save")) {
+        for (linked in listOf(false, true)) for (stage in listOf("immediate", "deferred", "local-save")) {
             val records = RecordingSessionStore()
-            val store = FailingThenRecordingCredentialStore()
+            val partial = linked && stage == "local-save"
+            val store = FailingThenRecordingCredentialStore(failOn = if (partial) 2 else 1)
             val wallet = Wallet("receipt-$stage", staticKey = holder, credentialStores = listOf(store))
             val strict = CredentialReceiptTrust(emptyList())
-            if (stage != "local-save") wallet.attachReceiptTrust(strict)
+            val rejected = signedTestCredential(holder, "did:key:second")
+            val response = if (linked) buildJsonObject {
+                put("credentials", JsonArray(listOf(credential, rejected).map { buildJsonObject { put("credential", it) } }))
+            }.toString() else issuedCredentialBody(credential)
+            var reject = stage != "local-save"
+            var attempts = 0
+            if (linked) wallet.attachIssuanceDelivery {
+                object : Wallet.IssuanceDelivery {
+                    override suspend fun validate(entries: List<StoredCredential>) {
+                        if (reject && entries.any { it.credential.signed == rejected })
+                            throw IssuerNotTrustedException("Unexpected signer")
+                    }
+                    override suspend fun committedIds(entries: List<StoredCredential>) = emptySet<String>()
+                    override suspend fun store(entry: StoredCredential, last: Boolean) {
+                        attempts++
+                        store.addCredential(entry)
+                    }
+                }
+            } else if (reject) wallet.attachReceiptTrust(strict)
             var credentialRequests = 0
             var now = Clock.System.now()
             val transport = client { request ->
@@ -2479,9 +2499,9 @@ class WalletIssuanceSessionServiceTest {
                     CREDENTIAL_ENDPOINT -> {
                         credentialRequests++
                         if (stage == "deferred") jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
-                        else jsonResponse(issuedCredentialBody(credential))
+                        else jsonResponse(response)
                     }
-                    DEFERRED_ENDPOINT -> jsonResponse(issuedCredentialBody(credential))
+                    DEFERRED_ENDPOINT -> jsonResponse(response)
                     else -> respondError(HttpStatusCode.NotFound)
                 }
             }
@@ -2498,16 +2518,17 @@ class WalletIssuanceSessionServiceTest {
                     else -> {
                         val failed = assertIs<WalletIssuanceOutcome.Failed>(result)
                         assertEquals(WalletIssuanceErrorCode.STORAGE, failed.error.code)
-                        wallet.attachReceiptTrust(strict)
+                        if (linked) reject = true else wallet.attachReceiptTrust(strict)
                         open().resumeDeferred(failed.deferredCredentials.single().id)
                     }
                 }
                 val failure = assertIs<WalletIssuanceOutcome.Failed>(denied)
                 assertEquals(WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED, failure.error.code, stage)
-                assertTrue(failure.storedCredentialIds.isEmpty())
+                assertEquals(if (partial) 1 else 0, store.credentials.size)
+                assertEquals(store.credentials.map { it.id }, failure.storedCredentialIds)
                 assertTrue(open().listIssuanceContinuations().isEmpty())
                 assertEquals(1, credentialRequests)
-                assertTrue(wallet.streamAllCredentials().toList().isEmpty())
+                assertEquals(if (partial) 2 else 0, attempts)
             } finally {
                 transport.close()
             }
@@ -4400,14 +4421,14 @@ class WalletIssuanceSessionServiceTest {
         override suspend fun removeCredential(id: String): Boolean = credentials.removeAll { it.id == id }
     }
 
-    private class FailingThenRecordingCredentialStore : WalletCredentialStore {
+    private class FailingThenRecordingCredentialStore(private val failOn: Int = 1) : WalletCredentialStore {
         val credentials = mutableListOf<StoredCredential>()
         private var writes = 0
 
         override suspend fun getCredential(id: String): StoredCredential? = credentials.find { it.id == id }
         override suspend fun listCredentials(): Flow<StoredCredential> = flowOf(*credentials.toTypedArray())
         override suspend fun addCredential(entry: StoredCredential) {
-            if (++writes == 1) error("credential write failed")
+            if (++writes == failOn) error("credential write failed")
             credentials += entry
         }
         override suspend fun removeCredential(id: String): Boolean = credentials.removeAll { it.id == id }

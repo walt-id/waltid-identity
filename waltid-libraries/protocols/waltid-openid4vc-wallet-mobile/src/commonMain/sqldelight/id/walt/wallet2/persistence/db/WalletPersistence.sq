@@ -226,6 +226,7 @@ CREATE TABLE migration_restore_items (
     item TEXT NOT NULL,
     state TEXT NOT NULL,
     session_id TEXT UNIQUE,
+    postponed INTEGER NOT NULL DEFAULT 0,
     credential_id TEXT
 );
 
@@ -276,6 +277,17 @@ SELECT record FROM migration_history WHERE id = ?;
 appendMigrationHistory:
 INSERT INTO migration_history(id, record, imported) VALUES (?, ?, ?);
 
+CREATE TABLE wallet_history_purge (digest TEXT NOT NULL PRIMARY KEY);
+
+walletHistoryWasPurged:
+SELECT EXISTS(SELECT 1 FROM wallet_history_purge WHERE digest = ?);
+
+rememberPurgedWalletHistory:
+INSERT OR IGNORE INTO wallet_history_purge(digest) VALUES (?);
+
+migrationHistoryIds:
+SELECT id FROM migration_history ORDER BY rowid LIMIT 128 OFFSET ?;
+
 purgeMigrationHistory:
 DELETE FROM migration_history;
 
@@ -300,8 +312,8 @@ DELETE FROM migration_restore_items;
 clearOverrideDeletions:
 DELETE FROM pending_override_deletions;
 
-migrationCredentialBudget:
-SELECT count(*), coalesce(sum(length(CAST(serialized_credential AS BLOB))), 0) FROM credentials;
+migrationCredentialPage:
+SELECT * FROM credentials ORDER BY rowid LIMIT 16 OFFSET ?;
 
 migrationHistoryBudget:
 SELECT count(*), coalesce(sum(length(CAST(record AS BLOB))), 0) FROM migration_history;
@@ -321,11 +333,39 @@ SELECT * FROM migration_restore_items WHERE id = ?;
 insertMigrationItem:
 INSERT INTO migration_restore_items(id, document_id, item, state, credential_id) VALUES (?, ?, ?, ?, ?);
 
+postponeMigrationItem:
+UPDATE migration_restore_items SET postponed = 1 WHERE id = ? AND state = 'Pending' AND session_id IS NULL;
+
 setMigrationVisit:
 UPDATE migration_state SET visiting_item = :id WHERE singleton = 1;
 
 clearMigrationVisit:
 UPDATE migration_state SET visiting_item = NULL WHERE visiting_item = :id;
+
+-- Only unfinished deliveries need per-card evidence. A lost host acknowledgement is
+-- reconciled against the exact payload and holder binding before another write.
+CREATE TABLE migration_delivery (
+    session_id TEXT NOT NULL,
+    credential_id TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    final_entry INTEGER NOT NULL,
+    committed INTEGER NOT NULL
+);
+
+recordMigrationWrite:
+INSERT OR REPLACE INTO migration_delivery VALUES (?, ?, ?, ?, ?);
+
+unconfirmedMigrationWrites:
+SELECT * FROM migration_delivery WHERE committed = 0;
+
+committedMigrationIds:
+SELECT credential_id FROM migration_delivery WHERE session_id = ? AND committed = 1;
+
+clearMigrationDelivery:
+DELETE FROM migration_delivery WHERE session_id = ?;
+
+clearMigrationDeliveries:
+DELETE FROM migration_delivery;
 
 releaseMigrationSession:
 UPDATE migration_restore_items SET session_id = NULL WHERE session_id = :sessionId AND state = 'Pending';

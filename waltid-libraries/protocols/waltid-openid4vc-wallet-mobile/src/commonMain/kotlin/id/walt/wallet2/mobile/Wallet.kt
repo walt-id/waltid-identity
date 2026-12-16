@@ -1009,6 +1009,8 @@ public class Wallet internal constructor(
     internal suspend fun submitMigrationOffer(restoreId: String, itemId: String, offer: IssuanceRequest): IssuanceSession =
         lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
 
+    internal suspend fun postponeMigrationItem(id: String, item: String) = lifecycle.use { migration.postpone(id, item) }
+
     internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
     internal suspend fun migrationIssuanceStep(sessionId: String): MigrationReissuanceStep? {
         val state = issuanceSessions.offerState(sessionId)
@@ -1085,7 +1087,7 @@ public class Wallet internal constructor(
         holderDidPolicy = HolderDidPolicy.OptIn(automaticHolderDid),
         credentialStores = listOf(credentialStore),
     ).isolatePresentationPreviews().attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
-        migrationStore?.let { created.attachIssuanceSaveValidation(it::verifyIssuance) }
+        migrationStore?.let { created.attachIssuanceDelivery(it::delivery) }
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, disclosureReader ?: EmptyCoroutineContext, ::managedCredentialStatusTrustPolicy)
         }

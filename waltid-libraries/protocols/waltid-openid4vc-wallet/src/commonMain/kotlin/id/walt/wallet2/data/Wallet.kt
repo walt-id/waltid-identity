@@ -205,11 +205,22 @@ data class Wallet(
      */
     fun attachReceiptTrust(policy: CredentialReceiptTrust?): Wallet = apply { receiptTrust = policy }
 
-    private var validateIssuanceSave: (suspend (String, StoredCredential) -> Unit)? = null
+    /** Session-specific storage for an issuance linked to a durable wallet operation. */
+    interface IssuanceDelivery {
+        /** Reject the entire response before staging or replaying it. */
+        suspend fun validate(entries: List<StoredCredential>)
+        /** Confirm writes even when a later holder deletion removed the card. */
+        suspend fun committedIds(entries: List<StoredCredential>): Set<String>
+        /** Persist a validated entry and checkpoint the operation before returning. */
+        suspend fun store(entry: StoredCredential, last: Boolean)
+    }
 
-    /** Adds a destination-owned receipt check for correlated issuance sessions before saving. */
-    fun attachIssuanceSaveValidation(validator: suspend (String, StoredCredential) -> Unit): Wallet = apply {
-        validateIssuanceSave = validator
+    internal var issuanceDelivery: (String) -> IssuanceDelivery? = { null }
+        private set
+
+    /** Resolve linked deliveries from the actual session, independently of editable metadata. */
+    fun attachIssuanceDelivery(resolve: (String) -> IssuanceDelivery?): Wallet = apply {
+        issuanceDelivery = resolve
     }
 
     /** Attach a runtime wallet-provider service without persisting it in the wallet model. */
@@ -386,8 +397,6 @@ data class Wallet(
     suspend fun addCredential(entry: StoredCredential) {
         val store = credentialStores.firstOrNull()
             ?: error("Wallet '$id' has no credential stores configured")
-        val session = entry.metadata?.get("walt.id:issuance-session") as? kotlinx.serialization.json.JsonPrimitive
-        if (session != null) validateIssuanceSave?.invoke(session.content, entry)
         store.addCredential(entry)
         notifyCredentialStatusInventoryChanged()
     }

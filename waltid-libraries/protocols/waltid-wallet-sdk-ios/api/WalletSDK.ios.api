@@ -792,6 +792,7 @@ public struct MigrationExportReview : Sendable {
 public struct MigrationHistoryResult : Decodable, Sendable {
     public let added: Int
     public let alreadyPresent: Int
+    public let suppressed: Int
 }
 public struct MigrationImportReview : Sendable {
     public var items: [WalletSDK.MigrationItem] { get }
@@ -816,6 +817,9 @@ public struct MigrationItem : Decodable, Identifiable, Sendable, CustomStringCon
     public let credentialType: String
     public let issuer: String?
     public let action: WalletSDK.MigrationItem.Action
+    public let validFrom: Int64?
+    public let validUntil: Int64?
+    public let reviewNumber: Int?
 }
 public struct MigrationItemResult : Decodable, Sendable {
     public enum Disposition : String, Decodable, Sendable {
@@ -833,7 +837,7 @@ public enum MigrationReissuanceStep : Sendable {
     case reviewOffer(WalletSDK.IssuanceSession)
     case resumeDeferred(WalletSDK.DeferredIssuanceID)
     case awaitingIssuance(WalletSDK.IssuanceSessionID)
-    case unavailable(WalletSDK.MigrationItem)
+    case unavailable(WalletSDK.MigrationItem, canPostpone: Bool)
     case complete
 }
 public struct MigrationRestore : Identifiable, Sendable, CustomStringConvertible {
@@ -842,6 +846,7 @@ public struct MigrationRestore : Identifiable, Sendable, CustomStringConvertible
     public let items: [WalletSDK.MigrationItemResult]
     public let history: WalletSDK.MigrationHistoryResult?
     public func nextReissuance() async throws -> WalletSDK.MigrationReissuanceStep
+    public func postponeUnavailable(itemID: String) async throws -> WalletSDK.MigrationReissuanceStep
 }
 public struct PartialPresentationRequest : Equatable, Sendable, CustomStringConvertible {
     public let clientID: String

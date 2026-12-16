@@ -87,11 +87,18 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
                 is MigrationReissuanceStep.ReviewOffer -> putJsonObject("review") { put("session", step.session.id.value) }
                 is MigrationReissuanceStep.ResumeDeferred -> putJsonObject("deferred") { put("continuation", step.continuationId.value) }
                 is MigrationReissuanceStep.AwaitingIssuance -> putJsonObject("awaiting") { put("session", step.sessionId.value) }
-                is MigrationReissuanceStep.Unavailable -> putJsonObject("unavailable") { put("item", migrationJson.encodeToJsonElement(step.item)) }
+                is MigrationReissuanceStep.Unavailable -> putJsonObject("unavailable") {
+                    put("item", migrationJson.encodeToJsonElement(step.item))
+                    put("canPostpone", step.canPostpone)
+                }
                 MigrationReissuanceStep.Complete -> putJsonObject("complete") {}
             }
         }.toString()
     }
+
+    /** Records the holder's decision to continue without the unavailable PID. */
+    public suspend fun postpone(restoreId: String, itemId: String): WalletBridgeResult<Unit> =
+        walletBridgeCall { wallet.postponeMigrationItem(restoreId, itemId) }
 
     /** Records which destination item a browser visit may fulfil. */
     public suspend fun beginVisit(restoreId: String, itemId: String): WalletBridgeResult<String> =

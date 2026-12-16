@@ -84,6 +84,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
             openSqlDelightWallet(
                 config = config,
                 db = WalletPersistenceDatabase(driver),
+                historyKey = encryptionKey.material,
                 overrides = overrides,
                 keyProvider = platformKeyProvider,
                 registry = registry,
@@ -125,6 +126,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
 internal fun openSqlDelightWallet(
     config: WalletConfiguration,
     db: WalletPersistenceDatabase,
+    historyKey: ByteArray,
     keyProvider: PlatformManagedKeyProvider,
     overrides: WalletStoreOverrides = WalletStoreOverrides(config),
     issuanceHttpClient: HttpClient? = null,
@@ -142,7 +144,7 @@ internal fun openSqlDelightWallet(
     val managedStatus = config.persistence.databaseKeySource == DatabaseKeySource.Managed && overrides.credentials == null
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
     val writer = persistenceOwner?.storageLease?.writer ?: WalletWriter(db)
-    val migration = WalletMigration(queries, overrides.credentials, config.issuance.migrationProfiles, config.issuance.receiptTrust, writer)
+    val migration = WalletMigration(queries, overrides.credentials, config.issuance.migrationProfiles, config.issuance.receiptTrust, writer, config.walletId, historyKey)
     val didStore = overrides.dids?.let { delegate ->
         object : WalletDidStore by delegate, WalletDidIndex {
             override suspend fun listDidStrings(): List<String> = delegate.didsForErasure()

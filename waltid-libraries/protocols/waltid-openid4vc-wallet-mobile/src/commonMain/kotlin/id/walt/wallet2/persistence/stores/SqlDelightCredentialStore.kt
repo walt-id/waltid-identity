@@ -63,6 +63,16 @@ internal class SqlDelightCredentialStore private constructor(
         }
     }
 
+    internal fun migrationRecords(): Flow<StoredCredential> = flow {
+        var offset = 0L
+        while (true) {
+            val page = queries.migrationCredentialPage(offset).executeAsList()
+            if (page.isEmpty()) break
+            for (row in page) emit(row.toStoredCredential())
+            offset += page.size
+        }
+    }
+
     /** Reads IDs in record order without decoding credentials. */
     override suspend fun orderedCredentialIds(): List<String> = queries.selectCredentialIds().executeAsList()
 

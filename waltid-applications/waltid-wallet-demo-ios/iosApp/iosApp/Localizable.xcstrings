@@ -1,6 +1,76 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Use a unique passphrase of 16–128 UTF-8 bytes. Some characters use more than one byte.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende eine eindeutige Passphrase mit 16–128 UTF-8-Bytes. Einige Zeichen benötigen mehr als ein Byte."
+          }
+        }
+      }
+    },
+    "Previously deleted transactions skipped: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuvor gelöschte Transaktionen übersprungen: %lld"
+          }
+        }
+      }
+    },
+    "%@ is unavailable. The request will stay pending.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist nicht verfügbar. Die Anfrage bleibt offen."
+          }
+        }
+      }
+    },
+    "Continue without this PID": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne diese PID fortfahren"
+          }
+        }
+      }
+    },
+    "From %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ab %@"
+          }
+        }
+      }
+    },
+    "Until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis %@"
+          }
+        }
+      }
+    },
+    "%@ · #%lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · #%lld"
+          }
+        }
+      }
+    },
     "Import and export": {
       "localizations": {
         "de": {

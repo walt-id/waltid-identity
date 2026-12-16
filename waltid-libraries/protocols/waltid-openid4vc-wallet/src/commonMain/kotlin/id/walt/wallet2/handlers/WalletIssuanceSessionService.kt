@@ -1086,19 +1086,20 @@ class WalletIssuanceSessionService(
             record = record.copy(claimed = true)
             retainDeferred(record)
             currentCoroutineContext().ensureActive()
+            val delivery = wallet.issuanceDelivery(record.sessionId)
+            val committed = delivery?.committedIds(received.credentials).orEmpty()
             val pendingWrites = mutableListOf<StoredCredential>()
             for (credential in received.credentials) {
-                if (!alreadyStored(credential)) pendingWrites += credential
+                if (credential.id !in committed && !alreadyStored(credential)) pendingWrites += credential
                 else storedIds += credential.id
             }
             if (grant == null && remote == null) record.persistedSnapshot?.let { finishLocalWrite(id, it) }
             progress?.saving(id, storedIds)
-            if (policy != null) {
-                try {
-                    received.credentials.forEach { policy.verify(it.receiptOrigin(), it.credential) }
-                } catch (error: IssuerNotTrustedException) {
-                    return rejectIssuer(error)
-                }
+            try {
+                if (policy != null) received.credentials.forEach { policy.verify(it.receiptOrigin(), it.credential) }
+                if (pendingWrites.isNotEmpty()) delivery?.validate(received.credentials)
+            } catch (error: IssuerNotTrustedException) {
+                return rejectIssuer(error)
             }
             val notificationTarget = record.notificationTarget()
             var runningStorageObserver = false
@@ -1110,7 +1111,11 @@ class WalletIssuanceSessionService(
                 for (credential in pendingWrites) {
                     currentCoroutineContext().ensureActive()
                     ensureContinuationOwned(record.persistedSnapshot)
-                    wallet.addCredential(credential)
+                    if (delivery == null) wallet.addCredential(credential)
+                    else {
+                        delivery.store(credential, last = credential === pendingWrites.last())
+                        wallet.notifyCredentialStatusInventoryChanged()
+                    }
                     storedIds += credential.id
                     progress?.stored(credential.id)
                     ensureContinuationOwned(record.persistedSnapshot)

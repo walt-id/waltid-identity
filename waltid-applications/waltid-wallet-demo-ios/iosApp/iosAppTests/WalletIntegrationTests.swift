@@ -36,9 +36,13 @@ final class WalletIntegrationTests: XCTestCase {
             let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
             XCTAssertFalse(String(describing: review).contains(transferable.id))
             XCTAssertFalse(String(describing: transferable).contains(transferable.id))
+            XCTAssertNotNil(transferable.validUntil)
+            XCTAssertNil(transferable.reviewNumber)
             phase = "commit visitor pass"
             let receipt = try await review.restore(itemIDs: Set(review.items.map(\.id)), restoreHistory: true)
             XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
+            XCTAssertEqual(receipt.history?.added, 1)
+            XCTAssertEqual(receipt.history?.suppressed, 0)
             XCTAssertTrue(receipt.items.contains { $0.item.credentialType == transferable.credentialType && $0.disposition == .restored })
             guard case .visitIssuer(let visit) = try await receipt.nextReissuance() else {
                 throw WalletError.internalFailure("Expected the selected PID issuer visit")

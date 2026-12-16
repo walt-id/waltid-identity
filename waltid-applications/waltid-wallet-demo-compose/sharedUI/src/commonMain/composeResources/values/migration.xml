@@ -56,4 +56,10 @@
     <string name="migration_reissued">Reissued</string>
     <string name="migration_create_identity">Finish setting up the signing key to request credentials.</string>
     <string name="migration_resume_deferred">Resume issuance</string>
+    <string name="migration_password_rules">Use a unique passphrase of 16–128 UTF-8 bytes. Some characters use more than one byte.</string>
+    <string name="migration_suppressed">Previously deleted transactions skipped: %1$d</string>
+    <string name="migration_waiting">%1$s is unavailable. The request will stay pending.</string>
+    <string name="migration_postpone">Continue without this PID</string>
+    <string name="migration_from">From %1$s</string>
+    <string name="migration_until">Until %1$s</string>
 </resources>

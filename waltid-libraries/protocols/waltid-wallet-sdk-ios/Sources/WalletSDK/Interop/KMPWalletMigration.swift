@@ -39,6 +39,10 @@ extension KMPWalletCoreBridge: MigrationCore {
     func pending() async throws -> [MigrationReceipt] { try await decoded(documents.pending()) }
     func next(id: String) async throws -> MigrationStepData { try await decoded(documents.next(id: id)) }
 
+    func postpone(restore: String, item: String) async throws {
+        _ = try await Self.successAnyValue(documents.postpone(restoreId: restore, itemId: item), operation: "postpone issuer request")
+    }
+
     func beginVisit(restore: String, item: String) async throws -> String {
         try await Self.successValue(documents.beginVisit(restoreId: restore, itemId: item), as: String.self, operation: "open issuer service")
     }

@@ -36,6 +36,14 @@ private fun StoredCredential.credentialType(): String? = when (val parsed = cred
     else -> null
 }
 
+internal fun MigrationCredentialProfile.valueItem(record: StoredCredential, id: String): MigrationItem {
+    val sd = record.credential as SdJwtCredential
+    val claims = sd.originalCredentialData ?: sd.credentialData
+    fun time(key: String) = (claims[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.toLong()
+    return MigrationItem(id, credentialType, issuerName, MigrationAction.RestoreFromFile,
+        validFrom = time("nbf") ?: time("iat"), validUntil = time("exp"))
+}
+
 internal class MigrationInventory(
     profiles: List<MigrationCredentialProfile>,
     private val receiptTrust: CredentialReceiptTrust? = null,
@@ -61,8 +69,9 @@ internal class MigrationInventory(
         if (profile == null) return Entry(MigrationItem(record.id, type, record.credential.issuer, MigrationAction.Unavailable), null)
         val reference = profile.descriptor()
         val value = record.originalValue()?.takeIf { verified != null && transferable(record, profile) }?.let { PortableCredential(record.credential.format, it) }
-        return Entry(MigrationItem(record.id, type, profile.issuerName,
-            if (value != null) MigrationAction.RestoreFromFile else MigrationAction.RequestFromIssuer), reference, value)
+        val item = if (value != null) profile.valueItem(record, record.id)
+            else MigrationItem(record.id, type, profile.issuerName, MigrationAction.RequestFromIssuer)
+        return Entry(item, reference, value)
     }
 
     suspend fun prepare(value: PortableCredential): Verified? {

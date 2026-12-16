@@ -246,11 +246,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     // A pinned origin and a registry decision are independent requirements.
     if (pins != null) parsedCredentials.forEach { pins.verify(credentialIssuer, it) }
     if (trust != null) parsedCredentials.forEach { trust.requireTrustedIssuer(it) }
-    val trustedMetadata = receiptMetadata(metadata, credentialIssuer.takeIf { pins != null })
-    // Local provenance is written together with the credential, including staged and deferred saves.
-    val fields = trustedMetadata.orEmpty() - "walt.id:issuance-session"
-    val storedMetadata = if (issuanceSessionId != null) JsonObject(fields + ("walt.id:issuance-session" to JsonPrimitive(issuanceSessionId)))
-        else if (trustedMetadata?.containsKey("walt.id:issuance-session") == true) JsonObject(fields) else trustedMetadata
+    val storedMetadata = receiptMetadata(metadata, credentialIssuer.takeIf { pins != null })
     return parsedCredentials.map { parsed ->
         require(holderBindingKnown || parsed !is MdocsCredential) {
             "Exact issuance holder-key material is required when storing an mdoc"
@@ -275,7 +271,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
         if (proofRequired) remaining.remove(match)
         val stored = StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), storedMetadata).withTypeMetadata(typeMetadataHttpClient)
         if (identities.isEmpty()) stored else withVerifiedIssuanceHolderKeyBinding(stored, match.material)
-    }
+    }.also { entries -> issuanceSessionId?.let { issuanceDelivery(it)?.validate(entries) } }
 }
 
 internal class InvalidIssuanceHolder(message: String) : IllegalArgumentException(message)
