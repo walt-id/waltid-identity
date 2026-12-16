@@ -8,6 +8,7 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.wallet2.history.*
 import id.walt.wallet2.data.WalletKeyStore
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.WalletWriter
 import id.walt.wallet2.mobile.migration.WalletMigration
 import id.walt.wallet2.mobile.migration.validateMigrationHistory
@@ -68,7 +69,8 @@ class SqlHistoryTest {
                 assertEquals(time, entry.time)
                 assertEquals(HistoryProvenance.Imported, entry.provenance)
                 val shared = HistoryDetailRow("Age over 18", "Shared")
-                assertTrue(shared in entry.details().rows)
+                val fields = entry.details().sections.flatMap { it.rows }.filter { it.value == "Shared" }
+                assertTrue(shared in fields)
                 val receipt = WalletReceiptSigner.sign(entry, signer)
                 val verified = WalletReceiptSigner.verify(receipt.jws, signer)
                 assertEquals(JsonPrimitive(time), verified["time"])
@@ -80,8 +82,8 @@ class SqlHistoryTest {
                         it.jsonObject.getValue("path").jsonArray.single().jsonPrimitive.content
                     })
                 }
-                assertEquals(expected.size, entry.details().rows.count { it.value == "Shared" })
-                assertEquals(entry.details().rows.filter { it.value == "Shared" }, receipt.review().rows.filter { it.value == "Shared" })
+                assertEquals(expected.size, fields.size)
+                assertEquals(fields, receipt.review().detail.sections.flatMap { it.rows }.filter { it.value == "Shared" })
             }
             store.close()
         } finally { driver.close() }
@@ -169,7 +171,10 @@ class SqlHistoryTest {
             val wallet = Wallet("A", unusedKeys, InMemoryDidStore(), credentials,
                 migrationStore = WalletMigration(q, credentials, emptyList(), null, WalletWriter(q), store),
                 receiptKey = { signerRequests++; error("A damaged record reached the signer") })
-            repeat(2) { assertFailsWith<HistoryIntegrityFailure> { wallet.prepareHistoryReport(original.id) } }
+            repeat(2) {
+                val failure = assertFailsWith<HistoryIntegrityFailure> { wallet.prepareHistoryReport(original.id) }
+                assertEquals(WalletFailure.storage, WalletFailure.classify(failure))
+            }
             assertEquals(0, signerRequests)
             assertFailsWith<HistoryIntegrityFailure> { store.verifiedPortable(original.id) }
             assertTrue(store.purge(original.id))

@@ -1,6 +1,7 @@
 package id.walt.wallet2.mobile.history
 
 import id.walt.wallet2.history.*
+import id.walt.wallet2.mobile.WalletFailure
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -40,7 +41,8 @@ internal suspend fun historyStoreConformance(open: suspend () -> ProtectedWallet
     assertTrue(store.purge(declined.id))
     val report = WalletHistoryEvent(type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
         links = HistoryLinks(relatedId = declined.id))
-    assertFails { store.recordPreparedReport(reopened, report) }
+    val changed = assertFailsWith<IllegalArgumentException> { store.recordPreparedReport(reopened, report) }
+    assertEquals(WalletFailure.invalidInput, WalletFailure.classify(changed))
     assertNull(open().get(report.id))
     store.record(declined)
     assertNull(open().get(declined.id))

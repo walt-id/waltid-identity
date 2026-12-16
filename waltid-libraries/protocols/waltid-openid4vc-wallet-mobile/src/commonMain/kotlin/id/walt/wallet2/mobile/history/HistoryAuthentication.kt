@@ -58,18 +58,10 @@ internal class HistoryAuthentication(walletId: String, databaseKey: ByteArray) {
         if (field("transactionIdentifier") != row.id) throw HistoryIntegrityFailure(row.id)
         val time = field("time")
         val provenance = if (row.imported == 1L) HistoryProvenance.Imported else HistoryProvenance.Wallet
-        val facts = if (field("transactionType") == "OtherTransaction" && json["walletHistoryVersion"] == JsonPrimitive(1)) json["walletHistory"]?.let {
-            if (provenance == HistoryProvenance.Imported) runCatching { Json.decodeFromJsonElement<HistoryFacts>(it) }.getOrNull()
-            else Json.decodeFromJsonElement<HistoryFacts>(it)
-        } else null
+        val facts = json.walletHistoryFacts()
         val links = row.links?.takeIf { provenance == HistoryProvenance.Wallet }?.let { Json.decodeFromString<HistoryLinks>(it) }
         val portableType = field("transactionType")?.takeIf { it.length in 1..80 } ?: "OtherTransaction"
-        val kind = field("walletHistoryKind")?.takeIf {
-            portableType == "OtherTransaction" && facts != null && it in setOf(
-                "KeyLifecycle", "StatusListSync", "SecurityException", "CredentialIssuance", "CredentialReissuance",
-                "CredentialDeletion", "Presentation", "DPAReport",
-            )
-        } ?: portableType
+        val kind = if (facts == null) portableType else requireNotNull(field("walletHistoryKind"))
         val source = if (facts == null) runCatching { json.migrationDetails(portableType).second }.getOrNull() else null
         return HistoryEntry(row.id, time, kind,
             field("transactionResult")?.takeIf { it in setOf("Completed", "NotCompleted") } ?: "Unknown",
@@ -84,6 +76,24 @@ internal class HistoryAuthentication(walletId: String, databaseKey: ByteArray) {
                 }
             })
     }
+}
+
+private val walletKinds = setOf(
+    "KeyLifecycle", "StatusListSync", "SecurityException", "CredentialIssuance", "CredentialReissuance",
+    "CredentialDeletion", "Presentation", "DPAReport",
+)
+
+// A generic record acquires a wallet-specific meaning only when the two accounts agree.
+internal fun JsonObject.walletHistoryFacts(): HistoryFacts? {
+    if (get("transactionType") != JsonPrimitive("OtherTransaction") || get("walletHistoryVersion") != JsonPrimitive(1)) return null
+    val kind = (get("walletHistoryKind") as? JsonPrimitive)?.takeIf { it.isString }?.content
+    if (kind !in walletKinds) return null
+    val facts = Json.decodeFromJsonElement<HistoryFacts>(requireNotNull(get("walletHistory")))
+    require(get("transactionResult") == JsonPrimitive(if (facts.outcome == HistoryOutcome.Completed) "Completed" else "NotCompleted")) {
+        "History outcome disagrees with the transaction result"
+    }
+    require(facts.outcome == HistoryOutcome.Completed || facts.disclosed.isEmpty()) { "Unconfirmed disclosure" }
+    return facts
 }
 
 // Project only named fields. The file reader already bounds the input. A display limit here would

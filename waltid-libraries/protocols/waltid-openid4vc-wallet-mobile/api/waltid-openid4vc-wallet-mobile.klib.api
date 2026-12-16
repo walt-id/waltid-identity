@@ -5494,7 +5494,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeError { // id.walt.w
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory|null[0]
     final val filters // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.filters|{}filters[0]
-        final fun <get-filters>(): kotlin.collections/Map<kotlin/String, kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.filters.<get-filters>|<get-filters>(){}[0]
+        final fun <get-filters>(): kotlin.collections/List<id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistoryFilter> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.filters.<get-filters>|<get-filters>(){}[0]
 
     final suspend fun credential(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialRead?> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.credential|credential(kotlin.String;kotlin.String){}[0]
     final suspend fun enrollKey(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.enrollKey|enrollKey(){}[0]
@@ -5504,6 +5504,13 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory { // id.walt
     final suspend fun purge(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.purge|purge(kotlin.String){}[0]
     final suspend fun purgeAll(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.purgeAll|purgeAll(){}[0]
     final suspend fun receipt(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.receipt|receipt(kotlin.String){}[0]
+}
+
+final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistoryFilter { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistoryFilter|null[0]
+    final val label // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistoryFilter.label|{}label[0]
+        final fun <get-label>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistoryFilter.label.<get-label>|<get-label>(){}[0]
+    final val type // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistoryFilter.type|{}type[0]
+        final fun <get-type>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistoryFilter.type.<get-type>|<get-type>(){}[0]
 }
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration|null[0]

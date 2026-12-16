@@ -2020,7 +2020,7 @@ object WalletPresentationHandler {
     }
 
     /** Serializes a short local erasure with preview creation and completion. Null means the whole wallet. */
-    suspend fun <R> eraseInactiveHistory(wallet: Wallet, entryId: String?, erase: suspend () -> R): R =
+    suspend fun <R : Any> eraseInactiveHistory(wallet: Wallet, entryId: String?, erase: suspend () -> R): R? =
         previewedAuthorizationRequests.whileInactive(wallet.presentationScope, { id, _ ->
             entryId == null || PresentationPreviewHandle(id).historyEntryId == entryId
         }) {

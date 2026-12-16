@@ -117,7 +117,8 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         XCTAssertEqual(deletion.outcome, .completed)
         XCTAssertEqual(deletion.provenance, .wallet)
         let filters = try await wallet.historyFilters
-        XCTAssertNotNil(filters[deletion.type])
+        XCTAssertEqual(filters.prefix(2).map { $0.type }, ["Presentation", "CredentialIssuance"])
+        XCTAssertTrue(filters.contains { $0.type == deletion.type })
         let entry = try await wallet.historyEntry(id: deletion.id)
         XCTAssertEqual(entry?.entry.facts?.outcome, deletion.outcome)
         let removed = try await wallet.historyCredential(entryID: deletion.id, credentialID: "row")

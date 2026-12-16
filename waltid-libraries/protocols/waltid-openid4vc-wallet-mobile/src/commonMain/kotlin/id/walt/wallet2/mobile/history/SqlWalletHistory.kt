@@ -28,7 +28,11 @@ internal class SqlWalletHistory(
             queries.sealWalletHistory(null, auth.tag(inserted, null), id)
             Merge.Added
         } else {
-            require(verifiedPortable(existing) == event) { "History identifier conflict" }
+            // The safe export can omit explicit defaults present in the authenticated original.
+            val exported = verifiedPortable(existing)
+            require(exported == event || existing.imported == 1L && Json.parseToJsonElement(existing.record) == event) {
+                "History identifier conflict"
+            }
             Merge.AlreadyPresent
         }
     }
@@ -36,7 +40,7 @@ internal class SqlWalletHistory(
     override suspend fun record(event: WalletHistoryEvent) = queries.transaction { writeEvent(event) }
 
     override suspend fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent) = queries.transaction {
-        check(row(source.id)?.let(auth::decode) == source) { "History changed while preparing the report" }
+        require(row(source.id)?.let(auth::decode) == source) { "History changed while preparing the report" }
         writeEvent(report)
     }
 

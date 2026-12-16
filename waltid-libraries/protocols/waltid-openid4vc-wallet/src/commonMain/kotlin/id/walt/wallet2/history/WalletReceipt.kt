@@ -18,7 +18,6 @@ data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val r
 @Serializable
 data class WalletReceiptReview(val detail: HistoryDetail, val signedJson: String) {
     override fun toString(): String = "WalletReceiptReview(<redacted>)"
-    val rows: List<HistoryDetailRow> get() = detail.rows
 }
 
 /** Reads the bytes the wallet is about to share. Recipients authenticate them with [WalletReceiptSigner.verify]. */
