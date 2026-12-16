@@ -10,11 +10,14 @@ import kotlinx.serialization.json.*
 
 /** A machine-readable, single-entry report and the public material needed to identify the signing key. */
 @Serializable
-data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val reportId: String)
+data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val reportId: String) {
+    override fun toString(): String = "WalletReceipt(<redacted>)"
+}
 
 /** Human-readable rows and the exact UTF-8 payload of a locally prepared receipt. */
 @Serializable
 data class WalletReceiptReview(val detail: HistoryDetail, val signedJson: String) {
+    override fun toString(): String = "WalletReceiptReview(<redacted>)"
     val rows: List<HistoryDetailRow> get() = detail.rows
 }
 

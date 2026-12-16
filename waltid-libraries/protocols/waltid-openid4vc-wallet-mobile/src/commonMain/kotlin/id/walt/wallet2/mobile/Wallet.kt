@@ -222,12 +222,31 @@ public class Wallet internal constructor(
 
     internal val retainedHistory: id.walt.wallet2.mobile.history.ProtectedWalletHistory get() = migration.log
 
-    /** Returns the newest entries first. Reuse the cursor only with this wallet and type. The limit is 1 to 100. */
-    public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): HistoryPage =
-        lifecycle.use { retainedHistory.integrityChecked { retainedHistory.page(type, cursor, limit) } }
+    /**
+     * Lists transactions in reverse order of addition. Restoring an older transaction puts it above
+     * earlier additions without changing its recorded time. Reuse a cursor only with this wallet and
+     * filter. The limit is 1 to 100. Call [historyEntry] to inspect the selected decision.
+     */
+    public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): HistorySummaryPage =
+        lifecycle.use {
+            val page = retainedHistory.integrityChecked { retainedHistory.page(type, cursor, limit) }
+            HistorySummaryPage(page.entries.map { it.summary() }, page.nextCursor)
+        }
 
     /** Reads the recorded decision offline, or returns null if the entry is gone. */
     public suspend fun historyEntry(id: String): HistoryEntry? = lifecycle.use { retainedHistory.integrityChecked { retainedHistory.get(id) } }
+
+    /**
+     * Opens the exact copy linked to a transaction. Returns null when the entry or credential
+     * is gone, the copy has changed, or the source wallet did not supply a local link.
+     */
+    public suspend fun historyCredential(entryId: String, credentialId: String): CredentialWithStatus? = withCredentialReads {
+        val links = retainedHistory.integrityChecked { retainedHistory.get(entryId) }?.links
+        if (links == null || credentialId !in links.credentialIds) return@withCredentialReads null
+        accessCredentialStore { wallet.credentialStatuses().readCredential(credentialId) }
+            ?.takeIf { links.matches(it.credential) }
+            ?.let { CredentialWithStatus(it.credential.toWalletCredential(), it.status, it.evaluatedAt) }
+    }
 
     /** Erases one entry and prevents reimport into this wallet. Returns false if the entry was absent. */
     public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use {

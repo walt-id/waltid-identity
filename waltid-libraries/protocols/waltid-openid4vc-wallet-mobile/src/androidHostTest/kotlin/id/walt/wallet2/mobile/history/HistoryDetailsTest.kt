@@ -39,7 +39,15 @@ class HistoryDetailsTest {
                 put("transactionType", sample.kind)
                 put("transactionResult", "Completed")
                 put("time", "2026-11-29T02:00:00+01:00")
-                put(sample.wire, buildJsonObject { put(sample.key, value); put("credentialData", "private-marker") })
+                put(sample.wire, buildJsonObject {
+                    put(sample.key, value)
+                    if (sample.kind == "PseudonymPresentation") {
+                        // This type has no claim groups. Ignore unrecognised extensions.
+                        putJsonArray("listOfClaimsPresented") { add("private-marker") }
+                    }
+                    if (sample.kind == "DataDeletionRequest") put("interactingPartyName", "Example City")
+                    put("credentialData", "private-marker")
+                })
             }
             val raw = HistoryAuthentication.Row(1, "entry", json.toString(), 1, """{"credentialIds":["replacement"]}""", null)
             val entry = auth.decode(raw.copy(tag = auth.tag(raw, raw.links)))
@@ -54,7 +62,19 @@ class HistoryDetailsTest {
             assertEquals(HistoryProvenance.Imported, entry.provenance)
             assertEquals(HistoryLinks(), entry.links)
             assertEquals(sample.kind in setOf("Presentation", "PseudonymPresentation", "W2WPresentation"), detail.reportable)
-            assertFalse("private-marker" in detail.rows.toString())
+            assertTrue(detail.rows.none { it.value == "private-marker" })
+            if (sample.kind == "PseudonymPresentation") {
+                assertEquals(RecordedPresentation(listOf("test")), entry.recordedPresentation)
+            }
+            if (sample.kind == "DataDeletionRequest") {
+                assertEquals("Example City", detail.identity?.name)
+                assertEquals("Example City", entry.summary().name)
+            }
+            if (sample.kind == "PseudonymGeneration" || sample.kind == "DPAReport") {
+                val failed = entry.copy(result = "NotCompleted")
+                assertFalse(failed.summary().action in setOf("Pseudonym created", "Report prepared"))
+                assertEquals("Not completed", failed.details().outcome)
+            }
         }
         auth.close()
     }
@@ -66,7 +86,7 @@ class HistoryDetailsTest {
             "https://issuer.example/tenant" to "issuer.example",
         )) {
             val entry = HistoryEntry("id", null, "CredentialIssuance", "Completed", HistoryProvenance.Wallet,
-                HistoryFacts(HistoryOutcome.Completed, issuer = address))
+                HistoryFacts(HistoryOutcome.Completed, issuance = HistoryIssuance(issuer = address)))
             assertEquals(host, entry.summary().name)
             val issuer = assertNotNull(entry.details().identity)
             assertEquals(host, issuer.name)
@@ -75,7 +95,7 @@ class HistoryDetailsTest {
     }
 
     @Test
-    fun offlineDetailsDistinguishDeclinedUncertainLegacyAndInformationalRecords() {
+    fun offlineDetailsDistinguishDeclinedUncertainAndInformationalRecords() {
         val auth = HistoryAuthentication("owner", ByteArray(32) { 4 })
         for ((kind, title) in mapOf("KeyLifecycle" to "Key event", "StatusListSync" to "Status-list sync", "SecurityException" to "Security event")) {
             val event = WalletHistoryEvent(type = kind, facts = HistoryFacts(HistoryOutcome.Failed, HistoryReason.KeyUnavailable, operation = "Test operation"))
@@ -96,10 +116,6 @@ class HistoryDetailsTest {
         }
         val raw = HistoryAuthentication.Row(1, "old", """{"transactionIdentifier":"old","transactionType":"FutureEvent"}""", 0, null, null)
         assertFailsWith<HistoryIntegrityFailure> { auth.decode(raw) }
-        val legacy = auth.decode(raw.copy(tag = auth.tag(raw, null))).copy(provenance = HistoryProvenance.Legacy).details()
-        assertFalse(legacy.reportable)
-        assertTrue(HistoryDetailRow("Decision", "Decision details weren’t recorded") in legacy.rows)
-        assertTrue(HistoryDetailRow("Source", "Earlier wallet record") in legacy.rows)
         auth.close()
     }
 }

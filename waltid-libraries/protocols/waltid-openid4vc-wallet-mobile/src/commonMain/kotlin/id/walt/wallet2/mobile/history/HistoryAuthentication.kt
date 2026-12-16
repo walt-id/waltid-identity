@@ -57,10 +57,7 @@ internal class HistoryAuthentication(walletId: String, databaseKey: ByteArray) {
         fun field(name: String) = (json[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
         if (field("transactionIdentifier") != row.id) throw HistoryIntegrityFailure(row.id)
         val time = field("time")
-        val provenance = when {
-            row.imported == 1L -> HistoryProvenance.Imported
-            else -> HistoryProvenance.Wallet
-        }
+        val provenance = if (row.imported == 1L) HistoryProvenance.Imported else HistoryProvenance.Wallet
         val facts = if (field("transactionType") == "OtherTransaction" && json["walletHistoryVersion"] == JsonPrimitive(1)) json["walletHistory"]?.let {
             if (provenance == HistoryProvenance.Imported) runCatching { Json.decodeFromJsonElement<HistoryFacts>(it) }.getOrNull()
             else Json.decodeFromJsonElement<HistoryFacts>(it)
@@ -77,60 +74,48 @@ internal class HistoryAuthentication(walletId: String, databaseKey: ByteArray) {
         return HistoryEntry(row.id, time, kind,
             field("transactionResult")?.takeIf { it in setOf("Completed", "NotCompleted") } ?: "Unknown",
             provenance, if (row.imported == 1L) facts?.portableFacts(kind) else facts, links ?: HistoryLinks(),
-            source?.let(::recordedDetails).orEmpty(), source?.takeIf {
-                kind in setOf("Presentation", "W2WPresentation", "W2WPresentationRequest", "PseudonymPresentation")
-            }?.let(::recordedPresentation))
+            recordedDetails = source?.let(::recordedDetails).orEmpty(),
+            erasureClaims = if (kind == "DataDeletionRequest") source?.claims("listOfClaims").orEmpty() else emptyList(),
+            recordedPresentation = source?.let { detail ->
+                when (kind) {
+                    "Presentation", "W2WPresentation", "W2WPresentationRequest" -> recordedPresentation(detail)
+                    "PseudonymPresentation" -> RecordedPresentation(detail["interactingPartyName"].texts())
+                    else -> null
+                }
+            })
     }
 }
 
-/** Whitelisted TS10 facts are display values. Imported strings never become navigation or sharing destinations. */
-private fun text(value: JsonElement?): String? {
-    val primitive = value as? JsonPrimitive ?: (value as? JsonObject)?.get("content") as? JsonPrimitive
-    return primitive?.takeIf { it.isString }?.content?.takeIf {
-        it.length in 1..256 && it.none(Char::isISOControl)
+// Project only named fields. The file reader already bounds the input. A display limit here would
+// silently change the evidence signed for an imported request.
+private fun JsonElement?.texts(): List<String> {
+    val items = this as? JsonArray ?: listOfNotNull(this)
+    return items.mapNotNull {
+        val value = (it as? JsonObject)?.get("content") ?: it
+        (value as? JsonPrimitive)?.takeIf { primitive -> primitive.isString }?.content
     }
 }
 
-private fun recordedPresentation(detail: JsonObject): RecordedPresentation {
-    fun claims(key: String) = buildList {
-        (detail[key] as? JsonArray)?.take(32)?.filterIsInstance<JsonObject>()?.forEach { item ->
-            val credential = text(item["credentialIdentifier"]) ?: return@forEach
-            (item["claims"] as? JsonArray)?.take(32)?.mapNotNull(::text)?.forEach {
-                add(HistoryClaim(credential, listOf(it)))
-            }
-        }
+private fun JsonObject.claims(key: String): List<HistoryClaim> = buildList {
+    (get(key) as? JsonArray)?.forEach { group ->
+        val item = group.jsonObject
+        val credential = item.getValue("credentialIdentifier").jsonPrimitive.content
+        item.getValue("claims").jsonArray.forEach { add(HistoryClaim(credential, listOf(it.jsonPrimitive.content))) }
     }
-    val party = detail["interactingPartyName"]
-    return RecordedPresentation((party as? JsonArray ?: listOfNotNull(party)).take(32).mapNotNull(::text),
-        claims("listOfClaimsRequested"), claims("listOfClaimsPresented"))
 }
 
-private fun recordedDetails(detail: JsonObject): List<HistoryDetailRow> {
-    return buildList {
-        fun values(label: String, value: JsonElement?) {
-            val items = value as? JsonArray ?: listOfNotNull(value)
-            items.take(32).mapNotNull(::text).forEach { add(HistoryDetailRow(label, it)) }
-        }
-        fun count(label: String, key: String) {
-            (detail[key] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }?.let { add(HistoryDetailRow(label, it.toString())) }
-        }
-        values("Credential type", detail["credentialIdentifier"])
-        values("Issuer", detail["credentialIssuerName"])
-        values("Certificate issuer", detail["certificateIssuerName"])
-        values("Purpose", detail["purpose"])
-        values("Authority", detail["dpaName"])
-        values("Authority country", detail["dpaCountry"])
-        values("Document label", detail["fileName"])
-        values("Alias", (detail["pseudonym"] as? JsonObject)?.get("alias"))
-        values("Description", detail["description"])
-        values("Recorded reason", detail["reasonOfNoncompletion"])
-        count("Requested copies", "credentialNumberRequested")
-        count("Issued copies", "credentialNumberIssued")
-        (detail["listOfClaims"] as? JsonArray)?.take(32)?.filterIsInstance<JsonObject>()?.forEach { item ->
-            val credential = text(item["credentialIdentifier"]) ?: return@forEach
-            (item["claims"] as? JsonArray)?.take(32)?.mapNotNull(::text)?.forEach {
-                add(HistoryDetailRow("Erasure requested", credential + " · " + it))
-            }
-        }
+private fun recordedPresentation(detail: JsonObject) = RecordedPresentation(
+    detail["interactingPartyName"].texts(), detail.claims("listOfClaimsRequested"), detail.claims("listOfClaimsPresented"),
+)
+
+private fun recordedDetails(detail: JsonObject): Map<String, List<String>> = buildMap {
+    for (field in listOf("credentialIdentifier", "credentialIssuerName", "certificateIssuerName",
+        "interactingPartyName", "purpose", "dpaName", "dpaCountry", "fileName", "description", "reasonOfNoncompletion")) {
+        val values = detail[field].texts()
+        if (values.isNotEmpty()) put(field, values)
+    }
+    (detail["pseudonym"] as? JsonObject)?.get("alias")?.texts()?.let { put("alias", it) }
+    for (field in listOf("credentialNumberRequested", "credentialNumberIssued")) {
+        (detail[field] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }?.let { put(field, listOf(it.toString())) }
     }
 }

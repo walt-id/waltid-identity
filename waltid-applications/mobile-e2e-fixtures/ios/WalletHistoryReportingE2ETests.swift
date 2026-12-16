@@ -29,13 +29,15 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let ui = WalletE2EUI(app: app)
         ui.launch(environment: environment)
         XCTAssertTrue(element("wallet.transactionHistory").waitForExistence(timeout: 45))
-        let offer = try await response(base, "offer/pid")
+        let offer = try await response(base, "offer/mixed")
         ui.openWalletLink(try XCTUnwrap(offer["credentialOffer"] as? String))
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
         let done = app.buttons.matching(NSPredicate(format: "label == 'Done' OR identifier == 'wallet.resultDone'")).firstMatch
         if done.waitForExistence(timeout: 12), done.isHittable { done.tap() }
         ui.returnToWallet()
         XCTAssertTrue(prefix("wallet.credentialCard.").waitForExistence(timeout: 30))
+
+        try await finishDeferredIssuance(ui, environment: environment, base: base)
 
         let request = try await response(base, "history/presentation")
         ui.openWalletLink(try XCTUnwrap(request["request"] as? String))
@@ -99,6 +101,49 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 10))
         event.tap()
         reach(app.staticTexts.matching(NSPredicate(format: "label == 'Cancelled'")).firstMatch)
+    }
+
+    private func finishDeferredIssuance(_ ui: WalletE2EUI, environment: [String: String], base: URL) async throws {
+        func counts() async throws -> [String: Int] {
+            let stats = try await response(base, "counts")
+            return try XCTUnwrap(stats["protocolRequests"] as? [String: Int])
+        }
+        let before = try await counts()
+        app.terminate()
+        ui.launch(environment: environment, initializeSigningIdentity: false)
+        ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
+        selectFilter("CredentialIssuance")
+        let issuance = prefix("history.row.")
+        XCTAssertTrue(issuance.waitForExistence(timeout: 10))
+        let original = issuance.identifier
+        issuance.tap()
+        let pending = prefix("history.pending.")
+        reach(pending)
+        XCTAssertTrue(prefix("history.card.").exists)
+        capture("Saved PID and pending badge")
+        tapAfterScrolling(pending)
+        let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'issuance-resume-' OR label == 'Check with issuer'")).firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), app.debugDescription)
+        reach(resume)
+        let afterInspection = try await counts()
+        XCTAssertEqual(before, afterInspection)
+        tapAfterScrolling(resume)
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(pending.waitForNonExistence(timeout: 10))
+        let afterResume = try await counts()
+        XCTAssertEqual(afterResume["/deferred"], (before["/deferred"] ?? 0) + 1)
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "history.card."))
+        XCTAssertTrue(cards.element(boundBy: 1).waitForExistence(timeout: 10), app.debugDescription)
+        capture("Both credentials saved")
+        app.terminate()
+        ui.launch(environment: environment, initializeSigningIdentity: false)
+        XCTAssertTrue(cards.element(boundBy: 1).waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(pending.exists)
+        let back = element("history.back")
+        if back.isHittable { back.tap() } else { app.buttons["Close"].tap() }
+        XCTAssertTrue(element(original).waitForExistence(timeout: 10))
+        ui.tapButton(identifier: "history.close", fallbackLabel: "Back to wallet")
+        XCTAssertTrue(element("wallet.transactionHistory").waitForExistence(timeout: 10))
     }
 
     private func withholdBirthDateAndShare(_ share: XCUIElement) throws {

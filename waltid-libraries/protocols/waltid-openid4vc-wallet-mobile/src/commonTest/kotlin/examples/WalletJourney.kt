@@ -412,9 +412,10 @@ suspend fun importWallet(wallet: Wallet, source: Source, passphrase: CharArray,
 // doc-snippet:end kotlin-wallet-migration
 
 // doc-snippet:start kotlin-history-page
-suspend fun latestPresentationPaths(wallet: Wallet): List<List<String>>? {
-    val page = wallet.historyPage(type = "Presentation", limit = 1)
-    return page.entries.firstOrNull()?.facts?.disclosed?.map { it.path }
+suspend fun presentationPaths(wallet: Wallet, entryId: String): List<List<String>>? {
+    val entry = wallet.historyEntry(entryId) ?: return null
+    val shared = entry.facts?.disclosed ?: entry.recordedPresentation?.presented
+    return shared?.map { it.path }
 }
 // doc-snippet:end kotlin-history-page
 

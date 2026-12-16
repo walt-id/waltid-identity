@@ -300,7 +300,9 @@ class WalletMigrationJourneyTest {
             val fullHistory = destination.transactionHistory()
             assertEquals(history, fullHistory.take(history.size))
             assertEquals("CredentialDeletion", fullHistory.last().getValue("transactionType").jsonPrimitive.content)
-            assertTrue(fullHistory.drop(history.size).any { it["walletHistoryKind"] == JsonPrimitive("Presentation") })
+            val localKinds = fullHistory.drop(history.size).map { it["walletHistoryKind"] }
+            assertTrue(JsonPrimitive("Presentation") in localKinds)
+            assertTrue(JsonPrimitive("CredentialReissuance") in localKinds)
             val fresh = review()
             val pass = fresh.items.single { it.action == MigrationAction.RestoreFromFile }
             val restored = fresh.restore(setOf(pass.id), false)
@@ -335,10 +337,14 @@ class WalletMigrationJourneyTest {
             listOf("pid", "badge").map { IssuanceCredentialSelection(it, IssuanceHolders.NewKeys(1)) }))
         val savedFromMixedOffer = partial.storedCredentialIds.single()
         val pending = partial.credentials.single().id
-        val retained = destination.historyPage("CredentialIssuance").entries.first()
+        suspend fun latestIssuance(): HistoryEntry {
+            val id = destination.historyPage("CredentialIssuance", limit = 1).entries.single().id
+            return assertNotNull(destination.historyEntry(id))
+        }
+        val retained = latestIssuance()
         assertEquals(listOf(savedFromMixedOffer), retained.links.credentialIds)
         assertEquals(listOf(pending), retained.links.pendingIds)
-        assertEquals(mapOf("pid" to 1, "badge" to 1), retained.facts?.selectedCopies)
+        assertEquals(mapOf("pid" to 1, "badge" to 1), retained.facts?.issuance?.selectedCopies)
         val requests = get("/counts").jsonObject.getValue("protocolRequests")
         destination.close()
         destination = reopen()
@@ -351,7 +357,7 @@ class WalletMigrationJourneyTest {
         val delivered = assertIs<WalletIssuanceOutcome.Stored>(destination.resumeDeferredIssuance(DeferredIssuanceId(pending)))
         if (eraseOffer) {
             assertNull(destination.historyEntry(retained.id))
-            val fresh = destination.historyPage("CredentialIssuance").entries.first()
+            val fresh = latestIssuance()
             assertEquals(delivered.credentialIds, fresh.links.credentialIds)
             assertFalse(savedFromMixedOffer in fresh.links.credentialIds)
             assertTrue(fresh.links.pendingIds.isEmpty())
@@ -363,6 +369,7 @@ class WalletMigrationJourneyTest {
         assertEquals(2, completed.links.credentialIds.distinct().size)
         assertTrue(savedFromMixedOffer in completed.links.credentialIds)
         assertTrue(completed.links.pendingIds.isEmpty())
+        for (id in completed.links.credentialIds) assertNotNull(destination.historyCredential(completed.id, id))
     }
 
     private suspend fun checkReportedPresentation(
@@ -383,8 +390,8 @@ class WalletMigrationJourneyTest {
         val auditApproval = destination.reviewPresentation(reviewRequest.previewHandle,
             PresentationSelection(listOf(reviewRequest.credentialOptions.single().selection), disclosures = emptyList()))
         assertIs<PresentationResult.Acknowledged>(destination.submitPresentation(auditApproval))
-        val auditEntry = destination.historyPage("Presentation").entries.first()
-        assertEquals(reviewId, auditEntry.id)
+        assertEquals(reviewId, destination.historyPage("Presentation").entries.first().id)
+        val auditEntry = assertNotNull(destination.historyEntry(reviewId))
         assertEquals(beforeConsent.time, auditEntry.time)
         val facts = assertNotNull(auditEntry.facts)
         val received = get("/history/result/" + auditRequest.getValue("state").jsonPrimitive.content)
@@ -420,13 +427,27 @@ class WalletMigrationJourneyTest {
         assertTrue(decodedLog.any { it.jsonObject["transactionIdentifier"] == JsonPrimitive(auditEntry.id) })
         assertFalse(decodedLog.toString().contains("2000-01-01"))
         assertTrue(destination.purgeHistoryEntry(auditEntry.id))
+        destination = reopen()
         assertNull(destination.historyEntry(auditEntry.id))
+        val transfer = buildJsonObject {
+            put("transactionLog", decodedLog)
+            putJsonArray("listOfCredentials") {}
+            putJsonArray("nonDeviceBoundCredentials") {}
+        }
+        val file = Buffer()
+        MigrationDocument.write(transfer.toString().encodeToByteArray(), password, file)
+        val restore = destination.previewMigrationImport(file, password).restore(emptySet(), true)
+        assertEquals(1, restore.history?.suppressed)
+        assertEquals(0, restore.history?.added)
+        assertNull(destination.historyEntry(auditEntry.id))
+        assertEquals(HistoryOutcome.Cancelled, destination.historyEntry(signed.reportId)?.facts?.outcome)
         val afterPurge = Buffer()
         destination.exportTransactionLog(password, afterPurge)
         assertFalse(MigrationDocument.read(afterPurge, password).decodeToString().contains(auditEntry.id))
         val badRequest = get("/history/mismatched-client").jsonObject.getValue("request").jsonPrimitive.content
         assertFails { destination.previewPresentation(badRequest) }
-        assertNull(destination.historyPage("Presentation").entries.first().facts?.relyingParty)
+        val failedId = destination.historyPage("Presentation").entries.first().id
+        assertNull(assertNotNull(destination.historyEntry(failedId)).facts?.relyingParty)
     }
 
 }

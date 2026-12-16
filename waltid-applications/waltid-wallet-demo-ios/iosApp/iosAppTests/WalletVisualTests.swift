@@ -481,9 +481,8 @@ final class WalletVisualTests: XCTestCase {
             assurance: issuance ? "Signed issuer metadata" : "Verified at the time",
             rows: [Row(label: "Registered identifier", value: "CB-01")])
         let sections: [WalletHistoryDetail.Group] = issuance ? [
-            .init(title: "Transaction", rows: [Row(label: "Reason", value: "Pending issuance")]),
-            .init(title: "Credentials", rows: [Row(label: "Identity card", value: "Selected × 1"),
-                Row(label: "Staff badge", value: "Selected × 1"), Row(label: "Requested copies", value: "2"),
+            .init(title: "Credentials", rows: [Row(label: "Identity card", value: "Saved × 1"),
+                Row(label: "Staff badge", value: "Pending × 1"), Row(label: "Requested copies", value: "2"),
                 Row(label: "Saved copies", value: "1")])
         ] : [.init(title: "Identity card", rows: [Row(label: "Age over 18", value: "Shared"),
             Row(label: "Birth date", value: "Not shared")])]

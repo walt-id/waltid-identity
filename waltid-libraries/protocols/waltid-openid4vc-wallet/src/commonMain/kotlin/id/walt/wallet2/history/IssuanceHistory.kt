@@ -1,6 +1,7 @@
 package id.walt.wallet2.history
 
 import id.walt.wallet2.handlers.*
+import id.walt.wallet2.data.StoredCredential
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.time.Instant
 
@@ -25,13 +26,16 @@ internal suspend fun WalletHistoryStore.advanceIssuance(session: String,
     record(WalletHistoryEvent(row.id, Instant.parse(requireNotNull(row.time)), row.type, facts, refs))
 }
 
-internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOutcome, resolvedPending: String? = null) {
+internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOutcome, resolvedPending: String? = null,
+    copies: List<StoredCredential> = emptyList(),
+) {
     val saved = when (result) {
         is WalletIssuanceOutcome.Stored -> result.credentialIds
         is WalletIssuanceOutcome.Deferred -> result.storedCredentialIds
         is WalletIssuanceOutcome.Failed -> result.storedCredentialIds
         is WalletIssuanceOutcome.Cancelled -> emptyList()
     }
+    val delivered = copies.filter { it.id in saved }
     val targets = when (result) {
         is WalletIssuanceOutcome.Stored -> result.storedTargets
         is WalletIssuanceOutcome.Deferred -> result.storedTargets
@@ -42,8 +46,8 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
     if (resolvedPending != null && saved.isNotEmpty() && get(issuanceHistoryId(result.sessionId)) == null) {
         val delivery = issuanceHistoryId("delivery/$resolvedPending")
         if (get(delivery) == null) record(WalletHistoryEvent(id = delivery, type = "CredentialIssuance",
-            facts = HistoryFacts(HistoryOutcome.Completed, copiesSaved = saved.size),
-            links = HistoryLinks(credentialIds = saved, configurationById = targets)))
+            facts = HistoryFacts(HistoryOutcome.Completed, issuance = HistoryIssuance(copiesSaved = saved.size)),
+            links = HistoryLinks(credentialIds = saved, configurationById = targets).withCredentials(delivered)))
         return
     }
     advanceIssuance(result.sessionId) { facts, links ->
@@ -87,8 +91,8 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             item.credentialConfigurationId?.let { configurations[item.id] = it }
             if (item.status == WalletIssuanceContinuationStatus.AWAITING_LOCAL_SAVE) localSave.add(item.id)
         }
-        facts.copy(outcome = stage, reason = reason, copiesSaved = ids.size) to
+        facts.copy(outcome = stage, reason = reason, issuance = (facts.issuance ?: HistoryIssuance()).copy(copiesSaved = ids.size)) to
             links.copy(credentialIds = ids, pendingIds = pending, awaitingSave = localSave,
-                configurationById = configurations.filterKeys { it in ids || it in pending })
+                configurationById = configurations.filterKeys { it in ids || it in pending }).withCredentials(delivered)
     }
 }

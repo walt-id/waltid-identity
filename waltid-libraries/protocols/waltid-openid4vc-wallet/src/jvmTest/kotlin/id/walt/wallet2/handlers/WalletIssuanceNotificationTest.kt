@@ -52,8 +52,8 @@ class WalletIssuanceNotificationTest {
         val event = history.entries.values.single()
         assertEquals(HistoryOutcome.Completed, event.facts?.outcome)
         assertEquals(result.credentialIds, event.links.credentialIds)
-        assertEquals(mapOf("pid" to 1), event.facts?.selectedCopies)
-        assertEquals(listOf("pid"), event.facts?.offered)
+        assertEquals(mapOf("pid" to 1), event.facts?.issuance?.selectedCopies)
+        assertEquals(listOf("pid"), event.facts?.issuance?.offered)
     }
 
     @Test
@@ -137,7 +137,7 @@ class WalletIssuanceNotificationTest {
         val event = history.entries.values.single()
         assertEquals(HistoryOutcome.Completed, event.facts?.outcome)
         assertEquals(result.credentialIds, event.links.credentialIds)
-        assertTrue(event.facts?.offered.orEmpty().isEmpty())
+        assertTrue(event.facts?.issuance?.offered.orEmpty().isEmpty())
     }
 
     @Test

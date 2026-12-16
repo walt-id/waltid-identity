@@ -165,9 +165,9 @@ class EnterpriseMobileWalletIntegrationTest {
             "Should present persisted Enterprise credential for ${scenario.displayName}: credentials=$credentials, result=$presentResult",
         )
         fixture.waitForVerifierSuccess(session.sessionId)
-        val issued = wallet2.historyPage("CredentialIssuance").entries.single()
+        val issued = checkNotNull(wallet2.historyEntry(wallet2.historyPage("CredentialIssuance").entries.single().id))
         assertTrue(issued.links.credentialIds.containsAll(credentialIds))
-        val shared = wallet2.historyPage("Presentation").entries.single()
+        val shared = checkNotNull(wallet2.historyEntry(wallet2.historyPage("Presentation").entries.single().id))
         assertEquals(preview.previewHandle.historyEntryId, shared.id)
         assertEquals(id.walt.wallet2.history.HistoryOutcome.Completed, shared.facts?.outcome)
         assertTrue(shared.facts?.disclosed.orEmpty().isNotEmpty())

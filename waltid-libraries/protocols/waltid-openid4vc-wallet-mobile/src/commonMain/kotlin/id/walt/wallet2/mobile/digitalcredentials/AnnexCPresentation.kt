@@ -135,14 +135,14 @@ internal class AnnexCPresentationEngine(
             try {
                 val confirmed = confirmRequestUnchangedAfterConsent(submission, retained)
                 currentCoroutineContext()[PresentationReviewGuard]?.check()
-                val documents = buildSelectedDocuments(submission.selectedCredentialOptions, retained, confirmed.transcript)
+                val (documents, links) = buildSelectedDocuments(submission.selectedCredentialOptions, retained, confirmed.transcript)
                 currentCoroutineContext()[PresentationReviewGuard]?.check()
                 val response = encryptAnnexCDeviceResponse(submission.requestId, documents, confirmed.encryptionInfo, confirmed.transcript)
                 val constructed = documents.flatMap { it.disclosedHistoryPaths() }.distinct()
                 wallet.history?.record(event.copy(facts = event.facts.copy(outcome = HistoryOutcome.Prepared,
                     reason = HistoryReason.DeliveryUnknown, trustedReaderNames = confirmed.reader.names(),
                     selected = event.facts.requested, constructed = constructed),
-                    links = HistoryLinks(credentialIds = submission.selectedCredentialOptions.map { it.credentialId })))
+                    links = links))
                 response
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -332,7 +332,7 @@ internal class AnnexCPresentationEngine(
         selections: List<PresentationCredentialSelection>,
         retained: RetainedRequest,
         transcript: SessionTranscript,
-    ): List<Document> {
+    ): Pair<List<Document>, HistoryLinks> {
         val byQuery = selections.associateBy { it.queryId }
         require(selections.isNotEmpty() && byQuery.size == selections.size && selections.all { it in retained.offered }) {
             "Choose at least one offered credential and at most one per Annex C document"
@@ -351,15 +351,16 @@ internal class AnnexCPresentationEngine(
                 "Selected credential is no longer eligible for registration"
             }
             val key = wallet.resolveHolderKey(stored, setOf(KeyUsage.SIGN)).keyMaterial.requireCrypto2Key()
-            Triple(stored.credential, requested.intentToRetain.mapValues { it.value.keys.toList() }, key)
+            Triple(stored, requested.intentToRetain.mapValues { it.value.keys.toList() }, key)
         }
-        return selected.map { (credential, elements, key) ->
+        val documents = selected.map { (stored, elements, key) ->
             currentCoroutineContext()[PresentationReviewGuard]?.check()
             currentCoroutineContext().ensureActive()
             // Signing can have an external effect even if it throws or a later document fails.
             retained.requiresFreshConsent = true
-            MdocPresenter.buildAnnexCDocument(credential, elements, transcript, key)
+            MdocPresenter.buildAnnexCDocument(stored.credential, elements, transcript, key)
         }
+        return documents to HistoryLinks().withCredentials(selected.map { it.first })
     }
 
     private fun decodeAndValidateDeviceRequest(base64Url: String): DeviceRequest =

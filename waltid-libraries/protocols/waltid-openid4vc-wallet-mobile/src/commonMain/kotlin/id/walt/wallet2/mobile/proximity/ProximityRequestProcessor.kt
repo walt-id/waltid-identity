@@ -225,7 +225,7 @@ internal class ProximityRequestProcessor(
             }
             updateHistory(prompt.exchange) {
                 it.copy(facts = it.facts.copy(selected = selected.distinct()),
-                    links = HistoryLinks(credentialIds = owned.documents.map { choice -> choice.credentialId }.distinct()))
+                    links = HistoryLinks().withCredentials(owned.documents.map { choice -> snapshot.inventory.getValue(choice.credentialId).stored }))
             }
             approved = Approved(
                 prompt.exchange, reviewId, owned, snapshot.applicationProfiles,

@@ -359,9 +359,10 @@ func importWallet(_ wallet: Wallet, from url: URL, passphrase: String,
 // doc-snippet:end swift-wallet-migration
 
 // doc-snippet:start swift-history-page
-func latestPresentationPaths(_ wallet: Wallet) async throws -> [[String]]? {
-    let page = try await wallet.historyPage(type: "Presentation", limit: 1)
-    return page.entries.first?.facts?.disclosed.map { $0.path }
+func presentationPaths(_ wallet: Wallet, entryID: String) async throws -> [[String]]? {
+    guard let entry = try await wallet.historyEntry(id: entryID)?.entry else { return nil }
+    let shared = entry.facts?.disclosed ?? entry.recordedPresentation?.presented
+    return shared?.map { $0.path }
 }
 // doc-snippet:end swift-history-page
 

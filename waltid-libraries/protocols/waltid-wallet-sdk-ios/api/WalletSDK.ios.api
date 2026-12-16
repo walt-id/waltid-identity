@@ -1730,6 +1730,12 @@ public enum ReaderTrust : Equatable, Sendable {
     case untrusted(reason: String)
     case trusted(certificateSubject: String)
 }
+public struct RecordedPresentation : Decodable, Sendable, CustomStringConvertible {
+    public let parties: [String]
+    public let requested: [WalletSDK.WalletHistoryClaim]
+    public let presented: [WalletSDK.WalletHistoryClaim]
+    public var description: String { get }
+}
 public enum ReportHandoff : Sendable {
     case started
     case cancelled
@@ -1996,6 +2002,8 @@ public actor Wallet {
     public func submitAnnexCPresentation(_ submission: WalletSDK.AnnexCSubmission) async throws -> WalletSDK.DigitalCredentialResponse
 }
 extension Wallet {
+    public var historyFilters: [String : String] { get throws }
+    public func historyCredential(entryID: String, credentialID: String) async throws -> WalletSDK.Credential?
     public func historyPage(type: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> WalletSDK.WalletHistoryPage
     public func historyEntry(id: String) async throws -> WalletSDK.WalletHistoryDetail?
     public func purgeTransactionHistory() async throws
@@ -2172,16 +2180,14 @@ public struct WalletHistoryDetail : Decodable, Sendable, CustomStringConvertible
     public var description: String { get }
 }
 public struct WalletHistoryEntry : Decodable, Sendable, Identifiable, CustomStringConvertible {
-    public struct Summary : Decodable, Sendable {
-        public let name: String
-        public let action: String
-    }
     public let id: String
     public let type: String
     public let time: String?
     public let result: String
-    public let provenance: String
-    public let summary: WalletSDK.WalletHistoryEntry.Summary
+    public let provenance: WalletSDK.WalletHistoryProvenance
+    public let recordedDetails: [String : [String]]
+    public let erasureClaims: [WalletSDK.WalletHistoryClaim]
+    public let recordedPresentation: WalletSDK.RecordedPresentation?
     public let facts: WalletSDK.WalletHistoryFacts?
     public let links: WalletSDK.WalletHistoryLinks
     public var description: String { get }
@@ -2197,9 +2203,28 @@ public struct WalletHistoryFacts : Decodable, Sendable, CustomStringConvertible 
         case handoffStarted
         case cancelled
     }
+    public enum Reason : String, Decodable, Sendable {
+        case userDeclined
+        case requestNotVerified
+        case authenticationRejected
+        case keyUnavailable
+        case storageUnavailable
+        case networkUnavailable
+        case pendingIssuance
+        case protocolFailure
+        case integrityFailure
+        case interrupted
+        case deliveryUnknown
+    }
+    public enum Notification : String, Decodable, Sendable {
+        case unattempted
+        case unconfirmed
+        case delivered
+        case preparedForHost
+    }
     public let outcome: WalletSDK.WalletHistoryFacts.Outcome
-    public let reason: String?
-    public let notification: String?
+    public let reason: WalletSDK.WalletHistoryFacts.Reason?
+    public let notification: WalletSDK.WalletHistoryFacts.Notification?
     public let operation: String?
     public let protection: String?
     public let relyingParty: WalletSDK.WalletHistoryParty?
@@ -2208,14 +2233,18 @@ public struct WalletHistoryFacts : Decodable, Sendable, CustomStringConvertible 
     public let unavoidable: [WalletSDK.WalletHistoryClaim]
     public let disclosed: [WalletSDK.WalletHistoryClaim]
     public let constructed: [WalletSDK.WalletHistoryClaim]
+    public let trustedReaderNames: [String]
+    public let issuance: WalletSDK.WalletHistoryIssuance?
+    public let approvedPayment: [String : String]
+    public var description: String { get }
+}
+public struct WalletHistoryIssuance : Decodable, Sendable, CustomStringConvertible {
     public let issuer: String?
     public let issuerMetadataSigned: Bool?
-    public let trustedReaderNames: [String]
     public let offered: [String]
     public let selectedCopies: [String : Int]
     public let copiesRequested: Int?
     public let copiesSaved: Int?
-    public let approvedPayment: [String : String]
     public var description: String { get }
 }
 public struct WalletHistoryLinks : Decodable, Sendable {
@@ -2226,9 +2255,8 @@ public struct WalletHistoryLinks : Decodable, Sendable {
     public let awaitingSave: Set<String>
 }
 public struct WalletHistoryPage : Decodable, Sendable {
-    public let entries: [WalletSDK.WalletHistoryEntry]
+    public let entries: [WalletSDK.WalletHistorySummary]
     public let nextCursor: String?
-    public let filters: [String : String]
 }
 public struct WalletHistoryParty : Decodable, Sendable {
     public let legalName: String
@@ -2236,6 +2264,21 @@ public struct WalletHistoryParty : Decodable, Sendable {
     public let memberState: String
     public let certificateSHA256: String
     public let contacts: [String]
+}
+public enum WalletHistoryProvenance : String, Decodable, Sendable {
+    case wallet
+    case imported
+}
+public struct WalletHistorySummary : Decodable, Sendable, Identifiable, CustomStringConvertible {
+    public let id: String
+    public let type: String
+    public let time: String?
+    public let result: String
+    public let provenance: WalletSDK.WalletHistoryProvenance
+    public let outcome: WalletSDK.WalletHistoryFacts.Outcome?
+    public let name: String
+    public let action: String
+    public var description: String { get }
 }
 public enum WalletKeyAuthorizationChoice : Sendable {
     case walletDefault

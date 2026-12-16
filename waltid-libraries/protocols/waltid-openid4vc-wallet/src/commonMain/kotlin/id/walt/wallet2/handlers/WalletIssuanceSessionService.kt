@@ -344,9 +344,9 @@ class WalletIssuanceSessionService(
         )
         history?.advanceIssuance(sessionId) { facts, links ->
             val issuer = publicSession.offer.issuer
-            facts.copy(issuer = issuer.identifier.substringBefore('?').substringBefore('#').take(512),
+            facts.copy(issuance = HistoryIssuance(issuer = issuer.identifier.substringBefore('?').substringBefore('#').take(512),
                 issuerMetadataSigned = issuer.metadataProvenance is WalletIssuanceMetadataProvenance.Signed,
-                offered = publicSession.offer.credentials.map { it.configurationId.take(256) }) to links
+                offered = publicSession.offer.credentials.map { it.configurationId.take(256) })) to links
         }
         val selectedKeyId = request.keyId ?: if (request.key == null) {
             keyMaterial.keyId.takeIf { it.isNotBlank() }
@@ -921,8 +921,9 @@ class WalletIssuanceSessionService(
     ): WalletIssuanceOutcome {
         if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(sessionId = "")
         try {
-            return resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored).also {
-                history?.issuanceResult(it, deferredCredentialId)
+            val copies = mutableListOf<StoredCredential>()
+            return resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored, copies = copies).also {
+                history?.issuanceResult(it, deferredCredentialId, copies)
                 if (it is WalletIssuanceOutcome.Stored) emitEvent(WalletSessionEvent.issuance_completed)
             }
         } finally {
@@ -935,6 +936,7 @@ class WalletIssuanceSessionService(
         beforeCredentialsStored: suspend (Int) -> Unit,
         onCredentialStored: suspend (StoredCredential) -> Unit,
         grant: IssuanceProgress? = null,
+        copies: MutableList<StoredCredential>? = null,
     ): WalletIssuanceOutcome {
         var record = try {
             loadDeferred(id)
@@ -1106,6 +1108,7 @@ class WalletIssuanceSessionService(
             record = record.copy(claimed = true)
             retainDeferred(record)
             currentCoroutineContext().ensureActive()
+            copies?.addAll(received.credentials)
             val pendingWrites = mutableListOf<StoredCredential>()
             for (credential in received.credentials) {
                 if (!alreadyStored(credential)) pendingWrites += credential
@@ -1229,10 +1232,14 @@ class WalletIssuanceSessionService(
         acceptedProvider: KeyAttestationProvider? = null,
         retryTokenRejection: Boolean = false,
         obtainToken: (suspend (suspend () -> Unit) -> TokenRequestBuilder.TokenResponse)? = null,
-    ): WalletIssuanceOutcome = completeIssuance(active, acceptedProvider, retryTokenRejection, obtainToken)
-        .also { history?.issuanceResult(it) }
+    ): WalletIssuanceOutcome {
+        val copies = mutableListOf<StoredCredential>()
+        return completeIssuance(copies, active, acceptedProvider, retryTokenRejection, obtainToken)
+            .also { history?.issuanceResult(it, copies = copies) }
+    }
 
     private suspend fun completeIssuance(
+        copies: MutableList<StoredCredential>,
         active: ActiveSession,
         acceptedProvider: KeyAttestationProvider? = null,
         retryTokenRejection: Boolean = false,
@@ -1278,7 +1285,7 @@ class WalletIssuanceSessionService(
             )
             if (pending == null) emitEvent(WalletSessionEvent.issuance_token_obtained)
             try {
-                issueCredentials(active, token, dpop, storedIds, storedTargets, deferredResults, progress, provider)
+                issueCredentials(active, token, dpop, storedIds, storedTargets, deferredResults, progress, provider, copies)
             } catch (dismissed: SigningDismissed) {
                 val proof = PendingIssuanceProof(token.copy(refresh_token = null), active.tokenRequestAnonymous,
                     deadline, dismissed.failure.target, storedIds.toList(), deferredResults.map { it.id }, storedTargets)
@@ -1427,6 +1434,7 @@ class WalletIssuanceSessionService(
         deferredResults: MutableList<WalletIssuanceContinuation>,
         progress: IssuanceProgress?,
         provider: KeyAttestationProvider?,
+        copies: MutableList<StoredCredential>,
     ) {
         val metadata = active.resolved.issuerMetadata.metadata
         val targets = active.remainingTargets(token)
@@ -1443,6 +1451,7 @@ class WalletIssuanceSessionService(
                 beforeProof = { checkPolicy(active.keyMaterial.keyId, active.request.requiredKeyPolicy) },
                 onEvent = ::emitEvent,
                 onCredentialStored = { entry, target ->
+                    copies += entry
                     storedIds += entry.id
                     storedTargets[entry.id] = target
                 },
@@ -1655,7 +1664,7 @@ class WalletIssuanceSessionService(
         history?.advanceIssuance(active.public.id) { facts, links ->
             val copies = active.selections.orEmpty().groupBy { it.selection.credentialConfigurationId }
                 .mapValues { (_, targets) -> targets.sumOf { it.bindings.size } }
-            facts.copy(selectedCopies = copies, copiesRequested = copies.values.sum()) to links
+            facts.copy(issuance = (facts.issuance ?: HistoryIssuance()).copy(selectedCopies = copies, copiesRequested = copies.values.sum())) to links
         }
         return provider
     }

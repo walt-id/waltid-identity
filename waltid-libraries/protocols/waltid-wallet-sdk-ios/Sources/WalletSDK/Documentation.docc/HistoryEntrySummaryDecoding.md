@@ -1,5 +1,5 @@
-# ``WalletHistoryEntry/Summary-swift.struct/init(from:)``
+# ``WalletHistorySummary/init(from:)``
 
-Decodes a default title and subtitle for the transaction list.
+Decodes a summary without claim details.
 
-- Parameter decoder: Decoder positioned at the wallet’s summary response.
+- Parameter decoder: Decoder positioned at the recorded value.
