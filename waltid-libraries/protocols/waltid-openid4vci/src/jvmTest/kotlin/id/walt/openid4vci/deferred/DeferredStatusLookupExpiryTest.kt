@@ -1,5 +1,6 @@
 package id.walt.openid4vci.deferred
 
+import id.walt.openid4vci.proofs.attestation.AcceptedKeyAttestation
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.*
