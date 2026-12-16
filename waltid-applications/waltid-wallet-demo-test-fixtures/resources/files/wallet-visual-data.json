@@ -1,5 +1,18 @@
 {
   "schemaVersion": 1,
+  "history.sharing": {
+    "title": "Sharing details", "time": "2026-11-20T12:00:00Z", "outcome": "Completed", "source": "This wallet", "reportable": true,
+    "identity": {"role":"Relying party","name":"Cedar Bank","assurance":"Verified at the time","rows":[
+      {"label":"Registered identifier","value":"CB-01"},{"label":"Member State","value":"AT"},{"label":"Certificate SHA-256","value":"00"}]},
+    "sections": [{"kind":"Claims","title":"Identity card","rows":[{"label":"Age over 18","value":"Shared"},{"label":"Birth date","value":"Not shared"}]}]
+  },
+  "history.issuance": {
+    "title": "Issuance details", "time": "2026-11-20T12:00:00Z", "outcome": "Issuance pending", "source": "This wallet", "reportable": false,
+    "identity": {"role":"Issuer","name":"city.example","assurance":"Signed issuer metadata","rows":[{"label":"Issuer address","value":"https://city.example"}]},
+    "sections": [
+      {"kind":"Credentials","title":"Credentials","rows":[{"label":"Identity card","value":"Saved × 1"},{"label":"Staff badge","value":"Pending × 1"}]},
+      {"kind":"Metadata","title":"Copies","rows":[{"label":"Requested copies","value":"2"},{"label":"Saved copies","value":"1"}]}]
+  },
   "history": [
     {"id": "0", "name": "Cedar Bank", "action": "Shared identity details", "type": "Presentation", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-20T16:06:00Z"},
     {"id": "1", "name": "City of Linden", "action": "Some credentials still pending", "type": "CredentialIssuance", "result": "NotCompleted", "outcome": "Pending", "provenance": "Wallet", "time": "2026-11-20T13:13:00Z"},
@@ -10,7 +23,7 @@
     {"id": "6", "name": "Wallet", "action": "Key generation", "type": "KeyLifecycle", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-18T16:48:00Z"},
     {"id": "7", "name": "Wallet", "action": "Status update failed", "type": "StatusListSync", "result": "NotCompleted", "outcome": "Failed", "provenance": "Wallet", "time": "2026-11-18T13:55:00Z"},
     {"id": "8", "name": "Wallet", "action": "Security incident", "type": "SecurityException", "result": "NotCompleted", "outcome": "Failed", "provenance": "Wallet", "time": "2026-11-18T10:02:00Z"},
-    {"id": "9", "name": "Cedar Bank", "action": "Report cancelled", "type": "DPAReport", "result": "NotCompleted", "outcome": "Cancelled", "provenance": "Wallet", "time": "2026-11-17T16:09:00Z"},
+    {"id": "9", "name": "Wallet", "action": "Report cancelled", "type": "DPAReport", "result": "NotCompleted", "outcome": "Cancelled", "provenance": "Wallet", "time": "2026-11-17T16:09:00Z"},
     {"id": "10", "name": "Wallet", "action": "Key destruction", "type": "KeyLifecycle", "result": "Completed", "outcome": "Completed", "provenance": "Wallet", "time": "2026-11-17T13:16:00Z"},
     {"id": "11", "name": "Unknown issuer", "action": "Received credentials", "type": "CredentialIssuance", "result": "Completed", "outcome": null, "provenance": "Imported", "time": "2026-11-17T10:23:00"}
   ],

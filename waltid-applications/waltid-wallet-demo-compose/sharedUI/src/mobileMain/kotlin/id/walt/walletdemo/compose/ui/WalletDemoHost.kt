@@ -128,13 +128,10 @@ fun WalletDemoHost(
             onDeferred = { id -> controller.resumeDeferredCredential(id); close() })
     }
     val history: WalletHistoryDestination? = migrationWallet?.let { open ->
-        { close -> WalletHistoryScreen(open, credentials, close, onCredentialsChanged = controller::refreshCredentialsFromStore) }
-    }
-    val requestHistory: WalletRequestHistoryDestination? = migrationWallet?.let { open ->
-        { id, close -> WalletHistoryScreen(open, credentials, close, initialEntry = id) }
+        { id, close -> WalletHistoryScreen(open, credentials, close, id, controller::refreshCredentialsFromStore) }
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalWalletMigration provides migrationContent,
-        LocalWalletHistory provides history, LocalWalletRequestHistory provides requestHistory, LocalWalletHistoryReturn provides historyReturn) {
+        LocalWalletHistory provides history, LocalWalletHistoryReturn provides historyReturn) {
     WalletDemoAppHost(
         controller = controller,
         branding = branding,

@@ -3,20 +3,30 @@ import UIKit
 import WalletSDK
 import WalletDemoSharingUI
 
+enum HistoryTarget: Codable, Hashable {
+    case event(String), card(String), technical(String), pending(String)
+}
+
 /// A return location holds only opaque local references. The cache is protected while locked
 /// and excluded from backups. A wipe, wallet switch or incoming request cannot replay an action.
 @MainActor
 final class WalletHistoryLocation: ObservableObject {
-    struct Route: Codable {
+    struct Route: Codable, Equatable {
         let scope: String
         var filter: String?
         var pages = 1
         var anchor: String?
         var entry: String?
-        var children: [String] = []
+        var children: [HistoryTarget] = []
+
+        mutating func select(_ id: String?) {
+            entry = id
+            if let id { anchor = id }
+            children = []
+        }
     }
 
-    @Published var route: Route? { didSet { persist() } }
+    @Published var route: Route? { didSet { if route != oldValue { persist() } } }
 
     private let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("wallet-history-return-v1")
@@ -28,7 +38,7 @@ final class WalletHistoryLocation: ObservableObject {
         if let route, route.scope == scope { return true }
         guard let bytes = try? Data(contentsOf: file), bytes.count <= 65536,
               let saved = try? JSONDecoder().decode(Route.self, from: bytes),
-              saved.scope == scope, saved.pages >= 1 else { clear(); return false }
+              saved.scope == scope, saved.pages >= 1, Set(saved.children).count == saved.children.count else { clear(); return false }
         route = saved
         return true
     }
@@ -64,9 +74,7 @@ struct WalletHistoryView: View {
             rows = []
             cursor = nil
             message = nil
-            location.route?.filter = value
-            location.route?.pages = 1
-            location.route?.anchor = nil
+            if let scope = location.route?.scope { location.route = .init(scope: scope, filter: value) }
         })
     }
 
@@ -77,9 +85,7 @@ struct WalletHistoryView: View {
                             message: message, loading: loading, close: close, clear: { clearAll = true },
                             reload: { Task { await load(reset: true) } },
                             loadMore: cursor == nil ? nil : { Task { await load(reset: false) } }) { id in
-                    location.route?.entry = id
-                    location.route?.anchor = id
-                    location.route?.children = []
+                    location.route?.select(id)
                     selected = Selection(id: id)
                 }
                 .confirmationDialog("Clear all history?", isPresented: $clearAll) {
@@ -88,8 +94,7 @@ struct WalletHistoryView: View {
                             guard let wallet else { return }
                             do {
                                 try await wallet.purgeTransactionHistory()
-                                location.route?.pages = 1
-                                location.route?.anchor = nil
+                                if let scope = location.route?.scope { location.open(scope: scope) }
                                 await load(reset: true)
                             } catch { message = historyError(error) }
                         }
@@ -101,8 +106,7 @@ struct WalletHistoryView: View {
                 }
                 .sheet(item: $selected, onDismiss: {
                     guard let owner = viewModel.historyNavigationScope, owner == location.route?.scope else { return }
-                    location.route?.entry = nil
-                    location.route?.children = []
+                    location.route?.select(nil)
                     Task { @MainActor in
                         let filter = location.route?.filter
                         await load(reset: true)
@@ -281,7 +285,7 @@ struct ActiveRequestHistory: View {
     let close: () -> Void
     @State private var wallet: Wallet?
     @State private var failed = false
-    @State private var path: [String] = []
+    @State private var path: [HistoryTarget] = []
 
     var body: some View {
         Group {
@@ -304,81 +308,73 @@ private struct HistoryNavigation: View {
     let removed: (String) -> Void
     let close: () -> Void
     var activeRequest = false
-    @Binding var path: [String]
+    @Binding var path: [HistoryTarget]
     @State private var notice: String?
 
     var body: some View {
-        if #available(iOS 16, *) {
-            NavigationStack(path: $path) {
-                event(root, at: 0)
-                    .navigationDestination(for: String.self) { target in
-                        if let depth = path.firstIndex(of: target) {
-                            let parent = path.prefix(depth).last { $0.hasPrefix("event:") }.map { String($0.dropFirst(6)) } ?? root
-                            HistoryStackChild(wallet: wallet, viewModel: viewModel, origin: parent, target: target,
-                                technicalParent: depth > 0 ? path[depth - 1] : nil,
-                                openTechnical: { card in
-                                    let route = "technical:" + card
-                                    if path.last == "card:" + card { path.append(route) }
-                                }, unavailable: {
-                                    if path.indices.contains(depth), path[depth] == target {
-                                        path = Array(path.prefix(depth))
-                                        notice = "Related item no longer available."
-                                    }
-                                }, event: { id in AnyView(event(id, at: depth + 1)) })
-                        }
-                    }
-            }.alert("Transaction history", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                Button("OK") { notice = nil }
-            } message: { Text(notice ?? "") }
-        } else {
-            WalletNavigationContainer {
-                HistoryEventScreen(wallet: wallet, viewModel: viewModel, id: root, visited: [root], removed: removed,
-                    close: close, activeRequest: activeRequest, path: $path)
-            }
-        }
-    }
-
-    private func event(_ id: String, at depth: Int) -> HistoryEventScreen {
-        let ancestors = path.prefix(depth).filter { $0.hasPrefix("event:") }.map { String($0.dropFirst(6)) }
-        return HistoryEventScreen(wallet: wallet, viewModel: viewModel, id: id, visited: Set([root] + ancestors),
-            removed: removed, close: close, activeRequest: activeRequest && depth == 0, path: $path, depth: depth, usesStackPath: true)
-    }
-}
-
-private struct HistoryStackChild: View {
-    let wallet: Wallet
-    @ObservedObject var viewModel: WalletViewModel
-    let origin, target: String
-    let technicalParent: String?
-    let openTechnical: (String) -> Void
-    let unavailable: () -> Void
-    let event: (String) -> AnyView
-    @State private var allowed = false
-    @State private var failed = false
-
-    var body: some View {
-        let id = String(target.drop { $0 != ":" }.dropFirst())
         Group {
-            if target == "card:" + id || target == "technical:" + id && technicalParent == "card:" + id {
-                HistoryCardView(viewModel: viewModel, wallet: wallet, origin: origin, id: id, technical: .constant(false),
-                                unavailable: unavailable, openTechnical: openTechnical, technicalOnly: target.hasPrefix("technical:"))
-            } else if target == "pending:" + id {
-                HistoryPendingView(wallet: wallet, viewModel: viewModel, id: id, origin: origin, refreshed: viewModel.refreshAfterMigration)
-            } else if allowed { event(id) }
-            else if failed { Text("Transaction details are unavailable.") }
-            else {
-                ProgressView().task(id: target) {
-                    do {
-                        guard target == "event:" + id,
-                              try await wallet.historyEntry(id: origin)?.entry.links.relatedID == id else {
-                            if !Task.isCancelled { unavailable() }
-                            return
-                        }
-                        allowed = true
-                    } catch is CancellationError {} catch { failed = true }
+            if #available(iOS 16, *) {
+                NavigationStack(path: $path) {
+                    event(root, at: 0).navigationDestination(for: HistoryTarget.self) { target in
+                        if let depth = path.firstIndex(of: target) { destination(target, at: depth) }
+                    }
                 }
+            } else {
+                WalletNavigationContainer { event(root, at: 0) }
             }
         }
+        .alert("Transaction history", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK") { notice = nil }
+        } message: { Text(notice ?? "") }
+    }
+
+    // Every destination checks its own link against this entry, including on restoration.
+    private func origin(at depth: Int) -> String {
+        if path.indices.contains(depth - 1), case let .event(id) = path[depth - 1] { return id }
+        return root
+    }
+
+    private func pop(_ depth: Int) {
+        if path.count > depth { path = Array(path.prefix(depth)) }
+    }
+
+    @ViewBuilder private func destination(_ target: HistoryTarget, at depth: Int) -> some View {
+        let unavailable = {
+            if path.indices.contains(depth), path[depth] == target {
+                pop(depth)
+                notice = "Related item no longer available."
+            }
+        }
+        switch target {
+        case .event(let id):
+            event(id, at: depth + 1)
+        case .pending(let id):
+            HistoryPendingView(wallet: wallet, viewModel: viewModel, id: id, origin: origin(at: depth))
+        case .card(let id):
+            let technical = Binding(get: { path.last == .technical(id) }, set: { show in
+                if show && path.last == target { path.append(.technical(id)) }
+                if !show && path.last == .technical(id) { pop(depth + 1) }
+            })
+            HistoryCardView(viewModel: viewModel, wallet: wallet, origin: origin(at: depth), id: id,
+                technical: technical, unavailable: unavailable)
+        case .technical(let id):
+            if path.indices.contains(depth - 1), path[depth - 1] == .card(id) {
+                HistoryCardView(viewModel: viewModel, wallet: wallet, origin: origin(at: depth - 1), id: id,
+                    technical: .constant(false), unavailable: unavailable, technicalOnly: true)
+            } else { ProgressView().onAppear(perform: unavailable) }
+        }
+    }
+
+    private func event(_ id: String, at depth: Int) -> AnyView {
+        let screen = HistoryEventScreen(wallet: wallet, viewModel: viewModel, id: id,
+            parent: depth == 0 ? nil : origin(at: depth - 1), removed: removed, close: close,
+            activeRequest: activeRequest && depth == 0, path: $path, depth: depth)
+        if #available(iOS 16, *) { return AnyView(screen) }
+        return AnyView(screen.walletDetailDestination(isPresented: Binding(
+            get: { path.indices.contains(depth) }, set: { if !$0 { pop(depth) } }
+        )) {
+            if path.indices.contains(depth) { destination(path[depth], at: depth) }
+        })
     }
 }
 
@@ -386,13 +382,12 @@ private struct HistoryEventScreen: View {
     let wallet: Wallet
     @ObservedObject var viewModel: WalletViewModel
     let id: String
-    let visited: Set<String>
+    let parent: String?
     let removed: (String) -> Void
     let close: () -> Void
-    var activeRequest = false
-    @Binding var path: [String]
-    var depth = 0
-    var usesStackPath = false
+    let activeRequest: Bool
+    @Binding var path: [HistoryTarget]
+    let depth: Int
     @State private var record: WalletHistoryDetail?
     @State private var availableCopies: Set<String>?
     @State private var receipt: WalletTransactionReceipt?
@@ -415,27 +410,19 @@ private struct HistoryEventScreen: View {
                 let links = record.entry.links
                 ForEach(Array(links.credentialIDs.enumerated()), id: \.element) { index, card in
                     if availableCopies?.contains(card) == true {
-                        Button {
-                            child("card:" + card).wrappedValue = true
-                        } label: {
-                            VStack(alignment: .leading) {
-                                if links.credentialIDs.count > 1 { Text("View current credential · \(index + 1) of \(links.credentialIDs.count)") }
-                                else { Text("View current credential") }
-                                if let name = links.configurationByID[card] { Text(name).font(.caption) }
-                            }
-                        }.accessibilityIdentifier("history.card." + card)
+                        let position = links.credentialIDs.count > 1 ? " · \(index + 1) of \(links.credentialIDs.count)" : ""
+                        WalletNavigationRow("View current credential" + position, subtitle: links.configurationByID[card],
+                            symbol: "creditcard") { open(.card(card)) }
+                            .accessibilityIdentifier("history.card." + card)
                     } else if availableCopies != nil { Text("Original credential unavailable") }
                 }
                 ForEach(links.pendingIDs, id: \.self) { pending in
-                    Button { child("pending:" + pending).wrappedValue = true } label: {
-                        VStack(alignment: .leading) {
-                            Text(links.awaitingSave.contains(pending) ? "Waiting to save" : "View pending issuance")
-                            if let name = links.configurationByID[pending] { Text(name).font(.caption) }
-                        }
-                    }.accessibilityIdentifier("history.pending." + pending)
+                    WalletNavigationRow(links.awaitingSave.contains(pending) ? "Waiting to save" : "View pending issuance",
+                        subtitle: links.configurationByID[pending], symbol: "clock") { open(.pending(pending)) }
+                        .accessibilityIdentifier("history.pending." + pending)
                 }
-                if let related = links.relatedID, !visited.contains(related) {
-                    Button("View related transaction") { child("event:" + related).wrappedValue = true }
+                if let related = links.relatedID, related != id, related != parent, !path.contains(.event(related)) {
+                    WalletNavigationRow("View related transaction") { open(.event(related)) }
                 }
                 if record.detail.reportable {
                     Button(activeRequest ? "Prepare signed receipt" : "Report this request") { act {
@@ -472,36 +459,28 @@ private struct HistoryEventScreen: View {
                 }
             }
         }
-        .walletDetailDestination(isPresented: Binding(get: { !usesStackPath && record != nil && path.indices.contains(depth) }, set: { active in
-            if !usesStackPath, !active, path.indices.contains(depth) { path = Array(path.prefix(depth)) }
-        })) {
-            if let links = record?.entry.links, path.indices.contains(depth) {
-                let target = path[depth]
-                if let card = links.credentialIDs.first(where: { target == "card:" + $0 }) {
-                    HistoryCardView(viewModel: viewModel, wallet: wallet, origin: id, id: card, technical: child("technical:" + card, level: depth + 1),
-                        unavailable: { path = Array(path.prefix(depth)); message = "Original credential unavailable" })
-                } else if let pending = links.pendingIDs.first(where: { target == "pending:" + $0 }) {
-                    HistoryPendingView(wallet: wallet, viewModel: viewModel, id: pending, origin: id, refreshed: refreshPendingOutcome)
-                } else if let related = links.relatedID, !visited.contains(related), target == "event:" + related {
-                    AnyView(HistoryEventScreen(wallet: wallet, viewModel: viewModel, id: related,
-                        visited: visited.union([related]), removed: removed, close: close, path: $path, depth: depth + 1))
+        .task(id: viewModel.credentialRevision) {
+            do {
+                if let parent, try await wallet.historyEntry(id: parent)?.entry.links.relatedID != id {
+                    if !Task.isCancelled { dismiss() }
+                    return
                 }
-            }
+                let current = try await wallet.historyEntry(id: id)
+                try Task.checkCancellation()
+                guard let current else { removed(id); dismiss(); return }
+                record = current
+                availableCopies = nil
+                if !current.entry.links.credentialIDs.isEmpty {
+                    let copies = try await wallet.availableHistoryCredentialIDs(entryID: id)
+                    if !Task.isCancelled { availableCopies = copies }
+                }
+            } catch is CancellationError {} catch { message = historyError(error) }
         }
-        .task(id: viewModel.credentialRevision) { do {
-            try await loadRecord()
-            if let record, path.indices.contains(depth) {
-                let links = record.entry.links
-                let valid = (availableCopies ?? []).map { "card:" + $0 }
-                    + links.pendingIDs.map { "pending:" + $0 }
-                    + [links.relatedID].compactMap { $0 }.filter { !visited.contains($0) }.map { "event:" + $0 }
-                if !valid.contains(path[depth]) { path = Array(path.prefix(depth)); message = "Related item no longer available." }
-            } else if record == nil { removed(id); dismiss() }
-        } catch is CancellationError {} catch { message = historyError(error) } }
         .confirmationDialog("Delete this entry from this wallet and future exports?", isPresented: $confirm) {
             Button("Delete entry", role: .destructive) { act {
-                do { _ = try await wallet.purgeHistoryEntry(id: id); removed(id); dismiss() }
-                catch { message = historyError(error) }
+                _ = try await wallet.purgeHistoryEntry(id: id)
+                removed(id)
+                dismiss()
             } }
             Button("Cancel", role: .cancel) {}
         } message: { Text(historyDeletionWarning) }
@@ -515,24 +494,6 @@ private struct HistoryEventScreen: View {
         }
     }
 
-    @MainActor private func loadRecord() async throws {
-        let current = try await wallet.historyEntry(id: id)
-        try Task.checkCancellation()
-        record = current
-        availableCopies = nil
-        var copies = Set<String>()
-        for card in current?.entry.links.credentialIDs ?? [] {
-            if try await wallet.historyCredential(entryID: id, credentialID: card) != nil { copies.insert(card) }
-        }
-        try Task.checkCancellation()
-        availableCopies = copies
-    }
-
-    @MainActor private func refreshPendingOutcome() async throws {
-        try await loadRecord()
-        try await viewModel.refreshAfterMigration()
-    }
-
     @MainActor private func cancelReport(_ selected: WalletTransactionReceipt) {
         act {
             try await wallet.recordReportHandoff(reportID: selected.reportID, handoff: .cancelled)
@@ -540,15 +501,9 @@ private struct HistoryEventScreen: View {
         }
     }
 
-    private func child(_ target: String, level: Int? = nil) -> Binding<Bool> {
-        let index = level ?? depth
-        return Binding(get: { path.indices.contains(index) && path[index] == target }, set: { show in
-            if show, path.count >= index, !path.prefix(index).contains(target) {
-                if !path.indices.contains(index) || path[index] != target { path = Array(path.prefix(index)) + [target] }
-            } else if !show, path.indices.contains(index), path[index] == target {
-                path = Array(path.prefix(index))
-            }
-        })
+    private func open(_ target: HistoryTarget) {
+        guard path.count == depth, !path.contains(target) else { return }
+        path.append(target)
     }
 
     @MainActor private func act(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -562,16 +517,6 @@ private struct HistoryEventScreen: View {
 
 private let historyDeletionWarning = "You may lose evidence needed for a complaint, including security incidents. Earlier exports and shared reports keep their copies."
 
-private struct HistoryTime: View {
-    let value: String?
-    var body: some View {
-        if let value {
-            if let instant = WalletInstant.parseTimestamp(value) { WalletInstantText(instant, font: .caption) }
-            else { Text("\(value) · offset unknown").font(.caption) }
-        }
-    }
-}
-
 struct HistoryReviewContent: View {
     let detail: WalletHistoryDetail.Content
     @State private var expanded = false
@@ -579,7 +524,10 @@ struct HistoryReviewContent: View {
     var body: some View {
         Text(detail.outcome).font(.title2.bold())
         VStack(alignment: .leading) {
-            HistoryTime(value: detail.time)
+            if let time = detail.time {
+                if let instant = WalletInstant.parseTimestamp(time) { WalletInstantText(instant, font: .caption) }
+                else { Text("\(time) · offset unknown").font(.caption) }
+            }
             Text(detail.source).font(.caption)
         }.foregroundStyle(.secondary)
         if let party = detail.identity {
@@ -640,15 +588,14 @@ private struct HistoryCardView: View {
     let origin, id: String
     @Binding var technical: Bool
     let unavailable: () -> Void
-    var openTechnical: ((String) -> Void)?
     var technicalOnly = false
     @State private var details: CredentialDetails?
     var body: some View {
         Group { if let details {
                 if technicalOnly {
                     WalletDetailPage("Technical details") { CredentialTechnicalInformation(details: details) }
-                } else if let openTechnical {
-                    ScrollView { CredentialDetailsBody(details: details, onTechnicalDetails: { openTechnical(id) }).padding() }
+                } else if #available(iOS 16, *) {
+                    ScrollView { CredentialDetailsBody(details: details, onTechnicalDetails: { technical = true }).padding() }
                 } else { ScrollView { CredentialDetailsView(details: details, technicalPage: $technical).padding() } }
             }
             else { ProgressView() }
@@ -672,7 +619,6 @@ private struct HistoryPendingView: View {
     let wallet: Wallet
     @ObservedObject var viewModel: WalletViewModel
     let id, origin: String
-    let refreshed: @MainActor () async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var pending: DeferredCredential?
     @State private var message: String?
@@ -682,7 +628,7 @@ private struct HistoryPendingView: View {
         ScrollView { content.padding() }.navigationTitle("Pending issuance").task {
             do {
                 pending = try await current()
-                if pending == nil { try await refreshed(); dismiss() }
+                if pending == nil { try await viewModel.refreshAfterMigration(); dismiss() }
             } catch { message = "Pending issuance unavailable" }
         }
     }
@@ -701,7 +647,7 @@ private struct HistoryPendingView: View {
                             if try await current()?.id == item.id {
                                 _ = try await wallet.resumeDeferredIssuance(item.id)
                             }
-                            try await refreshed()
+                            try await viewModel.refreshAfterMigration()
                             dismiss()
                         } catch { message = "The wallet could not complete this action." }
                     }

@@ -16,6 +16,10 @@ extension KMPWalletCoreBridge: HistoryCore {
         get throws { try walletHistory.filters.map { ($0.type, $0.label) } }
     }
 
+    func availableHistoryCredentialIDs(entryID: String) async throws -> Set<String> {
+        try await historyValue(walletHistory.availableCopies(entryId: entryID))
+    }
+
     func historyCredential(entryID: String, credentialID: String) async throws -> Credential? {
         try await Self.decodeCredential(walletHistory.credential(entryId: entryID, credentialId: credentialID))
     }

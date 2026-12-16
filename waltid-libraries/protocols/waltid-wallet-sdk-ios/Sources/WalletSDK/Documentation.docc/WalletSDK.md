@@ -136,6 +136,7 @@ For optional providers, see [Keychain recovery](https://ios-sdk.docs.walt.id/doc
 - ``WalletHistoryDetail``
 - ``WalletHistoryEntry``
 - ``WalletTransactionReceipt``
+- ``Wallet/availableHistoryCredentialIDs(entryID:)``
 - ``Wallet/historyCredential(entryID:credentialID:)``
 - ``Wallet/prepareHistoryReport(id:)``
 - ``Wallet/recordReportHandoff(reportID:handoff:)``

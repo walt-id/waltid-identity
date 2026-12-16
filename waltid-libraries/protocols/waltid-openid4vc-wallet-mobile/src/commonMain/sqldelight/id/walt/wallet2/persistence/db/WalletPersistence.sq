@@ -299,10 +299,7 @@ migrationHistoryCount:
 SELECT count(*) FROM migration_history;
 
 migrationHistory:
-SELECT id FROM migration_history ORDER BY sequence;
-
-migrationHistoryById:
-SELECT record FROM migration_history WHERE id = ?;
+SELECT sequence, id, record, imported, local_links, authentication FROM migration_history ORDER BY sequence;
 
 appendMigrationHistory:
 INSERT INTO migration_history(id, record, imported) VALUES (?, ?, ?);

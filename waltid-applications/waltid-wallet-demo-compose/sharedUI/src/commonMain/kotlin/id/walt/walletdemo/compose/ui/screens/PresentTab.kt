@@ -1,6 +1,6 @@
 package id.walt.walletdemo.compose.ui.screens
 
-import id.walt.walletdemo.compose.ui.LocalWalletRequestHistory
+import id.walt.walletdemo.compose.ui.LocalWalletHistory
 import id.walt.walletdemo.compose.ui.LocalWalletSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -164,7 +164,7 @@ internal fun PresentTab(
 
 @Composable
 private fun RequestHistoryButton(id: String?) {
-    val destination = LocalWalletRequestHistory.current
+    val destination = LocalWalletHistory.current
     if (id == null || destination == null) return
     val open = androidx.compose.runtime.saveable.rememberSaveable(id) { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.material3.TextButton({ open.value = true }) { Text("Report this request") }

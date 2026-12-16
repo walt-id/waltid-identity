@@ -104,7 +104,7 @@ internal fun WalletScreen(
     }
 
     if (showingHistory && history != null && state.externalFlow == null && !showingFlow && presentationContent == null) {
-        history { historyReturn?.save(null); focusHistoryClock = true; showingHistory = false }
+        history(null) { historyReturn?.save(null); focusHistoryClock = true; showingHistory = false }
         return
     }
     LaunchedEffect(state.externalFlow, showingFlow, presentationContent != null) {

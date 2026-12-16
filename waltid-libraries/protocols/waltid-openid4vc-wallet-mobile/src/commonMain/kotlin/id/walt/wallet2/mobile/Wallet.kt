@@ -216,11 +216,7 @@ public class Wallet internal constructor(
         migration.pending(this)
     }
 
-    internal suspend fun transactionHistory(): List<JsonObject> = lifecycle.use {
-        retainedHistory.integrityChecked { migration.history() }
-    }
-
-    internal val retainedHistory: id.walt.wallet2.mobile.history.ProtectedWalletHistory get() = migration.log
+    internal val retainedHistory get() = migration.log
 
     /**
      * Lists transactions in reverse order of addition. Restoring an older transaction puts it above
@@ -235,6 +231,14 @@ public class Wallet internal constructor(
 
     /** Reads the recorded decision offline, or returns null if the entry is gone. */
     public suspend fun historyEntry(id: String): HistoryEntry? = lifecycle.use { retainedHistory.integrityChecked { retainedHistory.get(id) } }
+
+    /** Returns the IDs of linked copies still present. [historyCredential] checks again when opening one. */
+    public suspend fun availableHistoryCredentialIds(entryId: String): Set<String> = withCredentialReads {
+        val links = retainedHistory.integrityChecked { retainedHistory.get(entryId) }?.links ?: return@withCredentialReads emptySet()
+        accessCredentialStore {
+            links.credentialIds.filterTo(mutableSetOf()) { id -> credentialStore.getCredential(id)?.let(links::matches) == true }
+        }
+    }
 
     /**
      * Opens the exact copy linked to a transaction. Returns null when the entry or credential
@@ -299,7 +303,7 @@ public class Wallet internal constructor(
 
     /** Erases all history, including security incidents. Finish active sharing requests first. */
     public suspend fun purgeTransactionHistory(): Unit = lifecycle.use {
-        eraseHistory(null) { migration.purgeHistory() }
+        eraseHistory(null) { retainedHistory.purgeAll() }
     }
 
     /** Signing identity creation, backup and restoration; recovery integrations are explicitly configured. */

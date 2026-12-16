@@ -381,12 +381,18 @@ internal class WalletVisualScenarios(
     fun historyList(more: Boolean) = with(test) {
         val history = WalletVisualFixtures.history
         val rows = if (more) history.drop(6) else history.take(6)
+        if (more) {
+            val report = rows.single { it.type == "DPAReport" }
+            check(report == HistoryEntry(report.id, report.time, "DPAReport", "NotCompleted", HistoryProvenance.Wallet,
+                HistoryFacts(HistoryOutcome.Cancelled), HistoryLinks(relatedId = "0")).summary())
+        }
         content { HistoryList(rows, null, {}, {}, {}, { _, _ -> }) }
         onNodeWithText(rows.first().action, useUnmergedTree = true).assertIsDisplayed()
         capture(if (more) "history.activity" else "history.list")
     }
 
     fun historyReview(issuance: Boolean) = with(test) {
+        val id = if (issuance) "history.issuance" else "history.sharing"
         val age = HistoryClaim("Identity card", listOf("age_over_18"))
         val facts = if (issuance) HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance,
             issuance = HistoryIssuance(issuer = "https://city.example", issuerMetadataSigned = true,
@@ -399,13 +405,14 @@ internal class WalletVisualScenarios(
             if (issuance) "NotCompleted" else "Completed", HistoryProvenance.Wallet, facts,
             if (issuance) HistoryLinks(credentialIds = listOf("saved"), pendingIds = listOf("pending"),
                 configurationById = mapOf("saved" to "Identity card", "pending" to "Staff badge")) else HistoryLinks()).details()
+        check(detail == WalletVisualFixtures.historyReview(id))
         content {
             ReviewScaffold(header = { WalletScreenHeader(detail.title) }) { HistoryReviewContent(detail) }
         }
         onNodeWithText(if (issuance) "Saved copies" else "Not shared", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("wallet.presentationSubmitButton").assertDoesNotExist()
         onNodeWithTag("wallet.offerAcceptButton").assertDoesNotExist()
-        capture(if (issuance) "history.issuance" else "history.sharing")
+        capture(id)
     }
 
     fun controls(rtl: Boolean = false) = with(test) {
@@ -797,7 +804,7 @@ internal class WalletVisualScenarios(
         content {
             Column(Modifier.fillMaxSize()) {
                 WalletHeader(state, onSettings = {}, onScan = {}, onShareNearby = {},
-                    onHistory = if (notice == null) ({}) else null)
+                    onHistory = {})
                 CredentialsTab(state, modifier = Modifier.weight(1f), isVisible = true)
             }
         }

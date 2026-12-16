@@ -9,9 +9,9 @@ struct WalletVisualFixtures {
     private let root: [String: Any]
     let resourceDirectory: URL
 
-    func history() throws -> [WalletHistorySummary] {
-        let data = try JSONSerialization.data(withJSONObject: XCTUnwrap(root["history"]))
-        return try JSONDecoder().decode([WalletHistorySummary].self, from: data)
+    func history<T: Decodable>(_ key: String, as type: T.Type) throws -> T {
+        let data = try JSONSerialization.data(withJSONObject: XCTUnwrap(root[key]))
+        return try JSONDecoder().decode(type, from: data)
     }
 
     init() throws {

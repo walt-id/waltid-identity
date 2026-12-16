@@ -3,25 +3,8 @@ import XCTest
 /// Runs against the coordinated Enterprise mobile fixture, using the real wallet and issuer.
 @MainActor
 final class BatchIssuanceE2ETests: XCTestCase {
-    func testHistoryClockWithLargeTextAndNoCredentials() throws {
-        let app = XCUIApplication()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
-        let ui = WalletE2EUI(app: app)
-        ui.launch(environment: ["WALLET_ID": "empty-history-\(UUID().uuidString)",
-                                "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""])
-        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
-        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
-        XCTAssertEqual(cards.count, 0)
-        let clock = app.buttons["wallet.transactionHistory"]
-        let settings = app.buttons["wallet.settingsButton"]
-        let nearby = app.buttons["wallet.proximityStartButton"]
-        XCTAssertTrue(clock.isHittable && settings.isHittable && nearby.isHittable, app.debugDescription)
-        XCTAssertEqual(clock.label, "Transaction history")
-        XCTAssertLessThanOrEqual(nearby.frame.maxX, clock.frame.minX + 1)
-        XCTAssertLessThanOrEqual(clock.frame.maxX, settings.frame.minX + 1)
-        attachScreenshot(app, name: "Empty wallet Home at accessibility text size")
-        clock.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["history.filter"].firstMatch.waitForExistence(timeout: 10))
+    func testHistoryClockWithLargeTextAndNoCredentials() {
+        checkEmptyHistoryClock(walletIDKey: "WALLET_ID")
     }
 
     func testExplicitCopiesSurviveRelaunch() async throws {
@@ -69,19 +52,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         XCTAssertEqual(Set(cards.allElementsBoundByIndex.map(\.identifier)), storedIDs)
         attachScreenshot(app, name: "Same credentials after relaunch")
 
-        ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
-        let filter = app.descendants(matching: .any)["history.filter"].firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 10))
-        filter.tap()
-        let issuanceFilter = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == %@ OR label == %@", "history.filter.CredentialIssuance", "Issuance")
-        ).firstMatch
-        XCTAssertTrue(issuanceFilter.waitForExistence(timeout: 10))
-        issuanceFilter.tap()
-        let event = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "history.row.")
-        ).firstMatch
-        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        let event = firstIssuanceEvent(app, ui: ui)
         let original = event.identifier
         attachScreenshot(app, name: "Filtered transaction history")
         event.tap()
@@ -140,12 +111,5 @@ final class BatchIssuanceE2ETests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)[original].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         app.descendants(matching: .any)["history.close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["wallet.transactionHistory"].waitForExistence(timeout: 10))
-    }
-
-    private func attachScreenshot(_ app: XCUIApplication, name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 }

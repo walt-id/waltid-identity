@@ -484,12 +484,12 @@ final class WalletVisualTests: XCTestCase {
     }
 
     func testHistoryList() throws {
-        let rows = try WalletVisualFixtures().history().prefix(6)
+        let rows = try WalletVisualFixtures().history("history", as: [WalletHistorySummary].self).prefix(6)
         try capture(HistorySample(rows: Array(rows)), id: "history.list")
     }
 
     func testHistoryActivity() throws {
-        let rows = try WalletVisualFixtures().history().dropFirst(6)
+        let rows = try WalletVisualFixtures().history("history", as: [WalletHistorySummary].self).dropFirst(6)
         try capture(HistorySample(rows: Array(rows)), id: "history.activity")
     }
 
@@ -497,25 +497,12 @@ final class WalletVisualTests: XCTestCase {
     func testHistoryIssuance() throws { try historyReview(issuance: true) }
 
     private func historyReview(issuance: Bool) throws {
-        typealias Row = WalletHistoryDetail.Row
-        let identity = WalletHistoryDetail.Identity(
-            role: issuance ? "Issuer" : "Relying party", name: issuance ? "city.example" : "Cedar Bank",
-            assurance: issuance ? "Signed issuer metadata" : "Verified at the time",
-            rows: [Row(label: "Registered identifier", value: "CB-01")])
-        let sections: [WalletHistoryDetail.Group] = issuance ? [
-            .init(kind: .credentials, title: "Credentials", rows: [Row(label: "Identity card", value: "Saved × 1"),
-                Row(label: "Staff badge", value: "Pending × 1")]),
-            .init(kind: .metadata, title: "Copies", rows: [Row(label: "Requested copies", value: "2"),
-                Row(label: "Saved copies", value: "1")])
-        ] : [.init(kind: .claims, title: "Identity card", rows: [Row(label: "Age over 18", value: "Shared"),
-            Row(label: "Birth date", value: "Not shared")])]
-        let detail = WalletHistoryDetail.Content(title: issuance ? "Issuance details" : "Sharing details",
-            outcome: issuance ? "Issuance pending" : "Completed", source: "This wallet",
-            time: "2026-11-20T12:00:00Z", identity: identity, sections: sections, reportable: !issuance)
+        let id = issuance ? "history.issuance" : "history.sharing"
+        let detail = try WalletVisualFixtures().history(id, as: WalletHistoryDetail.Content.self)
         try capture(NavigationView {
             WalletReviewScaffold(showsActions: false) { HistoryReviewContent(detail: detail) } actions: { EmptyView() }
                 .navigationTitle(detail.title).navigationBarTitleDisplayMode(.inline)
-        }.navigationViewStyle(.stack), id: issuance ? "history.issuance" : "history.sharing")
+        }.navigationViewStyle(.stack), id: id)
     }
 
     func testSettingsMigration() throws {

@@ -337,6 +337,7 @@ public enum ReportHandoff: Sendable {
 
 protocol HistoryCore: Sendable {
     var historyFilters: [(type: String, label: String)] { get throws }
+    func availableHistoryCredentialIDs(entryID: String) async throws -> Set<String>
     func historyCredential(entryID: String, credentialID: String) async throws -> Credential?
     func readHistory(type: String?, cursor: String?, limit: Int32) async throws -> WalletHistoryPage
     func readEntry(id: String) async throws -> WalletHistoryDetail?
@@ -357,6 +358,12 @@ public extension Wallet {
 
     /// Transaction types and suggested labels in wallet menu order.
     var historyFilters: [(type: String, label: String)] { get throws { try history.historyFilters } }
+
+    /// Returns the IDs of linked copies still present. Opening a copy checks its identity again.
+    /// - Parameter entryID: Transaction whose local links to check.
+    func availableHistoryCredentialIDs(entryID: String) async throws -> Set<String> {
+        try await history.availableHistoryCredentialIDs(entryID: entryID)
+    }
 
     /// Returns the linked copy if the entry and the original credential still exist.
     /// - Parameters:

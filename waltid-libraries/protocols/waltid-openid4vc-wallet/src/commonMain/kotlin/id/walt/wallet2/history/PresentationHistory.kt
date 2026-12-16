@@ -42,7 +42,6 @@ internal class PresentationHistory(
     retainedEvent: WalletHistoryEvent? = null,
 ) : PresentationEvidence {
     private var event = retainedEvent ?: presentationAttempt(request)
-    private var prepared: List<HistoryClaim> = emptyList()
 
     suspend fun begin() = writer.record(event)
 
@@ -77,11 +76,10 @@ internal class PresentationHistory(
                 }
             }
         }
-        prepared = emitted.distinct()
         event = event.copy(facts = event.facts.copy(outcome = HistoryOutcome.DeliveryUnconfirmed,
             reason = HistoryReason.DeliveryUnknown, requested = request.authorizationRequest.dcqlQuery.requestedHistoryPaths(),
             relyingParty = request.historyParty(), selected = selected.distinct(), unavoidable = inherent.distinct(),
-            constructed = prepared))
+            constructed = emitted.distinct()))
         writer.record(event)
     }
 
@@ -96,7 +94,7 @@ internal class PresentationHistory(
 
     suspend fun finish(result: WalletPresentResult?) {
         val facts = when {
-            result?.transmissionSuccess == true -> event.facts.copy(outcome = HistoryOutcome.Completed, reason = null, disclosed = prepared)
+            result?.transmissionSuccess == true -> event.facts.copy(outcome = HistoryOutcome.Completed, reason = null, disclosed = event.facts.constructed)
             result?.getUrl != null || result?.formPostHtml != null -> event.facts.copy(outcome = HistoryOutcome.Prepared,
                 reason = HistoryReason.DeliveryUnknown)
             event.facts.outcome == HistoryOutcome.Pending -> event.facts.copy(outcome = HistoryOutcome.Failed,
