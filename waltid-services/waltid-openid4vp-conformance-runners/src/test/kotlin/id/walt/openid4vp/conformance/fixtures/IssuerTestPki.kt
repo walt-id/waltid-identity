@@ -106,7 +106,7 @@ internal class IssuerTestPki(
         root.checkValidity(Date.from(now))
         val publicKey = signerPublicKey
         val extensions = JcaX509ExtensionUtils()
-        val authorityKeyId = extensions.createAuthorityKeyIdentifier(root)
+        val authorityKeyId = extensions.createAuthorityKeyIdentifier(root.publicKey)
         val builder = JcaX509v3CertificateBuilder(
             issuer, BigInteger(128, SecureRandom()).setBit(127),
             Date.from(now.minusSeconds(60)), Date.from(minOf(now.plus(400, ChronoUnit.DAYS),

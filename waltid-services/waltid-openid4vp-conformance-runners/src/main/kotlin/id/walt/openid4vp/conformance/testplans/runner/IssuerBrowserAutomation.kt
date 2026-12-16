@@ -54,12 +54,14 @@ data class IssuerBrowserAutomationConfig(
     }
 }
 
+internal enum class IssuerLoginAction { APPROVE, DENY, VISIT }
+
 internal class IssuerConformanceBrowserAutomation(
     private val config: IssuerBrowserAutomationConfig,
     private val conformanceHost: String,
     private val conformancePort: Int,
 ) {
-    fun complete(interaction: BrowserInteraction, rejectLogin: Boolean = false) {
+    fun complete(interaction: BrowserInteraction, action: IssuerLoginAction = IssuerLoginAction.APPROVE, errorPageIssuer: URI? = null): ByteArray? {
         val browser = ConformanceBrowser.open()
         val navigationEvents = ArrayDeque<String>()
         fun recordNavigation(event: String) {
@@ -81,9 +83,13 @@ internal class IssuerConformanceBrowserAutomation(
                     recordNavigation("FAILED ${request.method()} ${browserDiagnosticUrl(request.url())}: $code")
                 }
             }
+            var issuerErrorUrl: String? = null
             page.onResponse { response ->
                 val request = response.request()
                 if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
+                    if (errorPageIssuer != null && isIssuerErrorResponse(errorPageIssuer, response.url(), response.status())) {
+                        issuerErrorUrl = response.url()
+                    }
                     recordNavigation("HTTP ${response.status()} ${browserDiagnosticUrl(response.url())}")
                 }
             }
@@ -115,6 +121,7 @@ internal class IssuerConformanceBrowserAutomation(
                     nextProgressLogAt = now + 5_000
                 }
 
+                if (issuerErrorUrl == currentUrl) return page.screenshot()
                 if (currentUrl.startsWith("chrome-error://") || currentUrl.startsWith("about:neterror")) {
                     error("Browser navigation failed: browser displayed an error page")
                 }
@@ -122,12 +129,12 @@ internal class IssuerConformanceBrowserAutomation(
                 if (currentUrl.isConformanceSuiteUrl()) {
                     if (!currentUrl.isConformanceSuiteCallbackUrl()) {
                         println("Browser returned to conformance suite: ${browserDiagnosticUrl(currentUrl)}")
-                        return
+                        return null
                     }
 
                     if (browser.hasElement("#submission_complete")) {
                         println("Conformance callback submission completed: ${browserDiagnosticUrl(currentUrl)}")
-                        return
+                        return null
                     }
                 }
 
@@ -145,7 +152,12 @@ internal class IssuerConformanceBrowserAutomation(
                     error("Keycloak page error: $pageError (url=$currentUrl)")
                 }
 
-                if (rejectLogin) {
+                if (action == IssuerLoginAction.VISIT) {
+                    if (browser.hasElement("button[name='decision'][value='allow']")) return null
+                    page.waitForTimeout(100.0)
+                    continue
+                }
+                if (action == IssuerLoginAction.DENY) {
                     if (!loginSubmitted) {
                         browser.firstVisibleEnabled("button[name='decision'][value='deny']")?.let {
                             it.click()
@@ -420,4 +432,10 @@ private enum class PlaywrightBrowserName {
             else -> error("Unsupported PLAYWRIGHT_BROWSER value. Expected one of: chromium, firefox, webkit")
         }
     }
+}
+
+internal fun isIssuerErrorResponse(issuer: URI, url: String, status: Int): Boolean {
+    val page = URI.create(url)
+    return status in 400..499 && page.scheme == issuer.scheme && page.authority == issuer.authority &&
+        page.path == "${issuer.path.trimEnd('/')}/authorize"
 }

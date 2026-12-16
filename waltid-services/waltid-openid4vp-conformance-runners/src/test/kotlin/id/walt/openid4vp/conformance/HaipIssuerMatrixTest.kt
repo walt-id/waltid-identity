@@ -52,6 +52,17 @@ class HaipIssuerMatrixTest {
     }
 
     @Test
+    fun onlyCaptureAnErrorDocumentRenderedAtTheIssuerAuthorizationEndpoint() {
+        val issuer = java.net.URI.create("https://localhost:9443/openid4vci")
+        val url = "$issuer/authorize?request_uri=test"
+        assertTrue(id.walt.openid4vp.conformance.testplans.runner.isIssuerErrorResponse(issuer, url, 400))
+        for (other in listOf(url.replace("9443", "8443"), url.replace("https:", "http:"), url.replace("authorize", "callback"))) {
+            assertFalse(id.walt.openid4vp.conformance.testplans.runner.isIssuerErrorResponse(issuer, other, 400))
+        }
+        assertFalse(id.walt.openid4vp.conformance.testplans.runner.isIssuerErrorResponse(issuer, url, 200))
+    }
+
+    @Test
     fun terminalVerdictsAreCountedIndividually() {
         for (result in listOf("WARNING", "REVIEW", "SKIPPED", "FAILED")) {
             assertEquals(result.lowercase(), HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("test", status = "FINISHED", result = result)))

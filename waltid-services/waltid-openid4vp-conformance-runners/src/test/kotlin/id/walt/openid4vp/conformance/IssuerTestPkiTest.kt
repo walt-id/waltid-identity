@@ -55,7 +55,7 @@ class IssuerTestPkiTest {
     }
 
     @Test
-    fun mdocFixtureHasAnAuthenticatedFreshCrlAndDocumentSignerCertificate() {
+    fun mdocFixtureHasAnAuthenticatedFreshCrlAndDocumentSignerCertificate() = runTest {
         val uri = "https://fixture.example/conformance/issuer.crl"
         val fixture = IssuerTestPki(uri)
         val factory = CertificateFactory.getInstance("X.509")
@@ -63,6 +63,9 @@ class IssuerTestPkiTest {
         val signer = factory.generateCertificate(fixture.signerCertificate.inputStream()) as X509Certificate
         val crl = factory.generateCRL(fixture.crl.inputStream()) as X509CRL
 
+        id.walt.certificate.x509.revocation.CertificateRevocationListVerifier().verifyMdocForIssuer(
+            kotlinx.io.bytestring.ByteString(fixture.crl),
+            id.walt.certificate.x509.X509CertificateUtil.parseCertificatePem(fixture.trustAnchorPem), kotlin.time.Clock.System.now())
         // JCA checks the signatures independently of the fixture's Bouncy Castle builders.
         root.verify(root.publicKey)
         assertTrue(root.issuerAlternativeNames.isNotEmpty())

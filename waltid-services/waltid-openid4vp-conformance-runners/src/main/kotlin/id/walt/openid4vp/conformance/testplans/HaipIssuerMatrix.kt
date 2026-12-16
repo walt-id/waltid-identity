@@ -147,7 +147,11 @@ internal object HaipIssuerMatrix {
         } catch (e: Exception) {
             return result.copy(outcome = "blocked", detail = "Could not read suite log: ${e.javaClass.simpleName}")
         }
+        val pendingEvidence = log.filter { it.isPendingUpload }.mapNotNull { it.src }.distinct()
+        val detail = if (result.outcome == "blocked" && pendingEvidence.isNotEmpty())
+            "Suite is waiting for image evidence: ${pendingEvidence.joinToString()}" else result.detail
         return result.copy(
+            detail = detail,
             successfulChecks = log.filter { it.result == "SUCCESS" }.mapNotNull { it.src }.distinct(),
             findings = log.filter { it.result in setOf("WARNING", "REVIEW", "FAILURE") }
             .map { Finding(requireNotNull(it.result), it.src, it.msg, it.id) })

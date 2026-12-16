@@ -224,8 +224,7 @@ class IssuerTestPlanRunner(
             val fullHaip = System.getenv("OPENID4VCI_CONFORMANCE_PRESET") == "haip-full-issuer"
             waitForIssuerTestCompletion(testId, credentialOfferProviderFor(testModule, offerIds),
                 runningPollLimit = if (fullHaip && testModule in EXPIRY_MODULES) 31 * 60 else 60,
-                rejectLogin = testModule == "fapi2-security-profile-final-user-rejects-authentication" &&
-                    fullHaip)
+                fullPlanModule = testModule.takeIf { fullHaip })
 
             stage = "Read test result"
             val testRunInfo = conformance.getTestRunInfo(testId)
@@ -419,7 +418,7 @@ class IssuerTestPlanRunner(
         testId: String,
         credentialOfferProvider: (suspend () -> String)? = null,
         runningPollLimit: Int = 60,
-        rejectLogin: Boolean = false,
+        fullPlanModule: String? = null,
     ) {
         var counter = 0
         val attemptedBrowserUrls = mutableSetOf<String>()
@@ -436,7 +435,7 @@ class IssuerTestPlanRunner(
             if (
                 testRunInfo.status == "WAITING" &&
                 browserAutomationConfig.enabled &&
-                attemptBrowserAutomation(testId, attemptedBrowserUrls, rejectLogin, shouldLog = counter == 1 || counter % 10 == 0)
+                attemptBrowserAutomation(testId, attemptedBrowserUrls, fullPlanModule, shouldLog = counter == 1 || counter % 10 == 0)
             ) {
                 counter = 0
             }
@@ -524,7 +523,7 @@ class IssuerTestPlanRunner(
     private suspend fun attemptBrowserAutomation(
         testId: String,
         attemptedBrowserUrls: MutableSet<String>,
-        rejectLogin: Boolean,
+        fullPlanModule: String?,
         shouldLog: Boolean,
     ): Boolean {
         val testRun = runCatching { conformance.getTestRun(testId) }
@@ -535,7 +534,9 @@ class IssuerTestPlanRunner(
                 return false
             }
 
-        val interactions = testRun.browserInteractionsForAutomation()
+        val twoVisits = fullPlanModule == "fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds"
+        // This module publishes the same URL twice. A visited URL is not a request for the second visit.
+        val interactions = if (twoVisits) testRun.pendingBrowserInteractions() else testRun.browserInteractionsForAutomation()
         if (interactions.isEmpty()) {
             if (shouldLog) {
                 println(
@@ -558,16 +559,35 @@ class IssuerTestPlanRunner(
                 return false
             }
 
-        attemptedBrowserUrls += interaction.url
+        val action = when {
+            twoVisits && attemptedBrowserUrls.isEmpty() -> IssuerLoginAction.VISIT
+            fullPlanModule == "fapi2-security-profile-final-user-rejects-authentication" -> IssuerLoginAction.DENY
+            else -> IssuerLoginAction.APPROVE
+        }
+        // A visit without consent lets the suite subsequently request the same URL for approval.
+        attemptedBrowserUrls += if (action == IssuerLoginAction.VISIT) "visit:${interaction.url}" else interaction.url
         println("Browser automation enabled; completing conformance browser interaction for test $testId")
 
-        runCatching {
-            conformance.markBrowserUrlVisited(testId, interaction.url)
-        }.onFailure {
-            println("Warning: could not mark conformance browser URL as visited: ${it.compactMessage()}")
+        val prompt = if (fullPlanModule != null) {
+            conformance.getTestLog(testId).singleOrNull { it.isPendingUpload && (it.src?.endsWith("ErrorPage") == true || it.src == "ExpectLoginPage") }
+        } else null
+        suspend fun markVisited() {
+            runCatching {
+                conformance.markBrowserUrlVisited(testId, interaction.url)
+            }.onFailure {
+                println("Warning: could not mark conformance browser URL as visited: ${it.compactMessage()}")
+            }
         }
-
-        browserAutomation.complete(interaction, rejectLogin)
+        if (action != IssuerLoginAction.VISIT) markVisited()
+        val screenshot = browserAutomation.complete(interaction, action, prompt?.let { URI.create(config.issuerUrl) })
+        if (action == IssuerLoginAction.VISIT) markVisited()
+        if (prompt != null && screenshot != null) {
+            require(testId.matches(Regex("[a-zA-Z0-9_-]+")))
+            val directory = java.nio.file.Files.createDirectories(Path.of(System.getenv("HAIP_ISSUER_REPORT_DIR"), "screenshots"))
+            java.nio.file.Files.write(directory.resolve("$testId.png"), screenshot)
+            conformance.uploadImagePlaceholder(testId, requireNotNull(prompt.upload),
+                "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(screenshot))
+        }
 
         return true
     }
