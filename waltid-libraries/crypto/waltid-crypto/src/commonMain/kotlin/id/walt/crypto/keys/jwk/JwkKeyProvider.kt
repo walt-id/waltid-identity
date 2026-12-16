@@ -2,10 +2,12 @@ package id.walt.crypto.keys.jwk
 
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
+import id.walt.webdatafetching.webDataUrlPolicyRevision
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -31,7 +33,9 @@ class JwkKeyProvider(
         val defaultHttpClient: HttpClient by lazy { WebDataFetcher(WebDataFetcherId.JWKS_KEY_PROVIDER).httpClient }
     }
 
-    private var cachedKeys: List<JWKKey>? = null
+    private data class CachedKeySet(val revision: String?, val keys: List<JWKKey>)
+
+    private var cachedKeys: CachedKeySet? = null
     private val mutex = Mutex()
 
     /**
@@ -50,34 +54,24 @@ class JwkKeyProvider(
         }
     }
 
-    /**
-     * Fetches and parses all keys from the JWKS endpoint.
-     * Uses double-checked locking to ensure the keys are only fetched once.
-     *
-     * @return A list of all [JWKKey] objects from the endpoint.
-     */
-    private suspend fun getKeys(): Result<List<JWKKey>> {
-        cachedKeys?.let { return Result.success(it) }
+    private suspend fun getKeys(): Result<List<JWKKey>> = mutex.withLock {
+        val revision = httpClient.webDataUrlPolicyRevision
+        cachedKeys?.takeIf { it.revision == revision }?.let { return Result.success(it.keys) }
 
-        return mutex.withLock {
-            // Double-checked locking pattern
-            cachedKeys?.let { return Result.success(it) }
-
-            val response = runCatching {
-                val document = httpClient.get(jwksUri)
-                check(document.status.isSuccess()) { "JWKS endpoint returned HTTP ${document.status.value}" }
-                document.body<JsonObject>()
-            }.getOrElse { throw IllegalArgumentException("Could not retrieve the JWKS document", it) }
-            val keysArray = response["keys"] as? JsonArray
-                ?: throw IllegalStateException("JWKS response does not contain a 'keys' array.")
-
-            runCatching {
-                val parsedKeys = keysArray.mapNotNull { keyJson ->
-                    JWKKey.importJWK(keyJson.toString()).getOrThrow()
-                }
-                cachedKeys = parsedKeys
-                parsedKeys
-            }
+        val response = try {
+            val document = httpClient.get(jwksUri)
+            check(document.status.isSuccess()) { "JWKS endpoint returned HTTP ${document.status.value}" }
+            document.body<JsonObject>()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            throw IllegalArgumentException("Could not retrieve the JWKS document", cause)
         }
+        val keysArray = response["keys"] as? JsonArray
+            ?: throw IllegalStateException("JWKS response does not contain a 'keys' array.")
+
+        runCatching {
+            keysArray.map { JWKKey.importJWK(it.toString()).getOrThrow() }
+        }.onSuccess { cachedKeys = CachedKeySet(revision, it) }
     }
 }

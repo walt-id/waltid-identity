@@ -79,6 +79,17 @@ class UrlAllowListHttpClientTest {
     )
 
     @Test
+    fun `derived client can disable redirects enabled by its parent`() = runTest {
+        val configuration = WebDataFetchingConfiguration(engine = RequestEngineConfiguration(followRedirects = true))
+        WebDataFetcher.direct("derived-client", configuration).use { parent ->
+            parent.httpClient.config { followRedirects = false }.use { client ->
+                assertEquals(302, client.get("http://127.0.0.1:$port/redirect").status.value)
+                assertEquals(0, targetHits.get())
+            }
+        }
+    }
+
+    @Test
     fun `allows a host on the allow-list`() = runTest {
         val client = WebDataFetcher("url-allow-list-allowed", onlyLoopbackIp()).httpClient
         assertEquals("ok", client.get("http://127.0.0.1:$port/ok").bodyAsText())

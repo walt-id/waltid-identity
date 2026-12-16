@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StatusPolicyEgressGuardTest {
-    private val server = StatusCredentialTestServer()
+    private val server = StatusCredentialTestServer(cacheControl = "max-age=600")
     private val json = Json { ignoreUnknownKeys = true }
 
     @BeforeAll
@@ -71,13 +71,13 @@ class StatusPolicyEgressGuardTest {
     @Test
     fun `refuses a loopback status list`() = runTest {
         PrivateNetworkGuardSettings.allowLoopback = false
-        assertBlocked(verify(validCase()))
+        assertBlocked(verify(validCase(), rewriteBaseUrlTo = "https://localhost:${server.port}"))
     }
 
     @Test
     fun `refuses the cloud metadata address even when loopback is allowed`() = runTest {
         PrivateNetworkGuardSettings.allowLoopback = true
-        assertBlocked(verify(validCase(), rewriteBaseUrlTo = "http://169.254.169.254"))
+        assertBlocked(verify(validCase(), rewriteBaseUrlTo = "https://169.254.169.254"))
     }
 
     @Test
@@ -91,6 +91,6 @@ class StatusPolicyEgressGuardTest {
         val result = verify(validCase())
         val error = result.exceptionOrNull()
         assertTrue(result.isFailure, "status policy must fail when the allow-list refuses the status list host")
-        assertEquals("Status credential download error", error?.message)
+        assertEquals("Status-list destination is blocked", error?.message)
     }
 }

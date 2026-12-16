@@ -26,6 +26,7 @@ import id.walt.policies2.vc.policies.status.runStatusCheck
 import id.walt.policies2.vc.policies.status.signature.PidRevocationServiceAuthorizer
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.webdatafetching.config.url.UrlNotAllowedException
 import id.walt.webdatafetching.ssrf.BlockedAddressException
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.network.sockets.ConnectTimeoutException
@@ -99,17 +100,7 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
             requiresJwt -> fetcher.fetch(entry.uri, StatusListRepresentation.TOKEN_JWT)
             effectiveProfile != null -> fetcher.fetch(entry.uri, effectiveProfile)
             else -> fetcher.fetch(entry.uri)
-        }
-            .getOrElse { cause ->
-                val message = when (cause) {
-                    is CancellationException -> throw cause
-                    is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException -> "Status-list request timed out"
-                    is BlockedAddressException -> "Status-list destination is blocked"
-                    is StatusListHttpException -> "Status-list endpoint returned unexpected status: ${cause.status}"
-                    else -> "Status credential download error"
-                }
-                throw StatusRetrievalError(message)
-            }
+        }.getOrElse { throw it.asStatusRetrievalError() }
 
         // A freshly served list may become valid during retrieval. Check at full precision after fetching it.
         val evaluatedAt = now()
@@ -155,4 +146,18 @@ internal fun StatusPolicyAttribute.requireAllowed(value: UInt) {
     if (value !in allowedValues) {
         throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
     }
+}
+
+internal fun Throwable.asStatusRetrievalError(): StatusRetrievalError {
+    for (cause in generateSequence(this) { it.cause }) {
+        when (cause) {
+            is CancellationException -> throw cause
+            is CredentialStatusException -> return StatusRetrievalError(cause.reason.code)
+            is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException ->
+                return StatusRetrievalError("Status-list request timed out")
+            is BlockedAddressException, is UrlNotAllowedException -> return StatusRetrievalError("Status-list destination is blocked")
+            is StatusListHttpException -> return StatusRetrievalError("Status-list endpoint returned unexpected status: ${cause.status}")
+        }
+    }
+    return StatusRetrievalError("Status credential download error")
 }

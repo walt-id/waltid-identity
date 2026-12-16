@@ -7,6 +7,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttpConfig
+import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.HttpRequestBuilder
@@ -144,7 +146,6 @@ actual fun HttpClientConfig<*>.installPrivateNetworkGuard() = installPrivateNetw
 internal actual fun HttpClientConfig<*>.installPrivateNetworkGuard(directConnection: Boolean, urlPolicy: () -> UrlConfiguration?) {
     // OkHttp connects to the addresses its Dns returns. The engine type is not visible on HttpClientConfig<*>,
     // so this is a no-op for every other engine, which keeps the pre-connect check below.
-    val clientFollowsRedirects = this
     engine {
         if (this is OkHttpConfig) dns = ConnectTimeDns
     }
@@ -155,7 +156,7 @@ internal actual fun HttpClientConfig<*>.installPrivateNetworkGuard(directConnect
             requireAllowedTarget(initialUrl)
             var call = proceed(request)
             val method = request.method
-            if (!clientFollowsRedirects.followRedirects || (method != HttpMethod.Get && method != HttpMethod.Head)) {
+            if (client.pluginOrNull(HttpRedirect) == null || (method != HttpMethod.Get && method != HttpMethod.Head)) {
                 return@on call
             }
             var currentRequest = request

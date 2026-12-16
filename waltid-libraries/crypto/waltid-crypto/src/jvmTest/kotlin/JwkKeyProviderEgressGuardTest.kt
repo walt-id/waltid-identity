@@ -1,3 +1,9 @@
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.java.Java
+import io.ktor.client.plugins.defaultRequest
+import kotlinx.coroutines.CancellationException
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import com.sun.net.httpserver.HttpServer
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
@@ -60,6 +66,16 @@ class JwkKeyProviderEgressGuardTest {
     }
 
     @Test
+    fun `caller-supplied clients propagate cancellation`() = runTest {
+        val cancellation = CancellationException("cancelled by caller")
+        HttpClient(Java) { defaultRequest { throw cancellation } }.use { client ->
+            val provider = JwkKeyProvider(jwksUri, client)
+            assertSame(cancellation, assertFailsWith<CancellationException> { provider.getKey(kid) })
+            assertEquals(0, hits.get())
+        }
+    }
+
+    @Test
     fun `fetches the JWKS when loopback is allowed`() = runTest {
         PrivateNetworkGuardSettings.allowLoopback = true
         val key = JwkKeyProvider(jwksUri).getKey(kid).getOrThrow()
@@ -96,15 +112,17 @@ class JwkKeyProviderEgressGuardTest {
     @Test
     fun `honours the URL allow-list configured for the JWKS fetcher`() = runTest {
         PrivateNetworkGuardSettings.allowLoopback = true
+        val provider = JwkKeyProvider(jwksUri)
+        assertEquals(kid, provider.getKey(kid).getOrThrow().getKeyId())
         WebDataFetcherManager.appendConfiguration(
             WebDataFetcherId.JWKS_KEY_PROVIDER.name,
             WebDataFetchingConfiguration(url = UrlConfiguration(hosts = AllowList(blacklist = listOf("127.0.0.1")))),
         )
-        val error = runCatching { JwkKeyProvider(jwksUri).getKey(kid) }.exceptionOrNull()
+        val error = runCatching { provider.getKey(kid) }.exceptionOrNull()
         assertTrue(
             generateSequence(error) { it.cause }.any { it is IllegalArgumentException && it.message == "Host is not allowed: 127.0.0.1" },
             "expected the allow-list to refuse the host, got: $error",
         )
-        assertEquals(0, hits.get(), "a refused host must not be requested")
+        assertEquals(1, hits.get(), "the policy change must reject the cached keys before sending another request")
     }
 }

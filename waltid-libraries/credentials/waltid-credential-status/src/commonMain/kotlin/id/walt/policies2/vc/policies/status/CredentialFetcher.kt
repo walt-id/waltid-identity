@@ -6,6 +6,7 @@ import id.walt.credentials.status.StatusRequestBoundary
 import id.walt.credentials.status.readBoundedStatusBytes
 import id.walt.credentials.status.requireStatusEndpoint
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
+import id.walt.webdatafetching.webDataUrlPolicyRevision
 import id.walt.credentials.status.StatusProtocol
 import id.walt.credentials.status.StatusListRequest
 import id.walt.credentials.status.StatusListRepresentation
@@ -97,7 +98,8 @@ class CredentialFetcher(
         requireStatusEndpoint(url, allowLocalHttp =
             PrivateNetworkGuardSettings.allowLoopbackExplicit && PrivateNetworkGuardSettings.allowLoopback)
         val request = StatusListRequest(url, representation)
-        cached(request)?.let { cached ->
+        val policyRevision = client.webDataUrlPolicyRevision
+        cached(request, policyRevision)?.let { cached ->
             logger.debug { "Using cached status list" }
             return@runStatusCheck cached
         }
@@ -121,6 +123,7 @@ class CredentialFetcher(
             }
             remember(
                 request = request,
+                policyRevision = policyRevision,
                 content = content,
                 byteSize = bytes.size,
                 cacheControlValues = response.headers.getAll(HttpHeaders.CacheControl).orEmpty(),
@@ -133,9 +136,9 @@ class CredentialFetcher(
 
     override fun close() = client.close()
 
-    private suspend fun cached(request: StatusListRequest): StatusListContent? = mutex.withLock {
+    private suspend fun cached(request: StatusListRequest, policyRevision: String?): StatusListContent? = mutex.withLock {
         val entry = cache[request] ?: return null
-        if (now() < entry.expiresAt) {
+        if (now() < entry.expiresAt && entry.policyRevision == policyRevision) {
             entry.content
         } else {
             cache.remove(request)
@@ -145,6 +148,7 @@ class CredentialFetcher(
 
     private suspend fun remember(
         request: StatusListRequest,
+        policyRevision: String?,
         content: StatusListContent,
         byteSize: Int,
         cacheControlValues: List<String>,
@@ -161,7 +165,7 @@ class CredentialFetcher(
         ) ?: return
         mutex.withLock {
             cache.entries.removeAll { it.value.expiresAt <= currentTime }
-            cache[request] = CachedStatusList(content, expiresAt, byteSize)
+            cache[request] = CachedStatusList(content, expiresAt, byteSize, policyRevision)
             while (cache.size > limits.maxCachedLists || cache.values.sumOf { it.byteSize } > limits.maxCachedBytes) {
                 val oldest = cache.minBy { it.value.expiresAt }
                 cache.remove(oldest.key)
@@ -173,6 +177,7 @@ class CredentialFetcher(
         val content: StatusListContent,
         val expiresAt: Instant,
         val byteSize: Int,
+        val policyRevision: String?,
     )
 }
 

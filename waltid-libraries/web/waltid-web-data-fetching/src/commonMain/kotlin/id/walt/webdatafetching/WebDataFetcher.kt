@@ -13,8 +13,15 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.util.AttributeKey
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
+
+private val UrlPolicyRevision = AttributeKey<() -> String>("WebDataFetcherUrlPolicyRevision")
+
+/** Identifies the URL rules that apply to managed requests, for consumers that cache their responses. */
+val HttpClient.webDataUrlPolicyRevision: String?
+    get() = attributes.getOrNull(UrlPolicyRevision)?.invoke()
 
 class WebDataFetcher private constructor(
     private val id: String,
@@ -47,6 +54,9 @@ class WebDataFetcher private constructor(
                 dataFetcherConfiguration
             }
             configuration.applyConfigurationToHttpClient(this)
+            install(UrlPolicyRevision.name) {
+                attributes.put(UrlPolicyRevision) { urlPolicyRevision }
+            }
             installPrivateNetworkGuard(directConnection, ::currentUrlPolicy)
             install(ContentNegotiation) { json() }
         }
