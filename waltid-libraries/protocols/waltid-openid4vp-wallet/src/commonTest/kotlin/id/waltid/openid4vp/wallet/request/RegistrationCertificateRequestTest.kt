@@ -1,9 +1,15 @@
 package id.waltid.openid4vp.wallet.request
 
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.credentials.status.CheckFailure
+import id.walt.credentials.status.CredentialStatusException
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.crypto2.jose.CompactJws
+import id.waltid.openid4vp.wallet.DcApiWallet
+import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
@@ -58,16 +64,17 @@ class RegistrationCertificateRequestTest {
             "status" to buildJsonObject { put("status_list", buildJsonObject { put("idx", 0); put("uri", "https://registrar.example/status") }) },
         ))
         val certificate = RegistrationCertificate.generate(registryValues, fixture.key, listOf(fixture.leaf.encodedDer.toByteArray().encodeToBase64()))
-        suspend fun request(requested: DcqlQuery = query, token: String? = certificate, ids: JsonArray? = null): String = requester.signJws(
+        suspend fun request(requested: DcqlQuery = query, token: String? = certificate, ids: JsonArray? = null, additionalToken: String? = null, dcApi: Boolean = false): String = requester.signJws(
             buildJsonObject {
-                put("client_id", "verifier"); put("response_type", "vp_token"); put("response_mode", "direct_post")
+                put("client_id", "verifier"); put("response_type", "vp_token"); put("response_mode", if (dcApi) "dc_api" else "direct_post")
                 put("response_uri", "https://verifier.example/response"); put("nonce", "nonce")
                 put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE); put("iat", Clock.System.now().epochSeconds)
                 put("dcql_query", Json.encodeToJsonElement(DcqlQuery.serializer(), requested))
-                if (token != null) put("verifier_info", JsonArray(listOf(buildJsonObject {
-                    put("format", "registration_cert"); put("data", token)
+                if (dcApi) put("expected_origins", JsonArray(listOf(JsonPrimitive("https://verifier.example"))))
+                if (token != null) put("verifier_info", JsonArray(listOfNotNull(token, additionalToken).map { registration -> buildJsonObject {
+                    put("format", "registration_cert"); put("data", registration)
                     ids?.let { put("credential_ids", it) }
-                })))
+                } }))
             }.toString().encodeToByteArray(),
             mapOf("typ" to JsonPrimitive("oauth-authz-req+jwt"), "kid" to JsonPrimitive("request-key")),
         )
@@ -100,10 +107,51 @@ class RegistrationCertificateRequestTest {
         AuthorizationRequestResolver.resolveInlineRequestObject(request(token = null), trust.copy(registrationCertificates = null))
         assertEquals(3, statusChecks)
         val twoQueries = query.copy(credentials = query.credentials + query.credentials.single().copy(id = "other"))
+        val beforeCoverageFailure = statusChecks
         assertFailsWith<IllegalArgumentException> {
             AuthorizationRequestResolver.resolveInlineRequestObject(
                 request(twoQueries, ids = JsonArray(listOf(JsonPrimitive("pid")))), trust,
             )
+        }
+        assertEquals(beforeCoverageFailure, statusChecks)
+        assertFailsWith<IllegalArgumentException> {
+            AuthorizationRequestResolver.resolveInlineRequestObject(request(additionalToken = "invalid"), trust)
+        }
+        assertEquals(beforeCoverageFailure, statusChecks)
+        val signedDc = request(dcApi = true)
+        assertFailsWith<IllegalArgumentException> {
+            DcApiWallet.resolveRequest(DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value,
+                buildJsonObject { put("request", signedDc) }, "https://different.example", trust)
+        }
+        assertEquals(beforeCoverageFailure, statusChecks)
+        DcApiWallet.resolveRequest(DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value,
+            buildJsonObject { put("request", signedDc) }, "https://verifier.example", trust)
+        AuthorizationRequestResolver.resolveInlineRequestObject(request(token = certificate.encodeToByteArray().encodeToBase64Url()), trust)
+        val beforeInvalidWrapping = statusChecks
+        for (invalid in listOf("not!base64", "not-a-jwt".encodeToByteArray().encodeToBase64Url(),
+            certificate.split('.').let { parts -> parts[0] + "." + parts[1] + "." +
+                parts[2].take(5) + (if (parts[2][5] == 'A') 'B' else 'A') + parts[2].drop(6) }
+                .encodeToByteArray().encodeToBase64Url())) {
+            assertFailsWith<IllegalArgumentException> { AuthorizationRequestResolver.resolveInlineRequestObject(request(token = invalid), trust) }
+        }
+        assertEquals(beforeInvalidWrapping, statusChecks)
+        val unsignedData = Json.parseToJsonElement(CompactJws.decodeUnverified(signedDc).payload.decodeToString()) as JsonObject
+        DcApiWallet.resolveRequest(DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED.value,
+            JsonObject(unsignedData - "verifier_info"), "https://verifier.example", trust)
+        assertFailsWith<IllegalArgumentException> {
+            DcApiWallet.resolveRequest(DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED.value,
+                unsignedData, "https://verifier.example", trust)
+        }
+        assertEquals(beforeInvalidWrapping, statusChecks)
+        val temporary = trust.copy(registrationCertificates = trust.registrationCertificates!!.copy(
+            checkStatus = { throw CredentialStatusException(CheckFailure.Reason.TRANSPORT) },
+        ))
+        assertEquals(503, assertFailsWith<RegistrationStatusUnavailableException> {
+            AuthorizationRequestResolver.resolveInlineRequestObject(good, temporary)
+        }.status)
+        for (failure in listOf(IllegalArgumentException("revoked"), IllegalStateException("invalid list"))) {
+            val invalid = trust.copy(registrationCertificates = trust.registrationCertificates!!.copy(checkStatus = { throw failure }))
+            assertFailsWith<IllegalArgumentException> { AuthorizationRequestResolver.resolveInlineRequestObject(good, invalid) }
         }
         AuthorizationRequestResolver.resolveInlineRequestObject(request(twoQueries), trust)
     }
