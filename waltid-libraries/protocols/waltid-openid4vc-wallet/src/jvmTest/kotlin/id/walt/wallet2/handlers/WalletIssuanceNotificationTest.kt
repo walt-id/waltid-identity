@@ -137,7 +137,11 @@ class WalletIssuanceNotificationTest {
         val event = history.events.values.single()
         assertEquals(HistoryOutcome.Completed, event.facts.outcome)
         assertEquals(result.credentialIds, event.links.credentialIds)
-        assertTrue(event.facts.issuance?.offered.orEmpty().isEmpty())
+        val issuance = assertNotNull(event.facts.issuance)
+        assertEquals(ISSUER, issuance.issuer)
+        assertEquals(false, issuance.issuerMetadataSigned)
+        assertTrue(issuance.offered.isEmpty())
+        assertEquals(1, (client.engine as MockEngine).requestHistory.count { it.url.toString() == "$ISSUER/.well-known/openid-credential-issuer" })
     }
 
     @Test

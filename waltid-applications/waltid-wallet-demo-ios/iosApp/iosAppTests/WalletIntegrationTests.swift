@@ -45,7 +45,7 @@ final class WalletIntegrationTests: XCTestCase {
             phase = "commit visitor pass"
             let receipt = try await review.restore(itemIDs: Set(review.items.map(\.id)), restoreHistory: true)
             XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
-            XCTAssertEqual(receipt.history?.added, 1)
+            XCTAssertEqual(receipt.history?.added, review.historyCount)
             XCTAssertEqual(receipt.history?.suppressed, 0)
             XCTAssertTrue(receipt.items.contains { $0.item.credentialType == transferable.credentialType && $0.disposition == .restored })
             guard case .visitIssuer(let visit) = try await receipt.nextReissuance() else {

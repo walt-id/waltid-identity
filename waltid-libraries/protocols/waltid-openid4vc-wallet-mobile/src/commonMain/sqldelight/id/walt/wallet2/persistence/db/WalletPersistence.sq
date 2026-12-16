@@ -275,14 +275,6 @@ walletHistoryWindow:
 SELECT sequence, id, record, imported, local_links, authentication FROM migration_history
 WHERE sequence < :before_sequence ORDER BY sequence DESC LIMIT :page_size;
 
-CREATE TABLE wallet_history_purge (digest TEXT NOT NULL PRIMARY KEY);
-
-walletHistoryWasPurged:
-SELECT EXISTS(SELECT 1 FROM wallet_history_purge WHERE digest = ?);
-
-rememberPurgedWalletHistory:
-INSERT OR IGNORE INTO wallet_history_purge(digest) VALUES (?);
-
 walletHistoryEntry:
 SELECT sequence, id, record, imported, local_links, authentication FROM migration_history WHERE id = ?;
 
@@ -314,9 +306,6 @@ SELECT EXISTS(SELECT 1 FROM wallet_history_purge WHERE digest = ?);
 
 rememberPurgedWalletHistory:
 INSERT OR IGNORE INTO wallet_history_purge(digest) VALUES (?);
-
-migrationHistoryIds:
-SELECT id FROM migration_history ORDER BY rowid LIMIT 128 OFFSET ?;
 
 purgeMigrationHistory:
 DELETE FROM migration_history;

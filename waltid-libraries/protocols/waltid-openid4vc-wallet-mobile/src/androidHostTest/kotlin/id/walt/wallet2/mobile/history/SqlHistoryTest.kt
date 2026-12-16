@@ -27,8 +27,8 @@ class SqlHistoryTest {
         {"transactionIdentifier":"source-id","time":"2025-07-29T09:11:20","transactionType":"Presentation",
          "transactionResult":"Completed","interactingPartyIdentifier":{"type":"example","identifier":"org42"},
          "interactingPartyType":"ServiceProvider","interactingPartyName":"Example City",
-         "interactingPartyContact":["qa@example.invalid"],"isIntermediary":false,
-         "registrarURL":"https://example.invalid/r","purpose":"Age check","privacyPolicy":{"policyURI":"https://example.invalid/"},
+         "interactingPartyContact":["AT","qa@example.invalid"],"isIntermediary":false,
+         "registrarURL":"https://example.invalid/r","purpose":"Age check","privacyPolicy":{"type":"http://data.europa.eu/eudi/policy/privacy-statement","policyURI":"https://example.invalid/"},
          "dpaName":"Example authority","dpaCountry":"AT","dpaContact":["authority@example.invalid"],
          "listOfClaimsRequested":[{"credentialIdentifier":"urn:example:id","claims":["age_over_18"]}],
          "listOfClaimsPresented":[{"credentialIdentifier":"urn:example:id","claims":["age_over_18"]}]}

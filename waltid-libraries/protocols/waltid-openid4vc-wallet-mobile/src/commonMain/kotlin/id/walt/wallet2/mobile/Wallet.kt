@@ -202,7 +202,10 @@ public class Wallet internal constructor(
     /** Reviews the wallet inventory before the holder chooses which credential values may leave the wallet. */
     public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { retainedHistory.integrityChecked { migration.reviewExport(this) } }
 
-    /** Exports only the holder's transaction log as the encrypted TS10 section 4.1 array. */
+    /**
+     * Exports only the transaction log as an encrypted TS10 section 4.1 array.
+     * The [passphrase] must encode to 16–128 UTF-8 bytes.
+     */
     public suspend fun exportTransactionLog(passphrase: CharArray, destination: Sink): Unit =
         lifecycle.use { retainedHistory.integrityChecked { migration.exportHistory(passphrase, destination) } }
 
