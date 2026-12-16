@@ -50,7 +50,9 @@ class WalletReceiptTest {
         val alias = HistoryClaim("PID", listOf("given_name"))
         val completed = record.copy(result = "Completed", facts = HistoryFacts(HistoryOutcome.Completed,
             requested = listOf(given, alias), constructed = listOf(given), disclosed = listOf(given)))
-        val rows = completed.details().sections.single().rows
+        val sections = completed.details().sections
+        assertEquals("private-card-id", sections.single { it.kind == HistorySection.Kind.Credentials }.rows.single().linkId)
+        val rows = sections.single { it.kind == HistorySection.Kind.Claims }.rows
         assertEquals(listOf("Shared", "Not shared"), rows.map { it.value })
         assertTrue("givenName" in rows.first().label && "given_name" in rows.last().label)
         assertEquals(rows, WalletReceiptSigner.sign(completed, signer).review().detail.sections.single().rows)

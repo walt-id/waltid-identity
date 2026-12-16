@@ -298,7 +298,7 @@ struct ActiveRequestHistory: View {
                 HistoryNavigation(wallet: wallet, viewModel: viewModel, root: id,
                                    removed: { _ in close() }, close: close, activeRequest: true, path: $path)
             } else if failed {
-                Text("Transaction history is unavailable.").toolbar { Button("Close", action: close) }
+                Text("Transaction history is unavailable.").historyHeader("Transaction details", close: close)
             } else { ProgressView() }
         }.task {
             do { wallet = try await viewModel.migrationWallet() } catch { failed = true }
@@ -407,12 +407,12 @@ private struct HistoryEventScreen: View {
         WalletReviewScaffold(showsActions: receipt != nil) {
             if let message { Text(message).foregroundStyle(.red) }
             if let receipt {
-                HistoryReviewContent(detail: receipt.review.detail, receipt: true)
+                HistoryReviewContent(detail: receipt.review.detail, provenance: nil)
                 DisclosureGroup("Show signed data") { Text(receipt.review.signedJSON).font(.caption.monospaced()) }
                     .accessibilityIdentifier("history.signedData")
             } else if let record {
                 let links = record.entry.links
-                HistoryReviewContent(detail: record.detail, imported: record.entry.provenance == .imported,
+                HistoryReviewContent(detail: record.detail, provenance: record.entry.provenance,
                                      availableCopies: availableCopies, pending: links.pendingIDs, open: open)
                 if let related = links.relatedID, related != id, related != parent, !path.contains(.event(related)) {
                     WalletNavigationRow("View related transaction") { open(.event(related)) }
@@ -501,13 +501,8 @@ private let historyDeletionWarning = "You may lose evidence needed for a complai
 
 extension View {
     func historyHeader(_ title: String, close: (() -> Void)?, busy: Bool = false) -> some View {
-        navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if let close {
-                    Button("Close", action: close).disabled(busy).accessibilityIdentifier("history.back")
-                }
-            }
-        }
+        navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .walletFlowToolbar(onBack: close, backEnabled: !busy, closeLabel: "Close", identifier: "history.back")
     }
 }
 
@@ -530,8 +525,7 @@ struct HistoryActions: View {
 
 struct HistoryReviewContent: View {
     let detail: WalletHistoryDetail.Content
-    var receipt = false
-    var imported = false
+    let provenance: WalletHistoryProvenance?
     var availableCopies: Set<String>?
     var pending: [String] = []
     var open: (HistoryTarget) -> Void = { _ in }
@@ -541,11 +535,11 @@ struct HistoryReviewContent: View {
         Text(detail.outcome).font(.title2.bold())
         if let time = detail.time {
             if let instant = WalletInstant.parseTimestamp(time) {
-                WalletInstantText(receipt ? instant : instant.wholeSeconds, font: .caption)
+                WalletInstantText(provenance == nil ? instant : instant.wholeSeconds, font: .caption)
                     .foregroundStyle(.secondary)
             } else { Text("\(time) · offset unknown").font(.caption).foregroundStyle(.secondary) }
         }
-        if receipt || imported { Text(detail.source).font(.caption).foregroundStyle(.secondary) }
+        if provenance != .wallet { Text(detail.source).font(.caption).foregroundStyle(.secondary) }
         if let party = detail.identity {
             let identity = MetadataIdentityView(display: nil, fallbackName: party.name, supportingText: party.assurance)
             if party.rows.isEmpty {

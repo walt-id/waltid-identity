@@ -4,7 +4,9 @@
     "title": "Sharing details", "time": "2026-11-20T12:00:09.234567Z", "outcome": "Identity details shared", "source": "Recorded by this wallet", "reportable": true,
     "identity": {"role":"Relying party","name":"Cedar Bank","assurance":"Verified at the time","rows":[
       {"label":"Registered identifier","value":"CB-01"},{"label":"Member State","value":"AT"},{"label":"Certificate SHA-256","value":"00"}]},
-    "sections": [{"kind":"Claims","title":"Identity card","rows":[{"label":"Age over 18","value":"Shared"},{"label":"Birth date","value":"Not shared"}]}]
+    "sections": [
+      {"kind":"Credentials","title":"Credentials","rows":[{"label":"Credential","value":"Selected for sharing","linkId":"saved"}]},
+      {"kind":"Claims","title":"Identity card","rows":[{"label":"Age over 18","value":"Shared"},{"label":"Birth date","value":"Not shared"}]}]
   },
   "history.issuance": {
     "title": "Issuance details", "time": "2026-11-20T12:00:00Z", "outcome": "Issuance pending", "source": "Recorded by this wallet", "reportable": false,

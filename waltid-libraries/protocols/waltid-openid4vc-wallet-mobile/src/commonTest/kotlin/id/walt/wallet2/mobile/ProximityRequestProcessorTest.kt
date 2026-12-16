@@ -1524,7 +1524,10 @@ class ProximityRequestProcessorTest {
             assertEquals(0u, first.status)
             val returned = first.documents!!.single().issuerSigned.namespaces!!.getValue("org.iso.18013.5.1").entries
             assertEquals(setOf("given_name", "family_name"), returned.map { it.value.elementIdentifier }.toSet())
-            val transactions = fixture.observed.groupBy { it.id }.values.map { it.last().facts }
+            val events = fixture.observed.associateBy { it.id }.values
+            assertTrue(events.first().links.matches(fixture.wallet.findCredential("mdl-1")!!))
+            assertTrue(events.last().links.credentialIds.isEmpty())
+            val transactions = events.map { it.facts }
             assertEquals(2, transactions.size)
             assertEquals(returned.map { it.value.elementIdentifier }.toSet(),
                 transactions.first().disclosed.map { it.path.last() }.toSet())

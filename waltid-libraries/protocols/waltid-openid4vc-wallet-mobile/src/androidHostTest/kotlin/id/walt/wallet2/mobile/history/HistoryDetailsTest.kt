@@ -119,7 +119,8 @@ class HistoryDetailsTest {
 
     @Test
     fun issuanceRowsIdentifyOnlyTheCopiesOfEachConfiguration() {
-        val issue = HistoryIssuance(offered = listOf("PID", "Badge"), copiesRequested = 3, copiesSaved = 2)
+        val issue = HistoryIssuance(offered = listOf("PID", "Badge"), selectedCopies = mapOf("PID" to 2, "Badge" to 1),
+            copiesRequested = 3, copiesSaved = 2)
         val mixed = HistoryEntry("event", null, "CredentialIssuance", "NotCompleted", HistoryProvenance.Wallet,
             HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance, issuance = issue),
             HistoryLinks(credentialIds = listOf("p1", "b"), pendingIds = listOf("p2"),
@@ -129,6 +130,13 @@ class HistoryDetailsTest {
             HistoryDetailRow("PID", "Pending issuance · 2 of 2", "p2"),
             HistoryDetailRow("Badge", "Saved", "b"),
         ), mixed.details().sections.single().rows)
+        val partial = mixed.copy(facts = HistoryFacts(HistoryOutcome.Failed, issuance = issue),
+            links = mixed.links.copy(pendingIds = emptyList()))
+        assertEquals(listOf(
+            HistoryDetailRow("PID", "Selected × 2"),
+            HistoryDetailRow("PID", "Saved", "p1"),
+            HistoryDetailRow("Badge", "Saved", "b"),
+        ), partial.details().sections.first().rows)
         val imported = mixed.copy(provenance = HistoryProvenance.Imported).details()
         assertTrue(imported.sections.flatMap { it.rows }.all { it.linkId == null })
         assertEquals(listOf("3", "2"), imported.sections.last().rows.map { it.value })

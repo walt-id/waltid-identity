@@ -4,6 +4,7 @@ import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.models.CredentialFormat
 import id.walt.mdoc.parser.MdocParser
 import id.walt.sdjwt.SDJwt
+import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.consent.PaymentConsent
 import id.walt.wallet2.consent.PaymentFieldPlacement
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
@@ -20,14 +21,13 @@ internal val paymentHistoryLabels = mapOf(
     "recurrence.mit_options.initial_amount" to "Initial amount", "recurrence.mit_options.amount_variable" to "Variable amount",
 )
 
-internal fun WalletHistoryEvent.withApprovedPayment(consent: PaymentConsent?): WalletHistoryEvent {
-    if (consent == null) return this
-    val terms = consent.fields.mapNotNull { field ->
+internal fun WalletHistoryEvent.withReview(consent: PaymentConsent?, selected: Collection<StoredCredential>): WalletHistoryEvent {
+    val terms = consent?.fields.orEmpty().mapNotNull { field ->
         val name = field.path.joinToString(".")
         if (name in paymentHistoryLabels && field.placement != PaymentFieldPlacement.OMITTED &&
             field.value.length in 1..256 && field.value.none(Char::isISOControl)) name to field.value else null
     }.toMap()
-    return copy(facts = facts.copy(approvedPayment = terms))
+    return copy(facts = facts.copy(approvedPayment = terms), links = links.withCredentials(selected.toList()))
 }
 
 internal fun presentationAttempt(request: ResolvedAuthorizationRequest?) = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(
