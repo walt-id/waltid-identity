@@ -161,7 +161,8 @@ class Issuer2PARRouteTest {
     fun `authorize without PAR authenticates before sending the direct error and original state`() {
         val callback = "https://wallet.example/callback"
         val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf("test-client" to callback))
-        testParApplication(serviceConfig = config) { client ->
+        val sessions = TestIssuanceSessionRepository()
+        testParApplication(serviceConfig = config, issuanceSessionRepository = sessions) { client ->
             suspend fun authorize(
                 clientId: String = "test-client",
                 uri: String = callback,
@@ -186,6 +187,7 @@ class Issuer2PARRouteTest {
             authorize { parameter("redirect_uri", callback) }.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
             authorize { parameter("request_uri", "") }.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
             authorize { parameter("request", "unverified") }.assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            assertTrue(sessions.list().isEmpty())
         }
     }
 
@@ -719,6 +721,45 @@ class Issuer2PARRouteTest {
     }
 
     @Test
+    fun `removing a registration during external login prevents the error redirect`() {
+        val callback = "https://wallet.example/cb"
+        val registrations = mutableMapOf("test-client" to callback)
+        testParApplication(requiredParConfig().copy(registeredParErrorCallbacks = registrations)) { client ->
+            val response = client.get("/openid4vci/authorize") {
+                parameter("client_id", "test-client")
+                parameter("redirect_uri", callback)
+            }
+            val upstream = client.beginErrorLogin(response)
+            registrations.clear()
+            client.finishErrorLogin(upstream).assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+            registrations["test-client"] = callback
+            client.finishErrorLogin(upstream).assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+        }
+    }
+
+    @Test
+    fun `abandoned error login expires before callback and cannot start issuance`() = testApplication {
+        val time = kotlin.time.TestTimeSource()
+        val logins = AuthorizationErrorLoginStore(InMemoryPersistence("errors", 300.seconds, time))
+        val sessions = TestIssuanceSessionRepository()
+        val callback = "https://wallet.example/cb"
+        val config = requiredParConfig().copy(registeredParErrorCallbacks = mapOf("test-client" to callback))
+        LocalOAuthIdentityProvider().use { idp ->
+            HttpClient().use { upstream ->
+                val client = createParTestClient(config, sessions, login = idp.baseUrl, upstream = upstream, errorLogins = logins)
+                val response = client.get("/openid4vci/authorize") {
+                    parameter("client_id", "test-client")
+                    parameter("redirect_uri", callback)
+                }
+                val challenge = client.beginErrorLogin(response)
+                time += 301.seconds
+                client.finishErrorLogin(challenge).assertLocalAuthorizationError(OAuthErrorCodes.INVALID_REQUEST)
+                assertTrue(sessions.list().isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun `missing external login keeps registered error local`() = testApplication {
         val callback = "https://wallet.example/callback"
         val client = createParTestClient(
@@ -740,8 +781,9 @@ class Issuer2PARRouteTest {
             test(createParTestClient(serviceConfig, issuanceSessionRepository, parRepository))
         } else LocalOAuthIdentityProvider().use { idp ->
             HttpClient().use { upstream ->
-                test(createParTestClient(serviceConfig, issuanceSessionRepository, parRepository,
-                    login = idp.baseUrl, upstream = upstream))
+                test(createParTestClient(
+                    serviceConfig, issuanceSessionRepository, parRepository, login = idp.baseUrl, upstream = upstream,
+                ))
             }
         }
     }
@@ -753,6 +795,9 @@ class Issuer2PARRouteTest {
         proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
         login: String? = null,
         upstream: HttpClient? = null,
+        errorLogins: AuthorizationErrorLoginStore? = login?.let {
+            AuthorizationErrorLoginStore(InMemoryPersistence("errors", 300.seconds))
+        },
     ): HttpClient {
         application {
             configureMonitoring()
@@ -776,7 +821,7 @@ class Issuer2PARRouteTest {
                     issuanceSessionRepository = issuanceSessionRepository,
                     parRepository = parRepository,
                     proofReplayRepository = proofReplayRepository,
-                    errorLogins = login?.let { AuthorizationErrorLoginStore(InMemoryPersistence("errors", 300.seconds)) },
+                    errorLogins = errorLogins,
                 ).register(this)
             }
         }

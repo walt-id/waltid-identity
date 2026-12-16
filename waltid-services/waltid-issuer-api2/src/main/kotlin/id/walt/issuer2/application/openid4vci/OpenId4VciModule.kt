@@ -196,7 +196,7 @@ data class OpenId4VciModule(
             } ?: JwtRefreshTokenVerifier(verificationKeyResolver)
             val attestationTrustEvaluator = createAttestationTrustEvaluator(config)
             val pkceServiceConfig = PkceServiceConfig(requirePkce = { config.requirePkce })
-            val registeredParErrorCallbacks = config.registeredParErrorCallbacks.toMap()
+            val validatedCallbacks = config.registeredParErrorCallbacks.toMap()
             val provider = buildOAuth2Provider(
                 OAuth2ProviderConfig(
 
@@ -226,7 +226,10 @@ data class OpenId4VciModule(
                     pushedAuthorizationConfig = PushedAuthorizationConfig(
                         repository = parRepository,
                         registeredRedirectUriResolver = { clientId ->
-                            registeredParErrorCallbacks[clientId]?.let { RegisteredRedirectUri(it, config.openId4VciBaseUrl()) }
+                            // A revoked registration must stop working even during an existing error login.
+                            validatedCallbacks[clientId]
+                                ?.takeIf { it == config.registeredParErrorCallbacks[clientId] }
+                                ?.let { RegisteredRedirectUri(it, config.openId4VciBaseUrl()) }
                         },
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
