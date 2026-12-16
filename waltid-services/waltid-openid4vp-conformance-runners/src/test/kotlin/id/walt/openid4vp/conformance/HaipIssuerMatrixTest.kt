@@ -7,6 +7,8 @@ import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.M
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.IssuerVariantModuleRunResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.deriveIssuerCredentialProfileId
 import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
+import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
+import id.walt.openid4vp.conformance.testplans.runner.pendingBrowserInteractions
 import id.walt.openid4vp.conformance.testplans.runner.activeIssuerExpirySeconds
 import id.walt.openid4vp.conformance.testplans.runner.req.CredentialOfferAuthMethod
 import kotlinx.serialization.json.*
@@ -65,6 +67,16 @@ class HaipIssuerMatrixTest {
     }
 
     @Test
+    fun fullPlanBrowserConsumesOnlyTheOccurrencesStillOnTheSuiteQueue() {
+        val url = JsonPrimitive("https://localhost/authorize")
+        val visited = TestRunResult.Browser(showQrCode = false, visited = listOf(url))
+        val now = kotlin.time.Clock.System.now()
+        val state = TestRunResult("id", "module", now, now, TestRunResult.Owner("issuer", "owner"), visited, buildJsonObject {})
+        assertTrue(state.pendingBrowserInteractions().isEmpty())
+        assertEquals(url.content, state.copy(browser = visited.copy(urls = listOf(url))).pendingBrowserInteractions().single().url)
+    }
+
+    @Test
     fun expiryWaitExtendsTheBrowserTimeoutOnlyWhileTheSuiteTimerIsRunning() {
         val pause = TestLogEntry(src = "WaitForExpiry", result = "SUCCESS", msg = "Pausing for 90 seconds")
         val resume = pause.copy(msg = "Woke up after 90 seconds sleep")
@@ -80,5 +92,7 @@ class HaipIssuerMatrixTest {
         }
         assertEquals("passed", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("negative", status = "FINISHED", result = "PASSED", accepted = true)))
         assertEquals("blocked", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("pending", status = "WAITING")))
+        assertEquals("blocked", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("pending", status = "WAITING", result = "WARNING")))
+        assertEquals("failed", HaipIssuerMatrix.outcome(IssuerVariantModuleRunResult("fatal", status = "INTERRUPTED", result = "FAILED")))
     }
 }

@@ -548,8 +548,8 @@ class IssuerTestPlanRunner(
             }
 
         val twoVisits = fullPlanModule == "fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds"
-        // This module publishes the same URL twice. A visited URL is not a request for the second visit.
-        val interactions = if (twoVisits) testRun.pendingBrowserInteractions() else testRun.browserInteractionsForAutomation()
+        val fullPlan = fullPlanModule != null
+        val interactions = if (fullPlan) testRun.pendingBrowserInteractions() else testRun.browserInteractionsForAutomation()
         if (interactions.isEmpty()) {
             if (shouldLog) {
                 println(
@@ -561,7 +561,7 @@ class IssuerTestPlanRunner(
         }
 
         val interaction = interactions
-            .firstOrNull { it.url !in attemptedBrowserUrls }
+            .firstOrNull { fullPlan || it.url !in attemptedBrowserUrls }
             ?: run {
                 if (shouldLog) {
                     println(
@@ -577,14 +577,19 @@ class IssuerTestPlanRunner(
             fullPlanModule == "fapi2-security-profile-final-user-rejects-authentication" -> IssuerLoginAction.DENY
             else -> IssuerLoginAction.APPROVE
         }
-        // A visit without consent lets the suite subsequently request the same URL for approval.
-        attemptedBrowserUrls += if (action == IssuerLoginAction.VISIT) "visit:${interaction.url}" else interaction.url
+        attemptedBrowserUrls += interaction.url
         println("Browser automation enabled; completing conformance browser interaction for test $testId")
 
-        val prompt = if (fullPlanModule != null) {
-            conformance.getTestLog(testId).singleOrNull { it.isPendingUpload && (it.src?.endsWith("ErrorPage") == true || it.src == "ExpectLoginPage") }
+        val prompt = if (fullPlan) {
+            conformance.getTestLog(testId).singleOrNull { it.isPendingUpload && it.src?.endsWith("ErrorPage") == true }
         } else null
         suspend fun markVisited() {
+            // The suite removes this occurrence from its queue. A later occurrence
+            // of the same URL is a new interaction, including in multi-visit tests.
+            if (fullPlan) {
+                conformance.markBrowserUrlVisited(testId, interaction.url)
+                return
+            }
             runCatching {
                 conformance.markBrowserUrlVisited(testId, interaction.url)
             }.onFailure {
