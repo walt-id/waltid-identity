@@ -186,6 +186,7 @@ public struct MigrationRestore: Identifiable, Sendable, CustomStringConvertible 
     public func nextReissuance() async throws -> MigrationReissuanceStep { try await wallet.nextMigrationReissuance(id) }
 
     /// Set aside the unavailable PID after explicit consent and continue the other requests.
+    /// - Parameter itemID: The unavailable PID’s item ID from the current reissuance step.
     public func postponeUnavailable(itemID: String) async throws -> MigrationReissuanceStep {
         try await wallet.migration.postpone(restore: id, item: itemID)
         return try await nextReissuance()
