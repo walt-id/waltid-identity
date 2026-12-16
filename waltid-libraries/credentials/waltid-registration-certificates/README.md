@@ -12,7 +12,7 @@ Supply the registrar's `Key` (legacy or crypto2), its certificate chain as Base6
 val token = RegistrationCertificate.generate(registryClaims, registrarKey, registrarChain)
 ```
 
-The supplied key must match the leaf certificate. Claims include `sub`, non-empty `entitlements` and integer `iat`. The original identity, purpose, status and other registry fields are retained. The utility does not authorize an operator to issue registrations or replace a national registry's registration process.
+The supplied key must match the leaf certificate, and its key usage must permit signing when restricted. Supply each certificate once, leaf first and followed by its issuer. Generation rejects invalid claim intervals before signing; optional `exp` must be later than `iat` and no more than twelve calendar months later. Claims include `sub`, non-empty `entitlements` and integer `iat`. The original identity, purpose, status and other registry fields are retained. The utility does not authorize an operator to issue registrations or replace a national registry's registration process.
 
 ## Validate and check a request
 
@@ -26,7 +26,7 @@ certificate.validate(
 certificate.requireAuthorizedRequest(dcqlQuery)
 ```
 
-`parse` checks structure, not trust. `verifySignature` checks the JWT signature only; Issuer2 uses it when publishing an externally issued registration in metadata. Wallet callers use `validate` with wallet-controlled registrar anchors and the identity established by verifier authentication, rather than taking either from the registration itself. Time checks cover `iat`, optional `nbf` and `exp`, the twelve-month maximum and the signing chain's validity. Certificates carrying a status reference require an application-supplied checker that authenticates and evaluates it; absence of that checker fails validation. No status request is made automatically by this module.
+`parse` checks structure, not trust. `verifySignature` checks the JWT signature and the leaf certificate's signing key usage; Issuer2 uses it when publishing an externally issued registration in metadata. Wallet callers use `validate` with wallet-controlled registrar anchors and the identity established by verifier authentication, rather than taking either from the registration itself. Time checks cover `iat`, optional `nbf` and `exp`, the twelve-month maximum and the signing chain's validity at the caller's `now`. Certificates carrying a status reference require an application-supplied checker that authenticates and evaluates it; absence of that checker fails validation. No status request is made automatically by this module.
 
 Request authorization requires the service-provider entitlement. Every requested type and attribute, including optional alternatives, must be registered. Entries can jointly cover a request. Mandatory-only requests for SD-JWT and mdoc still require a registered credential type. Unrestricted non-selectively-disclosable credentials do not fit an attribute permission. Array-index wildcards cover array elements, not arbitrary object properties; value restrictions cannot be widened. A missing registered `claim` does not grant unrestricted access.
 
