@@ -21,6 +21,8 @@ class IssuanceEvent(
     val credentialConfigurationId: String,
     val format: String?,
     val proofType: String? = null,
-    val holderId: String? = null
+    val holderId: String? = null,
+    /** The wallet attestations accepted for this issuance. Not written yet; declared so that nodes keep it. */
+    val walletAttestation: WalletAttestationRecord? = null,
 ) : Event(EventType.IssuanceEvent) {
 }
