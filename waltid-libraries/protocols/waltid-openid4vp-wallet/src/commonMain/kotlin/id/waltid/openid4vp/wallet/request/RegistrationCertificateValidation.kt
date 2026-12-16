@@ -7,6 +7,7 @@ import id.walt.credentials.status.CredentialStatusException
 import id.walt.credentials.status.requireClearJwtStatus
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.keys.KeyEncodingFormat
 import id.walt.crypto2.jose.CompactJws
@@ -17,11 +18,15 @@ import id.walt.openid4vp.clientidprefix.prefixes.X509SanDns
 import id.walt.registration.RegistrationCertificate
 import id.walt.verifier.openid.models.credentials.AttestationFormat
 import id.walt.webdatafetching.WebDataFetcher
+import id.waltid.openid4vp.wallet.presentation.requireCurrentRegistration
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlin.time.Instant
 
 class RegistrationStatusUnavailableException(cause: Throwable) :
     IllegalStateException("Registration certificate status is temporarily unavailable", cause), HttpStatusError {
@@ -29,9 +34,9 @@ class RegistrationStatusUnavailableException(cause: Throwable) :
 }
 
 /** Shared by redirect, request_uri and DC API resolution, before any credential selection. */
-internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificates(configuration: ClientIdTrustConfiguration) {
+internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificates(configuration: ClientIdTrustConfiguration): ResolvedAuthorizationRequest {
     val items = authorizationRequest.verifierInfo.orEmpty().filter { it.format == AttestationFormat.REGISTRATION_CERT }
-    if (items.isEmpty()) return
+    if (items.isEmpty()) return this
     val signed = this as? ResolvedAuthorizationRequest.AuthenticatedRequestObject
         ?: throw IllegalArgumentException("Registration certificates require an authenticated signed request")
     val trust = requireNotNull(configuration.registrationCertificates) { "No relying-party registration trust is configured" }
@@ -53,13 +58,16 @@ internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificat
     query.precheck()
     val requestedIds = query.credentials.mapTo(mutableSetOf()) { it.id }
     val coveredIds = mutableSetOf<String>()
+    val validatedRegistrations = mutableListOf<RegistrationCertificate>()
     for (item in items) {
         val ids = item.credentialIds ?: requestedIds.toList()
         require(ids.isNotEmpty() && ids.distinct().size == ids.size && requestedIds.containsAll(ids)) {
             "Registration credential_ids must reference existing credential queries"
         }
         try {
-            val registration = RegistrationCertificate.parse(item.data)
+            val compact = if (item.data.count { it == '.' } == 2) item.data else
+                item.data.decodeFromBase64Url().decodeToString(throwOnInvalidSequence = true)
+            val registration = RegistrationCertificate.parse(compact)
             if (accessCertificate != null) {
                 val names = attributes.orEmpty().filter { it.type.oid == "2.5.4.3" }
                 val name = (registration.claims["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -70,17 +78,22 @@ internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificat
             }
             // Refuse over-asking before contacting any status endpoint.
             registration.requireAuthorizedRequest(query.copy(credentials = query.credentials.filter { it.id in ids }, credentialSets = null))
-            registration.validate(trust.anchors, expectedSubject, checkStatus = trust.checkStatus ?: { certificate ->
-                val publicKey = certificate.certificateChain.first()
-                    .restoreSubjectPublicKey(X509CertificateUtil.services.cryptoRuntime)
-                val jwk = requireNotNull(publicKey.capabilities.publicKeyExporter).exportPublicKey(KeyEncodingFormat.JWK) as EncodedKey.Jwk
-                val key = JWKKey.importJWK(jwk.data.toByteArray().decodeToString()).getOrThrow()
-                val status = requireNotNull(certificate.claims["status"] as? JsonObject) { "Invalid registration status reference" }
-                WebDataFetcher("WALLET_REGISTRATION_STATUS").use { fetcher ->
-                    requireClearJwtStatus(status, key, fetcher.httpClient)
-                }
-            })
+            // Authenticate every registration locally before evaluating any remote status.
+            registration.validate(trust.anchors, expectedSubject, checkStatus = {})
+            validatedRegistrations.add(registration)
             coveredIds.addAll(ids)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: IllegalArgumentException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw IllegalArgumentException("Invalid relying-party registration certificate", failure)
+        }
+    }
+    require(coveredIds == requestedIds) { "Registration certificates do not cover every requested credential query" }
+    for (registration in validatedRegistrations.filter { "status" in it.claims }) {
+        try {
+            (trust.checkStatus ?: ::checkRegistrationStatus)(registration)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: CredentialStatusException) {
@@ -92,8 +105,25 @@ internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificat
         } catch (failure: IllegalArgumentException) {
             throw failure
         } catch (failure: Exception) {
-            throw IllegalArgumentException("Invalid relying-party registration certificate", failure)
+            throw IllegalArgumentException("Registration certificate status could not be validated", failure)
         }
     }
-    require(coveredIds == requestedIds) { "Registration certificates do not cover every requested credential query" }
+    val expiresAt = validatedRegistrations.flatMap { registration ->
+        registration.certificateChain.map { it.data.validity.notAfter } + listOfNotNull(
+            (registration.claims["exp"] as? JsonPrimitive)?.longOrNull?.let(Instant::fromEpochSeconds),
+        )
+    }.minOrNull()
+    requireCurrentRegistration(expiresAt, Clock.System.now())
+    return signed.copy(client = signed.client.copy(registrationExpiresAt = expiresAt))
+}
+
+private suspend fun checkRegistrationStatus(certificate: RegistrationCertificate) {
+    val publicKey = certificate.certificateChain.first()
+        .restoreSubjectPublicKey(X509CertificateUtil.services.cryptoRuntime)
+    val jwk = requireNotNull(publicKey.capabilities.publicKeyExporter).exportPublicKey(KeyEncodingFormat.JWK) as EncodedKey.Jwk
+    val key = JWKKey.importJWK(jwk.data.toByteArray().decodeToString()).getOrThrow()
+    val status = requireNotNull(certificate.claims["status"] as? JsonObject) { "Invalid registration status reference" }
+    WebDataFetcher("WALLET_REGISTRATION_STATUS").use { fetcher ->
+        requireClearJwtStatus(status, key, fetcher.httpClient)
+    }
 }
