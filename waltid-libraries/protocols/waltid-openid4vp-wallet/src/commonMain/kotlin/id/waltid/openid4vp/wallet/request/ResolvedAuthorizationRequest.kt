@@ -3,6 +3,7 @@ package id.waltid.openid4vp.wallet.request
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.waltid.openid4vp.wallet.httpDestination
+import kotlin.time.Instant
 
 /**
  * Client identity facts established while resolving an Authorization Request.
@@ -17,6 +18,8 @@ data class AuthenticatedClientFacts(
     val responseDestinationAuthenticated: Boolean = false,
     /** Bound response destination, when [responseDestinationAuthenticated] is true. */
     val boundResponseDestination: String? = null,
+    /** Earliest registration or signing-certificate expiry established during resolution. */
+    val registrationExpiresAt: Instant? = null,
 ) {
     companion object {
         val None = AuthenticatedClientFacts()
