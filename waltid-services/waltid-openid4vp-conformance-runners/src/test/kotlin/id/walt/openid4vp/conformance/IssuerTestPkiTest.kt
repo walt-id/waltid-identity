@@ -55,6 +55,15 @@ class IssuerTestPkiTest {
     }
 
     @Test
+    fun issuerDocumentSignerMatchesTheDatasetCountryAndCoversTheRoundedSigningTime() {
+        val fixture = IssuerTestPki("https://localhost/crl/mdoc.crl", issuingCountry = "AT")
+        val signer = CertificateFactory.getInstance("X.509").generateCertificate(fixture.signerCertificate.inputStream()) as X509Certificate
+        assertTrue(signer.subjectX500Principal.name.split(",").contains("C=AT"))
+        assertTrue(signer.issuerX500Principal.name.split(",").contains("C=AT"))
+        signer.checkValidity(java.util.Date.from(java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS)))
+    }
+
+    @Test
     fun mdocFixtureHasAnAuthenticatedFreshCrlAndDocumentSignerCertificate() = runTest {
         val uri = "https://fixture.example/conformance/issuer.crl"
         val fixture = IssuerTestPki(uri)

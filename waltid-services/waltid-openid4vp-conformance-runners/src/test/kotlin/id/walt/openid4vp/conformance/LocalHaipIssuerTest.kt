@@ -28,8 +28,12 @@ class LocalHaipIssuerTest {
         val fixtures = Path.of("src/test/resources/issuer2").toAbsolutePath()
         val base = "https://localhost:9443"
         val profileText = Files.readString(fixtures.resolve("issuer2-profiles-ci.conf"))
-        val haipKey = ConfigFactory.parseString(profileText).resolve().getConfig("defaultHaipIssuerKey.jwk")
-        val pki = IssuerTestPki("$base/crl/mdoc.crl", ECKey.parse(haipKey.root().render(ConfigRenderOptions.concise())).toECPublicKey())
+        val mdocProfile = ConfigFactory.parseString(profileText).resolve().getConfig("profiles.isoMdlHaip")
+        val haipKey = mdocProfile.getConfig("issuerKey.jwk")
+        val pki = IssuerTestPki(
+            "$base/crl/mdoc.crl", ECKey.parse(haipKey.root().render(ConfigRenderOptions.concise())).toECPublicKey(),
+            issuingCountry = mdocProfile.getString("""credentialData."org.iso.18013.5.1".issuing_country"""),
+        )
         val signerPem = "-----BEGIN CERTIFICATE-----\n" +
             Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(pki.signerCertificate) + "\n-----END CERTIFICATE-----"
         // Resolve HOCON substitutions against the fresh signer, including the attestation profile.
