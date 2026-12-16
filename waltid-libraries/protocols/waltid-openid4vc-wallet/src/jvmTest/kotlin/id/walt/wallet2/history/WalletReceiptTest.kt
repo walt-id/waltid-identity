@@ -26,8 +26,9 @@ class WalletReceiptTest {
         val payload = WalletReceiptSigner.verify(receipt.jws, signer)
         val review = receipt.review()
         assertEquals(payload.toString(), review.signedJson)
-        assertTrue(HistoryDetailRow("Age over 18", "Declined") in review.rows)
-        assertTrue(review.rows.none { it.value.contains("private-merchant") || it.value.contains("private-card-id") })
+        val fields = review.detail.sections.single { it.title == "urn:example:pid" }.rows
+        assertEquals(listOf(HistoryDetailRow("Age over 18", "Declined")), fields)
+        assertTrue(review.detail.sections.flatMap { it.rows }.none { it.value.contains("private-merchant") || it.value.contains("private-card-id") })
         assertEquals(record.id, payload["transactionIdentifier"]?.jsonPrimitive?.content)
         assertFalse("private-card-id" in payload.toString())
         assertFalse("private-merchant" in payload.toString())
@@ -40,11 +41,19 @@ class WalletReceiptTest {
             recordedPresentation = RecordedPresentation(requested = listOf(HistoryClaim("PID", listOf("age_over_18")))))
         val sourceReceipt = WalletReceiptSigner.sign(imported, signer)
         val excerpt = WalletReceiptSigner.verify(sourceReceipt.jws, signer)
-        assertTrue(sourceReceipt.review().rows.contains(HistoryDetailRow("Age over 18", "Requested")))
-        assertTrue(sourceReceipt.review().rows.none { it.value == "unrelated" })
+        assertEquals(listOf(HistorySection("PID", listOf(HistoryDetailRow("Age over 18", "Requested")), HistorySection.Kind.Claims)),
+            sourceReceipt.review().detail.sections)
         assertEquals("Imported", excerpt.getValue("provenance").jsonPrimitive.content)
         assertEquals(imported.recordedPresentation, Json.decodeFromJsonElement<RecordedPresentation>(excerpt.getValue("sourceRecord")))
         assertFalse("unrelated" in excerpt.toString())
+        val given = HistoryClaim("PID", listOf("givenName"))
+        val alias = HistoryClaim("PID", listOf("given_name"))
+        val completed = record.copy(result = "Completed", facts = HistoryFacts(HistoryOutcome.Completed,
+            requested = listOf(given, alias), constructed = listOf(given), disclosed = listOf(given)))
+        val rows = completed.details().sections.single().rows
+        assertEquals(listOf("Shared", "Not shared"), rows.map { it.value })
+        assertTrue("givenName" in rows.first().label && "given_name" in rows.last().label)
+        assertEquals(rows, WalletReceiptSigner.sign(completed, signer).review().detail.sections.single().rows)
         assertFails { WalletReceiptSigner.verify(receipt.jws, key("two")) }
         val parts = receipt.jws.split('.').toMutableList()
         parts[1] = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.toString().replace("age_over_18", "birth_date").toByteArray())

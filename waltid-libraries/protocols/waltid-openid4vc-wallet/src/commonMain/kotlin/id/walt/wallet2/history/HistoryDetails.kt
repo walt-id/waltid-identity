@@ -1,6 +1,7 @@
 package id.walt.wallet2.history
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** Display a list without retaining claim paths, payment terms or local navigation targets. */
 @Serializable
@@ -20,7 +21,8 @@ data class HistoryDetailRow(val label: String, val value: String) {
 }
 
 @Serializable
-data class HistorySection(val title: String, val rows: List<HistoryDetailRow>) {
+data class HistorySection(val title: String, val rows: List<HistoryDetailRow>, val kind: Kind = Kind.Metadata) {
+    enum class Kind { Metadata, Claims, Credentials }
     override fun toString(): String = "HistorySection(<redacted>)"
 }
 
@@ -36,13 +38,6 @@ data class HistoryDetail(
     val identity: HistoryIdentity?, val sections: List<HistorySection>,
 ) {
     override fun toString(): String = "HistoryDetail(<redacted>)"
-    val rows: List<HistoryDetailRow> get() = buildList {
-        add(HistoryDetailRow("Time", time ?: "Unavailable"))
-        add(HistoryDetailRow("Outcome", outcome))
-        add(HistoryDetailRow("Source", source))
-        identity?.let { add(HistoryDetailRow(it.role, it.name)); addAll(it.rows) }
-        sections.forEach { addAll(it.rows) }
-    }
 }
 
 /** Stable transaction types and default English labels for a history picker. */
@@ -80,7 +75,11 @@ private fun HistoryEntry.title() = when (type) {
 private val HistoryEntry.issuance get() = type == "CredentialIssuance" || type == "CredentialReissuance"
 private val HistoryEntry.partyName get() = facts?.relyingParty?.legalName ?: facts?.trustedReaderNames?.firstOrNull()
     ?: recordedPresentation?.parties?.firstOrNull() ?: recordedDetails["interactingPartyName"]?.firstOrNull()
-    ?: recordedDetails["credentialIssuerName"]?.firstOrNull()
+    ?: when (type) {
+        "CertificateIssuance", "CertificateDeletion" -> recordedDetails["certificateIssuerName"]
+        "DPAReport" -> recordedDetails["dpaName"]
+        else -> recordedDetails["credentialIssuerName"]
+    }?.firstOrNull()
     ?: facts?.issuance?.issuer?.substringAfter("://")?.substringBefore('/')?.substringAfterLast('@')
 
 fun HistoryEntry.summary(): HistorySummary {
@@ -104,9 +103,34 @@ fun HistoryEntry.summary(): HistorySummary {
             HistoryOutcome.Declined -> "Declined offer"
             HistoryOutcome.Failed -> "Issuance failed"
             HistoryOutcome.DeliveryUnconfirmed -> "Issuance unconfirmed"
-            else -> "Credential offer"
+            HistoryOutcome.Pending -> when {
+                facts.reason != HistoryReason.PendingIssuance -> "Issuance outcome unknown"
+                links.awaitingSave.isNotEmpty() -> "Waiting to save credentials"
+                links.credentialIds.isNotEmpty() -> "Some credentials still pending"
+                else -> "Waiting for issuer"
+            }
+            else -> if (result == "Completed") "Received credentials" else "Credential offer"
         }
-        else -> facts?.operation ?: title()
+        type == "KeyLifecycle" -> {
+            val operation = when (facts?.operation) {
+                "Generation" -> "Key generation"
+                "Destruction" -> "Key destruction"
+                "Import" -> "Key import"
+                else -> facts?.operation ?: "Key operation"
+            }
+            when (facts?.outcome) {
+                HistoryOutcome.Failed -> "$operation failed"
+                HistoryOutcome.Pending, HistoryOutcome.DeliveryUnconfirmed -> "$operation unconfirmed"
+                else -> operation
+            }
+        }
+        type == "StatusListSync" -> when (facts?.outcome) {
+            HistoryOutcome.Completed -> "Updated credential status"
+            HistoryOutcome.Failed -> "Status update failed"
+            else -> "Status update unconfirmed"
+        }
+        type == "SecurityException" -> "Security incident"
+        else -> title()
     }
     return HistorySummary(id, type, time, provenance, result, facts?.outcome, partyName ?: when {
         sharing -> "Unknown requester"
@@ -153,9 +177,9 @@ fun HistoryEntry.details(): HistoryDetail {
             (recordedPresentation?.parties ?: recordedDetails["interactingPartyName"])?.forEach { add(HistoryDetailRow("Recorded party name", it)) }
         })
     val sections = buildList {
-        fun section(title: String, block: MutableList<HistoryDetailRow>.() -> Unit) {
+        fun section(title: String, kind: HistorySection.Kind = HistorySection.Kind.Metadata, block: MutableList<HistoryDetailRow>.() -> Unit) {
             val rows = buildList(block)
-            if (rows.isNotEmpty()) add(HistorySection(title, rows))
+            if (rows.isNotEmpty()) add(HistorySection(title, rows, kind))
         }
         fun MutableList<HistoryDetailRow>.row(label: String, value: String?) {
             if (!value.isNullOrBlank()) add(HistoryDetailRow(label, value))
@@ -188,7 +212,7 @@ fun HistoryEntry.details(): HistoryDetail {
             if (facts?.reason != HistoryReason.PendingIssuance) row("Reason", facts?.reason?.name?.words())
             row("Verifier notification", facts?.notification?.name?.words())
         }
-        section("Credentials") {
+        section("Credentials", HistorySection.Kind.Credentials) {
             val offered = issue?.offered.orEmpty()
             val selected = issue?.selectedCopies.orEmpty()
             fun configurations(ids: Collection<String>) = ids.mapNotNull(links.configurationById::get).groupingBy { it }.eachCount()
@@ -208,6 +232,8 @@ fun HistoryEntry.details(): HistoryDetail {
                     else -> "Offered"
                 })
             }
+        }
+        section("Copies") {
             row("Requested copies", issue?.copiesRequested?.toString())
             row("Saved copies", issue?.copiesSaved?.toString())
         }
@@ -218,8 +244,10 @@ fun HistoryEntry.details(): HistoryDetail {
         val inherent = facts?.unavoidable.orEmpty()
         val fields = (shared + prepared + requested + selected + inherent).distinct()
         fields.groupBy { it.credentialType }.forEach { (credential, claims) ->
-            section(credential) {
-                for (claim in claims) {
+            val labels = claims.associateWith { it.path.joinToString(" › ") { part -> part.words() } }
+            val counts = labels.values.groupingBy { it }.eachCount()
+            section(credential, HistorySection.Kind.Claims) {
+                for ((claim, label) in labels) {
                     val status = when {
                         claim in shared && type == "W2WPresentationRequest" -> "Received"
                         claim in shared && claim in inherent -> "Shared · always included"
@@ -230,7 +258,8 @@ fun HistoryEntry.details(): HistoryDetail {
                         claim in selected -> "Selected"
                         else -> "Requested"
                     }
-                    row(claim.path.joinToString(" › ") { it.words() }, status)
+                    // Humanized identifiers can coincide, even within one credential.
+                    row(if (counts[label] == 1) label else Json.encodeToString(claim.path), status)
                 }
             }
         }

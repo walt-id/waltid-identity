@@ -258,6 +258,18 @@ public struct WalletHistoryDetail: Decodable, Sendable, CustomStringConvertible 
 
     /// A group of related transaction fields.
     public struct Group: Decodable, Sendable {
+        /// Which read-only content to use, independent of the display heading.
+        public enum Kind: String, Decodable, Sendable {
+            /// Transaction attributes and copy counts.
+            case metadata = "Metadata"
+            /// Field names and their disclosure status.
+            case claims = "Claims"
+            /// Offered credentials and the recorded result for each.
+            case credentials = "Credentials"
+        }
+
+        /// The role of the group in this review.
+        public let kind: Kind
         /// Heading for this part of the review.
         public let title: String
         /// Fields in review order.
@@ -324,7 +336,7 @@ public enum ReportHandoff: Sendable {
 }
 
 protocol HistoryCore: Sendable {
-    var historyFilters: [String: String] { get throws }
+    var historyFilters: [(type: String, label: String)] { get throws }
     func historyCredential(entryID: String, credentialID: String) async throws -> Credential?
     func readHistory(type: String?, cursor: String?, limit: Int32) async throws -> WalletHistoryPage
     func readEntry(id: String) async throws -> WalletHistoryDetail?
@@ -343,8 +355,8 @@ public extension Wallet {
         }
     }
 
-    /// Supported transaction types and suggested labels for a filter menu.
-    var historyFilters: [String: String] { get throws { try history.historyFilters } }
+    /// Transaction types and suggested labels in wallet menu order.
+    var historyFilters: [(type: String, label: String)] { get throws { try history.historyFilters } }
 
     /// Returns the linked copy if the entry and the original credential still exist.
     /// - Parameters:
@@ -372,6 +384,7 @@ public extension Wallet {
     func purgeTransactionHistory() async throws { try await history.purgeAllHistory() }
 
     /// Erases one entry and prevents reimport into this wallet. Returns false if the entry was absent.
+    /// Finish or dismiss the active request before retrying a storageInUse failure.
     /// - Parameter id: Identifier of the entry the holder chose to erase.
     func purgeHistoryEntry(id: String) async throws -> Bool { try await history.purgeEntry(id: id) }
 

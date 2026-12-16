@@ -9,6 +9,7 @@ import id.walt.wallet2.handlers.IssuanceOutcomeUncertainException
 import id.walt.wallet2.handlers.IssuanceSessionStorageException
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.PreviewSessionException
+import id.walt.wallet2.mobile.history.HistoryIntegrityFailure
 import id.walt.wallet2.mobile.identity.SigningIdentityException
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
@@ -95,7 +96,7 @@ public enum class WalletFailure(
             is WalletPersistenceException.UnsupportedDatabaseVersion -> unsupportedDatabaseVersion
             is WalletPersistenceException.DatabaseUnlockFailed -> databaseUnlockFailed
             is WalletPersistenceException.EncryptionConfigurationFailed -> encryptionConfigurationFailed
-            is CredentialStoreAccessException, is IssuanceSessionStorageException -> storage
+            is HistoryIntegrityFailure, is CredentialStoreAccessException, is IssuanceSessionStorageException -> storage
             is DiscoveryException.Timeout -> timeout
             is DiscoveryException.Network -> network
             is DiscoveryException.Http -> remoteResponse

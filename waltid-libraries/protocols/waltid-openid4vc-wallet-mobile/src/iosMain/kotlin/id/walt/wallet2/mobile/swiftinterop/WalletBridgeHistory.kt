@@ -5,12 +5,15 @@ import id.walt.wallet2.mobile.ReportHandoff
 import id.walt.wallet2.mobile.Wallet
 import kotlinx.serialization.json.*
 
+/** One filter in the same order used by Kotlin hosts. */
+public class WalletBridgeHistoryFilter internal constructor(public val type: String, public val label: String)
+
 /** Swift bridge to the history of the same open wallet. Its serializable DTOs contain local references only on device. */
 public class WalletBridgeHistory internal constructor(private val wallet: Wallet) {
     private val json = Json { encodeDefaults = true }
 
     /** Stable filter identifiers with default labels shared by both demos. */
-    public val filters: Map<String, String> get() = historyFilters
+    public val filters: List<WalletBridgeHistoryFilter> get() = historyFilters.map { WalletBridgeHistoryFilter(it.key, it.value) }
 
     /** Read a page of summaries without local references or claim details. */
     public suspend fun page(type: String?, cursor: String?, limit: Int): WalletBridgeResult<String> =

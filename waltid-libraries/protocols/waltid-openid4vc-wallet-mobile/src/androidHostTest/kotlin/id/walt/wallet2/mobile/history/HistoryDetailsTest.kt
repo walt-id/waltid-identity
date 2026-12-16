@@ -26,6 +26,7 @@ class HistoryDetailsTest {
             Example("DPAReport", "dpaReport", "Report to a data protection authority", "dpaName", "Authority"),
             Example("OtherTransaction", "otherTransaction", "Transaction details", "description", "Description"),
         )
+        assertEquals(historyFilters.keys, examples.map { it.kind }.toSet() + setOf("KeyLifecycle", "StatusListSync", "SecurityException"))
         for (sample in examples) {
             val value = when (sample.key) {
                 "pseudonym" -> buildJsonObject { put("alias", "test") }
@@ -54,15 +55,23 @@ class HistoryDetailsTest {
             val detail = entry.details()
             assertEquals(sample.title, detail.title)
             assertEquals("2026-11-29T02:00:00+01:00", entry.time)
+            val rows = detail.sections.flatMap { it.rows } + detail.identity?.rows.orEmpty()
+            val summary = entry.summary()
+            assertEquals(when (sample.kind) {
+                "Presentation", "W2WPresentation", "PseudonymPresentation" -> "Sharing request"
+                "CredentialIssuance", "CredentialReissuance" -> "Received credentials"
+                else -> sample.title
+            }, summary.action, sample.kind)
+            if (sample.key in setOf("credentialIssuerName", "certificateIssuerName", "dpaName")) assertEquals("test", summary.name)
             when (sample.key) {
-                "listOfClaimsPresented" -> assertTrue(HistoryDetailRow("Age over 18", sample.label) in detail.rows)
-                "listOfClaims" -> assertTrue(HistoryDetailRow(sample.label, "PID · age_over_18") in detail.rows)
-                else -> assertTrue(HistoryDetailRow(sample.label, "test") in detail.rows)
+                "listOfClaimsPresented" -> assertTrue(HistoryDetailRow("Age over 18", sample.label) in rows)
+                "listOfClaims" -> assertTrue(HistoryDetailRow(sample.label, "PID · age_over_18") in rows)
+                else -> assertTrue(HistoryDetailRow(sample.label, "test") in rows)
             }
             assertEquals(HistoryProvenance.Imported, entry.provenance)
             assertEquals(HistoryLinks(), entry.links)
             assertEquals(sample.kind in setOf("Presentation", "PseudonymPresentation", "W2WPresentation"), detail.reportable)
-            assertTrue(detail.rows.none { it.value == "private-marker" })
+            assertTrue(rows.none { it.value == "private-marker" })
             if (sample.kind == "PseudonymPresentation") {
                 assertEquals(RecordedPresentation(listOf("test")), entry.recordedPresentation)
             }
@@ -95,6 +104,20 @@ class HistoryDetailsTest {
     }
 
     @Test
+    fun summariesUseTheLastObservedStage() {
+        val issue = HistoryEntry("issue", null, "CredentialIssuance", "NotCompleted", HistoryProvenance.Wallet,
+            HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance))
+        assertEquals("Waiting for issuer", issue.summary().action)
+        assertEquals("Some credentials still pending", issue.copy(links = HistoryLinks(
+            credentialIds = listOf("saved"), pendingIds = listOf("pending"))).summary().action)
+        val failed = HistoryFacts(HistoryOutcome.Failed, operation = "Generation")
+        for ((type, action) in mapOf("KeyLifecycle" to "Key generation failed", "StatusListSync" to "Status update failed",
+            "SecurityException" to "Security incident")) {
+            assertEquals(action, issue.copy(type = type, facts = failed).summary().action)
+        }
+    }
+
+    @Test
     fun offlineDetailsDistinguishDeclinedUncertainAndInformationalRecords() {
         val auth = HistoryAuthentication("owner", ByteArray(32) { 4 })
         for ((kind, title) in mapOf("KeyLifecycle" to "Key event", "StatusListSync" to "Status-list sync", "SecurityException" to "Security event")) {
@@ -103,16 +126,16 @@ class HistoryDetailsTest {
             val detail = auth.decode(raw.copy(tag = auth.tag(raw, null))).details()
             assertEquals(title, detail.title)
             assertFalse(detail.reportable)
-            assertTrue(HistoryDetailRow("Reason", "Key unavailable") in detail.rows)
+            assertTrue(HistoryDetailRow("Reason", "Key unavailable") in detail.sections.single().rows)
         }
         for ((outcome, text) in mapOf(HistoryOutcome.Declined to "Declined before sharing", HistoryOutcome.DeliveryUnconfirmed to "Delivery unconfirmed")) {
             val event = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(outcome))
             val raw = HistoryAuthentication.Row(1, event.id, event.portable().toString(), 0, null, null)
             val detail = auth.decode(raw.copy(tag = auth.tag(raw, null))).details()
             assertTrue(detail.reportable)
-            assertTrue(HistoryDetailRow("Outcome", text) in detail.rows)
-            assertTrue(HistoryDetailRow("Relying party", "Authenticated identity unavailable") in detail.rows)
-            assertTrue(detail.rows.none { it.value.startsWith("Shared") })
+            assertEquals(text, detail.outcome)
+            assertEquals("Authenticated identity unavailable", detail.identity?.name)
+            assertTrue(detail.sections.flatMap { it.rows }.none { it.value.startsWith("Shared") })
         }
         val raw = HistoryAuthentication.Row(1, "old", """{"transactionIdentifier":"old","transactionType":"FutureEvent"}""", 0, null, null)
         assertFailsWith<HistoryIntegrityFailure> { auth.decode(raw) }

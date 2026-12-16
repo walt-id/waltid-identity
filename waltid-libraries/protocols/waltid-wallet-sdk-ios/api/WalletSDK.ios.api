@@ -2002,7 +2002,7 @@ public actor Wallet {
     public func submitAnnexCPresentation(_ submission: WalletSDK.AnnexCSubmission) async throws -> WalletSDK.DigitalCredentialResponse
 }
 extension Wallet {
-    public var historyFilters: [String : String] { get throws }
+    public var historyFilters: [(type: String, label: String)] { get throws }
     public func historyCredential(entryID: String, credentialID: String) async throws -> WalletSDK.Credential?
     public func historyPage(type: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> WalletSDK.WalletHistoryPage
     public func historyEntry(id: String) async throws -> WalletSDK.WalletHistoryDetail?
@@ -2163,6 +2163,12 @@ public struct WalletHistoryDetail : Decodable, Sendable, CustomStringConvertible
         public let rows: [WalletSDK.WalletHistoryDetail.Row]
     }
     public struct Group : Decodable, Sendable {
+        public enum Kind : String, Decodable, Sendable {
+            case metadata
+            case claims
+            case credentials
+        }
+        public let kind: WalletSDK.WalletHistoryDetail.Group.Kind
         public let title: String
         public let rows: [WalletSDK.WalletHistoryDetail.Row]
     }

@@ -248,9 +248,16 @@ public class Wallet internal constructor(
             ?.let { CredentialWithStatus(it.credential.toWalletCredential(), it.status, it.evaluatedAt) }
     }
 
-    /** Erases one entry and prevents reimport into this wallet. Returns false if the entry was absent. */
+    private suspend fun <R : Any> eraseHistory(id: String?, erase: suspend () -> R): R =
+        WalletPresentationHandler.eraseInactiveHistory(wallet, id, erase)
+            ?: throw WalletStorageInUseException("Finish or dismiss the active sharing request before deleting its history.")
+
+    /**
+     * Erases one entry and prevents reimport into this wallet. Returns false if the entry was absent.
+     * [WalletFailure.storageInUse] means the holder must finish or dismiss the active request first.
+     */
     public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use {
-        WalletPresentationHandler.eraseInactiveHistory(wallet, id) { retainedHistory.purge(id) }
+        eraseHistory(id) { retainedHistory.purge(id) }
     }
 
     private val reportMutex = kotlinx.coroutines.sync.Mutex()
@@ -292,7 +299,7 @@ public class Wallet internal constructor(
 
     /** Erases all history, including security incidents. Finish active sharing requests first. */
     public suspend fun purgeTransactionHistory(): Unit = lifecycle.use {
-        WalletPresentationHandler.eraseInactiveHistory(wallet, null) { migration.purgeHistory() }
+        eraseHistory(null) { migration.purgeHistory() }
     }
 
     /** Signing identity creation, backup and restoration; recovery integrations are explicitly configured. */
