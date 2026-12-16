@@ -179,7 +179,8 @@ class WalletIssuanceSessionService(
         val content = json.decodePersistedDeferred(delivery).content as? PersistedDeferredContent.Received ?: return receipt
         val saved = receipt.storedCredentialIds.toMutableSet()
         // A conflicting card prevents retry, but must not prevent explicit abandonment.
-        for (entry in content.credentials) if (alreadyStored(entry, requireMatch = !finish)) saved += entry.id
+        val committed = wallet.issuanceDelivery(record.sessionId)?.committedIds(id).orEmpty()
+        for (entry in content.credentials) if (alreadyStored(entry, committed, requireMatch = !finish)) saved += entry.id
         val result = receipt.copy(storedCredentialIds = saved.toList())
         if (finish || result != receipt) {
             val updated = StoredIssuanceResult(result, id.takeUnless { finish })
@@ -204,7 +205,9 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private suspend fun alreadyStored(expected: StoredCredential, requireMatch: Boolean = true): Boolean {
+    private suspend fun alreadyStored(expected: StoredCredential, committed: Set<String>, requireMatch: Boolean = true): Boolean {
+        // A confirmed delivery remains successful even if the holder deleted the credential.
+        if (expected.id in committed) return true
         val found = wallet.findCredential(expected.id) ?: return false
         val matches = found.boundContent() == expected.boundContent()
         check(matches || !requireMatch) { "Stored credential differs from this delivery" }
@@ -934,7 +937,8 @@ class WalletIssuanceSessionService(
         if (record.claimed || (record.requiresReceiptTrust && policy == null)) {
             val received = record.content as? DeferredContent.Received
             val committedIds = try {
-                received?.credentials.orEmpty().filter { alreadyStored(it) }.map { it.id }
+                val committed = wallet.issuanceDelivery(record.sessionId)?.committedIds(id).orEmpty()
+                received?.credentials.orEmpty().filter { alreadyStored(it, committed) }.map { it.id }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -1087,10 +1091,10 @@ class WalletIssuanceSessionService(
             retainDeferred(record)
             currentCoroutineContext().ensureActive()
             val delivery = wallet.issuanceDelivery(record.sessionId)
-            val committed = delivery?.committedIds(received.credentials).orEmpty()
+            val committed = delivery?.committedIds(id).orEmpty()
             val pendingWrites = mutableListOf<StoredCredential>()
             for (credential in received.credentials) {
-                if (credential.id !in committed && !alreadyStored(credential)) pendingWrites += credential
+                if (!alreadyStored(credential, committed)) pendingWrites += credential
                 else storedIds += credential.id
             }
             if (grant == null && remote == null) record.persistedSnapshot?.let { finishLocalWrite(id, it) }
@@ -1113,7 +1117,7 @@ class WalletIssuanceSessionService(
                     ensureContinuationOwned(record.persistedSnapshot)
                     if (delivery == null) wallet.addCredential(credential)
                     else {
-                        delivery.store(credential, last = credential === pendingWrites.last())
+                        delivery.store(id, credential, last = credential === pendingWrites.last())
                         wallet.notifyCredentialStatusInventoryChanged()
                     }
                     storedIds += credential.id
@@ -1132,7 +1136,7 @@ class WalletIssuanceSessionService(
                         // A custom store can commit and then lose its acknowledgement. Leave notification
                         // to local-save recovery if all cards are present or readback is unavailable.
                         val missing = try {
-                            received.credentials.any { !alreadyStored(it) }
+                            received.credentials.any { !alreadyStored(it, committed) }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -1407,6 +1411,14 @@ class WalletIssuanceSessionService(
     ) {
         val metadata = active.resolved.issuerMetadata.metadata
         val targets = active.remainingTargets(token)
+        // A resumed proof only sees the tail of the original grant.
+        if (active.pendingProof == null) try {
+            wallet.issuanceDelivery(active.public.id)?.expectDeliveries(targets.size)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            throw IssuanceStageException(WalletIssuanceErrorCode.STORAGE, error)
+        }
         try {
             executeCredentialTargets(
                 wallet, httpClient, metadata,

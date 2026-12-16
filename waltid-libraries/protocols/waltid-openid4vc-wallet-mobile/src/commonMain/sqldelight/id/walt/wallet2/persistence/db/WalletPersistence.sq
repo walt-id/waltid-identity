@@ -226,6 +226,7 @@ CREATE TABLE migration_restore_items (
     item TEXT NOT NULL,
     state TEXT NOT NULL,
     session_id TEXT UNIQUE,
+    expected_deliveries INTEGER,
     postponed INTEGER NOT NULL DEFAULT 0,
     credential_id TEXT
 );
@@ -342,24 +343,32 @@ UPDATE migration_state SET visiting_item = :id WHERE singleton = 1;
 clearMigrationVisit:
 UPDATE migration_state SET visiting_item = NULL WHERE visiting_item = :id;
 
--- Only unfinished deliveries need per-card evidence. A lost host acknowledgement is
--- reconciled against the exact payload and holder binding before another write.
+-- A fingerprint is only needed until a host write has been confirmed.
 CREATE TABLE migration_delivery (
     session_id TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
     credential_id TEXT NOT NULL PRIMARY KEY,
-    fingerprint TEXT NOT NULL,
-    final_entry INTEGER NOT NULL,
-    committed INTEGER NOT NULL
+    fingerprint TEXT,
+    final_entry INTEGER NOT NULL
 );
+
+expectMigrationDeliveries:
+UPDATE migration_restore_items SET expected_deliveries = ? WHERE session_id = ? AND state = 'Pending';
 
 recordMigrationWrite:
 INSERT OR REPLACE INTO migration_delivery VALUES (?, ?, ?, ?, ?);
 
 unconfirmedMigrationWrites:
-SELECT * FROM migration_delivery WHERE committed = 0;
+SELECT * FROM migration_delivery WHERE fingerprint IS NOT NULL;
 
 committedMigrationIds:
-SELECT credential_id FROM migration_delivery WHERE session_id = ? AND committed = 1;
+SELECT credential_id FROM migration_delivery WHERE session_id = ? AND delivery_id = ? AND fingerprint IS NULL;
+
+clearSettledMigrationDeliveries:
+DELETE FROM migration_delivery WHERE session_id IN (
+    SELECT session_id FROM migration_restore_items WHERE state = 'Reissued'
+    EXCEPT SELECT session_id FROM issuance_session_records WHERE kind = 'DEFERRED_CREDENTIAL'
+);
 
 clearMigrationDelivery:
 DELETE FROM migration_delivery WHERE session_id = ?;
@@ -368,13 +377,17 @@ clearMigrationDeliveries:
 DELETE FROM migration_delivery;
 
 releaseMigrationSession:
-UPDATE migration_restore_items SET session_id = NULL WHERE session_id = :sessionId AND state = 'Pending';
+UPDATE migration_restore_items SET session_id = NULL, expected_deliveries = NULL WHERE session_id = :sessionId AND state = 'Pending';
 
 linkMigrationSession:
 UPDATE migration_restore_items SET session_id = :session_id WHERE id = :id AND state = 'Pending' AND session_id IS NULL;
 
 finishMigrationIssuance:
-UPDATE migration_restore_items SET state = 'Reissued', credential_id = :credential_id WHERE session_id = :session_id AND state = 'Pending';
+UPDATE migration_restore_items SET state = 'Reissued'
+WHERE session_id = :session_id AND state = 'Pending' AND expected_deliveries = (
+    SELECT count(DISTINCT delivery_id) FROM migration_delivery
+    WHERE session_id = :session_id AND final_entry = 1 AND fingerprint IS NULL
+);
 
 clearStagedCredential:
 DELETE FROM migration_restore_items WHERE state = 'Staged' AND credential_id = ?;

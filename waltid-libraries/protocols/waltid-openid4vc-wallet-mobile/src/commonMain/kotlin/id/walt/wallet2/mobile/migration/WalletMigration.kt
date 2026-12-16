@@ -232,6 +232,7 @@ internal class WalletMigration(
 
     /** The host credential store may have accepted a write just before process death. */
     suspend fun recover() = mutex.withLock {
+        queries.clearSettledMigrationDeliveries()
         reconcile()
         if (localCredentials != null || (queries.pendingOverrideDeletions().executeAsList().isEmpty() &&
                 queries.migrationItemsInState("Staged").executeAsList().isEmpty())) return@withLock false
@@ -393,43 +394,44 @@ internal class WalletMigration(
             val card = credentials.getCredential(write.credential_id) ?: continue
             if (card.fingerprint() == write.fingerprint) queries.transaction {
                 if (queries.migrationSessionItem(write.session_id).executeAsOneOrNull()?.state == "Pending")
-                    confirm(write.session_id, card, write.final_entry != 0L)
+                    confirm(write.session_id, write.delivery_id, card.id, write.final_entry)
             }
         }
     }
 
-    private fun confirm(session: String, entry: StoredCredential, last: Boolean) {
-        if (last) {
-            queries.finishMigrationIssuance(entry.id, session)
-            queries.clearMigrationDelivery(session)
-        } else queries.recordMigrationWrite(session, entry.id, entry.fingerprint(), 0, 1)
+    private fun confirm(session: String, deliveryId: String, credentialId: String, finalEntry: Long) {
+        queries.recordMigrationWrite(session, deliveryId, credentialId, null, finalEntry)
+        if (finalEntry != 0L) queries.finishMigrationIssuance(session)
     }
 
     fun delivery(session: String): IssuanceDelivery? {
         val row = queries.migrationSessionItem(session).executeAsOneOrNull() ?: return null
         val reference = requireNotNull(row.item().reference)
         return object : IssuanceDelivery {
+            override fun expectDeliveries(count: Int) {
+                check(queries.expectMigrationDeliveries(count.toLong(), session).value == 1L)
+            }
+
             override suspend fun validate(entries: List<StoredCredential>) {
                 if (entries.any { !inventory.authenticatesIssuedCredential(it, reference) })
                     throw IssuerNotTrustedException("The credential does not match the selected issuer request")
             }
 
-            override suspend fun committedIds(entries: List<StoredCredential>): Set<String> {
+            override suspend fun committedIds(deliveryId: String): Set<String> {
                 reconcile()
-                return if (queries.migrationSessionItem(session).executeAsOne().state == "Reissued")
-                    entries.mapTo(mutableSetOf()) { it.id }
-                else queries.committedMigrationIds(session).executeAsList().toSet()
+                return queries.committedMigrationIds(session, deliveryId).executeAsList().toSet()
             }
 
-            override suspend fun store(entry: StoredCredential, last: Boolean) = writer.acquire().use {
+            override suspend fun store(deliveryId: String, entry: StoredCredential, last: Boolean) = writer.acquire().use {
                 check(queries.migrationSessionItem(session).executeAsOne().state == "Pending")
+                val finalEntry = if (last) 1L else 0L
                 if (localCredentials != null) queries.transaction {
                     localCredentials.storeInTransaction(entry)
-                    confirm(session, entry, last)
+                    confirm(session, deliveryId, entry.id, finalEntry)
                 } else {
-                    queries.recordMigrationWrite(session, entry.id, entry.fingerprint(), if (last) 1 else 0, 0)
+                    queries.recordMigrationWrite(session, deliveryId, entry.id, entry.fingerprint(), finalEntry)
                     credentials.addCredential(entry)
-                    queries.transaction { confirm(session, entry, last) }
+                    queries.transaction { confirm(session, deliveryId, entry.id, finalEntry) }
                 }
             }
         }

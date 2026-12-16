@@ -205,6 +205,7 @@ class WalletMigrationJourneyTest {
                 assertTrue(hostWallet.deleteCredential(badgeId))
                 hostWallet.close()
                 hostWallet = Wallet.open(context, hostConfig)
+                assertEquals(listOf(badgeId), hostWallet.recentIssuanceResults(accepted.id).single().storedCredentialIds)
                 assertIs<WalletIssuanceOutcome.Stored>(hostWallet.resumeDeferredIssuance(retry))
                 assertNull(backing.getCredential(badgeId))
                 val remaining = hostWallet.pendingMigrationRestores().single()

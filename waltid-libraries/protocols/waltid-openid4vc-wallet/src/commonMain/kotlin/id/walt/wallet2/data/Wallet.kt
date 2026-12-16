@@ -207,12 +207,14 @@ data class Wallet(
 
     /** Session-specific storage for an issuance linked to a durable wallet operation. */
     interface IssuanceDelivery {
+        /** Each granted target gets one delivery, which may contain several credentials. */
+        fun expectDeliveries(count: Int)
         /** Reject the entire response before staging or replaying it. */
         suspend fun validate(entries: List<StoredCredential>)
         /** Confirm writes even when a later holder deletion removed the card. */
-        suspend fun committedIds(entries: List<StoredCredential>): Set<String>
+        suspend fun committedIds(deliveryId: String): Set<String>
         /** Persist a validated entry and checkpoint the operation before returning. */
-        suspend fun store(entry: StoredCredential, last: Boolean)
+        suspend fun store(deliveryId: String, entry: StoredCredential, last: Boolean)
     }
 
     internal var issuanceDelivery: (String) -> IssuanceDelivery? = { null }

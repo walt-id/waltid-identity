@@ -2478,12 +2478,13 @@ class WalletIssuanceSessionServiceTest {
             var attempts = 0
             if (linked) wallet.attachIssuanceDelivery {
                 object : Wallet.IssuanceDelivery {
+                    override fun expectDeliveries(count: Int) = Unit
                     override suspend fun validate(entries: List<StoredCredential>) {
                         if (reject && entries.any { it.credential.signed == rejected })
                             throw IssuerNotTrustedException("Unexpected signer")
                     }
-                    override suspend fun committedIds(entries: List<StoredCredential>) = emptySet<String>()
-                    override suspend fun store(entry: StoredCredential, last: Boolean) {
+                    override suspend fun committedIds(deliveryId: String) = emptySet<String>()
+                    override suspend fun store(deliveryId: String, entry: StoredCredential, last: Boolean) {
                         attempts++
                         store.addCredential(entry)
                     }
