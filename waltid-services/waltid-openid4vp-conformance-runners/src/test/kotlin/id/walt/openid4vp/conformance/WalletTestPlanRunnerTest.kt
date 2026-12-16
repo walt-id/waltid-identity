@@ -33,12 +33,18 @@ class WalletTestPlanRunnerTest {
             val suiteStatus: String = "FINISHED",
             val verdict: String = "PASSED",
             val responseFields: String? = null,
+            val responseSource: String = "ExtractAuthorizationEndpointResponseFromFormBody",
         )
 
         val modules = listOf(
             Module("oid4vp-1final-wallet-happy-flow", HttpStatusCode.OK, responseFields = """"vp_token":{}"""),
             Module("oid4vp-1final-wallet-negative-test-required-non-matching-credential", HttpStatusCode.OK,
                 responseFields = """"error":"access_denied""""),
+            Module("oid4vp-1final-wallet-encrypted-evidence", HttpStatusCode.OK,
+                responseFields = """"claims":{"vp_token":{"pid":["synthetic-presentation"]}}""",
+                responseSource = "net.openid.conformance.condition.client.DecryptResponse"),
+            Module("oid4vp-1final-wallet-negative-test-encrypted-refusal", HttpStatusCode.OK,
+                responseFields = """"claims":{"error":"access_denied"}""", responseSource = "DecryptResponse"),
             Module("oid4vp-1final-wallet-negative-test-invalid-client-id-prefix", HttpStatusCode.BadRequest),
             Module("oid4vp-1final-wallet-fewer-claims-than-available", HttpStatusCode.BadRequest),
             Module("oid4vp-1final-wallet-pid-claims-path-object-member", HttpStatusCode.OK),
@@ -87,9 +93,10 @@ class WalletTestPlanRunnerTest {
                         respond("{}")
                     }
                     path.startsWith("/api/log/") -> {
-                        val fields = modules.getValue(id).responseFields
+                        val module = modules.getValue(id)
+                        val fields = module.responseFields
                         val body = if (fields == null) "[]" else
-                            """[{"src":"ExtractAuthorizationEndpointResponseFromFormBody","result":"SUCCESS",$fields}]"""
+                            """[{"src":"${module.responseSource}","result":"SUCCESS",$fields}]"""
                         respond(body, headers = headers)
                     }
                     path.startsWith("/api/runner/") -> respond(
@@ -112,12 +119,12 @@ class WalletTestPlanRunnerTest {
                     reportRoot = reportRoot.toString(),
                 ).test()
                 assertEquals(modules.keys - excluded, created)
-                assertEquals(listOf("PRESENTED", "REJECTED", "REJECTED", "REJECTED", "DELIVERED", null, null, null), results.map { it.walletStatus })
-                assertEquals(listOf("PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "WARNING", "SKIPPED", null),
+                assertEquals(listOf("PRESENTED", "REJECTED", "PRESENTED", "REJECTED", "REJECTED", "REJECTED", "DELIVERED", null, null, null), results.map { it.walletStatus })
+                assertEquals(listOf("PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "WARNING", "SKIPPED", null),
                     results.map { it.conformanceResult })
-                assertEquals(listOf("FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "INTERRUPTED", "FINISHED", null),
+                assertEquals(listOf("FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "INTERRUPTED", "FINISHED", null),
                     results.map { it.conformanceStatus })
-                assertEquals(listOf(true, true, true, false, false, false, false, true),
+                assertEquals(listOf(true, true, true, true, true, false, false, false, false, true),
                     results.map { it.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN) })
                 val report = Files.readString(reportRoot.resolve("vp-wallet/results.json"))
                 val rows = Json.decodeFromString<List<ConformanceReportWriter.Entry>>(report)

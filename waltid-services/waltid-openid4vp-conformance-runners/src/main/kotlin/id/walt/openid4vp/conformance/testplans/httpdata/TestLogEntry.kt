@@ -43,6 +43,8 @@ data class TestLogEntry(
     @SerialName("vp_token")
     val vpToken: JsonElement? = null,
     val error: JsonElement? = null,
+    // DecryptResponse records the decrypted authorization response under claims.
+    val claims: JsonElement? = null,
 ) {
     /** An image placeholder that is still waiting to be filled. */
     val isPendingUpload: Boolean get() = upload != null && img == null

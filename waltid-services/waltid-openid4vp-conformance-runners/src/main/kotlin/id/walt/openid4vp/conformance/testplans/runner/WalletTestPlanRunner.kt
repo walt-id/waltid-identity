@@ -483,13 +483,16 @@ class WalletTestPlanRunner(
 }
 
 private fun List<TestLogEntry>.observedWalletResponse(): String? {
-    val responses = filter { entry ->
-        entry.result == "SUCCESS" && entry.src?.substringAfterLast('.') in setOf(
-            "ExtractAuthorizationEndpointResponseFromFormBody", "ExtractAuthorizationEndpointResponse", "DecryptResponse",
-        )
+    val responses = filter { it.result == "SUCCESS" }.mapNotNull { entry ->
+        when (entry.src?.substringAfterLast('.')) {
+            "ExtractAuthorizationEndpointResponseFromFormBody",
+            "ExtractAuthorizationEndpointResponse" -> entry.vpToken to entry.error
+            "DecryptResponse" -> (entry.claims as? JsonObject)?.let { it["vp_token"] to it["error"] }
+            else -> null
+        }
     }
-    val presented = responses.any { it.vpToken != null && it.vpToken != JsonNull }
-    val rejected = responses.any { (it.error as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true }
+    val presented = responses.any { (vpToken, _) -> vpToken != null && vpToken != JsonNull }
+    val rejected = responses.any { (_, error) -> (error as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true }
     return when {
         presented && !rejected -> "PRESENTED"
         rejected && !presented -> "REJECTED"
