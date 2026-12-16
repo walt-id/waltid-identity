@@ -4,7 +4,9 @@ import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult.Failure
+import id.walt.openid4vci.resolvers.RegisteredRedirectUri
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
+import id.walt.openid4vci.validation.isValidParErrorCallback
 import id.walt.openid4vci.validation.optionalSingle
 import id.walt.openid4vci.validation.rejectDuplicate
 import kotlinx.serialization.SerializationException
@@ -94,8 +96,7 @@ internal class AuthorizationRequestResolver(
         val state = parameters["state"]
         if (state != null && state.size != 1) return local()
         val supplied = parameters["redirect_uri"]?.singleOrNull()?.takeIf { it.isNotBlank() } ?: return local()
-        val registered = pushedAuthorizationConfig?.registeredRedirectUriResolver?.resolve(clientId) ?: return local()
-        if (registered.uri != supplied) return local()
+        val registered = registeredCallback(clientId, supplied) ?: return local()
 
         // Only a direct request has its own wallet state. A failed PAR reference proves no state.
         val pending = PendingAuthorizationError(
@@ -108,9 +109,12 @@ internal class AuthorizationRequestResolver(
     suspend fun isStillRegistered(pending: PendingAuthorizationError): Boolean {
         val config = pushedAuthorizationConfig ?: return false
         if (!config.enforcePushedAuthorizationRequests()) return false
-        val current = config.registeredRedirectUriResolver?.resolve(pending.clientId) ?: return false
-        return current.issuer == pending.issuer && current.uri == pending.callback
+        return registeredCallback(pending.clientId, pending.callback)?.issuer == pending.issuer
     }
+
+    private suspend fun registeredCallback(clientId: String, supplied: String): RegisteredRedirectUri? =
+        pushedAuthorizationConfig?.registeredRedirectUriResolver?.resolve(clientId)
+            ?.takeIf { it.uri == supplied && isValidParErrorCallback(it.uri) }
 
     private fun reject(code: String, description: String): Resolution.Rejected =
         Resolution.Rejected(Failure(OAuthError(code, description)))

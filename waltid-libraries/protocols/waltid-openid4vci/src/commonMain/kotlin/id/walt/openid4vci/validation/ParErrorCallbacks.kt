@@ -13,7 +13,7 @@ fun requireValidParErrorCallbacks(
     }
     registeredParErrorCallbacks.forEach { (clientId, callback) ->
         require(clientId.isNotBlank()) { "registeredParErrorCallbacks requires a non-blank client ID" }
-        require(isValidCallback(callback)) {
+        require(isValidParErrorCallback(callback)) {
             "registeredParErrorCallbacks requires an absolute HTTPS URI without user info, a query, or a fragment"
         }
     }
@@ -21,10 +21,9 @@ fun requireValidParErrorCallbacks(
 
 private val invalidEscape = Regex("%(?![0-9a-fA-F]{2})")
 private val hostLabel = Regex("[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?")
-private val ipv6Scope = Regex("[a-zA-Z0-9._]+")
 private val ipv6Group = Regex("[0-9a-fA-F]{1,4}")
 
-private fun isValidCallback(value: String): Boolean {
+internal fun isValidParErrorCallback(value: String): Boolean {
     // Ktor can supply a default host and normalize escapes. Check the original spelling first.
     if (!value.startsWith("https://", ignoreCase = true)) return false
     val rest = value.substringAfter("://")
@@ -49,9 +48,8 @@ private fun isValidCallback(value: String): Boolean {
     if (port.isNotEmpty() && (port.any { it !in '0'..'9' } || port.toIntOrNull() !in 1..65535)) return false
 
     if (host.startsWith('[') && host.endsWith(']')) {
-        val literal = host.substring(1, host.lastIndex)
-        if ('%' in literal && !ipv6Scope.matches(literal.substringAfter('%'))) return false
-        return isIpv6Literal(literal.substringBefore('%'))
+        // Browser URLs cannot contain an IPv6 zone identifier.
+        return isIpv6Literal(host.substring(1, host.lastIndex))
     }
     val labels = host.removeSuffix(".").split('.')
     if (labels.size > 1 && labels.last().firstOrNull()?.isDigit() == true) return isIpv4Literal(host)

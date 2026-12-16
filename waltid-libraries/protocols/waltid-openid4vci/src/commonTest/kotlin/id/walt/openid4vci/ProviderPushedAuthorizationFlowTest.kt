@@ -643,6 +643,44 @@ class ProviderPushedAuthorizationFlowTest {
     }
 
     @Test
+    fun `custom PAR registrations require a valid callback and preserve the exact URI`() = runTest {
+        val issuer = "https://issuer.example"
+        var callback = "HTTPS://Wallet.Example:443/Case%2fSensitive"
+        val provider = buildOAuth2Provider(createTestConfig().copy(
+            issuerStateValidator = { _, _ -> null },
+            pushedAuthorizationConfig = PushedAuthorizationConfig(
+                repository = InMemoryPARRepository(),
+                registeredRedirectUriResolver = { RegisteredRedirectUri(callback, issuer) },
+                enforcePushedAuthorizationRequests = { true },
+            ),
+        ))
+        suspend fun reject(uri: String) = assertIs<AuthorizationRequestResult.Failure>(
+            provider.createAuthorizationRequest(validPushedParameters() + ("redirect_uri" to listOf(uri))),
+        )
+
+        assertNull(reject("https://wallet.example/Case%2FSensitive").pendingError)
+        val pending = assertNotNull(reject(callback).pendingError)
+        assertEquals(callback, provider.writeAuthenticatedAuthorizationError(pending).redirectUri?.substringBefore('?'))
+
+        for (invalid in listOf(
+            "http://wallet.example/cb", "https://user@wallet.example/cb", "https://wallet.example/cb?query",
+            "https://wallet.example/cb#fragment", "https://[fe80::1%25eth0]/cb",
+        )) {
+            callback = invalid
+            val failure = reject(invalid)
+            assertNull(failure.pendingError, invalid)
+            assertEquals(400, provider.writeAuthorizationError(failure.error).status)
+
+            // An error stored before a policy change must also pass today's callback rules.
+            val stored = PendingAuthorizationError(failure.reason, "demo-client", invalid, issuer, "wallet-state")
+            val response = provider.writeAuthenticatedAuthorizationError(stored)
+            assertEquals(400, response.status)
+            assertNull(response.redirectUri)
+            assertNull(response.headers["Location"])
+        }
+    }
+
+    @Test
     fun `optional PAR never looks up an error callback even for unavailable and wrong client requests`() = runTest {
         val provider = buildOAuth2Provider(createTestConfig().copy(
             issuerStateValidator = { _, _ -> null },

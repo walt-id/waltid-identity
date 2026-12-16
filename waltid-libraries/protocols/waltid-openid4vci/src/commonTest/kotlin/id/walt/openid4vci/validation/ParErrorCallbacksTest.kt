@@ -21,7 +21,6 @@ class ParErrorCallbacksTest {
             "https://127.0.0.1:65535/return",
             "https://[::1]:8443/cb",
             "https://[::ffff:192.0.2.1]/cb",
-            "https://[fe80::1%25eth0]/cb",
             "https://wallet.example/return%3Fstate%3D%23",
         )) {
             requireValidParErrorCallbacks(mapOf("wallet" to uri), true)
@@ -38,6 +37,7 @@ class ParErrorCallbacksTest {
             "https://wallet.example/cb?", "https://wallet.example/cb?state=bad", "https://wallet.example/cb#",
             "https://wallet.example/cb#fragment", " https://wallet.example", "https://wallet.example/c b",
             "https://wallet.example\\other", "https://wallet.example/%xx", "https://wallet.example/%2",
+            "https://[fe80::1%25eth0]/cb", "https://[fe80::1%eth0]/cb", "https://[fe80::1%251]:8443/cb",
             "https://bad..example", "https://bad_host", "https://[:::1]/", "https://[::1",
             "https://wallet.example/\r\nLocation:other",
         )) {

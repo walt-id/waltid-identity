@@ -100,6 +100,7 @@ class Issuer2ServiceConfigTest {
             "https://user@wallet.example/callback",
             "https://wallet.example/callback?state=already-set",
             "https://wallet.example/callback#fragment",
+            "https://[fe80::1%25eth0]/callback",
             "https://wallet.example:65536/callback",
         )) {
             assertFails("Expected rejection of $invalid") {
