@@ -46,6 +46,7 @@ class WalletFailureTest {
         val diagnostic = "private issuer diagnostic"
         val failures = mapOf(
             CancellationException(diagnostic) to WalletFailure.cancelled,
+            IllegalStateException(diagnostic) to WalletFailure.internalFailure,
             WalletSigningKeyUnavailableException(diagnostic) to WalletFailure.invalidInput,
             ClientStateConflictException(diagnostic) to WalletFailure.invalidInput,
             PresentationReviewChangedException() to WalletFailure.presentationReviewChanged,

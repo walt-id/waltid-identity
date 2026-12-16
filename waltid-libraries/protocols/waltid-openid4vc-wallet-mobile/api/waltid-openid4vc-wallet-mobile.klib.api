@@ -776,6 +776,7 @@ final enum class id.walt.wallet2.mobile/WalletFailure : kotlin/Enum<id.walt.wall
     enum entry storageInUse // id.walt.wallet2.mobile/WalletFailure.storageInUse|null[0]
     enum entry timeout // id.walt.wallet2.mobile/WalletFailure.timeout|null[0]
     enum entry unsupportedDatabaseVersion // id.walt.wallet2.mobile/WalletFailure.unsupportedDatabaseVersion|null[0]
+    enum entry walletClosed // id.walt.wallet2.mobile/WalletFailure.walletClosed|null[0]
 
     final val entries // id.walt.wallet2.mobile/WalletFailure.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.wallet2.mobile/WalletFailure> // id.walt.wallet2.mobile/WalletFailure.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -5724,6 +5725,8 @@ final class id.walt.wallet2.mobile/Wallet { // id.walt.wallet2.mobile/Wallet|nul
 
     final object Companion // id.walt.wallet2.mobile/Wallet.Companion|null[0]
 }
+
+final class id.walt.wallet2.mobile/WalletClosedException : kotlin/IllegalStateException // id.walt.wallet2.mobile/WalletClosedException|null[0]
 
 final class id.walt.wallet2.mobile/WalletConfiguration { // id.walt.wallet2.mobile/WalletConfiguration|null[0]
     constructor <init>(kotlin/String = ..., id.walt.wallet2.mobile.persistence/WalletPersistence = ..., id.walt.wallet2.mobile.identity/WalletKeyAuthorization = ..., id.walt.wallet2.mobile.identity/SigningIdentityConfiguration = ..., id.walt.wallet2.mobile.issuance/IssuanceConfiguration = ..., id.walt.wallet2.mobile.presentation/PresentationConfiguration = ..., id.walt.wallet2.mobile.digitalcredentials/DigitalCredentialsConfiguration = ..., kotlin.collections/List<kotlin/String> = ...) // id.walt.wallet2.mobile/WalletConfiguration.<init>|<init>(kotlin.String;id.walt.wallet2.mobile.persistence.WalletPersistence;id.walt.wallet2.mobile.identity.WalletKeyAuthorization;id.walt.wallet2.mobile.identity.SigningIdentityConfiguration;id.walt.wallet2.mobile.issuance.IssuanceConfiguration;id.walt.wallet2.mobile.presentation.PresentationConfiguration;id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration;kotlin.collections.List<kotlin.String>){}[0]

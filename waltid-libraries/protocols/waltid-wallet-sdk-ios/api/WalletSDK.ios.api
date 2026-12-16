@@ -1996,6 +1996,7 @@ public enum WalletError : Error, Equatable, Sendable {
     case databaseUnlockFailed(String)
     case encryptionConfigurationFailed(String)
     case storageInUse(String)
+    case walletClosed
     case keyUseAuthorization(WalletSDK.WalletKeyUseAuthorizationFailure)
     case signingIdentity(WalletSDK.SigningIdentityFailure)
     case paymentConsent(WalletSDK.PaymentConsentFailure, message: String)

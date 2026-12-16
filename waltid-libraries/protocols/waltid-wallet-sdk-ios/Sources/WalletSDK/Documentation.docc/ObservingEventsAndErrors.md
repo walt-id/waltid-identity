@@ -61,6 +61,11 @@ the outcome unknown. Check the original receipt before repeating a request. When
 a review, retry a failed storage read later. An `issuanceOutcomeUncertain` error means
 the offer is already in use or the earlier attempt has no confirmed outcome.
 
+If you catch ``WalletError/walletClosed``, stop using that handle for ordinary operations.
+Retry an unfinished close or deletion on the same handle. Once cleanup finishes, open a
+new wallet to continue. With ``WalletError/storageInUse(_:)``, the conflicting operation
+must finish before you retry.
+
 For `WalletError.presentationValidation(code:message:responseSafetyFailure:)`, the
 protocol code and validation message explain the request failure. The separate
 `responseSafetyFailure` explains why the wallet withheld the error response from the verifier.

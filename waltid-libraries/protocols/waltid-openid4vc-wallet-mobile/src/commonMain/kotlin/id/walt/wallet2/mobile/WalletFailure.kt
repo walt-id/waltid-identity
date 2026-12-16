@@ -73,7 +73,9 @@ public enum class WalletFailure(
     /** A cryptographic operation failed. */
     crypto("The requested cryptographic operation failed."),
     /** The issuance claim is active or its outcome is unknown. Check the original transaction. */
-    issuanceOutcomeUncertain("Issuance is already in progress or its outcome is unknown. Check its status.");
+    issuanceOutcomeUncertain("Issuance is already in progress or its outcome is unknown. Check its status."),
+    /** Finish any pending close or deletion on this handle. Open a new wallet for ordinary operations. */
+    walletClosed("This wallet is closed.");
 
     /** Classifies thrown errors. Issuance and presentation results carry their own recovery state. */
     public companion object {
@@ -87,6 +89,7 @@ public enum class WalletFailure(
             is PaymentConsentException -> paymentConsent
             is KeyUseAuthorizationException -> authorization
             is WalletStorageInUseException -> storageInUse
+            is WalletClosedException -> walletClosed
             is SigningIdentityException -> signingIdentity
             is WalletPersistenceException.DatabaseKeyMissing -> databaseKeyMissing
             is WalletPersistenceException.UnsupportedDatabaseVersion -> unsupportedDatabaseVersion

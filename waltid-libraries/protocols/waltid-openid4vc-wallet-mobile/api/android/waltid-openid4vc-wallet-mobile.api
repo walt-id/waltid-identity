@@ -84,6 +84,9 @@ public final class id/walt/wallet2/mobile/Wallet {
 public final class id/walt/wallet2/mobile/Wallet$Companion {
 }
 
+public final class id/walt/wallet2/mobile/WalletClosedException : java/lang/IllegalStateException {
+}
+
 public final class id/walt/wallet2/mobile/WalletConfiguration {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;)V
@@ -162,6 +165,7 @@ public final class id/walt/wallet2/mobile/WalletFailure : java/lang/Enum {
 	public static final field storageInUse Lid/walt/wallet2/mobile/WalletFailure;
 	public static final field timeout Lid/walt/wallet2/mobile/WalletFailure;
 	public static final field unsupportedDatabaseVersion Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field walletClosed Lid/walt/wallet2/mobile/WalletFailure;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getUserMessage ()Ljava/lang/String;
 	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/WalletFailure;

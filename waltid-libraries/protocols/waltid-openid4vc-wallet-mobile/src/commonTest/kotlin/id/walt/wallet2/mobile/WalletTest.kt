@@ -354,9 +354,7 @@ class WalletTest {
         assertEquals("Driver close failed", assertFailsWith<IllegalStateException> { wallet.close() }.message)
         assertTrue(collecting.await().isEmpty())
         assertTrue(wallet.events.toList().isEmpty())
-        assertFailsWith<IllegalStateException> {
-            wallet.listDeferredIssuance()
-        }
+        assertFailsWith<WalletClosedException> { wallet.listDeferredIssuance() }
         wallet.close()
         wallet.close()
         assertEquals(2, attempts)
@@ -489,7 +487,7 @@ class WalletTest {
         assertEquals(1, creation.await().size)
         wallet.deleteLocalData()
         assertTrue(keys.listKeys().toList().isEmpty())
-        assertFailsWith<IllegalStateException> { wallet.createIssuanceHolderKeys(1) }
+        assertFailsWith<WalletClosedException> { wallet.createIssuanceHolderKeys(1) }
         assertEquals(1, creations)
     }
 
@@ -527,7 +525,7 @@ class WalletTest {
         val deletion = launch { wallet.deleteLocalData() }
         started.await()
         deletion.cancel()
-        assertFailsWith<IllegalStateException> { wallet.credentials() }
+        assertFailsWith<WalletClosedException> { wallet.credentials() }
         release.complete(Unit)
         deletion.join()
         wallet.deleteLocalData()
@@ -558,7 +556,7 @@ class WalletTest {
         assertTrue(keys.listKeys().toList().isEmpty())
         assertEquals(1, backingDids.listDids().toList().size)
         assertEquals(0, persistenceDeletes)
-        assertFailsWith<IllegalStateException> { wallet.credentials() }
+        assertFailsWith<WalletClosedException> { wallet.credentials() }
         wallet.deleteLocalData()
         assertTrue(backingDids.listDids().toList().isEmpty())
         assertEquals(1, persistenceDeletes)
@@ -584,8 +582,8 @@ class WalletTest {
             },
         )
         assertFailsWith<IllegalStateException> { wallet.deleteLocalData() }
-        val closed = assertFailsWith<IllegalStateException> { wallet.credentials() }
-        assertEquals("Mobile wallet is closed", closed.message)
+        val closed = assertFailsWith<WalletClosedException> { wallet.credentials() }
+        assertEquals(WalletFailure.walletClosed, WalletFailure.classify(closed))
         wallet.deleteLocalData()
         wallet.deleteLocalData()
         assertEquals(2, deletionAttempts)

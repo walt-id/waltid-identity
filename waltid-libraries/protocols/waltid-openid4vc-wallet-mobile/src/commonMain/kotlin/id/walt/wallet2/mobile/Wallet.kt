@@ -513,7 +513,7 @@ public class Wallet internal constructor(
      * Once admitted, close ends [events] and [credentialStatuses] observation and runs cleanup even if
      * the caller cancels. Cancel collectors of [digitalCredentialRegistration] in the host.
      * A completed close can be repeated. If cleanup fails after closing starts, retry [close] on the
-     * same instance. Ordinary operations stay closed.
+     * same instance. Once closing starts, ordinary operations throw [WalletClosedException].
      *
      * @throws WalletStorageInUseException if an active operation prevents closing. The wallet stays open.
      */
@@ -882,7 +882,7 @@ public class Wallet internal constructor(
      * admission. Once admitted, cleanup survives cancellation. A closed handle can reopen the
      * current data at the original location. Retire old handles before reusing it.
      * Platform key/database removal cannot roll back. On failure, retry this method on the same
-     * instance. Other operations remain closed. Successful deletion is idempotent.
+     * instance. Ordinary operations throw [WalletClosedException]. Successful deletion is idempotent.
      * Track pending deletion outside the wallet. After process exit reopen with the original stores
      * and resume teardown before normal use. Remote backup copies need separate cleanup.
      * See [Close or Erase a Wallet](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#close-or-erase-a-wallet).

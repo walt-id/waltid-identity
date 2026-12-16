@@ -139,7 +139,7 @@ public actor Wallet {
     /// is already cancelled, close from a fresh task and await its result.
     ///
     /// Once admitted, close ends event and status observation and runs cleanup even if the caller
-    /// cancels. Repeating a successful close is safe.
+    /// cancels. Ordinary operations then throw ``WalletError/walletClosed``. Repeating a successful close is safe.
     ///
     /// - Throws: ``WalletError/storageInUse(_:)`` if an operation is still active. The wallet remains
     ///   open in that case. If cleanup fails after admission, ordinary operations remain closed.
@@ -346,8 +346,8 @@ public actor Wallet {
     /// removal, call ``withdrawDigitalCredentialRegistration()`` first, check its result and reconcile
     /// the empty list with Identity Document Services.
     /// Cancellation before admission stops deletion. Once erasure starts, cleanup can continue after
-    /// cancellation and the actor stays closed. Retry failures on that actor. A closed actor can reopen
-    /// the current data at the original location. Retire old handles before reusing it.
+    /// cancellation. Ordinary operations throw ``WalletError/walletClosed``. Retry deletion on this actor.
+    /// It can reopen data at the original location. Retire old handles before reusing that location.
     /// A successful erase is idempotent. Stop maintenance and coordinate shared storage with extensions.
     /// Track pending deletion outside the wallet. After process exit reopen with the original stores
     /// and resume teardown before normal use. Remote backup copies need separate cleanup.

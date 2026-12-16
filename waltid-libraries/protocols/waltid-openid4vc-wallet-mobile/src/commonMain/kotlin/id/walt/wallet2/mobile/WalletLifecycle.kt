@@ -12,11 +12,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/**
+ * This handle no longer accepts ordinary operations. Retry unfinished [Wallet.close] or
+ * [Wallet.deleteLocalData] on the same handle before opening a new wallet.
+ */
+public class WalletClosedException internal constructor() : IllegalStateException(WalletFailure.walletClosed.userMessage)
+
 /** Admission shared by the wallet facade and retained signing-identity manager. */
 internal class WalletLifecycle {
     suspend inline fun <T> use(block: () -> T): T {
         mutex.withLock {
-            check(!closed.value) { "Mobile wallet is closed" }
+            if (closed.value) throw WalletClosedException()
             activeOperations++
         }
         try {

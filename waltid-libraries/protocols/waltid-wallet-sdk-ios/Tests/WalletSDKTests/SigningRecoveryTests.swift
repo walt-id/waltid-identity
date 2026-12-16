@@ -10,6 +10,17 @@ final class SigningRecoveryTests: XCTestCase {
         return WalletSDK.Wallet(bridge: KMPWalletCoreBridge(bridge: WalletSdkBridge(wallet: core)))
     }
 
+    func testClosedWalletReportsTypedFailureThroughTheBridge() async throws {
+        let wallet = try await open(SigningRecoveryIssuer())
+        try await wallet.close()
+        do {
+            _ = try await wallet.credentialSummaries()
+            XCTFail("A closed wallet must reject new reads")
+        } catch let error as WalletSDK.WalletError {
+            XCTAssertEqual(error, .walletClosed)
+        }
+    }
+
     func testUnknownDeliveryHasNoOfferSessionID() async throws {
         let issuer = SigningRecoveryIssuer()
         let wallet = try await open(issuer)

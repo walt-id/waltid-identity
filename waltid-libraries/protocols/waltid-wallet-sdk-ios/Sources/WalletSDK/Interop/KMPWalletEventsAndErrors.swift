@@ -43,6 +43,7 @@ extension WalletBridgeError {
             return .invalidInput(message)
         case .storageInUse:
             return .storageInUse(message)
+        case .walletClosed: return .walletClosed
         case .databaseKeyMissing:
             return .databaseKeyMissing(message)
         case .unsupportedDatabaseVersion:
