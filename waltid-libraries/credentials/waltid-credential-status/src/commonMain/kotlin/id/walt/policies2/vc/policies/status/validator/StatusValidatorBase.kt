@@ -89,8 +89,11 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         }
         val requiresJwt = entry is IETFEntry && (referencedCredential is SdJwtCredential ||
             signerAuthorizer is PidRevocationServiceAuthorizer && referencedCredential !is MdocsCredential)
-        val statusListContent = suppliedContent ?: (if (requiresJwt) fetcher.fetch(entry.uri, StatusListRepresentation.TOKEN_JWT)
-            else fetcher.fetch(entry.uri, effectiveProfile)).getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
+        val statusListContent = suppliedContent ?: when {
+            requiresJwt -> fetcher.fetch(entry.uri, StatusListRepresentation.TOKEN_JWT)
+            effectiveProfile != null -> fetcher.fetch(entry.uri, effectiveProfile)
+            else -> fetcher.fetch(entry.uri)
+        }.getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
 
         // A freshly served list may become valid during retrieval. Check at full precision after fetching it.
         val evaluatedAt = now()

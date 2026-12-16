@@ -30,12 +30,9 @@ import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import id.walt.policies2.vc.policies.status.validator.W3CStatusValidator
 import id.walt.webdatafetching.ssrf.installPrivateNetworkGuard
 import io.ktor.client.*
-import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -49,9 +46,6 @@ object StatusPolicyImplementation {
     private val httpClient = HttpClient {
         followRedirects = false
         installPrivateNetworkGuard()
-        install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true })
-        }
     }
 
     private val limits = CredentialStatusLimits()
@@ -245,6 +239,9 @@ object StatusPolicyImplementation {
             return true
         }
         val ietf = ietfEntryExtractor.extract(credential)
+        require(ietf != null || signerAuthorizer !is PidRevocationServiceAuthorizer) {
+            "The PID status policy requires a status-list reference"
+        }
         val w3c = w3cEntryExtractor.extract(credential)
         val w3cReferences = when (w3c) {
             null -> 0

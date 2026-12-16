@@ -2,27 +2,24 @@
 
 package id.walt.verifier2.handlers.vpresponse
 
+import com.sun.net.httpserver.HttpServer
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
 import id.walt.cose.*
-import id.walt.credentials.CredentialParser
-import id.walt.credentials.formats.MdocsCredential
-import id.walt.mdoc.issuance.MdocIssuer
-import id.walt.mdoc.objects.document.Document
-import id.walt.mdoc.objects.document.IssuerSigned
-import id.walt.mdoc.objects.mso.Status
-import id.walt.mdoc.objects.mso.UniformResourceIdentifier
-import kotlinx.serialization.cbor.*
-import kotlinx.serialization.encodeToByteArray
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.hours
+import id.walt.cose.Cose
+import id.walt.cose.CoseCertificate
 import id.walt.credentials.CredentialDetectorTypes
+import id.walt.credentials.CredentialParser
+import id.walt.credentials.examples.MdocsExamples
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.signatures.SdJwtCredentialSignature
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusListTestServer
 import id.walt.credentials.trust.IssuerTrustMaterial
 import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.crypto2.CryptoRuntime
@@ -34,40 +31,42 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.mdoc.issuance.MdocIssuer
+import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.objects.document.IssuerSigned
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.TrustRegistryServiceResolver
+import id.walt.policies2.vc.policies.VicalPolicy
+import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
-import id.walt.policies2.vc.policies.X509TrustPolicy
-import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
 import id.walt.verifier2.data.Verification2Session
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.*
+import id.walt.vical.CertificateInfo
+import id.walt.vical.Vical
+import id.walt.vical.VicalData
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-
-import id.walt.credentials.status.MsoStatusTestIssuer
-import id.walt.credentials.status.StatusListTestServer
-import id.walt.cose.Cose
-import id.walt.cose.CoseCertificate
-import id.walt.vical.CertificateInfo
-import id.walt.vical.Vical
-import id.walt.vical.VicalData
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import id.walt.credentials.examples.MdocsExamples
-import id.walt.policies2.vc.policies.VicalPolicy
-import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
-import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.cbor.*
+import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.json.*
 
 class Verifier2SessionCredentialPolicyValidationTest {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
@@ -310,7 +309,10 @@ class Verifier2SessionCredentialPolicyValidationTest {
     @Test
     fun leafOnlyStatusSignerUsesTheEtsiDecisionForItsOwnCredential() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
         try {
+            PrivateNetworkGuardSettings.allowLoopback = true
             val uri = "http://127.0.0.1:${server.address.port}/status"
             val caKey = generateKey("issuing-ca")
             val (ca, credential) = x5cSdJwtUnderRoot(caKey, uri)
@@ -365,13 +367,18 @@ class Verifier2SessionCredentialPolicyValidationTest {
             checks.drop(1).forEach { assertEquals("Credential did not pass the 'credential-status' policy", it.error) }
         } finally {
             server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 
     @Test
     fun sdJwtUsesOnlyItsListedProvidersRevocationService() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
         try {
+            PrivateNetworkGuardSettings.allowLoopback = true
             val uri = "http://127.0.0.1:${server.address.port}/status"
             val (issuance, pid) = x5cSdJwtUnderRoot(statusUri = uri)
             val revocationKey = generateKey("revocation-ca")
@@ -396,11 +403,12 @@ class Verifier2SessionCredentialPolicyValidationTest {
             suspend fun check(
                 source: String, expected: Boolean, credential: DigitalCredential = pid,
                 allowStale: Boolean = false, expectedEntity: String? = null, allowHostSigner: Boolean = true,
+                statusPolicy: StatusPolicy = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
             ) {
                 val checks = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
                     Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
                         ETSITrustListPolicy(trustLists = listOf(source), allowStaleSource = allowStale, expectedEntityType = expectedEntity),
-                        StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                        statusPolicy,
                     ))),
                     mapOf("pid" to listOf(credential)),
                     PolicyExecutionContext(mapOf(
@@ -410,7 +418,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
                 assertTrue(checks.first().success, checks.first().error)
                 assertEquals(expected, checks.last().success, checks.last().error)
             }
-            check(pidList(issuance, revocation, other, territory = "FR"), true, allowHostSigner = false)
+            check(pidList(issuance, revocation, other, territory = "FR"), true, allowHostSigner = false, statusPolicy = StatusPolicy())
             // The issuer CA also serves another provider's revocation role.
             check(pidList(issuance, revocation, issuance), true, expectedEntity = "PID_PROVIDER")
             check(pidList(issuance, other, revocation), false)
@@ -418,17 +426,22 @@ class Verifier2SessionCredentialPolicyValidationTest {
             check(pidList(sameKeyCa, revocation, other), false, sameKeyPid)
             check(pidList(noExpiryCa, revocation, other), false, noExpiryPid)
             val (noReferenceCa, noReferencePid) = x5cSdJwtUnderRoot()
-            check(pidList(noReferenceCa, revocation, other), false, noReferencePid)
+            check(pidList(noReferenceCa, revocation, other), false, noReferencePid, statusPolicy = StatusPolicy())
             check(pidList(issuance, revocation, other, nextUpdate = "2026-02-01T00:00:00Z"), false, allowStale = true)
         } finally {
             server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 
     @Test
     fun pidMdocUsesTheListedRevocationAnchorAndRequiresACwt() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
         try {
+            PrivateNetworkGuardSettings.allowLoopback = true
             val uri = "http://127.0.0.1:${server.address.port}/mdoc"
             val issuanceKey = generateKey("issuance-ca")
             val (issuance, _) = x5cSdJwtUnderRoot(issuanceKey)
@@ -512,6 +525,8 @@ class Verifier2SessionCredentialPolicyValidationTest {
             assertTrue(acceptHeaders.all { it == "application/statuslist+cwt" })
         } finally {
             server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 

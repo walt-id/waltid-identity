@@ -6,9 +6,11 @@ import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.builder.X509CertificateDataBuilder
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
 import id.walt.certificate.x509.extension.SubjectKeyIdentifierExtension.Companion.extensionSubjectKeyIdentifier
+import id.walt.certificate.x509.profile.EtsiPidProviderX509CertificateProfile.profileEtsiPidProviderCertificate
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
 import id.walt.cose.*
 import id.walt.credentials.CredentialParser
@@ -86,15 +88,26 @@ internal class StatusPresentationFixture(val profile: IssuanceProfile) {
         readerCa = signer("Reader CA")
         reader = signer("Reader", readerCa)
         val root = signer("Issuer root")
-        val issuanceCa = if (profile == IssuanceProfile.GERMAN_PID) signer("PID issuance", root) { extensionBasicConstraints { cA = true } } else root
+        val issuanceCa = if (profile == IssuanceProfile.GERMAN_PID) signer("PID issuance", root) {
+            subjectDn = "CN=PID issuance,O=Example,C=DE"
+            extensionBasicConstraints { cA = true }
+        } else root
         val revocationCa = if (profile == IssuanceProfile.GERMAN_PID) signer("PID revocation", root) { extensionBasicConstraints { cA = true } } else root
         documentAuthority = issuanceCa
         issuer = signer("Issuer", issuanceCa) { extensionSan { addDnsName("issuer.example") } }
         documentSigner = signer("Document signer", issuanceCa) { key ->
-            profileDocumentSignerCertificate(
-                crlDistributionPointUri = "https://issuer.example/crl", issuerUri = "https://issuer.example",
-                subjectKey = key, subjectDnCountryCode = "DE", subjectDnCommonName = "Document signer",
-            )
+            if (profile == IssuanceProfile.GERMAN_PID) {
+                profileEtsiPidProviderCertificate(
+                    subjectKey = key, subjectDn = "CN=PID signer,O=Example,OrganizationIdentifier=VATDE-123456789,C=DE",
+                    certificatePolicyOids = listOf("0.4.0.194112.1.1"), caIssuerUri = "https://issuer.example/ca",
+                )
+                extensionCrlDistributionPoints { addUriDistributionPoint("http://issuer.example/crl") }
+            } else {
+                profileDocumentSignerCertificate(
+                    crlDistributionPointUri = "https://issuer.example/crl", issuerUri = "https://issuer.example",
+                    subjectKey = key, subjectDnCountryCode = "DE", subjectDnCommonName = "Document signer",
+                )
+            }
         }
         statusSigner = signer("Status", revocationCa) {
             extensionSan { addDnsName("issuer.example") }

@@ -84,10 +84,23 @@ object Verifier2SessionCredentialPolicyValidation {
             }
         suspend fun VicalPolicy.bytesForEvaluation() =
             vicalSources.getValue(vicalUrl ?: vical).await().getOrThrow()
+        // Only decisions for this credential and its applicable policies can supply its issuer.
+        val checkTokenStatus = policies.any { it is StatusPolicy && it.checksTokenStatusList }
+        val trustChecks = policies.filterIsInstance<StatusSignerTrustPolicy>().distinct().associateWith { policy ->
+            async {
+                var trust: VerifiedStatusSignerTrust? = null
+                val collect: (VerifiedStatusSignerTrust) -> Unit = { trust = it }
+                val result = if (policy is VicalPolicy) {
+                    policy.verifyWithVicalSource(credential, checkTokenStatus, collect) { policy.bytesForEvaluation() }
+                } else policy.verifyWithStatusSignerTrust(credential, context, checkTokenStatus, collect)
+                result to trust.takeIf { result.isSuccess }
+            }
+        }
         val statusAuthorizers = policies.mapNotNull { policy ->
             when (policy) {
                 is VicalPolicy -> StatusListSignerAuthorizer { request ->
-                    policy.authorizeStatusListSigner(request) { policy.bytesForEvaluation() }
+                    trustChecks.getValue(policy).await().first.isSuccess &&
+                        policy.authorizeStatusListSigner(request) { policy.bytesForEvaluation() }
                 }
                 is X509TrustPolicy -> policy.statusListSignerAuthorizer()
                 else -> null
@@ -99,18 +112,6 @@ object Verifier2SessionCredentialPolicyValidation {
                 StatusListSignerAuthorizer { request ->
                     configured?.authorize(request) == true || statusAuthorizers.any { it.authorize(request) }
                 }))
-        }
-        // Only decisions for this credential and its applicable policies can supply its issuer.
-        val checkTokenStatus = policies.any { it is StatusPolicy && it.checksTokenStatusList }
-        val trustChecks = policies.filterIsInstance<StatusSignerTrustPolicy>().distinct().associateWith { policy ->
-            async {
-                var trust: VerifiedStatusSignerTrust? = null
-                val collect: (VerifiedStatusSignerTrust) -> Unit = { trust = it }
-                val result = if (policy is VicalPolicy) {
-                    policy.verifyWithVicalSource(credential, checkTokenStatus, collect) { policy.bytesForEvaluation() }
-                } else policy.verifyWithStatusSignerTrust(credential, credentialContext, checkTokenStatus, collect)
-                result to trust.takeIf { result.isSuccess }
-            }
         }
         suspend fun verify(policy: CredentialVerificationPolicy2): CredentialPolicyResult {
             val result = try {

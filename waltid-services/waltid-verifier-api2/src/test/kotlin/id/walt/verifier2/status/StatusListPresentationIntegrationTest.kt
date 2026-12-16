@@ -25,6 +25,7 @@ import id.walt.verifier2.*
 import id.walt.verifier2.data.*
 import id.walt.verifier2.handlers.vpresponse.Verifier2SessionCredentialPolicyValidation
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.webdatafetching.WebDataFetcherId
 import id.walt.webdatafetching.WebDataFetcherManager
 import id.walt.webdatafetching.config.AllowList
@@ -55,7 +56,10 @@ class StatusListPresentationIntegrationTest {
         val fixture = StatusPresentationFixture(IssuanceProfile.TENANT)
         fixture.initialize()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicitLoopback = PrivateNetworkGuardSettings.allowLoopbackExplicit
         try {
+            PrivateNetworkGuardSettings.allowLoopback = true
             val uri = "http://127.0.0.1:${server.address.port}/vical-status"
             val token = fixture.statusToken(ListFormat.CWT, uri, revoked = false, useIssuer = false)
             server.createContext("/vical-status") { exchange ->
@@ -81,6 +85,8 @@ class StatusListPresentationIntegrationTest {
             check(fixture.vicalForDocumentAuthority(type, includeRenewedCertificate = true), issuerAccepted = false, statusAccepted = false)
         } finally {
             server.stop(0)
+            if (explicitLoopback) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 
@@ -116,7 +122,10 @@ class StatusListPresentationIntegrationTest {
             val local = Url(getBaseURL())
             val http = testHttpClient()
             lists.start()
+            val loopback = PrivateNetworkGuardSettings.allowLoopback
+            val explicitLoopback = PrivateNetworkGuardSettings.allowLoopbackExplicit
             try {
+                PrivateNetworkGuardSettings.allowLoopback = true
                 // The test verifier serves the wallet's signed Request Object on this ephemeral loopback port.
                 val requestUrl = UrlConfiguration(
                     protocols = UrlProtocols(allowHttp = true),
@@ -159,6 +168,8 @@ class StatusListPresentationIntegrationTest {
                 WebDataFetcherManager.appendConfiguration(fetcher, previous)
                 http.close()
                 lists.stop(0)
+                if (explicitLoopback) PrivateNetworkGuardSettings.allowLoopback = loopback
+                else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
             }
         }
     }
@@ -197,10 +208,12 @@ class StatusListPresentationIntegrationTest {
             transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
             clientIdTrustConfiguration = ClientIdTrustConfiguration(x509TrustAnchors = InMemoryTrustStore(listOf(fixture.readerCa.certificate))),
             mdocHolderKeyResolver = { _, _ -> fixture.holder },
-        )
+        ).getOrThrow()
 
         val session = http.get(path).body<Verification2Session>()
-        val policies = assertNotNull(session.policyResults, "Presentation must reach the verification policies")
+        val failedPresentationPolicies = session.presentationValidationResults.orEmpty().values
+            .flatMap { results -> results.filterValues { it.errors.isNotEmpty() }.keys }
+        val policies = assertNotNull(session.policyResults, "Presentation policies failed: $failedPresentationPolicies")
         val vpChecks = policies.vpPolicies.values.flatMap { it.values }
         val binding = if (isMdoc) "mso_mdoc/device-auth" else "dc+sd-jwt/kb-jwt_signature"
         assertTrue(vpChecks.any { it.policyExecuted.id == binding })
@@ -216,7 +229,7 @@ class StatusListPresentationIntegrationTest {
         assertEquals(expectedPolicies, checks.mapValues { it.value.success })
         val trust = assertNotNull(checks.getValue("etsi-trust-list").result).jsonObject
         assertEquals(profile.issuanceService, trust.getValue("matchedService").jsonObject.getValue("serviceType").jsonPrimitive.content)
-        assertEquals(case.accepted, sent.getOrThrow().transmissionSuccess)
+        assertEquals(case.accepted, sent.transmissionSuccess)
         assertEquals(case.accepted, policies.overallSuccess)
         val expectedStatus = if (case.accepted) Verification2Session.VerificationSessionStatus.SUCCESSFUL
             else Verification2Session.VerificationSessionStatus.FAILED
