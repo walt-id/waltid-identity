@@ -6,6 +6,7 @@ import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
@@ -48,7 +49,7 @@ class RegistrationAccessCertificateTest {
             "name" to JsonPrimitive("Verifier"),
             "credentials" to JsonArray(listOf(RegistrationCredential(query.credentials.single()).toJson())),
         ))
-        suspend fun request(claims: JsonObject): String {
+        suspend fun request(claims: JsonObject, wrapped: Boolean = false): String {
             val registration = RegistrationCertificate.generate(claims, registry.key, listOf(registry.leaf.encodedDer.toByteArray().encodeToBase64()))
             return requester.signJws(buildJsonObject {
                 put("client_id", clientId); put("response_type", "vp_token"); put("response_mode", "direct_post")
@@ -56,13 +57,15 @@ class RegistrationAccessCertificateTest {
                 put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE); put("iat", Clock.System.now().epochSeconds)
                 put("client_metadata", buildJsonObject {})
                 put("dcql_query", Json.encodeToJsonElement(DcqlQuery.serializer(), query))
-                put("verifier_info", JsonArray(listOf(buildJsonObject { put("format", "registration_cert"); put("data", registration) })))
+                put("verifier_info", JsonArray(listOf(buildJsonObject { put("format", "registration_cert"); put("data", if (wrapped) registration.encodeToByteArray().encodeToBase64Url() else registration) })))
             }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("oauth-authz-req+jwt"),
                 "x5c" to JsonArray(listOf(JsonPrimitive(access.encodedDer.toByteArray().encodeToBase64())))))
         }
         val trust = ClientIdTrustConfiguration(x509TrustAnchors = InMemoryTrustStore(listOf(root)),
             registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(registry.root))))
-        assertEquals(clientId, AuthorizationRequestResolver.resolveInlineRequestObject(request(values), trust).authorizationRequest.clientId)
+        for (wrapped in listOf(false, true)) {
+            assertEquals(clientId, AuthorizationRequestResolver.resolveInlineRequestObject(request(values, wrapped), trust).authorizationRequest.clientId)
+        }
         for (invalid in listOf(
             JsonObject(values + ("sub" to JsonPrimitive("another-party"))),
             JsonObject(values + ("name" to JsonPrimitive("Another Service"))),
