@@ -6,6 +6,8 @@ import id.walt.openid4vp.conformance.testplans.HaipIssuerMatrix
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.IssuerVariantModuleRunResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.deriveIssuerCredentialProfileId
+import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
+import id.walt.openid4vp.conformance.testplans.runner.activeIssuerExpirySeconds
 import id.walt.openid4vp.conformance.testplans.runner.req.CredentialOfferAuthMethod
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -60,6 +62,15 @@ class HaipIssuerMatrixTest {
             assertFalse(id.walt.openid4vp.conformance.testplans.runner.isIssuerErrorResponse(issuer, other, 400))
         }
         assertFalse(id.walt.openid4vp.conformance.testplans.runner.isIssuerErrorResponse(issuer, url, 200))
+    }
+
+    @Test
+    fun expiryWaitExtendsTheBrowserTimeoutOnlyWhileTheSuiteTimerIsRunning() {
+        val pause = TestLogEntry(src = "WaitForExpiry", result = "SUCCESS", msg = "Pausing for 90 seconds")
+        val resume = pause.copy(msg = "Woke up after 90 seconds sleep")
+        assertEquals(90, activeIssuerExpirySeconds(listOf(pause)))
+        assertEquals(0, activeIssuerExpirySeconds(listOf(pause, resume)))
+        assertEquals(0, activeIssuerExpirySeconds(listOf(pause.copy(src = "AnotherCondition"))))
     }
 
     @Test

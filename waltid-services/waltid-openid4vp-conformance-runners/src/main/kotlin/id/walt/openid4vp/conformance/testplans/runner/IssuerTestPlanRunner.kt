@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.IssuerIssuanceMode
 import id.walt.openid4vp.conformance.testplans.IssuerDeferredEvidence
 import id.walt.openid4vp.conformance.testplans.readIssuerDeferredEvidence
@@ -421,11 +422,18 @@ class IssuerTestPlanRunner(
         fullPlanModule: String? = null,
     ) {
         var counter = 0
+        var previousStatus: String? = null
+        var waitingLimit = 60
         val attemptedBrowserUrls = mutableSetOf<String>()
         val credentialOfferDelivery = IssuerCredentialOfferDelivery()
         while (true) {
             counter++
             val testRunInfo = conformance.getTestRunInfo(testId)
+            if (fullPlanModule != null && previousStatus != testRunInfo.status) {
+                counter = 1
+                waitingLimit = 60
+                previousStatus = testRunInfo.status
+            }
             println("Current conformance test status: ${testRunInfo.status}")
 
             if (testRunInfo.status in setOf("FINISHED", "INTERRUPTED")) {
@@ -438,6 +446,7 @@ class IssuerTestPlanRunner(
                 attemptBrowserAutomation(testId, attemptedBrowserUrls, fullPlanModule, shouldLog = counter == 1 || counter % 10 == 0)
             ) {
                 counter = 0
+                waitingLimit = 60
             }
 
             if (
@@ -451,9 +460,13 @@ class IssuerTestPlanRunner(
                 )
             ) {
                 counter = 0
+                waitingLimit = 60
             }
 
-            if (counter > (if (testRunInfo.status == "RUNNING") runningPollLimit else 60)) {
+            if (counter == 60 && testRunInfo.status == "WAITING" && fullPlanModule in EXPIRY_MODULES) {
+                waitingLimit += activeIssuerExpirySeconds(conformance.getTestLog(testId))
+            }
+            if (counter > (if (testRunInfo.status == "RUNNING") runningPollLimit else waitingLimit)) {
                 if (testRunInfo.status == "WAITING") {
                     throw IllegalStateException(
                         "Test $testId is stuck in WAITING status after ${counter - 1} seconds. " +
@@ -739,4 +752,11 @@ internal data class IssuerModuleSelection(
             ?.toSet()
             ?: emptySet()
     }
+}
+
+// The suite reports WAITING during its expiry timer as well as during browser interactions.
+internal fun activeIssuerExpirySeconds(log: List<TestLogEntry>): Int {
+    val timer = log.lastOrNull { it.src == "WaitForExpiry" && it.result == "SUCCESS" } ?: return 0
+    return Regex("Pausing for (\\d+) seconds").matchEntire(timer.msg.orEmpty())
+        ?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 30 * 60) ?: 0
 }
