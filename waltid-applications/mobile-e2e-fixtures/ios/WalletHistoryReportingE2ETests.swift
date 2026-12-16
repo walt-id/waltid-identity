@@ -59,7 +59,14 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         shared.tap()
         let party = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier")).firstMatch
         reach(party)
+        let card = prefix("history.card.")
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
         attachScreenshot(app, name: "Verified requester in saved sharing details")
+        card.tapAfterScrolling()
+        XCTAssertTrue(element("credential-technical-details").waitForExistence(timeout: 10), app.debugDescription)
+        let childBack = element("history.back")
+        if childBack.isHittable { childBack.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
         let report = element("history.prepareReport")
         reach(report)
         attachScreenshot(app, name: "Requested and shared fields")
@@ -68,6 +75,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         reach(forward)
         XCTAssertTrue(element("history.signedData").exists)
         XCTAssertFalse(element("history.back").exists)
+        XCTAssertFalse(card.exists)
         attachScreenshot(app, name: "Review signed receipt")
         forward.tapAfterScrolling()
         let activity = element("ActivityListView")

@@ -404,11 +404,11 @@ internal class WalletVisualScenarios(
         val detail = HistoryEntry("review", if (issuance) "2026-11-20T12:00:00Z" else "2026-11-20T12:00:09.234567Z", if (issuance) "CredentialIssuance" else "Presentation",
             if (issuance) "NotCompleted" else "Completed", HistoryProvenance.Wallet, facts,
             if (issuance) HistoryLinks(credentialIds = listOf("saved"), pendingIds = listOf("pending"),
-                configurationById = mapOf("saved" to "Identity card", "pending" to "Staff badge")) else HistoryLinks()).details()
+                configurationById = mapOf("saved" to "Identity card", "pending" to "Staff badge")) else HistoryLinks(credentialIds = listOf("saved"))).details()
         check(detail == WalletVisualFixtures.historyReview(id))
         content {
             ReviewScaffold(header = { HistoryHeader(detail.title, nested = false, busy = false) {} }) {
-                HistoryReviewContent(detail, availableCopies = setOf("saved"), pending = listOf("pending"))
+                HistoryReviewContent(detail, HistoryProvenance.Wallet, availableCopies = setOf("saved"), pending = listOf("pending"))
                 HistoryActions(detail.reportable, active = false, busy = false, report = {}, delete = {})
             }
         }

@@ -501,7 +501,7 @@ final class WalletVisualTests: XCTestCase {
         let detail = try WalletVisualFixtures().history(id, as: WalletHistoryDetail.Content.self)
         try capture(NavigationView {
             WalletReviewScaffold(showsActions: false) {
-                HistoryReviewContent(detail: detail, availableCopies: ["saved"], pending: ["pending"])
+                HistoryReviewContent(detail: detail, provenance: .wallet, availableCopies: ["saved"], pending: ["pending"])
                 HistoryActions(reportable: detail.reportable, active: false, report: {}, delete: {})
             } actions: { EmptyView() }
             .historyHeader(detail.title, close: {})

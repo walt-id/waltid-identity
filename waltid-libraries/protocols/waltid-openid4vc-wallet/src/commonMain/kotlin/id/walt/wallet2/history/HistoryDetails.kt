@@ -89,8 +89,8 @@ private val HistoryEntry.partyName get() = facts?.relyingParty?.legalName ?: fac
     }?.firstOrNull()
     ?: facts?.issuance?.issuer?.substringAfter("://")?.substringBefore('/')?.substringAfterLast('@')
 
-fun HistoryEntry.summary(): HistorySummary {
-    val action = when {
+private fun HistoryEntry.action(): String =
+    when {
         type == "DPAReport" -> when (facts?.outcome) {
             HistoryOutcome.Cancelled -> "Report cancelled"
             HistoryOutcome.HandoffStarted -> "Report handoff started"
@@ -99,7 +99,7 @@ fun HistoryEntry.summary(): HistorySummary {
         }
         sharing -> when (facts?.outcome) {
             HistoryOutcome.Declined -> "Declined request"
-            HistoryOutcome.Completed -> "Shared identity details"
+            HistoryOutcome.Completed -> if (facts.disclosed.isEmpty()) "Sharing completed" else "Shared identity details"
             HistoryOutcome.Prepared -> "Prepared response"
             HistoryOutcome.Failed -> "Sharing failed"
             HistoryOutcome.DeliveryUnconfirmed -> "Delivery unconfirmed"
@@ -139,12 +139,13 @@ fun HistoryEntry.summary(): HistorySummary {
         type == "SecurityException" -> "Security incident"
         else -> title()
     }
-    return HistorySummary(id, type, time, provenance, result, facts?.outcome, partyName ?: when {
+
+fun HistoryEntry.summary() = HistorySummary(id, type, time, provenance, result, facts?.outcome,
+    partyName ?: when {
         sharing -> "Unknown requester"
         issuance -> "Unknown issuer"
         else -> null
-    }, action)
-}
+    }, action())
 
 private fun String.words() = replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase()
     .replaceFirstChar(Char::uppercase)
@@ -154,7 +155,7 @@ fun HistoryEntry.details(): HistoryDetail {
         HistoryOutcome.Completed -> when {
             sharing -> if (facts.disclosed.isEmpty()) "Sharing completed" else "Identity details shared"
             issuance -> if (type == "CredentialReissuance") "Credentials reissued" else "Credentials received"
-            type == "KeyLifecycle" || type == "StatusListSync" -> summary().action
+            type == "KeyLifecycle" || type == "StatusListSync" -> action()
             else -> "Completed"
         }
         HistoryOutcome.Declined -> if (sharing) "Declined before sharing" else "Declined"
@@ -225,24 +226,27 @@ fun HistoryEntry.details(): HistoryDetail {
             if (facts?.reason != HistoryReason.PendingIssuance) row("Reason", facts?.reason?.name?.words())
             row("Verifier notification", facts?.notification?.name?.words())
         }
-        val local = if (issuance && provenance == HistoryProvenance.Wallet) links else HistoryLinks()
+        val local = if (provenance == HistoryProvenance.Wallet && (issuance || sharing)) links else HistoryLinks()
         val saved = local.credentialIds.toSet()
         val copies = (local.credentialIds + local.pendingIds).groupBy(local.configurationById::get)
         section("Credentials", HistorySection.Kind.Credentials) {
             val selected = issue?.selectedCopies.orEmpty()
             for (configuration in (issue?.offered.orEmpty() + selected.keys + copies.keys).distinct()) {
                 val ids = copies[configuration].orEmpty()
-                if (ids.isEmpty() && configuration != null) {
-                    row(configuration, selected[configuration]?.let { "Selected × $it" } ?: "Offered")
+                val count = configuration?.let(selected::get)
+                if (configuration != null && (ids.isEmpty() || ids.size < (count ?: 0))) {
+                    row(configuration, count?.let { "Selected × $it" } ?: "Offered")
                 }
                 ids.forEachIndexed { index, id ->
-                    val state = when (id) {
-                        in saved -> "Saved"
-                        in local.awaitingSave -> "Waiting to save"
+                    val state = when {
+                        sharing -> "Selected for sharing"
+                        id in saved -> "Saved"
+                        id in local.awaitingSave -> "Waiting to save"
                         else -> "Pending issuance"
                     }
-                    val status = if (ids.size > 1) "$state · ${index + 1} of ${ids.size}" else state
-                    add(HistoryDetailRow(configuration ?: "Credential", status, id))
+                    val status = if (configuration != null && ids.size > 1) "$state · ${index + 1} of ${ids.size}" else state
+                    val label = configuration ?: if (ids.size == 1) "Credential" else "Credential ${index + 1}"
+                    add(HistoryDetailRow(label, status, id))
                 }
             }
         }

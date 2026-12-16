@@ -137,7 +137,7 @@ struct WalletMigrationView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { reviewActions }
         .disabled(busy || wallet == nil)
         .navigationTitle(onboarding ? "Import wallet data" : "Import and export").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { if onboarding { Button("Close") { dismiss() } } } }
+        .walletFlowToolbar(onBack: onboarding ? { dismiss() } : nil, backEnabled: !busy, closeLabel: "Close")
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
             do { source = try result.get(); failed = false; selected = []; history = false; saved = false }
             catch { if !isCancellation(error) { failed = true } }

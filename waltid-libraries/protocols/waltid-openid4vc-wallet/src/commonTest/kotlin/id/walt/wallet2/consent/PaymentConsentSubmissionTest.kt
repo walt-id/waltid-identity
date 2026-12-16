@@ -144,6 +144,8 @@ class PaymentConsentSubmissionTest {
         val returnedToHost = history.events.values.single { it.facts.operation == "Digital Credentials API" }
         assertEquals(HistoryOutcome.Prepared, returnedToHost.facts.outcome)
         assertTrue(returnedToHost.facts.disclosed.isEmpty())
+        assertEquals(selections.map { it.credentialId }.toSet(), returnedToHost.links.credentialIds.toSet())
+        for (id in returnedToHost.links.credentialIds) assertTrue(returnedToHost.links.matches(wallet.findCredential(id)!!))
         assertNull(returnedToHost.facts.relyingParty, "An OS origin is insufficient to establish a registered party")
 
         assertEquals(2, signatures)

@@ -23,9 +23,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.focusable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import id.walt.walletdemo.compose.logic.WalletDateTime
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -310,7 +308,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 when {
                     review != null -> {
-                        HistoryReviewContent(review.detail, receipt = true)
+                        HistoryReviewContent(review.detail, provenance = null)
                         TextButton({ showPayload = !showPayload }, Modifier.testTag("history.signedData")) {
                             Text(if (showPayload) "Hide signed data" else "Show signed data")
                         }
@@ -342,7 +340,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                         } }
                     }
                     item != null && detail != null -> {
-                        HistoryReviewContent(detail, imported = item.provenance == HistoryProvenance.Imported,
+                        HistoryReviewContent(detail, item.provenance,
                             availableCopies = availableCopies, pending = item.links.pendingIds, open = ::push)
                         item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->
                             WalletNavigationRow("View related transaction", { push("event:" + id) })
@@ -377,10 +375,14 @@ private fun HistoryDeletionDialog(all: Boolean, dismiss: () -> Unit, confirm: ()
 @Composable
 internal fun HistoryHeader(title: String, nested: Boolean, busy: Boolean, leave: (() -> Unit)?) {
     WalletScreenHeader(title, titleTag = "history.details", leading = {
-        if (leave != null) WalletHeaderButton(leave, Modifier.testTag("history.back"), enabled = !busy) {
-            if (nested) Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") else Icon(Icons.Filled.Close, "Close")
+        if (nested && leave != null) WalletHeaderButton(leave, Modifier.testTag("history.back"), enabled = !busy) {
+            WalletIcon(WalletSymbol.Back, "Back")
         }
-    })
+    }) {
+        if (!nested && leave != null) WalletHeaderButton(leave, Modifier.testTag("history.back"), enabled = !busy) {
+            WalletIcon(WalletSymbol.Decline, "Close")
+        }
+    }
 }
 
 @Composable
@@ -395,16 +397,16 @@ internal fun HistoryActions(reportable: Boolean, active: Boolean, busy: Boolean,
 
 @Composable
 internal fun HistoryReviewContent(
-    detail: HistoryDetail, receipt: Boolean = false, imported: Boolean = false,
+    detail: HistoryDetail, provenance: HistoryProvenance?,
     availableCopies: Set<String>? = null, pending: List<String> = emptyList(), open: (String) -> Unit = {},
 ) {
     Text(detail.outcome, style = MaterialTheme.typography.headlineSmall)
     val time = detail.time?.let { raw ->
         WalletDateTime.parseTimestamp(raw)?.let {
-            LocalWalletTimeFormatter.current(if (receipt) it else Instant.fromEpochSeconds(it.epochSeconds)).fullText
+            LocalWalletTimeFormatter.current(if (provenance == null) it else Instant.fromEpochSeconds(it.epochSeconds)).fullText
         } ?: "$raw · offset unknown"
     }
-    val caption = listOfNotNull(time, detail.source.takeIf { receipt || imported }).joinToString(" · ")
+    val caption = listOfNotNull(time, detail.source.takeUnless { provenance == HistoryProvenance.Wallet }).joinToString(" · ")
     if (caption.isNotEmpty()) Text(caption, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     detail.identity?.let { party ->
         var expanded by rememberSaveable { mutableStateOf(false) }
@@ -462,7 +464,7 @@ internal fun HistoryList(
     val returnFocus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         WalletScreenHeader("Transaction history", leading = { WalletHeaderButton(close, Modifier.testTag("history.close")) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to wallet")
+            WalletIcon(WalletSymbol.Back, "Back to wallet")
         } })
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.weight(1f, fill = false)) {
@@ -537,7 +539,7 @@ private fun HistoryIcon(row: HistorySummary) {
         row.outcome == HistoryOutcome.Pending -> painterResource(Res.drawable.history_pending)
         row.type == "SecurityException" -> painterResource(Res.drawable.settings_shield)
         row.outcome == HistoryOutcome.Failed -> rememberVectorPainter(Icons.Outlined.Warning)
-        row.type == "KeyLifecycle" -> painterResource(Res.drawable.history_key)
+        row.type == "KeyLifecycle" -> painterResource(Res.drawable.settings_key)
         row.type == "DPAReport" -> painterResource(Res.drawable.history_report)
         row.type == "CredentialDeletion" -> rememberVectorPainter(Icons.Outlined.Delete)
         row.type == "StatusListSync" -> rememberVectorPainter(Icons.Outlined.Refresh)
