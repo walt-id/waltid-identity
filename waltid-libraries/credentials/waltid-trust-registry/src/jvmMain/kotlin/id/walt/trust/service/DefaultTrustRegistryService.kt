@@ -382,16 +382,7 @@ class DefaultTrustRegistryService(
             )
         }
 
-        val sourceFamily = runCatching { detectSourceFamily(fetchResult.content) }.getOrElse { error ->
-            return RefreshResult(
-                sourceId = sourceId,
-                success = false,
-                error = error.message ?: "Unknown source format",
-                errorCode = SourceLoadErrorCode.UNKNOWN_FORMAT
-            )
-        }
-        registerSource(sourceId, url, sourceFamily, options)
-        return loadSourceFromContentInternal(sourceId, fetchResult.content, url, options)
+        return loadSourceFromContentInternal(sourceId, fetchResult.content, url, options, registerForRefresh = true)
     }
 
     @Deprecated("Use the SourceLoadOptions overload with an explicit acceptance policy")
@@ -428,7 +419,8 @@ class DefaultTrustRegistryService(
         sourceId: String,
         content: String,
         sourceUrl: String?,
-        options: SourceLoadOptions
+        options: SourceLoadOptions,
+        registerForRefresh: Boolean = false
     ): RefreshResult {
         val signedEnvelope = CompactJwsValidator.isCompactJws(content)
         val verifySignatures = options.acceptancePolicy != SourceAcceptancePolicy.ALLOW_UNVERIFIED
@@ -502,10 +494,11 @@ class DefaultTrustRegistryService(
         return try {
             val sourceContent = envelope.content
             val format = SourceFetcher.detectFormat(null, sourceContent)
+            val plainXml = !signedEnvelope && format == SourceFormat.XML
 
             val parsed = when {
                 // Detect if it's TSL (TrustServiceStatusList) or LoTE
-                sourceContent.contains("TrustServiceStatusList") || sourceContent.contains("TrustServiceProviderList") -> {
+                plainXml && (sourceContent.contains("TrustServiceStatusList") || sourceContent.contains("TrustServiceProviderList")) -> {
                     log.info { "Parsing TSL XML for source: $sourceId (policy=${options.acceptancePolicy})" }
                     val requireTrustedSigner = options.acceptancePolicy == SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                     val config = id.walt.trust.parser.tsl.TslParseConfig(
@@ -524,7 +517,7 @@ class DefaultTrustRegistryService(
                     ParsedContent(result.source, result.entities, result.services, result.identities)
                 }
 
-                (sourceContent.contains("ListOfTrustedEntities") || sourceContent.contains("TrustedEntity")) && format == SourceFormat.XML -> {
+                plainXml && (sourceContent.contains("ListOfTrustedEntities") || sourceContent.contains("TrustedEntity")) -> {
                     log.info { "Parsing LoTE XML for source: $sourceId" }
                     require(LoteXmlParser.isNormative(sourceContent)) {
                         "Expected the ETSI TS 119 602 Annex A.2.1 XML binding"
@@ -563,7 +556,7 @@ class DefaultTrustRegistryService(
                     return RefreshResult(
                         sourceId,
                         success = false,
-                        error = "Unknown source format",
+                        error = "Unknown trust-list format; expected ETSI TS 119 612 XML, ETSI TS 119 602 JSON/XML, or compact JWS LoTE JSON",
                         errorCode = SourceLoadErrorCode.UNKNOWN_FORMAT
                     )
                 }
@@ -606,6 +599,10 @@ class DefaultTrustRegistryService(
                     )
                 }
             )
+
+            if (registerForRefresh && sourceUrl != null) {
+                registerSource(sourceId, sourceUrl, parsed.source.sourceFamily, options)
+            }
 
             log.info { "Loaded source $sourceId: ${parsed.entities.size} entities, ${parsed.services.size} services, ${parsed.identities.size} identities" }
 
@@ -902,18 +899,6 @@ class DefaultTrustRegistryService(
         )
 
         private fun now(): Instant = Clock.System.now()
-    }
-
-    private fun detectSourceFamily(content: String): SourceFamily {
-        return when {
-            content.contains("TrustServiceStatusList") || content.contains("TrustServiceProviderList") -> SourceFamily.TSL
-            content.contains("ListOfTrustedEntities") || content.contains("TrustedEntity") -> SourceFamily.LOTE
-            content.trimStart().startsWith("{") || content.trimStart().startsWith("[") -> SourceFamily.LOTE
-            CompactJwsValidator.isCompactJws(content) -> SourceFamily.LOTE
-            else -> throw IllegalArgumentException(
-                "Unknown trust-list format; expected ETSI TS 119 612 XML, ETSI TS 119 602 JSON/XML, or compact JWS LoTE"
-            )
-        }
     }
 
     private fun parseCertificate(

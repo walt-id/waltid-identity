@@ -185,7 +185,9 @@ class Wal1186TrustRegistryTest {
     fun `validates compact JWS LoTE with independently pinned signer`() = runTest {
         val signer = TestCertificates.createChain("Source Signer")
         val service = DefaultTrustRegistryService(InMemoryTrustStore())
-        val signedLote = compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private)
+        val signedLote = compactJws(
+            lote(signer.root, operatorName = "TrustServiceStatusList Publisher"), signer.root, signer.rootKeyPair.private
+        )
 
         val result = service.loadSourceFromContent(
             sourceId = "signed-lote",
@@ -223,19 +225,19 @@ class Wal1186TrustRegistryTest {
             val service = DefaultTrustRegistryService(InMemoryTrustStore())
             val strict = SourceLoadOptions(acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED)
 
-            val rejected = service.loadSourceFromUrl("pid", url, strict)
-            assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, rejected.errorCode)
-            assertEquals(null, service.listSources().firstOrNull())
-
             val options = strict.copy(trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root)))
             val loaded = service.loadSourceFromUrl("pid", url, options)
             assertTrue(loaded.success, loaded.error)
             assertEquals(1, loaded.entitiesLoaded)
             assertEquals(AuthenticityState.AUTHENTICATED, loaded.assurance?.authenticityState)
 
+            val rejected = service.loadSourceFromUrl("pid", "$url?replacement", strict)
+            assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, rejected.errorCode)
+
             val refreshed = service.refreshSource("pid")
             assertTrue(refreshed.success, refreshed.error)
             assertEquals(AuthenticityState.AUTHENTICATED, refreshed.assurance?.authenticityState)
+            assertEquals(url, service.listSources().first().sourceUrl)
         } finally {
             SourceFetcher.securityConfig = previousConfig
             server.stop(0)
@@ -290,6 +292,21 @@ class Wal1186TrustRegistryTest {
         assertEquals(SignatureStatus.VALID, result.assurance?.signatureStatus)
         assertEquals(AuthenticityState.INTEGRITY_VERIFIED, result.assurance?.authenticityState)
         assertEquals(false, result.assurance?.accepted)
+    }
+
+    @Test
+    fun `rejects XML inside a compact JWS LoTE envelope`() = runTest {
+        val signer = TestCertificates.createChain("XML Source Signer")
+        val xml = requireNotNull(javaClass.getResource("/sample-tl.xml")).readText()
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+        val result = service.loadSourceFromContent(
+            sourceId = "signed-xml",
+            content = compactJws(xml, signer.root, signer.rootKeyPair.private),
+            options = SourceLoadOptions(trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root)))
+        )
+
+        assertEquals(SourceLoadErrorCode.UNKNOWN_FORMAT, result.errorCode)
+        assertEquals(null, service.listSources().firstOrNull())
     }
 
     @Test
@@ -466,6 +483,7 @@ class Wal1186TrustRegistryTest {
         providers: Map<String, String?> = mapOf("WAL-1186 Root" to null),
         serviceTypes: List<String> = listOf("http://uri.etsi.org/TrstSvc/Svctype/CA/QC"),
         annexD: Boolean = false,
+        operatorName: String = "WAL-1186 Test Operator",
     ): String = buildJsonObject {
         put("LoTE", buildJsonObject {
             put("ListAndSchemeInformation", buildJsonObject {
@@ -473,7 +491,7 @@ class Wal1186TrustRegistryTest {
                 put("LoTESequenceNumber", JsonPrimitive(1))
                 put("LoTEType", JsonPrimitive("http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"))
                 if (annexD) put("StatusDeterminationApproach", JsonPrimitive("http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU"))
-                put("SchemeOperatorName", buildJsonArray { add(multilingual("WAL-1186 Test Operator")) })
+                put("SchemeOperatorName", buildJsonArray { add(multilingual(operatorName)) })
                 put("SchemeTerritory", JsonPrimitive("AT"))
                 put("ListIssueDateTime", JsonPrimitive("2026-01-01T00:00:00Z"))
                 put("NextUpdate", JsonPrimitive("2099-01-01T00:00:00Z"))

@@ -191,7 +191,7 @@ fetch → detect format → verify envelope/signature → parse
       → apply acceptance policy → atomically activate → resolve
 ```
 
-Failed refreshes do not replace the active source snapshot. `RefreshResult` provides an `errorCode`, details, and source assurance where available.
+URL imports remember the URL and signer configuration for refresh after the registry admits the source. A rejected replacement leaves the last accepted source and its refresh settings available. `RefreshResult` provides an `errorCode`, details, and source assurance where available.
 
 ## Compatibility and scope
 
