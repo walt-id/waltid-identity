@@ -1995,7 +1995,7 @@ object WalletPresentationHandler {
         try {
             wallet.history?.record(preview.historyEvent(handle))
         } catch (failure: Throwable) {
-            previewedAuthorizationRequests.discard(wallet.presentationScope, handle.value)
+            withContext(NonCancellable) { previewedAuthorizationRequests.discard(wallet.presentationScope, handle.value) }
             throw failure
         }
         return handle

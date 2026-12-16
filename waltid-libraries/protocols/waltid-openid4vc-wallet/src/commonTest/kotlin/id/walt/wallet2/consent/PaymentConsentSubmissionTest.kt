@@ -38,7 +38,7 @@ class PaymentConsentSubmissionTest {
         var cancelAuthorization = false
         lateinit var wallet: Wallet
         val store = InMemoryCredentialStore()
-        val history = mutableMapOf<String, WalletHistoryEvent>()
+        val history = RecordingHistory()
         val policy = PaymentConsentPolicy(fixture.resolver, listOf("en"))
         val registry = TransactionDataTypeRegistry(setOf(TS12_PAYMENT_TYPE))
         val selections = listOf(PresentationCredentialSelection("ordinary", "ordinary"), PresentationCredentialSelection("payment", "payment"))
@@ -64,7 +64,7 @@ class PaymentConsentSubmissionTest {
                 put("vct", "$ISSUER/ordinary"); put("cnf", credential.credentialData.getValue("cnf"))
             })
             wallet = Wallet(id = "consent-${kotlin.random.Random.nextLong()}",
-                history = WalletHistoryWriter { history[it.id] = it },
+                history = history,
                 keyStores = listOf(InMemoryKeyStore().also { it.addCrypto2Key(countingKey) }),
                 credentialStores = listOf(store.also { store ->
                     store.addCredential(StoredCredential("ordinary", ordinary))
@@ -141,7 +141,7 @@ class PaymentConsentSubmissionTest {
         val urlConsent = assertNotNull(WalletPresentationHandler.preparePaymentConsent(wallet, url, policy))
         assertEquals("Pay", urlConsent.payment.affirmativeAction)
         assertNotNull(submit(dc.copy(paymentConsentRevision = dcConsent.revision)))
-        val returnedToHost = history.values.single { it.facts.operation == "Digital Credentials API" }
+        val returnedToHost = history.events.values.single { it.facts.operation == "Digital Credentials API" }
         assertEquals(HistoryOutcome.Prepared, returnedToHost.facts.outcome)
         assertTrue(returnedToHost.facts.disclosed.isEmpty())
         assertNull(returnedToHost.facts.relyingParty, "An OS origin is insufficient to establish a registered party")

@@ -2232,7 +2232,12 @@ class ProximityRequestProcessorTest {
         val observed = mutableListOf<id.walt.wallet2.history.WalletHistoryEvent>()
         val wallet = Wallet(
             id = "proximity-request-processor",
-            history = id.walt.wallet2.history.WalletHistoryWriter { observed += it },
+            history = object : id.walt.wallet2.history.WalletHistoryStore {
+                override suspend fun record(event: id.walt.wallet2.history.WalletHistoryEvent) { observed += event }
+                override suspend fun get(id: String) = error("Unexpected history read")
+                override suspend fun purge(id: String) = error("Unexpected history purge")
+                override suspend fun page(type: String?, cursor: String?, limit: Int) = error("Unexpected history page read")
+            },
             keyStores = listOf(keyStore),
             credentialStores = listOf(credentialStore),
         )

@@ -35,10 +35,8 @@ class SqlHistoryTest {
     """).jsonObject
         val signer = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(GenerateSoftwareKeyRequest(
             KeyId("receipt"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)))
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            WalletPersistenceDatabase.Schema.create(driver)
-            val store = SqlWalletHistory(WalletPersistenceDatabase(driver).walletPersistenceQueries, "test", ByteArray(32))
+        withDatabase { database ->
+            val store = SqlWalletHistory(database.walletPersistenceQueries, "test", ByteArray(32))
             val envelope = setOf("transactionIdentifier", "time", "transactionType", "transactionResult")
             for (nested in listOf(false, true)) for (offset in listOf("", "+02:00")) {
                 val id = "record-$nested-$offset"
@@ -86,14 +84,11 @@ class SqlHistoryTest {
                 assertEquals(fields, receipt.review().detail.sections.flatMap { it.rows }.filter { it.value == "Shared" })
             }
             store.close()
-        } finally { driver.close() }
+        }
     }
 
     @Test fun portableObservationsPassImportValidationAndRemainImportedAfterReopen() = runTest {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            WalletPersistenceDatabase.Schema.create(driver)
-            val database = WalletPersistenceDatabase(driver)
+        withDatabase { database ->
             fun open() = SqlWalletHistory(database.walletPersistenceQueries, "destination", ByteArray(32) { 5 })
             val source = listOf("Presentation", "CredentialIssuance", "CredentialReissuance", "CredentialDeletion",
                 "KeyLifecycle", "StatusListSync", "SecurityException", "DPAReport").map { type ->
@@ -130,32 +125,30 @@ class SqlHistoryTest {
             }
             assertTrue(afterPurge.page(null, null, 20).entries.isEmpty())
             afterPurge.close()
-        } finally { driver.close() }
+        }
     }
 
     @Test fun sameStoreSurvivesReopenAndFiltersBeforeLimiting() = runTest {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        val otherDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            WalletPersistenceDatabase.Schema.create(driver)
-            WalletPersistenceDatabase.Schema.create(otherDriver)
-            val db = WalletPersistenceDatabase(driver)
-            val other = SqlWalletHistory(WalletPersistenceDatabase(otherDriver).walletPersistenceQueries, "B", ByteArray(32) { 4 })
-            historyStoreConformance({ SqlWalletHistory(db.walletPersistenceQueries, "A", ByteArray(32) { 3 }) }, other)
-        } finally { driver.close(); otherDriver.close() }
+        withDatabase { db ->
+            withDatabase { other ->
+                historyStoreConformance(
+                    { SqlWalletHistory(db.walletPersistenceQueries, "A", ByteArray(32) { 3 }) },
+                    SqlWalletHistory(other.walletPersistenceQueries, "B", ByteArray(32) { 4 }),
+                )
+            }
+        }
     }
 
     @Test fun rejectsAnAlteredRecordBeforeLookupOrExportAndRetainsImportOrigin() = runTest {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            WalletPersistenceDatabase.Schema.create(driver)
-            val q = WalletPersistenceDatabase(driver).walletPersistenceQueries
+        withDatabase { database ->
+            val q = database.walletPersistenceQueries
             val store = SqlWalletHistory(q, "A", ByteArray(32) { 1 })
             val original = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Completed, approvedPayment = mapOf("payee.name" to "local-only")),
                 links = HistoryLinks(credentialIds = listOf("private-card")))
             store.record(original)
-            assertFalse(store.verifiedPortable(original.id).toString().contains("private-card"))
-            assertFalse("local-only" in store.verifiedPortable(original.id).toString())
+            val exported = store.portableHistory().single().toString()
+            assertFalse("private-card" in exported)
+            assertFalse("local-only" in exported)
             assertEquals(original.facts, store.get(original.id)?.facts)
             val imported = original.copy(id = "imported")
             store.appendPortable(imported.portable(), true)
@@ -176,11 +169,18 @@ class SqlHistoryTest {
                 assertEquals(WalletFailure.storage, WalletFailure.classify(failure))
             }
             assertEquals(0, signerRequests)
-            assertFailsWith<HistoryIntegrityFailure> { store.verifiedPortable(original.id) }
+            assertFailsWith<HistoryIntegrityFailure> { store.portableHistory() }
             assertTrue(store.purge(original.id))
             val incident = store.page("SecurityException", null, 2).entries.single()
             assertEquals(HistoryReason.IntegrityFailure, incident.facts?.reason)
             assertFalse(incident.reportable)
-        } finally { driver.close() }
+        }
+    }
+
+    private inline fun withDatabase(block: (WalletPersistenceDatabase) -> Unit) {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            WalletPersistenceDatabase.Schema.create(driver)
+            block(WalletPersistenceDatabase(driver))
+        }
     }
 }

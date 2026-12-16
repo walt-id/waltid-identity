@@ -92,7 +92,7 @@ class WalletMigrationJourneyTest {
         try {
             val historyReview = first.previewMigrationImport(document(item), password)
             historyReview.restore(emptySet(), false)
-            assertTrue(first.transactionHistory().isEmpty())
+            assertTrue(first.retainedHistory.portableHistory().isEmpty())
             for (invalid in listOf(
                 JsonObject(item - "credentialDeletion"),
                 JsonObject(item + ("time" to JsonPrimitive("yesterday"))),
@@ -103,15 +103,15 @@ class WalletMigrationJourneyTest {
             val current = first.previewMigrationImport(document(item), password)
             assertFailsWith<IllegalArgumentException> { discarded.restore(emptySet(), true) }
             current.restore(emptySet(), true)
-            assertEquals(listOf(item), first.transactionHistory())
+            assertEquals(listOf(item), first.retainedHistory.portableHistory())
             val conflict = first.previewMigrationImport(document(event("second", "Completed"), event("first", "NotCompleted")), password)
             assertFailsWith<IllegalArgumentException> { conflict.restore(emptySet(), true) }
-            assertEquals(listOf(item), first.transactionHistory())
+            assertEquals(listOf(item), first.retainedHistory.portableHistory())
             val beforePurge = first.previewMigrationImport(document(item), password)
             first.purgeTransactionHistory()
             assertFailsWith<IllegalArgumentException> { beforePurge.restore(emptySet(), true) }
             assertEquals(0, first.reviewMigrationExport().historyCount)
-            assertTrue(second.transactionHistory().isEmpty())
+            assertTrue(second.retainedHistory.portableHistory().isEmpty())
         } finally {
             password.fill(0.toChar()); first.deleteLocalData(); second.deleteLocalData()
         }
@@ -155,7 +155,7 @@ class WalletMigrationJourneyTest {
             accept(source.startIssuance(offer("pid")))
             val removed = accept(source.startIssuance(offer("pass")))
             assertTrue(source.deleteCredential(removed))
-            val history = source.transactionHistory()
+            val history = source.retainedHistory.portableHistory()
             assertEquals("CredentialDeletion", history.last().getValue("transactionType").jsonPrimitive.content)
             val legacy = Wallet.open(context, config(sourceConfig.walletId, trusted = emptyList()))
             try {
@@ -207,7 +207,7 @@ class WalletMigrationJourneyTest {
             discarded.discard()
             assertFailsWith<IllegalArgumentException> { discarded.restore(emptySet(), true) }
             assertTrue(destination.credentials().isEmpty())
-            assertTrue(destination.transactionHistory().isEmpty())
+            assertTrue(destination.retainedHistory.portableHistory().isEmpty())
             assertEquals(firstCount + 4, counts().size)
             // Different presentations of the same signed credential ID require explicit conflict resolution.
             val alreadyStored = InMemoryCredentialStore()
@@ -242,7 +242,7 @@ class WalletMigrationJourneyTest {
                 hostWallet.close()
                 hostWallet = Wallet.open(context, hostConfig)
                 assertEquals(1, hostWallet.credentials().size)
-                assertTrue(hostWallet.transactionHistory().isEmpty())
+                assertTrue(hostWallet.retainedHistory.portableHistory().isEmpty())
                 assertEquals(1, hostWrites)
             } finally { hostWallet.deleteLocalData() }
             // Onboarding opens the importer before creating a new signing identity.
@@ -251,7 +251,7 @@ class WalletMigrationJourneyTest {
             val saved = preview.restore(selection, true)
             assertEquals(1, saved.items.count { it.disposition == MigrationDisposition.Restored })
             assertEquals(2, saved.items.count { it.disposition == MigrationDisposition.Pending })
-            assertEquals(history, destination.transactionHistory())
+            assertEquals(history, destination.retainedHistory.portableHistory())
             val portable = destination.reviewMigrationExport()
             val copy = Buffer()
             portable.export(setOf(portable.items.single().id), password, copy)
@@ -297,7 +297,7 @@ class WalletMigrationJourneyTest {
             assertIs<PresentationResult.Acknowledged>(destination.submitPresentation(approval))
             assertEquals(beforeVerified + 1, get("/counts").jsonObject.getValue("verified").jsonPrimitive.int)
             assertTrue(destination.deleteCredential(match.credential.id))
-            val fullHistory = destination.transactionHistory()
+            val fullHistory = destination.retainedHistory.portableHistory()
             assertEquals(history, fullHistory.take(history.size))
             assertEquals("CredentialDeletion", fullHistory.last().getValue("transactionType").jsonPrimitive.content)
             val localKinds = fullHistory.drop(history.size).map { it["walletHistoryKind"] }
@@ -369,6 +369,7 @@ class WalletMigrationJourneyTest {
         assertEquals(2, completed.links.credentialIds.distinct().size)
         assertTrue(savedFromMixedOffer in completed.links.credentialIds)
         assertTrue(completed.links.pendingIds.isEmpty())
+        assertEquals(completed.links.credentialIds.toSet(), destination.availableHistoryCredentialIds(completed.id))
         for (id in completed.links.credentialIds) assertNotNull(destination.historyCredential(completed.id, id))
     }
 

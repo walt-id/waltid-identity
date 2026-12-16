@@ -55,7 +55,7 @@ import kotlinx.coroutines.isActive
 internal expect fun rememberReceiptShare(): (String, onCancel: () -> Unit) -> Unit
 
 @Composable
-internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit, initialEntry: String? = null, onCredentialsChanged: () -> Unit = {}) {
+internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit, initialEntry: String?, onCredentialsChanged: () -> Unit) {
     var wallet by remember { mutableStateOf<Wallet?>(null) }
     val historyReturn = LocalWalletHistoryReturn.current.takeIf { initialEntry == null }
     val restored = remember(historyReturn) { historyReturn?.position }
@@ -73,7 +73,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     var error by remember { mutableStateOf<String?>(null) }
     var clearAll by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var availableCopies by remember { mutableStateOf(emptySet<String>()) }
+    var availableCopies by remember { mutableStateOf<Set<String>?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState(restored?.index ?: 0, restored?.offset ?: 0)
     var restoredList by remember { mutableStateOf(false) }
@@ -88,6 +88,9 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     val share = rememberReceiptShare()
     val selected = route.lastOrNull { it.startsWith("event:") }?.removePrefix("event:")
     val visible = route.lastOrNull()
+    val pageKind = visible?.substringBefore(':')
+    val targetId = visible?.substringAfter(':').orEmpty()
+    val isCard = pageKind == "card" || pageKind == "technical"
     var returnEntry by remember { mutableStateOf(restored?.routes?.firstOrNull()?.removePrefix("event:")) }
     var returnIndex by remember { mutableIntStateOf(restored?.index ?: 0) }
     val focusTarget = if (visible == null && listReady && returnEntry != null) {
@@ -150,7 +153,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         linkedCard = null
         if (entry?.id != selected) {
             entry = null
-            availableCopies = emptySet()
+            availableCopies = null
         }
         pending = null
         if (selected == null) return@LaunchedEffect
@@ -170,28 +173,25 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 previous = record
             }
             val retained = previous ?: return@LaunchedEffect
-            if (visible?.startsWith("card:") == true || visible?.startsWith("technical:") == true) {
-                val id = visible.substringAfter(':')
-                val copy = current.historyCredential(retained.id, id)?.credential?.toDemoCredential()
+            entry = retained
+            if (isCard) {
+                val copy = current.historyCredential(retained.id, targetId)?.credential?.toDemoCredential()
                 if (path != route) return@LaunchedEffect
                 if (copy == null) {
                     route = route.take(route.lastIndexOf("event:" + selected) + 1)
                     error = "Original credential unavailable"
                 } else linkedCard = copy
-            } else if (visible?.startsWith("pending:") == true) {
-                val id = visible.substringAfter(':')
-                val item = current.listDeferredIssuance().firstOrNull { it.id == id && id in retained.links.pendingIds }
+            } else if (pageKind == "pending") {
+                val item = current.listDeferredIssuance().firstOrNull { it.id == targetId && targetId in retained.links.pendingIds }
                 if (path != route) return@LaunchedEffect
                 if (item == null) { back(); error = "Pending issuance no longer available." }
                 else pending = item.toDemoDeferredCredential()
-            } else if (visible == "receipt") {
+            } else if (pageKind == "receipt") {
                 if (receipt == null) back()
-            } else {
-                val available = retained.links.credentialIds.filter { current.historyCredential(retained.id, it) != null }
-                if (path != route) return@LaunchedEffect
-                availableCopies = available.toSet()
+            } else if (retained.links.credentialIds.isNotEmpty()) {
+                val available = current.availableHistoryCredentialIds(retained.id)
+                if (path == route) availableCopies = available
             }
-            if (path == route) entry = retained
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "Transaction details are unavailable." }
     }
@@ -277,11 +277,11 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         val item = entry?.takeIf { it.id == selected }
         val detail = remember(item) { item?.details() }
         var showPayload by remember(signed) { mutableStateOf(false) }
-        val title = when {
-            visible == "receipt" -> "Review signed receipt"
-            visible.startsWith("technical:") -> "Technical details"
-            visible.startsWith("card:") -> "Credential"
-            visible.startsWith("pending:") -> "Pending issuance"
+        val title = when (pageKind) {
+            "receipt" -> "Review signed receipt"
+            "technical" -> "Technical details"
+            "card" -> "Credential"
+            "pending" -> "Pending issuance"
             else -> detail?.title ?: "Transaction details"
         }
         pages.SaveableStateProvider(visible) {
@@ -314,19 +314,19 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                         }
                         if (showPayload) Text(review.signedJson)
                     }
-                    visible.startsWith("card:") || visible.startsWith("technical:") -> {
-                        val id = visible.substringAfter(':')
+                    isCard -> {
+                        val id = targetId
                         val card = linkedCard?.takeIf { it.id == id }
                         if (card != null && item?.links?.credentialIds?.contains(id) == true) {
                             val details = remember(card) { card.toCredentialDetails() }
-                            if (visible.startsWith("technical:")) Column(Modifier.testTag("history.technical." + id)) {
+                            if (pageKind == "technical") Column(Modifier.testTag("history.technical." + id)) {
                                 CredentialTechnicalInformation(details)
                             } else Column(Modifier.testTag("history.credential." + id)) {
                                 CredentialDetailsBody(details, { push("technical:" + id) })
                             }
                         }
                     }
-                    visible.startsWith("pending:") -> pending?.let { continuation ->
+                    pageKind == "pending" -> pending?.takeIf { it.id == targetId }?.let { continuation ->
                         PendingCredentialRow(continuation, busy) { id -> action {
                             val current = requireNotNull(wallet)
                             val origin = current.historyEntry(requireNotNull(selected))
@@ -344,9 +344,9 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                         val links = item.links
                         links.credentialIds.forEachIndexed { index, id ->
                             val label = if (links.credentialIds.size > 1) "View current credential · ${index + 1} of ${links.credentialIds.size}" else "View current credential"
-                            if (id in availableCopies) WalletNavigationRow(label, { push("card:" + id) },
+                            if (id in availableCopies.orEmpty()) WalletNavigationRow(label, { push("card:" + id) },
                                 Modifier.testTag("history.card." + id), links.configurationById[id])
-                            else Text("Original credential unavailable")
+                            else if (availableCopies != null) Text("Original credential unavailable")
                         }
                         links.pendingIds.forEach { id ->
                             val state = if (id in links.awaitingSave) "Waiting to save" else "Pending issuance"

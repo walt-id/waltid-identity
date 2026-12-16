@@ -5,6 +5,18 @@ import id.walt.wallet2.data.StoredCredential
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.time.Instant
 
+internal fun issuanceOffer(issuer: String, signed: Boolean, offered: List<String>) = HistoryIssuance(
+    issuer = issuer.substringBefore('?').substringBefore('#').take(512),
+    issuerMetadataSigned = signed,
+    offered = offered.map { it.take(256) },
+)
+
+internal fun HistoryIssuance.withSelections(selections: List<ResolvedWalletCredentialSelection>): HistoryIssuance {
+    val copies = selections.groupBy { it.selection.credentialConfigurationId }
+        .mapValues { (_, targets) -> targets.sumOf { it.bindings.size } }
+    return copy(selectedCopies = copies, copiesRequested = copies.values.sum())
+}
+
 /** Portable operation IDs cannot be used to resume an issuance session. */
 internal fun issuanceHistoryId(session: String) =
     SHA256().digest(("walt.id/issuance/history/v1/" + session).encodeToByteArray()).toHexString()

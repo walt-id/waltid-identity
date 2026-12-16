@@ -2026,6 +2026,7 @@ public actor Wallet {
 }
 extension Wallet {
     public var historyFilters: [(type: String, label: String)] { get throws }
+    public func availableHistoryCredentialIDs(entryID: String) async throws -> Set<String>
     public func historyCredential(entryID: String, credentialID: String) async throws -> WalletSDK.Credential?
     public func historyPage(type: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> WalletSDK.WalletHistoryPage
     public func historyEntry(id: String) async throws -> WalletSDK.WalletHistoryDetail?

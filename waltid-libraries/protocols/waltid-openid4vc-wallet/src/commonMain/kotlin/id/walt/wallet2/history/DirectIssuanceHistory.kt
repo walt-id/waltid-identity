@@ -15,8 +15,7 @@ import kotlin.uuid.Uuid
 internal fun Wallet.directIssuanceFlow(
     receive: suspend ProducerScope<StoredCredential>.(DirectIssuanceHistory?) -> Unit,
 ): Flow<StoredCredential> = channelFlow {
-    val store = history as? WalletHistoryStore
-    val audit = store?.let { DirectIssuanceHistory(it) }
+    val audit = history?.let(::DirectIssuanceHistory)
     audit?.begin()
     try {
         receive(audit)
@@ -38,12 +37,8 @@ internal class DirectIssuanceHistory(private val store: WalletHistoryStore) {
 
     suspend fun decision(issuer: String, signed: Boolean, offered: List<String>,
                          selections: List<ResolvedWalletCredentialSelection>) {
-        val copies = selections.groupBy { it.selection.credentialConfigurationId }
-            .mapValues { (_, targets) -> targets.sumOf { it.bindings.size } }
         store.advanceIssuance(sessionId) { facts, links ->
-            facts.copy(issuance = HistoryIssuance(issuer = issuer.substringBefore('?').substringBefore('#').take(512),
-                issuerMetadataSigned = signed, offered = offered.map { it.take(256) },
-                selectedCopies = copies, copiesRequested = copies.values.sum())) to links
+            facts.copy(issuance = issuanceOffer(issuer, signed, offered).withSelections(selections)) to links
         }
     }
 

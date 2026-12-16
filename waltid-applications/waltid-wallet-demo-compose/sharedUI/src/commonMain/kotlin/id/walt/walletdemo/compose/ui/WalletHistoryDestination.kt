@@ -4,11 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.serialization.Serializable
 
-internal typealias WalletHistoryDestination = @Composable (close: () -> Unit) -> Unit
+internal typealias WalletHistoryDestination = @Composable (entryId: String?, close: () -> Unit) -> Unit
 internal val LocalWalletHistory = staticCompositionLocalOf<WalletHistoryDestination?> { null }
-
-internal typealias WalletRequestHistoryDestination = @Composable (entryId: String, close: () -> Unit) -> Unit
-internal val LocalWalletRequestHistory = staticCompositionLocalOf<WalletRequestHistoryDestination?> { null }
 
 /** Only passive return destinations belong here. Receipts, wallet data and action intents stay out. */
 @Serializable

@@ -19,6 +19,10 @@ public class WalletBridgeHistory internal constructor(private val wallet: Wallet
     public suspend fun page(type: String?, cursor: String?, limit: Int): WalletBridgeResult<String> =
         walletBridgeCall { json.encodeToString(HistorySummaryPage.serializer(), wallet.historyPage(type, cursor, limit)) }
 
+    /** Resolve local links without converting credentials or reading their statuses. */
+    public suspend fun availableCopies(entryId: String): WalletBridgeResult<String> =
+        walletBridgeCall { json.encodeToString(wallet.availableHistoryCredentialIds(entryId)) }
+
     /** Revalidate the linked copy before returning its details. */
     public suspend fun credential(entryId: String, credentialId: String): WalletBridgeResult<WalletBridgeCredentialRead?> =
         walletBridgeCall { wallet.historyCredential(entryId, credentialId)?.toStatusBridgeRead() }

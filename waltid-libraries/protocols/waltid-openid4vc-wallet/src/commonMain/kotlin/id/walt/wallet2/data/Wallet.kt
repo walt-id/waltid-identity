@@ -96,7 +96,7 @@ data class Wallet(
 
     /** Records wallet-owned outcomes independently of subscribers to the progress stream. */
     @IntroducedAt("3")
-    val history: id.walt.wallet2.history.WalletHistoryWriter? = null,
+    val history: id.walt.wallet2.history.WalletHistoryStore? = null,
 ) {
     // Shared handlers can reconstruct a wallet for each call. A long-lived mobile handle
     // instead owns its previews, even when another handle opens the same storage.

@@ -79,7 +79,7 @@ internal class WalletMigration(
             require(ids.all { id -> entries.any { it.item.id == id && it.value != null } }) { "Review the selected credential values again" }
             val history = if (includeHistory) {
                 requireHistoryFits()
-                history()
+                log.portableHistory()
             } else emptyList()
             checkRevision(snapshot.revision)
             MigrationData(history, entries.filterNot { it.item.id in ids }.mapNotNull { it.reference },
@@ -436,22 +436,16 @@ internal class WalletMigration(
         }
     }.executeAsOne()
 
-    fun history(): List<JsonObject> = queries.transactionWithResult {
-        queries.migrationHistory().executeAsList().map(log::verifiedPortable)
-    }
-
     suspend fun exportHistory(password: CharArray, destination: Sink) = withContext(Dispatchers.Default) {
         val bytes = mutex.withLock {
             val start = queries.migrationState().executeAsOne().revision
             requireHistoryFits()
-            val entries = history()
+            val entries = log.portableHistory()
             require(queries.migrationState().executeAsOne().revision == start) { "Wallet history changed. Start the export again." }
             JsonArray(entries).toString().encodeToByteArray()
         }
         try { MigrationDocument.write(bytes, password, destination) } finally { bytes.fill(0) }
     }
-
-    fun purgeHistory() = log.purgeAll()
 
     private suspend fun snapshot(): Snapshot {
         val start = queries.migrationState().executeAsOne()

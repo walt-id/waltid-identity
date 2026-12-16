@@ -10,7 +10,7 @@ internal class SqlWalletHistory(
     private val queries: WalletPersistenceQueries,
     walletId: String,
     databaseKey: ByteArray,
-) : ProtectedWalletHistory {
+) : WalletHistoryStore {
     private val auth = HistoryAuthentication(walletId, databaseKey)
     private fun row(id: String) = queries.walletHistoryEntry(id, ::Row).executeAsOneOrNull()
     fun close() = auth.close()
@@ -29,8 +29,8 @@ internal class SqlWalletHistory(
             Merge.Added
         } else {
             // The safe export can omit explicit defaults present in the authenticated original.
-            val exported = verifiedPortable(existing)
-            require(exported == event || existing.imported == 1L && Json.parseToJsonElement(existing.record) == event) {
+            val original = auth.verifiedDocument(existing)
+            require(existing.imported == 1L && original == event || portable(original) == event) {
                 "History identifier conflict"
             }
             Merge.AlreadyPresent
@@ -39,7 +39,8 @@ internal class SqlWalletHistory(
 
     override suspend fun record(event: WalletHistoryEvent) = queries.transaction { writeEvent(event) }
 
-    override suspend fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent) = queries.transaction {
+    /** Check the source and commit the report in the same transaction. */
+    fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent) = queries.transaction {
         require(row(source.id)?.let(auth::decode) == source) { "History changed while preparing the report" }
         writeEvent(report)
     }
@@ -103,20 +104,21 @@ internal class SqlWalletHistory(
         queries.purgeMigrationHistory()
     }
 
-    fun verifiedPortable(id: String): JsonObject =
-        verifiedPortable(checkNotNull(row(id)) { "History entry unavailable" })
+    fun portableHistory(): List<JsonObject> = queries.transactionWithResult {
+        queries.migrationHistory { sequence, id, record, imported, links, tag ->
+            portable(auth.verifiedDocument(Row(sequence, id, record, imported, links, tag)))
+        }.executeAsList()
+    }
 
-    private fun verifiedPortable(stored: Row): JsonObject {
-        auth.checkIntegrity(stored)
-        val document = Json.parseToJsonElement(stored.record).jsonObject
+    private fun portable(document: JsonObject): JsonObject {
         if (document["walletHistoryVersion"] != JsonPrimitive(1)) return document
-        val entry = auth.decode(stored)
-        val facts = entry.facts?.portableFacts(entry.type) ?: return JsonObject(document - "walletHistory")
+        val facts = document.walletHistoryFacts() ?: return JsonObject(document - "walletHistory")
+        val type = document.getValue("walletHistoryKind").jsonPrimitive.content
         return buildJsonObject {
             document.forEach { (key, value) -> if (key != "walletHistory") put(key, value) }
-            put("walletHistory", Json.encodeToJsonElement(facts))
-            if (entry.type == "SecurityException") {
-                put("otherTransaction", buildJsonObject { put("description", entry.type) })
+            put("walletHistory", Json.encodeToJsonElement(facts.portableFacts(type)))
+            if (type == "SecurityException") {
+                put("otherTransaction", buildJsonObject { put("description", type) })
             }
         }
     }

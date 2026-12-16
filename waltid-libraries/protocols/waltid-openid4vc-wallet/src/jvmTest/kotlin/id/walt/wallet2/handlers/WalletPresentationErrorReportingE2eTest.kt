@@ -190,8 +190,9 @@ class WalletPresentationErrorReportingE2eTest {
 
     @Test
     fun offlineRejectionPersistsOneDeclinePerPublicOperation() = runBlocking {
-        val events = mutableMapOf<String, id.walt.wallet2.history.WalletHistoryEvent>()
-        val wallet = Wallet("disposable-refusal", history = id.walt.wallet2.history.WalletHistoryWriter { events[it.id] = it })
+        val history = id.walt.wallet2.history.RecordingHistory()
+        val events = history.events
+        val wallet = Wallet("disposable-refusal", history = history)
         val server = responseServer(mutableListOf())
         val target = "http://127.0.0.1:" + server.address.port + "/response"
         val request = AuthorizationRequest(clientId = "redirect_uri:" + target, responseUri = target,

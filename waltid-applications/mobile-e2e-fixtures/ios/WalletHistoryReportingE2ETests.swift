@@ -55,14 +55,14 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 12))
         let shared = labelled("Shared identity details")
         XCTAssertTrue(shared.waitForExistence(timeout: 10), app.debugDescription)
-        capture("Transaction history after sharing")
+        attachScreenshot(app, name: "Transaction history after sharing")
         shared.tap()
         let party = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier")).firstMatch
         reach(party)
-        capture("Verified requester in saved sharing details")
+        attachScreenshot(app, name: "Verified requester in saved sharing details")
         let report = element("history.prepareReport")
         reach(report)
-        capture("Requested and shared fields")
+        attachScreenshot(app, name: "Requested and shared fields")
         report.tapAfterScrolling()
         let forward = element("history.shareReceipt")
         reach(forward)
@@ -86,10 +86,10 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let back = element("history.back")
         if back.isHittable { back.tap() } else { app.buttons["Close"].tap() }
         XCTAssertTrue(labelled("Report cancelled").waitForExistence(timeout: 12), app.debugDescription)
-        capture("Cancelled report in transaction history")
-        selectFilter("Presentation")
+        attachScreenshot(app, name: "Cancelled report in transaction history")
+        app.selectHistoryFilter("Presentation", label: "Sharing")
         XCTAssertTrue(shared.waitForExistence(timeout: 10))
-        capture("Sharing history after filtering")
+        attachScreenshot(app, name: "Sharing history after filtering")
         shared.tap()
         let delete = element("history.delete")
         reach(delete)
@@ -107,7 +107,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
             ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
         }
         XCTAssertTrue(empty.waitForExistence(timeout: 12))
-        selectFilter("DPAReport")
+        app.selectHistoryFilter("DPAReport", label: "Reports")
         XCTAssertTrue(event.waitForExistence(timeout: 10))
         event.tap()
         reach(app.staticTexts.matching(NSPredicate(format: "label == 'Cancelled'")).firstMatch)
@@ -121,16 +121,13 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let before = try await counts()
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
-        ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
-        selectFilter("CredentialIssuance")
-        let issuance = prefix("history.row.")
-        XCTAssertTrue(issuance.waitForExistence(timeout: 10))
+        let issuance = firstIssuanceEvent(app, ui: ui)
         let original = issuance.identifier
         issuance.tap()
         let pending = prefix("history.pending.")
         reach(pending)
         XCTAssertTrue(prefix("history.card.").exists)
-        capture("Saved PID and pending badge")
+        attachScreenshot(app, name: "Saved PID and pending badge")
         pending.tapAfterScrolling()
         let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'issuance-resume-' OR label == 'Check with issuer'")).firstMatch
         XCTAssertTrue(resume.waitForExistence(timeout: 10), app.debugDescription)
@@ -144,7 +141,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertEqual(afterResume["/deferred"], (before["/deferred"] ?? 0) + 1)
         let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "history.card."))
         XCTAssertTrue(cards.element(boundBy: 1).waitForExistence(timeout: 10), app.debugDescription)
-        capture("Both credentials saved")
+        attachScreenshot(app, name: "Both credentials saved")
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
         XCTAssertTrue(cards.element(boundBy: 1).waitForExistence(timeout: 15), app.debugDescription)
@@ -189,17 +186,6 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    private func selectFilter(_ type: String) {
-        let filter = element("history.filter")
-        XCTAssertTrue(filter.waitForExistence(timeout: 12))
-        filter.tap()
-        let option = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier == %@ OR label == %@", "history.filter." + type, type
-        )).firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 5))
-        option.tap()
-    }
-
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
@@ -211,13 +197,6 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
     private func reach(_ element: XCUIElement) {
         for _ in 0..<10 where !element.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(element.isHittable, "Control unavailable: " + element.description)
-    }
-
-    private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 
     private func response(_ base: URL, _ path: String) async throws -> [String: Any] {
@@ -252,5 +231,60 @@ extension XCUIElement {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
         control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+}
+
+@MainActor
+private extension XCUIApplication {
+    func selectHistoryFilter(_ type: String, label: String) {
+        let filter = descendants(matching: .any)["history.filter"].firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 12))
+        filter.tap()
+        let option = descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "history.filter." + type, label
+        )).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        option.tap()
+    }
+}
+
+@MainActor
+extension XCTestCase {
+    func checkEmptyHistoryClock(walletIDKey: String) {
+        let app = XCUIApplication()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: [walletIDKey: "empty-history-\(UUID().uuidString)",
+                                "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
+        XCTAssertEqual(cards.count, 0)
+        let clock = app.buttons["wallet.transactionHistory"]
+        let settings = app.buttons["wallet.settingsButton"]
+        let nearby = app.buttons["wallet.proximityStartButton"]
+        XCTAssertTrue(clock.isHittable && settings.isHittable && nearby.isHittable, app.debugDescription)
+        XCTAssertEqual(clock.label, "Transaction history")
+        XCTAssertLessThanOrEqual(nearby.frame.maxX, clock.frame.minX + 1)
+        XCTAssertLessThanOrEqual(clock.frame.maxX, settings.frame.minX + 1)
+        attachScreenshot(app, name: "Empty wallet Home at accessibility text size")
+        clock.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["history.filter"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func firstIssuanceEvent(_ app: XCUIApplication, ui: WalletE2EUI) -> XCUIElement {
+        ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
+        app.selectHistoryFilter("CredentialIssuance", label: "Issuance")
+        let event = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "history.row.")
+        ).firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        return event
+    }
+
+    func attachScreenshot(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }

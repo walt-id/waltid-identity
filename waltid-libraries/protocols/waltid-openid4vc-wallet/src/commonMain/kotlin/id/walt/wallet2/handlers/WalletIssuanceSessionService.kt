@@ -315,7 +315,7 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private val history get() = wallet.history as? WalletHistoryStore
+    private val history get() = wallet.history
 
     private suspend fun startSession(
         request: WalletIssuanceOfferRequest,
@@ -344,9 +344,8 @@ class WalletIssuanceSessionService(
         )
         history?.advanceIssuance(sessionId) { facts, links ->
             val issuer = publicSession.offer.issuer
-            facts.copy(issuance = HistoryIssuance(issuer = issuer.identifier.substringBefore('?').substringBefore('#').take(512),
-                issuerMetadataSigned = issuer.metadataProvenance is WalletIssuanceMetadataProvenance.Signed,
-                offered = publicSession.offer.credentials.map { it.configurationId.take(256) })) to links
+            facts.copy(issuance = issuanceOffer(issuer.identifier, issuer.metadataProvenance is WalletIssuanceMetadataProvenance.Signed,
+                publicSession.offer.credentials.map { it.configurationId })) to links
         }
         val selectedKeyId = request.keyId ?: if (request.key == null) {
             keyMaterial.keyId.takeIf { it.isNotBlank() }
@@ -1662,9 +1661,7 @@ class WalletIssuanceSessionService(
         val provider = resolveProvider(active, selected)
         active.selections = selected
         history?.advanceIssuance(active.public.id) { facts, links ->
-            val copies = active.selections.orEmpty().groupBy { it.selection.credentialConfigurationId }
-                .mapValues { (_, targets) -> targets.sumOf { it.bindings.size } }
-            facts.copy(issuance = (facts.issuance ?: HistoryIssuance()).copy(selectedCopies = copies, copiesRequested = copies.values.sum())) to links
+            facts.copy(issuance = (facts.issuance ?: HistoryIssuance()).withSelections(selected)) to links
         }
         return provider
     }

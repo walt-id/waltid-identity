@@ -9,7 +9,7 @@ import kotlin.test.*
 import kotlin.time.Instant
 
 /** Verify wallet isolation, cursor continuity and purge across independently reopened connections. */
-internal suspend fun historyStoreConformance(open: suspend () -> ProtectedWalletHistory, unrelated: ProtectedWalletHistory) {
+internal suspend fun historyStoreConformance(open: suspend () -> SqlWalletHistory, unrelated: SqlWalletHistory) {
     val store = open()
     val moment = Instant.parse("2026-01-02T10:11:12Z")
     val deleted = WalletHistoryEvent("synthetic-deletion", moment, "CredentialDeletion", HistoryFacts(HistoryOutcome.Completed))

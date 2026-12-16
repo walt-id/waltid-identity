@@ -7,11 +7,6 @@ import id.walt.wallet2.mobile.migration.migrationDetails
 import kotlinx.coroutines.CancellationException
 import org.kotlincrypto.hash.sha2.SHA256
 
-/** Compare the selected entry and commit its prepared-report record in one storage transaction. */
-internal interface ProtectedWalletHistory : WalletHistoryStore {
-    suspend fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent)
-}
-
 internal class HistoryIntegrityFailure(val entryId: String) : IllegalStateException("Wallet history integrity check failed")
 
 /** Persist an incident after the rejected read has left its original transaction. */
@@ -47,15 +42,16 @@ internal class HistoryAuthentication(walletId: String, databaseKey: ByteArray) {
     fun cursorFor(sequence: Long, type: String?) =
         sequence.toString() + "." + mac("cursor", type.orEmpty(), sequence.toString())
 
-    fun checkIntegrity(row: Row) {
+    fun verifiedDocument(row: Row): JsonObject {
         if (row.tag == null || row.tag != tag(row, row.links)) throw HistoryIntegrityFailure(row.id)
+        val json = Json.parseToJsonElement(row.record).jsonObject
+        if (json["transactionIdentifier"] != JsonPrimitive(row.id)) throw HistoryIntegrityFailure(row.id)
+        return json
     }
 
     fun decode(row: Row): HistoryEntry {
-        checkIntegrity(row)
-        val json = Json.parseToJsonElement(row.record).jsonObject
+        val json = verifiedDocument(row)
         fun field(name: String) = (json[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (field("transactionIdentifier") != row.id) throw HistoryIntegrityFailure(row.id)
         val time = field("time")
         val provenance = if (row.imported == 1L) HistoryProvenance.Imported else HistoryProvenance.Wallet
         val facts = json.walletHistoryFacts()
