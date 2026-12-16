@@ -8,6 +8,7 @@ import id.walt.trust.model.TrustedEntityType
 import id.walt.trust.service.DefaultTrustRegistryService
 import id.walt.trust.store.InMemoryTrustStore
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,7 +54,7 @@ actual object ETSITrustListInlineResolver {
 
             try {
                 val result = if (isUrl(source)) {
-                    log.debug { "Loading trust list from URL: $source" }
+                    log.debug { "Loading remote trust list $sourceId" }
                     trustService.loadSourceFromUrl(
                         sourceId = sourceId,
                         url = source,
@@ -70,13 +71,15 @@ actual object ETSITrustListInlineResolver {
                 }
 
                 if (!result.success) {
-                    log.warn { "Failed to load trust list source $sourceId: ${result.error}" }
+                    log.warn { "Failed to load trust list source $sourceId" }
                 } else {
                     loadedCount++
                     log.debug { "Loaded source $sourceId: ${result.entitiesLoaded} entities, ${result.servicesLoaded} services" }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                log.warn(e) { "Error loading trust list source $sourceId" }
+                log.warn { "Error loading trust list source $sourceId (${e::class.simpleName})" }
             }
         }
 

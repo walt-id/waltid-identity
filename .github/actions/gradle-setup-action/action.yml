@@ -20,6 +20,16 @@ runs:
           echo "::error::Root Gradle wrapper missing; check the coordinated checkout."
           exit 1
         fi
+    - name: Retry transient Ubuntu package downloads
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # Playwright installs OS packages in the build and conformance jobs.
+        sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null <<'EOF'
+        Acquire::Retries "3";
+        Acquire::http::Timeout "30";
+        Acquire::https::Timeout "30";
+        EOF
     - name: Setup JDK
       uses: actions/setup-java@v5
       with:
