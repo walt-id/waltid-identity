@@ -36,6 +36,7 @@ import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerif
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
+import id.walt.openid4vci.resolvers.RegisteredRedirectUri
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandlers
@@ -203,9 +204,7 @@ data class OpenId4VciModule(
                     authorizationServerIssuer = config.openId4VciBaseUrl(),
                     pkceServiceConfig = pkceServiceConfig,
                     authorizationCodeConfig = AuthorizationCodeConfig { config.authorizationCodeLifetimeSeconds },
-                    authorizationRequestValidator = DefaultAuthorizationRequestValidator(
-                        registeredRedirectUriResolver = registeredParErrorCallbacks::get,
-                    ),
+                    authorizationRequestValidator = DefaultAuthorizationRequestValidator(),
                     authorizationEndpointHandlers = AuthorizationEndpointHandlers(),
                     tokenEndpointHandlers = TokenEndpointHandlers(),
                     credentialEndpointHandlers = CredentialEndpointHandlers().apply {
@@ -226,6 +225,9 @@ data class OpenId4VciModule(
 
                     pushedAuthorizationConfig = PushedAuthorizationConfig(
                         repository = parRepository,
+                        registeredRedirectUriResolver = { clientId ->
+                            registeredParErrorCallbacks[clientId]?.let { RegisteredRedirectUri(it, config.openId4VciBaseUrl()) }
+                        },
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(

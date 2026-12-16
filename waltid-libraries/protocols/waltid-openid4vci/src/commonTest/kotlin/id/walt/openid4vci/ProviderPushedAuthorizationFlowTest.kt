@@ -27,6 +27,7 @@ import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.par.PARRecord
 import id.walt.openid4vci.repository.par.PARRepository
+import id.walt.openid4vci.resolvers.RegisteredRedirectUri
 import id.walt.openid4vci.validation.AuthorizationRequestValidator
 import id.walt.openid4vci.validation.DefaultAuthorizationRequestValidator
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
@@ -597,18 +598,16 @@ class ProviderPushedAuthorizationFlowTest {
         val parameters = validPushedParameters() + ("state" to listOf("browser-state"))
         val callback = parameters.getValue("redirect_uri").single()
         val lookups = mutableListOf<String>()
-        val validator = DefaultAuthorizationRequestValidator(
-            registeredRedirectUriResolver = { clientId ->
-                lookups.add(clientId)
-                callback.takeIf { clientId == "demo-client" }
-            },
-        )
+        var issuer = "https://issuer.example"
         val provider = buildOAuth2Provider(createTestConfig().copy(
-            authorizationRequestValidator = validator,
             issuerStateValidator = { _, _ -> null },
-            authorizationServerIssuer = "https://issuer.example",
             pushedAuthorizationConfig = PushedAuthorizationConfig(
                 repository = InMemoryPARRepository(),
+                registeredRedirectUriResolver = { clientId ->
+                    kotlinx.coroutines.yield()
+                    lookups.add(clientId)
+                    if (clientId == "demo-client") RegisteredRedirectUri(callback, issuer) else null
+                },
                 enforcePushedAuthorizationRequests = { true },
             ),
         ))
@@ -624,6 +623,9 @@ class ProviderPushedAuthorizationFlowTest {
             provider.writeAuthorizationError(AuthorizationRequestResult.Failure(verified.error, verified.reason)).status,
         )
 
+        issuer = "https://another-issuer.example"
+        val second = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(parameters))
+        assertEquals(issuer, provider.writeAuthorizationError(second).parameters["iss"])
         val response = provider.writeAuthorizationError(verified)
         assertEquals(302, response.status)
         assertEquals(callback, response.redirectUri?.substringBefore('?'))
@@ -634,7 +636,7 @@ class ProviderPushedAuthorizationFlowTest {
         assertNull(response.parameters["state"])
         val writerWithoutRegistrations = buildOAuth2Provider(createTestConfig())
         assertEquals(response, writerWithoutRegistrations.writeAuthorizationError(verified))
-        assertEquals(listOf("demo-client", "demo-client"), lookups)
+        assertEquals(List(3) { "demo-client" }, lookups)
     }
 
     @Test

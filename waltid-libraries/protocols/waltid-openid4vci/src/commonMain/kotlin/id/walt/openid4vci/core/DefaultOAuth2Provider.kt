@@ -44,7 +44,6 @@ import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
-import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResolver
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResolver.Resolution
@@ -140,34 +139,17 @@ class DefaultOAuth2Provider(
 ) : OAuth2Provider {
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
     private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
-    private val authorizationRequestResolver = AuthorizationRequestResolver(
-        pushedAuthorizationConfig = config.pushedAuthorizationConfig,
-        validator = config.authorizationRequestValidator,
-        issuer = config.authorizationServerIssuer,
-    )
+    private val authorizationRequestResolver = AuthorizationRequestResolver(config.pushedAuthorizationConfig)
 
     override suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
-        when (val resolution = authorizationRequestResolver.resolve(parameters)) {
+        when (val resolution = authorizationRequestResolver.resolve(parameters, ::validateAuthorizationParameters)) {
             Resolution.Direct ->
                 when (val validation = validateAuthorizationParameters(parameters)) {
                     is AuthorizationRequestResult.Failure -> validation
                     is AuthorizationRequestResult.Success ->
                         bindAuthorizationRequestToDPoP(validation.request, parameters)
                 }
-
-            is Resolution.Pushed -> {
-                // RFC 9126 section 4: policy may have changed since the request was pushed.
-                when (val validation = validateAuthorizationParameters(resolution.request.requestForm)) {
-                    is AuthorizationRequestResult.Failure -> {
-                        config.pushedAuthorizationConfig!!.repository.consume(resolution.requestId, Clock.System.now())
-                        validation
-                    }
-                    is AuthorizationRequestResult.Success -> AuthorizationRequestResult.Success(
-                        resolution.request.withPushedRequestId(resolution.requestId)
-                    )
-                }
-            }
-
+            is Resolution.Pushed -> AuthorizationRequestResult.Success(resolution.request)
             is Resolution.Rejected -> resolution.failure
         }
 

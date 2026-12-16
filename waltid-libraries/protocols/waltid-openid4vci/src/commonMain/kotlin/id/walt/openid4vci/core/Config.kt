@@ -16,6 +16,7 @@ import id.walt.openid4vci.proofs.CredentialProofVerifier
 import id.walt.openid4vci.proofs.DefaultCredentialProofVerifier
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.PARRepository
+import id.walt.openid4vci.resolvers.RegisteredRedirectUriResolver
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
 import id.walt.openid4vci.requests.credential.encryption.CredentialRequestDecryptor
@@ -94,9 +95,19 @@ data class PushedAuthorizationConfig(
     val repository: PARRepository,
     val requestUriPrefix: String = PushedAuthorizationResponse.DEFAULT_REQUEST_URI_PREFIX,
     val lifetimeSeconds: Int = 90,
+    /** Optional issuer-managed callbacks for PAR errors. Unregistered callbacks always fail locally. */
+    val registeredRedirectUriResolver: RegisteredRedirectUriResolver? = null,
     /** Evaluated for each authorization request, including providers shared by multiple issuers. */
     val enforcePushedAuthorizationRequests: suspend () -> Boolean = { false },
 ) {
+    // Preserve the original four-argument constructor for positional callers.
+    constructor(
+        repository: PARRepository,
+        requestUriPrefix: String,
+        lifetimeSeconds: Int,
+        enforcePushedAuthorizationRequests: suspend () -> Boolean,
+    ) : this(repository, requestUriPrefix, lifetimeSeconds, null, enforcePushedAuthorizationRequests)
+
     init {
         require(requestUriPrefix.isNotBlank()) { "PAR requestUriPrefix must not be blank" }
         require(lifetimeSeconds > 0) { "PAR lifetimeSeconds must be positive" }
