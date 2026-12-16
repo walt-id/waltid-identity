@@ -13,6 +13,7 @@ data class RegistrationCertificateTrustSettings(
 ) {
     init {
         require(trustAnchors.isNotEmpty() && trustAnchors.all(String::isNotBlank)) { "Registration trust anchors cannot be empty" }
+        trustAnchors.forEach(X509CertificateUtil::parseCertificatePem)
         require(subjects.all { (clientId, subject) -> clientId.isNotBlank() && subject.isNotBlank() }) {
             "Registration subject bindings cannot be blank"
         }
