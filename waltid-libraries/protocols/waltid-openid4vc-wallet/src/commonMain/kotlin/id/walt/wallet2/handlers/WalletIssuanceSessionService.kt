@@ -444,10 +444,15 @@ class WalletIssuanceSessionService(
             val redirect = client.primaryRedirectUri
             AuthorizationResponseParser.validateRedirectUri(redirect)
             endpoints?.checkAuthorizationQuery(requireNotNull(active.resolved.authorizationServerMetadata.authorizationEndpoint))
-            require(dedicatedAuthorizationServer == null || dedicatedAuthorizationServer == active.resolved.authorizationServerMetadata.issuer) {
-                "The registered redirect belongs to a different authorization server"
+            val server = active.resolved.authorizationServerMetadata
+            require(dedicatedAuthorizationServer == null ||
+                (registration != null && dedicatedAuthorizationServer == server.issuer)) {
+                "The redirect must be registered for the selected authorization server"
             }
-            if (registration != null && dedicatedAuthorizationServer == null) active.sharedRedirect = true
+            require(dedicatedAuthorizationServer != null || server.authorizationResponseIssParameterSupported != false) {
+                "A dedicated redirect is required when the authorization server does not support issuer identification"
+            }
+            active.dedicatedAuthorizationServer = dedicatedAuthorizationServer
             check(active.clientId == null || active.clientId == client.clientId) { "Issuance client changed" }
             check(active.redirectUri == null || active.redirectUri == redirect) { "Issuance redirect changed" }
             active.clientId = client.clientId
@@ -621,7 +626,7 @@ class WalletIssuanceSessionService(
                 expectedState = expected.state,
                 expectedRedirectUri = expected.redirectUri,
                 expectedIssuer = server.issuer,
-                requireIssuer = sharedRedirect || server.authorizationResponseIssParameterSupported == true,
+                requireIssuer = dedicatedAuthorizationServer != server.issuer || server.authorizationResponseIssParameterSupported == true,
             ).code)
         } catch (error: AuthorizationResponseParser.AuthorizationErrorException) {
             // A matching denial or error consumes the callback just like a success.
@@ -2042,6 +2047,11 @@ class WalletIssuanceSessionService(
         }
 
         val resolved = persisted.restoreOffer(json)
+        persisted.request.dedicatedAuthorizationServer?.let {
+            require(it == resolved.authorizationServerMetadata.issuer && persisted.request.redirectUri != null) {
+                "Stored dedicated registration does not match the authorization server"
+            }
+        }
         try {
             endpoints?.check(resolved.issuerMetadata.metadata)
             endpoints?.check(resolved.authorizationServerMetadata)
@@ -2100,7 +2110,7 @@ class WalletIssuanceSessionService(
         val active = ActiveSession(
             requiresReceiptTrust = persisted.requiresReceiptTrust,
             requiresKeyAttestationResolver = persisted.request.requiresKeyAttestationResolver,
-            sharedRedirect = persisted.request.sharedRedirect,
+            dedicatedAuthorizationServer = persisted.request.dedicatedAuthorizationServer,
             public = persisted.public,
             request = request,
             clientId = persisted.request.clientId,
@@ -2191,7 +2201,7 @@ class WalletIssuanceSessionService(
             tokenRequestHeaders = request.tokenRequestHeaders,
             requiredKeyPolicy = request.requiredKeyPolicy,
             requiresKeyAttestationResolver = requiresKeyAttestationResolver,
-            sharedRedirect = sharedRedirect,
+            dedicatedAuthorizationServer = dedicatedAuthorizationServer,
         ),
         offer = resolved.offer?.let { json.encodeToString(it) },
         issuerMetadata = json.encodeToString(resolved.issuerMetadata),
@@ -2711,7 +2721,7 @@ class WalletIssuanceSessionService(
     internal data class ActiveSession(
         var requiresReceiptTrust: Boolean,
         var requiresKeyAttestationResolver: Boolean,
-        var sharedRedirect: Boolean = false,
+        var dedicatedAuthorizationServer: String? = null,
         val public: WalletIssuanceSession,
         val request: WalletIssuanceOfferRequest,
         var clientId: String?,

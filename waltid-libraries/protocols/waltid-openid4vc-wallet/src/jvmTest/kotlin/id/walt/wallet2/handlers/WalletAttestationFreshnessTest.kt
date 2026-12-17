@@ -94,7 +94,7 @@ class WalletAttestationFreshnessTest {
                 val outcome = if (authorized) {
                     val authorization = engine.beginAuthorization(session.id)
                     engine.continueAuthorization(WalletIssuanceAuthorizationCallback(
-                        session.id, "openid://callback?code=code&state=${authorization.state}"))
+                        session.id, "openid://callback?code=code&state=${authorization.state}&iss=$issuer"))
                 } else engine.continuePreAuthorized(session.id)
                 assertIs<WalletIssuanceOutcome.Deferred>(outcome)
                 assertEquals(1, tokenRequests)
@@ -128,7 +128,7 @@ class WalletAttestationFreshnessTest {
             val second = engine.start(request(true))
             engine.beginAuthorization(second.id)
             assertIs<WalletIssuanceOutcome.Deferred>(service(http, wallet, store).continueAuthorization(WalletIssuanceAuthorizationCallback(
-                first.id, "openid://callback?code=code&state=${auth.state}")))
+                first.id, "openid://callback?code=code&state=${auth.state}&iss=$issuer")))
             assertEquals(listOf(null, null, "challenge-1"), parChallenges + tokenChallenge)
         } finally { http.close() }
     }
@@ -201,7 +201,7 @@ class WalletAttestationFreshnessTest {
                     val outcome = if (authorized) {
                         val authorization = engine.beginAuthorization(session.id)
                         service(http, wallet, store).continueAuthorization(WalletIssuanceAuthorizationCallback(
-                            session.id, "openid://callback?code=code-$iteration&state=${authorization.state}"))
+                            session.id, "openid://callback?code=code-$iteration&state=${authorization.state}&iss=$issuer"))
                     } else engine.continuePreAuthorized(session.id)
                     assertIs<WalletIssuanceOutcome.Deferred>(outcome)
                     assertEquals(iteration + 1, fetches)

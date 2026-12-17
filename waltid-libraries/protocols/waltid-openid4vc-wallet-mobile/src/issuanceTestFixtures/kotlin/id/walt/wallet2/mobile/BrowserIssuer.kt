@@ -35,7 +35,7 @@ public class BrowserIssuer {
     internal var credential: String? = null
 
     public var authorizationQuery: String = "lang=en"
-    public var advertisesIssuer: Boolean = false
+    public var advertisesIssuer: Boolean = true
     public var requiresDid: Boolean = false
 
     public suspend fun openWallet(): Wallet = openWallet(emptySet())

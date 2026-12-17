@@ -388,7 +388,7 @@ class WalletBatchIssuanceTest {
                 assertAutomaticParameters(Url(authorization.url).parameters, detailsSupported)
                 val restored = newSessionService(fixture.wallet, httpClient = http, sessionStore = records)
                 restored.continueAuthorization(WalletIssuanceAuthorizationCallback(preview.id,
-                    "openid://callback?code=code&state=${authorization.state}"))
+                    "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER"))
             } else {
                 service.continuePreAuthorized(preview.id, credentials = listOf(fixture.selection(2)))
             }
@@ -724,7 +724,7 @@ class WalletBatchIssuanceTest {
                 val outcome = if (authorized) {
                     val authorization = service.beginAuthorization(preview.id, listOf(fixture.selection(2)))
                     service.continueAuthorization(WalletIssuanceAuthorizationCallback(preview.id,
-                        "openid://callback?code=code&state=${authorization.state}"))
+                        "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER"))
                 } else service.continuePreAuthorized(preview.id, credentials = listOf(fixture.selection(2)))
                 val failed = assertIs<WalletIssuanceOutcome.Failed>(outcome)
                 assertEquals(preview.id, failed.sessionId)
@@ -2063,7 +2063,7 @@ class WalletBatchIssuanceTest {
         val restricted = fixture.wallet.copy(keyStores = listOf(restrictedKeys))
             .attachIssuanceSessionState(state).issuanceSessions(http)
         assertIs<WalletIssuanceOutcome.Failed>(restricted.continueAuthorization(WalletIssuanceAuthorizationCallback(
-            review.id, "openid://callback?code=code&state=${authorization.state}")))
+            review.id, "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER")))
         assertEquals(0, exchanges)
     }
 
@@ -2080,7 +2080,7 @@ class WalletBatchIssuanceTest {
         assertEquals("identity", Json.parseToJsonElement(details).jsonArray.single().jsonObject["credential_configuration_id"]!!.jsonPrimitive.content)
         val restored = newSessionService(fixture.wallet, httpClient = http, sessionStore = records)
         val result = restored.continueAuthorization(WalletIssuanceAuthorizationCallback(preview.id,
-            "openid://callback?code=code&state=${authorization.state}"))
+            "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER"))
         assertEquals(2, assertIs<WalletIssuanceOutcome.Stored>(result).credentialIds.size)
     }
 

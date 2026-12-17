@@ -144,6 +144,8 @@ class BrowserIssuanceTest {
     @Test fun dedicatedRedirectChecksTheConfiguredServerAndStillHonorsAdvertisedIssuer() = runTest {
         val peer = BrowserIssuer()
         val wallet = peer.openWallet()
+        peer.advertisesIssuer = false
+        assertFails { wallet.authorize(registration) }
         val dedicated = registration.copy(dedicatedAuthorizationServer = peer.server)
         assertFails { wallet.authorize(dedicated.copy(dedicatedAuthorizationServer = "https://wrong.example")) }
         val accepted = wallet.authorize(dedicated)

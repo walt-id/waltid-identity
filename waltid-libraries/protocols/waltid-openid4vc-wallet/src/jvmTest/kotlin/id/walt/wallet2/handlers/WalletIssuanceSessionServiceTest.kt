@@ -1070,7 +1070,7 @@ class WalletIssuanceSessionServiceTest {
             service.continueAuthorization(
                 WalletIssuanceAuthorizationCallback(
                     denied.id,
-                    "${deniedAuthorization.redirectUri}?error=access_denied&state=${deniedAuthorization.state}",
+                    "${deniedAuthorization.redirectUri}?error=access_denied&state=${deniedAuthorization.state}&iss=$ISSUER",
                 )
             )
         )
@@ -1111,6 +1111,57 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
+    fun onlyPositiveDedicatedRegistrationSurvivesReopeningWithoutIssuerIdentification() = runTest {
+        val records = RecordingSessionStore()
+        val key = JWKKey.generate(KeyType.secp256r1)
+        var support: Boolean? = null
+        val http = client { request ->
+            when (request.url.toString()) {
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(false))
+                AS_METADATA -> jsonResponse(authorizationServerMetadata().replace("\"response_types_supported\"",
+                    support?.let { "\"authorization_response_iss_parameter_supported\":$it,\"response_types_supported\"" }
+                        ?: "\"response_types_supported\""))
+                else -> error("Denial must never exchange a code")
+            }
+        }
+        fun open() = WalletIssuanceSessionService(Wallet("registered", staticKey = key), sessionStore = records, httpClient = http)
+        for (batch in listOf(false, true)) {
+            val service = open()
+            val id = if (batch) service.startBatch(authRequest()).id else service.start(authRequest()).id
+            val auth = service.beginAuthorization(id)
+            val record = records.records.values.single { it.sessionId == id }
+            // Simulate both 1.3.1 default encodings. Neither proves a dedicated redirect.
+            if (batch) records.put(record.copy(payload = record.payload.replace("\"request\":{", "\"request\":{\"sharedRedirect\":false,")))
+            val denied = "${auth.redirectUri}?error=access_denied&state=${auth.state}"
+            for (invalid in listOf(denied, "$denied&iss=wrong", "$denied&iss=$ISSUER&iss=$ISSUER", callback(auth, "code", null))) {
+                val outcome = open().continueAuthorization(WalletIssuanceAuthorizationCallback(id, invalid))
+                assertEquals(WalletIssuanceErrorCode.INVALID_CALLBACK, assertIs<WalletIssuanceOutcome.Failed>(outcome).error.code)
+            }
+            assertIs<WalletIssuanceOutcome.Cancelled>(open().continueAuthorization(WalletIssuanceAuthorizationCallback(id, "$denied&iss=$ISSUER")))
+        }
+        support = false
+        val service = open()
+        val shared = service.start(authRequest())
+        assertFailsWith<IllegalArgumentException> { service.beginAuthorization(shared.id) }
+        val registration = ClientConfiguration("wallet", listOf("wallet.example:/callback"))
+        for (advertised in listOf(false, true)) {
+            support = advertised
+            val id = service.startBatch(authRequest().offerRequest()).id
+            val auth = service.beginAuthorization(id, registration, null, {}, dedicatedAuthorizationServer = ISSUER)
+            val denied = "wallet.example:/callback?error=access_denied&state=${auth.state}"
+            val wrong = open().continueAuthorization(WalletIssuanceAuthorizationCallback(id, "$denied&iss=other"))
+            assertEquals(WalletIssuanceErrorCode.INVALID_CALLBACK, assertIs<WalletIssuanceOutcome.Failed>(wrong).error.code)
+            if (advertised) {
+                val missing = open().continueAuthorization(WalletIssuanceAuthorizationCallback(id, denied))
+                assertEquals(WalletIssuanceErrorCode.INVALID_CALLBACK, assertIs<WalletIssuanceOutcome.Failed>(missing).error.code)
+            }
+            val valid = if (advertised) "$denied&iss=$ISSUER" else denied
+            assertIs<WalletIssuanceOutcome.Cancelled>(open().continueAuthorization(WalletIssuanceAuthorizationCallback(id, valid)))
+        }
+        http.close()
+    }
+
+    @Test
     fun authorizationCallbackHonorsAuthorizationServerIssuerMetadata() = runTest {
         val service = service { request ->
             when (request.url.toString()) {
@@ -1131,7 +1182,7 @@ class WalletIssuanceSessionServiceTest {
             WalletIssuanceErrorCode.INVALID_CALLBACK,
             assertIs<WalletIssuanceOutcome.Failed>(
                 service.continueAuthorization(
-                    WalletIssuanceAuthorizationCallback(missing.id, callback(missingAuthorization, "missing-iss"))
+                    WalletIssuanceAuthorizationCallback(missing.id, callback(missingAuthorization, "missing-iss", issuer = null))
                 )
             ).error.code,
         )
@@ -1144,7 +1195,7 @@ class WalletIssuanceSessionServiceTest {
                 service.continueAuthorization(
                     WalletIssuanceAuthorizationCallback(
                         mismatched.id,
-                        "${callback(mismatchedAuthorization, "wrong-iss")}&iss=https%3A%2F%2Fother.example",
+                        callback(mismatchedAuthorization, "wrong-iss", issuer = "https://other.example"),
                     )
                 )
             ).error.code,
@@ -1156,7 +1207,7 @@ class WalletIssuanceSessionServiceTest {
             service.continueAuthorization(
                 WalletIssuanceAuthorizationCallback(
                     accepted.id,
-                    "${callback(acceptedAuthorization, "accepted")}&iss=https%3A%2F%2Fissuer.example",
+                    callback(acceptedAuthorization, "accepted"),
                 )
             )
         )
@@ -4479,8 +4530,8 @@ class WalletIssuanceSessionServiceTest {
             ).jsonObject,
         )
 
-    private fun callback(authorization: WalletIssuanceAuthorization, code: String) =
-        "${authorization.redirectUri}?code=$code&state=${authorization.state}"
+    private fun callback(authorization: WalletIssuanceAuthorization, code: String, issuer: String? = ISSUER) =
+        "${authorization.redirectUri}?code=$code&state=${authorization.state}" + (issuer?.let { "&iss=$it" } ?: "")
 
     private suspend fun signedTestCredential(key: JWKKey, subject: String = "did:key:holder"): String = key.signJws(
         """{"iss":"https://issuer.example","sub":"$subject","vc":{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential","TestCredential"],"credentialSubject":{"id":"$subject","given_name":"Ada"}}}"""
