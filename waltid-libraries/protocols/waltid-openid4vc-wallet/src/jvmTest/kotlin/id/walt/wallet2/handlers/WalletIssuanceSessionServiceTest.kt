@@ -3594,6 +3594,97 @@ class WalletIssuanceSessionServiceTest {
         transport.close()
     }
 
+    private enum class PollInterruption { NonceWrite, SecondClaim, CancelBeforeDispatch, RejectAgain, LostReply }
+
+    @Test
+    fun challengedPollCanOnlyResumeFromAnAcknowledgedRejection() = runTest {
+        val holder = crypto2SigningKey("holder")
+        val keys = InMemoryKeyStore().apply { addCrypto2Key(holder) }
+        val wallet = Wallet("poll", keyStores = listOf(keys), credentialStores = listOf(RecordingCredentialStore()))
+        for (fault in PollInterruption.entries) {
+            var polls = 0
+            var injected = false
+            val records = RecordingSessionStore()
+            val store = object : AtomicWalletIssuanceSessionStore by records {
+                override suspend fun compareAndSet(
+                    expected: WalletIssuanceSessionRecord, replacement: WalletIssuanceSessionRecord?,
+                ): Boolean {
+                    if (polls == 1 && expected.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL) {
+                        if (fault == PollInterruption.NonceWrite && "challenge-value" in replacement!!.payload) {
+                            throw IOException("Nonce checkpoint unavailable")
+                        }
+                        if (fault == PollInterruption.SecondClaim && !injected && "challenge-value" in expected.payload) {
+                            injected = true
+                            throw IOException("Claim unavailable")
+                        }
+                    }
+                    return records.compareAndSet(expected, replacement)
+                }
+
+                override suspend fun put(record: WalletIssuanceSessionRecord) {
+                    if (polls == 1 && fault == PollInterruption.CancelBeforeDispatch &&
+                        record.kind == WalletIssuanceSessionRecordKind.RESULT && "UNCONFIRMED" in record.payload) {
+                        throw CancellationException("Second dispatch interrupted")
+                    }
+                    records.put(record)
+                }
+            }
+            var now = Clock.System.now()
+            val transport = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                    AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
+                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
+                    DEFERRED_ENDPOINT -> {
+                        polls++
+                        if (polls > 1) {
+                            val payload = jwtPart(assertNotNull(request.headers["DPoP"]), 1)
+                            assertEquals("challenge-value", payload["nonce"]?.jsonPrimitive?.content)
+                            if (fault == PollInterruption.LostReply) throw IOException("Lost after dispatch")
+                        }
+                        respond("""{"error":"use_dpop_nonce"}""", HttpStatusCode.Unauthorized,
+                            headersOf("DPoP-Nonce", if (polls == 1) "challenge-value" else "another"))
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+            transport.use {
+                fun open() = WalletIssuanceSessionService(wallet, httpClient = transport, now = { now },
+                    runtimeState = WalletIssuanceSessionState(wallet.id, store, retainResults = true))
+                val service = open()
+                val offer = service.start(preAuthorizedRequest().copy(keyId = "holder")).id
+                val id = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(offer)).credentials.single().id
+                now += 1.seconds
+                if (fault == PollInterruption.CancelBeforeDispatch) {
+                    assertFailsWith<CancellationException> { service.resumeDeferred(id) }
+                } else {
+                    val failed = assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(id))
+                    val expected = when (fault) {
+                        PollInterruption.RejectAgain -> WalletIssuanceErrorCode.ISSUER_RESPONSE
+                        PollInterruption.LostReply -> WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN
+                        else -> WalletIssuanceErrorCode.STORAGE
+                    }
+                    assertEquals(expected, failed.error.code, fault.name)
+                }
+                val replayBlocked = fault == PollInterruption.NonceWrite || fault == PollInterruption.LostReply
+                val reopened = open()
+                val delivery = reopened.listIssuanceContinuations().single()
+                assertEquals(id, delivery.id)
+                if (replayBlocked) {
+                    assertEquals(WalletIssuanceContinuationStatus.REMOTE_OUTCOME_UNCERTAIN, delivery.status)
+                    assertIs<WalletIssuanceOutcome.Failed>(reopened.resumeDeferred(id))
+                } else {
+                    assertEquals(WalletIssuanceContinuationStatus.AWAITING_ISSUER, delivery.status)
+                }
+                if (fault == PollInterruption.NonceWrite) {
+                    assertEquals(false, service.listIssuanceContinuations().single().retention?.persisted)
+                }
+                assertEquals(if (fault == PollInterruption.LostReply || fault == PollInterruption.RejectAgain) 2 else 1, polls, fault.name)
+            }
+        }
+    }
+
     @Test
     fun interruptedLocalCommitAndLaterCollectionKeepSeparateMinimalResultsUntilExpiry() = runTest {
         val holder = JWKKey.generate(KeyType.secp256r1)
