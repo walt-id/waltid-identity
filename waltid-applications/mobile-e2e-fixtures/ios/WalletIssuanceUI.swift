@@ -58,3 +58,19 @@ func waitForIdleResultDismissal(_ app: XCUIApplication, timeout: TimeInterval = 
     XCTAssertFalse(app.buttons["issuance-done"].exists, file: file, line: line)
     XCTAssertFalse(app.buttons["wallet.presentationDone"].exists, file: file, line: line)
 }
+
+/// A previous card can appear before the new one. Wait for the complete list before comparing IDs.
+@MainActor
+func walletCardIDs(_ app: XCUIApplication, expectedCount: Int, timeout: TimeInterval = 20,
+                   file: StaticString = #filePath, line: UInt = #line) -> Set<String> {
+    let cards = app.descendants(matching: .any)
+        .matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
+    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        Set(cards.allElementsBoundByIndex.map(\.identifier)).count == expectedCount
+    }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed,
+                   "Expected \(expectedCount) distinct credential cards", file: file, line: line)
+    let ids = Set(cards.allElementsBoundByIndex.map(\.identifier))
+    XCTAssertEqual(ids.count, expectedCount, file: file, line: line)
+    return ids
+}

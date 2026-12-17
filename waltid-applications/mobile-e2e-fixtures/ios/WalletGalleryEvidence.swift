@@ -7,8 +7,25 @@ import XCTest
 /// Production-UI status assertions and opt-in gallery attachments shared by both demo UI test targets.
 @MainActor
 extension XCTestCase {
-    /// Shared by the native and Compose public EUDI journeys; reads only production UI state.
-    func assertEudiStatusRefresh(_ app: XCUIApplication, card: String) async {
+    /// Verify the receipt and open the one new credential in both demos.
+    func checkEudiIssuance(_ app: XCUIApplication, previousCards: Set<String>, timeout: TimeInterval) async throws -> Set<String> {
+        // The untouched receipt can dismiss between separate accessibility queries.
+        let receipt = app.windows.containing(.button, identifier: "issuance-done")
+            .containing(NSPredicate(format: "identifier BEGINSWITH %@", "issuance-saved-")).firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: timeout), app.debugDescription)
+        waitForIdleResultDismissal(app)
+        let currentCards = walletCardIDs(app, expectedCount: previousCards.count + 1)
+        let added = currentCards.subtracting(previousCards)
+        XCTAssertEqual(added.count, 1, "EUDI issuance must add exactly one stored credential")
+        let card = try XCTUnwrap(added.first)
+        let element = app.descendants(matching: .any).matching(identifier: card).firstMatch
+        XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        element.tap()
+        await assertEudiStatusRefresh(app, card: card)
+        return currentCards
+    }
+
+    private func assertEudiStatusRefresh(_ app: XCUIApplication, card: String) async {
         let id = String(card.dropFirst("wallet.credentialCard.".count))
         let refresh = app.buttons["credential-status-check-" + id].firstMatch
         XCTAssertTrue(refresh.waitForExistence(timeout: 30), "EUDI PID must expose a supported status check")

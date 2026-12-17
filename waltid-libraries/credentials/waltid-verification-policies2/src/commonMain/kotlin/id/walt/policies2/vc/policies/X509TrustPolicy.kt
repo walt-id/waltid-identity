@@ -2,6 +2,7 @@ package id.walt.policies2.vc.policies
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
 import id.walt.certificate.x509.model.GeneralName
 import id.walt.credentials.CredentialParser
@@ -11,6 +12,8 @@ import id.walt.credentials.keyresolver.resolvers.X5cTrustAnchors
 import id.walt.credentials.signatures.JwtBasedSignature
 import id.walt.credentials.utils.JwtUtils
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.policies2.vc.policies.status.signature.msoStatusListSignerAuthorizer
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.bytestring.ByteString
@@ -41,6 +44,10 @@ data class X509TrustPolicy(
     val trustRoots: List<String>,
 ) : CredentialVerificationPolicy2() {
     override val id = ID
+
+    /** Supplies the same configured issuing CA to MSO status verification. */
+    fun statusListSignerAuthorizer(): StatusListSignerAuthorizer =
+        msoStatusListSignerAuthorizer(InMemoryTrustStore(trustRoots.map(X5cTrustAnchors::parseCertificate)))
 
     init {
         require(trustRoots.isNotEmpty()) { "$ID: 'trustRoots' must not be empty" }

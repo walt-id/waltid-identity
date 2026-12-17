@@ -32,6 +32,10 @@ kotlin {
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.coroutines.core)
         }
+        jvmTest.dependencies {
+            implementation(project(":waltid-libraries:crypto:waltid-crypto"))
+            runtimeOnly(identityLibs.ktor.client.java)
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(identityLibs.kotlinx.coroutines.test)
