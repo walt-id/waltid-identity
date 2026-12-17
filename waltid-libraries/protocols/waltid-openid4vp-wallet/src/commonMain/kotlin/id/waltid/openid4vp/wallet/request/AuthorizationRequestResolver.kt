@@ -562,7 +562,18 @@ object AuthorizationRequestResolver {
         expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
         requireOuterClientId: Boolean = false,
         outerClientId: String? = null,
-        validateAuthenticatedRequest: (ResolvedAuthorizationRequest) -> Unit = {},
+    ): ResolvedAuthorizationRequest = resolveInlineRequestObject(
+        requestObject, trustConfiguration, expectedRequestObjectAudience, requireOuterClientId, outerClientId, {},
+    )
+
+    /** Runs platform checks on authenticated facts before registration status traffic. */
+    suspend fun resolveInlineRequestObject(
+        requestObject: String,
+        trustConfiguration: ClientIdTrustConfiguration,
+        expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
+        requireOuterClientId: Boolean = false,
+        outerClientId: String? = null,
+        validateAuthenticatedRequest: (ResolvedAuthorizationRequest) -> Unit,
     ): ResolvedAuthorizationRequest = resolveFromRequestObject(
         requestObject = requestObject,
         outerClientId = outerClientId,
