@@ -52,10 +52,10 @@ import kotlinx.serialization.json.put
 internal class KeyAttestationIssuer(
     private val anonymous: Boolean = true,
     private val keyAttestation: Boolean = true,
+    private val credentials: id.walt.wallet2.data.WalletCredentialStore = InMemoryCredentialStore(),
 ) {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
     private val records = InMemoryIssuanceSessionStore()
-    private val credentials = InMemoryCredentialStore()
     private var savedHolder: Key? = null
     var mintRejection: HttpStatusCode? = null
     val providerBodies = mutableListOf<String>()

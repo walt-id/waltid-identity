@@ -385,7 +385,7 @@ public class Wallet internal constructor(
     public suspend fun resumeDeferredIssuance(
         id: DeferredIssuanceId,
     ): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.resumeDeferred(id.value).alsoRefreshDigitalCredentialRegistration()
+        localSessions.resumeDeferred(id.value).alsoRefreshDigitalCredentialRegistration()
     }
 
     /**
