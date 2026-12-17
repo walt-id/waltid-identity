@@ -1,0 +1,116 @@
+[
+  {
+    "variant": {
+      "client_auth_type": "client_attestation",
+      "fapi_profile": "vci_haip"
+    },
+    "modules": [
+      "oid4vci-1_0-issuer-metadata-test",
+      "oid4vci-1_0-issuer-metadata-test-signed"
+    ]
+  },
+  {
+    "variant": {
+      "authorization_request_type": "simple",
+      "client_auth_type": "client_attestation",
+      "fapi_profile": "vci_haip",
+      "fapi_request_method": "unsigned",
+      "fapi_response_mode": "plain_response",
+      "openid": "plain_oauth",
+      "sender_constrain": "dpop",
+      "vci_credential_encryption": "plain",
+      "vci_grant_type": "authorization_code"
+    },
+    "modules": [
+      "fapi2-security-profile-final-access-token-type-header-case-sensitivity",
+      "fapi2-security-profile-final-attempt-reuse-authorization-code-after-one-second",
+      "fapi2-security-profile-final-check-dpop-proof-nbf-exp",
+      "fapi2-security-profile-final-dpop-negative-tests",
+      "fapi2-security-profile-final-ensure-authorization-code-is-bound-to-client",
+      "fapi2-security-profile-final-ensure-authorization-request-with-long-state",
+      "fapi2-security-profile-final-ensure-authorization-request-without-state-success",
+      "fapi2-security-profile-final-ensure-client-id-in-token-endpoint",
+      "fapi2-security-profile-final-ensure-different-state-inside-and-outside-request-object",
+      "fapi2-security-profile-final-ensure-dpop-auth-code-binding-success",
+      "fapi2-security-profile-final-ensure-dpopproof-at-par-endpoint-binding-success",
+      "fapi2-security-profile-final-ensure-dpopproof-with-iat-10seconds-after-succeeds",
+      "fapi2-security-profile-final-ensure-dpopproof-with-iat-10seconds-before-succeeds",
+      "fapi2-security-profile-final-ensure-holder-of-key-required",
+      "fapi2-security-profile-final-ensure-mismatched-dpop-jkt-fails",
+      "fapi2-security-profile-final-ensure-pkce-code-verifier-required",
+      "fapi2-security-profile-final-ensure-redirect-uri-in-authorization-request",
+      "fapi2-security-profile-final-ensure-request-object-without-redirect-uri-fails",
+      "fapi2-security-profile-final-ensure-response-type-code-idtoken-fails",
+      "fapi2-security-profile-final-ensure-response-type-token-fails",
+      "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code",
+      "fapi2-security-profile-final-ensure-token-endpoint-fails-with-mismatched-dpop-jkt",
+      "fapi2-security-profile-final-ensure-token-endpoint-fails-with-mismatched-dpop-proof-jkt",
+      "fapi2-security-profile-final-ensure-unsigned-authorization-request-without-using-par-fails",
+      "fapi2-security-profile-final-happy-flow",
+      "fapi2-security-profile-final-incorrect-pkce-code-verifier-rejected",
+      "fapi2-security-profile-final-par-attempt-invalid-http-method",
+      "fapi2-security-profile-final-par-attempt-reuse-request_uri",
+      "fapi2-security-profile-final-par-attempt-to-use-expired-request_uri",
+      "fapi2-security-profile-final-par-attempt-to-use-request_uri-for-different-client",
+      "fapi2-security-profile-final-par-authorization-request-containing-request_uri-form-param",
+      "fapi2-security-profile-final-par-ensure-pkce-required",
+      "fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds",
+      "fapi2-security-profile-final-par-plain-pkce-rejected",
+      "fapi2-security-profile-final-par-without-duplicate-parameters",
+      "fapi2-security-profile-final-plain-fapi-tolerate-unregistered-redirect-uri",
+      "fapi2-security-profile-final-refresh-token",
+      "fapi2-security-profile-final-state-only-outside-request-object-not-used",
+      "fapi2-security-profile-final-user-rejects-authentication",
+      "oid4vci-1_0-issuer-batch-issuance",
+      "oid4vci-1_0-issuer-fail-client-attestation-exp-in-past",
+      "oid4vci-1_0-issuer-fail-client-attestation-no-sub",
+      "oid4vci-1_0-issuer-fail-client-attestation-pop-wrong-aud",
+      "oid4vci-1_0-issuer-fail-invalid-client-attestation-pop-signature",
+      "oid4vci-1_0-issuer-fail-invalid-client-attestation-signature",
+      "oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature",
+      "oid4vci-1_0-issuer-fail-invalid-key-attestation-signature",
+      "oid4vci-1_0-issuer-fail-invalid-nonce",
+      "oid4vci-1_0-issuer-fail-mismatched-client-attestation-pop-key",
+      "oid4vci-1_0-issuer-fail-missing-proof",
+      "oid4vci-1_0-issuer-fail-on-access-token-in-query",
+      "oid4vci-1_0-issuer-fail-unknown-credential-configuration",
+      "oid4vci-1_0-issuer-fail-unknown-credential-identifier",
+      "oid4vci-1_0-issuer-happy-flow",
+      "oid4vci-1_0-issuer-happy-flow-additional-requests",
+      "oid4vci-1_0-issuer-happy-flow-multiple-clients",
+      "oid4vci-1_0-issuer-happy-flow-skip-notification"
+    ]
+  },
+  {
+    "variant": {
+      "authorization_request_type": "simple",
+      "client_auth_type": "client_attestation",
+      "fapi_profile": "vci_haip",
+      "fapi_request_method": "unsigned",
+      "fapi_response_mode": "plain_response",
+      "openid": "plain_oauth",
+      "sender_constrain": "dpop",
+      "vci_credential_encryption": "encrypted",
+      "vci_grant_type": "authorization_code"
+    },
+    "modules": [
+      "oid4vci-1_0-issuer-fail-unknown-credential-configuration",
+      "oid4vci-1_0-issuer-fail-unsupported-encryption-algorithm",
+      "oid4vci-1_0-issuer-happy-flow"
+    ]
+  },
+  {
+    "variant": {
+      "authorization_request_type": "simple",
+      "client_auth_type": "client_attestation",
+      "fapi_profile": "vci_haip",
+      "fapi_request_method": "unsigned",
+      "fapi_response_mode": "plain_response",
+      "openid": "plain_oauth",
+      "sender_constrain": "dpop"
+    },
+    "modules": [
+      "fapi2-security-profile-final-discovery-end-point-verification"
+    ]
+  }
+]

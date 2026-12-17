@@ -55,7 +55,16 @@ class IssuerTestPkiTest {
     }
 
     @Test
-    fun mdocFixtureHasAnAuthenticatedFreshCrlAndDocumentSignerCertificate() {
+    fun issuerDocumentSignerMatchesTheDatasetCountryAndCoversTheRoundedSigningTime() {
+        val fixture = IssuerTestPki("https://localhost/crl/mdoc.crl", issuingCountry = "AT")
+        val signer = CertificateFactory.getInstance("X.509").generateCertificate(fixture.signerCertificate.inputStream()) as X509Certificate
+        assertTrue(signer.subjectX500Principal.name.split(",").contains("C=AT"))
+        assertTrue(signer.issuerX500Principal.name.split(",").contains("C=AT"))
+        signer.checkValidity(java.util.Date.from(java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS)))
+    }
+
+    @Test
+    fun mdocFixtureHasAnAuthenticatedFreshCrlAndDocumentSignerCertificate() = runTest {
         val uri = "https://fixture.example/conformance/issuer.crl"
         val fixture = IssuerTestPki(uri)
         val factory = CertificateFactory.getInstance("X.509")
@@ -63,6 +72,9 @@ class IssuerTestPkiTest {
         val signer = factory.generateCertificate(fixture.signerCertificate.inputStream()) as X509Certificate
         val crl = factory.generateCRL(fixture.crl.inputStream()) as X509CRL
 
+        id.walt.certificate.x509.revocation.CertificateRevocationListVerifier().verifyMdocForIssuer(
+            kotlinx.io.bytestring.ByteString(fixture.crl),
+            id.walt.certificate.x509.X509CertificateUtil.parseCertificatePem(fixture.trustAnchorPem), kotlin.time.Clock.System.now())
         // JCA checks the signatures independently of the fixture's Bouncy Castle builders.
         root.verify(root.publicKey)
         assertTrue(root.issuerAlternativeNames.isNotEmpty())
