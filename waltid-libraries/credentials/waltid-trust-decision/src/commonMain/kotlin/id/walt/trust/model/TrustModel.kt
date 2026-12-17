@@ -272,5 +272,10 @@ enum class SourceLoadErrorCode {
     SIGNATURE_VALIDATION_FAILED,
     PARSE_FAILED,
     /** A refresh fetched a list older than the stored one, and the stored list was kept. */
-    SOURCE_NOT_NEWER
+    SOURCE_NOT_NEWER,
+    /**
+     * The stored source changed while a refresh ran, for example because it was loaded again or another refresh
+     * stored a newer list, so the refresh stored nothing. The source as it is now is what counts.
+     */
+    SOURCE_CHANGED
 }

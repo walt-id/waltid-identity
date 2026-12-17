@@ -12,8 +12,12 @@ import id.walt.trust.model.TrustedService
 import id.walt.trust.store.InMemoryTrustStore
 import id.walt.trust.store.TrustStore
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -76,7 +80,7 @@ class SourceRefreshTest {
         val store = CountingStore()
         val service = DefaultTrustRegistryService(store)
         val content = lote(sequence = 3, entity = "same")
-        assertTrue(service.loadSourceFromContent(SOURCE, content, options = options).success)
+        assertTrue(service.loadSourceFromContent(SOURCE, content, URL, options).success)
 
         val skipped = service.refreshSourceFromFetchedContent(SOURCE, content, URL, options, skipUnchanged = true)
         assertTrue(skipped.success && skipped.unchanged, "identical content should be skipped: $skipped")
@@ -99,6 +103,127 @@ class SourceRefreshTest {
         assertNotNull(first)
         assertEquals(64, first.length)
         assertTrue(first != second, "different content must give a different hash")
+        val admission = service.listSources().toList().single().metadata[DefaultTrustRegistryService.ADMISSION_SHA256_METADATA_KEY]
+        assertEquals(64, admission?.length, "a load records the settings it was admitted under")
+    }
+
+    @Test
+    fun `a refresh decides against the list stored when it writes, not when it started`() = runTest {
+        val delegate = InMemoryTrustStore()
+        assertTrue(DefaultTrustRegistryService(delegate).loadSourceFromContent(SOURCE, lote(sequence = 1, entity = "first"), URL, options).success)
+        // Another refresh stores sequence 3 after this one parsed sequence 2, just before it writes.
+        val racing = object : TrustStore by delegate {
+            var raced = false
+            override suspend fun replaceSourceDataIf(
+                source: TrustSource,
+                entities: List<TrustedEntity>,
+                services: List<TrustedService>,
+                identities: List<ServiceIdentity>,
+                accept: (stored: TrustSource?) -> Boolean
+            ): Boolean {
+                if (!raced) {
+                    raced = true
+                    val other = DefaultTrustRegistryService(delegate)
+                        .refreshSourceFromFetchedContent(SOURCE, lote(sequence = 3, entity = "newest"), URL, options, skipUnchanged = false)
+                    assertTrue(other.success, "the other refresh: $other")
+                }
+                return delegate.replaceSourceDataIf(source, entities, services, identities, accept)
+            }
+        }
+
+        val result = DefaultTrustRegistryService(racing)
+            .refreshSourceFromFetchedContent(SOURCE, lote(sequence = 2, entity = "older"), URL, options, skipUnchanged = false)
+
+        assertEquals(SourceLoadErrorCode.SOURCE_NOT_NEWER, result.errorCode, "$result")
+        assertEquals("3", delegate.getSource(SOURCE)?.sequenceNumber)
+        assertEquals(listOf("newest"), entityNames(DefaultTrustRegistryService(delegate)))
+    }
+
+    @Test
+    fun `concurrent refreshes leave the newest list stored`() = runTest {
+        val store = InMemoryTrustStore()
+        val service = DefaultTrustRegistryService(store)
+        assertTrue(service.loadSourceFromContent(SOURCE, lote(sequence = 0, entity = "e0"), URL, options).success)
+
+        withContext(Dispatchers.Default) {
+            (1..20).shuffled().map { sequence ->
+                async { service.refreshSourceFromFetchedContent(SOURCE, lote(sequence, "e$sequence"), URL, options, skipUnchanged = false) }
+            }.awaitAll()
+        }
+
+        assertEquals("20", store.getSource(SOURCE)?.sequenceNumber)
+        assertEquals(listOf("e20"), entityNames(service))
+    }
+
+    @Test
+    fun `identical content is admitted again under another policy or other trusted signers`() = runTest {
+        val store = CountingStore()
+        val service = DefaultTrustRegistryService(store)
+        val content = lote(sequence = 3, entity = "same")
+        assertTrue(service.loadSourceFromContent(SOURCE, content, URL, options).success)
+
+        val stricter = service.refreshSourceFromFetchedContent(
+            SOURCE, content, URL, SourceLoadOptions(SourceAcceptancePolicy.REQUIRE_AUTHENTICATED), skipUnchanged = true
+        )
+        assertFalse(stricter.success || stricter.unchanged, "an unsigned list must not pass a stricter policy as unchanged: $stricter")
+        assertEquals(SourceLoadErrorCode.SOURCE_NOT_ACCEPTED, stricter.errorCode)
+
+        val pinned = options.copy(trustedSignerCertificates = listOf("pin-a", "pin-b"))
+        val repinned = service.refreshSourceFromFetchedContent(SOURCE, content, URL, pinned, skipUnchanged = true)
+        assertTrue(repinned.success && !repinned.unchanged, "other trusted signers are admitted again: $repinned")
+        assertEquals(2, store.replacements)
+
+        val reordered = service.refreshSourceFromFetchedContent(
+            SOURCE, content, URL, options.copy(trustedSignerCertificates = listOf("pin-b", "pin-a")), skipUnchanged = true
+        )
+        assertTrue(reordered.unchanged, "the same signers in another order are the same settings: $reordered")
+        assertEquals(2, store.replacements)
+    }
+
+    @Test
+    fun `a source stored without content and admission hashes is admitted again`() = runTest {
+        val store = CountingStore()
+        val service = DefaultTrustRegistryService(store)
+        val content = lote(sequence = 3, entity = "legacy")
+        assertTrue(service.loadSourceFromContent(SOURCE, content, URL, options).success)
+        val loaded = requireNotNull(store.getSource(SOURCE))
+        store.upsertSource(
+            loaded.copy(
+                metadata = loaded.metadata - DefaultTrustRegistryService.CONTENT_SHA256_METADATA_KEY -
+                    DefaultTrustRegistryService.ADMISSION_SHA256_METADATA_KEY
+            )
+        )
+
+        val result = service.refreshSourceFromFetchedContent(SOURCE, content, URL, options, skipUnchanged = true)
+
+        assertTrue(result.success && !result.unchanged, "$result")
+        assertEquals(2, store.replacements)
+        val metadata = store.getSource(SOURCE)?.metadata.orEmpty()
+        assertNotNull(metadata[DefaultTrustRegistryService.CONTENT_SHA256_METADATA_KEY])
+        assertNotNull(metadata[DefaultTrustRegistryService.ADMISSION_SHA256_METADATA_KEY])
+    }
+
+    @Test
+    fun `a refresh stores nothing when the source it was started for was replaced`() = runTest {
+        val store = CountingStore()
+        val service = DefaultTrustRegistryService(store)
+        assertTrue(service.loadSourceFromContent(SOURCE, lote(sequence = 1, entity = "first"), URL, options).success)
+        val readBeforeRefresh = requireNotNull(store.getSource(SOURCE))
+        // An operator loads the source again, here with other trusted signers.
+        val operatorOptions = options.copy(trustedSignerCertificates = listOf("operator-pin"))
+        assertTrue(service.loadSourceFromContent(SOURCE, lote(sequence = 1, entity = "operator"), URL, operatorOptions).success)
+
+        val result = service.refreshSourceFromFetchedContent(
+            SOURCE, lote(sequence = 2, entity = "refreshed"), URL, options, skipUnchanged = true, replacing = readBeforeRefresh
+        )
+
+        assertEquals(SourceLoadErrorCode.SOURCE_CHANGED, result.errorCode, "$result")
+        assertEquals(listOf("operator"), entityNames(service))
+        val current = requireNotNull(store.getSource(SOURCE))
+        val refreshed = service.refreshSourceFromFetchedContent(
+            SOURCE, lote(sequence = 2, entity = "refreshed"), URL, operatorOptions, skipUnchanged = true, replacing = current
+        )
+        assertTrue(refreshed.success, "a refresh of the source as it is stores: $refreshed")
     }
 
     @Test
@@ -120,23 +245,10 @@ class SourceRefreshTest {
 
     @Test
     fun `refreshSourceFromUrl fetches, skips an unchanged list and loads a newer one`() = runTest {
-        val previousLoopbackExplicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
-        val previousLoopback = PrivateNetworkGuardSettings.allowLoopback
         val served = AtomicReference(lote(sequence = 1, entity = "first"))
         val fetches = AtomicInteger()
-        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
-            createContext("/list.json") { exchange ->
-                fetches.incrementAndGet()
-                val body = served.get().encodeToByteArray()
-                exchange.responseHeaders.add("Content-Type", "application/json")
-                exchange.sendResponseHeaders(200, body.size.toLong())
-                exchange.responseBody.use { it.write(body) }
-            }
-            start()
-        }
-        try {
-            PrivateNetworkGuardSettings.allowLoopback = true
-            val url = "http://127.0.0.1:${server.address.port}/list.json"
+        withPublisher(mapOf("/list.json" to { fetches.incrementAndGet(); served.get() })) { base ->
+            val url = "$base/list.json"
             val store = CountingStore()
             val service = DefaultTrustRegistryService(store)
             assertTrue(service.loadSourceFromUrl(SOURCE, url, options).success)
@@ -151,6 +263,56 @@ class SourceRefreshTest {
             assertEquals(listOf("second"), entityNames(service))
             assertEquals(3, fetches.get())
             assertNull(newer.errorCode)
+        }
+    }
+
+    @Test
+    fun `a rejected refresh or load from another URL leaves the registration of the last good one`() = runTest {
+        val goodFetches = AtomicInteger()
+        val good = AtomicReference(lote(sequence = 5, entity = "good"))
+        withPublisher(
+            mapOf(
+                "/good.json" to { goodFetches.incrementAndGet(); good.get() },
+                "/older.json" to { lote(sequence = 4, entity = "older") },
+                "/unsigned.json" to { lote(sequence = 7, entity = "unsigned") },
+            )
+        ) { base ->
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            assertTrue(service.loadSourceFromUrl(SOURCE, "$base/good.json", options).success)
+
+            val refused = service.refreshSourceFromUrl(SOURCE, "$base/older.json", options)
+            assertEquals(SourceLoadErrorCode.SOURCE_NOT_NEWER, refused.errorCode, "$refused")
+            val rejected = service.loadSourceFromUrl(
+                SOURCE, "$base/unsigned.json", SourceLoadOptions(SourceAcceptancePolicy.REQUIRE_AUTHENTICATED)
+            )
+            assertEquals(SourceLoadErrorCode.SOURCE_NOT_ACCEPTED, rejected.errorCode, "$rejected")
+
+            good.set(lote(sequence = 6, entity = "good-again"))
+            val refreshed = service.refreshSource(SOURCE)
+            assertTrue(refreshed.success, "refreshSource uses the URL of the last good load: $refreshed")
+            assertEquals(2, goodFetches.get())
+            assertEquals(listOf("good-again"), entityNames(service))
+        }
+    }
+
+    /** Serves each path's body from loopback for [block], which gets the base URL. */
+    private suspend fun withPublisher(bodies: Map<String, () -> String>, block: suspend (base: String) -> Unit) {
+        val previousLoopbackExplicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        val previousLoopback = PrivateNetworkGuardSettings.allowLoopback
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            bodies.forEach { (path, body) ->
+                createContext(path) { exchange ->
+                    val bytes = body().encodeToByteArray()
+                    exchange.responseHeaders.add("Content-Type", "application/json")
+                    exchange.sendResponseHeaders(200, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
+            }
+            start()
+        }
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            block("http://127.0.0.1:${server.address.port}")
         } finally {
             server.stop(0)
             if (previousLoopbackExplicit) {
@@ -164,7 +326,7 @@ class SourceRefreshTest {
     private suspend fun entityNames(service: DefaultTrustRegistryService) =
         service.listTrustedEntities().toList().map { it.legalName }
 
-    /** Counts [replaceSourceData] calls, which is how a source's content is stored. */
+    /** Counts writes of a source's content, unconditional or conditional. */
     private class CountingStore(private val delegate: InMemoryTrustStore = InMemoryTrustStore()) : TrustStore by delegate {
         var replacements = 0
 
@@ -177,6 +339,14 @@ class SourceRefreshTest {
             replacements++
             delegate.replaceSourceData(source, entities, services, identities)
         }
+
+        override suspend fun replaceSourceDataIf(
+            source: TrustSource,
+            entities: List<TrustedEntity>,
+            services: List<TrustedService>,
+            identities: List<ServiceIdentity>,
+            accept: (stored: TrustSource?) -> Boolean
+        ): Boolean = delegate.replaceSourceDataIf(source, entities, services, identities, accept).also { if (it) replacements++ }
     }
 
     private companion object {
