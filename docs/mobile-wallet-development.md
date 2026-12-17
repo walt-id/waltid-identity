@@ -88,10 +88,10 @@ See the Compose and native demo READMEs for the shorter per-app notes.
 
 ## Local setup
 
-Start from the repository root:
+From the repository root, create the local settings file if you do not have one yet.
 
 ```bash
-cp local.properties.example local.properties
+cp -n local.properties.example local.properties
 ```
 
 Configure machine-local paths and platform flags in `local.properties`:
@@ -114,6 +114,158 @@ declare `NSFaceIDUsageDescription` in the host app's `Info.plist`; simulator
 preflight is expected to report `BiometricUnavailable`.
 
 Enable only the platform builds your machine can support. Android requires an Android SDK; native iOS requires macOS and Xcode. The Web/Wasm flag enables the custodial web demo.
+
+### Use a source checkout
+
+For a published dependency, follow the [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
+For native Swift, skip to [Build WalletCore](#build-walletcore). The Android and Kotlin
+Multiplatform examples below build Identity from source. This checkout uses AGP 9.3.3, Kotlin 2.4.20,
+Gradle 9.9.1, JDK 21 and Android SDK 37. Use [Android Studio Quail 2 (2026.1.2) or a compatible later release](https://developer.android.com/build/releases/about-agp#android_gradle_plugin_and_android_studio_compatibility)
+for IDE sync with AGP 9.3. The wrapper also works without Android Studio.
+
+Place the checkouts side by side. From the app root, compare the output of
+`git -C ../waltid-identity rev-parse HEAD` with the revision linked by your guide.
+Set `enableAndroidBuild=true` in **Identity’s** `local.properties` before syncing.
+Both mobile targets are opt-in so JVM builds can run without mobile SDKs.
+If Gradle cannot find the `:local` dependency, check the included path, revision and flag first.
+
+Keep your existing modules. In the app’s `settings.gradle.kts`, merge the repositories
+into the corresponding blocks and add the included build.
+
+```kotlin
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://maven.waltid.dev/releases")
+        maven("https://maven.waltid.dev/snapshots") {
+            content { includeModule("org.cose", "cose-java") }
+        }
+    }
+}
+include(":app")
+includeBuild("../waltid-identity")
+```
+
+Set `android.useAndroidX=true` in the app’s `gradle.properties`. Keep AGP aligned across
+the included build and the host. If Upgrade Assistant offers a newer version, upgrade
+the two projects together. For a version catalog, align the existing entries in
+`gradle/libs.versions.toml` and reuse them.
+
+```toml
+[versions]
+agp = "9.3.3"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+```
+
+In the root `build.gradle.kts`, align AGP’s built-in Kotlin compiler and declare the plugin once.
+
+```kotlin
+buildscript {
+    dependencies {
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20")
+    }
+}
+
+plugins {
+    alias(libs.plugins.android.application) apply false
+}
+```
+
+In `app/build.gradle.kts`, keep your namespace, apply the plugin and add the dependency.
+AGP supplies Kotlin support. Keep the Compose compiler plugin if the app uses Compose.
+
+```kotlin
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+android {
+    namespace = "example.wallet"
+    compileSdk = 37
+    defaultConfig {
+        minSdk = 30
+        targetSdk = 37
+    }
+    packaging.resources.merges += "META-INF/LICENSE.md"
+}
+
+dependencies {
+    implementation("id.walt.protocols:waltid-openid4vc-wallet-mobile:local")
+}
+```
+
+Add `android.permission.INTERNET` to `app/src/main/AndroidManifest.xml` and configure
+[backup exclusions](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#configure-android-backup).
+To set the flag for one invocation and confirm project substitution, run these commands from the app root.
+
+```bash
+../waltid-identity/gradlew -PenableAndroidBuild=true :app:assembleDebug
+../waltid-identity/gradlew -PenableAndroidBuild=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency waltid-openid4vc-wallet-mobile
+```
+
+For a Kotlin Multiplatform library shared by Android and iOS, enable both targets in
+Identity’s `local.properties`. Use the same repositories, add `include(":shared")`
+and configure `shared/build.gradle.kts` on macOS with Xcode installed. The root
+build above already puts the Kotlin and Android plugins on this build’s classpath.
+
+```kotlin
+plugins {
+    kotlin("multiplatform")
+    id("com.android.kotlin.multiplatform.library")
+}
+
+kotlin {
+    android {
+        namespace = "example.wallet.shared"
+        compileSdk = 37
+        minSdk = 30
+    }
+    iosArm64()
+    iosSimulatorArm64()
+    sourceSets.commonMain.dependencies {
+        implementation("id.walt.protocols:waltid-openid4vc-wallet-mobile:local")
+    }
+}
+```
+
+Use a mobile-only source set if the library also targets desktop or web. From the app root, run
+`../waltid-identity/gradlew -PenableAndroidBuild=true -PenableIosBuild=true :shared:compileAndroidMain :shared:compileKotlinIosArm64 :shared:compileKotlinIosSimulatorArm64`.
+
+#### Build WalletCore
+
+For a native Swift app, run the following command from the Identity root. Add
+`waltid-libraries/protocols/waltid-wallet-sdk-ios` to the app as a local package in
+Xcode and link [WalletSDK](#swift-facade).
+
+```bash
+./gradlew -PenableIosBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework
+```
+
+### Prepare Android signing
+
+Opening storage needs only the application context. For a Compose app, use a
+`FragmentActivity` as the host and supply the current resumed instance through the
+activity callback. Reattach after recreation and clear only the departing instance.
+The callback also serves foreground NFC routing. Keep references local to the host.
+
+Before creating the default signing identity, set a secure screen lock and enroll a
+strong biometric. On an emulator, set a PIN, start fingerprint enrollment in Settings,
+then use **Extended Controls → Fingerprint** to simulate touches. Inspect
+`wallet.signingIdentity.creationOptions()` before offering setup. Calling `initialize()`
+can prompt for a proof of possession even if the wallet opened successfully.
+Handle `DeviceCredentialNotSet`, `BiometricNotEnrolled` and `BiometricUnavailable`
+by checking device setup. For `AuthorizationNotCompleted`, check the foreground
+host, read the identity state again and wait for an explicit retry.
 
 ## Wallet provider
 
@@ -451,9 +603,9 @@ tests.
 
 ### Publishing the Swift package
 
-This package currently uses a local binary target path. A customer
-preview or release should switch the binary target to a URL plus checksum after
-the team chooses the private artifact host and release CI workflow.
+The package in this checkout uses a local `WalletCore` binary. Apps consuming a
+published build use [the release package](https://github.com/walt-id/waltid-wallet-sdk-ios)
+with an exact version. Remove the local package reference before switching to a release.
 
 ## API documentation checks
 
@@ -576,12 +728,13 @@ Build APKs from each release bundle for the same bundletool device spec and comp
 compare the app's `StorageStats.appBytes` on the same device at first launch. Record
 wallet data and cache separately.
 
-The first public mobile release requires fresh storage. Keep preview installations, keys
+Keep the alpha01 wallet intact. Use a fresh wallet ID for the next alpha.
+The current SDK rejects the alpha01 database format. Keep preview installations, keys
 and custom stores separate. Build the app and its extensions against the same SDK.
 The managed database records the release format in SQLite's `application_id` and uses
 SQLDelight's generated schema version for upgrades within that format.
 
-For later upgrades, receive a test credential with the previous supported minified release.
+Only test in-place upgrades between supported versions. Receive a test credential with the previous supported minified release.
 Install the new release over it with the same application ID and signing key, reopen the
 wallet and present the stored credential. Clearing app data would skip the migration.
 
