@@ -2,7 +2,6 @@ package id.walt.credentials.status
 
 import id.walt.policies2.vc.policies.status.signature.IetfStatusListTokenClaims
 import id.walt.cose.CoseSign1
-import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.Crypto2VerificationAlgorithms
 import id.walt.credentials.formats.DigitalCredential

@@ -1,5 +1,6 @@
 package id.walt.openid4vci.deferred
 
+import id.walt.openid4vci.proofs.attestation.AcceptedKeyAttestation
 import id.walt.openid4vci.createTestConfig
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.responses.credential.CredentialResponseResult

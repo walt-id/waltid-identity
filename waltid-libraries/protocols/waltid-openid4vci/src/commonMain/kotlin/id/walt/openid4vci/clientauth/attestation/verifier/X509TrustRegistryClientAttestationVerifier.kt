@@ -1,6 +1,7 @@
 package id.walt.openid4vci.clientauth.attestation.verifier
 
 import id.walt.certificate.x509.X509Certificate
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.certificate.x509.validation.X509CertificateChain
 import id.walt.trust.decision.TrustCheck
 import id.walt.trust.decision.TrustDecisionEvaluator
@@ -19,6 +20,7 @@ import kotlin.io.encoding.Base64
 /**
  * Trusts a client attestation whose x5c chain, leaf first, a trust registry lists for one of
  * [expectedEntityTypes], from an accepted source that is fresh ([TrustRequirement.RegistryFresh]).
+ * The accepted result names the matched registry entry.
  *
  * The x5c must be one leaf-first chain, and the signature is verified with the leaf key, before the
  * registry is asked, so a malformed or forged attestation never reaches it. A registry denial is
@@ -46,8 +48,7 @@ class X509TrustRegistryClientAttestationVerifier(
         if (!certificateChain.isOneLeafFirstChain()) {
             return ClientAttestationVerificationResult.Rejected("Client attestation x5c must contain one leaf-first certificate chain")
         }
-        val verified = verifyClientAttestationLeafSignature(jwt, header, certificateChain.first())
-        if (verified is ClientAttestationVerificationResult.Rejected) return verified
+        val verified = verifyClientAttestationLeafSignature(jwt, header, certificateChain.first()) { return it }
 
         val evaluator = evaluator
             ?: throw ClientAttestationServiceException("Client attestation trust registry is not configured for this issuer")
@@ -64,7 +65,7 @@ class X509TrustRegistryClientAttestationVerifier(
             throw ClientAttestationServiceException("Client attestation trust evaluation failed", e)
         }
         return when (check) {
-            is TrustCheck.Accepted -> verified
+            is TrustCheck.Accepted -> verified.copy(trust = AttestationTrustMatch.from(check.decision))
             is TrustCheck.Rejected -> {
                 if (check.decision?.decision == TrustDecisionCode.UNKNOWN) {
                     log.warn { "Client attestation trust source is unavailable: ${check.decision?.warnings}" }
