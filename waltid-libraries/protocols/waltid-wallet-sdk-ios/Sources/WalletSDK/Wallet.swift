@@ -282,6 +282,8 @@ public actor Wallet {
     }
 
     /// Lists retained deferred operations after an interrupted flow or wallet recreation.
+    /// Neither reopening nor listing polls the issuer. Your app schedules collection using the
+    /// wallet-local delivery ID and the latest `intervalSeconds`.
     ///
     /// - Returns: Current owners and progress. Keep the wallet open when a delivery's latest state
     ///   exists only in memory. Refresh after each attempted resume.
@@ -293,7 +295,7 @@ public actor Wallet {
     /// Resumes an issuer poll or pending local save without exposing its access material.
     /// An early poll returns the remaining wait without contacting the issuer. Supplying receipt
     /// authorities makes verification required for later attempts, even on an early poll. A local
-    /// save skips collection but can still send an authenticated issuer notification.
+    /// save skips collection and can notify the issuer only without interactive signing.
     /// See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
     ///
     /// - Parameter id: Deferred reference from an issuance outcome or the retained listing.

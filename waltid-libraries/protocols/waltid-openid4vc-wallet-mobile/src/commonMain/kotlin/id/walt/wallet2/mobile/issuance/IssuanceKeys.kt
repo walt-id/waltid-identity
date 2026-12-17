@@ -145,8 +145,9 @@ internal class IssuanceKeys(
                     require(requested == previous.map { it.toMobileSelection() }) {
                         "Cannot change accepted holders. Start a new issuance session."
                     }
-                    null
-                } else requested.map { selection ->
+                    return@operation null
+                }
+                requested.forEach { selection ->
                     require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
                     val holders = selection.holders
                     val count = when (holders) {
@@ -159,6 +160,9 @@ internal class IssuanceKeys(
                             "The required key policy limits issuance to the selected identity"
                         }
                     }
+                }
+                requested.map { selection ->
+                    val holders = selection.holders
                     val bindings = when (holders) {
                         is IssuanceHolders.Existing -> holders.bindings
                         is IssuanceHolders.NewKeys -> create(holders.count).also { generated += it }

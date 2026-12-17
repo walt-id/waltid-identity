@@ -137,6 +137,38 @@ public struct IssuanceCredentialPreview: Equatable, Sendable {
 
 }
 
+/// Holder proof required for one configuration. The issuer may also require key attestation.
+public enum IssuanceBindingRequirement: Equatable, Sendable {
+    /// No holder proof is requested. The token can still require a DPoP signature.
+    case noProof
+    /// The wallet can bind directly to a holder key.
+    case directKey
+    /// Select a matching holder DID. Method names omit the `did:` prefix.
+    case did(methods: Set<String>)
+    /// Choose another configuration because the wallet cannot meet this proof requirement.
+    case unsupported
+}
+
+/// How to correct a holder choice before contacting the token endpoint or opening a browser.
+public enum IssuanceBindingFailureReason: Equatable, Sendable {
+    /// Supply a DID for the selected key using an advertised method.
+    case missingDID
+    /// Select a compatible key and a matching DID when one is required.
+    case incompatibleHolder
+    /// Select a different credential configuration.
+    case unsupportedBinding
+}
+
+/// A rejected choice in the submitted selections. Keep their order until acceptance returns.
+public struct IssuanceBindingFailure: Equatable, Sendable {
+    /// How to correct the choice.
+    public let reason: IssuanceBindingFailureReason
+    /// Zero-based index in the submitted array, or zero for an implicit single selection.
+    public let selectionIndex: Int
+    /// Zero-based copy within the selection, or nil when the whole selection is affected.
+    public let holderIndex: Int?
+}
+
 /// Typed preview of a resolved OpenID4VCI credential offer.
 public struct IssuanceOfferPreview: Equatable, Sendable {
     /// OAuth grant selected by the offer.

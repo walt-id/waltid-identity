@@ -1995,6 +1995,36 @@ class WalletIssuanceSessionServiceTest {
         checkProofBinding(mobile, sdJwt, listOf("did:jwk"), expectDid = true)
     }
 
+    @Test
+    fun reviewSeparatesUnsupportedAlgorithmsFromAnIncompatibleSelectedKey() = runTest {
+        val key = crypto2SigningKey("holder")
+        val keys = InMemoryKeyStore().apply { addCrypto2Key(key) }
+        val wallet = Wallet("test", keyStores = listOf(keys), credentialStores = listOf(InMemoryCredentialStore()),
+            holderDidPolicy = HolderDidPolicy.OptIn())
+        var algorithms = listOf("unknown")
+        val http = client { request ->
+            when (request.url.toString()) {
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(true, proofAlgorithms = algorithms, bindingMethods = listOf("jwk"),
+                    formatFields = """"format":"dc+sd-jwt","vct":"identity""""))
+                AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
+                else -> error("Unexpected dispatch")
+            }
+        }
+        val service = WalletIssuanceSessionService(wallet, httpClient = http)
+        suspend fun checkOffer(requirement: IssuanceBindingRequirement, failure: IssuanceBindingFailure) {
+            val session = service.start(preAuthorizedRequest().copy(keyId = key.id.value))
+            val review = assertNotNull(service.reviewOffer(session.id))
+            assertEquals(requirement, review.bindingRequirement(session.offer.credentials.single()))
+            val result = assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(session.id))
+            assertEquals(failure, result.error.bindingFailure)
+        }
+        checkOffer(IssuanceBindingRequirement.Unsupported,
+            IssuanceBindingFailure(IssuanceBindingFailureReason.UNSUPPORTED_BINDING, 0))
+        algorithms = listOf("unknown", "ES384")
+        checkOffer(IssuanceBindingRequirement.DirectKey,
+            IssuanceBindingFailure(IssuanceBindingFailureReason.INCOMPATIBLE_HOLDER, 0, 0))
+    }
+
     private suspend fun checkProofBinding(policy: HolderDidPolicy, formatFields: String, methods: List<String>, expectDid: Boolean) {
         val key = JWKKey.generate(KeyType.secp256r1)
         val holderDid = "did:jwk:holder"
@@ -2034,6 +2064,11 @@ class WalletIssuanceSessionServiceTest {
         )
 
         val session = service().start(preAuthorizedRequest().copy(did = holderDid))
+        val review = assertNotNull(service().reviewOffer(session.id))
+        val binding = review.bindingRequirement(review.session.offer.credentials.single())
+        if (policy is HolderDidPolicy.OptIn && expectDid) {
+            assertEquals(setOf("jwk"), assertIs<IssuanceBindingRequirement.Did>(binding).methods)
+        } else assertEquals(IssuanceBindingRequirement.DirectKey, binding)
         assertIs<WalletIssuanceOutcome.Deferred>(service().continuePreAuthorized(session.id))
     }
 
@@ -2078,18 +2113,29 @@ class WalletIssuanceSessionServiceTest {
         val session = service.start(request)
         fun choices(holderDid: String?) = listOf(WalletCredentialSelection("test-credential",
             holderBindings = listOf(CredentialHolderBinding(key.id.value, holderDid))))
+        val review = assertNotNull(service.reviewOffer(session.id))
+        val credential = review.session.offer.credentials.single()
+        assertEquals(IssuanceBindingRequirement.Did(setOf("key")), review.bindingRequirement(credential))
         for (invalidDid in listOf(null, wrong.did)) {
             val result = assertIs<WalletIssuanceOutcome.Failed>(
                 service.continuePreAuthorized(session.id, credentials = choices(invalidDid)))
             assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, result.error.code)
+            val reason = if (invalidDid == null) IssuanceBindingFailureReason.MISSING_DID
+                else IssuanceBindingFailureReason.INCOMPATIBLE_HOLDER
+            val expected = IssuanceBindingFailure(reason, 0, 0)
+            assertEquals(expected, result.error.bindingFailure)
+            assertEquals(expected, result.error.copy(message = "localized").bindingFailure)
             assertContains(result.error.message, "W3C JWT credentials require")
             assertEquals(WalletIssuanceReviewState.EDITABLE, service.reviewState(session.id))
         }
         bindingMethods = listOf("jwk")
         val directOnly = service.start(request)
+        assertEquals(IssuanceBindingRequirement.Unsupported,
+            assertNotNull(service.reviewOffer(directOnly.id)).bindingRequirement(credential))
         val failure = assertIs<WalletIssuanceOutcome.Failed>(
             service.continuePreAuthorized(directOnly.id, credentials = choices(did)))
         assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
+        assertEquals(IssuanceBindingFailure(IssuanceBindingFailureReason.UNSUPPORTED_BINDING, 0), failure.error.bindingFailure)
         assertEquals(0, tokenCalls)
 
         val stored = assertIs<WalletIssuanceOutcome.Stored>(service.continuePreAuthorized(session.id, credentials = choices(did)))

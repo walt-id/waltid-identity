@@ -36,6 +36,7 @@ public class BrowserIssuer {
 
     public var authorizationQuery: String = "lang=en"
     public var advertisesIssuer: Boolean = false
+    public var requiresDid: Boolean = false
 
     public suspend fun openWallet(): Wallet = openWallet(emptySet())
 
@@ -67,7 +68,8 @@ public class BrowserIssuer {
                      "deferred_credential_endpoint":"${endpoint("deferred", "$issuer/deferred")}",
                      "nonce_endpoint":"${endpoint("nonce", "$issuer/nonce")}",
                      "notification_endpoint":"${endpoint("notification", "$issuer/notification")}",
-                     "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity"}}}
+                     "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity"
+                     ${if (requiresDid) ""","cryptographic_binding_methods_supported":["did:key"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}""" else ""}}}}
                 """
                 "/.well-known/oauth-authorization-server" -> """
                     {"issuer":"$server","response_types_supported":["code"],

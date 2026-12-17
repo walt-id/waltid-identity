@@ -270,6 +270,7 @@ class WalletIssuanceSessionService(
     private fun ActiveSession.review() = toOfferReview(
         attestationAssembler != null,
         canDelegateKeyAttestation() || wallet.attachedKeyAttestationProvider() is WalletProviderHttpClient,
+        optInHolderDids,
     )
 
     /** Returns the retained offer while it still awaits the holder's acceptance. */
@@ -452,7 +453,7 @@ class WalletIssuanceSessionService(
             active.clientId = client.clientId
             active.redirectUri = redirect
             recordReview(active, reviewedSelections, prepareCredentials != null)
-            acceptSelections(active, if (active.hasFixedHolders) null else prepareCredentials?.invoke(active.review()))
+            acceptSelections(active, active.prepareSelections(prepareCredentials))
             onCredentialsAccepted()
             persistActive(active)
             val authorization = buildAuthorization(active)
@@ -471,7 +472,9 @@ class WalletIssuanceSessionService(
             invalidateActiveSessionBestEffort(sessionId)
             throw error
         } catch (error: IllegalArgumentException) {
-            if (optInHolderDids && error is InvalidIssuanceHolder) rollbackAuthorizationStart(active) else removeSession(sessionId)
+            if (optInHolderDids && (error is InvalidIssuanceHolder || error is IssuanceBindingException)) {
+                rollbackAuthorizationStart(active)
+            } else removeSession(sessionId)
             throw error
         } catch (error: Exception) {
             rollbackAuthorizationStart(active)
@@ -550,7 +553,7 @@ class WalletIssuanceSessionService(
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
         }
         val provider = try {
-            acceptSelections(active, if (active.hasFixedHolders) null else prepareCredentials?.invoke(active.review()))
+            acceptSelections(active, active.prepareSelections(prepareCredentials))
                 .also { onCredentialsAccepted() }
         } catch (error: CancellationException) {
             withContext(NonCancellable) { restoreOffer(active) }
@@ -558,8 +561,9 @@ class WalletIssuanceSessionService(
         } catch (_: WalletProviderRequiredException) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, WALLET_PROVIDER_REQUIRED_RECOVERY)
         } catch (error: IllegalArgumentException) {
-            val message = (error as? InvalidIssuanceHolder)?.message?.takeIf { optInHolderDids }
-            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, message)
+            val binding = (error as? IssuanceBindingException)?.takeIf { optInHolderDids }
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, binding?.message,
+                bindingFailure = binding?.bindingFailure)
         } catch (_: Exception) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO)
         }
@@ -1597,6 +1601,34 @@ class WalletIssuanceSessionService(
         active.reviewedSelections = reviewed
     }
 
+    private suspend fun ActiveSession.prepareSelections(
+        prepare: (suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>?)?,
+    ): List<PreparedCredential>? {
+        if (hasFixedHolders || prepare == null) return null
+        val review = review()
+        // Check the whole request before the mobile adapter allocates any keys.
+        val choices = reviewedSelections
+        if (choices != null && choices.any { it is ReviewedCredentialSelection.NewKeys }) {
+            choices.forEachIndexed { index, choice ->
+                val id = when (choice) {
+                    is ReviewedCredentialSelection.Existing -> choice.selection.credentialConfigurationId
+                    is ReviewedCredentialSelection.NewKeys -> choice.credentialConfigurationId
+                }
+                when (requireNotNull(review.holderBindingRequirements[id]) { "Credential configuration was not offered" }) {
+                    IssuanceBindingRequirement.Unsupported -> unsupportedBinding(index)
+                    is IssuanceBindingRequirement.Did -> if (choice is ReviewedCredentialSelection.NewKeys) {
+                        throw IssuanceBindingException(
+                            IssuanceBindingFailure(IssuanceBindingFailureReason.MISSING_DID, index),
+                            "Select existing keys with matching holder DIDs. New keys are created without DIDs.",
+                        )
+                    }
+                    IssuanceBindingRequirement.NoProof, IssuanceBindingRequirement.DirectKey -> Unit
+                }
+            }
+        }
+        return prepare(review)
+    }
+
     private suspend fun acceptSelections(
         active: ActiveSession,
         credentials: List<PreparedCredential>?,
@@ -2509,6 +2541,7 @@ class WalletIssuanceSessionService(
         code: WalletIssuanceErrorCode,
         message: String? = null,
         deadline: Long = Long.MAX_VALUE,
+        bindingFailure: IssuanceBindingFailure? = null,
     ): WalletIssuanceOutcome.Failed {
         val canRetry = try {
             restoreOffer(active, deadline)
@@ -2517,7 +2550,8 @@ class WalletIssuanceSessionService(
         } catch (error: Exception) {
             return failAndRemove(active, (error as? IssuanceStageException)?.code ?: WalletIssuanceErrorCode.STORAGE)
         }
-        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message)
+        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message,
+            bindingFailure = bindingFailure)
     }
 
     private suspend fun rollbackAuthorizationStart(active: ActiveSession) = withContext<Unit>(NonCancellable) {
@@ -2551,6 +2585,7 @@ class WalletIssuanceSessionService(
         retry: IssuanceRetry? = null,
         message: String? = null,
         storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
+        bindingFailure: IssuanceBindingFailure? = null,
     ): WalletIssuanceOutcome.Failed {
         emitEvent(WalletSessionEvent.issuance_failed)
         return WalletIssuanceOutcome.Failed(
@@ -2559,6 +2594,7 @@ class WalletIssuanceSessionService(
                 code = code,
                 message = message ?: code.publicDescription(),
                 canRetryOffer = retry == IssuanceRetry.OFFER,
+                bindingFailure = bindingFailure,
             ),
             storedCredentialIds = storedIds.toList(),
             deferredCredentials = deferredCredentials.toList(),

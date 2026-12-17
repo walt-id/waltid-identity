@@ -1,5 +1,8 @@
 package id.walt.wallet2.mobile
 
+import id.walt.wallet2.handlers.IssuanceBindingException
+import id.walt.wallet2.handlers.IssuanceBindingFailureReason
+import id.walt.wallet2.handlers.IssuanceBindingRequirement
 import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.issuance.*
@@ -24,6 +27,26 @@ class BrowserIssuanceTest {
 
     private fun failure(code: WalletIssuanceErrorCode, outcome: WalletIssuanceOutcome) =
         assertEquals(code, assertIs<WalletIssuanceOutcome.Failed>(outcome).error.code)
+
+    @Test fun missingDidStopsTheBrowserHandoffAndLeavesTheOfferEditable() = runTest {
+        val peer = BrowserIssuer().apply { requiresDid = true }
+        val wallet = peer.openWallet()
+        try {
+            val offer = assertIs<IssuanceSession.AuthorizationCode>(wallet.startIssuance(request()))
+            val credential = offer.offer.credentials.single()
+            val binding = assertIs<IssuanceBindingRequirement.Did>(offer.bindingRequirement(credential))
+            assertNull(offer.bindingRequirement(credential.copy(configurationId = "unknown")))
+            assertEquals(setOf("key"), binding.methods)
+            val failure = assertFailsWith<IssuanceBindingException> { offer.beginAuthorization(registration) }
+            assertEquals(IssuanceBindingFailureReason.MISSING_DID, failure.bindingFailure.reason)
+            assertEquals(0, failure.bindingFailure.selectionIndex)
+            assertEquals(0, failure.bindingFailure.holderIndex)
+            assertEquals(binding, assertNotNull(wallet.resumeIssuance(offer.id)).bindingRequirement(credential))
+            assertEquals(0, peer.exchanges)
+        } finally {
+            wallet.close()
+        }
+    }
 
     @Test fun unsupportedIssuedCredentialEndsTheExchangeWithoutStoringIt() = runTest {
         val base64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)

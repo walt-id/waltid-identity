@@ -5210,6 +5210,8 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialRead { // 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeError { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError|null[0]
     final val authorizationFailure // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.authorizationFailure|{}authorizationFailure[0]
         final fun <get-authorizationFailure>(): id.walt.crypto2.keys/KeyUseAuthorizationFailure? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.authorizationFailure.<get-authorizationFailure>|<get-authorizationFailure>(){}[0]
+    final val bindingFailure // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.bindingFailure|{}bindingFailure[0]
+        final fun <get-bindingFailure>(): id.walt.wallet2.handlers/IssuanceBindingFailure? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.bindingFailure.<get-bindingFailure>|<get-bindingFailure>(){}[0]
     final val category // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.category|{}category[0]
         final fun <get-category>(): id.walt.wallet2.mobile/WalletFailure // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.category.<get-category>|<get-category>(){}[0]
     final val causeClass // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.causeClass|{}causeClass[0]
@@ -5858,6 +5860,8 @@ sealed class id.walt.wallet2.mobile.issuance/IssuanceSession { // id.walt.wallet
         final fun <get-id>(): id.walt.wallet2.mobile.issuance/IssuanceSessionId // id.walt.wallet2.mobile.issuance/IssuanceSession.id.<get-id>|<get-id>(){}[0]
     final val offer // id.walt.wallet2.mobile.issuance/IssuanceSession.offer|{}offer[0]
         final fun <get-offer>(): id.walt.wallet2.handlers/WalletIssuanceOfferPreview // id.walt.wallet2.mobile.issuance/IssuanceSession.offer.<get-offer>|<get-offer>(){}[0]
+
+    final fun bindingRequirement(id.walt.wallet2.handlers/WalletIssuanceCredentialPreview): id.walt.wallet2.handlers/IssuanceBindingRequirement? // id.walt.wallet2.mobile.issuance/IssuanceSession.bindingRequirement|bindingRequirement(id.walt.wallet2.handlers.WalletIssuanceCredentialPreview){}[0]
 
     final class AuthorizationCode : id.walt.wallet2.mobile.issuance/IssuanceSession { // id.walt.wallet2.mobile.issuance/IssuanceSession.AuthorizationCode|null[0]
         final suspend fun beginAuthorization(id.walt.wallet2.mobile.issuance/IssuanceClientRegistration, kotlin.collections/List<id.walt.wallet2.mobile.issuance/IssuanceCredentialSelection>? = ...): id.walt.wallet2.mobile.issuance/PendingIssuanceAuthorization // id.walt.wallet2.mobile.issuance/IssuanceSession.AuthorizationCode.beginAuthorization|beginAuthorization(id.walt.wallet2.mobile.issuance.IssuanceClientRegistration;kotlin.collections.List<id.walt.wallet2.mobile.issuance.IssuanceCredentialSelection>?){}[0]

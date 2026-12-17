@@ -376,8 +376,9 @@ public class Wallet internal constructor(
     }
 
     /**
-     * Resumes retained issuance work. An early poll returns the remaining wait without contacting the issuer.
-     * A pending local save skips collection but can still send an authenticated issuer notification.
+     * Your app schedules collection with the wallet-local delivery ID and the latest `intervalSeconds`.
+     * Opening the wallet and listing deliveries never poll. An early poll returns the remaining wait.
+     * A pending local save skips collection and can notify the issuer only without interactive signing.
      * Supplying receipt verification on resume makes it required for later attempts, even on an early poll.
      * See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
      */

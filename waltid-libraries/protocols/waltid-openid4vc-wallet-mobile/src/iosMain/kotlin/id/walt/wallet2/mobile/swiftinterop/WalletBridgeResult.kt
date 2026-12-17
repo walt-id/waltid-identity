@@ -10,6 +10,8 @@ import id.walt.wallet2.mobile.presentation.toPresentationErrorCode
 import id.walt.wallet2.mobile.identity.SigningIdentityException
 import id.walt.wallet2.mobile.identity.SigningIdentityFailure
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
+import id.walt.wallet2.handlers.IssuanceBindingException
+import id.walt.wallet2.handlers.IssuanceBindingFailure
 import kotlinx.serialization.Serializable
 
 /**
@@ -43,6 +45,8 @@ public class WalletBridgeError internal constructor(
     public val causeClass: String? = null,
     public val authorizationFailure: KeyUseAuthorizationFailure? = null,
     public val signingIdentityFailure: SigningIdentityFailure? = null,
+    /** Correction for a holder choice rejected before browser authorization. */
+    public val bindingFailure: IssuanceBindingFailure? = null,
     public val paymentConsentFailure: PaymentConsentFailure? = null,
     public val presentationValidationFailure: WalletBridgePresentationValidationFailure? = null,
 ) {
@@ -71,6 +75,7 @@ public class WalletBridgeError internal constructor(
                 causeClass = throwable::class.simpleName,
                 authorizationFailure = authorizationFailure,
                 signingIdentityFailure = (throwable as? SigningIdentityException)?.reason,
+                bindingFailure = (throwable as? IssuanceBindingException)?.bindingFailure,
                 paymentConsentFailure = paymentFailure,
                 presentationValidationFailure = presentationFailure?.let {
                     WalletBridgePresentationValidationFailure(

@@ -21,7 +21,13 @@ class WalletIssuanceOfferReview internal constructor(
     val acceptedCredentials: List<PreparedCredential>?,
     /** Only this key can satisfy the host's retained policy, or null for unrestricted selection. */
     val requiredHolderKeyId: String?,
+    /** Effective proof requirements by credential configuration ID, derived from the retained issuer metadata. */
+    internal val holderBindingRequirements: Map<String, IssuanceBindingRequirement>,
 ) {
+    /** Effective requirement for this configuration, or null if its ID was not offered. */
+    fun bindingRequirement(credential: WalletIssuanceCredentialPreview): IssuanceBindingRequirement? =
+        holderBindingRequirements[credential.configurationId]
+
     /**
      * The concrete bindings and whether the app generated them for this offer.
      *
