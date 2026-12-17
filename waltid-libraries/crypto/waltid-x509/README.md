@@ -371,6 +371,7 @@ val pidProviderCert = X509CertificateUtil.createCertificate(rootKey, rootCert, c
         subjectDn = "CN=Example PID Provider,O=Walt.id,OrganizationIdentifier=VATAT-U87654321,C=AT",
         certificatePolicyOids = listOf("0.4.0.194112.1.1"),
         caIssuerUri = "https://ca.example.com/root.crt",
+        ocspResponderUri = "https://ca.example.com/ocsp",
     )
 }
 
@@ -378,12 +379,7 @@ val result = pidProviderCertUtil.validateCertificateChain(listOf(pidProviderCert
 check(result.valid) { "Not a valid PID Provider certificate: ${result.log}" }
 ```
 
-`profileEtsiPidProviderCertificate` sets the mandatory extensions (`basicConstraints` cA=false,
-`keyUsage` digitalSignature-only, `subjectKeyIdentifier`, `certificatePolicies`, `qcStatements`
-with `QcCompliance` + the `id-etsi-qct-pid` `QcType`, and `authorityInfoAccess` when the issuing
-certificate isn't self-signed), and validates the issuer/subject DN as either a natural or legal
-person (detected by the presence of `organizationIdentifier`). `EtsiPidProviderX509CertificateProfile`
-then re-validates all of that on demand.
+`profileEtsiPidProviderCertificate` builds an end-entity certificate with signing key usage, a subject key identifier, certificate policies and the PID QcType. Supply an HTTP(S) CA-issuers URI for a CA-issued certificate. Supply an OCSP responder or configure a CRL distribution point in the certificate builder. The validity-assured short-term alternative requires the corresponding ETSI and RFC 9608 indicators when both locations are absent.
 
 Pass `subjectKey = null` (the default) instead to issue a **self-signed** PID Provider certificate
 directly - a LoTE (ETSI TS 119 602) PID Provider list accepts either an end-entity or a CA
@@ -404,14 +400,15 @@ val walletProviderCert = X509CertificateUtil.createCertificate(rootKey, rootCert
         subjectDn = "CN=Example Wallet Provider,O=Walt.id,OrganizationIdentifier=VATAT-U11223344,C=AT",
         certificatePolicyOids = listOf("0.4.0.194112.1.2"),
         caIssuerUri = "https://ca.example.com/root.crt",
+        ocspResponderUri = "https://ca.example.com/ocsp",
     )
 }
 ```
 
 > Both profiles enforce ETSI TS 119 412-6 (clause 4 for PID Providers, clause 5.1/WAL-5.1-01 for
-> Wallet Providers) - end-entity only, restricted extension criticality (only `keyUsage` and
-> `basicConstraints` may be critical), RSA ≥2048/EC ≥256-bit keys, and the mandatory `QcCompliance`
-> statement - cross-checked against the
+> Wallet Providers) - end-entity only, restricted extension criticality (`keyUsage`, `basicConstraints`, and
+> `certificatePolicies` may be critical), RSA ≥2048/EC ≥256-bit keys, and the mandatory provider-specific `QcType`
+> statement. `QcCompliance` is optional. These rules were cross-checked against the
 > [eudi-lib-kmp-etsi-1196x2](https://github.com/eu-digital-identity-wallet/eudi-lib-kmp-etsi-1196x2)
 > reference implementation. Signature algorithm selection (EN 319 412-1 GEN-4.2.2-1) is advisory
 > ("should", not "shall") and intentionally not validated, matching that reference.

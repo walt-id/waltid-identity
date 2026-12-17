@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
@@ -100,7 +101,7 @@ class Issuer2RefreshAuthorizationTest {
 
         // Start at the persisted authorization-code boundary; no external login/browser is needed.
         val code = UUID.randomUUID().toString()
-        authorizationCodes.save(DefaultAuthorizationCodeRecord(
+        authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
             issuedAt = kotlin.time.Clock.System.now(),
             pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
             dpopBinding = DPoPBinding.Unbound,
@@ -108,7 +109,7 @@ class Issuer2RefreshAuthorizationTest {
             grantedScopes = setOf("openid", a.authorizationScope, b.authorizationScope), grantedAudience = emptySet(),
             session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)),
             expiresAt = session.expiresAt,
-        ))
+        )))
         val instanceKey = JWKKey.generate(KeyType.secp256r1)
         suspend fun token(parameters: Parameters): io.ktor.client.statement.HttpResponse {
             val headers = attestation.attestationAssembler.buildAttestationHeaders(
@@ -175,7 +176,16 @@ class Issuer2RefreshAuthorizationTest {
             assertEquals(offer.offerId, resolved.offer.grants?.authorizationCode?.issuerState)
             assertEquals(HttpStatusCode.Accepted, issued.status, issued.bodyAsText())
             val transactionId = issued.body<JsonObject>().getValue("transaction_id")
-            assertEquals(HttpStatusCode.NoContent, client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete").status)
+            val decision = client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject {
+                    putJsonArray("credentials") { add(buildJsonObject {
+                        put("profileId", a.profileId)
+                        putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", "Finance") } }
+                    }) }
+                })
+            }
+            assertEquals(HttpStatusCode.NoContent, decision.status, decision.bodyAsText())
             assertTrue(repository.get(offer.offerId)!!.issuanceResults.isEmpty())
             issued = client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
                 bearerAuth(accessToken)
@@ -188,10 +198,17 @@ class Issuer2RefreshAuthorizationTest {
         assertEquals(2, copies.size)
         copies.forEach { copy ->
             val credential = copy.jsonObject.getValue("credential").jsonPrimitive.content
-            assertEquals(statuses[0], SDJwt.parse(credential).fullPayload["status"])
+            val payload = SDJwt.parse(credential).fullPayload
+            assertEquals(statuses[0], payload["status"])
+            if (deferred) assertEquals(JsonPrimitive("Finance"), payload["department"])
         }
         val after = assertNotNull(repository.get(offer.offerId))
-        assertEquals(session.issuanceRequests, after.issuanceRequests)
+        val expectedRequests = session.issuanceRequests.map { request ->
+            if (deferred && request.profileId == a.profileId) request.copy(
+                credentialData = JsonObject(request.credentialData + ("department" to JsonPrimitive("Finance"))),
+            ) else request
+        }
+        assertEquals(expectedRequests, after.issuanceRequests)
         assertEquals(session.issuanceRequests.take(selected.size).map { it.credentialIdentifier }, after.authorizedCredentialIdentifiers)
     }
 

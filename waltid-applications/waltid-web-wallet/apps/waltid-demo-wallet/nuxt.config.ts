@@ -1,10 +1,17 @@
 import {defineNuxtConfig} from "nuxt/config";
 import presetIcons from "@unocss/preset-icons";
 import path from "path";
+import {fileURLToPath} from "node:url";
 
 export default defineNuxtConfig({
     devtools: {enabled: true},
     srcDir: "src",
+    dir: {public: "src/public"},
+    content: {
+        sources: {
+            content: {driver: "fs", base: fileURLToPath(new URL("./src/content", import.meta.url))}
+        }
+    },
 
     modules: [
         "@vueuse/nuxt",
@@ -15,7 +22,7 @@ export default defineNuxtConfig({
         "@sidebase/nuxt-auth",
         "@nuxt/content",
         "@pinia/nuxt",
-        "nuxt-icon"
+        "@nuxt/icon"
     ],
 
     build: {

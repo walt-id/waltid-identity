@@ -99,7 +99,8 @@ internal object CredentialStatusEntrySerializer : KSerializer<CredentialStatusEn
         val value = input.decodeJsonElement().jsonObject
         val type = value.type()
         when (type) {
-            "token", "mso" -> value.only("type", "referenceId", "check")
+            "token" -> value.only("type", "referenceId", "check")
+            "mso" -> value.only("type", "referenceId", "check", "protocol")
             "bitstring", "legacy" -> value.only("type", "referenceId", "purpose", "check")
             "unsupported" -> value.only("type", "referenceId", "method")
             "malformed" -> value.only("type", "referenceId", "problem")

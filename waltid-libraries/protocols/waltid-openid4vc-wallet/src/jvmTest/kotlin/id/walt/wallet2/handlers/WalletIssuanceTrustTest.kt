@@ -53,6 +53,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlin.io.encoding.Base64
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -129,7 +131,7 @@ class WalletIssuanceTrustTest {
             val error = assertFailsWith<IssuerNotTrustedException>("$format") {
                 fixture.prepare(format, forged(format, issuer, fixture.keys.first()))
             }
-            assertContains(error.message!!, "signature could not be verified")
+            assertEquals("Issuer signature could not be verified", error.message)
             assertEquals(0, evaluator.requests.size, "$format")
         }
     }
@@ -166,7 +168,7 @@ class WalletIssuanceTrustTest {
         )
 
         val error = assertFailsWith<IssuerNotTrustedException> { fixture.prepare(Format.MDOC, encode(tampered)) }
-        assertContains(error.message!!, "does not match its MSO")
+        assertEquals("mDoc issuer-signed data does not match its MSO", error.message)
         assertEquals(0, evaluator.requests.size)
     }
 
@@ -259,7 +261,8 @@ class WalletIssuanceTrustTest {
             },
         )
 
-        assertFailsWith<IssuerNotTrustedException> { fixture.prepare(Format.SD_JWT_VC, "$jwt~") }
+        val error = assertFailsWith<IssuerNotTrustedException> { fixture.prepare(Format.SD_JWT_VC, "$jwt~") }
+        assertEquals("The signed credential type could not be read", error.message)
         assertEquals(0, evaluator.requests.size)
     }
 
@@ -273,7 +276,7 @@ class WalletIssuanceTrustTest {
             val error = assertFailsWith<IssuerNotTrustedException>("$format") {
                 fixture.prepare(format, credential(format, issuer(), fixture.keys.first()))
             }
-            assertContains(error.message!!, "No trusted issuer role is configured")
+            assertEquals("No trusted issuer role is configured for this credential type", error.message)
             assertEquals(0, evaluator.requests.size)
         }
     }
@@ -336,10 +339,12 @@ class WalletIssuanceTrustTest {
         val raw = credential(Format.SD_JWT_VC, issuer(), fixture.keys.first())
 
         fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust({ throw IllegalStateException("No trust registry is linked") }))
-        assertContains(assertFailsWith<IssuerNotTrustedException> { fixture.prepare(Format.SD_JWT_VC, raw) }.message!!, "No trust registry is linked")
+        assertEquals("Issuer trust could not be established, the trust source is unavailable",
+            assertFailsWith<IssuerNotTrustedException> { fixture.prepare(Format.SD_JWT_VC, raw) }.message)
 
         fixture.wallet.attachIssuanceTrust { throw IllegalStateException("Configuration unavailable") }
-        assertContains(assertFailsWith<IssuerNotTrustedException> { fixture.prepare(Format.SD_JWT_VC, raw) }.message!!, "Configuration unavailable")
+        assertEquals("Issuer trust configuration could not be resolved",
+            assertFailsWith<IssuerNotTrustedException> { fixture.prepare(Format.SD_JWT_VC, raw) }.message)
     }
 
     // ---------------------------------------------------------------------------
@@ -402,6 +407,25 @@ class WalletIssuanceTrustTest {
             assertEquals(1, evaluator.requests.size)
             service.closeSessions()
         }
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_ERR)
+    fun `receiving an offer keeps its pre-authorized code out of trace logs`() = runTest {
+        val fixture = batchTestFixture(true)
+        val issuer = issuer()
+        val http = batchTestClient(credential = { request ->
+            response(request.batchProofs().map { sdJwt(issuer, it.proofJwk()) })
+        })
+        val fields = batchTestOffer()
+        val offer = JsonObject(mapOf("grants" to fields.getValue("grants")) + fields)
+        val output = captureTrace("id.walt.wallet2.handlers.WalletIssuanceHandler") {
+            val result = WalletIssuanceHandler.receiveCredentials(fixture.wallet,
+                ReceiveCredentialRequest(offerJson = offer, credentials = listOf(fixture.selection(1))), httpClient = http)
+            assertEquals(1, result.credentialIds.size)
+        }
+        assertContains(output, "Offer contains 1 credential")
+        assertFalse("pre-code" in output)
     }
 
     @Test

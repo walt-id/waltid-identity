@@ -2,6 +2,8 @@
 
 package id.walt.issuer2.openid4vci
 
+import kotlin.time.Instant
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.list.WebConfig
 import id.walt.commons.persistence.InMemoryPersistence
@@ -53,10 +55,10 @@ import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
@@ -115,11 +117,12 @@ class Issuer2AttestationChallengeTest {
 
         for (age in listOf(16.seconds, null)) {
             val code = fixture.authorizationCode()
-            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.consume(code))
+            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.get(AuthorizationGrant.idFor(code))?.record)
             val issuedAt = assertNotNull(record.issuedAt)
             assertEquals(15.seconds, record.expiresAt - issuedAt)
-            fixture.codes.save(record.copy(issuedAt = age?.let { issuedAt - it }))
-            val response = exchange(code)
+            val freshCode = "$code-aged"
+            fixture.codes.save(AuthorizationGrant(record.copy(code = freshCode, issuedAt = age?.let { issuedAt - it })))
+            val response = exchange(freshCode)
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertEquals("invalid_grant", response.body<JsonObject>().string("error"))
         }
@@ -585,9 +588,10 @@ class Issuer2AttestationChallengeTest {
         var codeConsumptions = 0
         private val codeStore = InMemoryAuthorizationCodeRepository()
         val codes = object : AuthorizationCodeRepository by codeStore {
-            override suspend fun consume(code: String): AuthorizationCodeRecord? {
-                codeConsumptions++
-                return codeStore.consume(code)
+            override suspend fun consume(pending: AuthorizationGrant, binding: AuthorizationGrantBinding?, retainUntil: Instant): Boolean {
+                val spent = codeStore.consume(pending, binding, retainUntil)
+                if (spent && binding != null) codeConsumptions++
+                return spent
             }
         }
         val preAuthorizedCodes = InMemoryPreAuthorizedCodeRepository()

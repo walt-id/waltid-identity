@@ -2,9 +2,23 @@ package id.walt.verifier2.handlers.vpresponse
 
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.policies2.vc.CredentialPolicyResult
+import id.walt.policies2.vc.ExpirationDatePolicyException
+import id.walt.policies2.vc.NotBeforePolicyException
+import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
+import id.walt.policies2.vc.policies.StatusSignerTrustPolicy
+import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
+import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.PolicyServiceKey
+import id.walt.policies2.vc.policies.RevocationPolicy
+import id.walt.policies2.vc.policies.VicalPolicy
+import id.walt.policies2.vc.policies.X509TrustPolicy
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.verifier2.data.Verification2Session
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,70 +45,114 @@ object Verifier2SessionCredentialPolicyValidation {
         context: PolicyExecutionContext = PolicyExecutionContext.Empty
     ): CredentialPolicyResults = coroutineScope {
 
-        // --- General VC Policies ---
-        val generalPolicyJobs = validatedCredentials.flatMap { (queryId, credentials) ->
-            credentials.flatMapIndexed { credentialIndex, credential ->
-                policies.vc_policies?.policies.orEmpty().map { policy ->
-                    async(Dispatchers.Default) {
-                        log.trace { "Validating '$queryId' credential#$credentialIndex with policy '${policy.id}': $credential" }
-                        val result = runCatching { policy.verify(credential, context) }
-                            .getOrElse { ex ->
-                                log.warn { "Policy '${policy.id}' threw an unexpected exception for '$queryId' credential#$credentialIndex: ${ex.message}" }
-                                Result.failure(ex)
-                            }
-                        log.trace { "'$queryId' credential#$credentialIndex '${policy.id}' result: $result" }
-
-                        CredentialPolicyResult(
-                            policy = policy,
-                            success = result.isSuccess,
-                            result = result.getOrNull(),
-                            error = result.exceptionOrNull()?.message,
-                            queryId = queryId,
-                            credentialIndex = credentialIndex,
-                        )
-                    }
+        val results = validatedCredentials.flatMap { (queryId, credentials) ->
+            val general = policies.vc_policies?.policies.orEmpty()
+            val specific = policies.specific_vc_policies?.get(queryId)?.policies.orEmpty()
+            credentials.mapIndexed { index, credential ->
+                async(Dispatchers.Default) {
+                    val applicable = general + specific
+                    val checks = evaluateCredential(queryId, index, credential, applicable, context)
+                    CredentialPolicyResults(
+                        checks.take(general.size),
+                        if (specific.isEmpty()) emptyMap() else mapOf(queryId to checks.drop(general.size)),
+                    )
                 }
             }
-        }
-
-        // --- Specific VC Policies ---
-        val specificPolicyJobs = policies.specific_vc_policies.orEmpty().flatMap { (queryId, queryPolicies) ->
-            val credentials = validatedCredentials[queryId].orEmpty()
-
-            credentials.flatMapIndexed { credentialIndex, specificCredential ->
-                queryPolicies.policies.map { policy ->
-                    async(Dispatchers.Default) {
-                        val result = runCatching { policy.verify(specificCredential, context) }
-                            .getOrElse { ex ->
-                                log.warn { "Specific policy '${policy.id}' threw an unexpected exception for '$queryId' credential#$credentialIndex: ${ex.message}" }
-                                Result.failure(ex)
-                            }
-
-                        queryId to CredentialPolicyResult(
-                            policy = policy,
-                            success = result.isSuccess,
-                            result = result.getOrNull(),
-                            error = result.exceptionOrNull()?.message,
-                            queryId = queryId,
-                            credentialIndex = credentialIndex,
-                        )
-                    }
-                }
-            }
-        }
-
-        // --- Await all policy runs ---
-        // Wait for all to finish
-        val vcPolicyResults = generalPolicyJobs.awaitAll()
-        val specificPolicyPairs = specificPolicyJobs.awaitAll()
-
-        // Group the specific results back into a Map<String, List<PolicyResult>>
-        val specificVcPolicyResults = specificPolicyPairs
-            .groupBy({ it.first }, { it.second })
-
-        return@coroutineScope CredentialPolicyResults(
-            vcPolicies = ArrayList(vcPolicyResults),
-            specificVcPolicies = specificVcPolicyResults
+        }.awaitAll()
+        CredentialPolicyResults(
+            vcPolicies = results.flatMap { it.vcPolicies },
+            specificVcPolicies = results.flatMap { it.specificVcPolicies.entries }
+                .groupBy({ it.key }, { it.value }).mapValues { (_, groups) -> groups.flatten() },
         )
+    }
+
+    private suspend fun evaluateCredential(
+        queryId: String,
+        index: Int,
+        credential: DigitalCredential,
+        policies: List<CredentialVerificationPolicy2>,
+        context: PolicyExecutionContext,
+    ): List<CredentialPolicyResult> = coroutineScope {
+        // Each credential evaluation uses one immutable snapshot of each configured VICAL source.
+        val vicalSources = policies.filterIsInstance<VicalPolicy>()
+            .distinctBy { it.vicalUrl ?: it.vical }.associate { policy ->
+                (policy.vicalUrl ?: policy.vical) to async(start = CoroutineStart.LAZY) {
+                    try { Result.success(policy.resolveVicalBytes()) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (error: Exception) { Result.failure(error) }
+                }
+            }
+        suspend fun VicalPolicy.bytesForEvaluation() =
+            vicalSources.getValue(vicalUrl ?: vical).await().getOrThrow()
+        // Only decisions for this credential and its applicable policies can supply its issuer.
+        val checkTokenStatus = policies.any { it is StatusPolicy && it.checksTokenStatusList }
+        val trustChecks = policies.filterIsInstance<StatusSignerTrustPolicy>().distinct().associateWith { policy ->
+            async {
+                var trust: VerifiedStatusSignerTrust? = null
+                val collect: (VerifiedStatusSignerTrust) -> Unit = { trust = it }
+                val result = if (policy is VicalPolicy) {
+                    policy.verifyWithVicalSource(credential, checkTokenStatus, collect) { policy.bytesForEvaluation() }
+                } else policy.verifyWithStatusSignerTrust(credential, context, checkTokenStatus, collect)
+                result to trust.takeIf { result.isSuccess }
+            }
+        }
+        val statusAuthorizers = policies.mapNotNull { policy ->
+            when (policy) {
+                is VicalPolicy -> StatusListSignerAuthorizer { request ->
+                    trustChecks.getValue(policy).await().first.isSuccess &&
+                        policy.authorizeStatusListSigner(request) { policy.bytesForEvaluation() }
+                }
+                is X509TrustPolicy -> policy.statusListSignerAuthorizer()
+                else -> null
+            }
+        }
+        val credentialContext = if (statusAuthorizers.isEmpty()) context else {
+            val configured = context.getService<StatusListSignerAuthorizer>(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER)
+            PolicyExecutionContext(context.services + (PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to
+                StatusListSignerAuthorizer { request ->
+                    configured?.authorize(request) == true || statusAuthorizers.any { it.authorize(request) }
+                }))
+        }
+        suspend fun verify(policy: CredentialVerificationPolicy2): CredentialPolicyResult {
+            val result = try {
+                when (policy) {
+                    is StatusSignerTrustPolicy -> trustChecks.getValue(policy).await().first
+                    is StatusPolicy -> policy.verifyWithStatusSignerTrust(
+                        credential, credentialContext, trustChecks.values.mapNotNull { it.await().second },
+                    )
+                    else -> policy.verify(credential, credentialContext)
+                }
+            } catch (cause: Exception) {
+                Result.failure(cause)
+            }
+            val error = when (val cause = result.exceptionOrNull()) {
+                null -> null
+                is CancellationException -> throw cause
+                is Error -> throw cause
+                is ExpirationDatePolicyException -> "Credential has expired"
+                is NotBeforePolicyException -> "Credential is not yet valid"
+                else -> {
+                    log.warn { "Credential policy '${policy.id}' failed for '$queryId' credential #$index (${cause::class.simpleName})" }
+                    "Credential did not pass the '${policy.id}' policy"
+                }
+            }
+            return CredentialPolicyResult(policy, result.isSuccess, result.getOrNull(), error, queryId, index)
+        }
+        try {
+            val signatures = policies.filterIsInstance<CredentialSignaturePolicy>()
+                .associateWith { verify(it) }
+            val signatureFailed = signatures.values.any { !it.success }
+            policies.map { policy ->
+                async {
+                    signatures[policy] ?: if (signatureFailed && (policy is StatusPolicy || policy is RevocationPolicy)) {
+                        CredentialPolicyResult(policy = policy, success = false,
+                            error = "Status check skipped because issuer signature verification failed",
+                            queryId = queryId, credentialIndex = index)
+                    } else verify(policy)
+                }
+            }.awaitAll()
+        } finally {
+            vicalSources.values.forEach { it.cancel() }
+        }
     }
 }

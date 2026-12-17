@@ -1,5 +1,7 @@
 package id.walt.openid4vci.core
 
+import id.walt.errors.ClientRequestException
+import id.walt.openid4vci.errors.clientErrorDescription
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.exportPublicJwk
 import id.walt.openid4vci.attestation.*
@@ -46,6 +48,7 @@ import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
 import id.walt.openid4vci.requests.authorization.originalRequest
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.requests.token.AccessTokenRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.requests.credential.CredentialRequest
@@ -63,6 +66,8 @@ import id.walt.openid4vci.responses.token.TokenResponseOptions
 import id.walt.openid4vci.responses.token.InvalidTokenCredentialAuthorization
 import id.walt.openid4vci.responses.token.withAuthorizationDetails
 import id.walt.openid4vci.responses.token.withOptions
+import id.walt.openid4vci.responses.credential.CredentialAttestationEvidence
+import id.walt.openid4vci.responses.credential.attestationEvidence
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.openid4vci.responses.credential.CredentialResponseBody
 import id.walt.openid4vci.responses.credential.CredentialResponseHttp
@@ -498,7 +503,7 @@ class DefaultOAuth2Provider(
         if (cause is DPoPReplayUnavailableException) {
             OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, cause.message, httpStatus = 503)
         } else {
-            OAuthError(invalidProofCode, cause.message ?: "Invalid DPoP proof")
+            OAuthError(invalidProofCode, clientErrorDescription(cause, "DPoP proof could not be verified"))
         }
 
     private suspend fun verifyOptionalDPoPProof(
@@ -514,7 +519,7 @@ class DefaultOAuth2Provider(
 
         return try {
             val proof = proofHeaders.singleOrNull()?.takeIf { it.isNotBlank() }
-                ?: throw IllegalArgumentException("Request must contain exactly one DPoP proof")
+                ?: throw ClientRequestException("Request must contain exactly one DPoP proof")
             val verifier = requireNotNull(config.dpopProofVerifier) { "DPoP proof verification is not configured" }
             val targetUri = requireNotNull(endpointUri?.takeIf { it.isNotBlank() }) {
                 "Endpoint URI is required for DPoP verification"
@@ -799,14 +804,20 @@ class DefaultOAuth2Provider(
             throw e
         } catch (e: Exception) {
             return CredentialResponseResult.Failure(
-                CredentialError(CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS, e.message ?: "Credential response encryption failed"),
+                CredentialError(
+                    CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS,
+                    clientErrorDescription(e, "Credential response encryption failed"),
+                ),
             )
         }
         // Encryption may await a remote key provider; validity is checked before returning success.
         if (context != null) deferredClaimError(context, checkStatus = !pending)?.let {
             return deferredResponseFailure(it, context, request.credentialResponseEncryption)
         }
-        return CredentialResponseResult.Success(response.copy(preparedBody = body))
+        return CredentialResponseResult.Success(
+            response.copy(preparedBody = body),
+            attestationEvidence = context?.takeUnless { pending }?.transaction?.accepted?.attestationEvidence(),
+        )
     }
 
     private suspend fun credentialResponseFailure(request: CredentialRequest, error: CredentialError): CredentialResponseResult =
@@ -880,6 +891,8 @@ class DefaultOAuth2Provider(
             )
         val parameters = try {
             decryptor.decrypt(encryptedCredentialRequest).toParametersMap()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: CredentialRequestEncryptionNotSupported) {
             return CredentialRequestResult.Failure(
                 CredentialError(CredentialErrorCodes.INVALID_CREDENTIAL_REQUEST, e.message)
@@ -888,7 +901,7 @@ class DefaultOAuth2Provider(
             return CredentialRequestResult.Failure(
                 CredentialError(
                     CredentialErrorCodes.INVALID_CREDENTIAL_REQUEST,
-                    e.message
+                    clientErrorDescription(e, "Credential request could not be decrypted"),
                 )
             )
         }
@@ -920,14 +933,15 @@ class DefaultOAuth2Provider(
         proofValidationContext: CredentialProofValidationContext?,
         notificationId: String?,
     ): CredentialResponseResult {
-        val bindings =
+        val verification =
             when (val verification = verifyCredentialProofs(request, configuration, proofValidationContext)) {
-                is CredentialProofVerification.Success -> verification.bindings
+                is CredentialProofVerification.Success -> verification
                 is CredentialProofVerification.Failure -> return credentialResponseFailure(request, verification.error)
             }
+        val bindings = verification.bindings
         val handler = config.credentialEndpointHandlers.get(configuration.format)
             ?: return missingCredentialHandler(configuration)
-        return issueCredentialBatch(request, configuration, handler, bindings, issuanceInputData) { issuanceBatch ->
+        return issueCredentialBatch(request, configuration, handler, verification, issuanceInputData) { issuanceBatch ->
             handler.sign(
                 request = request,
                 configuration = configuration,
@@ -967,11 +981,12 @@ class DefaultOAuth2Provider(
         proofValidationContext: CredentialProofValidationContext?,
         notificationId: String?,
     ): CredentialResponseResult {
-        val bindings =
+        val verification =
             when (val verification = verifyCredentialProofs(request, configuration, proofValidationContext)) {
-                is CredentialProofVerification.Success -> verification.bindings
+                is CredentialProofVerification.Success -> verification
                 is CredentialProofVerification.Failure -> return credentialResponseFailure(request, verification.error)
             }
+        val bindings = verification.bindings
         val registeredHandler = config.credentialEndpointHandlers.get(configuration.format)
             ?: return missingCredentialHandler(configuration)
         val handler = registeredHandler as? Crypto2CredentialEndpointHandler
@@ -981,7 +996,7 @@ class DefaultOAuth2Provider(
                     description = "Handler for format ${configuration.format.value} does not support crypto2 signing",
                 ),
             )
-        return issueCredentialBatch(request, configuration, registeredHandler, bindings, issuanceInputData) { issuanceBatch ->
+        return issueCredentialBatch(request, configuration, registeredHandler, verification, issuanceInputData) { issuanceBatch ->
             handler.sign(
                 request = request,
                 configuration = configuration,
@@ -1039,7 +1054,10 @@ class DefaultOAuth2Provider(
         } catch (e: Exception) {
             return writeCredentialError(
                 request,
-                CredentialError(CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS, e.message ?: "Credential response encryption failed"),
+                CredentialError(
+                    CredentialErrorCodes.INVALID_ENCRYPTION_PARAMETERS,
+                    clientErrorDescription(e, "Credential response encryption failed"),
+                ),
             )
         }
         return CredentialResponseHttp(status = if (response.isDeferred) 202 else 200, body = body, retryable = response.isDeferred)
@@ -1107,9 +1125,7 @@ class DefaultOAuth2Provider(
         if (notificationId.isNullOrBlank()) return this
         val success = this as? CredentialResponseResult.Success ?: return this
         if (success.response.credentials.isNullOrEmpty()) return this
-        return CredentialResponseResult.Success(
-            success.response.copy(notificationId = notificationId),
-        )
+        return success.copy(response = success.response.copy(notificationId = notificationId))
     }
 
     private suspend fun verifyAccessToken(
@@ -1126,6 +1142,18 @@ class DefaultOAuth2Provider(
                 expectedIssuer = accessTokenContext.expectedIssuer,
                 expectedAudience = accessTokenContext.expectedAudience,
             )
+            claims[AuthorizationGrant.TOKEN_CLAIM]?.let { claim ->
+                val grantId = (claim as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val active = try {
+                    val grant = grantId?.let { config.authorizationCodeRepository.get(it) }
+                    grant?.isActiveAt(config.authorizationCodeConfig.clock.now()) == true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return AccessTokenVerification.Failure(OAuthError(OAuthErrorCodes.SERVER_ERROR, "Authorization grant lookup failed"))
+                }
+                if (!active) return AccessTokenVerification.Failure(invalidAccessToken("Authorization grant is inactive"))
+            }
             verifyAccessTokenBinding(accessTokenContext, claims)
                 ?.let { AccessTokenVerification.Failure(it) }
                 ?: AccessTokenVerification.Success(claims, verifiedCredentialAuthentication(claims))
@@ -1133,7 +1161,7 @@ class DefaultOAuth2Provider(
             throw e
         } catch (e: Exception) {
             AccessTokenVerification.Failure(
-                invalidAccessToken(e.message ?: "Access token is invalid"),
+                invalidAccessToken(clientErrorDescription(e, "Access token could not be verified")),
             )
         }
     }
@@ -1260,10 +1288,11 @@ class DefaultOAuth2Provider(
         request: CredentialRequest,
         configuration: CredentialConfiguration,
         handler: CredentialEndpointHandler,
-        bindings: List<VerifiedCredentialBinding>,
+        verification: CredentialProofVerification.Success,
         inputs: CredentialIssuanceInputProvider,
         sign: suspend (CredentialIssuanceBatch) -> CredentialResponseResult,
     ): CredentialResponseResult {
+        val bindings = verification.bindings
         validateCredentialBindings(handler, configuration, bindings)?.let {
             return CredentialResponseResult.Failure(it)
         }
@@ -1281,8 +1310,17 @@ class DefaultOAuth2Provider(
             sign(CredentialIssuanceBatch(values, bindings))
         }
         deferredCredentialError(request)?.let { return credentialResponseFailure(request, it) }
-        return result
+        val success = result as? CredentialResponseResult.Success ?: return result
+        return success.copy(attestationEvidence = acceptedAttestationEvidence(request, verification.proofs))
     }
+
+    /** A deferred delivery reports the evidence its transaction was accepted with, as validated above. */
+    private suspend fun acceptedAttestationEvidence(
+        request: CredentialRequest,
+        proofs: List<VerifiedCredentialProof>,
+    ): CredentialAttestationEvidence? =
+        if (request is PreparedCredentialRequest) request.accepted.attestationEvidence()
+        else attestationEvidence((request as? AuthenticatedCredentialRequest)?.authentication?.clientAttestation, proofs)
 
     private fun missingCredentialHandler(configuration: CredentialConfiguration) =
         CredentialResponseResult.Failure(

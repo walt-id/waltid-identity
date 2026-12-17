@@ -18,7 +18,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         ui.launch(environment: ["ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""])
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
 
-        ui.openWalletLink(offer.offerUrl)
+        ui.openDeepLink(offer.offerUrl)
         XCTAssertTrue(ui.waitForOfferReview(timeout: 60), app.debugDescription)
         let increment = app.buttons["issuance-copies-org.iso.18013.5.1.mDL-Increment"]
         XCTAssertTrue(increment.waitForExistence(timeout: 10))
@@ -31,11 +31,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         allowIdentityDocumentRegistrationIfRequested()
         waitForIdleResultDismissal(app, timeout: 90)
 
-        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
-        let twoCards = NSPredicate { _, _ in Set(cards.allElementsBoundByIndex.map(\.identifier)).count == 2 }
-        let stored = XCTNSPredicateExpectation(predicate: twoCards, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [stored], timeout: 90), .completed, app.debugDescription)
-        let storedIDs = Set(cards.allElementsBoundByIndex.map(\.identifier))
+        let storedIDs = walletCardIDs(app, expectedCount: 2, timeout: 90)
         attachScreenshot(app, name: "Two credentials stored")
 
         app.terminate()
@@ -47,8 +43,8 @@ final class BatchIssuanceE2ETests: XCTestCase {
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
         XCTAssertFalse(app.buttons["wallet.keySetupContinue"].exists, "Relaunch must reuse the saved signing identity")
         ui.returnToWallet()
-        ui.assertExists(identifierPrefix: "wallet.credentialCard.", timeout: max(0, walletReadyDeadline.timeIntervalSinceNow))
-        XCTAssertEqual(Set(cards.allElementsBoundByIndex.map(\.identifier)), storedIDs)
+        let restoredIDs = walletCardIDs(app, expectedCount: 2, timeout: max(0, walletReadyDeadline.timeIntervalSinceNow))
+        XCTAssertEqual(restoredIDs, storedIDs)
         attachScreenshot(app, name: "Same credentials after relaunch")
     }
 
