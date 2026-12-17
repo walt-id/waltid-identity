@@ -120,6 +120,11 @@ internal class IssuanceProgress(
         write(if (deliveryId == null) IssuanceReceiptStatus.UNCONFIRMED else IssuanceReceiptStatus.STORED)
     }
 
+    fun reconcilePending(pending: List<WalletIssuanceContinuation>) {
+        deliveries.clear()
+        pending.mapTo(deliveries) { it.id }
+    }
+
     suspend fun finish(result: IssuanceReceiptStatus) = write(result)
 
     suspend fun failure(code: WalletIssuanceErrorCode): WalletIssuanceErrorCode {

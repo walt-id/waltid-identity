@@ -1991,7 +1991,8 @@ private class IssuanceResultCollector(private val onStored: suspend (StoredCrede
         } catch (error: CredentialIssuanceException) {
             error
         }
-        return ReceiveCredentialsResult(ids.toList(), pending.toList(), failure?.failure, failure?.storageOutcome)
+        val confirmed = (ids + failure?.storageOutcome?.storedCredentialIds.orEmpty()).distinct()
+        return ReceiveCredentialsResult(confirmed, pending.toList(), failure?.failure, failure?.storageOutcome)
     }
 }
 

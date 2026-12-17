@@ -948,6 +948,7 @@ class WalletIssuanceSessionService(
         }
         val storedIds = mutableListOf<String>()
         var stage = WalletIssuanceErrorCode.NETWORK
+        var terminalDenial = false
         suspend fun rejectIssuer(error: IssuerNotTrustedException, notification: IssuerNotificationTarget? = null): WalletIssuanceOutcome.Failed {
             // Only the owner of the consumed delivery may record a refusal or notify the issuer.
             stage = WalletIssuanceErrorCode.STORAGE
@@ -1034,8 +1035,8 @@ class WalletIssuanceSessionService(
                             nextPollAtEpochMilliseconds = nextDeferredPoll(requireNotNull(pending.interval), nowEpochMilliseconds()))),
                         claimed = false,
                     )
-                    progress?.finish(IssuanceReceiptStatus.PENDING)
                     retainDeferred(record)
+                    progress?.finish(IssuanceReceiptStatus.PENDING)
                     return WalletIssuanceOutcome.Deferred(record.sessionId, emptyList(), listOf(WalletDeferredCredential(record.public)))
                 }
                 if (response.status != HttpStatusCode.OK) {
@@ -1044,12 +1045,19 @@ class WalletIssuanceSessionService(
                     if (!isCredentialRejection(response.status.value, response.oauthError)) {
                         throw IssuanceStageException(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN)
                     }
-                    val terminal = response.oauthError in setOf("invalid_transaction_id", "credential_request_denied", "invalid_token")
-                    record = record.copy(claimed = false)
+                    terminalDenial = response.oauthError in setOf("invalid_transaction_id", "credential_request_denied", "invalid_token")
+                    stage = WalletIssuanceErrorCode.STORAGE
+                    if (terminalDenial) {
+                        // Keep the claim through retirement. A later receipt failure cannot reopen the transaction.
+                        removeDeferred(record)
+                        progress?.reconcilePending(emptyList())
+                    } else {
+                        record = record.copy(claimed = false)
+                        retainDeferred(record)
+                    }
                     progress?.finish(IssuanceReceiptStatus.FAILED)
-                    if (terminal) removeDeferred(record) else retainDeferred(record)
                     return failed(record.sessionId, WalletIssuanceErrorCode.ISSUER_RESPONSE,
-                        deferredCredentials = if (terminal) emptyList() else listOf(record.public))
+                        deferredCredentials = if (terminalDenial) emptyList() else listOf(record.public))
                 }
                 val issued = response.readCredential()
                     .validateCredentialResponse(response.status.value, request.transactionId)
@@ -1160,7 +1168,7 @@ class WalletIssuanceSessionService(
             val code = if (errorCode == WalletIssuanceErrorCode.NETWORK && record.claimed && record.content is DeferredContent.Remote)
                 WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN else errorCode
             failed(record.sessionId, code,
-                storedIds, if (code == WalletIssuanceErrorCode.INVALID_SESSION) emptyList() else listOf(record.public),
+                storedIds, if (terminalDenial || code == WalletIssuanceErrorCode.INVALID_SESSION) emptyList() else listOf(record.public),
                 storedTargets = targets(storedIds))
         }
     }
@@ -1227,7 +1235,19 @@ class WalletIssuanceSessionService(
         }
         // A retained signing continuation has already redeemed the grant. Never reopen it as an offer.
         var tokenSubmitted = pending != null
-        suspend fun failure(code: WalletIssuanceErrorCode) = progress?.failure(code) ?: code
+        // Earlier deliveries can settle while the holder is approving the next proof. Take one
+        // snapshot for the returned outcome, the next signing continuation and the grant receipt.
+        var previousDeliveries = pending?.deferredIds.orEmpty()
+        suspend fun reconcileDeliveries() {
+            if (previousDeliveries.isEmpty()) return
+            deferredResults.addAll(0, remainingDeliveries(previousDeliveries))
+            previousDeliveries = emptyList()
+            progress?.reconcilePending(deferredResults)
+        }
+        suspend fun failure(code: WalletIssuanceErrorCode): WalletIssuanceErrorCode {
+            reconcileDeliveries()
+            return progress?.failure(code) ?: code
+        }
         return try {
             // Browser callbacks and signing continuations can run in a newly opened wallet.
             val provider = if (pending != null || active.authorization != null) {
@@ -1238,7 +1258,6 @@ class WalletIssuanceSessionService(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    if (pending != null) deferredResults += remainingDeliveries(pending.deferredIds)
                     throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
                 }
             } else acceptedProvider
@@ -1260,6 +1279,7 @@ class WalletIssuanceSessionService(
             try {
                 issueCredentials(active, token, dpop, storedIds, storedTargets, deferredResults, progress, provider)
             } catch (dismissed: SigningDismissed) {
+                reconcileDeliveries()
                 val proof = PendingIssuanceProof(token.copy(refresh_token = null), active.tokenRequestAnonymous,
                     deadline, dismissed.failure.target, storedIds.toList(), deferredResults.map { it.id }, storedTargets)
                 progress?.finish(IssuanceReceiptStatus.PENDING)
@@ -1269,6 +1289,7 @@ class WalletIssuanceSessionService(
                     dismissed.failure, retry = IssuanceRetry.SIGNING.takeIf { retained }, storedTargets = storedTargets,
                     message = "Signing approval was not completed. Approve signing to continue this issuance.".takeIf { retained })
             }
+            reconcileDeliveries()
             progress?.finish(if (deferredResults.isEmpty()) IssuanceReceiptStatus.STORED else IssuanceReceiptStatus.PENDING)
             removeSession(active.public.id)
             if (deferredResults.any { it.credentialConfigurationId == null }) {
@@ -1430,7 +1451,12 @@ class WalletIssuanceSessionService(
                     requireNotNull(it.deferredCredentialId), it.credentialConfigurationId, it.intervalSeconds, it.credentialIdentifier) },
             )
         } catch (error: CredentialIssuanceException) {
-            error.storageOutcome?.let { deferredResults += it.deferredCredentials }
+            error.storageOutcome?.let { outcome ->
+                // The card store may have acknowledged a write before the result or observer failed.
+                for (id in outcome.storedCredentialIds) if (id !in storedIds) storedIds += id
+                storedTargets.putAll(outcome.storedTargets)
+                deferredResults += outcome.deferredCredentials
+            }
             val cause = error.cause
             if (cause is CredentialEndpointException && isCredentialRejection(cause.statusCode, cause.credentialError?.error)) {
                 progress?.answered()
@@ -1458,9 +1484,6 @@ class WalletIssuanceSessionService(
                 log.error { "Could not store issuance progress for session (${error::class.simpleName})" }
             }
             throw IssuanceStageException(code, error, error.failure)
-        } finally {
-            // A delivery can settle while the holder is approving the next proof.
-            active.pendingProof?.let { deferredResults.addAll(0, remainingDeliveries(it.deferredIds)) }
         }
     }
 

@@ -2266,7 +2266,10 @@ class WalletIssuanceSessionServiceTest {
 
     @Test
     fun partialBatchDistinguishesAnUnwrittenCardFromALostLocalAcknowledgement() = runTest {
-        for (committed in listOf(false, true)) {
+        for (fault in listOf("before-write", "lost-ack", "result")) {
+            val committed = fault == "lost-ack"
+            var posts = 0
+            var events = 0
             val key = JWKKey.generate(KeyType.secp256r1)
             val credential = signedTestCredential(key)
             val notifications = mutableListOf<String>()
@@ -2275,7 +2278,7 @@ class WalletIssuanceSessionServiceTest {
                 override suspend fun getCredential(id: String): StoredCredential? = credentials.find { it.id == id }
                 override suspend fun listCredentials(): Flow<StoredCredential> = flowOf(*credentials.toTypedArray())
                 override suspend fun addCredential(entry: StoredCredential) {
-                    if (credentials.isNotEmpty()) {
+                    if (credentials.isNotEmpty() && fault != "result") {
                         if (committed) credentials += entry
                         error("second write failed")
                     }
@@ -2290,6 +2293,7 @@ class WalletIssuanceSessionServiceTest {
                     TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                     CREDENTIAL_ENDPOINT -> jsonResponse(
                         buildJsonObject {
+                            posts++
                             put("notification_id", "notification-id")
                             put("credentials", buildJsonArray {
                                 add(buildJsonObject { put("credential", credential) })
@@ -2306,22 +2310,41 @@ class WalletIssuanceSessionServiceTest {
                 }
             }
             val records = RecordingSessionStore()
+            var failResult = fault == "result"
+            val sessions = object : AtomicWalletIssuanceSessionStore by records {
+                override suspend fun put(record: WalletIssuanceSessionRecord) {
+                    if (failResult && record.kind == WalletIssuanceSessionRecordKind.RESULT && store.credentials.size == 1) {
+                        failResult = false
+                        throw IOException("Result unavailable")
+                    }
+                    records.put(record)
+                }
+            }
             val wallet = Wallet("test", staticKey = key, credentialStores = listOf(store))
             fun open() = WalletIssuanceSessionService(wallet, httpClient = client,
-                runtimeState = WalletIssuanceSessionState(wallet.id, records, retainResults = true))
+                runtimeState = WalletIssuanceSessionState(wallet.id, sessions, retainResults = true),
+                onEvent = { if (it == WalletSessionEvent.issuance_credential_stored) events++ })
             val service = open()
 
             val session = service.start(preAuthorizedRequest())
-            assertEquals(
-                WalletIssuanceErrorCode.STORAGE,
-                assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(session.id)).error.code,
-            )
+            val failure = assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(session.id))
+            assertEquals(WalletIssuanceErrorCode.STORAGE, failure.error.code)
+            val saved = store.credentials.first().id
+            assertEquals(listOf(saved), failure.storedCredentialIds)
+            assertEquals("test-credential", failure.storedTargets.getValue(saved).credentialConfigurationId)
             val result = open().recentResults(session.id).single()
             assertEquals(IssuanceReceiptStatus.UNCONFIRMED, result.status)
             assertEquals(IssuanceReceiptStage.STORAGE, result.stage)
             assertEquals(if (committed) 2 else 1, store.credentials.size)
             assertEquals(store.credentials.map { it.id }, result.storedCredentialIds)
-            if (committed) {
+            if (fault == "result") {
+                assertEquals(0, events)
+                val resumed = assertIs<WalletIssuanceOutcome.Stored>(open().resumeDeferred(failure.deferredCredentials.single().id))
+                assertEquals(store.credentials.map { it.id }, resumed.credentialIds)
+                assertEquals(2, resumed.credentialIds.distinct().size)
+                assertEquals(1, events)
+                assertEquals(1, posts)
+            } else if (committed) {
                 assertTrue(notifications.isEmpty())
                 // The same ID in an app store is insufficient if the card behind it changed.
                 val saved = store.credentials.last()
@@ -3286,6 +3309,68 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
+    fun terminalDenialCannotBeRepolledEvenIfRetirementOrReceiptFails() = runTest {
+        val holder = JWKKey.generate(KeyType.secp256r1)
+        for (fault in listOf("none", "retirement", "receipt", "cancellation")) {
+            val wallet = Wallet("receipt", staticKey = holder)
+            val records = RecordingSessionStore()
+            var now = Clock.System.now()
+            var polls = 0
+            val store = object : AtomicWalletIssuanceSessionStore by records {
+                override suspend fun compareAndSet(expected: WalletIssuanceSessionRecord, replacement: WalletIssuanceSessionRecord?): Boolean {
+                    if (polls > 0 && replacement == null && fault == "retirement") throw IOException("retirement")
+                    return records.compareAndSet(expected, replacement)
+                }
+                override suspend fun put(record: WalletIssuanceSessionRecord) {
+                    if (polls > 0 && record.kind == WalletIssuanceSessionRecordKind.RESULT) {
+                        if (fault == "receipt") throw IOException("receipt")
+                        if (fault == "cancellation") throw CancellationException("cancelled")
+                    }
+                    records.put(record)
+                }
+            }
+            val transport = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                    AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
+                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
+                    DEFERRED_ENDPOINT -> {
+                        polls++
+                        jsonResponse("""{"error":"invalid_transaction_id"}""", HttpStatusCode.BadRequest)
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+            fun open() = WalletIssuanceSessionService(wallet, httpClient = transport, now = { now },
+                runtimeState = WalletIssuanceSessionState(wallet.id, store, retainResults = true))
+            val service = open()
+            val id = service.start(preAuthorizedRequest()).id
+            val delivery = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(id)).credentials.single().id
+            now += 1.seconds
+            if (fault == "cancellation") {
+                assertFailsWith<CancellationException> { open().resumeDeferred(delivery) }
+            } else {
+                val failure = assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(delivery))
+                assertEquals(if (fault == "none") WalletIssuanceErrorCode.ISSUER_RESPONSE else WalletIssuanceErrorCode.STORAGE, failure.error.code)
+                assertTrue(failure.deferredCredentials.isEmpty())
+            }
+            if (fault == "none") {
+                val receipt = open().recentResults(id).single { it.deliveryId == delivery }
+                assertEquals(IssuanceReceiptStatus.FAILED, receipt.status)
+                assertTrue(receipt.pendingDeliveryIds.isEmpty())
+            }
+            repeat(2) {
+                val reopened = open()
+                assertTrue(reopened.listIssuanceContinuations().none { it.status == WalletIssuanceContinuationStatus.AWAITING_ISSUER })
+                assertIs<WalletIssuanceOutcome.Failed>(reopened.resumeDeferred(delivery))
+            }
+            assertEquals(1, polls)
+            transport.close()
+        }
+    }
+
+    @Test
     fun aDismissedPollProofOrFailedCheckpointBeforeDispatchAllowsDeliberateRetry() = runTest {
         val holder = crypto2SigningKey("holder")
         var dismiss = false
@@ -4039,7 +4124,7 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test fun aDeliveryCollectedWhileAwaitingApprovalIsAbsentFromTheRetryReceipt() = runTest {
-        val attempt = dismissSigning(listOf("first", "second"), first = FirstResponse.Defer)
+        val attempt = dismissSigning(listOf("first", "second"), first = FirstResponse.Defer, retainResults = true)
         attempt.advance(11)
         val id = attempt.failure.deferredCredentials.single().id
         val delivered = assertIs<WalletIssuanceOutcome.Stored>(
@@ -4048,12 +4133,17 @@ class WalletIssuanceSessionServiceTest {
             }))
         val approved = assertIs<WalletIssuanceOutcome.Stored>(attempt.open().retrySigning(attempt.id))
         assertEquals(attempt.credentials.credentials.map { it.id }, delivered.credentialIds + approved.credentialIds)
+        val results = attempt.open().recentResults(attempt.id)
+        val grant = results.single { it.deliveryId == null }
+        assertEquals(approved.credentialIds, grant.storedCredentialIds)
+        assertTrue(grant.pendingDeliveryIds.isEmpty())
+        assertEquals(delivered.credentialIds, results.single { it.deliveryId == id }.storedCredentialIds)
         assertEquals(2, attempt.requests)
         assertEquals(1, attempt.polls)
     }
 
     @Test fun aDeferredReceiptReadFailureDoesNotDiscardDismissedSigning() = runTest {
-        val attempt = dismissSigning(listOf("first", "second"), first = FirstResponse.Defer, dismissals = 2)
+        val attempt = dismissSigning(listOf("first", "second"), first = FirstResponse.Defer, dismissals = 2, retainResults = true)
         val handle = attempt.failure.deferredCredentials.single().id
         attempt.records.failNextReadOf = attempt.records.records.values.single {
             it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL
@@ -4066,10 +4156,12 @@ class WalletIssuanceSessionServiceTest {
         assertFalse(dismissed.error.canRetryOffer)
         assertEquals("second", dismissed.failure?.target?.credentialConfigurationId)
         assertEquals(listOf(handle), dismissed.deferredCredentials.map { it.id })
+        assertEquals(listOf(handle), attempt.open().recentResults(attempt.id).single().pendingDeliveryIds)
         assertEquals(1, attempt.requests)
 
         val receipt = assertIs<WalletIssuanceOutcome.Deferred>(attempt.open().retrySigning(attempt.id))
         assertEquals(listOf(handle), receipt.credentials.map { it.id })
+        assertEquals(listOf(handle), attempt.open().recentResults(attempt.id).single().pendingDeliveryIds)
         assertEquals(attempt.credentials.credentials.single().id, receipt.storedCredentialIds.single())
         assertEquals(2, attempt.requests)
     }
