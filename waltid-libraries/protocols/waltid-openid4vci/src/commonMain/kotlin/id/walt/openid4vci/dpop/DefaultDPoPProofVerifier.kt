@@ -1,6 +1,5 @@
 package id.walt.openid4vci.dpop
 
-import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.commons.util.ShaUtils
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
@@ -53,19 +52,19 @@ class DefaultDPoPProofVerifier(
         require(request.method.isNotBlank()) { "DPoP request method must not be blank" }
         require(request.targetUri.isNotBlank()) { "DPoP target URI must not be blank" }
 
-        val decoded = runCatching { request.proofJwt.decodeJws() }
+        val decoded = runCatching { CompactJws.decodeUnverified(request.proofJwt) }
             .getOrElse { throw ClientRequestException("Invalid DPoP proof JWT", it) }
-        val algorithm = decoded.header.stringValue(JwtHeaderParams.ALGORITHM)
+        val algorithm = decoded.protectedHeader.stringValue(JwtHeaderParams.ALGORITHM)
             ?: throw ClientRequestException("DPoP proof is missing ${JwtHeaderParams.ALGORITHM} header")
 
-        ensureClientInput(decoded.header.stringValue(JwtHeaderParams.TYPE) == DPoPConstants.JWT_TYPE) {
+        ensureClientInput(decoded.protectedHeader.stringValue(JwtHeaderParams.TYPE) == DPoPConstants.JWT_TYPE) {
             "DPoP proof ${JwtHeaderParams.TYPE} header must be ${DPoPConstants.JWT_TYPE}"
         }
         ensureClientInput(algorithm == DPoPConstants.ES256) {
             "Unsupported DPoP signing algorithm: $algorithm"
         }
 
-        val jwk = decoded.header[JwtHeaderParams.JSON_WEB_KEY] as? JsonObject
+        val jwk = decoded.protectedHeader[JwtHeaderParams.JSON_WEB_KEY] as? JsonObject
             ?: throw ClientRequestException("DPoP proof is missing ${JwtHeaderParams.JSON_WEB_KEY} header")
         jwk.stringValue(JwtHeaderParams.ALGORITHM)?.let { jwkAlgorithm ->
             ensureClientInput(jwkAlgorithm == algorithm) { "DPoP JWK algorithm does not match the proof algorithm" }
