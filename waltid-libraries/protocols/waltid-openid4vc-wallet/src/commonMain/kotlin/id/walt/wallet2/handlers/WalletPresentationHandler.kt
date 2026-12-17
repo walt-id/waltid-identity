@@ -415,6 +415,8 @@ object WalletPresentationHandler {
              * key so that the request was validated against the key that actually signs the response.
              */
             val keyId: String,
+            /** Keep the validated profile capability with the reviewed request across wallet reopen. */
+            val transactionDataTypes: Set<String> = emptySet(),
         ) : PreviewedPresentation {
             internal val paymentConsent = RetainedPaymentConsent()
         }
@@ -434,6 +436,7 @@ object WalletPresentationHandler {
     private data class PreviewedDcApiRequest(
         val request: ResolvedDcApiRequest,
         val allowedCredentialIds: Set<String>,
+        val transactionDataTypes: Set<String>,
     ) {
         val paymentConsent = RetainedPaymentConsent()
     }
@@ -928,6 +931,7 @@ object WalletPresentationHandler {
                 requestUrl = request.requestUrl,
                 resolvedAuthorizationRequest = resolvedAuthorizationRequest,
                 keyId = executionKey().keyId,
+                transactionDataTypes = transactionDataTypeRegistry.types.toSet(),
             ),
         )
         return PreviewPresentationResult.Ready(
@@ -1094,6 +1098,7 @@ object WalletPresentationHandler {
             wallet = wallet,
             request = resolvedRequest,
             allowedCredentialIds = credentialOptions.mapTo(mutableSetOf()) { it.credentialId },
+            transactionDataTypes = transactionDataTypeRegistry.types.toSet(),
         )
 
         return PreviewDcApiPresentationResult(
@@ -1301,7 +1306,7 @@ object WalletPresentationHandler {
                     selected.matches
                 },
                 runPolicies = request.runPolicies,
-                transactionDataTypeRegistry = transactionDataTypeRegistry,
+                transactionDataTypeRegistry = TransactionDataTypeRegistry(transactionDataTypeRegistry.types + ready.transactionDataTypes),
                 scaAuthorizer = scaAuthorizer,
             )
 
@@ -1547,7 +1552,7 @@ object WalletPresentationHandler {
                 holderDid = holders.did,
                 request = resolvedRequest,
                 selectCredentialsForQuery = selectCredentialsForQuery,
-                transactionDataTypeRegistry = transactionDataTypeRegistry,
+                transactionDataTypeRegistry = TransactionDataTypeRegistry(transactionDataTypeRegistry.types + previewedRequest.transactionDataTypes),
                 scaAuthorizer = scaAuthorizer?.let { authorizer ->
                     authorizer.forKey(holderKey)
                 },
@@ -2357,7 +2362,8 @@ object WalletPresentationHandler {
         wallet: Wallet,
         request: ResolvedDcApiRequest,
         allowedCredentialIds: Set<String>,
-    ): String = previewedDcApiRequests.create(wallet.id, PreviewedDcApiRequest(request, allowedCredentialIds))
+        transactionDataTypes: Set<String>,
+    ): String = previewedDcApiRequests.create(wallet.id, PreviewedDcApiRequest(request, allowedCredentialIds, transactionDataTypes))
 
     internal fun DcqlMatcher.DcqlMatchResult.toPresentationDisclosures(): List<PresentationDisclosure> {
         val plan = originalQuery.claimSelectionPlan()
