@@ -7,6 +7,14 @@ OUTCOMES = ("passed", "failed", "blocked", "skipped", "warning", "review")
 
 
 def summarize(directory):
+    provenance = directory / "provenance.json"
+    sources = []
+    if provenance.exists():
+        sources = ["## Source revisions", ""]
+        for name, state in json.loads(provenance.read_text()).items():
+            status = f"dirty, changes SHA-256 `{state['changesSha256']}`" if state["dirty"] else "clean"
+            sources.append(f"* {name} `{state['commit']}` — {status}")
+        sources.append("")
     rows = []
     issues = []
     coverage = []
@@ -45,7 +53,7 @@ def summarize(directory):
         coverage = ["## Missing certification coverage", "", *coverage, ""]
     (directory / "summary.md").write_text("\n".join(["# Local HAIP issuer conformance evidence", "",
         "Counts use one outcome per suite-offered module and variant in each proof plan. "
-        "Log findings are listed separately below.", "", *table, "", *coverage, "## Module evidence", "", *issues, ""]))
+        "Log findings are listed separately below.", "", *table, "", *coverage, *sources, "## Module evidence", "", *issues, ""]))
 
 
 if __name__ == "__main__":

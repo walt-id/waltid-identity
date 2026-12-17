@@ -31,8 +31,7 @@ mkdir -p build/reports/haip-issuer
 run=$(mktemp -d "$runner/build/reports/haip-issuer/run-XXXXXXXX")
 echo "Local evidence: $run"
 export HAIP_ISSUER_REPORT_DIR="$run"
-git -C "$runner" rev-parse HEAD > "$run/issuer.sha"
-git -C "$unified" rev-parse HEAD > "$run/unified.sha"
+python3 "$runner/haip_issuer_provenance.py" "$run" "$(git -C "$runner" rev-parse --show-toplevel)" "$unified" "$suite"
 mongo=$(docker run --detach --rm --publish 127.0.0.1::27017 mongo:6.0.28)
 pids=()
 cleanup() {

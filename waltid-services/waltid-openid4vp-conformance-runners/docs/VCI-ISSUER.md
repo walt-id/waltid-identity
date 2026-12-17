@@ -1236,6 +1236,19 @@ metadata omit batch support. The supplied fixture configures a batch size of ten
 so each plan must include a passing batch test. Any other skip fails the run.
 Terminal warnings, reviews, failures and blocked cases also fail this strict check.
 Intermediate log findings remain visible alongside the final verdict.
+An unreadable log blocks a pass or skip. Failures, warnings and reviews retain
+their verdict and original detail, with a separate `evidenceError`. Each plan
+saves `coverageProblems` before execution, so a regenerated summary identifies
+missing variants even if duplicate cases keep the offered count unchanged.
+
+The launcher writes `provenance.json` alongside `issuer.sha` and `unified.sha`.
+The summary shows each checkout's commit and clean or dirty state at launch.
+Dirty issuer and unified builds are allowed for development. Their SHA-256
+fingerprints cover staged, unstaged and non-ignored untracked changes without
+saving file names or contents in the provenance record. The unified checkout
+excludes the separately checked out repositories. A fingerprint identifies
+changes but cannot restore them. Commit local changes before collecting evidence
+that others can reproduce from the recorded revisions. The suite must be clean.
 
 Each invocation prints a fresh directory under `build/reports/haip-issuer/`.
 It contains the reported suite build, source revisions, metadata, complete plan
