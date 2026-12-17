@@ -13,7 +13,9 @@ transaction-code retention, stale-consent rejection, correlated callbacks and no
 
 ## Compare
 
-Run from the identity repository. Android uses Robolectric API 35 at mdpi; Compose iOS uses a 393×852 headless Skia surface. SwiftUI uses a hosted iPhone 13 layout at scale 3 on an iPhone 17 simulator running iOS 27.0. CI uses Xcode 27.2 (27B52); local comparisons accept Xcode 27.x minor, patch and build updates. The snapshot viewport does not replace the host hardware's safe areas, so the runner rejects other simulator models for SwiftUI. Choose a test-owned simulator. Do not reuse baselines on another runtime or native simulator model without an explicit environment review.
+This experiment compares iOS 27.2 output against the existing iOS 27.0 references. The `ios27_0` suffix on SwiftUI snapshots identifies the original references.
+
+Run from the identity repository. Android uses Robolectric API 35 at mdpi; Compose iOS uses a 393×852 headless Skia surface. SwiftUI uses a hosted iPhone 13 layout at scale 3 on an iPhone 17 simulator running iOS 27.2. CI uses Xcode 27.2 (27B52); local comparisons accept Xcode 27.x minor, patch and build updates. The snapshot viewport does not replace the host hardware's safe areas, so the runner rejects other simulator models for SwiftUI. Choose a test-owned simulator. Do not reuse baselines on another runtime or native simulator model without an explicit environment review.
 
 The existing build workflow runs reporting contracts on Linux and selects complete renderer comparisons through its platform eligibility rules. Android comparisons run on Linux. Compose iOS comparisons share the Kotlin simulator job's compilation cache; SwiftUI comparisons reuse the consumer job's verified release WalletCore artifact and native build directory. Native comparisons run serially on one test-owned simulator. Functional suites keep their own selection. Drafts can use `ci:visual` for comparisons alone; `ci:mobile` and `ci:macos` retain their wider gates. Forks require maintainer dispatch. Path selection chooses renderers, never a subset of their catalogue cells.
 
@@ -40,7 +42,7 @@ unified checkout. Its `waltid-identity` directory must resolve to this exact Ide
 the runner rejects another source tree. Record the companion revisions with the local evidence.
 
 The existing platform jobs retain the gallery, JUnit results, timings and differences as job
-artifacts. CI Apple comparisons require **Xcode 27.2 (27B52) and iOS 27.0**; SwiftUI also uses
+artifacts. CI Apple comparisons require **Xcode 27.2 (27B52) and iOS 27.2**; SwiftUI also uses
 **XcodeBuildMCP 2.7.0**. Android and browser comparisons run on Linux;
 all fixture clocks use UTC, and the native nearby receipt pins its locale's 24-hour cycle independently
 of the simulator's user preference. Its [official `xcode-27` runner](https://github.com/actions/runner-images/issues/14404)

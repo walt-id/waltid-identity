@@ -72,7 +72,7 @@ class DemoRecoveryTest(unittest.TestCase):
                 patch.object(subprocess, "check_output", self.output), patch.object(subprocess, "run", self.execute), \
                 patch("mobile_payment_profiles.build_opener") as opener:
             opener.return_value.open.return_value = io.BytesIO(b'[{"type":"example"}]')
-            result = runner.run_demo(demo, "iPhone 17", "27.0", self.args)
+            result = runner.run_demo(demo, "iPhone 17", "27.2", self.args)
             opener.return_value.open.assert_called_once()
             return result
 

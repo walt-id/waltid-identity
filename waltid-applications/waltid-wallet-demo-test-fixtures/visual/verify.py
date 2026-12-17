@@ -14,7 +14,7 @@ import report
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 UI = ":waltid-applications:waltid-wallet-demo-compose:sharedUI"
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 NATIVE_DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 
 
@@ -36,14 +36,14 @@ def check_apple_environment(simulator, native):
     devices = json.loads(checked_output("xcrun", "simctl", "list", "devices", "available", "--json"))
     device = next((device for device in devices["devices"].get(RUNTIME, []) if device["udid"] == simulator), None)
     if device is None:
-        raise SystemExit("Choose an available, test-owned iOS 27.0 simulator with --simulator. No latest-runtime fallback is allowed.")
+        raise SystemExit("Choose an available, test-owned iOS 27.2 simulator with --simulator. No latest-runtime fallback is allowed.")
     if native and device.get("deviceTypeIdentifier") != NATIVE_DEVICE:
-        raise SystemExit("SwiftUI baselines require an iPhone 17 simulator on iOS 27.0; other hardware changes hosted safe areas.")
+        raise SystemExit("SwiftUI baselines require an iPhone 17 simulator on iOS 27.2; other hardware changes hosted safe areas.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--simulator", help="Test-owned iOS 27.0 simulator UUID; SwiftUI requires iPhone 17 hardware")
+    parser.add_argument("--simulator", help="Test-owned iOS 27.2 simulator UUID; SwiftUI requires iPhone 17 hardware")
     parser.add_argument("--renderers", nargs="+", choices=["android", "compose-ios", "swiftui"],
                         default=["android", "compose-ios", "swiftui"])
     parser.add_argument("--output", type=Path, default=ROOT / "build/reports/wallet-visual")

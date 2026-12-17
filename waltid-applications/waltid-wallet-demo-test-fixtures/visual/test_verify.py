@@ -128,7 +128,7 @@ class AppleEnvironmentTests(unittest.TestCase):
 
     def test_a_different_runtime_is_rejected(self):
         with patch.object(verify, "checked_output", side_effect=self.output), \
-             self.assertRaisesRegex(SystemExit, "iOS 27.0"):
+             self.assertRaisesRegex(SystemExit, r"iOS 27\.2"):
             verify.check_apple_environment("other-runtime-simulator", native=True)
 
 
