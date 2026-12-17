@@ -53,6 +53,10 @@ class RegistrationStatusSignerTest {
         assertEquals(null, checkRegistrationStatuses(listOf(registration, registration), { null }, clock))
         assertEquals(deadline + 60.seconds,
             checkRegistrationStatuses(listOf(registration, registration), { deadline + 60.seconds }, clock))
+        var mixed = 0
+        assertEquals(null, checkRegistrationStatuses(listOf(registration, registration), {
+            if (++mixed == 1) deadline + 60.seconds else null
+        }, clock))
     }
 
     @Test
