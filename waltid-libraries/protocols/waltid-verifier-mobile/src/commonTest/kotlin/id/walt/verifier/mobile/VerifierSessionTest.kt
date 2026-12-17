@@ -14,9 +14,11 @@ import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
 import id.walt.mdoc.objects.session.SessionData
 import id.walt.mdoc.objects.session.SessionEstablishment
 import id.walt.mdoc.proximity.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
@@ -41,8 +43,41 @@ class VerifierSessionTest {
         emptyList(), Engagement.QR,
     )
 
+    private enum class Termination(val walletStatus: UInt) {
+        BY_HOLDER(10u),
+        BY_READER(10u),
+        WRITE_FAILURE(12u),
+        TRANSPORT_TIMEOUT(11u),
+        STALLED_WRITE(12u),
+        CANCEL_DURING_WRITE(10u),
+    }
+
+    private class ReaderConnection(
+        private val connection: ProximityConnection,
+        private val termination: Termination,
+    ) : ProximityConnection by connection {
+        val attempted = CompletableDeferred<SessionData>()
+        private var established = false
+
+        override suspend fun send(message: ByteString) {
+            if (!established) {
+                established = true
+                return connection.send(message)
+            }
+            attempted.complete(coseCompliantCbor.decodeFromByteArray<SessionData>(message.toByteArray()))
+            when (termination) {
+                Termination.WRITE_FAILURE -> throw ProximityException(
+                    ProximityError.Transport("peer_disconnected", "Holder disconnected")
+                )
+                Termination.TRANSPORT_TIMEOUT -> withTimeout(0L) { awaitCancellation() }
+                Termination.STALLED_WRITE, Termination.CANCEL_DURING_WRITE -> awaitCancellation()
+                else -> connection.send(message)
+            }
+        }
+    }
+
     @Test
-    fun encryptedHolderErrorReachesSdkWithAndWithoutSessionTermination() = runTest {
+    fun encryptedHolderErrorSurvivesBestEffortTermination() = runTest {
         withContext(Dispatchers.Default) {
             val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
             try {
@@ -55,9 +90,10 @@ class VerifierSessionTest {
                     EngagementContext(profile, 1_048_576, MdocEngagementMode.Qr),
                     MdocSessionCapabilities.forSession(profile, key, emptySet()),
                 ).engagement.encodedCopy()
-                for (terminated in listOf(false, true)) {
+                for (termination in Termination.entries) {
                     val loop = FakeProximityLoopback.create()
-                    val verifier = MobileVerifier(TestRadio(loop.reader))
+                    val reader = ReaderConnection(loop.reader, termination)
+                    val verifier = MobileVerifier(TestRadio(reader))
                     try {
                         val session = verifier.startProximityVerification(request)
                         session.state.first { it.phase == VerificationPhase.AWAITING_ENGAGEMENT }
@@ -66,11 +102,23 @@ class VerifierSessionTest {
                         val transcript = MdocSessionHandover.Qr.createTranscript(ByteString(exact), ByteString(first.eReaderKey.serialized))
                         val cipher = MdocSessionCipher.establishForHolder(key, first.eReaderKey.value, MdocCryptoHelper.buildSessionTranscriptBytes(transcript))
                         try {
-                            val response = coseCompliantCbor.encodeToByteArray(DeviceResponse(version = "1.0", status = 10u))
-                            loop.holder.send(ByteString(coseCompliantCbor.encodeToByteArray(SessionData(cipher.encrypt(response), if (terminated) 20u else null))))
+                            val response = coseCompliantCbor.encodeToByteArray(DeviceResponse(version = "1.0", status = termination.walletStatus))
+                            val status = if (termination == Termination.BY_HOLDER) 20u else null
+                            loop.holder.send(ByteString(coseCompliantCbor.encodeToByteArray(SessionData(cipher.encrypt(response), status))))
+                            if (termination == Termination.CANCEL_DURING_WRITE) {
+                                assertEquals(20u, reader.attempted.await().status)
+                                session.close()
+                                assertEquals(VerificationPhase.CANCELLED, session.state.value.phase)
+                                continue
+                            }
                             val state = session.state.first { it.phase == VerificationPhase.FAILED }
-                            assertEquals(VerificationFailure.PEER_RESPONSE, state.failure)
-                            assertEquals("Wallet returned DeviceResponse status 10", state.message)
+                            if (termination == Termination.BY_HOLDER) {
+                                assertFalse(reader.attempted.isCompleted)
+                            } else {
+                                assertEquals(20u, reader.attempted.getCompleted().status)
+                            }
+                            assertEquals(VerificationFailure.PEER_RESPONSE, state.failure, termination.name)
+                            assertEquals("Wallet returned DeviceResponse status ${termination.walletStatus}", state.message)
                             assertNull(state.result)
                         } finally { cipher.close() }
                     } finally { verifier.close() }

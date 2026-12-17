@@ -140,6 +140,7 @@ class MdocReaderProtocolEngine(
         )
         var terminate = true
         var status = SessionStatusCode.CBOR_DECODING_ERROR
+        var peerError = false
         try {
             val message = wire("Invalid SessionData") {
                 limits.requireSessionMessage(bytes)
@@ -170,12 +171,20 @@ class MdocReaderProtocolEngine(
                 }
             }
             status = SessionStatusCode.SESSION_TERMINATION
-            if (response.status != 0u) throw ReaderResponseException(response.status)
+            peerError = response.status != 0u
+            if (peerError) throw ReaderResponseException(response.status)
             return response
         } finally {
             if (terminate) {
-                withTimeout(timeouts.gracefulTermination) {
-                    connection.send(ByteString(coseCompliantCbor.encodeToByteArray(SessionData(status = status.code))))
+                val reply = ByteString(coseCompliantCbor.encodeToByteArray(SessionData(status = status.code)))
+                try {
+                    withTimeout(timeouts.gracefulTermination) { connection.send(reply) }
+                } catch (failure: Exception) {
+                    if (!peerError) throw failure
+                    if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                    // A write failure or local timeout cannot replace the decoded wallet error.
+                    // Cancellation of the enclosing session still takes precedence.
+                    currentCoroutineContext().ensureActive()
                 }
             }
         }
