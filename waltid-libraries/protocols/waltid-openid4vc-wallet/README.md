@@ -425,6 +425,13 @@ It cannot prove the token’s origin.
 
 `ResolveOfferResult` retains its released shape. Callers needing the batch limit use `resolveOfferDetailed` and read `resolvedIssuerMetadata.metadata.batchCredentialIssuance?.batchSize`; the metadata is already resolved. The REST `/resolve-offer/batch` response wraps the existing offer details with this limit.
 
+For isolated pre-authorized redemption, pass the exact `authorizationServerIssuer` when known,
+alongside `credentialIssuer` and `tokenEndpoint`. Wallet2 checks only that declared server, its
+grant support and endpoint. Without the selector, metadata-assisted redemption must establish
+unique endpoint ownership. A raw caller-managed request without discovery remains available.
+A selector states the caller's choice. Only a retained offer proves what the wallet reviewed.
+Check support before using the field with an older deployment that may ignore unknown fields.
+
 `requestToken` and `exchangeCode` retain the released three-field `RequestTokenResult` (`accessToken`, `expiresIn`, `tokenType`). Isolated batch callers use `requestTokenDetailed` and `exchangeCodeDetailed` to retain granted `authorizationDetails` and `scope`. Both delegate to the same token exchange implementation. REST adapters expose the detailed result at `credentials/receive/request-token/batch` and `credentials/receive/exchange-code/batch`; each code is redeemed once through the chosen contract.
 
 `ReceiveAuthorizedCredentialRequest` and `receiveCredentialAuthCode` retain the released required single configuration. Batch continuation uses `ReceiveAuthorizedCredentialsRequest` with a required, non-empty `credentials` list and `receiveCredentialsAuthCode` (or its typed streaming counterpart, `receiveCredentialsAuthCodeFlow`). REST adapters expose this at `credentials/receive/authorized/batch`; the original `authorized` endpoint accepts the released single-target body. Both normalize into the shared target executor, validating caller-supplied credential and nonce endpoints before code redemption.

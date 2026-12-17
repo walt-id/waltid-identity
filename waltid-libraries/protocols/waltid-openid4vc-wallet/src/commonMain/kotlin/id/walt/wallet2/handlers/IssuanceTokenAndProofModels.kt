@@ -20,6 +20,7 @@ import kotlinx.serialization.encoding.Encoder
  *
  * @constructor Supply the server endpoint and grant from the same offer. Preserve a separately entered transaction code as text.
  */
+@OptIn(ExperimentalVersionOverloading::class)
 @Serializable
 data class RequestTokenRequest(
     /** Authorization server endpoint for redeeming the grant. */
@@ -44,6 +45,11 @@ data class RequestTokenRequest(
     val authorizationDetails: List<AuthorizationDetail>? = null,
     /** Explicit OAuth scope for the token request. Use only one selection mechanism. */
     val scope: String? = null,
+    /** Exact authorization server issuer selected by the caller. Requires [credentialIssuer].
+     * This narrows discovery and never serves as evidence of a previous wallet review. */
+    @IntroducedAt("2")
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val authorizationServerIssuer: String? = null,
 ) {
     /** Retains the released constructor contract. */
     constructor(
@@ -74,9 +80,13 @@ data class RequestTokenRequest(
         tokenEndpoint, preAuthorizedCode, credentialIssuer, txCode, clientId, redirectUri, tokenRequestHeaders,
         anonymousPreAuthorizedCode, credentialConfigurationIds = this.credentialConfigurationIds,
         authorizationDetails = this.authorizationDetails, scope = this.scope,
+        authorizationServerIssuer = this.authorizationServerIssuer,
     )
 
     init {
+        if (authorizationServerIssuer != null && (authorizationServerIssuer.isBlank() || credentialIssuer.isNullOrBlank())) {
+            throw id.walt.errors.ClientRequestException("Supply both credentialIssuer and authorizationServerIssuer for a selected server")
+        }
         require(authorizationDetails == null || scope == null) { "Use authorizationDetails or scope, not both" }
         if (credentialConfigurationIds != null) {
             require(credentialConfigurationIds.isNotEmpty() && !credentialIssuer.isNullOrBlank()) {

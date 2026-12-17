@@ -652,7 +652,18 @@ object WalletIssuanceHandler {
             request = request,
             tokenAttestation = null,
             anonymousPreAuthorizedCode = request.anonymousPreAuthorizedCode,
+            resolution = if (request.credentialConfigurationIds != null || request.authorizationServerIssuer != null) {
+                request.resolveTokenMetadata(httpClient)
+            } else null,
         )
+    }
+
+    private suspend fun RequestTokenRequest.resolveTokenMetadata(
+        httpClient: HttpClient,
+    ): Pair<CredentialIssuerMetadata, ResolvedAuthorizationServerMetadata> {
+        val resolver = IssuerMetadataResolver(httpClient)
+        val issuer = resolver.resolveCredentialIssuerMetadata(requireNotNull(credentialIssuer)).metadata
+        return issuer to resolver.resolveTokenServer(issuer, tokenEndpoint.toString(), authorizationServerIssuer)
     }
 
     /** Exchanges the grant with wallet-assisted authentication. Use the returned authorization details to constrain later requests. */
@@ -664,13 +675,15 @@ object WalletIssuanceHandler {
         onAttestationObtained: suspend () -> Unit = {},
     ): RequestTokenDetailedResult {
         val manualAttestation = parseManualClientAttestationHeaders(request.tokenRequestHeaders)
-        val credentialIssuer = request.credentialIssuer?.takeIf { it.isNotBlank() }
-        val asResolution = credentialIssuer?.let {
-            val metadataResolver = IssuerMetadataResolver(httpClient)
-            val issuerMetadata = metadataResolver.resolveCredentialIssuerMetadata(it).metadata
-            issuerMetadata to metadataResolver.resolveTokenServer(issuerMetadata, request.tokenEndpoint.toString())
-        }
+        val asResolution = if (request.credentialIssuer.isNullOrBlank()) null else request.resolveTokenMetadata(httpClient)
         val asMetadata = asResolution?.second?.metadata
+        val manualProofs = request.tokenRequestHeaders.filterKeys { it.equals("DPoP", ignoreCase = true) }.values
+        if (manualProofs.size > 1) throw ClientRequestException("Use one DPoP proof")
+        val binding = if (asMetadata != null && manualProofs.isNotEmpty()) {
+            val key = wallet.verifyTokenSender(manualProofs.single(), asMetadata, bound = null)
+            IssuanceBinding.Sender(asResolution.first.credentialIssuer, asMetadata.issuer, key.issuanceSender(),
+                requireNotNull(usableDpopAlgorithms(asMetadata, key)) { "DPoP sender cannot sign a supported algorithm" })
+        } else null
         val tokenAttestation = asMetadata?.takeIf { manualAttestation == null }?.let {
             clientAttestationForRequest(
                 wallet = wallet,
@@ -692,13 +705,17 @@ object WalletIssuanceHandler {
                             request.tokenRequestHeaders.isEmpty() &&
                             tokenAttestation == null)
 
-        return requestTokenDetailed(
+        val result = requestTokenDetailed(
             request = request,
             tokenAttestation = tokenAttestation,
             anonymousPreAuthorizedCode = anonymousPreAuthorizedCode,
             httpClient = httpClient,
             resolution = asResolution,
         )
+        if (binding != null && result.tokenType.equals("DPoP", ignoreCase = true)) {
+            wallet.authorizationBindings().rememberSender(result, binding)
+        }
+        return result
     }
 
     private suspend fun requestTokenDetailed(
@@ -714,10 +731,7 @@ object WalletIssuanceHandler {
             redirectUris = listOf(request.redirectUri.toString())
         )
         val authorizationParameters = request.credentialConfigurationIds?.let { configurationIds ->
-            val (issuer, server) = resolution ?: IssuerMetadataResolver(httpClient).let { resolver ->
-                val issuer = resolver.resolveCredentialIssuerMetadata(requireNotNull(request.credentialIssuer)).metadata
-                issuer to resolver.resolveTokenServer(issuer, request.tokenEndpoint.toString())
-            }
+            val (issuer, server) = requireNotNull(resolution)
             CredentialRequestBuilder.preAuthorizedTokenParameters(issuer, configurationIds, server.metadata)
         } ?: buildMap {
             request.authorizationDetails?.let { put("authorization_details", lenientJson.encodeToString(it)) }

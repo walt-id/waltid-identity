@@ -4,6 +4,9 @@ import com.sun.net.httpserver.HttpServer
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.server.models.ResolveBatchOfferResponse
 import id.walt.wallet2.server.models.ResolveOfferDetailedResponse
+import id.walt.openid4vci.requests.authorization.AuthorizationDetail
+import id.walt.wallet2.handlers.RequestTokenRequest
+import id.walt.wallet2.handlers.WalletIssuanceHandler
 import id.walt.wallet2.handlers.RequestTokenDetailedResult
 import id.walt.wallet2.handlers.RequestTokenResult
 import id.walt.wallet2.server.handlers.Wallet2RouteHandler.registerWallet2Routes
@@ -126,6 +129,103 @@ class WalletTokenRoutesTest {
             }
         } finally {
             issuer.stop(0)
+        }
+    }
+
+    @Test
+    fun selectedPreAuthorizedServerIsValidatedWithoutConsultingAnUnrelatedServer() = testApplication {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val issuer = "http://127.0.0.1:${server.address.port}"
+        val selected = "$issuer/b"
+        val token = Url("$issuer/token")
+        val unrelated = AtomicInteger()
+        val forms = java.util.concurrent.CopyOnWriteArrayList<Parameters>()
+        val mode = java.util.concurrent.atomic.AtomicReference("unavailable-a")
+        server.createContext("/") { exchange ->
+            val scenario = mode.get()
+            val path = exchange.requestURI.path
+            var status = 200
+            val body = when {
+                path == "/.well-known/openid-credential-issuer" -> """{
+                    "credential_issuer":"$issuer","credential_endpoint":"$issuer/credential",
+                    "authorization_servers":["$issuer/a","$selected"],
+                    "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity","scope":"identity"}}}"""
+                path.startsWith("/.well-known/") -> {
+                    val first = path.endsWith("/a")
+                    if (first) unrelated.incrementAndGet()
+                    if (scenario == "unavailable-${path.last()}") status = 503
+                    val owner = if (first || scenario == "wrong-issuer") "$issuer/a" else selected
+                    val endpoint = if (scenario == "moved") "$issuer/changed" else token.toString()
+                    val grant = if (scenario == "wrong-grant") "authorization_code" else "urn:ietf:params:oauth:grant-type:pre-authorized_code"
+                    """{"issuer":"$owner","token_endpoint":"$endpoint","response_types_supported":["code"],
+                        "grant_types_supported":["$grant"]}"""
+                }
+                path == "/token" -> {
+                    forms += parseQueryString(exchange.requestBody.use { it.readBytes().decodeToString() })
+                    """{"access_token":"access","token_type":"Bearer"}"""
+                }
+                else -> { status = 404; "{}" }
+            }.encodeToByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(status, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val wallet = Wallet("selection")
+            val wallets = InMemoryWalletStore().also { it.saveWallet(wallet) }
+            val resolver = object : WalletResolver {
+                override val publicBaseUrl = Url("https://wallet.example")
+                override val walletStore = wallets
+            }
+            application {
+                install(ContentNegotiation) { json() }
+                routing { registerWallet2Routes(resolver) }
+            }
+            val request = RequestTokenRequest(token, "grant", issuer, authorizationServerIssuer = selected)
+            val defaults = Json { encodeDefaults = true }
+            val legacy = request.copy(authorizationServerIssuer = null)
+            assertFalse("authorizationServerIssuer" in defaults.encodeToString(legacy))
+            assertEquals(selected, request.copy(clientId = "attested").authorizationServerIssuer)
+            assertFailsWith<IllegalArgumentException> { request.copy(authorizationServerIssuer = " ") }
+            assertFailsWith<IllegalArgumentException> { request.copy(credentialIssuer = null) }
+
+            for (batch in listOf(false, true)) {
+                val suffix = if (batch) "/batch" else ""
+                val response = client.post("/wallet/selection/credentials/receive/request-token$suffix") {
+                    contentType(ContentType.Application.Json)
+                    setBody(defaults.encodeToString(request.copy(credentialConfigurationIds = listOf("identity"))))
+                }
+                assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+                assertEquals("identity", forms.last()["scope"])
+            }
+            assertEquals("access", WalletIssuanceHandler.requestToken(request.copy(scope = "manual")).accessToken)
+            assertEquals("manual", forms.last()["scope"])
+            mode.set("shared")
+            val details = listOf(AuthorizationDetail("openid_credential", "identity"))
+            assertEquals("access", WalletIssuanceHandler.requestTokenDetailed(wallet, request.copy(authorizationDetails = details)).accessToken)
+            assertEquals("identity", Json.decodeFromString<List<AuthorizationDetail>>(
+                assertNotNull(forms.last()["authorization_details"])).single().credentialConfigurationId)
+            assertTrue(forms.all { "authorizationServerIssuer" !in it && "authorization_server" !in it })
+            assertEquals(4, forms.size)
+            assertEquals(0, unrelated.get())
+            assertFailsWith<IllegalArgumentException> {
+                WalletIssuanceHandler.requestToken(wallet, request.copy(authorizationServerIssuer = "$issuer/unlisted"))
+            }
+            for (failure in listOf("wrong-issuer", "unavailable-b", "moved", "wrong-grant")) {
+                mode.set(failure)
+                assertFails { WalletIssuanceHandler.requestToken(wallet, request) }
+                assertFails { WalletIssuanceHandler.requestTokenDetailed(request) }
+            }
+            assertEquals(0, unrelated.get())
+            mode.set("shared")
+            assertFailsWith<IllegalArgumentException> { WalletIssuanceHandler.requestToken(wallet, legacy) }
+            mode.set("unavailable-a")
+            assertFails { WalletIssuanceHandler.requestToken(wallet, legacy) }
+            assertTrue(unrelated.get() > 0)
+            assertEquals(4, forms.size)
+        } finally {
+            server.stop(0)
         }
     }
 }

@@ -994,6 +994,7 @@ object Wallet2RouteHandler {
                 post("/request-token${if (batch) "/batch" else ""}", {
                     summary = if (batch) "Batch: token and granted authorization details" else "Isolated: exchange pre-authorized code for access token"
                     description = "Supply credentialIssuer and credentialConfigurationIds to select authorization_details or scopes automatically from metadata. " +
+                        "If known, supply authorizationServerIssuer with credentialIssuer to check only that declared server and its token endpoint. " +
                         MANUAL_TOKEN_ATTESTATION_DESCRIPTION
                     request { pathParameter<String>("walletId"); body<RequestTokenRequest> {
                         example("Automatic authorization for selected configurations") { value = Wallet2RequestExamples.REQUEST_TOKEN_AUTOMATIC }

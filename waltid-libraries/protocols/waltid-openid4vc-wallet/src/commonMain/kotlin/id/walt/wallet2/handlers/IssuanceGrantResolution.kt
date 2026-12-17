@@ -139,8 +139,19 @@ internal suspend fun IssuerMetadataResolver.resolveDeclaredServer(server: String
 internal suspend fun IssuerMetadataResolver.resolveTokenServer(
     issuer: CredentialIssuerMetadata,
     tokenEndpoint: String,
+    selected: String? = null,
 ): ResolvedAuthorizationServerMetadata {
-    val matches = issuer.authorizationServerIssuers().distinct().map { resolveDeclaredServer(it) }
+    val declared = issuer.authorizationServerIssuers().distinct()
+    if (selected != null) {
+        if (selected !in declared) throw ClientRequestException("Selected authorization server is not declared by the credential issuer")
+        val resolution = resolveDeclaredServer(selected)
+        if (resolution.metadata.tokenEndpoint != tokenEndpoint ||
+            resolution.metadata.grantTypesSupported?.contains(GrantType.PreAuthorizedCode.value) == false) {
+            throw ClientRequestException("Selected authorization server does not support this endpoint and pre-authorized grant")
+        }
+        return resolution
+    }
+    val matches = declared.map { resolveDeclaredServer(it) }
         .filter { it.metadata.tokenEndpoint == tokenEndpoint }
     require(matches.size <= 1) { "Several authorization servers share this token endpoint. Use a retained issuance session." }
     return matches.singleOrNull() ?: error("Token endpoint does not match any declared authorization server")

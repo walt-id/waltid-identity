@@ -193,6 +193,11 @@ once with `exchange-code` or `authorized`, including their batch forms. Missing,
 or expired launches require a fresh authorization. Independent callers must exchange
 directly with the original server. See [migration and DPoP collection](../waltid-openid4vc-wallet/README.md#authorization-url-contracts).
 
+For both `request-token` routes, supply `authorizationServerIssuer` with `credentialIssuer`
+and the exact token endpoint to select a declared server. Wallet2 checks that server alone.
+Omitting the field keeps the existing endpoint ownership checks. Confirm the deployment
+supports the field before relying on it. It is never forwarded to the token endpoint.
+
 The isolated `request-token` and `exchange-code` routes retain their released three-field token result. Append `/batch` to either route to receive granted `authorizationDetails` and `scope` as well. The same wallet ownership checks apply to both contracts; choose one route before redeeming the code.
 
 Swagger includes ordered single, batch, multi-configuration, and authorization

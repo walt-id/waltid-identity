@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
  *
  * @constructor Supply one offer source and the registered client settings.
  */
+@OptIn(ExperimentalVersionOverloading::class)
 @Serializable
 data class GenerateAuthorizationUrlRequest(
     /** Credential offer URL, possibly containing a redeemable code. Leave absent for inline input. */
@@ -33,6 +34,7 @@ data class GenerateAuthorizationUrlRequest(
      */
     val useScope: Boolean = false,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    @IntroducedAt("2")
     val useDpop: Boolean = false,
 ) : CredentialOfferSource {
     init {
@@ -66,6 +68,7 @@ data class GenerateAuthorizationUrlResult(
  *
  * @constructor Supply one offer source, or an issuer and distinct configuration IDs.
  */
+@OptIn(ExperimentalVersionOverloading::class)
 @Serializable
 data class GenerateBatchAuthorizationUrlRequest(
     /** Wallet-initiated issuance without an offer. Mutually exclusive with offerUrl/offerJson. */
@@ -83,6 +86,7 @@ data class GenerateBatchAuthorizationUrlRequest(
     /** Wallet completion requires S256 PKCE. Use the original verifier on this wallet. */
     val usePkce: Boolean = true,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    @IntroducedAt("2")
     val useDpop: Boolean = false,
 ) : CredentialOfferSource {
     init {
