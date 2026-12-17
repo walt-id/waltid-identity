@@ -255,7 +255,7 @@ fun JsonElement.withoutBulkValues(
             put("type", "string")
             put("length", content.length)
             put("truncated", true)
-            put("prefix", content.take(maxText))
+            put("prefix", content.take(maxText).trimEnd { it.isHighSurrogate() })
         } else this
 
     is JsonArray ->

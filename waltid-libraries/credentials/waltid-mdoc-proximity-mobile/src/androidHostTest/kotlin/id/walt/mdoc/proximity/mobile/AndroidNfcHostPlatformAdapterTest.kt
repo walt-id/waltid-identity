@@ -145,6 +145,29 @@ class AndroidNfcHostPlatformAdapterTest {
     }
 
     @Test
+    fun immediateRestartReplacesTemporaryPreferenceEvenWhenAndroidReportsAllAidsRouted() = runTest {
+        val previous = RecordingRoute()
+        val next = RecordingRoute()
+        assertTrue(AndroidNfcForegroundRouteRegistry.acquire(-1, previous))
+        try {
+            val ready = assertIs<NfcHostPreparation.Ready>(
+                adapter(AndroidNfcHostSystemState.Ready(allApplicationsRouted = true)) { next }.prepare(router(), this),
+            )
+            try {
+                AndroidNfcForegroundRouteRegistry.release(-1)
+                assertEquals(1, next.enableCalls)
+                assertEquals(0, previous.disableCalls)
+                assertEquals(0, next.disableCalls)
+            } finally {
+                ready.session.close(ProximityCloseReason.CANCELLED)
+            }
+            assertEquals(1, next.disableCalls)
+        } finally {
+            AndroidNfcForegroundRouteRegistry.release(-1)
+        }
+    }
+
+    @Test
     fun staleForegroundRouteReleaseCannotDisableANewerGeneration() = runTest {
         val first = RecordingRoute()
         val second = RecordingRoute()

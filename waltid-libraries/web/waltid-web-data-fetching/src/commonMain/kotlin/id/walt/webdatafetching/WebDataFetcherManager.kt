@@ -16,6 +16,12 @@ object WebDataFetcherManager {
         if (instanceDefaultConfiguration != null) result = result.mergeWith(instanceDefaultConfiguration)
         val perIdConfig = fetcherConfigurations[id]
         if (perIdConfig != null) result = result.mergeWith(perIdConfig)
+        // A policy decision belongs to the configured provider. Preserve its non-2xx response and
+        // keep the verifier session header at that destination even when general redirects are enabled.
+        if (id == WebDataFetcherId.WEBHOOK_POLICY2.name) return result.copy(
+            request = result.request?.copy(expectSuccess = false),
+            engine = result.engine?.copy(followRedirects = false),
+        )
         // A reviewed wallet response discloses data to one destination. General fetch settings
         // must not resend it, log it, change the HTTP method or hide the receiver's status.
         if (id == WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN.name) {

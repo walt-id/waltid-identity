@@ -107,7 +107,7 @@ class WebDataFetcher private constructor(
             throw DataFetchingException("Could not send request to: $url (${ex.message ?: "unknown error"})", ex)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+        if (defaultRequestConfig?.expectSuccess == true && !httpResponse.status.isSuccess()) {
             throw DataFetchingException(httpResponse.status.value)
         }
 
