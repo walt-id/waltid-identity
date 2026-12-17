@@ -852,7 +852,7 @@ object WalletPresentFunctionality2 {
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
     ): Result<DcApiCredentialResponse> = try {
-        Result.success(withRegistrationValidity(request.registrationExpiresAt) {
+        Result.success(withRegistrationValidity(request.registrationExpiresAt, recheckStatus = request.recheckRegistrationStatus) {
             requireCurrentPresentationReview()
             val authorizationRequest = request.authorizationRequest
             validateRequestTransactionData(
@@ -1382,7 +1382,7 @@ object WalletPresentFunctionality2 {
                 WalletPresentResult(transmissionSuccess = true, verifierResponse = fallback.result)
             )
         }
-        return withRegistrationValidity(resolvedRequest.client.registrationExpiresAt) {
+        return withRegistrationValidity(resolvedRequest.client.registrationExpiresAt, recheckStatus = resolvedRequest.client.recheckRegistrationStatus) {
             validateAuthorizationRequest(resolvedRequest)
             val authorizationRequest = resolvedRequest.authorizationRequest
 
