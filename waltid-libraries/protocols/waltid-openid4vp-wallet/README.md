@@ -395,6 +395,8 @@ clientIdTrust.copy(
 
 DID and pre-registered clients require the wallet-controlled `subjects` mapping. For authenticated X.509 requests, the wallet otherwise uses `organizationIdentifier` (or `serialNumber`) from the access certificate and checks the registered name against its CN. Trust is never taken from the request itself.
 
+One registrar trust anchor can cover several relying parties. A configured request-signing Trust Registry does not select registrar authorities; registrar anchors remain separate configuration. The organization identifier and name checks do not distinguish services sharing those values. Separate service-identifier binding and automatic registrar selection from EUDI provider lists are not implemented.
+
 OpenID4VP accepts the base64url-wrapped registration JWT and the direct compact JWT. Unsigned URL and DC API requests reject supplied registrations.
 
 A registration's `credential_ids` must reference existing queries. Every query must be covered, including optional alternatives; overlapping registrations must each authorize their declared scope. Whole-credential requests cannot bypass attribute permissions.
