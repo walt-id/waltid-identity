@@ -293,17 +293,24 @@ class DefaultOAuth2Provider(
             )
         }
 
-        return when (val result = validateAuthorizationParameters(effectiveParameters)) {
-            is AuthorizationRequestResult.Success -> bindAuthorizationRequestToDPoP(
-                request = result.request.withAuthenticatedClient(authenticatedClient),
-                parameters = effectiveParameters,
-                headers = headers,
-                parEndpointUri = parEndpointUri,
-            )
-
-            is AuthorizationRequestResult.Failure -> result
+        val request = when (val result = validateAuthorizationParameters(effectiveParameters)) {
+            is AuthorizationRequestResult.Success -> result.request
+            is AuthorizationRequestResult.Failure -> return result
         }
+        validateParRedirectUri(effectiveParameters)?.let { return AuthorizationRequestResult.Failure(it) }
+        return bindAuthorizationRequestToDPoP(
+            request = request.withAuthenticatedClient(authenticatedClient),
+            parameters = effectiveParameters,
+            headers = headers,
+            parEndpointUri = parEndpointUri,
+        )
     }
+
+    // FAPI 2.0 §5.3.2.2 requires the client to include redirect_uri at PAR.
+    private fun validateParRedirectUri(parameters: Map<String, List<String>>): OAuthError? =
+        if (parameters["redirect_uri"]?.singleOrNull().isNullOrBlank()) {
+            OAuthError(OAuthErrorCodes.INVALID_REQUEST, "PAR requires exactly one nonblank redirect_uri")
+        } else null
 
     private suspend fun bindAuthorizationRequestToDPoP(
         request: AuthorizationRequest,
@@ -365,6 +372,8 @@ class DefaultOAuth2Provider(
                 )
             )
         }
+
+        validateParRedirectUri(authorizationRequest.requestForm)?.let { return PushedAuthorizationResponseResult.Failure(it) }
 
         val failures = mutableListOf<PushedAuthorizationResponseResult.Failure>()
 

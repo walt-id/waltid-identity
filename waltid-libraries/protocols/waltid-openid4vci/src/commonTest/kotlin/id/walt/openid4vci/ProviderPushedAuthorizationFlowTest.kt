@@ -907,8 +907,44 @@ class ProviderPushedAuthorizationFlowTest {
         assertEquals(complete, Json.decodeFromString<DefaultAuthorizationRequest>(encoded))
     }
 
+    @Test
+    fun `PAR requires the caller to supply redirect_uri even with a registered callback`() = runTest {
+        val parameters = validPushedParameters()
+        val registered = assertIs<AuthorizationRequestResult.Success>(
+            DefaultAuthorizationRequestValidator().validate(parameters),
+        ).request.toDefaultAuthorizationRequest().copy(redirectUri = null)
+        var saves = 0
+        val repository = object : PARRepository by InMemoryPARRepository() {
+            override suspend fun save(record: PARRecord) { saves++ }
+        }
+        val provider = buildOAuth2Provider(createTestConfig(
+            authorizationRequestValidator = AuthorizationRequestValidator { submitted ->
+                AuthorizationRequestResult.Success(registered.copy(
+                    redirectUri = submitted["redirect_uri"]?.singleOrNull(),
+                    requestForm = submitted,
+                ))
+            },
+        ).copy(pushedAuthorizationConfig = PushedAuthorizationConfig(repository)))
+
+        val callback = parameters.getValue("redirect_uri").single()
+        val invalidForms = listOf(
+            parameters - "redirect_uri",
+            parameters + ("redirect_uri" to listOf(" ")),
+            parameters + ("redirect_uri" to listOf(callback, callback)),
+        )
+        for (form in invalidForms) {
+            val failure = assertIs<AuthorizationRequestResult.Failure>(provider.createPushedAuthorizationRequest(form))
+            assertEquals(OAuthErrorCodes.INVALID_REQUEST, failure.error.error)
+
+            val direct = assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(form))
+            val response = assertIs<PushedAuthorizationResponseResult.Failure>(provider.createPushedAuthorizationResponse(direct.request))
+            assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.error.error)
+            assertEquals(0, saves)
+        }
+    }
+
     private fun buildParProvider(
-        repository: InMemoryPARRepository = InMemoryPARRepository(),
+        repository: PARRepository = InMemoryPARRepository(),
         enforcePushedAuthorizationRequests: Boolean = false,
         clientAuthenticationServiceConfig: ClientAuthenticationServiceConfig = ClientAuthenticationServiceConfig(),
     ) =
