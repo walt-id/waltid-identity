@@ -60,6 +60,7 @@ import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.proofs.ProofType
+import id.walt.openid4vci.requests.notification.NotificationEvent
 import id.walt.wallet2.data.HolderKeyBindingOrigin
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
@@ -98,6 +99,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -2546,7 +2549,12 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
-    fun deferredStorageRetryAfterRestartPostsDpopCredentialAccepted() = runTest {
+    fun deferredStorageRetryAfterRestartRespectsTheDpopSendersPolicy() = runTest {
+        checkDeferredNotifications(canSign = true)
+        checkDeferredNotifications(canSign = false)
+    }
+
+    private suspend fun checkDeferredNotifications(canSign: Boolean) {
         val key = JWKKey.generate(KeyType.secp256r1)
         val credential = signedTestCredential(key)
         val notifications = mutableListOf<String>()
@@ -2554,6 +2562,7 @@ class WalletIssuanceSessionServiceTest {
         val notificationProofs = mutableListOf<String?>()
         val store = FailingThenRecordingCredentialStore()
         val records = RecordingSessionStore()
+        var polls = 0
         val client = client { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadataWithNotification())
@@ -2566,7 +2575,10 @@ class WalletIssuanceSessionServiceTest {
                     """{"transaction_id":"transaction-1","interval":1}""",
                     HttpStatusCode.Accepted,
                 )
-                DEFERRED_ENDPOINT -> jsonResponse(issuedCredentialBody(credential))
+                DEFERRED_ENDPOINT -> {
+                    polls++
+                    jsonResponse(issuedCredentialBody(credential))
+                }
                 NOTIFICATION_ENDPOINT -> {
                     notifications += Json.parseToJsonElement(request.bodyText()).jsonObject
                         .getValue("event").jsonPrimitive.content
@@ -2579,13 +2591,18 @@ class WalletIssuanceSessionServiceTest {
         }
         var current = Clock.System.now()
         val wallet = Wallet("test", staticKey = key, credentialStores = listOf(store))
-        val startedBy = WalletIssuanceSessionService(
+        val checkedKeys = mutableListOf<String>()
+        fun open() = WalletIssuanceSessionService(
             wallet,
             sessionStore = records,
             httpClient = client,
             now = { current },
+            clientAttestation = { null },
+            runtimeState = null,
+            canSignNotification = { checkedKeys += it; canSign },
         )
 
+        val startedBy = open()
         val session = startedBy.start(preAuthorizedRequest())
         val deferred = assertIs<WalletIssuanceOutcome.Deferred>(startedBy.continuePreAuthorized(session.id))
         current += 1.seconds
@@ -2593,23 +2610,38 @@ class WalletIssuanceSessionServiceTest {
             startedBy.resumeDeferred(deferred.credentials.single().id),
         )
         assertEquals(WalletIssuanceErrorCode.STORAGE, failed.error.code)
-        assertEquals(listOf("credential_failure"), notifications)
-        assertTrue(notificationAuthorizations.single()?.startsWith("DPoP ") == true)
-        assertNotNull(notificationProofs.single())
+        assertEquals(if (canSign) listOf("credential_failure") else emptyList(), notifications)
 
-        val restored = WalletIssuanceSessionService(
-            wallet,
-            sessionStore = records,
-            httpClient = client,
-            now = { current },
-        )
+        val restored = open()
         assertIs<WalletIssuanceOutcome.Stored>(
             restored.resumeDeferred(failed.deferredCredentials.single().id),
         )
-        assertEquals(listOf("credential_failure", "credential_accepted"), notifications)
+        assertEquals(1, polls)
+        assertEquals(1, store.credentials.size)
+        assertEquals(2, checkedKeys.size)
+        assertEquals(1, checkedKeys.distinct().size)
+        val expected = if (canSign) listOf("credential_failure", "credential_accepted") else emptyList()
+        assertEquals(expected, notifications)
+        assertEquals(expected.size, notificationProofs.size)
         assertTrue(notificationAuthorizations.all { it?.startsWith("DPoP ") == true })
-        assertEquals(2, notificationProofs.size)
         assertTrue(notificationProofs.all { !it.isNullOrBlank() })
+    }
+
+    @Test
+    fun notificationDeadlineStopsPendingWorkAndPreservesCallerCancellation() = runTest {
+        val transport = client { error("No request should leave the wallet") }
+        var attempts = 0
+        suspend fun deliver(checkPolicy: suspend () -> Boolean) = deliverCredentialNotification(
+            transport, NOTIFICATION_ENDPOINT, "id", "access", "DPoP", NotificationEvent.CREDENTIAL_ACCEPTED,
+            dpopProofFactory = { _, _ -> attempts++; "proof" },
+            canSign = checkPolicy,
+        )
+        // Our own timeout is best effort. A shorter enclosing timeout still belongs to the caller.
+        deliver { awaitCancellation() }
+        assertFailsWith<TimeoutCancellationException> {
+            withTimeout(1.seconds) { deliver { awaitCancellation() } }
+        }
+        assertEquals(0, attempts)
     }
 
     @Test
