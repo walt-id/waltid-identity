@@ -1,5 +1,7 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.commons.persistence.PersistenceNode
@@ -33,8 +35,6 @@ import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.offers.AuthenticationMethod
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.DuplicatePARRecordException
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.par.PARRecord
@@ -708,9 +708,8 @@ class Issuer2PARRouteTest {
         override suspend fun consume(requestId: String, now: Instant): PARRecord? = null
     }
 
-    private object NoopAuthorizationCodeRepository : AuthorizationCodeRepository {
-        override suspend fun save(record: AuthorizationCodeRecord) = Unit
-        override suspend fun consume(code: String): AuthorizationCodeRecord? = null
+    private object NoopAuthorizationCodeRepository : InMemoryAuthorizationCodeRepository() {
+        override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?) = true
     }
 
     private object NoopPreAuthorizedCodeRepository : PreAuthorizedCodeRepository {
