@@ -155,6 +155,8 @@ public expect class MobileWalletFactory {
      * Pin X.509 trust anchors on [ClientIdTrustConfiguration.x509TrustAnchors] to allow OpenID4VP
      * `x509_san_dns` and `x509_hash` clients. An empty list fails those prefixes closed.
      * `decentralized_identifier` clients still authenticate through DID resolution.
+     * Configure [ClientIdTrustConfiguration.registrationCertificates] separately for presented
+     * relying-party registrations. Their permissions are checked before credential matching.
      *
      * Consuming apps pin their own CAs. walt.id Verifier2's `verifier-service.conf` publishes a demo
      * `x5c` for `x509_san_dns:verifier.example.com` that wallets can copy as a starting PEM.

@@ -12,6 +12,7 @@ import id.walt.dcql.models.meta.SdJwtVcMeta
 import id.walt.wallet2.status.reviewGuard
 import kotlinx.coroutines.withContext
 import id.waltid.openid4vp.wallet.presentation.PresentationReviewGuard
+import id.waltid.openid4vp.wallet.presentation.withRegistrationValidity
 import id.waltid.openid4vp.wallet.presentation.SelfIssuedIdTokenBuilder
 import id.walt.wallet2.consent.*
 
@@ -1741,91 +1742,93 @@ object WalletPresentationHandler {
             formatCapabilities = { keyMaterial.presentationCapabilities() },
             resolveAuthorizationRequest = resolveAuthorizationRequest,
         )
-        val authorizationRequest = resolvedAuthorizationRequest.authorizationRequest
+        return withRegistrationValidity(resolvedAuthorizationRequest.client.registrationExpiresAt, recheckStatus = resolvedAuthorizationRequest.client.recheckRegistrationStatus) {
+            val authorizationRequest = resolvedAuthorizationRequest.authorizationRequest
 
-        val dcqlQuery = authorizationRequest.dcqlQuery
-            ?: throw IllegalArgumentException("AuthorizationRequest has no dcql_query")
+            val dcqlQuery = authorizationRequest.dcqlQuery
+                ?: throw IllegalArgumentException("AuthorizationRequest has no dcql_query")
 
-        val selectedCredentialOptions = request.resolveSelectedCredentialOptions()
-        selectedCredentialOptions.requireValidPresentationCredentialSelection()
-        val selectedQueryIds = selectedCredentialOptions.mapTo(mutableSetOf()) { it.queryId }
-        val requirements = dcqlQuery.requiredCredentialRequirements()
-        require(requirements.satisfiedBy(selectedQueryIds)) {
-            "Selected credential option(s) do not satisfy required presentation credential query constraints"
-        }
-        validateSelectedTransactionDataCredentials(
-            authorizationRequest.transactionData.orEmpty(),
-            selectedQueryIds,
-        )
-
-        val matched = selectFromStores(
-            wallet = wallet,
-            query = dcqlQuery,
-            useWalletCredentialIds = true,
-            eligibleCredentialIds = selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId },
-        )
-        val missingSelectedQueries = selectedCredentialOptions
-            .filter { option ->
-                matched[option.queryId].orEmpty().none { result -> result.credential.id == option.credentialId }
+            val selectedCredentialOptions = request.resolveSelectedCredentialOptions()
+            selectedCredentialOptions.requireValidPresentationCredentialSelection()
+            val selectedQueryIds = selectedCredentialOptions.mapTo(mutableSetOf()) { it.queryId }
+            val requirements = dcqlQuery.requiredCredentialRequirements()
+            require(requirements.satisfiedBy(selectedQueryIds)) {
+                "Selected credential option(s) do not satisfy required presentation credential query constraints"
             }
-            .map { it.queryId }
-            .distinct()
-        if (missingSelectedQueries.isNotEmpty()) {
-            throw RequiredCredentialUnavailableException(
-                missingSelectedQueries,
-                "No matches found for required credential queries: $missingSelectedQueries",
+            validateSelectedTransactionDataCredentials(
+                authorizationRequest.transactionData.orEmpty(),
+                selectedQueryIds,
             )
-        }
-        val selected = matched.selectCredentialOptions(
-            selectedCredentialOptions = selectedCredentialOptions,
-            selectedDisclosureOptions = request.selectedDisclosureOptions,
-        )
-        require(requirements.satisfiedBy(selected.keys)) {
-            "Selected credential option(s) do not match required presentation credential query constraints"
-        }
 
-        if (holderPoliciesToRun != null) {
-            WalletPresentFunctionality2.requireHolderPoliciesAllow(holderPoliciesToRun, selected, validatedTransactionData)
-        }
+            val matched = selectFromStores(
+                wallet = wallet,
+                query = dcqlQuery,
+                useWalletCredentialIds = true,
+                eligibleCredentialIds = selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId },
+            )
+            val missingSelectedQueries = selectedCredentialOptions
+                .filter { option ->
+                    matched[option.queryId].orEmpty().none { result -> result.credential.id == option.credentialId }
+                }
+                .map { it.queryId }
+                .distinct()
+            if (missingSelectedQueries.isNotEmpty()) {
+                throw RequiredCredentialUnavailableException(
+                    missingSelectedQueries,
+                    "No matches found for required credential queries: $missingSelectedQueries",
+                )
+            }
+            val selected = matched.selectCredentialOptions(
+                selectedCredentialOptions = selectedCredentialOptions,
+                selectedDisclosureOptions = request.selectedDisclosureOptions,
+            )
+            require(requirements.satisfiedBy(selected.keys)) {
+                "Selected credential option(s) do not match required presentation credential query constraints"
+            }
 
-        val holders = wallet.presentationKeys(keyMaterial, request.did, authorizationRequest, selected, scaAuthorizer)
-        val crypto2Key = keyMaterial.crypto2Key
-        val vpToken = if (crypto2Key != null) {
-            WalletPresentFunctionality2.buildVpToken(
-                authorizationRequest = authorizationRequest,
-                matchedCredentials = selected,
-                holderKey = crypto2Key,
-                holderDid = holders.did,
-                transactionDataTypeRegistry = transactionDataTypeRegistry,
-                clientMetadata = resolvedAuthorizationRequest.effectiveClientMetadata,
-                credentialHolderKeyResolver = holders.credentials,
-                scaAuthorizer = scaAuthorizer?.forKey(crypto2Key),
-            )
-        } else {
-            WalletPresentFunctionality2.buildVpToken(
-                authorizationRequest = authorizationRequest,
-                matchedCredentials = selected,
-                holderKey = requireNotNull(keyMaterial.legacyKey) {
-                    "Key '${keyMaterial.keyId}' has no usable signing representation"
-                },
-                holderDid = holders.did,
-                transactionDataTypeRegistry = transactionDataTypeRegistry,
-                holderCrypto2Key = null,
-                clientMetadata = resolvedAuthorizationRequest.effectiveClientMetadata,
-                credentialHolderKeyResolver = holders.credentials,
-                scaAuthorizer = null,
-            )
+            if (holderPoliciesToRun != null) {
+                WalletPresentFunctionality2.requireHolderPoliciesAllow(holderPoliciesToRun, selected, validatedTransactionData)
+            }
+
+            val holders = wallet.presentationKeys(keyMaterial, request.did, authorizationRequest, selected, scaAuthorizer)
+            val crypto2Key = keyMaterial.crypto2Key
+            val vpToken = if (crypto2Key != null) {
+                WalletPresentFunctionality2.buildVpToken(
+                    authorizationRequest = authorizationRequest,
+                    matchedCredentials = selected,
+                    holderKey = crypto2Key,
+                    holderDid = holders.did,
+                    transactionDataTypeRegistry = transactionDataTypeRegistry,
+                    clientMetadata = resolvedAuthorizationRequest.effectiveClientMetadata,
+                    credentialHolderKeyResolver = holders.credentials,
+                    scaAuthorizer = scaAuthorizer?.forKey(crypto2Key),
+                )
+            } else {
+                WalletPresentFunctionality2.buildVpToken(
+                    authorizationRequest = authorizationRequest,
+                    matchedCredentials = selected,
+                    holderKey = requireNotNull(keyMaterial.legacyKey) {
+                        "Key '${keyMaterial.keyId}' has no usable signing representation"
+                    },
+                    holderDid = holders.did,
+                    transactionDataTypeRegistry = transactionDataTypeRegistry,
+                    holderCrypto2Key = null,
+                    clientMetadata = resolvedAuthorizationRequest.effectiveClientMetadata,
+                    credentialHolderKeyResolver = holders.credentials,
+                    scaAuthorizer = null,
+                )
+            }
+            val idToken = if (crypto2Key != null) {
+                WalletPresentFunctionality2.buildIdToken(authorizationRequest, crypto2Key, holders.did)
+            } else {
+                WalletPresentFunctionality2.buildIdToken(
+                    authorizationRequest,
+                    requireNotNull(keyMaterial.legacyKey),
+                    holders.did,
+                )
+            }
+            BuildVpTokenResult(vpToken = vpToken, idToken = idToken)
         }
-        val idToken = if (crypto2Key != null) {
-            WalletPresentFunctionality2.buildIdToken(authorizationRequest, crypto2Key, holders.did)
-        } else {
-            WalletPresentFunctionality2.buildIdToken(
-                authorizationRequest,
-                requireNotNull(keyMaterial.legacyKey),
-                holders.did,
-            )
-        }
-        return BuildVpTokenResult(vpToken = vpToken, idToken = idToken)
     }
 
     /**
@@ -1858,12 +1861,18 @@ object WalletPresentationHandler {
             transactionDataTypeRegistry = transactionDataTypeRegistry,
             resolveAuthorizationRequest = resolveAuthorizationRequest,
         ).resolved
-        return WalletPresentFunctionality2.sendAuthorizationResponse(
-            authorizationRequest = resolvedAuthorizationRequest.authorizationRequest,
-            vpToken = request.vpToken,
-            idToken = request.idToken,
-            clientMetadata = resolvedAuthorizationRequest.effectiveClientMetadata,
-        ).getOrThrow()
+        return withRegistrationValidity(
+            resolvedAuthorizationRequest.client.registrationExpiresAt,
+            recheckStatus = resolvedAuthorizationRequest.client.recheckRegistrationStatus,
+            checkAfter = { it.transmissionSuccess == null },
+        ) {
+            WalletPresentFunctionality2.sendAuthorizationResponse(
+                authorizationRequest = resolvedAuthorizationRequest.authorizationRequest,
+                vpToken = request.vpToken,
+                idToken = request.idToken,
+                clientMetadata = resolvedAuthorizationRequest.effectiveClientMetadata,
+            ).getOrThrow()
+        }
     }
 
     /**

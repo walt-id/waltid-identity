@@ -3,6 +3,7 @@
 package id.waltid.openid4vp.wallet
 
 import id.waltid.openid4vp.wallet.presentation.requireCurrentPresentationReview
+import id.waltid.openid4vp.wallet.presentation.withRegistrationValidity
 import id.walt.crypto2.keys.Signer
 import id.walt.verifier.openid.transactiondata.parseTs12PaymentEntries
 import kotlin.time.TimeSource
@@ -850,40 +851,46 @@ object WalletPresentFunctionality2 {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
-    ): Result<DcApiCredentialResponse> = runCatching {
-        requireCurrentPresentationReview()
-        val authorizationRequest = request.authorizationRequest
-        validateRequestTransactionData(
-            transactionData = authorizationRequest.transactionData,
-            typeRegistry = transactionDataTypeRegistry,
-            credentialQueriesById = authorizationRequest.dcqlQuery?.credentials?.associateBy { it.id },
-        )
-        val credentials = selectCredentialsForQuery(
-            requireNotNull(authorizationRequest.dcqlQuery) { "Missing dcql_query for DC API Authorization Request" },
-        )
-        val vpToken = buildVpToken(
-            authorizationRequest = authorizationRequest,
-            matchedCredentials = credentials,
-            holderKey = holderKey,
-            holderDid = holderDid,
-            transactionDataTypeRegistry = transactionDataTypeRegistry,
-            dcApiOrigin = request.origin,
-            clientMetadata = request.encryptionMetadata,
-            scaAuthorizer = scaAuthorizer,
-            credentialHolderKeyResolver = credentialHolderKeyResolver,
-        )
-        val idToken = buildIdToken(
-            authorizationRequest = authorizationRequest,
-            holderKey = holderKey,
-            holderDid = holderDid,
-            holderBindingAudience = request.holderBindingAudience,
-        )
-        if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
-        requireCurrentPresentationReview()
-        DcApiWallet.buildResponse(request, vpToken, idToken).also {
+    ): Result<DcApiCredentialResponse> = try {
+        Result.success(withRegistrationValidity(request.registrationExpiresAt, recheckStatus = request.recheckRegistrationStatus) {
             requireCurrentPresentationReview()
+            val authorizationRequest = request.authorizationRequest
+            validateRequestTransactionData(
+                transactionData = authorizationRequest.transactionData,
+                typeRegistry = transactionDataTypeRegistry,
+                credentialQueriesById = authorizationRequest.dcqlQuery?.credentials?.associateBy { it.id },
+            )
+            val credentials = selectCredentialsForQuery(
+                requireNotNull(authorizationRequest.dcqlQuery) { "Missing dcql_query for DC API Authorization Request" },
+            )
+            val vpToken = buildVpToken(
+                authorizationRequest = authorizationRequest,
+                matchedCredentials = credentials,
+                holderKey = holderKey,
+                holderDid = holderDid,
+                transactionDataTypeRegistry = transactionDataTypeRegistry,
+                dcApiOrigin = request.origin,
+                clientMetadata = request.encryptionMetadata,
+                scaAuthorizer = scaAuthorizer,
+                credentialHolderKeyResolver = credentialHolderKeyResolver,
+            )
+            val idToken = buildIdToken(
+                authorizationRequest = authorizationRequest,
+                holderKey = holderKey,
+                holderDid = holderDid,
+                holderBindingAudience = request.holderBindingAudience,
+            )
             if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
-        }
+            requireCurrentPresentationReview()
+            DcApiWallet.buildResponse(request, vpToken, idToken).also {
+                requireCurrentPresentationReview()
+                if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
+            }
+        })
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
     }
 
     /**
@@ -1375,110 +1382,116 @@ object WalletPresentFunctionality2 {
                 WalletPresentResult(transmissionSuccess = true, verifierResponse = fallback.result)
             )
         }
-        validateAuthorizationRequest(resolvedRequest)
-        val authorizationRequest = resolvedRequest.authorizationRequest
+        return withRegistrationValidity(
+            resolvedRequest.client.registrationExpiresAt,
+            recheckStatus = resolvedRequest.client.recheckRegistrationStatus,
+            checkAfter = { it.getOrNull()?.transmissionSuccess == null },
+        ) {
+            validateAuthorizationRequest(resolvedRequest)
+            val authorizationRequest = resolvedRequest.authorizationRequest
 
-        log.trace { "Wallet will try to present to AuthorizationRequest: $authorizationRequest" }
+            log.trace { "Wallet will try to present to AuthorizationRequest: $authorizationRequest" }
 
-        val validation = PresentationRequestValidator.validate(
-            resolvedRequest = resolvedRequest,
-            transactionDataTypeRegistry = transactionDataTypeRegistry,
-            formatCapabilities = {
-                WalletPresentationFormatRegistry.capabilitiesFromKeys(
-                    keys = listOfNotNull(holderCrypto2Key),
-                    fallbackKeyTypes = setOfNotNull(holderKey?.keyType.takeIf { holderCrypto2Key == null }),
-                )
-            },
-        )
-        if (validation is PresentationRequestValidationResult.Invalid) {
-            // OpenID4VP 1.0 8.x: a Wallet SHOULD NOT return protocol errors before obtaining End-User
-            // consent, and may cancel the flow instead. transaction_data is rejected purely from the
-            // request, long before the user sees anything, so reporting invalid_transaction_data to the
-            // Verifier would leak that a request was received without any interaction having happened.
-            // Cancelling matches how the other pre-consent request checks behave (they throw), and 5.1
-            // is still satisfied because no Credential is presented.
-            if (validation.error.code == OID4VPErrorCode.INVALID_TRANSACTION_DATA) {
-                throw IllegalArgumentException(validation.error.message)
+            val validation = PresentationRequestValidator.validate(
+                resolvedRequest = resolvedRequest,
+                transactionDataTypeRegistry = transactionDataTypeRegistry,
+                formatCapabilities = {
+                    WalletPresentationFormatRegistry.capabilitiesFromKeys(
+                        keys = listOfNotNull(holderCrypto2Key),
+                        fallbackKeyTypes = setOfNotNull(holderKey?.keyType.takeIf { holderCrypto2Key == null }),
+                    )
+                },
+            )
+            if (validation is PresentationRequestValidationResult.Invalid) {
+                // OpenID4VP 1.0 8.x: a Wallet SHOULD NOT return protocol errors before obtaining End-User
+                // consent, and may cancel the flow instead. transaction_data is rejected purely from the
+                // request, long before the user sees anything, so reporting invalid_transaction_data to the
+                // Verifier would leak that a request was received without any interaction having happened.
+                // Cancelling matches how the other pre-consent request checks behave (they throw), and 5.1
+                // is still satisfied because no Credential is presented.
+                if (validation.error.code == OID4VPErrorCode.INVALID_TRANSACTION_DATA) {
+                    throw IllegalArgumentException(validation.error.message)
+                }
+                return@withRegistrationValidity walletRejectHandling(authorizationRequest, validation.error.code)
             }
-            return walletRejectHandling(authorizationRequest, validation.error.code)
-        }
-        val validatedTransactionData = (validation as PresentationRequestValidationResult.Valid).transactionData
+            val validatedTransactionData = (validation as PresentationRequestValidationResult.Valid).transactionData
 
-        // Step 2: Select credentials via the caller-supplied lambda.
-        // Phase timings: the wallet leg is ~15ms of a 40ms presentation and had never been attributed
-        // beyond the credential selection, so this separates resolving the request, selecting credentials,
-        // building the vp_token (holder signing) and posting the response.
-        val walletPhaseStart = TimeSource.Monotonic.markNow()
-        val query = requireNotNull(authorizationRequest.dcqlQuery)
-        val credentials = selectCredentialsForQuery(query)
-        val afterSelection = walletPhaseStart.elapsedNow()
-        log.trace { "Auto-selected credential count: ${credentials.mapValues { it.value.count() }}" }
-        val availabilityError = PresentationRequestValidator.validateTransactionDataCredentialAvailability(
-            transactionData = validatedTransactionData,
-            availableCredentialQueryIds = credentials.filterValues { it.isNotEmpty() }.keys,
-        ) ?: PresentationRequestValidator.validateCredentialAvailability(
-            query = query,
-            availableCredentialQueryIds = credentials.filterValues { it.isNotEmpty() }.keys,
-        )
-        availabilityError?.let { error ->
-            PresentationRequestValidator.requireErrorResponseCanBeSent(resolvedRequest, error)
-            return walletRejectHandling(authorizationRequest, error.code)
-        }
+            // Step 2: Select credentials via the caller-supplied lambda.
+            // Phase timings: the wallet leg is ~15ms of a 40ms presentation and had never been attributed
+            // beyond the credential selection, so this separates resolving the request, selecting credentials,
+            // building the vp_token (holder signing) and posting the response.
+            val walletPhaseStart = TimeSource.Monotonic.markNow()
+            val query = requireNotNull(authorizationRequest.dcqlQuery)
+            val credentials = selectCredentialsForQuery(query)
+            val afterSelection = walletPhaseStart.elapsedNow()
+            log.trace { "Auto-selected credential count: ${credentials.mapValues { it.value.count() }}" }
+            val availabilityError = PresentationRequestValidator.validateTransactionDataCredentialAvailability(
+                transactionData = validatedTransactionData,
+                availableCredentialQueryIds = credentials.filterValues { it.isNotEmpty() }.keys,
+            ) ?: PresentationRequestValidator.validateCredentialAvailability(
+                query = query,
+                availableCredentialQueryIds = credentials.filterValues { it.isNotEmpty() }.keys,
+            )
+            availabilityError?.let { error ->
+                PresentationRequestValidator.requireErrorResponseCanBeSent(resolvedRequest, error)
+                return@withRegistrationValidity walletRejectHandling(authorizationRequest, error.code)
+            }
 
-        if (holderPoliciesToRun != null) {
-            val policyResult = evaluateHolderPolicies(holderPoliciesToRun, credentials, validatedTransactionData)
-            if (runPolicies == true) policyResult.requireAllow()
-        }
+            if (holderPoliciesToRun != null) {
+                val policyResult = evaluateHolderPolicies(holderPoliciesToRun, credentials, validatedTransactionData)
+                if (runPolicies == true) policyResult.requireAllow()
+            }
 
-        requireCurrentPresentationReview()
-        val holders = resolveHolders(authorizationRequest, credentials)
-        val credentialCount = distinctCredentialCount(credentials)
-        if (credentialCount > 0) beforeCredentialsUsed(credentialCount)
+            requireCurrentPresentationReview()
+            val holders = resolveHolders(authorizationRequest, credentials)
+            val credentialCount = distinctCredentialCount(credentials)
+            if (credentialCount > 0) beforeCredentialsUsed(credentialCount)
 
-        // Step 3: Build VP token (and optional ID token for SIOPv2).
-        val vpToken = holderCrypto2Key?.let {
-            buildVpToken(
+            // Step 3: Build VP token (and optional ID token for SIOPv2).
+            val vpToken = holderCrypto2Key?.let {
+                buildVpToken(
+                    authorizationRequest,
+                    credentials,
+                    it,
+                    holders.did,
+                    transactionDataTypeRegistry,
+                    clientMetadata = resolvedRequest.effectiveClientMetadata,
+                    scaAuthorizer = scaAuthorizer,
+                    credentialHolderKeyResolver = holders.credentials,
+                )
+            } ?: buildVpToken(
                 authorizationRequest,
                 credentials,
-                it,
+                requireNotNull(holderKey),
                 holders.did,
                 transactionDataTypeRegistry,
+                holderCrypto2Key = null,
                 clientMetadata = resolvedRequest.effectiveClientMetadata,
                 scaAuthorizer = scaAuthorizer,
                 credentialHolderKeyResolver = holders.credentials,
             )
-        } ?: buildVpToken(
-            authorizationRequest,
-            credentials,
-            requireNotNull(holderKey),
-            holders.did,
-            transactionDataTypeRegistry,
-            holderCrypto2Key = null,
-            clientMetadata = resolvedRequest.effectiveClientMetadata,
-            scaAuthorizer = scaAuthorizer,
-            credentialHolderKeyResolver = holders.credentials,
-        )
-        val idToken = if (holderCrypto2Key != null) {
-            buildIdToken(authorizationRequest, holderCrypto2Key, holders.did)
-        } else {
-            buildIdToken(authorizationRequest, requireNotNull(holderKey), holders.did)
-        }
+            val idToken = if (holderCrypto2Key != null) {
+                buildIdToken(authorizationRequest, holderCrypto2Key, holders.did)
+            } else {
+                buildIdToken(authorizationRequest, requireNotNull(holderKey), holders.did)
+            }
 
-        // A native authorization prompt may have outlived the rendered status warning.
-        requireCurrentPresentationReview()
-        // Step 4: Send response.
-        if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
-        val afterVpToken = walletPhaseStart.elapsedNow()
-        return sendAuthorizationResponse(
-            authorizationRequest,
-            vpToken,
-            idToken,
-            clientMetadata = resolvedRequest.effectiveClientMetadata,
-        ).also {
-            log.debug {
-                "Wallet phases: selection=$afterSelection, " +
-                    "vpTokenBuild=${afterVpToken - afterSelection}, " +
-                    "postResponse=${walletPhaseStart.elapsedNow() - afterVpToken}"
+            // A native authorization prompt may have outlived the rendered status warning.
+            requireCurrentPresentationReview()
+            // Step 4: Send response.
+            if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
+            val afterVpToken = walletPhaseStart.elapsedNow()
+            sendAuthorizationResponse(
+                authorizationRequest,
+                vpToken,
+                idToken,
+                clientMetadata = resolvedRequest.effectiveClientMetadata,
+            ).also {
+                log.debug {
+                    "Wallet phases: selection=$afterSelection, " +
+                        "vpTokenBuild=${afterVpToken - afterSelection}, " +
+                        "postResponse=${walletPhaseStart.elapsedNow() - afterVpToken}"
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.test
 
+import org.junit.Ignore
 import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.wallet2.mobile.identity.SigningIdentity
 import android.content.Context
@@ -19,6 +20,7 @@ import id.walt.dcql.models.meta.NoMeta
 import id.walt.mobile.test.backend.DemoTestBackend
 import id.walt.mobile.test.backend.EudiTestBackend
 import id.walt.mobile.test.backend.PublicDemoSignedRequestContractUnavailable
+import id.walt.openid4vp.clientidprefix.RegistrationCertificateTrust
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.waltid.openid4vci.wallet.metadata.MetadataSignerTrustType
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
@@ -207,11 +209,13 @@ class MobileWalletIntegrationTest {
         DemoTestBackend.waitForVerifierSuccess(signedSession.sessionId)
     }
 
+    @Ignore("EUDI issuer uses urn:eudi:ehic:1 but verifier registration permits urn:eu.europa.ec.eudi:ehic:1 - PR2651 discussion_r4963018161")
     @Test
     fun receiveAndPresentEudiEhicSdJwtAgainstEudi() = runBlocking {
         receiveAndPresentEudiCredential(EUDI_EHIC_SD_JWT_CREDENTIAL_ID)
     }
 
+    @Ignore("EUDI issuer uses urn:eudi:ehic:1 but verifier registration permits urn:eu.europa.ec.eudi:ehic:1 - PR2651 discussion_r4963018161")
     @Test
     fun previewAndSubmitEudiEhicSdJwtAgainstEudi() = runBlocking {
         previewAndSubmitEudiCredential(EUDI_EHIC_SD_JWT_CREDENTIAL_ID)
@@ -529,6 +533,10 @@ class MobileWalletIntegrationTest {
     @OptIn(ExperimentalSerializationApi::class)
     private val eudiVerifierTrust = ClientIdTrustConfiguration(
         x509TrustAnchors = InMemoryTrustStore(listOf(X509CertificateUtil.parseCertificatePem(EudiTestBackend.verifierTrustAnchorPem))),
+        registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(
+            X509CertificateUtil.parseCertificatePem(EudiTestBackend.registrationTrustAnchorPem),
+        )), statusSignerCertificates = mapOf(EudiTestBackend.registrationStatusListUri to
+            X509CertificateUtil.parseCertificatePem(EudiTestBackend.registrationStatusSignerPem))),
     )
 
     private suspend fun createEudiWallet(config: MobileWalletConfig) =

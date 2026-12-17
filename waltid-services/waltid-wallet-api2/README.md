@@ -552,3 +552,7 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 <div align="center">
 <img src="../../assets/walt-banner.png" alt="walt.id banner" />
 </div>
+
+## Registration certificate trust
+
+Set `clientIdTrust.registrationCertificates.trustAnchors` to registrar PEM certificates and `subjects` to authenticated client ID -> registered semantic identifier mappings in `wallet-service.conf`. Registrar trust is separate from `x509TrustAnchors`. A supplied registration is checked before credential selection; requests without one retain their current behavior. See the [wallet protocol guide](../../waltid-libraries/protocols/waltid-openid4vp-wallet/README.md#relying-party-registration-checks) for identity binding, scopes and status handling.

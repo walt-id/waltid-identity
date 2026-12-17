@@ -3,6 +3,7 @@ package id.waltid.openid4vp.wallet.request
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.waltid.openid4vp.wallet.httpDestination
+import kotlin.time.Instant
 
 /**
  * Client identity facts established while resolving an Authorization Request.
@@ -17,7 +18,30 @@ data class AuthenticatedClientFacts(
     val responseDestinationAuthenticated: Boolean = false,
     /** Bound response destination, when [responseDestinationAuthenticated] is true. */
     val boundResponseDestination: String? = null,
+    /** Earliest registration or signing-certificate expiry established during resolution. */
+    val registrationExpiresAt: Instant? = null,
+    /** Refresh authenticated status evidence when its freshness window has elapsed. */
+    val recheckRegistrationStatus: (suspend () -> Unit)? = null,
 ) {
+    /** Preserve the published constructor, including Kotlin default-argument calls. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        effectiveClientMetadata: ClientMetadata? = null,
+        responseDestinationAuthenticated: Boolean = false,
+        boundResponseDestination: String? = null,
+    ) : this(effectiveClientMetadata, responseDestinationAuthenticated, boundResponseDestination, null, null)
+
+    /** Older callers may copy identity facts without discarding the verified registration evidence. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        effectiveClientMetadata: ClientMetadata? = this.effectiveClientMetadata,
+        responseDestinationAuthenticated: Boolean = this.responseDestinationAuthenticated,
+        boundResponseDestination: String? = this.boundResponseDestination,
+    ): AuthenticatedClientFacts = copy(
+        effectiveClientMetadata, responseDestinationAuthenticated, boundResponseDestination,
+        registrationExpiresAt, recheckRegistrationStatus,
+    )
+
     companion object {
         val None = AuthenticatedClientFacts()
 

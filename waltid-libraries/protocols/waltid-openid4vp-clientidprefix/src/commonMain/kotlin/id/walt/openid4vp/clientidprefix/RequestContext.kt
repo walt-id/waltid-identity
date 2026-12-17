@@ -46,7 +46,17 @@ data class ClientIdTrustConfiguration(
      * `verifier_attestation` `x5c` chain is still checked only against [x509TrustAnchors].
      */
     val x509TrustRegistry: ClientIdX509TrustRegistry? = null,
+    /** When a registration is presented it must validate against these wallet-controlled anchors. */
+    val registrationCertificates: RegistrationCertificateTrust? = null,
 ) {
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        x509TrustAnchors: X509CertificateTrustStore? = null,
+        trustedVerifierAttestationIssuers: Set<String> = emptySet(),
+        preRegisteredClients: Map<String, ClientMetadata> = emptyMap(),
+        x509TrustRegistry: ClientIdX509TrustRegistry? = null,
+    ) : this(x509TrustAnchors, trustedVerifierAttestationIssuers, preRegisteredClients, x509TrustRegistry, null)
+
     @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
         x509TrustAnchors: X509CertificateTrustStore? = null,
@@ -60,7 +70,16 @@ data class ClientIdTrustConfiguration(
         trustedVerifierAttestationIssuers: Set<String> = this.trustedVerifierAttestationIssuers,
         preRegisteredClients: Map<String, ClientMetadata> = this.preRegisteredClients,
     ): ClientIdTrustConfiguration =
-        ClientIdTrustConfiguration(x509TrustAnchors, trustedVerifierAttestationIssuers, preRegisteredClients, x509TrustRegistry)
+        ClientIdTrustConfiguration(x509TrustAnchors, trustedVerifierAttestationIssuers, preRegisteredClients, x509TrustRegistry, registrationCertificates)
+
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        x509TrustAnchors: X509CertificateTrustStore? = this.x509TrustAnchors,
+        trustedVerifierAttestationIssuers: Set<String> = this.trustedVerifierAttestationIssuers,
+        preRegisteredClients: Map<String, ClientMetadata> = this.preRegisteredClients,
+        x509TrustRegistry: ClientIdX509TrustRegistry? = this.x509TrustRegistry,
+    ): ClientIdTrustConfiguration =
+        ClientIdTrustConfiguration(x509TrustAnchors, trustedVerifierAttestationIssuers, preRegisteredClients, x509TrustRegistry, registrationCertificates)
 
     val x509TrustStore: X509CertificateTrustStore
         get() = x509TrustAnchors ?: InMemoryTrustStore()

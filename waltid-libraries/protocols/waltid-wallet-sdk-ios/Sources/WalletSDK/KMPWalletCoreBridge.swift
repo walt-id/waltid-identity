@@ -1636,7 +1636,10 @@ private extension WalletClientIDTrustConfiguration {
     func toKMPClientIDTrustConfiguration() -> WalletBridgeClientIdTrustConfiguration {
         WalletBridgeClientIdTrustConfiguration(
             x509TrustAnchorsPem: x509TrustAnchorsPEM,
-            preRegisteredClientMetadataJson: preRegisteredClientMetadataJSON
+            preRegisteredClientMetadataJson: preRegisteredClientMetadataJSON,
+            registrationTrustAnchorsPem: registrationTrustAnchorsPEM,
+            registrationSubjects: registrationSubjects,
+            registrationStatusSignerCertificates: registrationStatusSignerCertificates
         )
     }
 }

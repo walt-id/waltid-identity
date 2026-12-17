@@ -68,6 +68,7 @@ internal data class StatusListResource(
     val freshUntil: Instant,
     val storageAllowed: Boolean,
     val bodyId: String,
+    val revalidate: Boolean,
 )
 
 internal enum class StatusListRepresentation(val accept: String) {
@@ -102,7 +103,6 @@ internal class StatusListTransport(
         val bytes: ByteArray,
         val etag: String?,
         val modified: String?,
-        val revalidate: Boolean,
         val cacheControl: String?,
         val expires: String?,
     )
@@ -124,7 +124,7 @@ internal class StatusListTransport(
             rateLimits.entries.removeAll { it.value <= at }
             rateLimits[request.uri]?.let { fail(CheckFailure.RateLimited(it)) }
             val stored = cache[request]
-            if (!force && stored != null && !stored.revalidate &&
+            if (!force && stored != null && !stored.resource.revalidate &&
                 at >= stored.resource.retrievedAt && at < stored.resource.freshUntil
             ) return stored.resource
             overflowRetryAt?.takeIf { it > at }?.let { fail(CheckFailure.RateLimited(it)) }
@@ -257,14 +257,14 @@ internal class StatusListTransport(
                     if (response.contentType()?.contentSubtype in setOf("statuslist+cwt", "identifierlist+cwt")) StatusListContent.Binary(bytes)
                     else StatusListContent.Text(bytes.decodeToString())
                 }
-                val resource = StatusListResource(content, receivedAt, freshUntil, storageAllowed, fingerprint(bytes))
+                val resource = StatusListResource(content, receivedAt, freshUntil, storageAllowed, fingerprint(bytes), revalidate)
                 mutex.withLock {
                     cache.remove(request)
                     if (storageAllowed) {
                         cache[request] = Cached(resource, bytes,
                             response.headers[HttpHeaders.ETag] ?: if (notModified) previous?.etag else null,
                             response.headers[HttpHeaders.LastModified] ?: if (notModified) previous?.modified else null,
-                            revalidate, controls, expiresHeader)
+                            controls, expiresHeader)
                         while (cache.size > limits.maxCachedLists || cache.values.sumOf { it.bytes.size.toLong() } > limits.maxCachedBytes) {
                             cache.remove(cache.keys.first())
                         }
