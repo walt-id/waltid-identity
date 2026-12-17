@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
-class Wal1186TrustRegistryTest {
+class DefaultTrustRegistryServiceTest {
 
     @Test
     fun `resolves leaf to registry root when root is omitted from presented chain`() = runTest {
@@ -276,7 +276,7 @@ class Wal1186TrustRegistryTest {
             content = lote(chain.root),
             options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED)
         )
-        val decision = service.resolveByProviderId("https://example.org/ListOfTrustedEntities/wal-1186-root", Clock.System.now())
+        val decision = service.resolveByProviderId("https://example.org/ListOfTrustedEntities/test-root", Clock.System.now())
 
         assertTrue(result.success, result.error)
         assertEquals(AuthenticityState.UNVERIFIED, result.assurance?.authenticityState)
@@ -419,7 +419,7 @@ class Wal1186TrustRegistryTest {
 
     private fun lote(
         root: X509Certificate,
-        providers: Map<String, String?> = mapOf("WAL-1186 Root" to null),
+        providers: Map<String, String?> = mapOf("Test Root" to null),
         serviceTypes: List<String> = listOf("http://uri.etsi.org/TrstSvc/Svctype/CA/QC"),
         annexD: Boolean = false,
     ): String = buildJsonObject {
@@ -429,7 +429,7 @@ class Wal1186TrustRegistryTest {
                 put("LoTESequenceNumber", JsonPrimitive(1))
                 put("LoTEType", JsonPrimitive("http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"))
                 if (annexD) put("StatusDeterminationApproach", JsonPrimitive("http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU"))
-                put("SchemeOperatorName", buildJsonArray { add(multilingual("WAL-1186 Test Operator")) })
+                put("SchemeOperatorName", buildJsonArray { add(multilingual("Test Operator")) })
                 put("SchemeTerritory", JsonPrimitive("AT"))
                 put("ListIssueDateTime", JsonPrimitive("2026-01-01T00:00:00Z"))
                 put("NextUpdate", JsonPrimitive("2099-01-01T00:00:00Z"))
@@ -458,7 +458,7 @@ class Wal1186TrustRegistryTest {
                         put("TEInformationURI", buildJsonArray {
                             add(buildJsonObject {
                                 put("lang", JsonPrimitive("en"))
-                                put("uriValue", JsonPrimitive("https://example.org/ListOfTrustedEntities/wal-1186-root"))
+                                put("uriValue", JsonPrimitive("https://example.org/ListOfTrustedEntities/test-root"))
                             })
                         })
                     })
