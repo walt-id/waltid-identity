@@ -679,6 +679,20 @@ object WalletPresentationHandler {
         unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy =
             AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
     ): PreviewPresentationResult {
+        return previewPresentationWithTrust(wallet, request, onEvent, { transactionDataTypeRegistry },
+            clientIdTrustConfiguration, expectedRequestObjectAudience, unsignedRequestObjectPolicy)
+    }
+
+    suspend fun previewPresentationWithTrust(
+        wallet: Wallet,
+        request: PreviewPresentationRequest,
+        onEvent: suspend (WalletSessionEvent) -> Unit = {},
+        transactionDataTypeRegistry: suspend (AuthorizationRequest) -> TransactionDataTypeRegistry,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
+        unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy =
+            AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
+    ): PreviewPresentationResult {
         // Selected once up front so advertised wallet metadata, request validation and the retained
         // preview all refer to the same key, but only *required* where a key is genuinely needed: a
         // request that fails resolution or client-ID trust validation must report that failure rather
@@ -689,7 +703,8 @@ object WalletPresentationHandler {
             request = request,
             executionKey = executionKey,
             onEvent = onEvent,
-            transactionDataTypeRegistry = transactionDataTypeRegistry,
+            transactionDataTypeRegistry = TransactionDataTypeRegistry(),
+            transactionDataTypeRegistryProvider = transactionDataTypeRegistry,
             resolveAuthorizationRequest = { requestUrl ->
                 resolveAuthorizationRequest(
                     { executionKey().presentationCapabilities() },
@@ -821,10 +836,12 @@ object WalletPresentationHandler {
         onEvent: suspend (WalletSessionEvent) -> Unit,
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         resolveAuthorizationRequest: suspend (Url) -> ResolvedAuthorizationRequest,
+        transactionDataTypeRegistryProvider: (suspend (AuthorizationRequest) -> TransactionDataTypeRegistry)? = null,
     ): PreviewPresentationResult {
         onEvent(WalletSessionEvent.presentation_request_parsed)
         val resolvedAuthorizationRequest = resolveAuthorizationRequest(request.requestUrl)
         val authorizationRequest = resolvedAuthorizationRequest.authorizationRequest
+        val transactionDataTypeRegistry = transactionDataTypeRegistryProvider?.invoke(authorizationRequest) ?: transactionDataTypeRegistry
         val validation = PresentationRequestValidator.validate(
             resolvedRequest = resolvedAuthorizationRequest,
             transactionDataTypeRegistry = transactionDataTypeRegistry,
@@ -930,6 +947,16 @@ object WalletPresentationHandler {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
     ): PreviewDcApiPresentationResult {
+        return previewDcApiPresentation(wallet, request, onEvent, { transactionDataTypeRegistry }, clientIdTrustConfiguration)
+    }
+
+    suspend fun previewDcApiPresentation(
+        wallet: Wallet,
+        request: PreviewDcApiPresentationRequest,
+        onEvent: suspend (WalletSessionEvent) -> Unit = {},
+        transactionDataTypeRegistry: suspend (AuthorizationRequest) -> TransactionDataTypeRegistry,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
+    ): PreviewDcApiPresentationResult {
         onEvent(WalletSessionEvent.presentation_request_parsed)
         val resolvedRequest = DcApiWallet.resolveRequest(
             protocol = request.protocol,
@@ -938,6 +965,7 @@ object WalletPresentationHandler {
             trustConfiguration = clientIdTrustConfiguration,
         )
         val authorizationRequest = resolvedRequest.authorizationRequest
+        val transactionDataTypeRegistry = transactionDataTypeRegistry(authorizationRequest)
         val keyMaterial = wallet.resolveKeyMaterial(keyId = null, crypto2Usages = setOf(KeyUsage.SIGN))
         val defaultCapabilities = keyMaterial?.presentationCapabilities()
             ?: WalletPresentationFormatRegistry.defaultCapabilities()
