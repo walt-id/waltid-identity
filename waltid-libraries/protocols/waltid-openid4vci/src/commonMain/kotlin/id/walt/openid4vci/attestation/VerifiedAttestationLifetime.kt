@@ -1,9 +1,13 @@
 package id.walt.openid4vci.attestation
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 import kotlin.time.Instant
 
 /** Lifetime and skew accepted by the verifier; no nonce or proof freshness state. */
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class VerifiedAttestationLifetime(
     val issuedAt: Long? = null,
