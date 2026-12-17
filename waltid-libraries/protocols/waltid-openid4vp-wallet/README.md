@@ -402,3 +402,9 @@ A registration's `credential_ids` must reference existing queries. Every query m
 Platform origin, registrar trust, permissions and full query coverage are checked before any status lookup. Retained URL and DC API previews expire with the registration or its signing certificates; submission and retries recheck that deadline before signing and delivery. Signed status evidence has its own freshness deadline, bounded by the list expiry, TTL and transport freshness. Once that evidence expires, the wallet refreshes it before further signing or disclosure and rejects a newly revoked registration. Custom status checkers without a freshness deadline run again before disclosure. A completed direct POST retains the verifier's HTTP outcome even if the registration expires while awaiting the response. Callback and DC API responses still require current registration evidence before leaving the wallet.
 
 The default status checker supports an HTTPS IETF JWT status list signed by the registrar key. It uses the shared bounded transport and requires status zero. Applications can supply `checkStatus` for other authorized signer arrangements. Invalid registration or permissions return 400 through the API; temporary status retrieval failures return 503. Malformed registrar PEM anchors are rejected when configuration is loaded.
+
+Registration status lists normally require the registration JWT's signer. Applications can explicitly
+trust a different signer using `registrationCertificates.statusSignerCertificates`, a map from the
+exact status-list URL to a PEM signer certificate. The certificate must be current and permit signing;
+list signature, identity, freshness and clear status are still checked. This is direct signer trust,
+not automatic trust in a fetched list's `x5c`. Swift uses `registrationStatusSignerCertificates`.
