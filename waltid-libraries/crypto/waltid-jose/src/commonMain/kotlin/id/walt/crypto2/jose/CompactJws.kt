@@ -96,11 +96,18 @@ object CompactJws {
      * token authenticity separately; signature verification still rejects unsupported algorithms.
      */
     fun decodeUnverifiedClaims(compactJws: String): JsonObject {
+        decodeUnverifiedHeader(compactJws)
+        return decodeUnverifiedJsonSegment(compactJws, 1)
+    }
+
+    /** Reads the protected JSON header without authenticating the token or decoding its signature. */
+    fun decodeUnverifiedHeader(compactJws: String): JsonObject = decodeUnverifiedJsonSegment(compactJws, 0)
+
+    private fun decodeUnverifiedJsonSegment(compactJws: String, index: Int): JsonObject {
         val parts = compactJws.split('.')
-        val decoder = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
         require(parts.size == 3) { "Expected three compact JWT segments" }
-        json.parseToJsonElement(decoder.decode(parts[0]).decodeToString(throwOnInvalidSequence = true)).jsonObject
-        return json.parseToJsonElement(decoder.decode(parts[1]).decodeToString(throwOnInvalidSequence = true)).jsonObject
+        val decoder = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
+        return json.parseToJsonElement(decoder.decode(parts[index]).decodeToString(throwOnInvalidSequence = true)).jsonObject
     }
 
     suspend fun verify(
