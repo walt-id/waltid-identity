@@ -33,7 +33,7 @@ fun createIosDemoWallet(
     return LazyProximityDemoWallet {
         val pinStore = createIosDemoPinStore(config.walletId)
         val legacy = providerPreferences.load() == null && pinStore.hasPin()
-        val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
+        val transactionDataProfiles = DemoTransactionDataProfiles(config)
         MobileDemoWallet(
             MobileWalletFactory(nfcHostPlatformAdapter).create(
                 MobileWalletConfig(
@@ -44,7 +44,7 @@ fun createIosDemoWallet(
                         platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
                     attestationConfig = if (legacy) config.toWalletAttestationConfig() else null,
-                    transactionDataProfiles = transactionDataProfiles.profiles,
+                    transactionDataProfilesLoader = transactionDataProfiles::load,
                     paymentCredentialIssuers = config.paymentCredentialIssuers(),
                     preferredLocales = NSLocale.preferredLanguages.mapNotNull { it as? String },
                     crossProcessAccess = crossProcessAccess,
@@ -61,7 +61,7 @@ fun createIosDemoWallet(
                     config.toWalletProviderConnection(providerPreferences, providerPreferences.loadForIssuance(pinStore::hasPin))
                 },
             ).attachKeyAttestationProviderResolver(DemoKeyAttestationProviders()),
-            warning = transactionDataProfiles.warning,
+            warning = { transactionDataProfiles.warning },
             isIos = true,
             onRegistrationRefreshed = onDigitalCredentialRegistryChanged,
             preferredSigningProtection = config.signingProtectionMode.defaultSelection,
