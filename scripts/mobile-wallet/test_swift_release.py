@@ -20,6 +20,9 @@ def asset(name):
     return dict(name=name, state="uploaded", digest="sha256:" + sha(name.encode()))
 
 
+STARTER = dict(id=19, name="candidate.json", state="starter", size=0, digest=None)
+
+
 def published():
     return dict(id=45, target_commitish=COMMIT, prerelease=True, draft=False, immutable=True,
                 assets=[asset("WalletCore.zip"), asset(ARCHIVE), asset("candidate.json")])
@@ -41,6 +44,13 @@ class DistributionTests(unittest.TestCase):
                                      (release, COMMIT, BASE), (release, None, COMMIT)):
             with self.subTest(binary=binary, swift=swift), self.assertRaises(ValueError):
                 inspect_release(state, COMMIT, expected, binary, swift)
+        for invalid in ([dict(STARTER, size=1)], [dict(STARTER, digest="sha256:" + APPROVAL)],
+                        [dict(STARTER, name="unknown")], [STARTER, asset("candidate.json")],
+                        [dict(STARTER, state="uploaded")], [dict(STARTER, id=None)]):
+            with self.subTest(assets=invalid), self.assertRaisesRegex(ValueError, "Unexpected release asset"):
+                inspect_release(dict(draft, assets=invalid), COMMIT, expected, None, None)
+        with self.assertRaisesRegex(ValueError, "Unexpected release asset"):
+            inspect_release(dict(release, assets=[STARTER]), COMMIT, expected, COMMIT, None)
 
     @patch("swift_release.command")
     @patch("swift_release.remote")
@@ -76,13 +86,35 @@ class DistributionTests(unittest.TestCase):
             release = published()
             release["assets"][-1]["digest"] = "sha256:" + APPROVAL
             draft = dict(release, draft=True, immutable=False, body=APPROVAL)
-            find.side_effect = [dict(draft, assets=draft["assets"][:2]), draft, release, release]
-            remote.side_effect = [None, None, COMMIT, None, None, COMMIT, None, COMMIT, COMMIT, COMMIT]
+            partial = dict(draft, assets=draft["assets"][:2])
+            interrupted = dict(draft, assets=partial["assets"] + [STARTER])
+            remote.side_effect = lambda repo, ref: COMMIT if ref == "refs/heads/main" else None
+            for other in (dict(interrupted, body="different"), dict(interrupted, id=46), draft):
+                find.side_effect = [interrupted, other]
+                with self.subTest(other=other), self.assertRaises(ValueError):
+                    promote(root, record, APPROVAL, False)
+                command.assert_not_called()
+            state = interrupted
+            find.side_effect = lambda tag: state
+
+            def github(*args):
+                nonlocal state
+                if "DELETE" in args:
+                    state = partial
+                elif "upload" in args:
+                    state = draft
+                elif "draft=false" in args:
+                    state = release
+                    remote.side_effect = lambda repo, ref: None if ref == "refs/tags/" + VERSION else COMMIT
+
+            command.side_effect = github
             promote(root, record, APPROVAL, False)
+            self.assertEqual(command.call_args_list[0].args, ("gh", "api", "--method", "DELETE",
+                                                              f"repos/{DISTRIBUTION}/releases/assets/19"))
             uploads = [c.args for c in command.call_args_list if c.args[:3] == ("gh", "release", "upload")]
             self.assertEqual(uploads, [("gh", "release", "upload", "walletcore-" + VERSION,
                                         root / "candidate.json", "--repo", DISTRIBUTION)])
-            self.assertEqual(command.call_count, 2)
+            self.assertEqual(command.call_count, 3)
             self.assertIn("draft=false", command.call_args.args)
             command.reset_mock()
             promote(root, record, APPROVAL, False)

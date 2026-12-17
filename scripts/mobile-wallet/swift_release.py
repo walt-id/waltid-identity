@@ -67,13 +67,20 @@ def inspect_release(release, commit, assets, binary_tip, package_tip):
         return set(assets)
     require(release["target_commitish"] == commit and release["prerelease"],
             "Unexpected WalletCore release target")
-    present = {}
+    seen = set()
+    missing = set(assets)
     for asset in release["assets"]:
         name = asset["name"]
-        require(name in assets and name not in present and asset["state"] == "uploaded"
-                and asset.get("digest") == "sha256:" + assets[name], f"Unexpected release asset {name}")
-        present[name] = asset
-    missing = assets.keys() - present.keys()
+        error = f"Unexpected release asset {name}"
+        require(name in assets and name not in seen, error)
+        seen.add(name)
+        if asset["state"] == "starter":
+            # A failed GitHub upload can reserve the name without storing any bytes.
+            require(release["draft"] and not release.get("immutable") and asset.get("size") == 0
+                    and asset.get("digest") is None and type(asset.get("id")) is int and asset["id"] > 0, error)
+        else:
+            require(asset["state"] == "uploaded" and asset.get("digest") == "sha256:" + assets[name], error)
+            missing.remove(name)
     if release["draft"]:
         require(not binary_tip and not package_tip, "Tags appeared before publishing the draft")
     else:
@@ -93,6 +100,8 @@ def promote(root, record, approval, tag_only):
         release = find_release(tag)
         missing = inspect_release(release, commit, assets, remote(DISTRIBUTION, "refs/tags/" + tag),
                                   remote(DISTRIBUTION, "refs/tags/" + version))
+        if release and release["draft"]:
+            require(approval in release["body"], "Draft belongs to a different candidate")
         return release, missing
 
     release, missing = state()
@@ -121,7 +130,16 @@ def promote(root, record, approval, tag_only):
         release, missing = state()
     require(release, "Missing WalletCore release")
     if release["draft"]:
-        require(approval in release["body"], "Draft belongs to a different candidate")
+        for asset in release["assets"]:
+            if asset["state"] != "starter":
+                continue
+            current, _ = state()
+            require(current and current["draft"] and current["id"] == release["id"]
+                    and asset in current["assets"], "Draft changed before retrying an empty upload")
+            command("gh", "api", "--method", "DELETE", f"repos/{DISTRIBUTION}/releases/assets/{asset['id']}")
+            current, missing = state()
+            require(current and current["draft"] and current["id"] == release["id"]
+                    and all(a["name"] != asset["name"] for a in current["assets"]), "Placeholder was not removed")
         for name in sorted(missing):
             asset = (root if name == "candidate.json" else apple) / name
             command("gh", "release", "upload", tag, asset, "--repo", DISTRIBUTION)
