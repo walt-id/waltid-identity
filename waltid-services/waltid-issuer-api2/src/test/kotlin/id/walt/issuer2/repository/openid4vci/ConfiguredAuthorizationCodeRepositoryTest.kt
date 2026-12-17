@@ -1,20 +1,23 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.commons.testing.checkAuthorizationGrantStorage
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.pkce.PkceBinding
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -22,13 +25,18 @@ import kotlin.time.Duration.Companion.minutes
 class ConfiguredAuthorizationCodeRepositoryTest {
 
     @Test
+    fun concurrentGrantTransitions() = runTest {
+        ConfiguredAuthorizationCodeRepository().use { store -> checkAuthorizationGrantStorage(store, store) }
+    }
+
+    @Test
     fun pkceBindingSurvivesStorageRoundTrip() = runTest {
         val repository = ConfiguredAuthorizationCodeRepository()
         for (binding in listOf(PkceBinding.NotUsed,
             PkceBinding.Challenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "S256"))) {
             val record = testRecord().copy(pkceBinding = binding)
-            repository.save(record)
-            assertEquals(binding, repository.consume(record.code)?.pkceBinding)
+            repository.save(AuthorizationGrant(record))
+            assertEquals(binding, repository.get(AuthorizationGrant.idFor(record.code))?.record?.pkceBinding)
         }
     }
 
@@ -40,8 +48,8 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             DPoPBinding.Bound("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
         )) {
             val record = testRecord().copy(dpopBinding = binding)
-            repository.save(record)
-            assertEquals(binding, repository.consume(record.code)?.dpopBinding)
+            repository.save(AuthorizationGrant(record))
+            assertEquals(binding, repository.get(AuthorizationGrant.idFor(record.code))?.record?.dpopBinding)
 
             val encoded = Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), record).jsonObject
             assertEquals(record, Json.decodeFromJsonElement(DefaultAuthorizationCodeRecord.serializer(), encoded))
@@ -52,40 +60,44 @@ class ConfiguredAuthorizationCodeRepositoryTest {
     }
 
     @Test
-    fun saveRejectsDuplicateAndConsumeIsOneTime() = runTest {
-        val repository = ConfiguredAuthorizationCodeRepository()
-        val record = testRecord()
-
-        repository.save(record)
-
-        assertFailsWith<DuplicateCodeException> {
-            repository.save(record)
+    fun previouslyStoredActiveGrantKeepsItsIdAndWireFormat() {
+        val original = testRecord()
+        val id = AuthorizationGrant.idFor(original.code)
+        val spent = original.copy(code = id, pkceBinding = null)
+        val stored = buildJsonObject {
+            put("record", Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), spent))
+            put("revision", 2)
+            put("state", "ACTIVE")
+            put("binding", buildJsonObject {
+                put("clientId", original.clientId)
+                put("redirectUri", original.redirectUri)
+                put("verifierDigest", JsonNull)
+                put("dpopThumbprint", "wallet-key")
+                put("attestationThumbprint", JsonNull)
+            })
+            put("retainUntil", (spent.expiresAt + 5.minutes).toString())
         }
-
-        assertEquals(record, repository.consume(record.code))
-        assertNull(repository.consume(record.code))
+        val grant = Json.decodeFromJsonElement(AuthorizationGrant.serializer(), stored)
+        assertEquals(id, grant.id)
+        assertFalse(grant.codeActive)
+        assertEquals(stored, Json.encodeToJsonElement(AuthorizationGrant.serializer(), grant))
     }
 
     @Test
-    fun concurrentConsumeReturnsRecordOnce() = runTest {
-        val repository = ConfiguredAuthorizationCodeRepository()
-        val record = testRecord()
-
-        repository.save(record)
-
-        val results = (1..20)
-            .map { async(Dispatchers.Default) { repository.consume(record.code) } }
-            .awaitAll()
-
-        assertEquals(1, results.count { it != null })
-        assertEquals(record, results.filterNotNull().single())
+    fun saveRejectsDuplicateWithoutOverwritingOriginal() = runTest {
+        ConfiguredAuthorizationCodeRepository().use { repository ->
+            val record = testRecord()
+            repository.save(AuthorizationGrant(record))
+            assertFailsWith<DuplicateCodeException> { repository.save(AuthorizationGrant(record.copy(clientId = "other-wallet"))) }
+            assertEquals(record, repository.get(AuthorizationGrant.idFor(record.code))?.record)
+        }
     }
 
     private fun testRecord() = DefaultAuthorizationCodeRecord(
         pkceBinding = PkceBinding.NotUsed,
         dpopBinding = DPoPBinding.Unbound,
         issuedAt = kotlin.time.Clock.System.now(),
-        code = "auth-code-${Clock.System.now().toEpochMilliseconds()}",
+        code = java.util.UUID.randomUUID().toString(),
         clientId = "wallet-client",
         redirectUri = "https://wallet.example/callback",
         grantedScopes = setOf("openid"),

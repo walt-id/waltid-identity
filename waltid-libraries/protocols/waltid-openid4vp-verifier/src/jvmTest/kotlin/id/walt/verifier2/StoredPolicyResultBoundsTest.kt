@@ -5,8 +5,13 @@ import id.walt.policies2.vc.policies.RevocationPolicy
 import id.walt.commons.util.MAX_STORED_JSON_ARRAY
 import id.walt.commons.util.MAX_STORED_JSON_TEXT
 import id.walt.commons.util.withoutBulkValues
+import id.walt.policies2.vc.policies.WebhookPolicy
+import id.walt.verifier2.handlers.vpresponse.Verifier2SessionCredentialPolicyValidation.CredentialPolicyResults
+import id.walt.verifier2.verification2.forStorage
 import id.walt.verifier2.verification2.boundedForStorage
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -15,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -104,5 +110,48 @@ class StoredPolicyResultBoundsTest {
         ).boundedForStorage()
         assertNull(result.result)
         assertEquals(true, result.success)
+    }
+
+    @Test
+    fun denialBudgetIsSharedAcrossCredentialsAndStartsFreshForEachSession() {
+        val policy = WebhookPolicy("https://example.org/policy")
+        val notes = buildJsonObject { repeat(40) { put("note_$it", "x".repeat(900)) } }
+        fun denial(index: Int) = CredentialPolicyResult(policy, false, notes, "review_required", "ids", index)
+        val later = denial(1)
+        val input = CredentialPolicyResults(listOf(denial(0)), mapOf("ids" to listOf(later, denial(2).copy(result = JsonNull))))
+        val stored = input.forStorage(emptyMap())
+        assertEquals(denial(0), stored.vcPolicies.single())
+        val specific = stored.specificVcPolicies.getValue("ids")
+        assertEquals(later.copy(result = null, resultTruncated = true), specific.first())
+        assertEquals(JsonNull, specific.last().result)
+        assertFalse(specific.last().resultTruncated)
+        assertFalse(stored.overallSuccess)
+        assertEquals(later, CredentialPolicyResults(listOf(later), emptyMap()).forStorage(emptyMap()).vcPolicies.single())
+    }
+
+    @Test
+    fun nestedDenialsUseTheSameOmissionMarkerBeyondTheDepthLimit() {
+        val policy = WebhookPolicy("https://example.org/policy")
+        val nested = (1..64).fold<Int, JsonElement>(JsonNull) { value, _ -> JsonArray(listOf(value)) }
+        val within = CredentialPolicyResult(policy, false, nested, "Denied", "ids", 0)
+        val deeper = within.copy(result = JsonArray(listOf(nested)), credentialIndex = 1)
+        val results = CredentialPolicyResults(listOf(within, deeper), emptyMap()).forStorage(emptyMap()).vcPolicies
+        assertEquals(listOf(within, deeper.copy(result = null, resultTruncated = true)), results)
+    }
+
+    @Test
+    fun repeatedProviderReasonsShareTheBudgetAndKeepCredentialAttribution() {
+        val policy = WebhookPolicy("https://example.org/policy")
+        val reason = "審査".repeat(512)
+        val denials = List(40) { index -> CredentialPolicyResult(policy, false, JsonNull, reason, "ids", index) }
+        val stored = CredentialPolicyResults(denials, emptyMap()).forStorage(emptyMap()).vcPolicies
+        var bytes = 0
+        stored.forEachIndexed { index, entry ->
+            val retained = requireNotNull(entry.error)
+            assertTrue(retained.isNotEmpty() && reason.startsWith(retained))
+            assertEquals(denials[index].copy(error = retained), entry)
+            bytes += JsonPrimitive(retained).toString().encodeToByteArray().size * 2
+        }
+        assertTrue(bytes <= 128 * 1024)
     }
 }

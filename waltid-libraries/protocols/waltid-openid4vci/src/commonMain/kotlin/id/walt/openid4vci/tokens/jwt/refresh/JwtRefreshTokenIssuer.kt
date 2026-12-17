@@ -1,6 +1,7 @@
 package id.walt.openid4vci.tokens.jwt.refresh
 
 import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key
 import id.walt.openid4vci.tokens.jwt.Crypto2JwtSigningKey
@@ -51,6 +52,7 @@ class JwtRefreshTokenIssuer internal constructor(
             request.clientId?.takeIf { it.isNotBlank() }?.let {
                 put(JwtPayloadClaims.AUTHORIZED_PARTY, it)
             }
+            request.authorizationGrantId?.let { put(AuthorizationGrant.TOKEN_CLAIM, it) }
             request.sessionId?.takeIf { it.isNotBlank() }?.let { put(JwtPayloadClaims.SESSION_ID, it) }
             request.scopes.takeIf { it.isNotEmpty() }?.let { put(JwtPayloadClaims.SCOPE, it.joinToString(" ")) }
         }
