@@ -26,6 +26,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.time.Duration.Companion.seconds
 
 class JwtStatusReferenceTest {
     private val uri = "https://registrar.example/status"
@@ -41,6 +43,29 @@ class JwtStatusReferenceTest {
             put("status_list", buildJsonObject { put("bits", 1); put("lst", TokenStatusListCodec.encode(ByteArray(size) { value })) })
         }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("statuslist+jwt")),
     )
+
+    @Test
+    fun `clear status evidence expires at the earliest signed or transport deadline`() = runTest {
+        val now = Instant.fromEpochSeconds(Clock.System.now().epochSeconds)
+        val clock = object : Clock { override fun now(): Instant = now }
+        val issuer = JWKKey.generate(KeyType.Ed25519)
+        suspend fun signed(expiresIn: Int, ttl: Int) = issuer.signJws(buildJsonObject {
+            put("sub", uri); put("iat", now.epochSeconds - 60); put("exp", now.epochSeconds + expiresIn); put("ttl", ttl)
+            put("status_list", buildJsonObject { put("bits", 1); put("lst", TokenStatusListCodec.encode(byteArrayOf(0))) })
+        }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("statuslist+jwt")))
+        var body = signed(60, 20)
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt")) }
+        }))
+        try {
+            assertEquals(now + 20.seconds, requireClearJwtStatus(reference(), issuer, http, clock = clock))
+            body = signed(5, 20)
+            assertEquals(now + 5.seconds, requireClearJwtStatus(reference(), issuer, http, clock = clock))
+            assertEquals(now + 2.seconds, requireClearJwtStatus(reference(), issuer, http,
+                CredentialStatusLimits(maximumFreshness = 2.seconds), clock))
+        } finally { http.close() }
+    }
 
     @Test
     fun `only clear current lists signed by the referenced JWT issuer pass`() = runTest {
