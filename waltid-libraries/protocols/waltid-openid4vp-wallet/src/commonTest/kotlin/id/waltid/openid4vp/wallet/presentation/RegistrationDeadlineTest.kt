@@ -1,5 +1,6 @@
 package id.waltid.openid4vp.wallet.presentation
 
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
@@ -10,6 +11,23 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class RegistrationDeadlineTest {
+    @Test
+    fun `late HTTP outcomes survive expiry while a prepared callback still expires`() = runTest {
+        val expiresAt = Instant.fromEpochSeconds(1_800_000_000)
+        for (transmission in listOf(true, false, null)) {
+            var now = expiresAt - 1.seconds
+            val clock = object : Clock { override fun now(): Instant = now }
+            suspend fun complete() = withRegistrationValidity(expiresAt, clock,
+                checkAfter = { result: WalletPresentResult -> result.transmissionSuccess == null }) {
+                now = expiresAt
+                WalletPresentResult(transmissionSuccess = transmission, getUrl = "https://verifier.example/callback")
+            }
+            if (transmission == null) assertFailsWith<IllegalArgumentException> { complete() }
+            else assertEquals(transmission, complete().transmissionSuccess)
+        }
+    }
+
+
     @Test
     fun `status refresh cannot extend the registration lifetime`() = runTest {
         val expiresAt = Instant.fromEpochSeconds(1_800_000_000)
