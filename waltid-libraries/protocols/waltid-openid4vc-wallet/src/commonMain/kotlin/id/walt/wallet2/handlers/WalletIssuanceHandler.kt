@@ -557,10 +557,13 @@ object WalletIssuanceHandler {
         val metadataResolver = IssuerMetadataResolver(httpClient, metadataTrustResolver)
         val resolvedIssuerMetadata = metadataResolver.resolveCredentialIssuerMetadata(offer.credentialIssuer)
         val issuerMetadata = resolvedIssuerMetadata.metadata
-        val (grant, asResolution) = metadataResolver.resolveIssuanceGrant(offer, issuerMetadata, WalletIssuanceGrant.PRE_AUTHORIZED_CODE)
+        val offeredCredentials = OfferedCredentialResolver.resolveOfferedCredentials(offer, issuerMetadata)
+        val (grant, asResolution) = metadataResolver.resolveIssuanceGrant(
+            offer, issuerMetadata, WalletIssuanceGrant.PRE_AUTHORIZED_CODE,
+            configurationIds = offeredCredentials.map { it.credentialConfigurationId }, allowSubset = true,
+        )
         val asMetadata = asResolution.metadata
         val preAuthorized = offer.grants?.preAuthorizedCode?.takeIf { grant == WalletIssuanceGrant.PRE_AUTHORIZED_CODE }
-        val offeredCredentials = OfferedCredentialResolver.resolveOfferedCredentials(offer, issuerMetadata)
         return ResolvedIssuanceOffer(
             source = request,
             grant = grant,
@@ -1305,15 +1308,10 @@ object WalletIssuanceHandler {
             request = GenerateBatchAuthorizationUrlRequest(offerUrl = request.offerUrl, offerJson = request.offerJson,
                 clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce, useDpop = request.useDpop),
             keyMaterial = keyMaterial, attestationAssembler = attestationAssembler, httpClient = httpClient,
-            selection = AuthorizationSelection.ReleasedSingle(request.useScope),
+            selection = if (request.useScope) AuthorizationSelection.SCOPE else AuthorizationSelection.DETAILS,
         )
         return GenerateAuthorizationUrlResult(result.authorizationUrl, result.state, result.codeVerifier,
             result.credentialConfigurationIds.single(), result.credentialIssuerBaseUrl, result.nonceEndpoint)
-    }
-
-    private sealed interface AuthorizationSelection {
-        data object Negotiated : AuthorizationSelection
-        data class ReleasedSingle(val useScope: Boolean) : AuthorizationSelection
     }
 
     private suspend fun generateAuthorizationUrl(
@@ -1321,13 +1319,27 @@ object WalletIssuanceHandler {
         keyMaterial: WalletKeyStoreEntry?,
         attestationAssembler: ClientAttestationAssembler? = null,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
-        selection: AuthorizationSelection = AuthorizationSelection.Negotiated,
+        selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
         wallet: Wallet? = null,
     ): GenerateBatchAuthorizationUrlResult {
         val offer = if (request.credentialIssuer == null) resolveOffer(request, httpClient) else null
         val resolver = IssuerMetadataResolver(httpClient)
         val issuerMetadata = resolver.resolveCredentialIssuerMetadata(request.credentialIssuer ?: requireNotNull(offer).credentialIssuer).metadata
-        val asResolution = resolver.resolveIssuanceGrant(offer, issuerMetadata, required = WalletIssuanceGrant.AUTHORIZATION_CODE).server
+        val credentialConfigurationIds = when (selection) {
+            AuthorizationSelection.SCOPE, AuthorizationSelection.DETAILS -> listOf(requireNotNull(offer).credentialConfigurationIds.first())
+            AuthorizationSelection.NEGOTIATED -> request.credentialConfigurationIds ?: requireNotNull(offer).credentialConfigurationIds
+        }
+        require(credentialConfigurationIds.isNotEmpty() && credentialConfigurationIds.distinct().size == credentialConfigurationIds.size)
+        credentialConfigurationIds.forEach {
+            require(it in issuerMetadata.credentialConfigurationsSupported && (offer == null || it in offer.credentialConfigurationIds)) {
+                "Unknown or unoffered credential configuration '$it'"
+            }
+        }
+
+        val asResolution = resolver.resolveIssuanceGrant(
+            offer, issuerMetadata, required = WalletIssuanceGrant.AUTHORIZATION_CODE,
+            configurationIds = credentialConfigurationIds, selection = selection, usePkce = request.usePkce,
+        ).server
         if (offer?.grants?.authorizationCode?.authorizationServer != null) {
             require(asResolution.metadata.issuer == resolver.resolveIssuanceGrant(null, issuerMetadata).server.metadata.issuer) {
                 "Use a retained issuance session for an offer-specific browser authorization server"
@@ -1340,24 +1352,7 @@ object WalletIssuanceHandler {
 
         val clientConfig = clientConfig(request.clientId, request.redirectUri)
         val authBuilder = AuthorizationRequestBuilder(clientConfig)
-        val credentialConfigurationIds = when (selection) {
-            is AuthorizationSelection.ReleasedSingle -> listOf(requireNotNull(offer).credentialConfigurationIds.first())
-            AuthorizationSelection.Negotiated -> request.credentialConfigurationIds ?: requireNotNull(offer).credentialConfigurationIds
-        }
-        require(credentialConfigurationIds.isNotEmpty() && credentialConfigurationIds.distinct().size == credentialConfigurationIds.size)
-        credentialConfigurationIds.forEach {
-            require(it in issuerMetadata.credentialConfigurationsSupported && (offer == null || it in offer.credentialConfigurationIds)) {
-                "Unknown or unoffered credential configuration '$it'"
-            }
-        }
-
-        val scope = when (selection) {
-            is AuthorizationSelection.ReleasedSingle -> if (selection.useScope) {
-                issuerMetadata.requireCredentialScope(credentialConfigurationIds.single())
-            } else null
-            AuthorizationSelection.Negotiated -> CredentialRequestBuilder.authorizationScope(
-                issuerMetadata, credentialConfigurationIds, asMetadata)
-        }
+        val scope = selection.scope(issuerMetadata, credentialConfigurationIds, asMetadata)
 
         // Engaged only when the authorization server *requires* PAR, not merely advertises an
         // endpoint. RFC 9126 makes PAR optional for the client, and pushing to an endpoint that does

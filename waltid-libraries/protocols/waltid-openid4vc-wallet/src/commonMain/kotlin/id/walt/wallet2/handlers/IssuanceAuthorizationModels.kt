@@ -27,9 +27,9 @@ data class GenerateAuthorizationUrlRequest(
     /**
      * Request the credential by OAuth `scope` instead of `authorization_details`.
      *
-     * OID4VCI 1.0 Section 5.1.2 defines both, as alternatives. `authorization_details` is the default
-     * because it names the credential configuration directly; scope-based authorization needs the
-     * issuer to publish a `scope` on the configuration, and some profiles (HAIP among them) require it.
+     * Wallet2 sends a single selector for interoperability. The default names the configuration
+     * directly. Scope requires a published configuration scope. Under OpenID4VCI §5.1.2 distinct
+     * requests are interpreted separately and details take precedence for the same credential type.
      */
     val useScope: Boolean = false,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */

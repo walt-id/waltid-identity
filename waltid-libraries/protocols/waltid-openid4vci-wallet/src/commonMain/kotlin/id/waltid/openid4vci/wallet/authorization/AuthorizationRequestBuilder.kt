@@ -158,11 +158,8 @@ class AuthorizationRequestBuilder(
             append("client_id", clientConfig.clientId)
             append("redirect_uri", redirectUri ?: clientConfig.primaryRedirectUri)
             append("state", state)
-            // OID4VCI 1.0 Section 5.1.2 offers two alternative ways to say which credential is wanted:
-            // `authorization_details` (RAR) or a `scope` the issuer publishes on the credential
-            // configuration. They are alternatives, not companions - sending both leaves the authorization
-            // server to guess, and a server driving the scope-based profile counts the extra
-            // `authorization_details` as an unexpected parameter. A supplied scope therefore replaces it.
+            // Wallet2 sends one selector for interoperability. Under OpenID4VCI §5.1.2, distinct requests
+            // are interpreted separately and details take precedence for the same credential type.
             if (scope == null) append("authorization_details", authzDetailsJson)
 
             // Add issuer_state if present (from authorization code grant offer)
@@ -286,11 +283,8 @@ class AuthorizationRequestBuilder(
         parameters["redirect_uri"] = redirectUri ?: clientConfig.primaryRedirectUri
         parameters["state"] = state
         parameters["nonce"] = Uuid.random().toString()
-        // OID4VCI 1.0 Section 5.1.2 offers two alternative ways to say which credential is wanted:
-        // `authorization_details` (RAR) or a `scope` the issuer publishes on the credential
-        // configuration. They are alternatives, not companions - sending both leaves the authorization
-        // server to guess, and a server driving the scope-based profile counts the extra
-        // `authorization_details` as an unexpected parameter. A supplied scope therefore replaces it.
+        // Wallet2 sends one selector for interoperability. Under OpenID4VCI §5.1.2, distinct requests
+        // are interpreted separately and details take precedence for the same credential type.
         if (scope == null) parameters["authorization_details"] = authzDetailsJson
 
         issuerState?.let { parameters["issuer_state"] = it }
@@ -311,24 +305,14 @@ class AuthorizationRequestBuilder(
         )
     }
 
-    /**
-     * Determines the appropriate PKCE code challenge method based on server metadata
-     */
     private fun determinePKCEMethod(metadata: AuthorizationServerMetadata?): PKCEManager.CodeChallengeMethod {
-        val supportedMethods = metadata?.codeChallengeMethodsSupported ?: emptyList()
+        check(supportsS256(metadata)) { "Authorization server does not advertise the required S256 PKCE method" }
+        return PKCEManager.CodeChallengeMethod.S256
+    }
 
-        return when {
-            supportedMethods.isEmpty() -> {
-                log.debug { "No PKCE methods in metadata, using S256" }
-                PKCEManager.CodeChallengeMethod.S256
-            }
-
-            "S256" in supportedMethods || "s256" in supportedMethods -> {
-                log.debug { "Using PKCE method: S256" }
-                PKCEManager.CodeChallengeMethod.S256
-            }
-
-            else -> error("Authorization server does not advertise the required S256 PKCE method")
-        }
+    companion object {
+        /** Omission allows an S256 attempt. An explicit list must include it. */
+        fun supportsS256(metadata: AuthorizationServerMetadata?): Boolean =
+            metadata?.codeChallengeMethodsSupported?.any { it.equals("S256", ignoreCase = true) } ?: true
     }
 }

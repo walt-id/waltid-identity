@@ -317,6 +317,66 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
+    fun browserPreflightSkipsIncompatibleCandidatesButNeverIgnoresTheOfferHint() = runTest {
+        val next = "https://next.example"
+        val first = authorizationServerMetadata()
+        for (incompatible in listOf(
+            first.replace("\"token_endpoint\"", "\"code_challenge_methods_supported\":[\"plain\"],\"token_endpoint\""),
+            first.replace("\"authorization_details_types_supported\":[\"openid_credential\"],", ""),
+        )) {
+            var nextRequests = 0
+            val sessions = service { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(false).replace(
+                        "\"credential_endpoint\":", "\"authorization_servers\":[\"$ISSUER\",\"$next\"],\"credential_endpoint\":"
+                    ))
+                    AS_METADATA -> jsonResponse(incompatible)
+                    "$next/.well-known/oauth-authorization-server" -> {
+                        nextRequests++
+                        jsonResponse(first.replace(ISSUER, next))
+                    }
+                    else -> error("Preflight should only perform discovery")
+                }
+            }
+            val session = sessions.start(authRequest())
+            assertEquals(Url(next).host, Url(sessions.beginAuthorization(session.id).url).host)
+            val hinted = authRequest().copy(offerJson = JsonObject(requireNotNull(authRequest().offerJson) +
+                ("grants" to json.parseToJsonElement("""{"authorization_code":{"authorization_server":"$ISSUER"}}"""))))
+            assertFailsWith<ClientRequestException> { sessions.start(hinted) }
+            assertEquals(1, nextRequests)
+        }
+    }
+
+    @Test
+    fun aPartialOfferRequiresAnExpressibleSelectionBeforeAnyKeyPreparation() = runTest {
+        val sessions = service { request ->
+            when (request.url.toString()) {
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(false, configurationIds = listOf("first", "second"))
+                    .replace("\"first\":{", "\"first\":{\"scope\":\"first-scope\","))
+                AS_METADATA -> jsonResponse(authorizationServerMetadata().replace(
+                    "\"authorization_details_types_supported\":[\"openid_credential\"],", ""))
+                else -> error("No PAR or token request expected")
+            }
+        }
+        val offer = authRequest().copy(offerJson = JsonObject(requireNotNull(authRequest().offerJson) +
+            ("credential_configuration_ids" to json.parseToJsonElement("""["first","second"]"""))))
+        val id = sessions.start(offer).id
+        assertFailsWith<IllegalArgumentException> {
+            sessions.beginAuthorization(id,
+                reviewedSelections = listOf(ReviewedCredentialSelection.NewKeys("second", null, 1)),
+                prepareCredentials = { _, _ -> error("Must not generate keys") },
+                onCredentialsAccepted = { error("Must not accept holders") })
+        }
+        val legacy = sessions.start(offer).id
+        assertFailsWith<IllegalArgumentException> {
+            sessions.beginAuthorization(legacy, prepareCredentials = { _, _ -> listOf(WalletCredentialSelection("second")) },
+                onCredentialsAccepted = { error("Legacy callbacks must be checked before acceptance") })
+        }
+        val valid = sessions.beginAuthorization(sessions.start(offer).id, listOf(WalletCredentialSelection("first")))
+        assertEquals("first-scope", Url(valid.url).parameters["scope"])
+    }
+
+    @Test
     fun aSoleOfferedGrantCannotOverrideAnExplicitlyConflictingCapability() = runTest {
         val sessions = service { request ->
             when (request.url.toString()) {

@@ -3,7 +3,10 @@ package id.walt.wallet2.handlers
 import id.walt.errors.ClientRequestException
 import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
+import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
+import id.waltid.openid4vci.wallet.authorization.AuthorizationRequestBuilder
+import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
 import id.waltid.openid4vci.wallet.DiscoveryException
 import id.waltid.openid4vci.wallet.metadata.AuthorizationServerIssuerMismatchException
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
@@ -15,6 +18,32 @@ internal data class ResolvedIssuanceGrant(
     val server: ResolvedAuthorizationServerMetadata,
 )
 
+/** The released single request chooses its selector explicitly. Other paths negotiate it. */
+internal enum class AuthorizationSelection {
+    NEGOTIATED, SCOPE, DETAILS;
+
+    fun scope(issuer: CredentialIssuerMetadata, ids: List<String>, server: AuthorizationServerMetadata): String? =
+        when (this) {
+            NEGOTIATED -> CredentialRequestBuilder.authorizationScope(issuer, ids, server)
+            SCOPE -> issuer.requireCredentialScope(ids.single())
+            DETAILS -> null
+        }
+}
+
+internal fun AuthorizationServerMetadata.requireBrowserSelection(
+    issuer: CredentialIssuerMetadata,
+    ids: List<String>,
+    selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
+    usePkce: Boolean = true,
+) {
+    require(!authorizationEndpoint.isNullOrBlank() && !tokenEndpoint.isNullOrBlank())
+    require(requirePushedAuthorizationRequests != true || !pushedAuthorizationRequestEndpoint.isNullOrBlank()) {
+        "Authorization server requires PAR but has no endpoint"
+    }
+    require(!usePkce || AuthorizationRequestBuilder.supportsS256(this)) { "Authorization requires S256 PKCE" }
+    selection.scope(issuer, ids, this)
+}
+
 /** Bind the chosen grant to one declared authorization server before presenting or accepting the offer. */
 internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
     offer: CredentialOffer?,
@@ -22,6 +51,10 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
     preferred: WalletIssuanceGrant = WalletIssuanceGrant.AUTHORIZATION_CODE,
     required: WalletIssuanceGrant? = null,
     endpoints: IssuanceEndpointPolicy? = null,
+    configurationIds: List<String> = offer?.credentialConfigurationIds.orEmpty(),
+    allowSubset: Boolean = false,
+    selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
+    usePkce: Boolean = true,
 ): ResolvedIssuanceGrant {
     val offered = offer?.getGrantTypes().orEmpty()
     val candidates = buildList {
@@ -34,6 +67,7 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
         if (required != null && required != grant) continue
         val browser = grant == WalletIssuanceGrant.AUTHORIZATION_CODE
         val wireGrant = if (browser) GrantType.AuthorizationCode.value else GrantType.PreAuthorizedCode.value
+        var partial: ResolvedIssuanceGrant? = null
         for (server in grantServers(offer, grant, issuer)) {
             if (server in failures) continue
             val resolution = try {
@@ -53,8 +87,19 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
             if (metadata.tokenEndpoint.isNullOrBlank() || (browser && metadata.authorizationEndpoint.isNullOrBlank())) continue
             // Explicit offers supply the pre-authorized code even when the server omits its optional grant list.
             if (metadata.grantTypesSupported?.contains(wireGrant) == false) continue
-            return ResolvedIssuanceGrant(grant, resolution)
+            val candidate = ResolvedIssuanceGrant(grant, resolution)
+            if (!browser || configurationIds.isEmpty()) return candidate
+            fun supports(ids: List<String>) = try {
+                metadata.requireBrowserSelection(issuer, ids, selection, usePkce)
+                true
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+            if (supports(configurationIds)) return candidate
+            if (allowSubset && partial == null && configurationIds.any { supports(listOf(it)) }) partial = candidate
         }
+        // Keep the preferred grant, but only after looking for a server that covers the whole offer.
+        if (partial != null) return partial
     }
     if (failures.isNotEmpty()) {
         throw failures.values.firstOrNull { it !is DiscoveryException.Http || !it.missing } ?: failures.values.first()

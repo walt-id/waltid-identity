@@ -452,8 +452,15 @@ class WalletIssuanceSessionService(
             check(active.redirectUri == null || active.redirectUri == redirect) { "Issuance redirect changed" }
             active.clientId = client.clientId
             active.redirectUri = redirect
+            val reviewedIds = reviewedSelections?.map { it.configurationId }
+                ?: active.selections?.map { it.selection.credentialConfigurationId }
+            if (reviewedIds != null) active.requireBrowserSelection(reviewedIds)
             recordReview(active, reviewedSelections, prepareCredentials != null)
-            acceptSelections(active, active.prepareSelections(prepareCredentials))
+            val prepared = active.prepareSelections(prepareCredentials)
+            // Legacy callbacks may reveal their IDs only after preparation.
+            active.requireBrowserSelection(prepared?.map { it.selection.credentialConfigurationId }
+                ?: reviewedIds ?: active.resolved.offeredCredentials.map { it.credentialConfigurationId })
+            acceptSelections(active, prepared)
             onCredentialsAccepted()
             persistActive(active)
             val authorization = buildAuthorization(active)
@@ -1610,6 +1617,18 @@ class WalletIssuanceSessionService(
     private val ActiveSession.hasFixedHolders: Boolean
         get() = optInHolderDids && selections != null
 
+    private val ReviewedCredentialSelection.configurationId: String
+        get() = when (this) {
+            is ReviewedCredentialSelection.Existing -> selection.credentialConfigurationId
+            is ReviewedCredentialSelection.NewKeys -> credentialConfigurationId
+        }
+
+    private fun ActiveSession.requireBrowserSelection(ids: List<String>) {
+        val offered = resolved.offeredCredentials.map { it.credentialConfigurationId }
+        require(ids.all { it in offered }) { "Credential configuration was not offered" }
+        resolved.authorizationServerMetadata.requireBrowserSelection(resolved.issuerMetadata.metadata, ids)
+    }
+
     private fun recordReview(
         active: ActiveSession,
         reviewed: List<ReviewedCredentialSelection>?,
@@ -1644,10 +1663,7 @@ class WalletIssuanceSessionService(
         val choices = reviewedSelections
         if (choices != null && choices.any { it is ReviewedCredentialSelection.NewKeys }) {
             choices.forEachIndexed { index, choice ->
-                val id = when (choice) {
-                    is ReviewedCredentialSelection.Existing -> choice.selection.credentialConfigurationId
-                    is ReviewedCredentialSelection.NewKeys -> choice.credentialConfigurationId
-                }
+                val id = choice.configurationId
                 when (requireNotNull(review.holderBindingRequirements[id]) { "Credential configuration was not offered" }) {
                     IssuanceBindingRequirement.Unsupported -> unsupportedBinding(index)
                     is IssuanceBindingRequirement.Did -> if (choice is ReviewedCredentialSelection.NewKeys) {
