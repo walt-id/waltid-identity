@@ -59,6 +59,27 @@ public data class ResolvedDcApiRequest(
     public val registrationExpiresAt: Instant? = null,
     public val recheckRegistrationStatus: (suspend () -> Unit)? = null,
 ) {
+    /** Preserve the published constructor and its Kotlin default-argument entry point. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        protocol: DcApiRequestProtocol,
+        origin: String,
+        authorizationRequest: AuthorizationRequest,
+        effectiveClientMetadata: ClientMetadata? = null,
+    ) : this(protocol, origin, authorizationRequest, effectiveClientMetadata, null, null)
+
+    /** Preserve registration evidence when a consumer compiled against the older API copies a request. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        protocol: DcApiRequestProtocol = this.protocol,
+        origin: String = this.origin,
+        authorizationRequest: AuthorizationRequest = this.authorizationRequest,
+        effectiveClientMetadata: ClientMetadata? = this.effectiveClientMetadata,
+    ): ResolvedDcApiRequest = copy(
+        protocol, origin, authorizationRequest, effectiveClientMetadata,
+        registrationExpiresAt, recheckRegistrationStatus,
+    )
+
     public val holderBindingAudience: String = "origin:$origin"
 
     public val encryptionMetadata: ClientMetadata?
