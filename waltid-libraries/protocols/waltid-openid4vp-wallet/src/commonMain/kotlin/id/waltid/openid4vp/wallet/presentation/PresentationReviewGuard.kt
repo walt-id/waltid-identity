@@ -26,6 +26,7 @@ suspend fun <T> withRegistrationValidity(
     expiresAt: Instant?,
     clock: Clock = Clock.System,
     recheckStatus: (suspend () -> Unit)? = null,
+    checkAfter: (T) -> Boolean = { true },
     block: suspend () -> T,
 ): T {
     if (expiresAt == null && recheckStatus == null) return block()
@@ -39,7 +40,10 @@ suspend fun <T> withRegistrationValidity(
         }
     }) {
         requireCurrentPresentationReview()
-        block().also { requireCurrentPresentationReview() }
+        block().also { result ->
+            // A completed HTTP dispatch has already disclosed the response; preserve its actual outcome.
+            if (checkAfter(result)) requireCurrentPresentationReview()
+        }
     }
 }
 
