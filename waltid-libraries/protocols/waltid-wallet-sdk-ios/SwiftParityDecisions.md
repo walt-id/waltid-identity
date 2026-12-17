@@ -41,3 +41,10 @@ the current Swift facade remains correct.
   callbacks cross the bridge with a non-null decision so opt-out and failure
   remain distinct. Both iOS hosts use the same Keychain adapter with separate
   app namespaces. Android Credential Manager issuance remains Android-specific.
+- 2026-12-17: `MobileWalletConfig.transactionDataProfilesLoader` lets the Compose
+  hosts defer profile retrieval until presentation, keeping wallet startup local.
+  The Swift facade continues to accept its existing static transaction-data
+  profile list. Host applications control how that list is obtained; an async
+  discovery API for the Swift facade is deferred. This callback adds no new
+  credential or consent behavior to mirror, and requests for unknown profile
+  types continue to fail closed.
