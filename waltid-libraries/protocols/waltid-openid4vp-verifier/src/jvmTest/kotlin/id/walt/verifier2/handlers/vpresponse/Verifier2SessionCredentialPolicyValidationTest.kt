@@ -1,27 +1,27 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
+
 package id.walt.verifier2.handlers.vpresponse
 
-import id.walt.credentials.status.MsoStatusTestIssuer
-import id.walt.credentials.status.StatusListTestServer
-import id.walt.cose.Cose
-import id.walt.cose.CoseCertificate
-import id.walt.mdoc.objects.mso.Status
-import id.walt.mdoc.objects.mso.UniformResourceIdentifier
-import id.walt.policies2.vc.policies.StatusPolicy
-import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
-import id.walt.vical.CertificateInfo
-import id.walt.vical.Vical
-import id.walt.vical.VicalData
-import kotlinx.serialization.ExperimentalSerializationApi
+import com.sun.net.httpserver.HttpServer
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
+import id.walt.cose.*
+import id.walt.cose.Cose
+import id.walt.cose.CoseCertificate
+import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.examples.MdocsExamples
-import id.walt.policies2.vc.policies.VicalPolicy
-import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.signatures.SdJwtCredentialSignature
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusListTestServer
+import id.walt.credentials.trust.IssuerTrustMaterial
+import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
@@ -31,22 +31,42 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.mdoc.issuance.MdocIssuer
+import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.objects.document.IssuerSigned
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
-import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
+import id.walt.policies2.vc.policies.ETSITrustListPolicy
+import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.PolicyServiceKey
+import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.TrustRegistryServiceResolver
+import id.walt.policies2.vc.policies.VicalPolicy
+import id.walt.policies2.vc.policies.X509TrustPolicy
+import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.verifier2.data.Verification2Session
+import id.walt.vical.CertificateInfo
+import id.walt.vical.Vical
+import id.walt.vical.VicalData
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
-import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.test.assertEquals
-import id.walt.verifier2.data.Verification2Session
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.*
+import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.json.*
 
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
@@ -164,47 +184,6 @@ class Verifier2SessionCredentialPolicyValidationTest {
     }
 
     @Test
-    fun signaturePolicyAloneAcceptsX5cIssuerKey() = runTest {
-        val (_, credential) = x5cSdJwtUnderRoot()
-        val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
-            policies = Verification2Session.DefinedVerificationPolicies(
-                vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
-            ),
-            validatedCredentials = mapOf("pid" to listOf(credential)),
-        )
-
-        assertTrue(results.vcPolicies.single().success, results.vcPolicies.toString())
-    }
-
-    @Test
-    fun signatureWithX509TrustAcceptsAnchoredX5cIssuerKey() = runTest {
-        val (root, credential) = x5cSdJwtUnderRoot()
-        val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
-            policies = Verification2Session.DefinedVerificationPolicies(
-                vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), X509TrustPolicy(listOf(root.encodedPem)))),
-            ),
-            validatedCredentials = mapOf("pid" to listOf(credential)),
-        )
-
-        assertTrue(results.vcPolicies.all { it.success }, results.vcPolicies.toString())
-    }
-
-    @Test
-    fun x509TrustWithWrongRootFailsOnTrustNotSignature() = runTest {
-        val (_, credential) = x5cSdJwtUnderRoot()
-        val (otherRoot, _) = x5cSdJwtUnderRoot()
-        val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
-            policies = Verification2Session.DefinedVerificationPolicies(
-                vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), X509TrustPolicy(listOf(otherRoot.encodedPem)))),
-            ),
-            validatedCredentials = mapOf("pid" to listOf(credential)),
-        )
-
-        assertTrue(results.vcPolicies.single { it.policy is CredentialSignaturePolicy }.success)
-        assertFalse(results.vcPolicies.single { it.policy is X509TrustPolicy }.success)
-    }
-
-    @Test
     fun statusTrafficWaitsForGeneralAndSpecificIssuerSignatures() = runTest {
         val requests = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -294,6 +273,47 @@ class Verifier2SessionCredentialPolicyValidationTest {
     }
 
     @Test
+    fun signaturePolicyAloneAcceptsX5cIssuerKey() = runTest {
+        val (_, credential) = x5cSdJwtUnderRoot()
+        val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+            policies = Verification2Session.DefinedVerificationPolicies(
+                vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
+            ),
+            validatedCredentials = mapOf("pid" to listOf(credential)),
+        )
+
+        assertTrue(results.vcPolicies.single().success, results.vcPolicies.toString())
+    }
+
+    @Test
+    fun signatureWithX509TrustAcceptsAnchoredX5cIssuerKey() = runTest {
+        val (root, credential) = x5cSdJwtUnderRoot()
+        val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+            policies = Verification2Session.DefinedVerificationPolicies(
+                vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), X509TrustPolicy(listOf(root.encodedPem)))),
+            ),
+            validatedCredentials = mapOf("pid" to listOf(credential)),
+        )
+
+        assertTrue(results.vcPolicies.all { it.success }, results.vcPolicies.toString())
+    }
+
+    @Test
+    fun x509TrustWithWrongRootFailsOnTrustNotSignature() = runTest {
+        val (_, credential) = x5cSdJwtUnderRoot()
+        val (otherRoot, _) = x5cSdJwtUnderRoot()
+        val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+            policies = Verification2Session.DefinedVerificationPolicies(
+                vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), X509TrustPolicy(listOf(otherRoot.encodedPem)))),
+            ),
+            validatedCredentials = mapOf("pid" to listOf(credential)),
+        )
+
+        assertTrue(results.vcPolicies.single { it.policy is CredentialSignaturePolicy }.success)
+        assertFalse(results.vcPolicies.single { it.policy is X509TrustPolicy }.success)
+    }
+
+    @Test
     fun leafOnlyStatusSignerUsesTheEtsiDecisionForItsOwnCredential() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val loopback = PrivateNetworkGuardSettings.allowLoopback
@@ -351,12 +371,234 @@ class Verifier2SessionCredentialPolicyValidationTest {
             assertFalse(results.specificVcPolicies.getValue("unaccepted-source").single().success)
             val checks = results.vcPolicies
             assertEquals(listOf(true, false, false, false), checks.map { it.success }, checks.toString())
-            checks.drop(1).forEach { assertTrue(it.error?.isNotBlank() == true) }
+            checks.drop(1).forEach { assertEquals("Credential did not pass the 'credential-status' policy", it.error) }
         } finally {
             server.stop(0)
             if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
             else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
+    }
+
+    @Test
+    fun sdJwtUsesOnlyItsListedProvidersRevocationService() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val uri = "http://127.0.0.1:${server.address.port}/status"
+            val (issuance, pid) = x5cSdJwtUnderRoot(statusUri = uri)
+            val revocationKey = generateKey("revocation-ca")
+            val (revocation, _) = x5cSdJwtUnderRoot(revocationKey)
+            val (other, _) = x5cSdJwtUnderRoot()
+            val statusKey = generateKey("status-signer")
+            val statusLeaf = X509CertificateUtil.createCertificate(revocationKey, revocation, sigAlg) {
+                subjectDn = "CN=Status signer"
+                subjectPublicKey(statusKey)
+            }
+            serveStatus(server, uri, statusKey, statusLeaf)
+            val issuerKey = generateKey("pid-issuer")
+            val sameKeyUri = "$uri/issuer-key"
+            val (sameKeyCa, sameKeyPid) = x5cSdJwtUnderRoot(statusUri = sameKeyUri, signerKey = issuerKey)
+            val issuerChain = sameKeyPid.verifiedIssuerTrustMaterial() as IssuerTrustMaterial.CertificateChain
+            serveStatus(server, sameKeyUri, issuerKey, X509CertificateUtil.parseCertificatePem(issuerChain.pemChain.single()))
+            val noExpiryUri = "$uri/no-expiry"
+            val (noExpiryCa, noExpiryPid) = x5cSdJwtUnderRoot(statusUri = noExpiryUri)
+            serveStatus(server, noExpiryUri, statusKey, statusLeaf, includeExpiry = false)
+            server.start()
+
+            suspend fun check(
+                source: String, expected: Boolean, credential: DigitalCredential = pid,
+                allowStale: Boolean = false, expectedEntity: String? = null, allowHostSigner: Boolean = true,
+                statusPolicy: StatusPolicy = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+            ) {
+                val checks = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                    Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
+                        ETSITrustListPolicy(trustLists = listOf(source), allowStaleSource = allowStale, expectedEntityType = expectedEntity),
+                        statusPolicy,
+                    ))),
+                    mapOf("pid" to listOf(credential)),
+                    PolicyExecutionContext(mapOf(
+                        PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to StatusListSignerAuthorizer { allowHostSigner },
+                    )),
+                ).vcPolicies
+                assertTrue(checks.first().success, checks.first().error)
+                assertEquals(expected, checks.last().success, checks.last().error)
+            }
+            check(pidList(issuance, revocation, other, territory = "FR"), true, allowHostSigner = false, statusPolicy = StatusPolicy())
+            // The issuer CA also serves another provider's revocation role.
+            check(pidList(issuance, revocation, issuance), true, expectedEntity = "PID_PROVIDER")
+            check(pidList(issuance, other, revocation), false)
+            check(pidList(issuance, revocation, other, withdrawn = true), false)
+            check(pidList(sameKeyCa, revocation, other), false, sameKeyPid)
+            check(pidList(noExpiryCa, revocation, other), false, noExpiryPid)
+            val (noReferenceCa, noReferencePid) = x5cSdJwtUnderRoot()
+            check(pidList(noReferenceCa, revocation, other), false, noReferencePid, statusPolicy = StatusPolicy())
+            check(pidList(issuance, revocation, other, nextUpdate = "2026-02-01T00:00:00Z"), false, allowStale = true)
+        } finally {
+            server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
+    }
+
+    @Test
+    fun pidMdocUsesTheListedRevocationAnchorAndRequiresACwt() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val uri = "http://127.0.0.1:${server.address.port}/mdoc"
+            val issuanceKey = generateKey("issuance-ca")
+            val (issuance, _) = x5cSdJwtUnderRoot(issuanceKey)
+            val revocationKey = generateKey("revocation-ca")
+            val (revocation, _) = x5cSdJwtUnderRoot(revocationKey)
+            val statusKey = generateKey("status-key")
+            val statusLeaf = X509CertificateUtil.createCertificate(revocationKey, revocation, sigAlg) {
+                subjectDn = "CN=Status signer"
+                subjectPublicKey(statusKey)
+            }
+            val at = Clock.System.now()
+            val claims = CborMap(mapOf(
+                CborInteger(2) to CborString(uri), CborInteger(6) to CborInteger(at.epochSeconds),
+                CborInteger(4) to CborInteger((at + 1.hours).epochSeconds),
+                CborInteger(65533) to CborMap(mapOf(
+                    CborString("bits") to CborInteger(1),
+                    CborString("lst") to CborByteString(Base64.UrlSafe.decode("eJxjAAAAAQAB")),
+                )),
+            ))
+            val token = CoseSign1.createAndSign(
+                protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256,
+                    type = CoseContentType.AsString("application/statuslist+cwt"),
+                    x5chain = listOf(CoseCertificate(statusLeaf.encodedDer.toByteArray()))),
+                payload = coseCompliantCbor.encodeToByteArray(CborElement.serializer(), claims),
+                signer = statusKey.toCoseSigner(Cose.Algorithm.ES256),
+            ).toTagged()
+            val acceptHeaders = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            server.createContext("/mdoc") { exchange ->
+                acceptHeaders.add(exchange.requestHeaders.getFirst("Accept"))
+                exchange.responseHeaders.add("Content-Type", "application/statuslist+cwt")
+                exchange.sendResponseHeaders(200, token.size.toLong())
+                exchange.responseBody.use { it.write(token) }
+            }
+            val jwtUri = "$uri/jwt"
+            serveStatus(server, jwtUri, statusKey, statusLeaf)
+            server.start()
+
+            val docKey = generateKey("document-signer")
+            val docLeaf = X509CertificateUtil.createCertificate(issuanceKey, issuance, sigAlg) {
+                subjectDn = "CN=Document signer,C=DE"
+                subjectPublicKey(docKey)
+            }
+            val source = pidList(issuance, revocation, issuance)
+            suspend fun check(
+                credential: MdocsCredential, expected: Boolean, list: String = source, allowHostSigner: Boolean = true,
+            ) {
+                val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                    Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
+                        ETSITrustListPolicy(trustLists = listOf(list), expectedEntityType = "PID_PROVIDER"), StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                    ))), mapOf("pid" to listOf(credential)),
+                    PolicyExecutionContext(mapOf(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to StatusListSignerAuthorizer { allowHostSigner })),
+                ).vcPolicies
+                assertTrue(results.first().success, results.first().error)
+                assertEquals(expected, results.last().success, results.last().error)
+            }
+            val credential = mdoc(docKey, docLeaf, uri)
+            check(credential, true)
+            check(mdoc(docKey, docLeaf, uri, explicitAnchor = revocation), true)
+            val reissuedAnchor = X509CertificateUtil.createSelfSignedCertificate(revocationKey, sigAlg) {
+                subjectDn = revocation.data.subjectDn
+                extensionBasicConstraints { cA = true }
+            }
+            check(mdoc(docKey, docLeaf, uri, explicitAnchor = reissuedAnchor), false)
+            check(credential, false, pidList(issuance, issuance, revocation))
+            check(mdoc(docKey, docLeaf, jwtUri), false)
+            check(mdoc(docKey, docLeaf, null).copy(credentialData = buildJsonObject {
+                putJsonObject("status") { putJsonObject("status_list") { put("idx", 0); put("uri", uri) } }
+            }), false)
+            // The same provider roles apply with a different country in both the list and the document signer.
+            val otherLeaf = X509CertificateUtil.createCertificate(issuanceKey, issuance, sigAlg) {
+                subjectDn = "CN=Document signer,C=FR"
+                subjectPublicKey(docKey)
+            }
+            val otherPid = mdoc(docKey, otherLeaf, uri)
+            val otherList = pidList(issuance, revocation, issuance, territory = "FR")
+            check(otherPid, true, otherList, allowHostSigner = false)
+            // A listed issuance CA cannot also authorize status unless listed for that role.
+            check(otherPid, false, pidList(issuance, issuance, revocation, territory = "FR"))
+            check(mdoc(docKey, otherLeaf, uri, explicitAnchor = issuance), false, otherList, allowHostSigner = true)
+            assertTrue(acceptHeaders.isNotEmpty())
+            assertTrue(acceptHeaders.all { it == "application/statuslist+cwt" })
+        } finally {
+            server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
+    }
+
+    private suspend fun mdoc(
+        key: Key, leaf: X509Certificate, uri: String?, explicitAnchor: X509Certificate? = null,
+    ): MdocsCredential {
+        val docType = "eu.europa.ec.eudi.pid.1"
+        val at = Clock.System.now()
+        val issued = MdocIssuer.issueUniversal(
+            issuerKey = key, signatureAlgorithm = Cose.Algorithm.ES256,
+            issuerCertificate = listOf(CoseCertificate(leaf.encodedDer.toByteArray())),
+            holderKey = (key.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey(),
+            docType = docType, data = MdocIssuer.MdocUniversalIssuanceData(mapOf(docType to buildJsonObject { put("family_name", "Example") })),
+            validFrom = at, validUntil = at + 1.hours, signedAt = at,
+            status = uri?.let { Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier(it))) },
+        )
+        // The published issuance model omits the optional certificate. Sign the full MSO including it.
+        val issuerSigned = if (explicitAnchor == null) issued else {
+            val mso = issued.issuerAuth.decodeIsoPayload<CborElement>() as CborMap
+            val statusList = CborMap(mapOf(CborString("idx") to CborInteger(0), CborString("uri") to CborString(requireNotNull(uri)),
+                CborString("certificate") to CborByteString(explicitAnchor.encodedDer.toByteArray())))
+            val withAnchor = CborMap(mso + (CborString("status") to CborMap(mapOf(CborString("status_list") to statusList))))
+            val bytes = coseCompliantCbor.encodeToByteArray(CborElement.serializer(), withAnchor)
+            val signed = CoseSign1.createAndSign(protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256),
+                unprotectedHeaders = issued.issuerAuth.unprotected,
+                payload = coseCompliantCbor.encodeToByteArray(CborElement.serializer(), CborByteString(bytes, 24u)),
+                signer = key.toCoseSigner(Cose.Algorithm.ES256))
+            IssuerSigned.fromIssuerSignedLists(issued.namespaces.orEmpty(), signed)
+        }
+        val document = Document(docType = docType, issuerSigned = issuerSigned)
+        return CredentialParser.handleMdocDocument(Base64.UrlSafe.encode(coseCompliantCbor.encodeToByteArray(document)), document).second
+    }
+
+    private fun pidList(
+        issuance: X509Certificate, revocation: X509Certificate, other: X509Certificate, withdrawn: Boolean = false,
+        nextUpdate: String = "2099-01-01T00:00:00Z", territory: String = "DE",
+    ): String {
+        fun service(role: String, anchor: X509Certificate, withdrawn: Boolean = false) = """
+            {"ServiceInformation":{
+              "ServiceName":[{"lang":"en","value":"$role"}],
+              "ServiceTypeIdentifier":"http://uri.etsi.org/19602/SvcType/PID/$role",
+              ${if (withdrawn) """"ServiceStatus":"urn:example/withdrawn",""" else ""}
+              "ServiceDigitalIdentity":{"X509Certificates":[{"val":"${Base64.encode(anchor.encodedDer.toByteArray())}"}]}
+            }}
+        """
+        fun provider(name: String, vararg services: String) = """
+            {"TrustedEntityInformation":{
+              "TEName":[{"lang":"en","value":"$name"}],
+              "TEAddress":{"TEPostalAddress":[{"lang":"en","StreetAddress":"1 Test St","Locality":"Berlin","Country":"$territory"}],
+                           "TEElectronicAddress":[{"lang":"en","uriValue":"mailto:test@example.org"}]},
+              "TEInformationURI":[{"lang":"en","uriValue":"http://uri.etsi.org/19602/ListOfTrustedEntities/PIDProvider/$territory"}]
+            },"TrustedEntityServices":[${services.joinToString(",")}]}
+        """
+        return """
+            {"LoTE":{"ListAndSchemeInformation":{
+              "LoTEVersionIdentifier":1,"LoTESequenceNumber":1,"SchemeTerritory":"$territory",
+              "LoTEType":"http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList",
+              "StatusDeterminationApproach":"http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU",
+              "SchemeOperatorName":[{"lang":"en","value":"Test operator"}],
+              "ListIssueDateTime":"2026-01-01T00:00:00Z","NextUpdate":"$nextUpdate"
+            },"TrustedEntitiesList":[
+              ${provider("First provider", service("Issuance", issuance), service("Revocation", revocation, withdrawn))},
+              ${provider("Second provider", service("Revocation", other))}
+            ]}}
+        """
     }
 
     private suspend fun serveStatus(
