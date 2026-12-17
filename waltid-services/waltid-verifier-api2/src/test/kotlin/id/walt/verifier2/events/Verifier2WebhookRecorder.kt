@@ -1,5 +1,6 @@
 package id.walt.verifier2.events
 
+import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
 import id.walt.commons.config.NetworkFetchGuardConfig
 import id.walt.commons.config.apply
@@ -51,6 +52,12 @@ class Verifier2WebhookRecorder : AutoCloseable {
     fun url(): Url {
         val address = server?.address ?: error("Webhook recorder was not started")
         return Url("http://127.0.0.1:${address.port}/webhook")
+    }
+
+    fun policyEndpoint(handler: HttpHandler): String {
+        val httpServer = checkNotNull(server)
+        httpServer.createContext("/policy", handler)
+        return "http://127.0.0.1:${httpServer.address.port}/policy"
     }
 
     fun notifications(): KtorSessionNotifications =
