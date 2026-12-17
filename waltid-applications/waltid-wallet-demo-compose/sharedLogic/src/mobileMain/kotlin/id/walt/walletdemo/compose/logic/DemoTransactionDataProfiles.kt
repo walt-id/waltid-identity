@@ -12,6 +12,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Duration.Companion.seconds
 
+internal class DemoTransactionDataProfiles(private val config: DemoWalletConfig) {
+    var warning: String? = null
+        private set
+
+    suspend fun load(): List<MobileWalletTransactionDataProfile> =
+        config.resolveDemoTransactionDataProfiles().also { warning = it.warning }.profiles
+}
+
 internal data class DemoTransactionDataProfilesResult(
     val profiles: List<MobileWalletTransactionDataProfile>,
     val warning: String? = null,
@@ -76,5 +84,5 @@ private data class TransactionDataProfileDto(
     val fields: List<String> = emptyList(),
 )
 
-// Loading profiles is part of cold startup, which can suspend networking on busy simulators.
+// Profiles load on first presentation, so simulator network delays do not block wallet startup.
 private val TRANSACTION_DATA_PROFILES_TIMEOUT = 30.seconds
