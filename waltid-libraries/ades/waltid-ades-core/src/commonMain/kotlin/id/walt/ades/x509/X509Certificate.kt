@@ -75,7 +75,7 @@ class X509Certificate(encoded: ByteArray) {
             dp.contextChild(0)?.contextChild(0)?.let(::uris) ?: emptyList()
         } ?: emptyList()
 
-    /** RFC 5280 reason flags shared by every advertised distribution point; null means unrestricted. */
+    /** Conservative common reason flags when no supplying URL or CRL point name is known; null means unrestricted. */
     val crlDistributionPointReasons: Set<Int>? get() = crlDistributionPointReasonsFor(null)
 
     /** Keep each reason mask associated with the URL that supplied the CRL (RFC 5280 6.3.3(d)). */
@@ -95,7 +95,10 @@ class X509Certificate(encoded: ByteArray) {
         return applicable.map { point ->
             point.contextChild(1)?.asBitList()?.mapIndexedNotNull { index, included -> index.takeIf { included } }?.toSet()
                 ?: (1..8).toSet()
-        }.reduce { common, reasons -> common intersect reasons }
+        }.reduce { covered, reasons ->
+            // Named matches contribute their coverage; an unknown source retains the conservative common mask.
+            if (url != null || names != null) covered union reasons else covered intersect reasons
+        }
     }
 
     val ocspResponderUrls: List<String> get() = accessLocations(Oids.AD_OCSP)
