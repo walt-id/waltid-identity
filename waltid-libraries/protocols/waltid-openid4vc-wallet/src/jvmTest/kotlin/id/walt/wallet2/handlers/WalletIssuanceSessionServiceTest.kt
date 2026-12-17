@@ -10,6 +10,7 @@ import id.walt.did.dids.DidService
 import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.Signer
+import id.walt.wallet2.history.RecordingHistory
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.errors.ClientRequestException
@@ -2638,7 +2639,8 @@ class WalletIssuanceSessionServiceTest {
                 throw IOException("Commit acknowledgement lost")
             }
         }
-        val wallet = Wallet("receipt", staticKey = key, credentialStores = listOf(store))
+        val history = RecordingHistory()
+        val wallet = Wallet("receipt", staticKey = key, credentialStores = listOf(store), history = history)
         val records = RecordingSessionStore()
         var now = Clock.System.now()
         val targets = listOf("later", "immediate")
@@ -2671,8 +2673,10 @@ class WalletIssuanceSessionServiceTest {
         }
         // Discard the interrupted immediate write without first asking the wallet to reconstruct it.
         open().discardDeferred(immediate)
+        assertEquals(listOf(later), history.events.values.single().links.pendingIds)
         checkOwners()
         open().discardDeferred(later)
+        assertTrue(history.events.values.single().links.pendingIds.isEmpty())
         assertTrue(open().listIssuanceContinuations().isEmpty())
         checkOwners()
         transport.close()

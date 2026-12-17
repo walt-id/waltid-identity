@@ -937,13 +937,14 @@ class WalletIssuanceSessionService(
             ) { "Delivery is in progress, uncertain or invalid" }
             if (retained.content is PersistedDeferredContent.Received) finishLocalWrite(deferredCredentialId, record)
         }
-        mutex.withLock {
+        val sessionId = mutex.withLock {
             check(!runtime.closed && deferredCredentialId !in pollingDeferred) { "Delivery unavailable or in progress" }
             check(deferred[deferredCredentialId]?.claimed != true) { "Delivery is in progress or uncertain" }
             if (record != null) check(removeUnchangedRecord(record)) { "Delivery changed before removal" }
             else check(sessionStore?.get(deferredRecordId(deferredCredentialId)) == null) { "Delivery changed before removal" }
-            deferred.remove(deferredCredentialId)
+            deferred.remove(deferredCredentialId)?.sessionId ?: record?.sessionId
         }
+        if (sessionId != null) history?.issuanceResult(WalletIssuanceOutcome.Cancelled(sessionId), deferredCredentialId)
     }
 
     /** Resumes retained work with callbacks for newly committed credentials. */
