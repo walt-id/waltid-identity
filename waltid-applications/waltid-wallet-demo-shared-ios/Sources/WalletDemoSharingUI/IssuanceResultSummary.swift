@@ -45,12 +45,20 @@ extension IssuanceOutcome {
         }
     }
 
+    public var offerSessionID: IssuanceSessionID? {
+        switch self {
+        case let .stored(id, _), let .deferred(id, _, _), let .cancelled(id): return id
+        case let .failed(id, _, _, _): return id
+        }
+    }
+
     public func withContinuations(_ latest: [DeferredCredential]?, resumingID: DeferredIssuanceID? = nil,
                                   signingReview: IssuanceOutcome? = nil, collected: Set<DeferredIssuanceID> = [],
                                   savedIDs: [String] = []) -> IssuanceOutcome {
         var earlier: [DeferredCredential] = []
         var saved: [IssuedCredential] = []
-        if case let .failed(_, _, priorStored, priorPending) = signingReview {
+        if case let .failed(priorID, _, priorStored, priorPending) = signingReview,
+           priorID != nil, priorID == offerSessionID {
             earlier = priorPending
             saved = priorStored
         }
@@ -61,7 +69,10 @@ extension IssuanceOutcome {
         func updated(_ items: [DeferredCredential]) -> [DeferredCredential] {
             let reported = Set(items.map(\.id))
             return (earlier.filter { !reported.contains($0.id) } + items).filter { !collected.contains($0.id) }.map { item in
-                let retained = latest?.first(where: { $0.id == item.id })
+                let owner = item.retention?.sessionID ?? offerSessionID
+                let retained = latest?.first { live in
+                    live.id == item.id && (owner == nil || live.retention?.sessionID == nil || live.retention?.sessionID == owner)
+                }
                 var status = retained?.status ?? item.status
                 if status == .unresolved, item.id == resumingID, case let .failed(_, error, _, _) = self {
                     if error.code == .remoteOutcomeUncertain { status = .remoteOutcomeUncertain }

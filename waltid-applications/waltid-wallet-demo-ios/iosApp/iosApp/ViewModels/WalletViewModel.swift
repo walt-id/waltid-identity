@@ -1619,13 +1619,18 @@ class WalletViewModel: ObservableObject {
     ) async throws {
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
-        let previousReview = signingReview
-        let owner = issuanceSession?.id
+        let owner = rawOutcome.offerSessionID ?? issuanceSession?.id
+        let previousReview = signingReview.flatMap { $0.offerSessionID == owner ? $0 : nil }
+        let earlier = previousReview?.pendingDeliveryIDs ?? []
         let latest = try await readContinuations(rawOutcome, signingReview: previousReview)
-        let evidence = try await deliveryEvidence(owner, expected: previousReview?.pendingDeliveryIDs ?? [])
+        let evidence = try await deliveryEvidence(owner, expected: earlier)
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
-        deferredCredentials.removeAll { evidence.completed.contains($0.id) }
+        // An earlier delivery can remain unresolved on the receipt after it stops being actionable.
+        let missing = latest.map { live in
+            earlier.subtracting(live.filter { $0.retention?.sessionID == nil || $0.retention?.sessionID == owner }.map(\.id))
+        } ?? []
+        deferredCredentials.removeAll { evidence.completed.contains($0.id) || missing.contains($0.id) }
         let outcome = rawOutcome.withContinuations(latest, signingReview: previousReview,
             collected: evidence.completed, savedIDs: evidence.saved)
         let issuer = offerPreview?.issuer
@@ -1638,7 +1643,7 @@ class WalletViewModel: ObservableObject {
             issuanceSession = nil
             offerPreview = nil
             authorizationRequestURL = nil
-            deferredCredentials = (deferredCredentials + deferred).reduce(into: [DeferredCredential]()) { result, credential in
+            deferredCredentials = (deferredCredentials + deferred.filter { !missing.contains($0.id) }).reduce(into: [DeferredCredential]()) { result, credential in
                 if let index = result.firstIndex(where: { $0.id == credential.id }) { result[index] = credential }
                 else { result.append(credential) }
             }
@@ -1676,7 +1681,7 @@ class WalletViewModel: ObservableObject {
             let terminal = error.retry == nil
             let shownInNewReceipt = terminal && issuanceReceipt == nil
             if error.retry != .signing && pending.isEmpty { issuanceSubmitted = false }
-            deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in
+            deferredCredentials = (deferredCredentials + pending.filter { !missing.contains($0.id) }).reduce(into: []) { result, credential in
                 if let index = result.firstIndex(where: { $0.id == credential.id }) { result[index] = credential }
                 else { result.append(credential) }
             }
@@ -1761,7 +1766,11 @@ class WalletViewModel: ObservableObject {
 
     func resumeDeferredCredential(_ credential: DeferredCredential) {
         guard !isLoading, let retained = deferredCredentials.first(where: { $0.id == credential.id }), retained.canResume else { return }
-        let priorReceipt = issuanceReceipt.flatMap { $0.pendingIDs.contains(credential.id) ? $0 : nil }
+        let priorReceipt: IssuanceResultSummary? = issuanceReceipt.flatMap { receipt in
+            guard receipt.pendingIDs.contains(credential.id) else { return nil }
+            if let owner = retained.retention?.sessionID, let prior = receipt.sessionID, owner != prior { return nil }
+            return receipt
+        }
         let priorIDs = priorReceipt == nil ? [] : lastReceivedCredentialIDs
         func receipt(_ pending: [DeferredCredential], problem: IssuanceFailure? = nil) -> IssuanceResultSummary {
             let priorProblem = priorReceipt?.problemDeliveryID == credential.id ? nil : priorReceipt?.problem
@@ -1838,7 +1847,9 @@ class WalletViewModel: ObservableObject {
                     deferredCredentials.removeAll { $0.id == credential.id }
                     deferredCredentials.append(contentsOf: pending)
                     // An empty failed lookup cannot replace the original owner or authorize a retry.
-                    if pending.isEmpty, let live = latest?.first(where: { $0.id == credential.id }) {
+                    if pending.isEmpty, let live = latest?.first(where: { $0.id == credential.id }),
+                       live.retention?.sessionID == nil || retained.retention?.sessionID == nil ||
+                        live.retention?.sessionID == retained.retention?.sessionID {
                         deferredCredentials.append(live)
                     }
                     lastReceivedCredentialIDs = receivedIDs(storedIDs)

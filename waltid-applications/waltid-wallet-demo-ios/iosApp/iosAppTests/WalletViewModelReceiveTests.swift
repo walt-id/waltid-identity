@@ -625,6 +625,20 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertEqual(model.deferredCredentials.map(\.id.rawValue), ["pending"])
     }
 
+    func testSigningKeepsAnUnconfirmedDeliveryOnTheReceiptWithoutOfferingAnotherAttempt() async throws {
+        let (model, client) = try await signingReview(withProgress: true)
+        let earlier = try XCTUnwrap(model.deferredCredentials.first)
+        await client.setPendingRead { [] }
+        model.acceptOffer()
+        try await waitUntil { model.issuanceReceipt != nil && !model.isLoading }
+        XCTAssertEqual(model.issuanceReceipt?.pendingIDs, [earlier.id])
+        XCTAssertTrue(model.deferredCredentials.isEmpty)
+        XCTAssertFalse(model.receiveCompleted)
+        model.resumeDeferredCredential(earlier)
+        let attempts = await client.resumedDeferredCredentialIDs
+        XCTAssertTrue(attempts.isEmpty)
+    }
+
     func testSuccessfulSigningReconcilesOnlyEarlierDeliveriesAfterAConfirmedRead() async throws {
         let unrelated = DeferredCredential(id: .init(rawValue: "other-session")!, credentialConfigurationID: "other", intervalSeconds: 5)
         let newDelivery = DeferredCredential(id: .init(rawValue: "new")!, credentialConfigurationID: "second", intervalSeconds: 5)
