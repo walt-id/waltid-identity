@@ -1914,7 +1914,9 @@ object WalletPresentationHandler {
                 availableQueryIds,
             )?.let { throw it }
         }
-        return eligibility.matched
+        return eligibility.matched.mapValues { (_, results) ->
+            if (results.firstOrNull()?.originalQuery?.multiple == true) results else results.take(1)
+        }
     }
 
     /**
@@ -1968,11 +1970,8 @@ object WalletPresentationHandler {
             matched = structuralMatches,
             storedById = storedById,
         )
-        return eligibility.copy(
-            matched = eligibility.matched.mapValues { (queryId, results) ->
-                if (originalQueries.getValue(queryId).multiple) results else results.take(1)
-            },
-        )
+        // A non-multiple query limits the final selection, not the alternatives offered for consent.
+        return eligibility
     }
 
     private data class HolderKeyEligibleMatches(
