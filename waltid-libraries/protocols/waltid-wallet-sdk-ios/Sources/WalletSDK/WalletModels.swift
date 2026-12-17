@@ -293,6 +293,9 @@ public struct WalletClientIDTrustConfiguration: Sendable, Equatable {
     /// Authenticated DID/pre-registered client IDs mapped to registered semantic identifiers.
     public var registrationSubjects: [String: String]
 
+    /// Explicit status-list URL to trusted signer PEM certificate.
+    public var registrationStatusSignerCertificates: [String: String]
+
     /// Creates client-ID trust configuration.
     ///
     /// - Parameters:
@@ -303,16 +306,19 @@ public struct WalletClientIDTrustConfiguration: Sendable, Equatable {
     ///   - preRegisteredClientMetadataJSON: Client metadata JSON for explicit pre-registered verifiers.
     ///   - registrationTrustAnchorsPEM: Registrar CAs for presented registration certificates.
     ///   - registrationSubjects: Explicit identity bindings for clients without an access certificate.
+    ///   - registrationStatusSignerCertificates: Explicit signer PEMs scoped to exact status-list URLs.
     public init(
         x509TrustAnchorsPEM: [String] = [],
         preRegisteredClientMetadataJSON: [String: String] = [:],
         registrationTrustAnchorsPEM: [String] = [],
-        registrationSubjects: [String: String] = [:]
+        registrationSubjects: [String: String] = [:],
+        registrationStatusSignerCertificates: [String: String] = [:]
     ) {
         self.x509TrustAnchorsPEM = x509TrustAnchorsPEM
         self.preRegisteredClientMetadataJSON = preRegisteredClientMetadataJSON
         self.registrationTrustAnchorsPEM = registrationTrustAnchorsPEM
         self.registrationSubjects = registrationSubjects
+        self.registrationStatusSignerCertificates = registrationStatusSignerCertificates
     }
 }
 
