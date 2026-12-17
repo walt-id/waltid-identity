@@ -97,6 +97,13 @@ class RegistrationCertificate private constructor(
     companion object {
         const val TYPE = "rc-wrp+jwt"
         const val SERVICE_PROVIDER = "https://uri.etsi.org/19475/Entitlement/Service_Provider"
+        // ETSI TS 119 475 V1.2.1, GEN-5.2.4-03 and Annex A.2.
+        private val recognizedEntitlements = setOf(
+            "Service_Provider", "QEAA_Provider", "Non_Q_EAA_Provider", "PUB_EAA_Provider", "PID_Provider",
+            "QCert_for_ESeal_Provider", "QCert_for_ESig_Provider", "rQSealCDs_Provider", "rQSigCDs_Provider",
+            "ESig_ESeal_Creation_Provider",
+        ).mapTo(mutableSetOf()) { "https://uri.etsi.org/19475/Entitlement/$it" }
+
 
         fun parse(jwt: String): RegistrationCertificate {
             val decoded = CompactJws.decodeUnverified(jwt)
@@ -159,6 +166,9 @@ class RegistrationCertificate private constructor(
             val entitlements = claims["entitlements"] as? JsonArray
             require(!entitlements.isNullOrEmpty() && entitlements.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }) {
                 "Registration certificate requires non-empty entitlements"
+            }
+            require(entitlements.any { (it as JsonPrimitive).content in recognizedEntitlements }) {
+                "Registration certificate requires a recognized Annex A.2 entitlement"
             }
             claims["credentials"]?.let { value ->
                 require(value is JsonArray) { "Registered credentials must be an array" }
