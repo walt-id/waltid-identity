@@ -84,9 +84,20 @@ class WalletManualAttestationRoutesTest {
             for (authorized in listOf(false, true)) for (batch in listOf(false, true)) {
                 val route = if (authorized) "exchange-code" else "request-token"
                 val path = "/wallet/manual/credentials/receive/$route" + if (batch) "/batch" else ""
+                val verifier = if (authorized) {
+                    val launch = client.post("/wallet/manual/credentials/receive/authorization-url" + if (batch) "/batch" else "") {
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"offerJson":{"credential_issuer":"$issuer","credential_configuration_ids":["identity"],
+                            "grants":{"authorization_code":{}}}}""")
+                    }
+                    assertEquals(HttpStatusCode.OK, launch.status, launch.bodyAsText())
+                    Json.parseToJsonElement(launch.bodyAsText()).jsonObject.getValue("codeVerifier").jsonPrimitive.content
+                } else null
                 fun body(headers: Map<String, String>) = buildJsonObject {
                     if (authorized) {
-                        put("code", "code"); put("credentialIssuerBaseUrl", issuer)
+                        put("code", "code")
+                        put("codeVerifier", requireNotNull(verifier))
+                        put("credentialIssuerBaseUrl", issuer)
                     } else {
                         put("preAuthorizedCode", "code"); put("tokenEndpoint", "$issuer/token"); put("credentialIssuer", issuer)
                     }
