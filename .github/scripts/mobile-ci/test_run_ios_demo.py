@@ -42,6 +42,7 @@ class DemoRecoveryTest(unittest.TestCase):
 
     def output(self, command, **kwargs):
         if command[:3] == ["xcrun", "simctl", "create"]:
+            self.assertEqual(command[-1], "com.apple.CoreSimulator.SimRuntime.iOS-99-1")
             return f"sim{len(self.builds)}"
         self.assertEqual(command[:4], ["xcrun", "xcresulttool", "get", "test-results"])
         return json.dumps({"summary": self.summary, "tests": self.tests}[command[4]])
@@ -72,7 +73,7 @@ class DemoRecoveryTest(unittest.TestCase):
                 patch.object(subprocess, "check_output", self.output), patch.object(subprocess, "run", self.execute), \
                 patch("mobile_payment_profiles.build_opener") as opener:
             opener.return_value.open.return_value = io.BytesIO(b'[{"type":"example"}]')
-            result = runner.run_demo(demo, "iPhone 17", "27.0", self.args)
+            result = runner.run_demo(demo, "iPhone 17", "99.1", self.args)
             opener.return_value.open.assert_called_once()
             return result
 

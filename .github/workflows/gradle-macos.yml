@@ -91,7 +91,6 @@ env:
   # wallet-core-framework.yml and mobile-sdk-docs.yml set this same pin. Reusable
   # workflows do not inherit it, and framework reuse compares `xcodebuild -version`.
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-  IOS_SIMULATOR_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.0
   JOB_NAME_PREFIX: ${{ inputs.job_name_prefix != '' && format('{0} / ', inputs.job_name_prefix) || '' }}
 
 jobs:
@@ -109,6 +108,19 @@ jobs:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           ref: ${{ github.head_ref || github.ref_name }}
           identity-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - &ios_simulator
+        name: Set the pinned iOS simulator destination
+        id: ios_simulator
+        shell: bash
+        run: |
+          version=$(<waltid-identity/.github/ci/ios-simulator-version)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Expected an explicit iOS version in .github/ci/ios-simulator-version"
+            exit 1
+          fi
+          echo "IOS_SIMULATOR_DESTINATION=platform=iOS Simulator,name=iPhone 17,OS=$version" >> "$GITHUB_ENV"
+          echo "IOS_SIMULATOR_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}" >> "$GITHUB_ENV"
 
       - name: Configure gradle
         uses: ./waltid-identity/.github/actions/gradle-setup-action
@@ -138,7 +150,7 @@ jobs:
 
       - name: Run Keychain contracts and wallet recovery workflows
         id: wallet_recovery
-        if: ${{ !cancelled() && inputs.run-ios-simulator }}
+        if: ${{ !cancelled() && inputs.run-ios-simulator && steps.ios_simulator.outcome == 'success' }}
         timeout-minutes: 35
         run: |
           exec python3 waltid-identity/.github/scripts/mobile-ci/run-ios-phase.py \
@@ -199,6 +211,7 @@ jobs:
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
+      - *ios_simulator
       - name: Restore the shared release framework
         uses: actions/download-artifact@v8
         with:
@@ -304,6 +317,7 @@ jobs:
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
+      - *ios_simulator
 
       - name: Restore the shared release framework
         if: ${{ matrix.consumer != 'compose' }}
@@ -475,6 +489,7 @@ jobs:
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
+      - *ios_simulator
 
       - name: Restore the shared release framework
         uses: actions/download-artifact@v8

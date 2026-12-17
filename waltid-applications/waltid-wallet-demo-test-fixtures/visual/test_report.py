@@ -34,8 +34,18 @@ class NativeReceiptTests(unittest.TestCase):
     def status(self, **changes):
         return report.assess_native(self.state, self.case, {**self.result, **changes}, self.baseline, self.run, {})[0]
 
-    def test_valid_comparison_is_accepted(self):
-        self.assertEqual(self.status(), "passed")
+    def test_catalogue_rejects_an_unpinned_runtime(self):
+        with self.assertRaisesRegex(ValueError, "explicit iOS version"):
+            report.parse_catalogue('{"runtime": "{iosVersion}"}', lambda path: "latest")
+
+    def test_native_receipt_must_match_the_pinned_runtime(self):
+        pin = (report.ROOT / ".github/ci/ios-simulator-version").read_text().strip()
+        config = report.CATALOGUE["renderers"]["swiftui"]["configuration"]
+        for runtime, expected in ((pin, "passed"), ("0.0", "invalid")):
+            receipt = {**self.result, "runtime": runtime}
+            result = report.assess_native(self.state, self.case, receipt, self.baseline, self.run,
+                                          {"runtime": config["runtime"]})
+            self.assertEqual(result[0], expected)
 
     def test_passing_xctest_without_receipt_is_missing(self):
         self.assertEqual(report.assess_native(self.state, self.case, {}, self.baseline, self.run, {})[0], "missing")

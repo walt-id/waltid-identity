@@ -105,8 +105,11 @@ class AppleEnvironmentTests(unittest.TestCase):
             return "Xcode 27.2\nBuild version 27B52"
         if command[0] == "xcodebuildmcp":
             return "2.7.0"
-        return json.dumps({"devices": {verify.RUNTIME: [{
-            "udid": "owned-simulator", "deviceTypeIdentifier": device_type}]}})
+        return json.dumps({"devices": {
+            verify.RUNTIME: [{"udid": "owned-simulator", "deviceTypeIdentifier": device_type}],
+            "com.apple.CoreSimulator.SimRuntime.iOS-0-0": [
+                {"udid": "other-runtime-simulator", "deviceTypeIdentifier": device_type}],
+        }})
 
     def test_compose_needs_only_xcode_and_the_pinned_runtime(self):
         output = lambda *command: self.output(*command, device_type="com.apple.CoreSimulator.SimDeviceType.iPhone-13")
@@ -128,7 +131,7 @@ class AppleEnvironmentTests(unittest.TestCase):
 
     def test_a_different_runtime_is_rejected(self):
         with patch.object(verify, "checked_output", side_effect=self.output), \
-             self.assertRaisesRegex(SystemExit, "iOS 27.0"):
+             self.assertRaisesRegex(SystemExit, "test-owned iOS"):
             verify.check_apple_environment("other-runtime-simulator", native=True)
 
 

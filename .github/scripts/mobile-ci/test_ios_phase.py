@@ -130,7 +130,7 @@ class IosPhaseTest(unittest.TestCase):
                 script = textwrap.dedent(body.split("      run: |\n", 1)[1].split("\n    - name:", 1)[0])
                 script = script.replace("${{ github.workspace }}", directory).replace(
                     "${{ inputs.waltid-directory }}", "identity"
-                ).replace("${{ inputs.simulator-destination }}", "platform=iOS Simulator,name=iPhone 17,OS=27.0")
+                ).replace("${{ inputs.simulator-destination }}", "platform=iOS Simulator,name=iPhone 17,OS=99.1")
 
                 # Keep deletion in flight long enough for premature process-group cleanup to interrupt it.
                 (root / "xcrun").write_text(

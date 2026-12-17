@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
@@ -17,7 +18,19 @@ import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-CATALOGUE = json.loads((HERE / "catalogue.json").read_text())
+
+
+def parse_catalogue(text, read_file):
+    # Older commits embed their runtime directly. Resolve each pin from the same revision as its catalogue.
+    if "{iosVersion}" in text:
+        version = read_file(".github/ci/ios-simulator-version").rstrip("\n")
+        if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", version):
+            raise ValueError("Expected an explicit iOS version in .github/ci/ios-simulator-version")
+        text = text.replace("{iosVersion}", version)
+    return json.loads(text)
+
+
+CATALOGUE = parse_catalogue((HERE / "catalogue.json").read_text(), lambda path: (ROOT / path).read_text())
 
 
 def git(*args):

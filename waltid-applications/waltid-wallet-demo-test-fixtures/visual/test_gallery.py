@@ -102,6 +102,26 @@ class GalleryTests(unittest.TestCase):
         self.assertIn(f"[after]({result['referenceIndexes']['after']['url']}#wallet-empty)", body)
         self.assertNotIn("#diff-", body)
 
+    def test_each_revision_uses_its_own_ios_runtime(self):
+        renderer = {"baselineDirectory": self.baselines, "environment": "iOS 99.1"}
+        self.data["renderers"] = {"compose-ios": renderer}
+        self.add("wallet.empty")
+        original = self.checkpoint()
+
+        pin = self.root / ".github/ci/ios-simulator-version"
+        pin.parent.mkdir(parents=True)
+        pin.write_text("99.1\n")
+        renderer["environment"] = "iOS {iosVersion}"
+        pinned = self.checkpoint()
+        self.assertEqual(self.build(original)["changes"], [])
+
+        pin.write_text("99.2\n")
+        self.checkpoint()
+        change, = self.build(pinned)["changes"]
+        self.assertEqual(change["status"], "metadata")
+        self.assertEqual(change["before"]["environment"], "iOS 99.1")
+        self.assertEqual(change["after"]["environment"], "iOS 99.2")
+
     def test_rename_retains_both_reference_paths(self):
         path = self.add("wallet.empty")
         before = self.checkpoint()
