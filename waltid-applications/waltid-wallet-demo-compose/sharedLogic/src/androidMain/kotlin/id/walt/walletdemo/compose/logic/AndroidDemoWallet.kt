@@ -96,15 +96,15 @@ suspend fun openAndroidDemoWallet(
 fun createAndroidDemoWallet(
     context: Context,
     config: DemoWalletConfig = DemoWalletConfig(),
+    recovery: AndroidIssuanceRecovery = AndroidIssuanceRecovery(),
     interactionContextProvider: () -> FragmentActivity? = { null },
-): ProximityDemoWallet {
-
-    return lazyAndroidDemoWallet(context, config.walletId) {
-        openAndroidDemoWallet(context, config, interactionContextProvider).let { created ->
-            SdkDemoWallet(created.wallet, warning = created.transactionDataProfilesWarning,
-                preferredSigningProtection = config.signingProtectionMode.defaultSelection)
-        }
-    }
+): ProximityDemoWallet = lazyAndroidDemoWallet(context, config.walletId) {
+    val account = recovery.account(config.walletId)
+    val interaction = AndroidIssuanceRecovery.Interaction(interactionContextProvider)
+    val created = openAndroidDemoWallet(context.applicationContext, config, interaction::activity)
+    val wallet = SdkDemoWallet(created.wallet, warning = created.transactionDataProfilesWarning,
+        preferredSigningProtection = config.signingProtectionMode.defaultSelection)
+    recovery.regular(config.walletId, account, wallet, interaction)
 }
 
 internal fun lazyAndroidDemoWallet(context: Context, walletId: String, create: suspend () -> ProximityDemoWallet): ProximityDemoWallet {

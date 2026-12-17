@@ -373,6 +373,9 @@ internal class SdkDemoWallet(
     override suspend fun cancelIssuance(sessionId: String): WalletDemoIssuanceOutcome =
         wallet.cancelIssuance(IssuanceSessionId(sessionId)).toDemoIssuanceOutcome()
 
+    override suspend fun discardDeferredIssuance(deferredCredentialId: String) =
+        wallet.discardDeferredIssuance(DeferredIssuanceId(deferredCredentialId))
+
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletDemoIssuanceOutcome =
         wallet.resumeDeferredIssuance(DeferredIssuanceId(deferredCredentialId)).toDemoIssuanceOutcome()
 

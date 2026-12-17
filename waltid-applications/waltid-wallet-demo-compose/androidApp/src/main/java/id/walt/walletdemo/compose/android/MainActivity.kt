@@ -115,6 +115,7 @@ class MainActivity : FragmentActivity() {
         // CreateActivity stores into the shared DB; reload so Credentials tab does not stay stale.
         controller.refreshCredentialsFromStore()
         controller.handleApplicationForegrounded()
+        activityModel.drainOrphanCreateAuthorization()
     }
 
     override fun onStop() {

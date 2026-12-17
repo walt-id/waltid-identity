@@ -77,6 +77,7 @@ interface DemoWallet {
         callbackUri: String,
     ): WalletDemoIssuanceOutcome
     suspend fun cancelIssuance(sessionId: String): WalletDemoIssuanceOutcome
+    suspend fun discardDeferredIssuance(deferredCredentialId: String): Unit = error("Delivery discard unavailable")
     suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletDemoIssuanceOutcome
     suspend fun previewPresentation(requestUrl: String): WalletDemoPresentationPreviewResult
     val supportsClaimReview: Boolean get() = false

@@ -88,7 +88,7 @@ internal class DigitalCredentialCreateModel(
                     }
                     currentCoroutineContext().ensureActive()
                     pendingAuthorizationId = authorization.id
-                    DigitalCredentialCreateAuthHandoff.register(context, authorization.id.value, authorization.request.state, authorization.request.redirectUri) { uri ->
+                    DigitalCredentialCreateAuthHandoff.register(context, authorization.id.value, authorization.request.state, authorization.request.redirectUri, demoWalletConfig().walletId) { uri ->
                         scope.launch { awaitCurrentOperation(); continueAuthorization(uri) }
                     }
                     state = WalletDemoOfferCreateUiState.WaitingForAuthorization()
@@ -306,6 +306,11 @@ internal class DigitalCredentialCreateModel(
 
     override suspend fun releaseRequest() {
         try {
+            val waiting = pendingAuthorizationId
+            if (waiting != null && result == null) {
+                DigitalCredentialCreateAuthHandoff.detach(waiting.value)
+                return
+            }
             clearAuthorization()
             session?.id?.let { id ->
                 // Leave both completed and interrupted remote work for the SDK continuation path.

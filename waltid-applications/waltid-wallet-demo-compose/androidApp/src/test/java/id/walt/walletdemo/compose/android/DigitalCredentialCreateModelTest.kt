@@ -180,6 +180,31 @@ class DigitalCredentialCreateModelTest {
         host.pause().stop().destroy()
     }
 
+    @Test fun browserOfferRetryRequiresAnotherExplicitDecision() = runTest(dispatcher) {
+        val client = Client(WalletDemoIssuanceGrant.AuthorizationCode)
+        val model = model(client)
+        val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        model.attach(host.get())
+        model.start(false); runCurrent()
+        model.accept(null, mapOf("pid" to 2, "mdl" to 0)); runCurrent()
+        val previous = client.selections
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed",
+            retry = WalletDemoIssuanceRetry.Offer(client.session.id))
+        val callback = Uri.parse("openid://?code=once&state=expected")
+        assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Live, DigitalCredentialCreateAuthHandoff.deliver(context, callback))
+        runCurrent()
+        val review = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
+        assertTrue(review.preview.selectionLocked)
+        assertEquals(previous, client.selections)
+        assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Unmatched, DigitalCredentialCreateAuthHandoff.deliver(context, callback))
+        assertEquals(1, client.completedAuthorizationIds.size)
+        model.accept(null, mapOf("pid" to 2, "mdl" to 0)); runCurrent()
+        assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
+        assertEquals(1, client.completedAuthorizationIds.size)
+        model.cancel(); store.clear(); runCurrent()
+        host.pause().stop().destroy()
+    }
+
     @Test fun expiredSigningKeepsEarlierProgressInTheProviderReceipt() = runTest(dispatcher) {
         val client = Client()
         val pending = WalletDemoDeferredCredential("earlier", "pid", 5)

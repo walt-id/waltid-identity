@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -1880,6 +1881,22 @@ class WalletDemoController(
                 }
             }
         }
+    }
+
+    /** The provider consumed the callback exactly once. Restore review from the returned session, never the URI. */
+    suspend fun showRecoveredIssuance(outcome: WalletDemoIssuanceOutcome) = withContext(dispatcher) {
+        val current = state.first {
+            it.auth == WalletAuthState.Unlocked && it.session is WalletSessionState.Ready &&
+                !it.isBusy && it.offerPreview == null && it.presentationReview == null && issuanceSession.value == null
+        }
+        val request = ReceiveRequest(current.requestDrafts.offerUrl.trim(), current.receiveNavigationResetKey)
+        val submitted = ActiveIssuance.Submitted(null)
+        if (!issuanceSession.compareAndSet(null, submitted)) return@withContext
+        if (!_state.compareAndSet(current, current.copy(selectedTab = WalletDemoTab.Receive, operation = WalletOperationState.Receiving))) {
+            issuanceSession.compareAndSet(submitted, null)
+            return@withContext
+        }
+        completeIssuanceOutcome(current.session as WalletSessionState.Ready, request, outcome)
     }
 
     fun authorizationRequestOpened() { _state.update { it.copy(authorizationRequestUrl = null) } }

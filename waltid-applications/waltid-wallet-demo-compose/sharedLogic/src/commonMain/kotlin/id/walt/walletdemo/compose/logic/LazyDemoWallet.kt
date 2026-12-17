@@ -117,6 +117,7 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
 
     override suspend fun cancelIssuance(sessionId: String) = wallet().cancelIssuance(sessionId)
 
+    override suspend fun discardDeferredIssuance(deferredCredentialId: String) = wallet().discardDeferredIssuance(deferredCredentialId)
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =
         wallet().resumeDeferredIssuance(deferredCredentialId)
 

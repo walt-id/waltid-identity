@@ -55,7 +55,7 @@ class DigitalCredentialCreateCallbackActivityTest {
     }
 
     private fun register(continuation: (String) -> Unit) = DigitalCredentialCreateAuthHandoff.register(
-        context, "callback-test", "expected", DigitalCredentialCreateAuthHandoff.REDIRECT_URI, continuation,
+        context, "callback-test", "expected", DigitalCredentialCreateAuthHandoff.REDIRECT_URI, onCallback = continuation,
     )
 
     private fun launch(assertions: (DigitalCredentialCreateCallbackActivity) -> Unit) {

@@ -2986,6 +2986,29 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun recoveredProviderResultRestoresExactlyOneExplicitDecisionWithoutReplayingTheCallback() = runTest {
+        val wallet = FakeDemoWallet(issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
+            credentials = listOf(sampleCredential), reviewState = IssuanceReviewState.Accepted)
+        val controller = unlockedControllerWith(wallet, this)
+        launch {
+            controller.showRecoveredIssuance(WalletDemoIssuanceOutcome.Failed("Signing dismissed",
+                storedCredentialIds = listOf(sampleCredential.id),
+                retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("remaining"))))
+        }
+        runCurrent()
+        assertTrue(controller.state.value.offerPreview?.awaitingSigning == true)
+        assertEquals(2, controller.state.value.issuanceCopyCounts["remaining"])
+        assertEquals(listOf(sampleCredential.id), controller.state.value.lastReceivedCredentialIds)
+        assertEquals(0, wallet.signingApprovals)
+        assertTrue(wallet.completedAuthorizationIds.isEmpty())
+        wallet.signingApprovalOutcome = WalletDemoIssuanceOutcome.Stored(listOf(sampleCredential.id))
+        controller.acceptOffer()
+        runCurrent()
+        assertEquals(1, wallet.signingApprovals)
+        assertTrue(controller.state.value.receiveCompleted)
+    }
+
+    @Test
     fun recreatedHostRestoresSigningFromTheSessionReturnedByTheCallback() = runTest {
         val wallet = FakeDemoWallet(
             issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
