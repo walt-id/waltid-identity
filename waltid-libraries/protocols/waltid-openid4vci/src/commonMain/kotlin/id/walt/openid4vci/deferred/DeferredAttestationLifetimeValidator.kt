@@ -1,22 +1,13 @@
 package id.walt.openid4vci.deferred
 
-import id.walt.openid4vci.attestation.VerifiedAttestationStatus
-
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.exportPublicJwk
-import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
 import id.walt.openid4vci.proofs.ProofType
+import id.walt.openid4vci.proofs.attestation.AcceptedKeyAttestation
 import id.walt.openid4vci.proofs.attestation.restoreAttestedKey
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
-
-@Serializable
-data class AcceptedKeyAttestation(
-    val lifetime: VerifiedAttestationLifetime,
-    val attestedKeyThumbprints: Set<String>,
-    val status: VerifiedAttestationStatus? = null,
-)
 
 @Serializable
 data class AcceptedCredentialProof(

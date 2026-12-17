@@ -3,8 +3,11 @@ package id.walt.policies2.vc.policies
 import kotlinx.coroutines.CancellationException
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateTrustStore
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.credentials.trust.IssuerTrustMaterial
+import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.signatures.CoseCredentialSignature
@@ -54,7 +57,7 @@ data class VicalPolicy(
     val vicalUrl: String? = null,
     val enableDocumentTypeValidation: Boolean = false,
     val enableRevocation: Boolean = false
-) : CredentialVerificationPolicy2() {
+) : CredentialVerificationPolicy2(), StatusSignerTrustPolicy {
     override val id = "vical"
 
     companion object {
@@ -85,6 +88,20 @@ data class VicalPolicy(
     suspend fun verifyWithVicalSource(
         credential: DigitalCredential,
         source: suspend () -> ByteArray,
+    ): Result<JsonElement> = verifyWithVicalSource(credential, false, {}, source)
+
+    override suspend fun verifyWithStatusSignerTrust(
+        credential: DigitalCredential,
+        context: PolicyExecutionContext,
+        checkTokenStatus: Boolean,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
+    ): Result<JsonElement> = verifyWithVicalSource(credential, checkTokenStatus, onVerifiedTrust) { resolveVicalBytes() }
+
+    suspend fun verifyWithVicalSource(
+        credential: DigitalCredential,
+        checkTokenStatus: Boolean,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
+        source: suspend () -> ByteArray,
     ): Result<JsonElement> {
         log.debug { "Verifying credential with VICAL policy" }
         try {
@@ -92,21 +109,31 @@ data class VicalPolicy(
             if (!(credential is MdocsCredential && credentialSignature is CoseCredentialSignature))
                 throw IllegalArgumentException("VICAL policy can currently only be applied to mdocs")
 
-            val x5cList =
-                credentialSignature.x5cList ?: throw IllegalArgumentException("Credential has no x5c list")
-
-            // Loading the certificate chain from the provided credential
-            val chain = x5cList.x5c.map {
-                X509CertificateUtil.parseCertificateDerEncoded(ByteString(it.base64Der.decodeFromBase64()))
+            val docType = if (checkTokenStatus) credential.requireMatchingDocumentType() else credential.docType
+            val chain = if (checkTokenStatus) {
+                val material = credential.verifiedIssuerTrustMaterial() as IssuerTrustMaterial.CertificateChain
+                material.pemChain.map(X509CertificateUtil::parseCertificatePem)
+            } else {
+                val x5cList = credentialSignature.x5cList ?: throw IllegalArgumentException("Credential has no x5c list")
+                x5cList.x5c.map { X509CertificateUtil.parseCertificateDerEncoded(ByteString(it.base64Der.decodeFromBase64())) }
             }
 
             val vicalBytes = source()
-            val anchors = loadTrustAnchorsFromVicalBytes(vicalBytes, credential.docType)
+            val anchors = requireNotNull(loadTrustAnchorsFromVicalBytes(vicalBytes, docType)) {
+                "VICAL contains no applicable trust anchors"
+            }
             val validationResult = X509CertificateUtil.validateCertificateChain(chain, anchors)
             return if (validationResult.valid) {
-                Result.success(
-                    JsonPrimitive(true)
-                )
+                if (checkTokenStatus && chain.size == 1) {
+                    val leaf = chain.single()
+                    val issuer = anchors.findCertificateBySubjectDn(leaf.data.issuerDn).singleOrNull { candidate ->
+                        candidate.encodedDer != leaf.encodedDer &&
+                            candidate.data.extensionBasicConstraints?.cA == true &&
+                            X509CertificateUtil.validateCertificateChain(chain, candidate).valid
+                    }
+                    issuer?.let { onVerifiedTrust(VerifiedStatusSignerTrust.IssuingCa(it.encodedPem)) }
+                }
+                Result.success(JsonPrimitive(true))
             } else {
                 Result.failure(Exception("Certificate Chain validation failed"))
             }
