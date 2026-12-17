@@ -65,7 +65,7 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
     advanceIssuance(result.sessionId) { facts, links ->
         val ids = (links.credentialIds + saved).distinct()
         val pending = when (result) {
-            is WalletIssuanceOutcome.Cancelled -> emptyList()
+            is WalletIssuanceOutcome.Cancelled -> if (resolvedPending == null) emptyList() else links.pendingIds - resolvedPending
             else -> (links.pendingIds.filter { it != resolvedPending } + when (result) {
                 is WalletIssuanceOutcome.Deferred -> result.credentials.map { it.id }
                 is WalletIssuanceOutcome.Failed -> result.deferredCredentials.map { it.id }
@@ -73,7 +73,7 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             }).distinct()
         }
         val stage = when (result) {
-            is WalletIssuanceOutcome.Cancelled -> HistoryOutcome.Declined
+            is WalletIssuanceOutcome.Cancelled -> if (pending.isEmpty()) HistoryOutcome.Declined else HistoryOutcome.Pending
             is WalletIssuanceOutcome.Failed -> when {
                 result.error.canRetryOffer || pending.isNotEmpty() -> HistoryOutcome.Pending
                 result.error.code in setOf(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN) -> HistoryOutcome.DeliveryUnconfirmed
@@ -82,7 +82,7 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             else -> if (pending.isEmpty()) HistoryOutcome.Completed else HistoryOutcome.Pending
         }
         val reason = when {
-            result is WalletIssuanceOutcome.Cancelled -> HistoryReason.UserDeclined
+            result is WalletIssuanceOutcome.Cancelled && pending.isEmpty() -> HistoryReason.UserDeclined
             result is WalletIssuanceOutcome.Failed -> when (result.error.code) {
                 WalletIssuanceErrorCode.CRYPTO -> HistoryReason.KeyUnavailable
                 WalletIssuanceErrorCode.STORAGE, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN -> HistoryReason.StorageUnavailable
