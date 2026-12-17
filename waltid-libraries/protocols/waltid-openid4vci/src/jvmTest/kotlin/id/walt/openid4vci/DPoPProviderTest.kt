@@ -483,10 +483,11 @@ class DPoPProviderTest {
         val config = createTestConfig(dpopProofVerifier = DPoPProofVerifier {
             throw IllegalStateException("test DPoP diagnostic")
         })
-        val code = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+        val provider = buildOAuth2Provider(config)
+        val code = provider.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
             scopes = setOf("credential"), audience = setOf(ISSUER), session = DefaultSession(subject = "subject"),
         )).code
-        val result = buildOAuth2Provider(config).createAccessTokenRequest(
+        val result = provider.createAccessTokenRequest(
             parameters = mapOf("grant_type" to listOf(GrantType.PreAuthorizedCode.value), "pre-authorized_code" to listOf(code)),
             headers = mapOf(DPoPConstants.HEADER_NAME to listOf("proof")), tokenEndpointUri = TOKEN_ENDPOINT_URI,
         )

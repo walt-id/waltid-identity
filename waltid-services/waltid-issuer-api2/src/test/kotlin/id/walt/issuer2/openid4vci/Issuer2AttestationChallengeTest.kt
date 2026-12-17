@@ -92,7 +92,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 
 class Issuer2AttestationChallengeTest {
     private val catalogues = mutableListOf<IssuerTypeMetadataCatalogue>()
