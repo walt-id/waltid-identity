@@ -23,6 +23,25 @@ data class AuthenticatedClientFacts(
     /** Refresh authenticated status evidence when its freshness window has elapsed. */
     val recheckRegistrationStatus: (suspend () -> Unit)? = null,
 ) {
+    /** Preserve the published constructor, including Kotlin default-argument calls. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        effectiveClientMetadata: ClientMetadata? = null,
+        responseDestinationAuthenticated: Boolean = false,
+        boundResponseDestination: String? = null,
+    ) : this(effectiveClientMetadata, responseDestinationAuthenticated, boundResponseDestination, null, null)
+
+    /** Older callers may copy identity facts without discarding the verified registration evidence. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+        effectiveClientMetadata: ClientMetadata? = this.effectiveClientMetadata,
+        responseDestinationAuthenticated: Boolean = this.responseDestinationAuthenticated,
+        boundResponseDestination: String? = this.boundResponseDestination,
+    ): AuthenticatedClientFacts = copy(
+        effectiveClientMetadata, responseDestinationAuthenticated, boundResponseDestination,
+        registrationExpiresAt, recheckRegistrationStatus,
+    )
+
     companion object {
         val None = AuthenticatedClientFacts()
 
