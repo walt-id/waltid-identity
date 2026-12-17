@@ -20,6 +20,7 @@ import id.walt.openid4vci.requests.notification.NotificationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponse
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
+import id.walt.openid4vci.requests.authorization.PendingAuthorizationError
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseHttp
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
@@ -66,6 +67,10 @@ interface OAuth2Provider {
     ): AuthorizationResponseResult
 
     fun writeAuthorizationError(error: OAuthError): AuthorizationResponseHttp
+
+    /** Call only after successful user authentication and atomic consumption of the server-side error. */
+    suspend fun writeAuthenticatedAuthorizationError(pending: PendingAuthorizationError): AuthorizationResponseHttp =
+        writeAuthorizationError(pending.error)
 
     fun writeAuthorizationError(
         authorizationRequest: AuthorizationRequest,

@@ -199,7 +199,21 @@ class WalletDemoProximityController(
     private var generation: Long = 0
     private var engagementLaunched = false
 
-    fun start() {
+    fun start() = start(null)
+
+    /** A reader tap selects NFC but still uses the configured permissions, trust and consent flow. */
+    fun startFromNfcTap() {
+        val current = mutableState.value
+        if (current.active) {
+            if (ProximityEngagementMethod.Nfc in current.pendingEngagementChoices) {
+                showEngagement(ProximityEngagementMethod.Nfc)
+            }
+            return
+        }
+        start(ProximityEngagementMethod.Nfc)
+    }
+
+    private fun start(preferred: ProximityEngagementMethod?) {
         if (mutableState.value.active) return
         val mode = approvalModeProvider()
         val configuration = readerTrustSettingsProvider().applyTo(
@@ -210,7 +224,7 @@ class WalletDemoProximityController(
         pendingConfiguration = configuration
         effectiveConfiguration = configuration
         engagementLaunched = false
-        mutableState.value = initialUiState().copy(active = true, approvalMode = mode)
+        mutableState.value = initialUiState().copy(active = true, approvalMode = mode, preferredEngagement = preferred)
         checkPrerequisitesAndStart(configuration, startGeneration)
     }
 

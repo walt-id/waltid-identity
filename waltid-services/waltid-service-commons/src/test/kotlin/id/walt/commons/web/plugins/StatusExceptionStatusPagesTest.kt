@@ -26,6 +26,19 @@ import kotlin.test.assertEquals
 class StatusExceptionStatusPagesTest {
 
     @Test
+    fun `diagnostic preserves origin without provider messages or nested exceptions`() {
+        val original = IllegalStateException("private detail", IllegalArgumentException("private cause"))
+        original.addSuppressed(Exception("private rollback detail"))
+
+        val diagnostic = original.diagnosticForLogging()
+
+        assertEquals(original.javaClass.name, diagnostic.message)
+        assertEquals(original.stackTrace.toList(), diagnostic.stackTrace.toList())
+        assertEquals(null, diagnostic.cause)
+        assertEquals(0, diagnostic.suppressed.size)
+    }
+
+    @Test
     fun `reflected error context is serialized as JSON data rather than HTML`() = testApplication {
         val input = "<img src=a onerror=alert(1)>\"\\\n"
         application {

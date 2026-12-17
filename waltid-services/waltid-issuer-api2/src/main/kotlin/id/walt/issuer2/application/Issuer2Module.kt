@@ -1,5 +1,8 @@
 package id.walt.issuer2.application
 
+import id.walt.commons.auth.ExternalIdTokenValidator
+import id.walt.issuer2.config.AuthenticationServiceConfig
+import id.walt.issuer2.repository.openid4vci.AuthorizationErrorLoginStore
 import id.walt.openid4vci.proofs.attestation.KeyAttestationKeyReferenceResolver
 import id.walt.commons.config.ConfigManager
 import id.walt.issuer2.application.openid4vci.OpenId4VciModule
@@ -43,8 +46,16 @@ class Issuer2Module @JvmOverloads constructor(
     metadataSigningKeyResolver: MetadataSigningKeyReferenceResolver? = null,
     metadataSigningCertificateResolver: MetadataSigningCertificateReferenceResolver? = null,
     credentialStatusConsumptionRepository: CredentialStatusConsumptionRepository? = null,
+    authentication: AuthenticationServiceConfig? = null,
 ) : AutoCloseable {
     private val typeMetadata = IssuerTypeMetadataCatalogue(serviceConfig, metadataConfig)
+    private val errorLoginValidator = authentication?.let { ExternalIdTokenValidator.create(it.idTokenTrust, it.clientId) }
+    private val errorLogins = if (
+        errorLoginValidator != null &&
+        serviceConfig.registeredParErrorCallbacks.isNotEmpty() && authentication != null &&
+        authentication.clientSecret.isNotBlank() && authentication.clientId.isNotBlank() &&
+        authentication.authorizeUrl.isNotBlank() && authentication.accessTokenUrl.isNotBlank()
+    ) AuthorizationErrorLoginStore() else null
     private val ownedStatusStorage = lazy(::configuredCredentialStatusStorage)
     private val proofReplayRepository = lazy { ConfiguredProofReplayRepository(serviceConfig.openId4VciBaseUrl()) }
     private val authorizationCodeRepository = ConfiguredAuthorizationCodeRepository(serviceConfig.openId4VciBaseUrl())
@@ -119,6 +130,8 @@ class Issuer2Module @JvmOverloads constructor(
                 attestationChallengeService = openId4VciModule.attestationChallengeService,
                 deferredConfig = serviceConfig.deferredIssuance,
                 credentialStatusConsumption = statusConsumption,
+                errorLogins = errorLogins,
+                errorLoginValidator = errorLoginValidator,
             )
 
             managementController = Issuer2ManagementController(
@@ -150,7 +163,11 @@ class Issuer2Module @JvmOverloads constructor(
                 try {
                     authorizationCodeRepository.close()
                 } finally {
-                    if (proofReplayRepository.isInitialized()) proofReplayRepository.value.close()
+                    try {
+                        if (proofReplayRepository.isInitialized()) proofReplayRepository.value.close()
+                    } finally {
+                        errorLogins?.close()
+                    }
                 }
             }
         }
@@ -167,6 +184,7 @@ class Issuer2Module @JvmOverloads constructor(
                 serviceConfig = ConfigManager.getConfig(),
                 metadataConfig = ConfigManager.getConfig(),
                 profilesConfig = ConfigManager.getConfig(),
+                authentication = ConfigManager.loadedConfigurations.values.filterIsInstance<AuthenticationServiceConfig>().singleOrNull(),
                 credentialProofKeyAcceptance = credentialProofKeyAcceptance,
                 metadataSigningKeyResolver = metadataSigningKeyResolver,
                 metadataSigningCertificateResolver = metadataSigningCertificateResolver,
