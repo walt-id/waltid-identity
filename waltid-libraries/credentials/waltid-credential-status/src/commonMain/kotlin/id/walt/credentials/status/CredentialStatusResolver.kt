@@ -101,8 +101,10 @@ data class CredentialStatusResolution(
  *
  * @constructor Supply an isolated `client` with safe egress and no sensitive logging or external response
  * caching. The caller owns that client and the `scope` for shared work. `now` and `limits` bound checks and
- * freshness. `referenceAuthorizer` can require extra issuer approval. `signerAuthorizer` can admit an
- * additional signer where the profile permits it. It cannot override an explicit MSO trust point.
+ * freshness. `referenceAuthorizer` can require extra issuer approval. An ordinary `signerAuthorizer`
+ * can admit another signer where the profile permits it. With the PID revocation service policy,
+ * that service must authorize the signer even when direct trust would otherwise suffice.
+ * An explicit MSO trust point always applies.
  */
 class CredentialStatusResolver(
     client: HttpClient,

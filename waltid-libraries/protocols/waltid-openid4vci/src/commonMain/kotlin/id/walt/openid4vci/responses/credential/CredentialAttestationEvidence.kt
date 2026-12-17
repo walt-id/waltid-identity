@@ -21,7 +21,7 @@ data class CredentialAttestationEvidence(
     val keyAttestations: List<AcceptedKeyAttestation> = emptyList(),
 ) {
     companion object {
-        /** Null when the request carried no attestation. Each key attestation is listed once, see [sameAttestation]. */
+        /** Null when the request carried no attestation. Repeated proofs of the same key attestation produce one entry, even if observed at different times. */
         fun of(
             clientAttestation: VerifiedClientAttestation?,
             keyAttestations: List<AcceptedKeyAttestation>,

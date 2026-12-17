@@ -3093,11 +3093,12 @@ class WalletIssuanceSessionServiceTest {
             val replies = listOf(
                 null to "", HttpStatusCode.BadRequest to rejection, HttpStatusCode.BadGateway to rejection,
                 HttpStatusCode.BadGateway to "use_dpop_nonce",
+                HttpStatusCode.InternalServerError to "server_error",
                 if (endpoint == CREDENTIAL_ENDPOINT) HttpStatusCode.BadGateway to "invalid_nonce"
                 else HttpStatusCode.Unauthorized to "invalid_client",
             )
             for ((status, code) in replies) {
-                val uncertain = status == null || status == HttpStatusCode.BadGateway
+                val uncertain = status == null || status.value >= 500
                 val wallet = Wallet("receipt", staticKey = holder)
                 val records = RecordingSessionStore()
                 var calls = 0
@@ -3217,7 +3218,9 @@ class WalletIssuanceSessionServiceTest {
                 requireNotNull(holder.capabilities.signer).sign(data, algorithm)
             })
         })
-        val wallet = Wallet("receipt", keyStores = listOf(keys))
+        val saved = RecordingCredentialStore()
+        val credential = signedTestCredential(JWKKey.generate(KeyType.secp256r1))
+        val wallet = Wallet("receipt", keyStores = listOf(keys), credentialStores = listOf(saved))
         val records = RecordingSessionStore()
         var failCheckpoint = false
         val store = object : AtomicWalletIssuanceSessionStore by records {
@@ -3237,7 +3240,8 @@ class WalletIssuanceSessionServiceTest {
                 DEFERRED_ENDPOINT -> {
                     polls++
                     assertNotNull(request.headers["DPoP"])
-                    jsonResponse("""{"transaction_id":"pending","interval":2}""", HttpStatusCode.Accepted)
+                    if (polls == 1) jsonResponse("""{"transaction_id":"pending","interval":2}""", HttpStatusCode.Accepted)
+                    else jsonResponse(issuedCredentialBody(credential))
                 }
                 else -> error("Unexpected request")
             }
@@ -3263,6 +3267,13 @@ class WalletIssuanceSessionServiceTest {
         val pending = assertIs<WalletIssuanceOutcome.Deferred>(open().resumeDeferred(delivery))
         assertEquals(2L, pending.credentials.single().intervalSeconds)
         assertEquals(1, polls)
+        now += 2.seconds
+        val stored = assertIs<WalletIssuanceOutcome.Stored>(open().resumeDeferred(delivery))
+        assertEquals(listOf(saved.credentials.single().id), stored.credentialIds)
+        assertTrue(open().listIssuanceContinuations().isEmpty())
+        assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(delivery))
+        assertEquals(2, polls)
+        assertEquals(1, saved.credentials.size)
         transport.close()
     }
 

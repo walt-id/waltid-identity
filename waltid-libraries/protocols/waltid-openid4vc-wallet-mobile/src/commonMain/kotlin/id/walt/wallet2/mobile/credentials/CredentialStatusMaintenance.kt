@@ -123,7 +123,7 @@ internal suspend fun managedCredentialStatusTrustPolicy(): String? {
     val methods = DidService.resolverMethods.toMap()
     val resolver = methods.values.distinct().singleOrNull() as? LocalResolver ?: return null
     if (resolver.getSupportedMethods().getOrNull() != methods.keys) return null
-    return "waltid.mobile.status.v1:" + methods.keys.sorted().joinToString(",")
+    return "waltid.mobile.status.v2:" + methods.keys.sorted().joinToString(",")
 }
 
 internal suspend fun runCredentialStatusMaintenance(

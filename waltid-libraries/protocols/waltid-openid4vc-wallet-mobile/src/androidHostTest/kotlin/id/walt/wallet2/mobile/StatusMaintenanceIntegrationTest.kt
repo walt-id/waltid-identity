@@ -285,11 +285,18 @@ class StatusMaintenanceIntegrationTest {
             assertEquals(0, pointReads, "A fresh due check should reuse the evidence from the inventory page")
             assertEquals(listOf(issuer.uri), requests)
         }
-        service("different-issuer-trust").use { changed ->
-            assertEquals(CredentialStatusFreshness.STALE, changed.snapshot().credentials.single().presentation.freshness)
-            assertEquals(CredentialStatusRefreshOutcome.COMPLETED, changed.refresh().single().outcome)
-            assertEquals(listOf(issuer.uri, issuer.uri), requests)
+        // The resolver set is identical, but v1 accepted a wider set of status-list signers.
+        val previousPolicy = "waltid.mobile.status.v1:" + policy.substringAfter(':')
+        service(previousPolicy).use { previous ->
+            assertEquals(CredentialStatusFreshness.STALE, previous.snapshot().credentials.single().presentation.freshness)
+            assertEquals(CredentialStatusRefreshOutcome.COMPLETED, previous.refresh().single().outcome)
         }
+        service(policy).use { reopened ->
+            assertEquals(CredentialStatusFreshness.STALE, reopened.snapshot().credentials.single().presentation.freshness)
+            assertEquals(CredentialStatusRefreshOutcome.COMPLETED, reopened.refresh().single().outcome)
+        }
+        wake()
+        assertEquals(List(3) { issuer.uri }, requests)
     }
 
     @Test
