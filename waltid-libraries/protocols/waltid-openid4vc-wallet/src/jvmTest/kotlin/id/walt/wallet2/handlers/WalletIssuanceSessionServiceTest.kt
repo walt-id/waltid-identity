@@ -1023,6 +1023,34 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
+    fun onlyACorrelatedAuthorizationErrorMayConsumeTheBrowserSession() = runTest {
+        var exchanges = 0
+        val service = service { request ->
+            when (request.url.toString()) {
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                AS_METADATA -> jsonResponse(authorizationServerMetadata(responseIssuer = true))
+                TOKEN_ENDPOINT -> { exchanges++; respondError(HttpStatusCode.BadRequest) }
+                else -> error("Unexpected endpoint")
+            }
+        }
+        val id = service.start(authRequest()).id
+        val launch = service.beginAuthorization(id)
+        suspend fun returned(query: String) = assertIs<WalletIssuanceOutcome.Failed>(
+            service.continueAuthorization(WalletIssuanceAuthorizationCallback(id, "${launch.redirectUri}?$query"))
+        ).error.code
+
+        // Main's failed PAR references prove no wallet state. A direct rejection can carry it.
+        val issuer = "iss=https%3A%2F%2Fissuer.example"
+        val error = "error=invalid_request&state=${launch.state}"
+        for (invalid in listOf("error=invalid_request_uri&$issuer", error, "$error&iss=other", "$error&$issuer&$issuer")) {
+            assertEquals(WalletIssuanceErrorCode.INVALID_CALLBACK, returned(invalid))
+        }
+        assertEquals(WalletIssuanceErrorCode.AUTHORIZATION_FAILED, returned("$error&$issuer"))
+        assertEquals(WalletIssuanceErrorCode.INVALID_SESSION, returned("$error&$issuer"))
+        assertEquals(0, exchanges)
+    }
+
+    @Test
     fun authorizationCallbackHonorsAuthorizationServerIssuerMetadata() = runTest {
         val service = service { request ->
             when (request.url.toString()) {
