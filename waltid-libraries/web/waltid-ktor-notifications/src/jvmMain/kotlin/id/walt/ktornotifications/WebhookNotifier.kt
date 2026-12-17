@@ -291,7 +291,7 @@ internal class WebhookDeliveryQueue(
                 return
             }
             log.info {
-                "Webhook delivered (deliveryId=${attempted.deliveryId}, target=${attempted.target}, " +
+                "Webhook delivered (deliveryId=${attempted.deliveryId}, " +
                     "event=${attempted.event}, attempt=$attempt, status=${result.statusCode})"
             }
             return
@@ -317,7 +317,7 @@ internal class WebhookDeliveryQueue(
                 return
             }
             log.error {
-                "Webhook moved to dead-letter (deliveryId=${attempted.deliveryId}, target=${attempted.target}, " +
+                "Webhook moved to dead-letter (deliveryId=${attempted.deliveryId}, " +
                     "event=${attempted.event}, attempt=$attempt): $error"
             }
             return
@@ -337,7 +337,7 @@ internal class WebhookDeliveryQueue(
         }
         log.warn {
             "Webhook delivery failed and will be retried (deliveryId=${attempted.deliveryId}, " +
-                "target=${attempted.target}, event=${attempted.event}, attempt=$attempt, " +
+                "event=${attempted.event}, attempt=$attempt, " +
                 "retryInMs=$retryDelay): $error"
         }
     }

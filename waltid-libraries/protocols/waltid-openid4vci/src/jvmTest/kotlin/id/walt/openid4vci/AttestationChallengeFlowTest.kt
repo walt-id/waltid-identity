@@ -67,7 +67,7 @@ class AttestationChallengeFlowTest {
             refreshTokenIssuer = fixture.config.refreshTokenIssuer,
             refreshTokenVerifier = fixture.config.refreshTokenVerifier,
             refreshTokenRepository = fixture.config.refreshTokenRepository,
-        ))
+        ).copy(authorizationCodeRepository = fixture.config.authorizationCodeRepository))
         val missing = assertIs<AccessTokenRequestResult.Success>(
             unauthenticatedProvider.createAccessTokenRequest(refreshParameters),
         ).request.withIssuer(fixture.issuer)

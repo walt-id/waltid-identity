@@ -183,7 +183,13 @@ class MsoCredentialStatusResolverTest {
             val generic = policyValidator.evaluate(policyEntry, attribute, credential, StatusListSignerAuthorizer { true },
                 suppliedContent = StatusListContent.Binary(rsaBody), profile = StatusProtocol.TOKEN_STATUS_LIST)
             assertEquals(0u, generic.getOrThrow().value, "Generic IETF status lists retain RSA support")
+            val caCertificate = X509CertificateUtil.createCertificate(caKey, ca, algorithm) {
+                subjectDn = "CN=Intermediate"
+                subjectPublicKey(statusKey)
+                extensionBasicConstraints { cA = true }
+            }
             for ((candidate, expected) in listOf(
+                token(certificate = caCertificate) to CheckFailure.Reason.UNAUTHORIZED_SIGNER,
                 token(protectedChain = false) to CheckFailure.Reason.INVALID_SIGNATURE,
                 token(exp = null) to CheckFailure.Reason.INVALID_VALIDITY,
                 token(bits = 2) to CheckFailure.Reason.INVALID_LIST,
