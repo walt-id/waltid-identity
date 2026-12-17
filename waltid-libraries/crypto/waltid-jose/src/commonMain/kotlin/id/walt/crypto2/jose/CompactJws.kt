@@ -90,9 +90,17 @@ object CompactJws {
 
     fun decodeUnverified(compactJws: String): UnverifiedJws = parse(compactJws).decoded
 
-    /** Decodes JSON claims without authenticating them. Callers must verify the token separately. */
-    fun decodeUnverifiedClaims(compactJws: String): JsonObject =
-        json.parseToJsonElement(decodeUnverified(compactJws).payload.decodeToString(throwOnInvalidSequence = true)).jsonObject
+    /**
+     * Decodes JSON claims without authenticating them or interpreting the signing algorithm.
+     * This also handles unsecured JWTs from an upstream identity provider. Callers must establish
+     * token authenticity separately; signature verification still rejects unsupported algorithms.
+     */
+    fun decodeUnverifiedClaims(compactJws: String): JsonObject {
+        val parts = compactJws.split('.')
+        require(parts.size == 3) { "Expected three compact JWT segments" }
+        json.parseToJsonElement(base64Url.decode(parts[0]).decodeToString(throwOnInvalidSequence = true)).jsonObject
+        return json.parseToJsonElement(base64Url.decode(parts[1]).decodeToString(throwOnInvalidSequence = true)).jsonObject
+    }
 
     suspend fun verify(
         compactJws: String,

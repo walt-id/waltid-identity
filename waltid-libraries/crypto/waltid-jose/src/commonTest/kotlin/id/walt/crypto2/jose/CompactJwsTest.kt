@@ -22,6 +22,11 @@ class CompactJwsTest {
         val claims = JsonObject(mapOf("sub" to JsonPrimitive("holder")))
         val signed = CompactJws.sign(claims.toString().encodeToByteArray(), key, JwsAlgorithm.ES256)
         assertEquals(claims, CompactJws.decodeUnverifiedClaims(signed))
+        val unsecured = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).let { encoder ->
+            encoder.encode("""{"alg":"none"}""".encodeToByteArray()) + "." + encoder.encode(claims.toString().encodeToByteArray()) + "."
+        }
+        assertEquals(claims, CompactJws.decodeUnverifiedClaims(unsecured))
+        assertFailsWith<IllegalArgumentException> { CompactJws.verify(unsecured, key, JwsAlgorithm.ES256) }
         for (invalid in listOf("[]".encodeToByteArray(), "invalid".encodeToByteArray(), byteArrayOf(0xc3.toByte(), 0x28))) {
             val token = CompactJws.sign(invalid, key, JwsAlgorithm.ES256)
             assertFails { CompactJws.decodeUnverifiedClaims(token) }
