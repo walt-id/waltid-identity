@@ -1236,7 +1236,7 @@ metadata omit batch support. The supplied fixture configures a batch size of ten
 so each plan must include a passing batch test. Any other skip fails the run.
 Terminal warnings, reviews, failures and blocked cases also fail this strict check.
 Intermediate log findings remain visible alongside the final verdict.
-An unreadable log blocks a pass or skip. Failures, warnings and reviews retain
+An empty or unreadable log blocks a pass or skip. Failures, warnings and reviews retain
 their verdict and original detail, with a separate `evidenceError`. Each plan
 saves `coverageProblems` before execution, so a regenerated summary identifies
 missing variants even if duplicate cases keep the offered count unchanged.

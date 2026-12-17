@@ -35,6 +35,25 @@ class HaipIssuerMatrixTest {
     }
 
     @Test
+    fun emptyLogsCannotQualifyPassesOrAllowedSkipsAndPreserveAdverseVerdicts() = runBlocking {
+        val report = reportWithSkip("oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature")
+        val passed = report.cases.first()
+        for (original in report.cases) {
+            val observed = HaipIssuerMatrix.collectEvidence(original) { emptyList() }
+            assertEquals(original.copy(outcome = "blocked", evidenceError = "Suite returned an empty test log"), observed)
+            val updated = report.copy(cases = listOf(passed, observed))
+            assertTrue(HaipIssuerMatrix.acceptanceProblems(updated, false).isNotEmpty())
+        }
+        for (verdict in listOf("FAILED", "WARNING", "REVIEW")) {
+            val original = passed.copy(outcome = verdict.lowercase(), result = verdict, detail = "Original")
+            val observed = HaipIssuerMatrix.collectEvidence(original) { emptyList() }
+            assertEquals(original.copy(evidenceError = "Suite returned an empty test log"), observed)
+        }
+        val recorded = HaipIssuerMatrix.collectEvidence(passed) { listOf(TestLogEntry(result = "SUCCESS", src = "Check")) }
+        assertEquals(passed.copy(successfulChecks = listOf("Check")), recorded)
+    }
+
+    @Test
     fun certificationCoverageRequiresEachModuleWithItsSuiteVariant() {
         val cases = HaipIssuerMatrix.requiredCases
         assertEquals(63, cases.distinctBy { it.module to it.variant }.size)

@@ -207,6 +207,7 @@ internal object HaipIssuerMatrix {
         } catch (e: Exception) {
             return result.missingEvidence("Could not read suite log: ${e.javaClass.simpleName}")
         }
+        if (log.isEmpty()) return result.missingEvidence("Suite returned an empty test log")
         val pendingEvidence = log.filter { it.isPendingUpload }.mapNotNull { it.src }.distinct()
         val detail = if (result.outcome == "blocked" && pendingEvidence.isNotEmpty())
             "Suite is waiting for image evidence: ${pendingEvidence.joinToString()}" else result.detail
