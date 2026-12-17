@@ -144,18 +144,19 @@ internal suspend fun checkRegistrationStatuses(
     validate: suspend (RegistrationCertificate) -> Instant?,
     clock: Clock = Clock.System,
 ): Instant? {
-    val deadline = registrations.mapNotNull { validate(it) }.minOrNull()
+    val deadlines = registrations.map { validate(it) }
+    val deadline = deadlines.filterNotNull().minOrNull()
     if (deadline != null && clock.now() >= deadline) {
         throw RegistrationStatusUnavailableException(IllegalStateException("Registration status evidence expired during refresh"))
     }
-    return deadline
+    return deadline.takeIf { deadlines.all { it != null } }
 }
 
 internal suspend fun checkRegistrationStatus(
     certificate: RegistrationCertificate,
     trust: RegistrationCertificateTrust,
     client: HttpClient,
-): Instant {
+): Instant? {
     val status = requireNotNull(certificate.claims["status"] as? JsonObject) { "Invalid registration status reference" }
     val uri = ((status["status_list"] as? JsonObject)?.get("uri") as? JsonPrimitive)?.takeIf { it.isString }?.content
     val signer = uri?.let(trust.statusSignerCertificates::get) ?: certificate.certificateChain.first()
@@ -170,5 +171,5 @@ internal suspend fun checkRegistrationStatus(
     val publicKey = signer.restoreSubjectPublicKey(X509CertificateUtil.services.cryptoRuntime)
     val jwk = requireNotNull(publicKey.capabilities.publicKeyExporter).exportPublicKey(KeyEncodingFormat.JWK) as EncodedKey.Jwk
     val key = JWKKey.importJWK(jwk.data.toByteArray().decodeToString()).getOrThrow()
-    return minOf(requireClearJwtStatus(status, key, client), signer.data.validity.notAfter)
+    return requireClearJwtStatus(status, key, client)?.let { minOf(it, signer.data.validity.notAfter) }
 }
