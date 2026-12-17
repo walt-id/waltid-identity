@@ -43,12 +43,15 @@ data class WalletDemoDeferredCredential(
     val credentialIdentifier: String? = null,
     val status: WalletDemoContinuationStatus = WalletDemoContinuationStatus.Unresolved,
     val displayMetadataJson: String? = null,
+    val sessionId: String? = null,
+    /** null means the caller has not observed retention yet. */
+    val persisted: Boolean? = null,
 )
 
 enum class WalletDemoContinuationStatus {
-    Unresolved, AwaitingIssuer, AwaitingLocalSave, RemoteOutcomeUncertain, StorageOutcomeUncertain;
+    Unresolved, Unavailable, AwaitingIssuer, AwaitingLocalSave, RemoteOutcomeUncertain, StorageOutcomeUncertain;
 
-    val canResume: Boolean get() = this != RemoteOutcomeUncertain && this != StorageOutcomeUncertain
+    val canResume: Boolean get() = this != Unavailable && this != RemoteOutcomeUncertain && this != StorageOutcomeUncertain
 }
 
 fun WalletDemoDeferredCredential.credentialDisplay(preferredLocales: List<String> = platformPreferredLocales()): WalletDemoMetadataDisplay? =
@@ -70,6 +73,8 @@ data class WalletDemoIssuanceReceipt(
     val problem: WalletDemoIssuanceProblem? = null,
     val detailsError: String? = null,
     val pendingReview: WalletDemoIssuanceOutcome.Failed? = null,
+    val sessionId: String? = null,
+    val problemDeliveryId: String? = null,
 )
 
 sealed interface WalletDemoIssuanceRetry {
@@ -117,11 +122,11 @@ fun WalletDemoIssuanceOutcome.withRevocationMessage(preview: WalletDemoOfferPrev
 /** A failed read before approval can leave the existing review in place without new target details. */
 fun WalletDemoIssuanceOutcome.Failed.signingReviewAfter(
     previous: WalletDemoIssuanceOutcome.Failed?,
-    latest: List<WalletDemoDeferredCredential>?,
+    evidence: DeliveryEvidence,
 ): WalletDemoIssuanceOutcome.Failed? = when {
     signing == null -> null
     remainingSigningTargets.isNotEmpty() -> this
-    else -> previous?.withPendingDeliveries(latest)?.copy(message = message)
+    else -> previous?.withPendingDeliveries(evidence)?.copy(message = message)
 }
 
 fun WalletDemoIssuanceOutcome.signingDeclineError(): String? = when (this) {
@@ -133,46 +138,80 @@ fun WalletDemoIssuanceOutcome.signingDeclineError(): String? = when (this) {
 fun WalletDemoIssuanceOutcome.Failed.problem() =
     WalletDemoIssuanceProblem(message, kind, failedTargetCount, notAttemptedTargetCount)
 
-internal fun WalletDemoIssuanceOutcome.Failed?.collectedDeliveryIds(latest: List<WalletDemoDeferredCredential>?): Set<String> =
-    if (this == null || latest == null) emptySet() else deferredCredentials.map { it.id }.toSet() - latest.map { it.id }.toSet()
+/** Read from the current wallet for one offer. A grant receipt cannot confirm another delivery. */
+data class WalletDemoDeliveryResult(val deliveryId: String, val saved: List<String>, val complete: Boolean)
 
-internal fun WalletDemoIssuanceOutcome.Failed.withPendingDeliveries(
-    latest: List<WalletDemoDeferredCredential>?,
-): WalletDemoIssuanceOutcome.Failed {
-    val collected = collectedDeliveryIds(latest)
-    return if (collected.isEmpty()) this else copy(deferredCredentials = deferredCredentials.filterNot { it.id in collected })
+class DeliveryEvidence(results: List<WalletDemoDeliveryResult>) {
+    val savedIds = results.flatMap { it.saved }.distinct()
+    val completed = results.filter { it.complete && it.saved.isNotEmpty() }.map { it.deliveryId }.toSet()
+
+    fun reconcile(receipt: WalletDemoIssuanceReceipt): WalletDemoIssuanceReceipt = receipt.copy(
+        pendingIds = receipt.pendingIds - completed,
+        problem = receipt.problem.takeUnless { receipt.problemDeliveryId in completed },
+        detailsError = null,
+    )
 }
+
+suspend fun deliveryEvidence(
+    sessionId: String?, expected: Set<String>, read: suspend (String) -> List<WalletDemoDeliveryResult>,
+): DeliveryEvidence {
+    if (sessionId.isNullOrBlank() || expected.isEmpty()) return DeliveryEvidence(emptyList())
+    return try {
+        DeliveryEvidence(read(sessionId).filter { it.deliveryId in expected })
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        DeliveryEvidence(emptyList())
+    }
+}
+
+internal fun WalletDemoIssuanceOutcome.Failed.withPendingDeliveries(evidence: DeliveryEvidence) = copy(
+    storedCredentialIds = (storedCredentialIds + evidence.savedIds).distinct(),
+    deferredCredentials = deferredCredentials.filterNot { it.id in evidence.completed },
+)
 
 fun WalletDemoIssuanceOutcome.withContinuations(
     latest: List<WalletDemoDeferredCredential>?,
-    resumingId: String? = null,
+    resuming: WalletDemoDeferredCredential? = null,
     signingReview: WalletDemoIssuanceOutcome.Failed? = null,
+    evidence: DeliveryEvidence = DeliveryEvidence(emptyList()),
 ): WalletDemoIssuanceOutcome {
     val byId = latest.orEmpty().associateBy { it.id }
-    val collected = signingReview.collectedDeliveryIds(latest)
-    fun updated(items: List<WalletDemoDeferredCredential>) = items.filterNot { it.id in collected }.map { item ->
-        val retained = byId[item.id]
-        val uncertain = if (item.id == resumingId) when ((this as? WalletDemoIssuanceOutcome.Failed)?.kind) {
-            WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain -> WalletDemoContinuationStatus.RemoteOutcomeUncertain
-            WalletDemoIssuanceFailureKind.StorageOutcomeUncertain -> WalletDemoContinuationStatus.StorageOutcomeUncertain
-            else -> null
-        } else null
-        // Keep a newer interval returned by the operation; status/art come from the retained record.
-        item.copy(status = retained?.status?.takeUnless { it == WalletDemoContinuationStatus.Unresolved } ?: uncertain ?: item.status,
-            displayMetadataJson = retained?.displayMetadataJson ?: item.displayMetadataJson)
+    val earlier = signingReview?.deferredCredentials.orEmpty()
+    val saved = signingReview?.storedCredentialIds.orEmpty() + evidence.savedIds
+    fun updated(items: List<WalletDemoDeferredCredential>): List<WalletDemoDeferredCredential> {
+        val expected = (earlier + listOfNotNull(resuming) + items).associateBy { it.id }
+        return expected.values.filterNot { it.id in evidence.completed }.map { item ->
+            val owner = item.sessionId ?: resuming?.sessionId ?: signingReview?.retry?.sessionId
+            val retained = byId[item.id]?.takeIf { owner == null || it.sessionId == null || owner == it.sessionId }
+            val uncertain = if (item.id == resuming?.id) when ((this as? WalletDemoIssuanceOutcome.Failed)?.kind) {
+                WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain -> WalletDemoContinuationStatus.RemoteOutcomeUncertain
+                WalletDemoIssuanceFailureKind.StorageOutcomeUncertain -> WalletDemoContinuationStatus.StorageOutcomeUncertain
+                else -> null
+            } else null
+            val missing = retained == null && items.none { it.id == item.id }
+            item.copy(
+                status = uncertain ?: retained?.status?.takeUnless { it == WalletDemoContinuationStatus.Unresolved }
+                    ?: if (missing) WalletDemoContinuationStatus.Unavailable else item.status,
+                displayMetadataJson = retained?.displayMetadataJson ?: item.displayMetadataJson,
+                sessionId = retained?.sessionId ?: item.sessionId ?: resuming?.sessionId,
+                persisted = retained?.persisted ?: item.persisted,
+            )
+        }
+    }
+    fun delivery(ids: List<String>, pending: List<WalletDemoDeferredCredential>): WalletDemoIssuanceOutcome {
+        val confirmed = (saved + ids).distinct()
+        return if (pending.isEmpty() && confirmed.isNotEmpty()) WalletDemoIssuanceOutcome.Stored(confirmed)
+        else WalletDemoIssuanceOutcome.Deferred(confirmed, pending)
     }
     return when (this) {
-        is WalletDemoIssuanceOutcome.Deferred -> {
-            val pending = updated(credentials)
-            if (credentials.isNotEmpty() && pending.isEmpty() && storedCredentialIds.isNotEmpty()) WalletDemoIssuanceOutcome.Stored(storedCredentialIds)
-            else copy(credentials = pending)
-        }
-        is WalletDemoIssuanceOutcome.Failed -> {
-            val prior = signingReview.takeIf { offerConsumed }
-            copy(storedCredentialIds = (prior?.storedCredentialIds.orEmpty() + storedCredentialIds).distinct(),
-                deferredCredentials = updated((prior?.deferredCredentials.orEmpty() + deferredCredentials).associateBy { it.id }.values.toList()))
-        }
-        else -> this
+        is WalletDemoIssuanceOutcome.Stored -> if (signingReview == null) this else delivery(credentialIds, updated(emptyList()))
+        is WalletDemoIssuanceOutcome.Deferred -> delivery(storedCredentialIds, updated(credentials))
+        is WalletDemoIssuanceOutcome.Failed -> copy(
+            storedCredentialIds = (saved + storedCredentialIds).distinct(),
+            deferredCredentials = updated(deferredCredentials),
+        )
+        WalletDemoIssuanceOutcome.Cancelled -> this
     }
 }
 

@@ -106,6 +106,7 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
     override suspend fun pendingReview(retry: WalletDemoIssuanceRetry) = wallet().pendingReview(retry)
     override suspend fun approveSigning(sessionId: String) = wallet().approveSigning(sessionId)
     override suspend fun declineSigning(sessionId: String) = wallet().declineSigning(sessionId)
+    override suspend fun deliveryResults(sessionId: String) = wallet().deliveryResults(sessionId)
     override suspend fun listDeferredIssuance() = wallet().listDeferredIssuance()
 
     override suspend fun continuePreAuthorizedIssuance(sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>) =

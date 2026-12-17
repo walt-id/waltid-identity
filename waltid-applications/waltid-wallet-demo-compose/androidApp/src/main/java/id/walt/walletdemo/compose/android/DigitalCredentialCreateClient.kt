@@ -40,6 +40,7 @@ internal interface DigitalCredentialCreateClient {
     suspend fun resume(id: String): WalletDemoIssuanceOutcome
     suspend fun credential(id: String): WalletDemoCredential?
     suspend fun close()
+    suspend fun deliveryResults(sessionId: String): List<WalletDemoDeliveryResult> = emptyList()
     suspend fun continuations(): List<WalletDemoDeferredCredential>
 }
 
@@ -97,5 +98,6 @@ internal class WalletDigitalCredentialCreateClient(
     override suspend fun cancel(id: String) { wallet?.cancelIssuance(IssuanceSessionId(id)) }
     override suspend fun resume(id: String) = wallet().resumeDeferredIssuance(DeferredIssuanceId(id)).toDemoIssuanceOutcome()
     override suspend fun credential(id: String) = wallet().credentialWithStatus(id)?.credential?.toDemoCredential()
+    override suspend fun deliveryResults(sessionId: String) = wallet().deliveryResults(sessionId)
     override suspend fun continuations() = wallet().listDeferredIssuance().map { it.toDemoDeferredCredential() }
 }

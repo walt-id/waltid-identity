@@ -351,6 +351,8 @@ internal class SdkDemoWallet(
     override suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome =
         wallet.declineIssuanceSigning(IssuanceSessionId(sessionId)).toDemoIssuanceOutcome()
 
+    override suspend fun deliveryResults(sessionId: String) = wallet.deliveryResults(sessionId)
+
     override suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential> =
         wallet.listDeferredIssuance().map { it.toDemoDeferredCredential() }
 

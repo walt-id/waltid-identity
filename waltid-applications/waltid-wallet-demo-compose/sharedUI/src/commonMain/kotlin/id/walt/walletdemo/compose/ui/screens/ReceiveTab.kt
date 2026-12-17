@@ -77,7 +77,7 @@ internal fun ReceiveTab(
             modifier = modifier.then(dismissal).testTag(WalletUiTestTags.ReceiveTabContent), actions = {
             WalletActions(WalletAction(stringResource(Res.string.issuance_done), onDone,
                 enabled = !state.isBusy, testTag = "issuance-done"),
-                secondary = if (pending.isNotEmpty() || missingDetails) {
+                secondary = if (pending.isNotEmpty() || !state.issuanceReceipt?.pendingIds.isNullOrEmpty() || missingDetails) {
                     WalletAction(stringResource(Res.string.issuance_refresh_status), onRefresh,
                         enabled = !state.isBusy, testTag = "issuance-refresh")
                 } else null)

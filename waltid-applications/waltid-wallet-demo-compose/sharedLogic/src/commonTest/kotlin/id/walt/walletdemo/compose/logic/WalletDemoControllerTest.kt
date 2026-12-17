@@ -2674,6 +2674,7 @@ class WalletDemoControllerTest {
             runCurrent()
             assertEquals(setOf(unrelated.id, earlier.id), controller.state.value.deferredCredentials.map { it.id }.toSet())
             wallet.pendingCredentials = if (approval == deferred) listOf(unrelated, next) else listOf(unrelated)
+            if (!readFails) wallet.deliveryResults = listOf(WalletDemoDeliveryResult(earlier.id, listOf(sampleCredential.id), true))
             if (readFails) wallet.listDeferredError = IllegalStateException("Status unavailable")
             wallet.signingApprovalOutcome = approval
             controller.acceptOffer()
@@ -2684,7 +2685,7 @@ class WalletDemoControllerTest {
                 else -> setOf(unrelated.id)
             }
             assertEquals(expected, controller.state.value.deferredCredentials.map { it.id }.toSet())
-            assertEquals(if (approval == deferred) setOf(next.id) else emptySet(), controller.state.value.issuanceReceipt?.pendingIds)
+            assertEquals(if (readFails) setOf(earlier.id) else if (approval == deferred) setOf(next.id) else emptySet(), controller.state.value.issuanceReceipt?.pendingIds)
             if (approval == collectedBeforeRead) assertTrue(controller.state.value.receiveCompleted)
         }
     }
@@ -2705,6 +2706,7 @@ class WalletDemoControllerTest {
             runCurrent()
             val copies = controller.state.value.issuanceCopyCounts
 
+            wallet.deliveryResults = listOf(WalletDemoDeliveryResult(collected.id, listOf("collected-card"), true))
             wallet.pendingCredentials = listOf(pending)
             wallet.signingApprovalOutcome = WalletDemoIssuanceOutcome.Failed("Could not read session", retry = WalletDemoIssuanceRetry.Signing("issuance-session"))
             if (refreshOnly) controller.refreshIssuanceStatus() else controller.acceptOffer()
@@ -2718,7 +2720,7 @@ class WalletDemoControllerTest {
             runCurrent()
             val state = controller.state.value
             assertEquals("Session expired", state.issuanceReceipt?.problem?.message)
-            assertEquals(listOf("saved"), state.lastReceivedCredentialIds)
+            assertEquals(listOf("saved", "collected-card"), state.lastReceivedCredentialIds)
             assertEquals(setOf(pending.id), state.issuanceReceipt?.pendingIds)
             assertEquals(listOf(pending.id), state.deferredCredentials.map { it.id })
         }
@@ -2738,13 +2740,14 @@ class WalletDemoControllerTest {
         runCurrent()
         controller.acceptOffer()
         runCurrent()
+        wallet.deliveryResults = listOf(WalletDemoDeliveryResult(collected.id, listOf("collected-card"), true))
         wallet.pendingCredentials = listOf(pending, unrelated)
         wallet.signingApprovalOutcome = WalletDemoIssuanceOutcome.Failed("Session expired")
         controller.acceptOffer()
         runCurrent()
         val state = controller.state.value
         assertNull(state.offerPreview)
-        assertEquals(listOf("saved"), state.lastReceivedCredentialIds)
+        assertEquals(listOf("saved", "collected-card"), state.lastReceivedCredentialIds)
         assertEquals(setOf(pending.id), state.issuanceReceipt?.pendingIds)
         assertEquals("Session expired", state.issuanceReceipt?.problem?.message)
         assertFalse(state.deferredCredentials.any { it.id == collected.id })
@@ -3426,6 +3429,59 @@ class WalletDemoControllerTest {
         runCurrent()
         assertEquals(listOf("cred-1", "cred-2"), controller.state.value.lastReceivedCredentialIds)
         assertEquals(emptySet(), controller.state.value.issuanceReceipt?.pendingIds)
+    }
+
+    @Test
+    fun aMissingDeliveryNeedsItsOwnStoredReceiptEvenWithAnotherSavedCard() = runTest {
+        val pending = WalletDemoDeferredCredential("delivery", "pid", 5, sessionId = "issuance-session")
+        val wallet = FakeDemoWallet(credentials = listOf(sampleCredential), pendingCredentials = listOf(pending),
+            preAuthorizedOutcome = WalletDemoIssuanceOutcome.Deferred(listOf(sampleCredential.id), listOf(pending)))
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updateOfferUrl("openid-credential-offer://partial")
+        controller.previewOffer()
+        runCurrent()
+        controller.acceptOffer()
+        runCurrent()
+        wallet.pendingCredentials = emptyList()
+        wallet.deliveryResults = listOf(WalletDemoDeliveryResult("other", listOf("unrelated"), true),
+            WalletDemoDeliveryResult(pending.id, emptyList(), false))
+        controller.refreshIssuanceStatus()
+        runCurrent()
+        assertFalse(controller.state.value.receiveCompleted)
+        assertEquals(setOf(pending.id), controller.state.value.issuanceReceipt?.pendingIds)
+        assertTrue(controller.state.value.deferredCredentials.isEmpty())
+        wallet.deliveryResults = listOf(WalletDemoDeliveryResult(pending.id, listOf("second"), true))
+        controller.refreshCredentialsFromStore()
+        runCurrent()
+        assertEquals(listOf(sampleCredential.id, "second"), controller.state.value.lastReceivedCredentialIds)
+        assertEquals(setOf("second"), controller.state.value.missingReceivedCredentialIds())
+        assertFalse(controller.state.value.receiveCompleted)
+        wallet.credentials += sampleCredential.copy(id = "second")
+        controller.refreshIssuanceStatus()
+        runCurrent()
+        assertTrue(controller.state.value.receiveCompleted)
+        assertTrue(wallet.resumedDeferredCredentialIds.isEmpty())
+    }
+
+    @Test
+    fun failedDeliveryLookupSurvivesFailedListingAndLocalRefresh() = runTest {
+        val pending = WalletDemoDeferredCredential("live", "pid", 0, sessionId = "issuance-session", persisted = false)
+        val wallet = FakeDemoWallet(pendingCredentials = listOf(pending), deferredOutcome =
+            WalletDemoIssuanceOutcome.Failed("Storage unavailable", kind = WalletDemoIssuanceFailureKind.Storage))
+        val controller = unlockedControllerWith(wallet, this)
+        wallet.listDeferredError = IllegalStateException("Status unavailable")
+        controller.resumeDeferredCredential(pending.id)
+        runCurrent()
+        assertEquals(setOf(pending.id), controller.state.value.issuanceReceipt?.pendingIds)
+        assertFalse(controller.state.value.deferredCredentials.single().status.canResume)
+        controller.refreshCredentialsFromStore()
+        runCurrent()
+        assertEquals(setOf(pending.id), controller.state.value.issuanceReceipt?.pendingIds)
+        wallet.listDeferredError = null
+        controller.refreshIssuanceStatus()
+        runCurrent()
+        assertEquals(listOf(pending), controller.state.value.deferredCredentials)
+        assertEquals(listOf(pending.id), wallet.resumedDeferredCredentialIds)
     }
 
     @Test
@@ -5356,6 +5412,8 @@ private class FakeDemoWallet(
             WalletDemoCredentialStatus("NOT_PROVIDED", "NONE", "UNKNOWN", "NONE", "no-reference", storeIndex = 0)
         })
     var listDeferredGate: CompletableDeferred<Unit>? = null
+    var deliveryResults = emptyList<WalletDemoDeliveryResult>()
+    override suspend fun deliveryResults(sessionId: String) = if (sessionId == "issuance-session") deliveryResults else emptyList()
     var listDeferredError: Throwable? = null
     var bootstrapCalls = 0
     var bootstrapError: Throwable? = null

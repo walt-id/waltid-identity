@@ -74,6 +74,9 @@ internal fun IssuanceResultContent(
             }
         }
     }
+    if (receipt != null && receipt.pendingIds.any { id -> pending.none { it.id == id } }) {
+        Text(stringResource(Res.string.issuance_missing_delivery), style = MaterialTheme.typography.bodyMedium)
+    }
     if (receipt?.pendingReview != null) receipt.detailsError?.let {
         Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
     }
@@ -108,6 +111,7 @@ private fun PendingCredentialRow(credential: WalletDemoDeferredCredential, busy:
         WalletDemoContinuationStatus.AwaitingLocalSave -> Res.string.issuance_awaiting_local_save
         WalletDemoContinuationStatus.RemoteOutcomeUncertain -> Res.string.issuance_remote_uncertain
         WalletDemoContinuationStatus.StorageOutcomeUncertain -> Res.string.issuance_storage_uncertain
+        WalletDemoContinuationStatus.Unavailable -> Res.string.issuance_missing_delivery
         WalletDemoContinuationStatus.Unresolved -> Res.string.issuance_pending_unknown
     })
     Column(Modifier.padding(16.dp).testTag("issuance-pending-${credential.id}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {

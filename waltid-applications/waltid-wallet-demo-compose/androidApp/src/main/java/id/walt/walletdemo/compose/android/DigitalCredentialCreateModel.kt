@@ -173,11 +173,14 @@ internal class DigitalCredentialCreateModel(
         val previous = state as? WalletDemoOfferCreateUiState.Receipt ?: return
         if (previous.busy) return
         receiptOperation(previous) {
-            val pending = client.continuations()
-                .filter { it.id in previous.receipt.pendingIds }
-            val saved = readSaved(previous.receivedIds, previous.saved)
+            val latest = client.continuations()
+            val evidence = deliveryEvidence(previous.receipt.sessionId, previous.receipt.pendingIds, client::deliveryResults)
+            val receipt = evidence.reconcile(previous.receipt)
+            val pending = latest.filter { it.id in receipt.pendingIds && (it.sessionId == null || it.sessionId == receipt.sessionId) }
+            val ids = previous.receivedIds + evidence.savedIds
+            val saved = readSaved(ids, previous.saved)
             currentCoroutineContext().ensureActive()
-            state = previous.copy(saved = saved, pending = pending, refreshError = null)
+            state = previous.copy(receipt = receipt, saved = saved, pending = pending, receivedIds = ids, refreshError = null)
         }
     }
 
@@ -206,11 +209,15 @@ internal class DigitalCredentialCreateModel(
             refreshError = "$reason Check the wallet before starting another request."
             null
         }
-        val outcome = mapped.withContinuations(latest, resumingId, signingReview).withRevocationMessage(session?.preview, draft.copies)
+        val expected = previous?.receipt?.pendingIds ?: signingReview?.deferredCredentials.orEmpty().map { it.id }.toSet()
+        val evidence = deliveryEvidence(session?.id, expected, client::deliveryResults)
+        val resuming = previous?.pending?.firstOrNull { it.id == resumingId }
+        val outcome = mapped.withContinuations(latest, resuming, signingReview, evidence)
+            .withRevocationMessage(session?.preview, draft.copies)
         if (previous == null && outcome is WalletDemoIssuanceOutcome.Failed && !outcome.offerConsumed &&
-            (outcome.signing != null || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
+            (outcome.signing != null || (outcome.retry is WalletDemoIssuanceRetry.Offer &&
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
-            val review = outcome.signingReviewAfter(signingReview, latest)
+            val review = outcome.signingReviewAfter(signingReview, evidence)
             preserveContinuations = review != null
             val started = requireNotNull(session)
             val stateAfterFailure = readIssuanceReviewState { client.issuanceReviewState(started.id) }
@@ -236,8 +243,12 @@ internal class DigitalCredentialCreateModel(
                 newIds = emptyList(); newPending = emptyList(); problem = null
             }
         }
-        val ids = previous?.receivedIds.orEmpty() + newIds
-        val pending = previous?.pending.orEmpty().filterNot { it.id == resumingId } + newPending
+        val ids = previous?.receivedIds.orEmpty() + newIds + evidence.savedIds
+        val prior = previous?.receipt?.let(evidence::reconcile)
+        val pendingIds = (prior?.pendingIds.orEmpty() - listOfNotNull(resumingId)) + newPending.map { it.id }
+        val priorProblem = prior?.problem.takeUnless { resumingId != null && prior?.problemDeliveryId == resumingId }
+        val pending = (previous?.pending.orEmpty().filter { it.id != resumingId && it.id in pendingIds } + newPending)
+            .distinctBy { it.id }
         val saved = try { readSaved(ids, previous?.saved.orEmpty()) }
         catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
@@ -251,8 +262,9 @@ internal class DigitalCredentialCreateModel(
             checkNotNull(offer).acknowledge()
         }
         state = WalletDemoOfferCreateUiState.Receipt(
-            receipt = WalletDemoIssuanceReceipt(session?.preview?.issuer, pending.map { it.id }.toSet(), previous?.receipt?.problem ?: problem),
-            saved = saved, pending = pending.distinctBy { it.id }, receivedIds = ids,
+            receipt = WalletDemoIssuanceReceipt(session?.preview?.issuer, pendingIds, priorProblem ?: problem,
+                sessionId = session?.id, problemDeliveryId = if (priorProblem != null) prior?.problemDeliveryId else resumingId),
+            saved = saved, pending = pending, receivedIds = ids,
             refreshError = refreshError,
         )
     }
