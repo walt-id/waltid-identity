@@ -7,10 +7,9 @@ do not need it. Linux docs and Kotlin simulator tests can start independently.
 
 The iOS test jobs, shared framework producer and macOS SDK docs use Xcode 27.2 (27B52)
 on GitHub's [`xcode-27` arm64 image](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md).
-Demo, bridge, recovery, Enterprise and wallet visual tests use an iPhone 17 on
-the [pinned iOS runtime](../../ci/ios-simulator-version). Change that file to
-upgrade the simulator runtime and review the resulting visual comparisons.
-The workflow rejects missing or invalid pins. `DEVELOPER_DIR` pins Xcode for the macOS
+Demo, bridge, Enterprise, recovery and visual tests use an iPhone 17 on the
+[pinned iOS runtime](../../ci/ios-simulator-version). Missing or invalid pins
+fail setup. `DEVELOPER_DIR` pins Xcode for the macOS
 workflow and for framework verification. Reusable workflows do not inherit the
 caller env, so `wallet-core-framework.yml` and `mobile-sdk-docs.yml` set the same
 pin themselves. Composite actions inherit the pin from the job that calls them.
@@ -128,10 +127,10 @@ selected app bundle before starting its fixture; without that property, it build
 each app itself. In both paths, the fixture starts after build preparation succeeds
 and is stopped after XCTest.
 The task's `enterprise.ios.destination` property (or `IOS_SIMULATOR_DESTINATION`)
-must use `platform=iOS Simulator,name=<device type>,OS=<version>`.
-It validates this format before running task dependencies. An existing simulator
-ID or `OS=latest` cannot select the fresh, runtime-pinned destinations that keep
-the two demos isolated.
+must use `platform=iOS Simulator,name=<device type>,OS=<version>` with the
+pinned version in CI. The task validates this format before
+running task dependencies. An existing simulator ID or `OS=latest` cannot select
+the fresh, runtime-pinned destinations that keep the two demos isolated.
 Enterprise runs the native SDK and both native and Compose batch suites.
 Report gates require all three suites.
 

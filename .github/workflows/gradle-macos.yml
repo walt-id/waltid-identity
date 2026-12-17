@@ -111,14 +111,9 @@ jobs:
 
       - &ios_simulator
         name: Set the pinned iOS simulator destination
-        id: ios_simulator
-        shell: bash
         run: |
           version=$(<waltid-identity/.github/ci/ios-simulator-version)
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "::error::Expected an explicit iOS version in .github/ci/ios-simulator-version"
-            exit 1
-          fi
+          [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Invalid iOS simulator version"; exit 1; }
           echo "IOS_SIMULATOR_DESTINATION=platform=iOS Simulator,name=iPhone 17,OS=$version" >> "$GITHUB_ENV"
           echo "IOS_SIMULATOR_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}" >> "$GITHUB_ENV"
 
@@ -150,7 +145,7 @@ jobs:
 
       - name: Run Keychain contracts and wallet recovery workflows
         id: wallet_recovery
-        if: ${{ !cancelled() && inputs.run-ios-simulator && steps.ios_simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.run-ios-simulator && env.IOS_SIMULATOR_DESTINATION != '' }}
         timeout-minutes: 35
         run: |
           exec python3 waltid-identity/.github/scripts/mobile-ci/run-ios-phase.py \
