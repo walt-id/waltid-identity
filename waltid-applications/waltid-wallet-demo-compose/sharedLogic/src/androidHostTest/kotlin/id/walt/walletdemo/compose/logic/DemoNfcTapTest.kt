@@ -36,7 +36,11 @@ class DemoNfcTapTest {
         assertFalse(taps.consume(requireNotNull(taps.requests.value), ready, trust))
         taps.request()
         val tap = requireNotNull(taps.requests.value)
-        assertFalse(taps.consume(tap, ready, trust.copy(importInProgress = true)))
+        assertFalse(taps.consume(tap, ready, trust.copy(load = ReaderSettingsLoad.RecoveryRequired)))
         assertFalse(taps.consume(tap, ready, trust))
+        taps.request()
+        val duringImport = requireNotNull(taps.requests.value)
+        assertFalse(taps.consume(duringImport, ready, trust.copy(importInProgress = true)))
+        assertFalse(taps.consume(duringImport, ready, trust))
     }
 }

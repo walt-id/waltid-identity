@@ -140,7 +140,7 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         let readHandover = Data([0, 0xb0, 0, 0, 0])
         let bridge = IOSNfcHostBridge(environment: FakeNfcEnvironment(session: card))
         guard case let .ready(prepared) = await bridge.prepare(
-            process: { await callbacks.process($0) },
+            process: { command in IOSNfcHostReply(await callbacks.process(command)) {} },
             deactivate: { await callbacks.deactivate($0) },
             tryResetAfterFieldLoss: { await callbacks.commands.last == selectNdef }
         ) else { return XCTFail("Preparation failed") }
