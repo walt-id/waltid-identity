@@ -1638,7 +1638,8 @@ private extension WalletClientIDTrustConfiguration {
             x509TrustAnchorsPem: x509TrustAnchorsPEM,
             preRegisteredClientMetadataJson: preRegisteredClientMetadataJSON,
             registrationTrustAnchorsPem: registrationTrustAnchorsPEM,
-            registrationSubjects: registrationSubjects
+            registrationSubjects: registrationSubjects,
+            registrationStatusSignerCertificates: registrationStatusSignerCertificates
         )
     }
 }
