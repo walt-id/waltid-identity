@@ -297,6 +297,17 @@ class WalletIssuanceSessionService(
         return mutex.withLock {
             if (sessions[sessionId] !== active) return@withLock IssuanceOfferState.InProgress
             when (active.state) {
+                SessionState.AWAITING_DELIVERY -> {
+                    // A discarded save or a stop between save and claim requires a new offer.
+                    val id = checkNotNull(active.pendingProof?.afterDelivery)
+                    val local = deferred[id]?.let { !it.persistable || sessionStore == null } == true
+                    if (id in pollingDeferred || local || sessionStore?.get(deferredRecordId(id)) != null)
+                        return@withLock IssuanceOfferState.InProgress
+                    val record = active.persistedSnapshot
+                    if (record == null) sessions.remove(sessionId)
+                    else if (!removeUnchangedRecord(record)) return@withLock IssuanceOfferState.InProgress
+                    IssuanceOfferState.Ended
+                }
                 SessionState.PROCESSING -> throw IssuanceOutcomeUncertainException()
                 SessionState.AWAITING_ACCEPTANCE -> IssuanceOfferState.AwaitingConsent(active.review())
                 else -> IssuanceOfferState.InProgress
@@ -869,6 +880,7 @@ class WalletIssuanceSessionService(
     /**
      * Polls one deferred result, or finishes saving an already received response.
      * Storage callbacks apply only to credentials not already committed by an earlier attempt.
+     * A migration save may continue unrequested datasets under the original approval while it is valid.
      * Retrying a local write can send an authenticated issuer notification. An early poll preserves
      * any newly required receipt verification and returns the remaining wait without contacting the issuer.
      */
@@ -905,9 +917,23 @@ class WalletIssuanceSessionService(
     ): WalletIssuanceOutcome {
         if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(sessionId = "")
         try {
-            return resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored).also {
-                if (it is WalletIssuanceOutcome.Stored) emitEvent(WalletSessionEvent.issuance_completed)
+            val saved = resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored)
+            if (saved !is WalletIssuanceOutcome.Stored) return saved
+            val active = try {
+                if (wallet.issuanceDelivery(saved.sessionId) == null) null
+                else claim(saved.sessionId, SessionState.AWAITING_DELIVERY) { session ->
+                    session.pendingProof?.afterDelivery?.takeIf { it == deferredCredentialId }
+                }?.first
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IssuanceStageException) {
+                return failed(saved.sessionId, error.code, saved.credentialIds, storedTargets = saved.storedTargets, message = error.publicMessage)
+            } catch (_: Exception) {
+                return failed(saved.sessionId, WalletIssuanceErrorCode.STORAGE, saved.credentialIds, storedTargets = saved.storedTargets)
             }
+            if (active != null) return complete(active, saved = saved)
+            emitEvent(WalletSessionEvent.issuance_completed)
+            return saved
         } finally {
             withContext(NonCancellable) { mutex.withLock { pollingDeferred.remove(deferredCredentialId) } }
         }
@@ -1117,7 +1143,10 @@ class WalletIssuanceSessionService(
                     ensureContinuationOwned(record.persistedSnapshot)
                     if (delivery == null) wallet.addCredential(credential)
                     else {
-                        delivery.store(id, credential, last = credential === pendingWrites.last())
+                        val completes = if (credential === pendingWrites.last()) CredentialIssuanceTarget(
+                            requireNotNull(record.public.credentialConfigurationId), record.public.credentialIdentifier
+                        ) else null
+                        delivery.store(id, credential, completes)
                         wallet.notifyCredentialStatusInventoryChanged()
                     }
                     storedIds += credential.id
@@ -1217,20 +1246,25 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         acceptedProvider: KeyAttestationProvider? = null,
         retryTokenRejection: Boolean = false,
+        saved: WalletIssuanceOutcome.Stored? = null,
         obtainToken: (suspend (suspend () -> Unit) -> TokenRequestBuilder.TokenResponse)? = null,
     ): WalletIssuanceOutcome {
         val pending = active.pendingProof
         val storedIds = pending?.storedIds.orEmpty().toMutableList()
         val storedTargets = pending?.storedTargets.orEmpty().toMutableMap()
+        if (saved != null) {
+            storedIds += saved.credentialIds.filterNot { it in storedIds }
+            storedTargets += saved.storedTargets
+        }
         val deferredResults = mutableListOf<WalletIssuanceContinuation>()
         val progress = resultStore?.let {
             IssuanceProgress(it, active.public.id, null, ::nowEpochMilliseconds, storedIds, pending?.deferredIds.orEmpty())
         }
-        // A retained signing continuation has already redeemed the grant. Never reopen it as an offer.
+        // A retained grant has already been redeemed. Never reopen it as an offer.
         var tokenSubmitted = pending != null
         suspend fun failure(code: WalletIssuanceErrorCode) = progress?.failure(code) ?: code
         return try {
-            // Browser callbacks and signing continuations can run in a newly opened wallet.
+            // Browser callbacks and retained grants can run in a newly opened wallet.
             val provider = if (pending != null || active.authorization != null) {
                 val selected = requireNotNull(active.selections)
                 try {
@@ -1258,17 +1292,31 @@ class WalletIssuanceSessionService(
                 (now() + minOf(sessionPolicy.reviewTtl, token.expires_in?.seconds ?: sessionPolicy.reviewTtl)).toEpochMilliseconds(),
             )
             if (pending == null) emitEvent(WalletSessionEvent.issuance_token_obtained)
+            fun continuation(target: CredentialIssuanceTarget, afterDelivery: String? = null) =
+                PendingIssuanceProof(token.copy(refresh_token = null), active.tokenRequestAnonymous, deadline,
+                    target, storedIds.toList(), deferredResults.map { it.id }.filterNot { it == afterDelivery },
+                    storedTargets, afterDelivery)
             try {
                 issueCredentials(active, token, dpop, storedIds, storedTargets, deferredResults, progress, provider)
             } catch (dismissed: SigningDismissed) {
-                val proof = PendingIssuanceProof(token.copy(refresh_token = null), active.tokenRequestAnonymous,
-                    deadline, dismissed.failure.target, storedIds.toList(), deferredResults.map { it.id }, storedTargets)
+                val proof = continuation(dismissed.failure.target)
                 progress?.finish(IssuanceReceiptStatus.PENDING)
-                val retained = retainProof(active, proof)
+                val retained = retainGrant(active, proof)
                 if (!retained) progress?.finish(IssuanceReceiptStatus.FAILED)
                 return failed(active.public.id, WalletIssuanceErrorCode.CRYPTO, storedIds, deferredResults,
                     dismissed.failure, retry = IssuanceRetry.SIGNING.takeIf { retained }, storedTargets = storedTargets,
                     message = "Signing approval was not completed. Approve signing to continue this issuance.".takeIf { retained })
+            } catch (error: IssuanceStageException) {
+                // A failed local write has a durable response. Only the untouched tail can use the grant again.
+                val storage = (error.cause as? CredentialIssuanceException)?.storageOutcome
+                val delivery = storage?.deferredCredentials?.singleOrNull()?.id
+                val next = error.failure?.notAttempted?.firstOrNull()
+                if (error.code != WalletIssuanceErrorCode.STORAGE || next == null || delivery == null ||
+                    wallet.issuanceDelivery(active.public.id) == null
+                ) throw error
+                if (!retainGrant(active, continuation(next, delivery))) throw error
+                return failed(active.public.id, failure(error.code), storedIds, deferredResults, error.failure,
+                    storedTargets = storedTargets)
             }
             progress?.finish(if (deferredResults.isEmpty()) IssuanceReceiptStatus.STORED else IssuanceReceiptStatus.PENDING)
             removeSession(active.public.id)
@@ -1327,7 +1375,7 @@ class WalletIssuanceSessionService(
                 else -> null
             }
             failAndRemove(active, failure(error.code), storedIds, deferredResults, error.failure,
-                storedTargets, message = recovery)
+                storedTargets, message = error.publicMessage ?: recovery)
         } catch (_: IllegalArgumentException) {
             failAndRemove(active, failure(WalletIssuanceErrorCode.PROTOCOL), storedIds, deferredResults, storedTargets = storedTargets)
         } catch (error: Exception) {
@@ -1359,15 +1407,15 @@ class WalletIssuanceSessionService(
         selections: List<T>, metadata: CredentialIssuerMetadata, selection: (T) -> WalletCredentialSelection,
     ): List<T> {
         val first = selections.indexOfFirst { selection(it).includes(target) }
-        require(first >= 0) { "Signing target is outside the accepted selection" }
+        require(first >= 0) { "Issuance target is outside the accepted selection" }
         val remaining = selections.drop(first)
         val granted = CredentialRequestBuilder.resolveTargets(metadata,
             remaining.map { selection(it).credentialConfigurationId }.distinct(), token.authorization_details, token.scope)
-        require(target in granted) { "Signing target is outside the grant" }
+        require(target in granted) { "Issuance target is outside the grant" }
         return remaining.filter { granted.any(selection(it)::includes) }
     }
 
-    private suspend fun retainProof(active: ActiveSession, proof: PendingIssuanceProof): Boolean {
+    private suspend fun retainGrant(active: ActiveSession, proof: PendingIssuanceProof): Boolean {
         if (proof.expiresAt <= nowEpochMilliseconds()) {
             invalidateActiveSessionBestEffort(active.public.id, active)
             return false
@@ -1375,7 +1423,8 @@ class WalletIssuanceSessionService(
         return try {
             mutex.withLock {
                 if (sessions[active.public.id] !== active || active.state != SessionState.PROCESSING) return@withLock false
-                val awaiting = active.copy(state = SessionState.AWAITING_SIGNATURE, pendingProof = proof,
+                val state = if (proof.afterDelivery == null) SessionState.AWAITING_SIGNATURE else SessionState.AWAITING_DELIVERY
+                val awaiting = active.copy(state = state, pendingProof = proof,
                     selections = proof.remainingSelections(requireNotNull(active.selections), active.resolved.issuerMetadata.metadata) { it.selection },
                     authorization = null, expiresAtEpochMilliseconds = proof.expiresAt)
                 persistActive(awaiting)
@@ -1393,7 +1442,24 @@ class WalletIssuanceSessionService(
 
     private fun ActiveSession.remainingTargets(token: TokenRequestBuilder.TokenResponse): List<ResolvedCredentialIssuanceTarget> {
         val metadata = resolved.issuerMetadata.metadata
-        val targets = grantedCredentialSelections(metadata, requireNotNull(selections), token.authorization_details, token.scope)
+        val granted = grantedCredentialSelections(metadata, requireNotNull(selections), token.authorization_details, token.scope)
+        val delivery = wallet.issuanceDelivery(public.id)
+        val targets = if (delivery == null) granted else {
+            val offered = granted.mapTo(mutableSetOf()) { it.target }
+            val outstanding = try {
+                delivery.outstandingTargets(offered)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                throw IssuanceStageException(WalletIssuanceErrorCode.STORAGE, error)
+            }
+            // Never infer dataset identity from grant order, counts or a replacement identifier.
+            if (pendingProof == null && !offered.containsAll(outstanding)) {
+                throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_INPUT,
+                    publicMessage = "The issuer did not grant the remaining datasets. Request a matching offer.")
+            }
+            granted.filter { it.target in outstanding }
+        }
         val startIndex = pendingProof?.target?.let { target -> targets.indexOfFirst { it.target == target } } ?: 0
         require(startIndex in targets.indices)
         return targets.drop(startIndex)
@@ -1411,14 +1477,6 @@ class WalletIssuanceSessionService(
     ) {
         val metadata = active.resolved.issuerMetadata.metadata
         val targets = active.remainingTargets(token)
-        // A resumed proof only sees the tail of the original grant.
-        if (active.pendingProof == null) try {
-            wallet.issuanceDelivery(active.public.id)?.expectDeliveries(targets.size)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            throw IssuanceStageException(WalletIssuanceErrorCode.STORAGE, error)
-        }
         try {
             executeCredentialTargets(
                 wallet, httpClient, metadata,
@@ -1899,7 +1957,7 @@ class WalletIssuanceSessionService(
     // Validate against the very record being claimed. A mismatched callback must not change state,
     // refresh keys or write a processing marker that blocks the rightful return after restart.
     private suspend fun <T : Any> claim(
-        sessionId: String, expected: SessionState, grant: WalletIssuanceGrant? = null, validate: (ActiveSession) -> T,
+        sessionId: String, expected: SessionState, grant: WalletIssuanceGrant? = null, validate: (ActiveSession) -> T?,
     ): Pair<ActiveSession, T>? {
         val active = loadActive(sessionId) ?: return null
         val checked = mutex.withLock {
@@ -1907,7 +1965,7 @@ class WalletIssuanceSessionService(
                 active.expiresAtEpochMilliseconds <= nowEpochMilliseconds() ||
                 (grant != null && active.resolved.grant != grant)
             ) return null
-            val result = validate(active)
+            val result = validate(active) ?: return null
             // Policy keys can rotate between opens. Remember the requirement, never the old keys.
             if (active.requiresReceiptTrust && wallet.receiptTrust == null) {
                 throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_INPUT, publicMessage = MISSING_RECEIPT_TRUST)
@@ -2008,9 +2066,11 @@ class WalletIssuanceSessionService(
                 "Stored review session already contains authorization state"
             }
 
-            SessionState.AWAITING_SIGNATURE -> require(persisted.pendingProof != null && persisted.selections != null &&
+            SessionState.AWAITING_SIGNATURE, SessionState.AWAITING_DELIVERY -> require(
+                persisted.pendingProof != null && persisted.selections != null &&
+                (persisted.pendingProof.afterDelivery != null) == (persisted.state == SessionState.AWAITING_DELIVERY) &&
                 persisted.authorization == null && persisted.pendingProof.expiresAt == persisted.expiresAtEpochMilliseconds) {
-                "Stored signing continuation is incomplete"
+                "Stored issuance continuation is incomplete"
             }
 
             SessionState.AWAITING_CALLBACK -> require(persisted.pendingProof == null && persisted.authorization != null && persisted.selections != null) {
@@ -2142,7 +2202,7 @@ class WalletIssuanceSessionService(
         authorization = authorization?.public,
         codeVerifier = authorization?.pkce?.codeVerifier,
         state = state,
-        pendingProof = pendingProof.takeIf { state == SessionState.AWAITING_SIGNATURE },
+        pendingProof = pendingProof.takeIf { state == SessionState.AWAITING_SIGNATURE || state == SessionState.AWAITING_DELIVERY },
         expiresAtEpochMilliseconds = expiresAtEpochMilliseconds,
         attestationChallenge = attestationChallenge,
         authorizationServerDpopNonce = authorizationServerDpopNonce,
@@ -2772,7 +2832,7 @@ class WalletIssuanceSessionService(
     }
 
     @Serializable
-    internal enum class SessionState { AWAITING_ACCEPTANCE, AWAITING_CALLBACK, PROCESSING, AWAITING_SIGNATURE }
+    internal enum class SessionState { AWAITING_ACCEPTANCE, AWAITING_CALLBACK, PROCESSING, AWAITING_SIGNATURE, AWAITING_DELIVERY }
 
     private companion object {
         const val MISSING_RECEIPT_TRUST = "Reopen this wallet with issuer receipt authorities before continuing issuance."

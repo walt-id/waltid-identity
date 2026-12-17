@@ -406,6 +406,7 @@ public class Wallet internal constructor(
     /**
      * Resumes retained issuance work. An early poll returns the remaining wait without contacting the issuer.
      * A pending local save skips collection but can still send an authenticated issuer notification.
+     * After a migration save, the wallet can request the remaining datasets under the original approval.
      * Supplying receipt verification on resume makes it required for later attempts, even on an early poll.
      * See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
      */

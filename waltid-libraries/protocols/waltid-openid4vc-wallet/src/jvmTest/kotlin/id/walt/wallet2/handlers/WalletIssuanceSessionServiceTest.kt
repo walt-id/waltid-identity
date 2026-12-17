@@ -2,6 +2,7 @@
 
 package id.walt.wallet2.handlers
 
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitCancellation
 import id.walt.did.dids.Crypto2DidService
@@ -2478,13 +2479,13 @@ class WalletIssuanceSessionServiceTest {
             var attempts = 0
             if (linked) wallet.attachIssuanceDelivery {
                 object : Wallet.IssuanceDelivery {
-                    override fun expectDeliveries(count: Int) = Unit
+                    override fun outstandingTargets(granted: Set<CredentialIssuanceTarget>) = granted
                     override suspend fun validate(entries: List<StoredCredential>) {
                         if (reject && entries.any { it.credential.signed == rejected })
                             throw IssuerNotTrustedException("Unexpected signer")
                     }
                     override suspend fun committedIds(deliveryId: String) = emptySet<String>()
-                    override suspend fun store(deliveryId: String, entry: StoredCredential, last: Boolean) {
+                    override suspend fun store(deliveryId: String, entry: StoredCredential, completes: CredentialIssuanceTarget?) {
                         attempts++
                         store.addCredential(entry)
                     }

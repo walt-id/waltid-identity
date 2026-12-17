@@ -226,7 +226,8 @@ CREATE TABLE migration_restore_items (
     item TEXT NOT NULL,
     state TEXT NOT NULL,
     session_id TEXT UNIQUE,
-    expected_deliveries INTEGER,
+    granted_targets TEXT,
+    remaining_targets TEXT,
     postponed INTEGER NOT NULL DEFAULT 0,
     credential_id TEXT
 );
@@ -349,11 +350,16 @@ CREATE TABLE migration_delivery (
     delivery_id TEXT NOT NULL,
     credential_id TEXT NOT NULL PRIMARY KEY,
     fingerprint TEXT,
-    final_entry INTEGER NOT NULL
+    final_target TEXT
 );
 
-expectMigrationDeliveries:
-UPDATE migration_restore_items SET expected_deliveries = ? WHERE session_id = ? AND state = 'Pending';
+recordMigrationGrant:
+UPDATE migration_restore_items SET granted_targets = ? WHERE session_id = ? AND state = 'Pending';
+
+completeMigrationTarget:
+UPDATE migration_restore_items SET granted_targets = NULL, remaining_targets = :remaining,
+    state = CASE WHEN :remaining IS NULL THEN 'Reissued' ELSE 'Pending' END
+WHERE session_id = :session AND state = 'Pending';
 
 recordMigrationWrite:
 INSERT OR REPLACE INTO migration_delivery VALUES (?, ?, ?, ?, ?);
@@ -377,17 +383,10 @@ clearMigrationDeliveries:
 DELETE FROM migration_delivery;
 
 releaseMigrationSession:
-UPDATE migration_restore_items SET session_id = NULL, expected_deliveries = NULL WHERE session_id = :sessionId AND state = 'Pending';
+UPDATE migration_restore_items SET session_id = NULL, granted_targets = NULL WHERE session_id = :sessionId AND state = 'Pending';
 
 linkMigrationSession:
 UPDATE migration_restore_items SET session_id = :session_id WHERE id = :id AND state = 'Pending' AND session_id IS NULL;
-
-finishMigrationIssuance:
-UPDATE migration_restore_items SET state = 'Reissued'
-WHERE session_id = :session_id AND state = 'Pending' AND expected_deliveries = (
-    SELECT count(DISTINCT delivery_id) FROM migration_delivery
-    WHERE session_id = :session_id AND final_entry = 1 AND fingerprint IS NULL
-);
 
 clearStagedCredential:
 DELETE FROM migration_restore_items WHERE state = 'Staged' AND credential_id = ?;

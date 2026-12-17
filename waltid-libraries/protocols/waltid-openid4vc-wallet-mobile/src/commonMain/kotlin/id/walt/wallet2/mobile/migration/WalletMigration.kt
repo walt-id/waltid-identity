@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.migration
 
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.serializedCredential
 import id.walt.wallet2.data.Wallet.IssuanceDelivery
@@ -394,22 +395,35 @@ internal class WalletMigration(
             val card = credentials.getCredential(write.credential_id) ?: continue
             if (card.fingerprint() == write.fingerprint) queries.transaction {
                 if (queries.migrationSessionItem(write.session_id).executeAsOneOrNull()?.state == "Pending")
-                    confirm(write.session_id, write.delivery_id, card.id, write.final_entry)
+                    confirm(write.session_id, write.delivery_id, card.id, write.final_target)
             }
         }
     }
 
-    private fun confirm(session: String, deliveryId: String, credentialId: String, finalEntry: Long) {
-        queries.recordMigrationWrite(session, deliveryId, credentialId, null, finalEntry)
-        if (finalEntry != 0L) queries.finishMigrationIssuance(session)
+    // The first completed dataset binds the rest across offers. Until then the plan belongs to this grant.
+    private fun Migration_restore_items.remainingTargets(): Set<CredentialIssuanceTarget>? =
+        (remaining_targets ?: granted_targets)?.let { migrationJson.decodeFromString(it) }
+
+    private fun confirm(session: String, deliveryId: String, credentialId: String, finalTarget: String?) {
+        queries.recordMigrationWrite(session, deliveryId, credentialId, null, null)
+        if (finalTarget == null) return
+        // Matching readback can precede the host's acknowledgement.
+        val pending = queries.migrationSessionItem(session).executeAsOne().remainingTargets() ?: return
+        val left = pending - migrationJson.decodeFromString<CredentialIssuanceTarget>(finalTarget)
+        if (left.size < pending.size)
+            queries.completeMigrationTarget(if (left.isEmpty()) null else migrationJson.encodeToString(left), session)
     }
 
     fun delivery(session: String): IssuanceDelivery? {
         val row = queries.migrationSessionItem(session).executeAsOneOrNull() ?: return null
         val reference = requireNotNull(row.item().reference)
         return object : IssuanceDelivery {
-            override fun expectDeliveries(count: Int) {
-                check(queries.expectMigrationDeliveries(count.toLong(), session).value == 1L)
+            override fun outstandingTargets(granted: Set<CredentialIssuanceTarget>) = queries.transactionWithResult {
+                val current = queries.migrationSessionItem(session).executeAsOne()
+                check(current.state == "Pending")
+                current.remainingTargets() ?: granted.also {
+                    queries.recordMigrationGrant(migrationJson.encodeToString(it), session)
+                }
             }
 
             override suspend fun validate(entries: List<StoredCredential>) {
@@ -422,16 +436,16 @@ internal class WalletMigration(
                 return queries.committedMigrationIds(session, deliveryId).executeAsList().toSet()
             }
 
-            override suspend fun store(deliveryId: String, entry: StoredCredential, last: Boolean) = writer.acquire().use {
+            override suspend fun store(deliveryId: String, entry: StoredCredential, completes: CredentialIssuanceTarget?) = writer.acquire().use {
                 check(queries.migrationSessionItem(session).executeAsOne().state == "Pending")
-                val finalEntry = if (last) 1L else 0L
+                val finalTarget = completes?.let { migrationJson.encodeToString(it) }
                 if (localCredentials != null) queries.transaction {
                     localCredentials.storeInTransaction(entry)
-                    confirm(session, deliveryId, entry.id, finalEntry)
+                    confirm(session, deliveryId, entry.id, finalTarget)
                 } else {
-                    queries.recordMigrationWrite(session, deliveryId, entry.id, entry.fingerprint(), finalEntry)
+                    queries.recordMigrationWrite(session, deliveryId, entry.id, entry.fingerprint(), finalTarget)
                     credentials.addCredential(entry)
-                    queries.transaction { confirm(session, deliveryId, entry.id, finalEntry) }
+                    queries.transaction { confirm(session, deliveryId, entry.id, finalTarget) }
                 }
             }
         }

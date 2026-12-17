@@ -294,6 +294,7 @@ public actor Wallet {
     /// An early poll returns the remaining wait without contacting the issuer. Supplying receipt
     /// authorities makes verification required for later attempts, even on an early poll. A local
     /// save skips collection but can still send an authenticated issuer notification.
+    /// After a migration save, the wallet can request the remaining datasets under the original approval.
     /// See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
     ///
     /// - Parameter id: Deferred reference from an issuance outcome or the retained listing.

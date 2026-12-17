@@ -71,6 +71,8 @@ internal class PendingIssuanceProof(
     val storedIds: List<String>,
     val deferredIds: List<String>,
     val storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
+    /** Only this local save can release the next unrequested target. */
+    val afterDelivery: String? = null,
 )
 
 /** Exact flat shape published in 1.1.0; confined to the persistence decoder. */
