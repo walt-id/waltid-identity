@@ -167,6 +167,7 @@ class TestPki(
         withRevocationInfo: Boolean = false,
         keyUsageBits: Int? = null,
         crlReasons: List<ReasonFlags?> = listOf(null),
+        crlUrls: List<String>? = null,
         notBefore: Instant = now - 365.days,
         notAfter: Instant = now + 365.days,
     ): TestEntity {
@@ -195,7 +196,7 @@ class TestPki(
                 CRLDistPoint(crlReasons.mapIndexed { index, reasons ->
                     val suffix = if (index == 0) "" else "-$index"
                     DistributionPoint(DistributionPointName(GeneralNames(GeneralName(GeneralName.uniformResourceIdentifier,
-                        "$baseUrl/crl/$crlName$suffix.crl"))), reasons, null)
+                        crlUrls?.get(index) ?: "$baseUrl/crl/$crlName$suffix.crl"))), reasons, null)
                 }.toTypedArray()),
             )
             val aia = mutableListOf(AccessDescription(AccessDescription.id_ad_caIssuers, GeneralName(GeneralName.uniformResourceIdentifier, "$baseUrl/ca/$caName.crt")))
