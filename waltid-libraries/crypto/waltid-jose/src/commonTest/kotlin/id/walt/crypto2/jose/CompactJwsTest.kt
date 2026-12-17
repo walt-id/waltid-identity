@@ -26,6 +26,9 @@ class CompactJwsTest {
             encoder.encode("""{"alg":"none"}""".encodeToByteArray()) + "." + encoder.encode(claims.toString().encodeToByteArray()) + "."
         }
         assertEquals(claims, CompactJws.decodeUnverifiedClaims(unsecured))
+        val padded = Base64.UrlSafe.encode("""{"alg":"none","typ":"JWT"}""".encodeToByteArray()) + "." +
+            Base64.UrlSafe.encode(claims.toString().encodeToByteArray()) + "."
+        assertEquals(claims, CompactJws.decodeUnverifiedClaims(padded))
         assertFailsWith<IllegalArgumentException> { CompactJws.verify(unsecured, key, JwsAlgorithm.ES256) }
         for (invalid in listOf("[]".encodeToByteArray(), "invalid".encodeToByteArray(), byteArrayOf(0xc3.toByte(), 0x28))) {
             val token = CompactJws.sign(invalid, key, JwsAlgorithm.ES256)

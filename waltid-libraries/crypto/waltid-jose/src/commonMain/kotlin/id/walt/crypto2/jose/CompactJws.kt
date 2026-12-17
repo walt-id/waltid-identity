@@ -97,9 +97,10 @@ object CompactJws {
      */
     fun decodeUnverifiedClaims(compactJws: String): JsonObject {
         val parts = compactJws.split('.')
+        val decoder = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
         require(parts.size == 3) { "Expected three compact JWT segments" }
-        json.parseToJsonElement(base64Url.decode(parts[0]).decodeToString(throwOnInvalidSequence = true)).jsonObject
-        return json.parseToJsonElement(base64Url.decode(parts[1]).decodeToString(throwOnInvalidSequence = true)).jsonObject
+        json.parseToJsonElement(decoder.decode(parts[0]).decodeToString(throwOnInvalidSequence = true)).jsonObject
+        return json.parseToJsonElement(decoder.decode(parts[1]).decodeToString(throwOnInvalidSequence = true)).jsonObject
     }
 
     suspend fun verify(
