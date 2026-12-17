@@ -1,10 +1,24 @@
 package id.walt.wallet2.handlers
 
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.credentials.status.requireClearJwtStatus
+import id.walt.crypto2.jose.CompactJws
+import id.walt.crypto2.jose.JwsAlgorithm
+import id.walt.crypto2.keys.EncodedKey
+import id.walt.crypto2.keys.KeyEncodingFormat
+import id.walt.registration.RegistrationFixture
+import id.walt.statuslist.codec.TokenStatusListCodec
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.headersOf
 import id.walt.credentials.CredentialParser
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.dcql.models.ClaimsQuery
+import id.walt.dcql.models.meta.JwtVcJsonMeta
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
@@ -26,6 +40,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Timeout
 import kotlin.test.Test
@@ -43,12 +58,21 @@ class WalletRegistrationExpiryTest {
     private val registry = TransactionDataTypeRegistry()
     private val origin = "https://verifier.example"
 
-    private suspend fun request(dcApi: Boolean, expiresAt: Instant): Pair<String, ClientIdTrustConfiguration> {
-        val registrar = registrationFixture()
+    private suspend fun request(
+        dcApi: Boolean,
+        expiresAt: Instant,
+        statusChecker: (suspend (RegistrationCertificate) -> Unit)? = null,
+        registrarFixture: RegistrationFixture? = null,
+        requested: DcqlQuery = query,
+    ): Pair<String, ClientIdTrustConfiguration> {
+        val registrar = registrarFixture ?: registrationFixture()
         val requester = JWKKey.generate(KeyType.Ed25519)
         val registration = RegistrationCertificate.generate(JsonObject(registrar.claims + buildJsonObject {
             put("exp", expiresAt.epochSeconds)
-            put("credentials", JsonArray(listOf(RegistrationCredential(query.credentials.single()).toJson())))
+            if (statusChecker != null) put("status", buildJsonObject {
+                put("status_list", buildJsonObject { put("uri", "https://registrar.example/status"); put("idx", 0) })
+            })
+            put("credentials", JsonArray(listOf(RegistrationCredential(requested.credentials.single()).toJson())))
         }), registrar.key, listOf(registrar.leaf.encodedDer.toByteArray().encodeToBase64()))
         val signed = requester.signJws(buildJsonObject {
             put("client_id", "verifier"); put("response_type", "vp_token")
@@ -58,7 +82,7 @@ class WalletRegistrationExpiryTest {
             put("nonce", "retained-registration")
             put("iat", Clock.System.now().epochSeconds)
             put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
-            put("dcql_query", Json.encodeToJsonElement(DcqlQuery.serializer(), query))
+            put("dcql_query", Json.encodeToJsonElement(DcqlQuery.serializer(), requested))
             put("verifier_info", JsonArray(listOf(buildJsonObject { put("format", "registration_cert"); put("data", registration) })))
         }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("oauth-authz-req+jwt"), "kid" to JsonPrimitive("requester")))
         return signed to ClientIdTrustConfiguration(
@@ -67,7 +91,7 @@ class WalletRegistrationExpiryTest {
                 redirectUris = listOf("$origin/response"),
             )),
             registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(registrar.root)),
-                subjects = mapOf("verifier" to "registered-party")),
+                subjects = mapOf("verifier" to "registered-party"), checkStatus = statusChecker),
         )
     }
 
@@ -78,6 +102,84 @@ class WalletRegistrationExpiryTest {
     private suspend fun awaitExpiry(deadline: Instant) {
         val remaining = deadline - Clock.System.now()
         if (remaining.isPositive()) delay(remaining.inWholeMilliseconds + 1)
+    }
+
+    @Test
+    fun partialPermissionCannotDeliverTheAddressInASignedJwtVc(): Unit = runBlocking {
+        val fixture = fixture()
+        val issuer = JWKKey.generate(KeyType.Ed25519)
+        val credential = issuer.signJws(buildJsonObject {
+            put("iss", "https://issuer.example")
+            putJsonObject("vc") {
+                put("@context", JsonArray(listOf(JsonPrimitive("https://www.w3.org/2018/credentials/v1"))))
+                put("type", JsonArray(listOf(JsonPrimitive("VerifiableCredential"), JsonPrimitive("Identity"))))
+                putJsonObject("credentialSubject") { put("age_over_18", true); put("address", "Private address") }
+            }
+        }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("JWT")))
+        fixture.store.addCredential(StoredCredential("whole-jwt", CredentialParser.detectAndParse(credential).second))
+        val limited = DcqlQuery(listOf(CredentialQuery("identity", CredentialFormat.JWT_VC_JSON,
+            meta = JwtVcJsonMeta(listOf(listOf("Identity"))),
+            claims = listOf(ClaimsQuery(pathStrings = listOf("credentialSubject", "age_over_18"))))))
+        val (signed, trust) = request(false, Clock.System.now() + 60.seconds, requested = limited)
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentationHandler.previewPresentation(fixture.wallet, PreviewPresentationRequest(Url("openid4vp://request")),
+                executionKey = { fixture.keys.first() }, onEvent = {}, transactionDataTypeRegistry = registry,
+                resolveAuthorizationRequest = { AuthorizationRequestResolver.resolveInlineRequestObject(signed, trust) })
+        }
+    }
+
+    @Test
+    fun heldUrlAndDcApiPreviewsRejectRefreshedRevokedStatus(): Unit = runBlocking {
+        for (dcApi in listOf(false, true)) {
+            val fixture = fixture()
+            val registrar = registrationFixture()
+            val encoded = requireNotNull(registrar.key.capabilities.publicKeyExporter)
+                .exportPublicKey(KeyEncodingFormat.JWK) as EncodedKey.Jwk
+            val issuer = JWKKey.importJWK(encoded.data.toByteArray().decodeToString()).getOrThrow()
+            val statusDeadline = Instant.fromEpochSeconds((Clock.System.now() + 4.seconds).epochSeconds)
+            suspend fun statusToken(value: Byte, expiresAt: Instant) = CompactJws.sign(buildJsonObject {
+                put("sub", "https://registrar.example/status")
+                put("iat", Clock.System.now().epochSeconds - 60)
+                put("exp", expiresAt.epochSeconds)
+                put("ttl", 4)
+                put("status_list", buildJsonObject { put("bits", 1); put("lst", TokenStatusListCodec.encode(byteArrayOf(value))) })
+            }.toString().encodeToByteArray(), registrar.key, JwsAlgorithm.ES256,
+                buildJsonObject { put("typ", "statuslist+jwt") })
+            var body = statusToken(0, statusDeadline)
+            val http = HttpClient(MockEngine {
+                respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
+            })
+            try {
+                val (signed, trust) = request(dcApi, Clock.System.now() + 60.seconds,
+                    statusChecker = { certificate ->
+                        requireClearJwtStatus(certificate.claims.getValue("status") as JsonObject, issuer, http)
+                    }, registrarFixture = registrar)
+                val choices = listOf(PresentationCredentialSelection("identity", "resident"))
+                if (dcApi) {
+                    val preview = WalletPresentationHandler.previewDcApiPresentation(fixture.wallet,
+                        PreviewDcApiPresentationRequest("openid4vp-v1-signed", buildJsonObject { put("request", signed) }, origin),
+                        transactionDataTypeRegistry = registry, clientIdTrustConfiguration = trust)
+                    awaitExpiry(statusDeadline)
+                    body = statusToken(1, Clock.System.now() + 60.seconds)
+                    assertFailsWith<IllegalArgumentException> {
+                        WalletPresentationHandler.submitDcApiPresentation(fixture.wallet,
+                            SubmitDcApiPresentationRequest(preview.requestId, choices), transactionDataTypeRegistry = registry)
+                    }
+                } else {
+                    val preview = assertIs<PreviewPresentationResult.Ready>(WalletPresentationHandler.previewPresentation(
+                        fixture.wallet, PreviewPresentationRequest(Url("openid4vp://request")),
+                        executionKey = { fixture.keys.first() }, onEvent = {}, transactionDataTypeRegistry = registry,
+                        resolveAuthorizationRequest = { AuthorizationRequestResolver.resolveInlineRequestObject(signed, trust) },
+                    ))
+                    awaitExpiry(statusDeadline)
+                    body = statusToken(1, Clock.System.now() + 60.seconds)
+                    assertFailsWith<IllegalArgumentException> {
+                        WalletPresentationHandler.submitPresentation(fixture.wallet,
+                            SubmitPresentationRequest(preview.handle, choices), transactionDataTypeRegistry = registry)
+                    }
+                }
+            } finally { http.close() }
+        }
     }
 
     @Test
