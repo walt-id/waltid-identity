@@ -100,10 +100,9 @@ class MobileWalletFactoryTest {
             assertTrue(!requested.isCompleted)
             assertIs<SigningIdentityOperationResult.Active>(wallet.signingIdentity.initialize())
             assertTrue(!requested.isCompleted)
-            val preview = launch { wallet.previewPresentation("openid4vp://authorize") }
-            requested.await()
+            assertFailsWith<IllegalArgumentException> { wallet.previewPresentation("openid4vp://authorize") }
+            assertTrue(!requested.isCompleted)
             assertTrue(!profiles.isCompleted)
-            preview.cancelAndJoin()
             wallet.close()
         }
     }
