@@ -110,7 +110,7 @@ class MobileWalletDigitalCredentialPresentationTest {
         val payload = JsonObject(query + ("verifier_info" to JsonArray(listOf(buildJsonObject {
             put("format", "registration_cert"); put("data", token)
         }))))
-        val fixture = walletFixture(sdJwtCredential(), clientIdTrustConfiguration = trust)
+        val fixture = walletFixture(sdJwtCredential(), sdJwtCredential("pid-2"), clientIdTrustConfiguration = trust)
         val registryId = fixture.registryEntryId("pid-1")
         val preview = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
             protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
@@ -133,6 +133,16 @@ class MobileWalletDigitalCredentialPresentationTest {
         }
         assertTrue(error.message.orEmpty().contains("registered credential permissions"))
         assertTrue(fixture.credentialReads().isEmpty())
+
+        fixture.forgetCredentialReads()
+        val selectedError = assertFailsWith<IllegalArgumentException> {
+            fixture.wallet.previewDigitalCredentialPresentationForClaimReview(dcApiRequest(
+                protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
+                data = signedRequestObject(verifierKey, overAsking), selectedRegistryEntryIds = listOf(registryId),
+            ))
+        }
+        assertTrue(selectedError.message.orEmpty().contains("registered credential permissions"))
+        assertEquals(setOf("pid-1"), fixture.credentialReads().toSet())
     }
 
     @Test
