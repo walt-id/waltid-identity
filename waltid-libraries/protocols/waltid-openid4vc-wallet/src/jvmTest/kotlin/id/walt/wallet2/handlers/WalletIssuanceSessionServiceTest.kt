@@ -3308,6 +3308,7 @@ class WalletIssuanceSessionServiceTest {
             }
         }
         var polls = 0
+        val proofs = mutableListOf<JsonObject>()
         var now = Clock.System.now()
         val transport = client { request ->
             when (request.url.toString()) {
@@ -3317,9 +3318,16 @@ class WalletIssuanceSessionServiceTest {
                 CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                 DEFERRED_ENDPOINT -> {
                     polls++
-                    assertNotNull(request.headers["DPoP"])
-                    if (polls == 1) jsonResponse("""{"transaction_id":"pending","interval":2}""", HttpStatusCode.Accepted)
-                    else jsonResponse(issuedCredentialBody(credential))
+                    proofs += jwtPart(assertNotNull(request.headers["DPoP"]), 1)
+                    if (polls == 1) {
+                        dismiss = true
+                        respond("""{"error":"use_dpop_nonce"}""", HttpStatusCode.Unauthorized,
+                            headersOf("DPoP-Nonce", "fresh-nonce"))
+                    } else {
+                        assertEquals("fresh-nonce", proofs.last()["nonce"]?.jsonPrimitive?.content)
+                        if (polls == 2) jsonResponse("""{"transaction_id":"pending","interval":2}""", HttpStatusCode.Accepted)
+                        else jsonResponse(issuedCredentialBody(credential))
+                    }
                 }
                 else -> error("Unexpected request")
             }
@@ -3342,15 +3350,22 @@ class WalletIssuanceSessionServiceTest {
         failCheckpoint = true
         assertRetryable(WalletIssuanceErrorCode.STORAGE)
         failCheckpoint = false
+        val dismissed = assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(delivery))
+        assertEquals(WalletIssuanceErrorCode.CRYPTO, dismissed.error.code)
+        assertEquals(1, polls)
+        assertEquals(IssuanceReceiptStatus.PENDING, open().recentResults(id).single { it.deliveryId == delivery }.status)
+        assertEquals(delivery, open().listIssuanceContinuations().single().id)
+        dismiss = false
         val pending = assertIs<WalletIssuanceOutcome.Deferred>(open().resumeDeferred(delivery))
         assertEquals(2L, pending.credentials.single().intervalSeconds)
-        assertEquals(1, polls)
+        assertEquals(2, polls)
         now += 2.seconds
         val stored = assertIs<WalletIssuanceOutcome.Stored>(open().resumeDeferred(delivery))
         assertEquals(listOf(saved.credentials.single().id), stored.credentialIds)
         assertTrue(open().listIssuanceContinuations().isEmpty())
         assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(delivery))
-        assertEquals(2, polls)
+        assertEquals(3, polls)
+        assertEquals(3, proofs.map { it["jti"] }.distinct().size)
         assertEquals(1, saved.credentials.size)
         transport.close()
     }
@@ -4080,6 +4095,43 @@ class WalletIssuanceSessionServiceTest {
         assertEquals(1, attempt.exchanges)
         assertEquals(2, attempt.requests)
         assertEquals(1, attempt.polls)
+    }
+
+    @Test fun aRejectedNonceEndsTheAttemptBeforeRefreshAndCannotLoop() = runTest {
+        val key = JWKKey.generate(KeyType.secp256r1)
+        for (offline in listOf(true, false)) {
+            val wallet = Wallet("nonce", staticKey = key)
+            val records = RecordingSessionStore()
+            val proofs = mutableListOf<String>()
+            var nonces = 0
+            val http = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true))
+                    AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
+                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    NONCE_ENDPOINT -> {
+                        if (++nonces == 2 && offline) throw IOException("offline")
+                        jsonResponse("""{"c_nonce":"nonce-$nonces"}""")
+                    }
+                    CREDENTIAL_ENDPOINT -> {
+                        proofs += request.proofJwt()
+                        jsonResponse("""{"error":"invalid_nonce"}""", HttpStatusCode.BadRequest)
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+            fun open() = WalletIssuanceSessionService(wallet, httpClient = http,
+                runtimeState = WalletIssuanceSessionState(wallet.id, records, retainResults = true))
+            val service = open()
+            val id = service.start(preAuthorizedRequest()).id
+            val failed = assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(id))
+            assertEquals(if (offline) WalletIssuanceErrorCode.NETWORK else WalletIssuanceErrorCode.ISSUER_RESPONSE, failed.error.code)
+            assertEquals(IssuanceReceiptStatus.FAILED, open().recentResults(id).single().status)
+            assertEquals(2, nonces)
+            assertEquals(if (offline) 1 else 2, proofs.size)
+            assertEquals(proofs.size, proofs.distinct().size)
+            http.close()
+        }
     }
 
     @Test fun aDismissedFreshProofAfterAnExplicitNonceRejectionCanBeApproved() = runTest {

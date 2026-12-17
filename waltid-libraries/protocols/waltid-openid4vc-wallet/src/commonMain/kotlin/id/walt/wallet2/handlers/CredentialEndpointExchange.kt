@@ -57,6 +57,7 @@ internal suspend fun exchangeCredentialWithNonceRetry(
     httpClient: HttpClient,
     buildProof: (suspend (String?) -> Proofs?)?,
     onProofGenerated: suspend () -> Unit = {},
+    onNonceRejected: suspend () -> Unit = {},
     dpop: DpopRequestContext? = null,
     issuerMetadata: CredentialIssuerMetadata? = null,
     onStage: suspend (CredentialIssuanceStage) -> Unit = {},
@@ -77,6 +78,7 @@ internal suspend fun exchangeCredentialWithNonceRetry(
         if (!error.isInvalidNonce || buildProof == null || nonceEndpoint == null) {
             throw error
         }
+        onNonceRejected()
         log.info { "Credential issuer rejected the proof nonce; obtaining a fresh nonce and retrying once" }
         fetchWithFreshProof()
     }

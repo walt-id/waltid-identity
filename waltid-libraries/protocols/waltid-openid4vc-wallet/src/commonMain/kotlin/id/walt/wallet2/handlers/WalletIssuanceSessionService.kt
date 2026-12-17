@@ -942,7 +942,7 @@ class WalletIssuanceSessionService(
                 message = MISSING_RECEIPT_TRUST.takeUnless { record.claimed }, storedTargets = targets(committedIds))
         }
         val addedTrust = policy != null && !record.requiresReceiptTrust
-        if (addedTrust) record = record.copy(requiresReceiptTrust = true)
+        if (addedTrust) record = record.copy(requiresReceiptTrust = true, checkpointed = false)
         val progress = grant ?: resultStore?.let {
             IssuanceProgress(it, record.sessionId, id, ::nowEpochMilliseconds, pending = listOf(id))
         }
@@ -991,7 +991,16 @@ class WalletIssuanceSessionService(
                 } catch (error: Exception) {
                     throw IssuanceStageException(WalletIssuanceErrorCode.PROTOCOL, error)
                 }
-                val response = httpClient.pollDeferredCredential(request, preparedRequest) {
+                val response = httpClient.pollDeferredCredential(request, preparedRequest, onNonceChallenge = { nonce ->
+                    // This dispatch was rejected. Publish its exact successor before another prompt.
+                    progress?.answered()
+                    record = record.copy(
+                        content = DeferredContent.Remote(request.copy(dpopNonce = nonce)),
+                        claimed = false,
+                    )
+                    retainDeferred(record)
+                    progress?.finish(IssuanceReceiptStatus.PENDING)
+                }) {
                     // A dismissed DPoP prompt can still be retried. Once dispatch is possible,
                     // persist only the local claim so a crash cannot expose secrets or allow replay.
                     val claim = DeferredRecord(
@@ -1005,7 +1014,7 @@ class WalletIssuanceSessionService(
                     )
                     retainDeferred(claim, preserveOnFailure = false)
                     // A failed checkpoint before dispatch can restore only the claim we just acquired.
-                    record = record.copy(persistedSnapshot = claim.persistedSnapshot)
+                    record = record.copy(persistedSnapshot = claim.persistedSnapshot, checkpointed = false)
                     progress?.begin(IssuanceReceiptStage.COLLECTION)
                     currentCoroutineContext().ensureActive()
                     record = record.copy(claimed = true)
@@ -1160,6 +1169,8 @@ class WalletIssuanceSessionService(
         // A returned/throwing local write is finished. Keep the prepared response for replay with the
         // same IDs. A lost remote response remains claimed because its issuer side effect is unknown.
         if (record.claimed && record.content !is DeferredContent.Received) return
+        // An interrupted prompt owns no dispatch. Do not rewrite an already pending version.
+        if (!record.claimed && record.checkpointed && record.content is DeferredContent.Remote) return
         val retained = if (record.claimed) record.copy(claimed = false) else record
         withContext(NonCancellable) {
             try {

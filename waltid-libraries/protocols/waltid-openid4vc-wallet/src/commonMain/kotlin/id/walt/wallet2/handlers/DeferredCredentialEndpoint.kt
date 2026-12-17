@@ -35,7 +35,8 @@ internal class DeferredCredentialResponse(
 internal suspend fun HttpClient.pollDeferredCredential(
     request: DeferredRequest,
     prepared: PreparedCredentialRequest,
-    beforeFirstSend: suspend () -> Unit,
+    onNonceChallenge: suspend (String) -> Unit,
+    beforeSend: suspend () -> Unit,
 ): DeferredCredentialResponse {
     var nonce = request.dpopNonce
     repeat(DPOP_NONCE_ATTEMPTS) { attempt ->
@@ -54,7 +55,7 @@ internal suspend fun HttpClient.pollDeferredCredential(
         } catch (error: Exception) {
             throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
         }
-        if (attempt == 0) beforeFirstSend()
+        beforeSend()
         val response = try {
             postCredential(request.endpoint) {
                 header(HttpHeaders.Authorization, "${authorizationScheme(request.tokenType)} ${request.accessToken}")
@@ -75,8 +76,9 @@ internal suspend fun HttpClient.pollDeferredCredential(
             proof != null &&
             response.status == HttpStatusCode.Unauthorized &&
             oauthError == USE_DPOP_NONCE &&
-            !suppliedNonce.isNullOrBlank()
+            !suppliedNonce.isNullOrBlank() && suppliedNonce != nonce
         ) {
+            onNonceChallenge(suppliedNonce)
             nonce = suppliedNonce
             return@repeat
         }
