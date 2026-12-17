@@ -1,6 +1,10 @@
 package id.walt.verifier2.handlers.vpresponse
 
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.crypto.utils.MAX_STORED_JSON_TEXT
+import id.walt.policies2.vc.WebhookPolicyException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
@@ -98,7 +102,15 @@ object Verifier2SessionCredentialPolicyValidation {
                 val cause = result.exceptionOrNull()
                 if (cause is CancellationException) throw cause
                 if (cause is Error) throw cause
-                CredentialPolicyResult(policy, result.isSuccess, result.getOrNull(), cause?.message, queryId, index)
+                val denial = (cause as? WebhookPolicyException)?.response
+                val error = if (cause is WebhookPolicyException) {
+                    listOf("reason", "message", "error").firstNotNullOfOrNull { field ->
+                        val value = (denial as? JsonObject)?.get(field) as? JsonPrimitive
+                        value?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                            ?.take(MAX_STORED_JSON_TEXT)?.trimEnd { it.isHighSurrogate() }
+                    } ?: "Credential did not pass the '${policy.id}' policy"
+                } else cause?.message
+                CredentialPolicyResult(policy, result.isSuccess, result.getOrNull() ?: denial, error, queryId, index)
             }
         }.awaitAll()
     }

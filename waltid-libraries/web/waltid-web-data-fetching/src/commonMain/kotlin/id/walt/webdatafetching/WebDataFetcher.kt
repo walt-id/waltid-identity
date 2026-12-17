@@ -12,6 +12,7 @@ import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
 
 class WebDataFetcher private constructor(
     id: String,
@@ -100,14 +101,12 @@ class WebDataFetcher private constructor(
         }
 
         val httpResponse = httpResponseResult.getOrElse { ex ->
+            if (ex is CancellationException) throw ex
             throw DataFetchingException("Could not send request to: $url (${ex.message ?: "unknown error"})", ex)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true) {
-            if (!httpResponse.status.isSuccess()) {
-                // TODO: More detailed error message
-                throw DataFetchingException("Response to http request was not successful, but success was expected", null)
-            }
+        if (defaultRequestConfig?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+            throw DataFetchingException("Response to http request was not successful, but success was expected", null)
         }
 
         val parsedResponse: Res = if (httpResponse.contentType()?.match(ContentType.Text.Plain) == true) {
@@ -130,7 +129,10 @@ class WebDataFetcher private constructor(
         } else {
             runCatching {
                 httpResponse.body<Res>()
-            }.getOrElse { ex -> throw DataFetchingException("Failed to deserialize response from: $url", ex) }
+            }.getOrElse { ex ->
+                if (ex is CancellationException) throw ex
+                throw DataFetchingException("Failed to deserialize response from: $url", ex)
+            }
         }
 
         val result = WebDataFetchingResult(

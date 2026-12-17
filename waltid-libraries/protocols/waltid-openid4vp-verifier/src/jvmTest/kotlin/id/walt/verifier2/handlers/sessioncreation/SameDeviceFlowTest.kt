@@ -141,7 +141,8 @@ class SameDeviceFlowTest {
     @Test
     fun `public structured failure redacts policy credentials without changing stored evidence`() = runTest {
         val webhook = WebhookPolicy("https://example.com/policy", "failure-user", "failure-password", "failure-token")
-        val violation = CredentialPolicyResult(webhook, success = false, error = "Denied")
+        val denial = JsonPrimitive("private decision")
+        val violation = CredentialPolicyResult(webhook, success = false, result = denial, error = "Denied")
         val session = VerificationSessionCreator.createVerificationSession(
             CrossDeviceFlowSetup(GeneralFlowConfig()), clientId = null,
             urlPrefix = "https://verifier.example/verification-session", urlHost = "openid4vp://authorize",
@@ -155,7 +156,19 @@ class SameDeviceFlowTest {
             assertTrue(secret !in Json.encodeToString(view))
         }
         val publicFailure = assertIs<SessionFailure.VcPolicyViolations>(view.failure)
-        assertEquals("Denied", publicFailure.violations.single().error)
+        assertEquals("Credential did not pass the 'webhook' policy", publicFailure.violations.single().error)
+        val relyingParty = restored.relyingPartyView()
+        val disclosed = assertIs<SessionFailure.VcPolicyViolations>(relyingParty.failure).violations.single()
+        assertEquals(denial, disclosed.result)
+        assertEquals("Denied", disclosed.error)
+        assertTrue("failure-password" !in Json.encodeToString(relyingParty))
+        restored.copyWithWebhookGeneration().apply {
+            deletePII()
+            val purged = assertIs<SessionFailure.VcPolicyViolations>(relyingPartyView().failure).violations.single()
+            assertNull(purged.result)
+            assertEquals(publicFailure.violations.single().error, purged.error)
+        }
+        assertEquals("Denied", violation.error)
         assertEquals(webhook, assertIs<SessionFailure.VcPolicyViolations>(restored.failure).violations.single().policy)
     }
 
