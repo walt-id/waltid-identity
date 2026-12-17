@@ -206,6 +206,8 @@ public object DcApiWallet {
         requireCurrentPayment()
         requireCurrentRegistration(request.registrationExpiresAt, clock.now())
         request.recheckRegistrationStatus?.invoke()
+        requireCurrentPayment()
+        requireCurrentRegistration(request.registrationExpiresAt, clock.now())
         return DcApiCredentialResponse(protocol = request.protocol.value, data = data)
     }
 
