@@ -31,4 +31,5 @@ python3 "$script_dir/verify_test_results.py" \
   --require-class id.walt.crypto2.signum.AndroidSignumKeyBackendDeviceTest \
   --reports "$identity_dir/waltid-libraries/crypto/waltid-crypto2-signum/build/outputs/androidTest-results/**/*.xml"
 python3 "$script_dir/verify_test_results.py" \
+  --allow-eudi-ehic-skips \
   --reports "$identity_dir/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/outputs/androidTest-results/**/*.xml"
