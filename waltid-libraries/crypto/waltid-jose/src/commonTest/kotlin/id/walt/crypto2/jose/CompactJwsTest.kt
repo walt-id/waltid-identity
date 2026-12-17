@@ -17,6 +17,15 @@ class CompactJwsTest {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
     @Test
+    fun `header extraction does not interpret payload or signature bytes`() {
+        val header = JsonObject(mapOf("alg" to JsonPrimitive("ES256"), "kid" to JsonPrimitive("issuer-key")))
+        val token = Base64.UrlSafe.encode(header.toString().encodeToByteArray()) + ".not-json.signature"
+        assertEquals(header, CompactJws.decodeUnverifiedHeader(token))
+        assertFails { CompactJws.decodeUnverifiedClaims(token) }
+        assertFailsWith<IllegalArgumentException> { CompactJws.decodeUnverifiedHeader("invalid") }
+    }
+
+    @Test
     fun `unverified claims require a well-formed JSON object and strict UTF-8`() = runTest {
         val key = generate(KeySpec.Ec(EcCurve.P256), SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256))
         val claims = JsonObject(mapOf("sub" to JsonPrimitive("holder")))
