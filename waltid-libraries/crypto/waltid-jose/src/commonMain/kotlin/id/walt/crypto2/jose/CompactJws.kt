@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlin.io.encoding.Base64
 
 data class VerifiedJws(
@@ -88,6 +89,10 @@ object CompactJws {
     }
 
     fun decodeUnverified(compactJws: String): UnverifiedJws = parse(compactJws).decoded
+
+    /** Decodes JSON claims without authenticating them. Callers must verify the token separately. */
+    fun decodeUnverifiedClaims(compactJws: String): JsonObject =
+        json.parseToJsonElement(decodeUnverified(compactJws).payload.decodeToString(throwOnInvalidSequence = true)).jsonObject
 
     suspend fun verify(
         compactJws: String,
