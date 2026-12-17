@@ -45,6 +45,29 @@ class JwtStatusReferenceTest {
     )
 
     @Test
+    fun `HTTP responses that forbid reuse return a fresh non-reusable decision`() = runTest {
+        val issuer = JWKKey.generate(KeyType.Ed25519)
+        for (control in listOf("no-store", "no-cache, max-age=3600", "max-age=0")) {
+            var body = token(issuer)
+            var requests = 0
+            val http = HttpClient(MockEngine(MockEngineConfig().apply {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler {
+                    requests++
+                    respond(body, headers = headersOf(HttpHeaders.ContentType to listOf("application/statuslist+jwt"),
+                        HttpHeaders.CacheControl to listOf(control)))
+                }
+            }))
+            try {
+                assertNull(requireClearJwtStatus(reference(), issuer, http))
+                body = token(issuer, value = 1)
+                assertFailsWith<IllegalArgumentException> { requireClearJwtStatus(reference(), issuer, http) }
+                assertEquals(2, requests)
+            } finally { http.close() }
+        }
+    }
+
+    @Test
     fun `clear status evidence expires at the earliest signed or transport deadline`() = runTest {
         val now = Instant.fromEpochSeconds(Clock.System.now().epochSeconds)
         val clock = object : Clock { override fun now(): Instant = now }
