@@ -2,6 +2,8 @@
 
 package id.walt.wallet2.mobile
 
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.crypto2.keys.Key as ManagedKeyMaterial
 import id.walt.wallet2.mobile.identity.*
 import id.walt.crypto2.keys.PlatformKeyFacts
@@ -62,6 +64,7 @@ import io.ktor.http.URLBuilder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -177,6 +180,66 @@ class MobileWalletFactoryTest {
             } finally {
                 wallet.close()
             }
+        }
+    }
+
+    @Test
+    fun reopenedWalletSubmitsReviewedPaymentsWithoutRefetchingProfiles() = runTest {
+        DidService.minimalInit()
+        val wasExplicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        PrivateNetworkGuardSettings.allowLoopback = true
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/response") { exchange ->
+                exchange.requestBody.readBytes()
+                val body = "{}".encodeToByteArray()
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            start()
+        }
+        try {
+            database().use { database ->
+                var loads = 0
+                val config = MobileWalletConfig(walletId = "retained-payment", transactionDataProfilesLoader = {
+                    loads++
+                    listOf(MobileWalletTransactionDataProfile("payment_authorization", "Reviewed payment", listOf("amount")))
+                })
+                val provider = FakePlatformManagedKeyProvider()
+                val original = wallet(config, database, provider)
+                val verifier = JWKKey.generate(KeyType.secp256r1)
+                val did = DidKeyRegistrar().registerByKey(verifier, DidKeyCreateOptions()).did
+                val kid = "$did#${did.removePrefix("did:key:")}"
+                val payment = """{"type":"payment_authorization","credential_ids":["pid"],"amount":"42.00"}"""
+                    .encodeToByteArray().encodeToBase64Url()
+                val selected = listOf(MobileWalletPresentationCredentialSelection("pid", "saved-pid"))
+                val (online, dc) = try {
+                    original.signingIdentity.initialize()
+                    SqlDelightCredentialStore(database.queries).addCredential(StoredCredential(
+                        id = "saved-pid", credential = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second))
+                    signedPreviews(original, verifier, did, kid, listOf(payment), "http://127.0.0.1:${server.address.port}/response")
+                        .also { (online, dc) ->
+                            assertEquals("Reviewed payment", online.request.transactionData.single().displayName)
+                            assertEquals("Reviewed payment", dc.request.transactionData.single().displayName)
+                            original.reviewPresentation(online.previewHandle, selected)
+                            original.reviewDigitalCredentialPresentation(dc.requestId, selected)
+                        }
+                } finally { original.close() }
+                val reopened = wallet(config.copy(transactionDataProfilesLoader = { error("Must reuse the reviewed profile") }), database, provider)
+                try {
+                    assertIs<MobileWalletPresentationResult.Transmitted.Succeeded>(withContext(Dispatchers.Default) {
+                        reopened.submitPresentation(online.previewHandle, selected)
+                    })
+                    assertNotNull(Json.parseToJsonElement(reopened.submitDigitalCredentialPresentation(dc.requestId, selected).dataJson)
+                        .jsonObject["vp_token"])
+                    assertEquals(1, loads)
+                } finally { reopened.deleteWallet() }
+            }
+        } finally {
+            server.stop(0)
+            if (wasExplicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 
@@ -338,14 +401,15 @@ class MobileWalletFactoryTest {
         deleteDatabase = {},
     )
 
-    private suspend fun signedPreviews(wallet: MobileWallet, verifier: JWKKey, did: String, kid: String):
+    private suspend fun signedPreviews(wallet: MobileWallet, verifier: JWKKey, did: String, kid: String,
+        transactionData: List<String> = emptyList(), responseUri: String = "https://verifier.example/response"):
         Pair<MobileWalletPresentationPreview, MobileWalletDigitalCredentialPreview> {
         val online = assertIs<MobileWalletPresentationPreviewResult.Ready>(wallet.previewPresentation(
-            requestUrl("decentralized_identifier:$did", signedDidRequest(verifier, did, "direct_post", kid)),
+            requestUrl("decentralized_identifier:$did", signedDidRequest(verifier, did, "direct_post", kid, transactionData, responseUri)),
         )).preview
         val dc = wallet.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
             protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
-            dataJson = buildJsonObject { put("request", signedDidRequest(verifier, did, "dc_api", kid)) }.toString(),
+            dataJson = buildJsonObject { put("request", signedDidRequest(verifier, did, "dc_api", kid, transactionData, responseUri)) }.toString(),
             verifiedOrigin = "https://verifier.example",
         ))
         return online to dc
@@ -356,6 +420,8 @@ class MobileWalletFactoryTest {
         did: String,
         responseMode: String,
         kid: String,
+        transactionData: List<String> = emptyList(),
+        responseUri: String = "https://verifier.example/response",
     ): String = key.signJws(
         buildJsonObject {
             put("client_id", "decentralized_identifier:$did")
@@ -363,7 +429,8 @@ class MobileWalletFactoryTest {
             put("response_type", "vp_token")
             put("response_mode", responseMode)
             put("nonce", "cold-start-nonce")
-            if (responseMode == "direct_post") put("response_uri", "https://verifier.example/response")
+            if (responseMode == "direct_post") put("response_uri", responseUri)
+            if (transactionData.isNotEmpty()) put("transaction_data", JsonArray(transactionData.map(::JsonPrimitive)))
             put("expected_origins", Json.parseToJsonElement("[\"https://verifier.example\"]"))
             put("client_metadata", Json.parseToJsonElement("""{"vp_formats_supported":{"dc+sd-jwt":{"sd-jwt_alg_values":["ES256"],"kb-jwt_alg_values":["ES256"]}}}"""))
             put("dcql_query", Json.parseToJsonElement("""{"credentials":[{"id":"pid","format":"dc+sd-jwt","meta":{"vct_values":["https://credentials.example.com/identity_credential"]},"claims":[{"path":["family_name"]}]}]}"""))
