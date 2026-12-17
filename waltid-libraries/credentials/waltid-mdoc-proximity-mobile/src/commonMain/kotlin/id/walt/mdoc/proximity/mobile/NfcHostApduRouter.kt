@@ -118,7 +118,7 @@ public class NfcHostApduRouter internal constructor(
      * Clears idle per-field state before the next framework command arrives. Returns false if
      * processing is in flight or the session can no longer resume.
      */
-    internal fun tryResetAfterFieldLoss(): Boolean {
+    public fun tryResetAfterFieldLoss(): Boolean {
         if (!processMutex.tryLock()) return false
         return try {
             if (!resumableAfterFieldLoss) return false
@@ -159,6 +159,9 @@ public class NfcHostApduRouter internal constructor(
             onDeactivated(reason)
         }
     }
+
+    internal val conventionalHandoverStarted: Boolean
+        get() = engagement?.handoverStarted == true
 
     private suspend fun isDeactivated(): Boolean = deactivationMutex.withLock { deactivated }
 

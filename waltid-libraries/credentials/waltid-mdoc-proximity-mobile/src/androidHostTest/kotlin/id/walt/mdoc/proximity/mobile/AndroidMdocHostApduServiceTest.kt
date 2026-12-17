@@ -13,6 +13,7 @@ import id.walt.mdoc.proximity.ProximityCloseReason
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -52,6 +53,22 @@ class AndroidMdocHostApduServiceTest {
             service.processCommandApdu(byteArrayOf(0x00, 0xa4.toByte()), null),
         )
         assertTrue(service.responses.isEmpty())
+    }
+
+    @Test
+    fun idleSelectionOnlyPromptsOncePerFieldAndNeverClaimsAnArmedSession() {
+        val service = service()
+        val rejected = "6985".hexToByteArray()
+        for (other in listOf("00a4040002abcd", "00a4000c02e103", "00a4040007d27600")) {
+            assertContentEquals(rejected, service.processCommandApdu(other.hexToByteArray(), null))
+        }
+        assertEquals(0, service.idleSelections)
+        repeat(2) { assertContentEquals(rejected, service.processCommandApdu(SELECT_NDEF, null)) }
+        assertEquals(1, service.idleSelections)
+        service.onDeactivated(HostApduService.DEACTIVATION_LINK_LOSS)
+        assertContentEquals(rejected, service.processCommandApdu(SELECT_NDEF.dropLast(1).toByteArray(), null))
+        assertEquals(2, service.idleSelections)
+        service.onDestroy()
     }
 
     @Test
@@ -186,24 +203,73 @@ class AndroidMdocHostApduServiceTest {
         }
     }
 
+    private fun staticSelect() = NfcHandoverCodec.encodeSelect(
+        listOf(
+            NfcHandoverCarrier(
+                carrierRecord = NdefRecord(
+                    NdefTypeNameFormat.MIME_MEDIA,
+                    ByteString("application/example".encodeToByteArray()),
+                    ByteString(byteArrayOf(0x30)),
+                    ByteString(byteArrayOf(1)),
+                ),
+                auxiliaryRecords = emptyList(),
+            ),
+        ),
+    )
+
+    @Test
+    fun secondFieldAfterHandoverCannotReopenTheChooserOrProcessAnotherPresentation() = runBlocking {
+        for (fieldLostFirst in listOf(true, false)) {
+            val owner = Job()
+            val service = service()
+            val disabled = CompletableDeferred<Unit>()
+            val route = object : AndroidNfcForegroundRoute {
+                override fun enable() = true
+                override fun disable() = disabled.complete(Unit)
+            }
+            val adapter = AndroidNfcHostPlatformAdapter(
+                AndroidNfcHostEnvironment { AndroidNfcHostSystemState.Ready(allApplicationsRouted = false) },
+            ) { route }
+            val router = NfcHostApduRouter(
+                engagement = NfcEngagementApduProcessor(NfcEngagementConfiguration.Static(ByteString(staticSelect()))),
+                retrieval = null,
+                nfcV2 = null,
+            )
+            val host = (adapter.prepare(router, CoroutineScope(owner)) as NfcHostPreparation.Ready).session
+            try {
+                assertContentEquals("9000".hexToByteArray(), service.processCommandApdu(SELECT_NDEF, null))
+                assertContentEquals("9000".hexToByteArray(), service.processCommandApdu("00a4000c02e104".hexToByteArray(), null))
+                // The static handover can finish before the framework callback returns.
+                // Both delivery paths must serve the same file before the field is lost.
+                val reply = service.processCommandApdu("00b0000000".hexToByteArray(), null) ?: run {
+                    withTimeout(TEST_TIMEOUT_MILLIS) { service.responded.await() }
+                    service.responses.single()
+                }
+                val response = NfcResponseApdu.decode(reply)
+                assertEquals(NfcStatusWord.SUCCESS, response.statusWord)
+                assertContentEquals(staticSelect(), response.data.toByteArray().drop(2).toByteArray())
+                if (fieldLostFirst) service.onDeactivated(HostApduService.DEACTIVATION_LINK_LOSS)
+                host.close(ProximityCloseReason.HANDOVER_COMPLETED)
+                assertNull(AndroidNfcSessionRegistry.current())
+                assertContentEquals("6985".hexToByteArray(), service.processCommandApdu(SELECT_NDEF, null))
+                assertEquals(0, service.idleSelections)
+                assertTrue(!disabled.isCompleted, "Keep the foreground route through consent")
+                if (fieldLostFirst) owner.cancelAndJoin() else host.close(ProximityCloseReason.COMPLETED)
+                withTimeout(TEST_TIMEOUT_MILLIS) { disabled.await() }
+            } finally {
+                host.close(ProximityCloseReason.CANCELLED)
+                owner.cancelAndJoin()
+                service.onDestroy()
+            }
+        }
+    }
+
     @Test
     fun finalStaticHandoverReadAwaitsHandoverOffTheFrameworkThread() = runBlocking {
         val service = service()
         val handoverEntered = CompletableDeferred<Boolean>()
         val finishHandover = CompletableDeferred<Unit>()
-        val handoverSelect = NfcHandoverCodec.encodeSelect(
-            listOf(
-                NfcHandoverCarrier(
-                    carrierRecord = NdefRecord(
-                        NdefTypeNameFormat.MIME_MEDIA,
-                        ByteString("application/example".encodeToByteArray()),
-                        ByteString(byteArrayOf(0x30)),
-                        ByteString(byteArrayOf(1)),
-                    ),
-                    auxiliaryRecords = emptyList(),
-                ),
-            ),
-        )
+        val handoverSelect = staticSelect()
         val router = NfcHostApduRouter(
             engagement = NfcEngagementApduProcessor(
                 NfcEngagementConfiguration.Static(ByteString(handoverSelect)),
@@ -467,6 +533,9 @@ class AndroidMdocHostApduServiceTest {
 }
 
 class RecordingMdocHostApduService : AndroidMdocHostApduService() {
+    var idleSelections = 0
+    override fun onIdleNdefSelected() { idleSelections++ }
+
     val responses = CopyOnWriteArrayList<ByteArray>()
     val responded = CompletableDeferred<Unit>()
 
