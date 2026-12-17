@@ -8,9 +8,9 @@ import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpoint
 import id.walt.openid4vci.pkce.Pkce
 import id.walt.openid4vci.pkce.PkceBinding
 import id.walt.openid4vci.pkce.PkceServiceConfig
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
 import id.walt.openid4vci.repository.refresh.RefreshTokenRecord
@@ -251,12 +251,18 @@ class ProviderPkceFlowTest {
         }))
     }
 
-    private class SerializedCodes(val records: MutableMap<String, String> = mutableMapOf()) : AuthorizationCodeRepository {
-        override suspend fun save(record: AuthorizationCodeRecord) {
+    private class SerializedCodes(val records: MutableMap<String, String> = mutableMapOf()) : InMemoryAuthorizationCodeRepository() {
+        override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+            if (expected != null) return super.save(grant, expected)
+            val record = grant.record
             records[record.code] = Json.encodeToString(record as DefaultAuthorizationCodeRecord)
+            return true
         }
-        override suspend fun consume(code: String): AuthorizationCodeRecord? =
-            records.remove(code)?.let { Json.decodeFromString<DefaultAuthorizationCodeRecord>(it) }
+        override suspend fun get(id: String): AuthorizationGrant? {
+            val code = records.keys.firstOrNull { AuthorizationGrant.idFor(it) == id }
+            if (code != null) records.remove(code)?.let { super.save(AuthorizationGrant(Json.decodeFromString<DefaultAuthorizationCodeRecord>(it)), expected = null) }
+            return super.get(id)
+        }
     }
 
     private class Fixture(

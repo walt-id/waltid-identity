@@ -1,5 +1,6 @@
 package id.walt.wallet2
 
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeySerialization
@@ -36,8 +37,6 @@ import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.preauthorized.DefaultPreAuthorizedCodeIssuer
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRecord
@@ -500,14 +499,7 @@ class Wallet2IssuerVerifier2IntegrationTest {
             override suspend fun get(code: String) = records[code]
             override suspend fun consume(code: String) = records.remove(code)
         }
-        val authCodeRepo: AuthorizationCodeRepository = object : AuthorizationCodeRepository {
-            private val records = java.util.concurrent.ConcurrentHashMap<String, AuthorizationCodeRecord>()
-            override suspend fun save(record: AuthorizationCodeRecord) {
-                if (records.containsKey(record.code)) throw DuplicateCodeException()
-                records[record.code] = record
-            }
-            override suspend fun consume(code: String) = records.remove(code)
-        }
+        val authCodeRepo = InMemoryAuthorizationCodeRepository()
         val provider = buildOAuth2Provider(
             OAuth2ProviderConfig(
                 authorizationRequestValidator = DefaultAuthorizationRequestValidator(),
