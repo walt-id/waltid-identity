@@ -1742,7 +1742,7 @@ object WalletPresentationHandler {
             formatCapabilities = { keyMaterial.presentationCapabilities() },
             resolveAuthorizationRequest = resolveAuthorizationRequest,
         )
-        return withRegistrationValidity(resolvedAuthorizationRequest.client.registrationExpiresAt) {
+        return withRegistrationValidity(resolvedAuthorizationRequest.client.registrationExpiresAt, recheckStatus = resolvedAuthorizationRequest.client.recheckRegistrationStatus) {
             val authorizationRequest = resolvedAuthorizationRequest.authorizationRequest
 
             val dcqlQuery = authorizationRequest.dcqlQuery
@@ -1861,7 +1861,7 @@ object WalletPresentationHandler {
             transactionDataTypeRegistry = transactionDataTypeRegistry,
             resolveAuthorizationRequest = resolveAuthorizationRequest,
         ).resolved
-        return withRegistrationValidity(resolvedAuthorizationRequest.client.registrationExpiresAt) {
+        return withRegistrationValidity(resolvedAuthorizationRequest.client.registrationExpiresAt, recheckStatus = resolvedAuthorizationRequest.client.recheckRegistrationStatus) {
             WalletPresentFunctionality2.sendAuthorizationResponse(
                 authorizationRequest = resolvedAuthorizationRequest.authorizationRequest,
                 vpToken = request.vpToken,
