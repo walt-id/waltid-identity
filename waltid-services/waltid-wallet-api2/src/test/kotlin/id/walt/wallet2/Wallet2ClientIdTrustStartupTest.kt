@@ -70,6 +70,7 @@ class Wallet2ClientIdTrustStartupTest {
                                 registrationCertificates = RegistrationCertificateTrustSettings(
                                     trustAnchors = listOf(DEMO_VERIFIER_PEM),
                                     subjects = mapOf("registered-verifier" to "registered-party"),
+                                    statusSignerCertificates = mapOf("https://registrar.example/status" to DEMO_VERIFIER_PEM),
                                 ),
                             ),
                         )
@@ -94,6 +95,7 @@ class Wallet2ClientIdTrustStartupTest {
                     val registration = assertNotNull(OSSWallet2Service.configuredClientIdTrustConfiguration().registrationCertificates)
                     assertEquals("registered-party", registration.subjects["registered-verifier"])
                     val certificate = X509CertificateUtil.parseCertificatePem(DEMO_VERIFIER_PEM)
+                    assertEquals(certificate.encodedDer, registration.statusSignerCertificates.getValue("https://registrar.example/status").encodedDer)
                     assertEquals(certificate.encodedDer, registration.anchors.findCertificateBySubjectDn(certificate.data.subjectDn).single().encodedDer)
                 }
             }
