@@ -23,6 +23,7 @@ import java.io.ByteArrayInputStream
 import java.security.cert.CertPathBuilder
 import java.security.cert.CertPathValidator
 import java.security.cert.CertStore
+import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.cert.CollectionCertStoreParameters
 import java.security.cert.PKIXBuilderParameters
@@ -123,17 +124,29 @@ class DefaultTrustRegistryService(
                 .getOrNull()
         }
 
-        val pathMatches = identitiesByAnchor.filter { (_, anchor) ->
-            anchor.subjectX500Principal in candidateSubjects &&
-                validateCertificatePath(presentedCertificates, anchor, instant)
-        }.map { it.first }
+        // A zero-length path is an exact pin. Only a nonempty path to an eligible CA supplies signer authority.
+        val caPaths = mutableMapOf<ServiceIdentity, Int>()
+        val verificationTime = Date(instant.toEpochMilliseconds())
+        val pathMatches = identitiesByAnchor.mapNotNull { (identity, anchor) ->
+            if (anchor.subjectX500Principal !in candidateSubjects) return@mapNotNull null
+            val path = validatedCertificatePath(presentedCertificates, anchor, instant) ?: return@mapNotNull null
+            if (path.isNotEmpty() && anchor.basicConstraints >= 0 &&
+                anchor.keyUsage?.let { it.getOrNull(5) == true } != false &&
+                verificationTime >= anchor.notBefore && verificationTime < anchor.notAfter
+            ) {
+                caPaths[identity] = path.size
+            }
+            identity
+        }
 
         if (pathMatches.isNotEmpty()) {
             val decision = buildDecisionFromIdentities(
                 pathMatches,
                 instant,
                 expectedEntityType,
-                expectedServiceType
+                expectedServiceType,
+                caPaths = caPaths,
+                singleCertificate = presentedCertificates.size == 1,
             )
             if (decision.decision != TrustDecisionCode.NOT_TRUSTED) {
                 return decision.copy(
@@ -150,7 +163,7 @@ class DefaultTrustRegistryService(
         // A registered fingerprint only counts for the leaf itself or for a presented
         // certificate the leaf validates to; any other one says nothing about the signer.
         for ((certificate, presentedCertificate) in certificateChainPemOrDer.zip(presentedCertificates)) {
-            if (!validateCertificatePath(presentedCertificates, presentedCertificate, instant)) continue
+            if (validatedCertificatePath(presentedCertificates, presentedCertificate, instant) == null) continue
             val decision = resolveByCertificate(
                 certificate,
                 instant,
@@ -705,13 +718,18 @@ class DefaultTrustRegistryService(
         instant: Instant,
         expectedEntityType: TrustedEntityType?,
         expectedServiceType: String?,
-        matchEvidenceType: String = "CERTIFICATE_MATCH"
+        matchEvidenceType: String = "CERTIFICATE_MATCH",
+        caPaths: Map<ServiceIdentity, Int> = emptyMap(),
+        singleCertificate: Boolean = false,
     ): TrustDecision {
         val matches = identities.mapNotNull { identity ->
             val entity = store.getEntity(identity.entityId) ?: return@mapNotNull null
-            MatchedIdentity(
-                identity, entity, identity.serviceId?.let { store.getService(it) }, store.getSource(entity.sourceId)
-            )
+            if (entity.sourceId != identity.sourceId) return@mapNotNull null
+            val service = identity.serviceId?.let { store.getService(it) }
+            if (service != null && (service.sourceId != identity.sourceId || service.entityId != entity.entityId)) {
+                return@mapNotNull null
+            }
+            MatchedIdentity(identity, entity, service, store.getSource(identity.sourceId))
         }
         val inRole = matches.filter { it.hasEntityType(expectedEntityType) && it.hasServiceType(expectedServiceType) }
         val admitted = inRole.filter { it.isAdmitted }
@@ -738,10 +756,19 @@ class DefaultTrustRegistryService(
         // role whose source is not accepted, else a listing of another entity or service type.
         // Priority: TRUSTED > STALE_SOURCE > NOT_TRUSTED
         val candidates = admitted.ifEmpty { inRole }.ifEmpty { matches }.map { match ->
-            evaluateIdentity(match, instant, expectedEntityType, expectedServiceType, matchEvidenceType)
+            evaluateIdentity(
+                match, instant, expectedEntityType, expectedServiceType, matchEvidenceType,
+                caPaths[match.identity], singleCertificate,
+            )
         }
 
-        return candidates.minByOrNull { decisionPriority(it.decision) }
+        // A unique PID provider may list one CA for both services. An unfiltered credential
+        // lookup selects its trusted issuance role. Explicit role and source filters ran above.
+        return candidates.minWithOrNull(compareBy<TrustDecision> { decisionPriority(it.decision) }
+            .thenByDescending {
+                it.decision == TrustDecisionCode.TRUSTED && it.matchedEntity?.entityType == TrustedEntityType.PID_PROVIDER &&
+                    it.matchedService?.serviceType == "http://uri.etsi.org/19602/SvcType/PID/Issuance"
+            })
             // No identity's entity could be read
             ?: TrustDecision(
                 decision = TrustDecisionCode.NOT_TRUSTED,
@@ -765,7 +792,9 @@ class DefaultTrustRegistryService(
         instant: Instant,
         expectedEntityType: TrustedEntityType?,
         expectedServiceType: String?,
-        matchEvidenceType: String
+        matchEvidenceType: String,
+        caPathLength: Int?,
+        singleCertificate: Boolean,
     ): TrustDecision {
         val (identity, entity, service, source) = match
 
@@ -815,6 +844,17 @@ class DefaultTrustRegistryService(
             matchedService = service,
             evidence = buildList {
                 add(TrustEvidence(matchEvidenceType, "Identity: ${identity.identityId}"))
+                if (isTrusted && singleCertificate && caPathLength == 1) {
+                    add(TrustEvidence("DIRECT_ISSUING_CA", requireNotNull(identity.certificateDerBase64)))
+                }
+                if (isTrusted && caPathLength != null) {
+                    identity.metadata[LoteJsonParser.PID_PROVIDER_ENTRY]?.let {
+                        add(TrustEvidence(LoteJsonParser.PID_PROVIDER_ENTRY, it))
+                        if (service?.serviceType == "http://uri.etsi.org/19602/SvcType/PID/Revocation") {
+                            add(TrustEvidence("PID_REVOCATION_CA", requireNotNull(identity.certificateDerBase64)))
+                        }
+                    }
+                }
                 service?.let { add(TrustEvidence("STATUS", "Service status: ${it.status}")) }
             },
             warnings = if (freshness == FreshnessState.STALE) listOf("Source is stale") else emptyList()
@@ -891,18 +931,18 @@ class DefaultTrustRegistryService(
         return certificateFactory.generateCertificate(ByteArrayInputStream(der)) as X509Certificate
     }
 
-    private fun validateCertificatePath(
+    private fun validatedCertificatePath(
         presentedCertificates: List<X509Certificate>,
         anchor: X509Certificate,
         instant: Instant
-    ): Boolean = runCatching {
+    ): List<Certificate>? = runCatching {
         val leaf = presentedCertificates.first()
 
         // An exact certificate pin is a valid terminal trust decision. Check its
         // validity explicitly because an empty PKIX path does not always do so.
         if (leaf.encoded.contentEquals(anchor.encoded)) {
             leaf.checkValidity(Date(instant.toEpochMilliseconds()))
-            return@runCatching true
+            return@runCatching emptyList()
         }
 
         val intermediates = presentedCertificates.drop(1)
@@ -919,9 +959,9 @@ class DefaultTrustRegistryService(
         }
         val result = CertPathBuilder.getInstance("PKIX").build(parameters) as PKIXCertPathBuilderResult
         CertPathValidator.getInstance("PKIX").validate(result.certPath, parameters)
-        true
+        result.certPath.certificates
     }.getOrElse { error ->
         log.debug { "Certificate path did not validate against candidate anchor: ${error.message}" }
-        false
+        null
     }
 }
