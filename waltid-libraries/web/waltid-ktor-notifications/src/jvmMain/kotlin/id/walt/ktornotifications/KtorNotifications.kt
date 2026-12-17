@@ -19,13 +19,25 @@ object KtorNotifications {
         retainOnFailure: Boolean = true,
         sessionGeneration: Long = 0,
     ) {
+        notifySessionUpdate(sessionId, sessionNotifications, sessionOwner, retainOnFailure, sessionGeneration) { this }
+    }
+
+    /** SSE uses the receiver. Construct the callback payload only for a configured destination. */
+    suspend fun KtorSessionUpdate.notifySessionUpdate(
+        sessionId: String,
+        sessionNotifications: KtorSessionNotifications?,
+        sessionOwner: String?,
+        retainOnFailure: Boolean = true,
+        sessionGeneration: Long = 0,
+        webhookUpdate: () -> KtorSessionUpdate,
+    ) {
         val update = this
 
         SseNotifier.notify(sessionId, update)
 
         if (sessionNotifications != null && sessionNotifications.webhook != null) {
             log.debug { "Webhook configured for session $sessionId, sending notification for event: ${update.event}" }
-            WebhookNotifier.enqueue(update, sessionNotifications.webhook!!, sessionOwner, retainOnFailure, sessionGeneration)
+            WebhookNotifier.enqueue(webhookUpdate(), sessionNotifications.webhook!!, sessionOwner, retainOnFailure, sessionGeneration)
         } else {
             log.trace { "No webhook configured for session $sessionId (notifications: ${sessionNotifications != null}, webhook: ${sessionNotifications?.webhook != null})" }
         }
