@@ -45,6 +45,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
  * Display metadata falls back to an unlocalized entry and then the first entry. Payment consent instead
  * requires a complete catalogue in a preferred exact or base language and blocks when none matches.
  * @property transactionDataProfiles Transaction data profiles this mobile wallet accepts in OpenID4VP requests.
+ * @property transactionDataProfilesLoader Optional lazy profile source, evaluated only for presentation operations.
+ * Its result replaces the static profiles and is retained for this wallet instance.
  * @property credentialIssuerMetadataTrustResolver Optional trust boundary for signed Credential Issuer Metadata.
  * When absent, signed metadata is neither requested nor accepted.
  * @property credentialRegistry Platform metadata registry. Platform factories install their native default when omitted.
@@ -73,6 +75,7 @@ public data class MobileWalletConfig(
     public val keyUseAuthorizationPrompt: KeyUseAuthorizationPrompt = KeyUseAuthorizationPrompt(),
     /** Signing identity lifecycle and opt-in recovery integrations. */
     public val signingIdentity: id.walt.wallet2.mobile.identity.SigningIdentityConfiguration = id.walt.wallet2.mobile.identity.SigningIdentityConfiguration(),
+    public val transactionDataProfilesLoader: (suspend () -> List<MobileWalletTransactionDataProfile>)? = null,
 )
 
 /**
@@ -308,6 +311,7 @@ internal fun createSqlDelightMobileWallet(
         walletProviderSource = walletProviderSource,
         preferredLocales = config.preferredLocales,
         transactionDataProfiles = config.transactionDataProfiles,
+        transactionDataProfilesLoader = config.transactionDataProfilesLoader,
         paymentCredentialIssuers = config.paymentCredentialIssuers,
         clientIdTrustConfiguration = clientIdTrustConfiguration,
         credentialIssuerMetadataTrustResolver = config.credentialIssuerMetadataTrustResolver,
