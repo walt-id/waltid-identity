@@ -1,7 +1,6 @@
 package id.walt.openid4vci.proofs.jwt
 
 import id.walt.credentials.keyresolver.Crypto2JwtKeyResolver
-import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk
@@ -104,13 +103,13 @@ class JwtCredentialProofHandler(
         credentialConfiguration: CredentialConfiguration,
         context: CredentialProofValidationContext,
     ): VerifiedJwtProof {
-        val decoded = runCatching { proofJwt.decodeJws() }
+        val decoded = runCatching { CompactJws.decodeUnverified(proofJwt) }
             .getOrElse {
                 if (it is CancellationException) throw it
                 throw invalidCredentialProof("Invalid credential proof JWT", it)
             }
 
-        val algorithm = decoded.header.requiredStringHeader(JwtHeaderParams.ALGORITHM)
+        val algorithm = decoded.protectedHeader.requiredStringHeader(JwtHeaderParams.ALGORITHM)
         requireCredentialProof(algorithm in supportedAsymmetricAlgorithms) {
             "Unsupported credential proof signing algorithm: $algorithm"
         }
@@ -120,12 +119,12 @@ class JwtCredentialProofHandler(
             }
         }
 
-        requireCredentialProof(decoded.header.optionalStringHeader(JwtHeaderParams.TYPE) == JWT_TYPE) {
+        requireCredentialProof(decoded.protectedHeader.optionalStringHeader(JwtHeaderParams.TYPE) == JWT_TYPE) {
             "Credential proof ${JwtHeaderParams.TYPE} header must be $JWT_TYPE"
         }
-        rejectUnsupportedTrustHeaders(decoded.header)
+        rejectUnsupportedTrustHeaders(decoded.protectedHeader)
 
-        val attestationJwt = decoded.header.optionalStringHeader(JWT_HEADER_KEY_ATTESTATION)
+        val attestationJwt = decoded.protectedHeader.optionalStringHeader(JWT_HEADER_KEY_ATTESTATION)
         if (attestationJwt == null && proofType?.keyAttestationsRequired != null) {
             throw invalidCredentialProof("Key attestation is required for this credential configuration")
         }
@@ -135,7 +134,7 @@ class JwtCredentialProofHandler(
             keyAttestationVerifier.verify(jwt, proofType, context, credentialConfiguration, options)
         }
 
-        val resolvedHolderKey = resolveHolderKey(decoded.header, credentialConfiguration, attestation, proofJwt)
+        val resolvedHolderKey = resolveHolderKey(decoded.protectedHeader, credentialConfiguration, attestation, proofJwt)
         val verifiedPayload = runCatching {
             CompactJws.verify(proofJwt, resolvedHolderKey.key, setOf(JwsAlgorithm.parse(algorithm)))
         }.getOrElse {
@@ -161,7 +160,7 @@ class JwtCredentialProofHandler(
         return VerifiedJwtProof(
             jwt = proofJwt,
             algorithm = algorithm,
-            header = decoded.header,
+            header = decoded.protectedHeader,
             payload = verifiedPayload,
             holderKey = resolvedHolderKey.key,
             holderKid = resolvedHolderKey.kid,
