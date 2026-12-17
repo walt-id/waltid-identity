@@ -72,6 +72,35 @@ object EudiTestBackend {
         -----END CERTIFICATE-----
     """.trimIndent()
 
+    /**
+     * Explicit test-only status signer, validated against registrationTrustAnchorPem.
+     * SHA-256: e62c5d3cc29089acbb934e9811d441cc10e0b6dde8a292c5e4239e632e645419.
+     * Mirrored in the independent Swift test target; never used as production trust.
+     */
+    val registrationStatusSignerPem = """
+        -----BEGIN CERTIFICATE-----
+        MIIDNzCCAt2gAwIBAgIUSONSyGRckE8twss5mNnMxB8HRZUwCgYIKoZIzj0EAwIw
+        XDEeMBwGA1UEAwwVUElEIElzc3VlciBDQSAtIFVUIDAyMS0wKwYDVQQKDCRFVURJ
+        IFdhbGxldCBSZWZlcmVuY2UgSW1wbGVtZW50YXRpb24xCzAJBgNVBAYTAlVUMB4X
+        DTI2MDcyMzExMTAwM1oXDTI3MTAxNjExMTAwMlowbTEVMBMGA1UEAwwMUElEIERT
+        IC0gMDAyMRgwFgYDVQRhDA9MRUlFVS0xMjM0NTY3ODkxLTArBgNVBAoMJEVVREkg
+        V2FsbGV0IFJlZmVyZW5jZSBJbXBsZW1lbnRhdGlvbjELMAkGA1UEBhMCVVQwWTAT
+        BgcqhkjOPQIBBggqhkjOPQMBBwNCAARGN6sws/wYPaKYMu/amB7nnoYioc3AQ8nN
+        bp5Mam0nlFWieB72sc/bcpxxwPNCJ4CxRGS3LEz/XKJ2BIlmuQbCo4IBajCCAWYw
+        DAYDVR0TAQH/BAIwADAfBgNVHSMEGDAWgBRix5RHKL0PohYgp5rCSZRE8QHTxzBZ
+        BggrBgEFBQcBAQRNMEswSQYIKwYBBQUHMAKGPWh0dHBzOi8vcHJlcHJvZC5wa2ku
+        ZXVkaXcuZGV2L2FpYS9QSURJc3N1ZXJDQTAyLVVULmNhY2VydC5wZW0wLgYDVR0g
+        BCcwJTAjBgMqAwQwHDAaBggrBgEFBQcCARYOZXhhbXBsZS5wb2xpY3kwGwYDVR0l
+        BBQwEgYHKIGMXQUBAgYHKIG1NAQBAjBDBgNVHR8EPDA6MDigNqA0hjJodHRwczov
+        L3ByZXByb2QucGtpLmV1ZGl3LmRldi9jcmwvcGlkX0NBX1VUXzAyLmNybDAdBgNV
+        HQ4EFgQUi/n2XnNLIPbwSquWtxK3QGPUVr0wDgYDVR0PAQH/BAQDAgeAMBkGCCsG
+        AQUFBwEDBA0wCzAJBgcEAIvsTgEBMAoGCCqGSM49BAMCA0gAMEUCIE2P3fwlpoNh
+        fcj/RWSWZMS0ZZMOpbwFjoPFB5VYKw9yAiEAyGnVf4/ksE9A9vuWJU2CJddn3GyY
+        tb35WncJBuiTRnk=
+        -----END CERTIFICATE-----
+    """.trimIndent()
+    const val registrationStatusListUri = "https://dev.issuer.eudiw.dev/token_status_list/FC/wrprc/f072d541-fa09-4b17-93ac-88d8445401e6"
+
     private val client by lazy {
         HttpClient {
             expectSuccess = false
@@ -308,7 +337,7 @@ object EudiTestBackend {
                 format = "dc+sd-jwt"
                 meta = buildJsonObject {
                     putJsonArray("vct_values") {
-                        add("urn:eu.europa.ec.eudi:ehic:1")
+                        add("urn:eudi:ehic:1")
                     }
                 }
             }
