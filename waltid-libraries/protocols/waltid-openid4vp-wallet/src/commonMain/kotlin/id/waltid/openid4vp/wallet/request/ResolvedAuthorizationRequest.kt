@@ -20,6 +20,8 @@ data class AuthenticatedClientFacts(
     val boundResponseDestination: String? = null,
     /** Earliest registration or signing-certificate expiry established during resolution. */
     val registrationExpiresAt: Instant? = null,
+    /** Refresh authenticated status evidence when its freshness window has elapsed. */
+    val recheckRegistrationStatus: (suspend () -> Unit)? = null,
 ) {
     companion object {
         val None = AuthenticatedClientFacts()
