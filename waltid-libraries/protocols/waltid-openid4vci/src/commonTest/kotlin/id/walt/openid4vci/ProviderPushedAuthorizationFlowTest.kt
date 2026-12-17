@@ -27,6 +27,7 @@ import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.par.PARRecord
 import id.walt.openid4vci.repository.par.PARRepository
+import id.walt.openid4vci.resolvers.RegisteredRedirectUri
 import id.walt.openid4vci.validation.AuthorizationRequestValidator
 import id.walt.openid4vci.validation.DefaultAuthorizationRequestValidator
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
@@ -45,6 +46,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import id.walt.openid4vci.core.PushedAuthorizationConfig
@@ -462,6 +464,7 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, result.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_CLIENT_MISMATCH, result.reason)
         assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(mapOf(
             "client_id" to listOf("original-client"), "request_uri" to listOf(pushedResponse.requestUri),
         )))
@@ -481,6 +484,7 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, result.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.OTHER, result.reason)
     }
 
     @Test
@@ -542,6 +546,7 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, result.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUEST_UNAVAILABLE, result.reason)
     }
 
     @Test
@@ -572,6 +577,7 @@ class ProviderPushedAuthorizationFlowTest {
             provider.createAuthorizationRequest(parameters)
         )
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, directAuthorize.error.error)
+        assertEquals(AuthorizationRequestResult.Failure.Reason.PAR_REQUIRED, directAuthorize.reason)
 
         val pushedResponse = pushAuthorizationRequest(provider, parameters)
         val authorizeRequest = assertIs<AuthorizationRequestResult.Success>(
@@ -584,6 +590,112 @@ class ProviderPushedAuthorizationFlowTest {
         ).request
 
         assertEquals(parameters, authorizeRequest.requestForm)
+    }
+
+    @Test
+    fun `authenticated rejection preserves only direct state and rechecks policy and registration`() = runTest {
+        val state = " wallet +&%=é "
+        val parameters = validPushedParameters() + ("state" to listOf(state))
+        val callback = parameters.getValue("redirect_uri").single()
+        val registration = RegisteredRedirectUri(callback, "https://issuer.example")
+        var current: RegisteredRedirectUri? = registration
+        var required = true
+        var lookups = 0
+        val provider = buildOAuth2Provider(createTestConfig().copy(
+            issuerStateValidator = { _, _ -> null },
+            pushedAuthorizationConfig = PushedAuthorizationConfig(
+                repository = InMemoryPARRepository(),
+                registeredRedirectUriResolver = { clientId ->
+                    assertEquals("demo-client", clientId)
+                    lookups++
+                    current
+                },
+                enforcePushedAuthorizationRequests = { required },
+            ),
+        ))
+        suspend fun reject(form: Map<String, List<String>>) =
+            assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(form))
+
+        assertNull(reject(parameters + ("redirect_uri" to listOf("$callback/"))).pendingError)
+        assertNull(reject(parameters + ("state" to listOf("first", "second"))).pendingError)
+        val direct = reject(parameters)
+        assertEquals(400, provider.writeAuthorizationError(direct.error).status)
+        val pending = assertNotNull(direct.pendingError)
+        val response = provider.writeAuthenticatedAuthorizationError(pending)
+        assertEquals(303, response.status)
+        assertEquals(callback, response.redirectUri?.substringBefore('?'))
+        assertEquals(registration.issuer, response.parameters["iss"])
+        assertEquals("no-store", response.headers["Cache-Control"])
+        assertEquals("no-cache", response.headers["Pragma"])
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.parameters["error"])
+        assertEquals(state, response.parameters["state"])
+        val noState = assertNotNull(reject(parameters - "state").pendingError)
+        assertNull(provider.writeAuthenticatedAuthorizationError(noState).parameters["state"])
+        for (replacement in listOf(null, registration.copy(uri = "$callback/"), registration.copy(issuer = "https://other.example"))) {
+            current = replacement
+            assertEquals(400, provider.writeAuthenticatedAuthorizationError(pending).status)
+        }
+        current = registration
+        required = false
+        val before = lookups
+        assertEquals(400, provider.writeAuthenticatedAuthorizationError(pending).status)
+        assertEquals(before, lookups)
+    }
+
+    @Test
+    fun `custom PAR registrations require a valid callback and preserve the exact URI`() = runTest {
+        val issuer = "https://issuer.example"
+        var callback = "HTTPS://Wallet.Example:443/Case%2fSensitive"
+        val provider = buildOAuth2Provider(createTestConfig().copy(
+            issuerStateValidator = { _, _ -> null },
+            pushedAuthorizationConfig = PushedAuthorizationConfig(
+                repository = InMemoryPARRepository(),
+                registeredRedirectUriResolver = { RegisteredRedirectUri(callback, issuer) },
+                enforcePushedAuthorizationRequests = { true },
+            ),
+        ))
+        suspend fun reject(uri: String) = assertIs<AuthorizationRequestResult.Failure>(
+            provider.createAuthorizationRequest(validPushedParameters() + ("redirect_uri" to listOf(uri))),
+        )
+
+        assertNull(reject("https://wallet.example/Case%2FSensitive").pendingError)
+        val pending = assertNotNull(reject(callback).pendingError)
+        assertEquals(callback, provider.writeAuthenticatedAuthorizationError(pending).redirectUri?.substringBefore('?'))
+
+        for (invalid in listOf(
+            "http://wallet.example/cb", "https://user@wallet.example/cb", "https://wallet.example/cb?query",
+            "https://wallet.example/cb#fragment", "https://[fe80::1%25eth0]/cb",
+        )) {
+            callback = invalid
+            val failure = reject(invalid)
+            assertNull(failure.pendingError, invalid)
+            assertEquals(400, provider.writeAuthorizationError(failure.error).status)
+
+            // An error stored before a policy change must also pass today's callback rules.
+            val stored = PendingAuthorizationError(failure.reason, "demo-client", invalid, issuer, "wallet-state")
+            val response = provider.writeAuthenticatedAuthorizationError(stored)
+            assertEquals(400, response.status)
+            assertNull(response.redirectUri)
+            assertNull(response.headers["Location"])
+        }
+    }
+
+    @Test
+    fun `optional PAR never looks up an error callback even for unavailable and wrong client requests`() = runTest {
+        val provider = buildOAuth2Provider(createTestConfig().copy(
+            issuerStateValidator = { _, _ -> null },
+            pushedAuthorizationConfig = PushedAuthorizationConfig(
+                repository = InMemoryPARRepository(),
+                registeredRedirectUriResolver = { error("Optional PAR looked up a registration") },
+            ),
+        ))
+        val pushed = pushAuthorizationRequest(provider, validPushedParameters())
+        for (uri in listOf(pushed.requestUri, pushed.requestUri + "-unknown")) {
+            val form = validPushedParameters("other") + ("request_uri" to listOf(uri))
+            val failure = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(form))
+            assertNull(failure.pendingError)
+            assertEquals(400, provider.writeAuthorizationError(failure.error).status)
+        }
     }
 
     @Test

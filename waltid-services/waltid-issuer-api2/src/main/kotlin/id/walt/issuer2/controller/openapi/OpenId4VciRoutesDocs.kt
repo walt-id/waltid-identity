@@ -231,10 +231,14 @@ object OpenId4VciRoutesDocs {
             "When requirePkce is true in issuer-service.conf, authorization-code requests require S256 PKCE. " +
                 "When enforcePushedAuthorizationRequests is true, use /par first, then /authorize?client_id=wallet&request_uri=urn:ietf:params:oauth:request_uri:example. " +
                 "For PKCE, include code_challenge and code_challenge_method=S256 as shown in the PAR example and retain the verifier for /token. " +
-                "For direct authorization, dpop_jkt can bind the code to a DPoP key. With request_uri, the binding comes from PAR."
+                "For direct authorization, dpop_jkt can bind the code to a DPoP key. With request_uri, the binding comes from PAR. " +
+                "An exact registeredParErrorCallbacks match can start external login for a rejected PAR visit. An ID token verified against idTokenTrust is required for the HTTP 303 error response. Only direct requests retain wallet state."
         response {
             HttpStatusCode.Found to {
                 description = "Redirect containing authorization response parameters"
+            }
+            HttpStatusCode.BadRequest to {
+                description = "Local OAuth error when registration or external login is unavailable"
             }
         }
     }
