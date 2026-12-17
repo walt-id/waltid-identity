@@ -4,6 +4,7 @@ import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.IssuerInterface
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
+import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.*
 import id.walt.openid4vp.conformance.testplans.runner.IssuerTestPlanRunner
 import kotlinx.coroutines.*
@@ -31,7 +32,7 @@ internal object HaipIssuerMatrix {
     data class Case(val module: String, val variant: JsonObject, val outcome: String = "blocked",
         val testId: String? = null, val status: String? = null, val result: String? = null,
         val detail: String? = "Pending execution", val findings: List<Finding> = emptyList(),
-        val successfulChecks: List<String> = emptyList())
+        val successfulChecks: List<String> = emptyList(), val evidenceError: String? = null)
 
     @Serializable
     data class Report(val format: String, val flow: String, val proof: String, val planId: String? = null,
@@ -183,13 +184,22 @@ internal object HaipIssuerMatrix {
         val module = plan.runner.runModuleRetryingGateway(requireNotNull(plan.report.planId), case.module, case.variant, plan.report.proof)
         val result = case.copy(outcome = outcome(module), testId = module.testId, status = module.status,
             result = module.result, detail = module.failureSummary ?: module.error)
-        val testId = module.testId ?: return result
+        return collectEvidence(result, suite::getTestLog)
+    }
+
+    private fun Case.missingEvidence(reason: String) = copy(
+        outcome = if (outcome == "passed" || outcome == "skipped") "blocked" else outcome,
+        evidenceError = reason,
+    )
+
+    internal suspend fun collectEvidence(result: Case, readLog: suspend (String) -> List<TestLogEntry>): Case {
+        val testId = result.testId ?: return result.missingEvidence("Missing suite test ID")
         val log = try {
-            suite.getTestLog(testId)
+            readLog(testId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return result.copy(outcome = "blocked", detail = "Could not read suite log: ${e.javaClass.simpleName}")
+            return result.missingEvidence("Could not read suite log: ${e.javaClass.simpleName}")
         }
         val pendingEvidence = log.filter { it.isPendingUpload }.mapNotNull { it.src }.distinct()
         val detail = if (result.outcome == "blocked" && pendingEvidence.isNotEmpty())

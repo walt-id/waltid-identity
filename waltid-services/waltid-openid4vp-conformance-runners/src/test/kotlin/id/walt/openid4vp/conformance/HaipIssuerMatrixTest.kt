@@ -11,12 +11,28 @@ import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
 import id.walt.openid4vp.conformance.testplans.runner.pendingBrowserInteractions
 import id.walt.openid4vp.conformance.testplans.runner.activeIssuerExpirySeconds
 import id.walt.openid4vp.conformance.testplans.runner.req.CredentialOfferAuthMethod
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class HaipIssuerMatrixTest {
     private fun fixture(name: String) = ConfigFactory.parseString(
         requireNotNull(javaClass.getResource("/issuer2/$name.conf")).readText()).resolve()
+
+    @Test
+    fun unreadableLogsPreserveAdverseVerdictsAndBlockPassesAndSkips() = runBlocking {
+        val report = reportWithSkip("oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature")
+        for (outcome in listOf("failed", "warning", "review", "passed", "skipped", "blocked")) {
+            val original = report.cases.last().copy(outcome = outcome, result = outcome.uppercase(), detail = "Original")
+            val observed = HaipIssuerMatrix.collectEvidence(original) { throw java.io.IOException("private") }
+            val expected = if (outcome in listOf("passed", "skipped")) "blocked" else outcome
+            assertEquals(original.copy(outcome = expected, evidenceError = "Could not read suite log: IOException"), observed)
+            val updated = report.copy(cases = listOf(report.cases.first(), observed))
+            assertTrue(HaipIssuerMatrix.acceptanceProblems(updated, false).isNotEmpty())
+        }
+        val missingId = report.cases.first().copy(testId = null)
+        assertEquals("blocked", HaipIssuerMatrix.collectEvidence(missingId) { error("Unexpected read") }.outcome)
+    }
 
     @Test
     fun certificationCoverageRequiresEachModuleWithItsSuiteVariant() {

@@ -30,6 +30,8 @@ def summarize(directory):
                                   f"test `{case['testId'] or 'unstarted'}`")
                     if case.get("detail"):
                         issues.append(f"  * {case['detail']}")
+                    if case.get("evidenceError"):
+                        issues.append(f"  * Evidence unavailable — {case['evidenceError']}")
                     for finding in case["findings"]:
                         issues.append(f"  * {finding['level']} · {finding['condition']} · {finding['message']}")
             offered = str(sum(counts.values())) if inventories == 2 else f"unknown ({inventories}/2 plans)"
