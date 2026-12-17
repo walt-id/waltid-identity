@@ -308,7 +308,7 @@ object EudiTestBackend {
                 format = "dc+sd-jwt"
                 meta = buildJsonObject {
                     putJsonArray("vct_values") {
-                        add("urn:eudi:ehic:1")
+                        add("urn:eu.europa.ec.eudi:ehic:1")
                     }
                 }
             }
