@@ -2,6 +2,8 @@
 
 Use the [dedicated manual workflow](../../.github/workflows/mobile-wallet-release.yml) on the default branch. The workflow revision and the full reviewed Identity source SHA are separate inputs to the release record. Choose a new numbered alpha. [Alpha01](https://github.com/walt-id/waltid-identity/tree/mobile-wallet/1.4.0-alpha01) is already public.
 
+Stack Stage and Promote share the [version check](../../.github/workflows/version.yml). Both reject numbered alphas, including a leading `v`. Before enabling mobile releases, backport the check to each supported maintenance line and verify that its release entry points reject `1.4.0-alpha02` and accept a normal patch from the correct branch. A branch with a pinned external version workflow needs the guarded revision too.
+
 ## Configure release access once
 
 The SDK team qualifies the source and consumers. The existing Identity release maintainers own the workflow and approve both sharing a candidate and publishing its files. Configure both GitHub environments for the `main` branch only, with required reviewers from those maintainers. Prevent self-review and administrator bypass. Ensure another reviewer is available when a maintainer starts a run.
@@ -45,6 +47,32 @@ For each `mobile-wallet-release` approval, check the same run ID and digest for 
 1. Fast-forward the iOS repository to the reviewed commit. Upload `WalletCore.zip`, `WalletSDK-<version>-static-sites.tar.gz` and `candidate.json` into a draft. Publish only after all digests match. Verify the immutable prerelease and its `walletcore-<version>` tag.
 2. Publish the exact Maven files, verify anonymous readback and repeat the consumer checks. Check the public ZIP against the manifest and run the native demo against the package commit.
 3. Once both install paths pass, tag that SwiftPM commit. Resolve the exact version in a fresh external package and preserve the matching Identity revision under `mobile-wallet/<version>`.
-4. Coordinate the API rollout separately. [Image assembly](../../docs/mobile-sdk-api/versions.py) restores alpha01 and every retained alpha bundle alongside the unversioned roots. Check both new and historical URLs, declarations, deep links, assets, redirects and unversioned routes before sharing the guides. Recheck stable selection and exact availability after maintenance or the next stable release.
+4. Coordinate the [API rollout](#preserve-published-api-references) separately. Check new and historical URLs, declarations, deep links, assets, redirects and unversioned routes before sharing the guides.
 
 If an upload stops, record the last confirmed step and inspect both destinations. Retry publication with the same preparation run and digest. The publisher can resume a matching draft or reuse a verified immutable release. Only missing files with unchanged indexes and matching existing bytes can resume. Stop for unexpected tags, changed assets or a different distribution base. A new preparation attempt needs a new review. Never replace published files. Choose a new version for a changed public build.
+
+An [interrupted GitHub upload](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset) can reserve a filename. On the same approved, unpublished draft, a retry rechecks the asset ID and removes only an expected zero-byte `starter` without a digest. It verifies removal before uploading the approved file. Never use `--clobber`.
+
+## Check Maven resolution
+
+The candidate records what an existing Gradle consumer resolves for `id.walt.protocols:waltid-openid4vc-wallet-jvm` with `1.3.0` and `1.+` independently. Publication refreshes both selections before the first write and after anonymous readback. A difference from `mobile-record/evidence/maven-selection.txt` stops the workflow. Retain the `maven-selections-<attempt>` reports with the release record.
+
+After repository maintenance or the next stable release, repeat the check from the Identity root with JDK 21 and compare with the retained reports.
+
+```sh
+./gradlew -p scripts/mobile-wallet/qualification --refresh-dependencies checkMavenSelection
+```
+
+The exact pin must stay fixed. Account for any change to the dynamic selection with an intentional stable release. Investigate an indexed alpha immediately. Recheck the exact SDK installation and COSE dependency too.
+
+## Preserve published API references
+
+[Image assembly](../../docs/mobile-sdk-api/versions.py) restores alpha01 and each checksummed WalletCore release bundle alongside the unversioned roots. Before changing any stable tags, [Promote](../../.github/workflows/promote.yml) fetches that inventory again under the shared release lock. It checks every retained Kotlin and Swift file in both Linux architectures and passes the verified image digest through to production.
+
+If a new SDK ships after staging, keep the current sites live. Refresh the staged docs image from the same stack sources with all retained releases and repeat the check before promotion. For a separate docs rollout, run this check with authenticated GitHub CLI and Docker access, then deploy that exact digest under the release lock.
+
+```sh
+python3 docs/mobile-sdk-api/versions.py --verify-image "waltid/waltid-sdk-docs@${DIGEST:?}"
+```
+
+Maintenance workflows must enforce the same check or leave both the live SDK docs deployment and its `stable` and `latest` tags untouched. Before sharing guides, rehearse staging the previous image, rolling out the new SDK references and confirming that promotion rejects the older image.
