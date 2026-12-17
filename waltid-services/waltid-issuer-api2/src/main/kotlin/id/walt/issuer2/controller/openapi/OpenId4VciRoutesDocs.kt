@@ -195,6 +195,7 @@ object OpenId4VciRoutesDocs {
                 required = listOf("redirect_uri")
                 additionalProperties = StringSchema()
             }) {
+                required = true
                 description = "Form-encoded authorization parameters. Every pushed request must include a nonblank redirect_uri, " +
                         "even if the client has a registered callback. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
                 example("S256 PKCE authorization") { value = pkceAuthorizationExample.mapValues { it.value.single() } }

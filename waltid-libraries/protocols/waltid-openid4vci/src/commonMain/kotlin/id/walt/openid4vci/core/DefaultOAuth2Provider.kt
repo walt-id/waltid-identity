@@ -313,8 +313,8 @@ class DefaultOAuth2Provider(
 
     // FAPI 2.0 §5.3.2.2 requires the client to include redirect_uri at PAR.
     private fun validateParRedirectUri(parameters: Map<String, List<String>>): OAuthError? =
-        if (parameters["redirect_uri"].orEmpty().none { it.isNotBlank() }) {
-            OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Missing redirect_uri")
+        if (parameters["redirect_uri"]?.singleOrNull().isNullOrBlank()) {
+            OAuthError(OAuthErrorCodes.INVALID_REQUEST, "PAR requires exactly one nonblank redirect_uri")
         } else null
 
     private suspend fun bindAuthorizationRequestToDPoP(

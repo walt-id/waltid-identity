@@ -33,9 +33,10 @@ class Issuer2ParOpenApiTest {
         val response = client.get("/api.json")
         assertEquals(200, response.status.value)
         val spec = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-        val form = spec.getValue("paths").jsonObject.getValue("/par").jsonObject
+        val requestBody = spec.getValue("paths").jsonObject.getValue("/par").jsonObject
             .getValue("post").jsonObject.getValue("requestBody").jsonObject
-            .getValue("content").jsonObject.getValue("application/x-www-form-urlencoded").jsonObject
+        assertEquals(JsonPrimitive(true), requestBody["required"])
+        val form = requestBody.getValue("content").jsonObject.getValue("application/x-www-form-urlencoded").jsonObject
         val rawSchema = form.getValue("schema").jsonObject
         val reference = rawSchema["\$ref"]?.jsonPrimitive?.content?.substringAfterLast('/')
         val schema = reference?.let {

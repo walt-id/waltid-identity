@@ -801,6 +801,10 @@ class ProviderPushedAuthorizationFlowTest {
         val registered = assertIs<AuthorizationRequestResult.Success>(
             DefaultAuthorizationRequestValidator().validate(parameters),
         ).request.toDefaultAuthorizationRequest().copy(redirectUri = null)
+        var saves = 0
+        val repository = object : PARRepository by InMemoryPARRepository() {
+            override suspend fun save(record: PARRecord) { saves++ }
+        }
         val provider = buildOAuth2Provider(createTestConfig(
             authorizationRequestValidator = AuthorizationRequestValidator { submitted ->
                 AuthorizationRequestResult.Success(registered.copy(
@@ -808,28 +812,23 @@ class ProviderPushedAuthorizationFlowTest {
                     requestForm = submitted,
                 ))
             },
-        ))
+        ).copy(pushedAuthorizationConfig = PushedAuthorizationConfig(repository)))
 
-        for (request in listOf(parameters - "redirect_uri", parameters + ("redirect_uri" to listOf(" ")))) {
-            val failure = assertIs<AuthorizationRequestResult.Failure>(provider.createPushedAuthorizationRequest(request))
+        val callback = parameters.getValue("redirect_uri").single()
+        val invalidForms = listOf(
+            parameters - "redirect_uri",
+            parameters + ("redirect_uri" to listOf(" ")),
+            parameters + ("redirect_uri" to listOf(callback, callback)),
+        )
+        for (form in invalidForms) {
+            val failure = assertIs<AuthorizationRequestResult.Failure>(provider.createPushedAuthorizationRequest(form))
             assertEquals(OAuthErrorCodes.INVALID_REQUEST, failure.error.error)
-        }
-    }
 
-    @Test
-    fun `PAR response rejects a directly validated request without a callback before saving`() = runTest {
-        var saves = 0
-        val repository = object : PARRepository by InMemoryPARRepository() {
-            override suspend fun save(record: PARRecord) { saves++ }
+            val direct = assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(form))
+            val response = assertIs<PushedAuthorizationResponseResult.Failure>(provider.createPushedAuthorizationResponse(direct.request))
+            assertEquals(OAuthErrorCodes.INVALID_REQUEST, response.error.error)
+            assertEquals(0, saves)
         }
-        val provider = buildParProvider(repository)
-        val request = assertIs<AuthorizationRequestResult.Success>(
-            provider.createAuthorizationRequest(validPushedParameters() - "redirect_uri"),
-        ).request
-
-        val failure = assertIs<PushedAuthorizationResponseResult.Failure>(provider.createPushedAuthorizationResponse(request))
-        assertEquals(OAuthErrorCodes.INVALID_REQUEST, failure.error.error)
-        assertEquals(0, saves)
     }
 
     private fun buildParProvider(
