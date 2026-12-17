@@ -17,7 +17,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
-import io.ktor.http.headersOf
+import io.ktor.http.headers
 import id.walt.credentials.CredentialParser
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
@@ -199,13 +199,13 @@ class WalletRegistrationExpiryTest {
 
     @Test
     fun heldUrlAndDcApiPreviewsRejectRefreshedRevokedStatus(): Unit = runBlocking {
-        for (dcApi in listOf(false, true)) {
+        for (cacheControl in listOf(null, "no-store", "no-cache, max-age=3600", "max-age=0")) for (dcApi in listOf(false, true)) {
             val fixture = fixture()
             val registrar = registrationFixture()
             val encoded = requireNotNull(registrar.key.capabilities.publicKeyExporter)
                 .exportPublicKey(KeyEncodingFormat.JWK) as EncodedKey.Jwk
             val issuer = JWKKey.importJWK(encoded.data.toByteArray().decodeToString()).getOrThrow()
-            val statusDeadline = Instant.fromEpochSeconds((Clock.System.now() + 4.seconds).epochSeconds)
+            val statusDeadline = Instant.fromEpochSeconds((Clock.System.now() + (if (cacheControl == null) 4.seconds else 60.seconds)).epochSeconds)
             suspend fun statusToken(value: Byte, expiresAt: Instant) = CompactJws.sign(buildJsonObject {
                 put("sub", "https://registrar.example/status")
                 put("iat", Clock.System.now().epochSeconds - 60)
@@ -216,7 +216,10 @@ class WalletRegistrationExpiryTest {
                 buildJsonObject { put("typ", "statuslist+jwt") })
             var body = statusToken(0, statusDeadline)
             val http = HttpClient(MockEngine {
-                respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
+                respond(body, headers = headers {
+                    append(HttpHeaders.ContentType, "application/statuslist+jwt")
+                    cacheControl?.let { append(HttpHeaders.CacheControl, it) }
+                })
             })
             try {
                 val (signed, trust) = request(dcApi, Clock.System.now() + 60.seconds,
@@ -228,7 +231,7 @@ class WalletRegistrationExpiryTest {
                     val preview = WalletPresentationHandler.previewDcApiPresentation(fixture.wallet,
                         PreviewDcApiPresentationRequest("openid4vp-v1-signed", buildJsonObject { put("request", signed) }, origin),
                         transactionDataTypeRegistry = registry, clientIdTrustConfiguration = trust)
-                    awaitExpiry(statusDeadline)
+                    if (cacheControl == null) awaitExpiry(statusDeadline)
                     body = statusToken(1, Clock.System.now() + 60.seconds)
                     assertFailsWith<IllegalArgumentException> {
                         WalletPresentationHandler.submitDcApiPresentation(fixture.wallet,
@@ -240,7 +243,7 @@ class WalletRegistrationExpiryTest {
                         executionKey = { fixture.keys.first() }, onEvent = {}, transactionDataTypeRegistry = registry,
                         resolveAuthorizationRequest = { AuthorizationRequestResolver.resolveInlineRequestObject(signed, trust) },
                     ))
-                    awaitExpiry(statusDeadline)
+                    if (cacheControl == null) awaitExpiry(statusDeadline)
                     body = statusToken(1, Clock.System.now() + 60.seconds)
                     assertFailsWith<IllegalArgumentException> {
                         WalletPresentationHandler.submitPresentation(fixture.wallet,
