@@ -22,14 +22,22 @@
 
 Kotlin/JVM library for loading trust lists and resolving certificates, certificate chains, and provider identifiers against a normalized trust model.
 
-Supported inputs:
+URL imports, refreshes and content uploads accept the same five document forms. Use the URL of the individual list.
+The loader selects the parser from the body, even when the URL has no file extension or the HTTP media type is missing
+or misleading. It accepts a leading UTF-8 byte order mark.
 
-- ETSI TS 119 612 Trust List and List of Trusted Lists XML
-- ETSI TS 119 602 V1.1.1 JSON, validated against the ETSI Annex A.1 schema
-- ETSI TS 119 602 V1.1.1 XML, validated against the ETSI Annex A.2.1 XSD
-- TS 119 602 JSON in a compact-JWS envelope
+| Response body | How the registry processes it |
+|---|---|
+| ETSI TS 119 612 national trust list XML | Reads `TrustServiceStatusList` and imports providers, services and identities |
+| ETSI TS 119 612 List of Trusted Lists (LoTL) XML | Identifies the LoTL by `TSLType` and counts pointers without following them |
+| ETSI TS 119 602 V1.1.1 LoTE XML | Validates `ListOfTrustedEntities` against the Annex A.2.1 XSD |
+| ETSI TS 119 602 V1.1.1 LoTE JSON | Validates the Annex A.1 schema and requires an explicit policy permitting unsigned data |
+| Compact JWS (often served as `.jwt`) | Applies the signature policy to the original token and validates the embedded LoTE JSON against the same schema |
 
-Other JSON/XML shapes are rejected.
+Both TS 119 612 forms require `SchemeInformation` with a `TSLVersionIdentifier` even when signature checks are disabled.
+XML inputs support enveloped XMLDSig. Compact JWS verification supports `ES256`, `ES384` and `ES512` with an `x5c`
+certificate chain. A directory index, HTML page, certificate bundle, detached signature, JWS JSON serialization,
+encrypted token or archive cannot be imported as a list.
 
 For an Annex D JSON PID provider list, save the registry's returned `entityId` for provider lookup.
 The registry scopes it to the source and uses a single recognized registration identifier in
@@ -108,16 +116,16 @@ val registry = DefaultTrustRegistryService(InMemoryTrustStore())
 The signer certificate is configured independently; the certificate embedded in `x5c` is not trusted by itself.
 
 ```kotlin
-val result = registry.loadSourceFromContent(
+val result = registry.loadSourceFromUrl(
     sourceId = "wallet-providers",
-    content = signedLoteJws,
+    url = "https://example.org/wallet-providers.jwt",
     options = SourceLoadOptions(
         acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED,
         trustedSignerCertificates = listOf(trustedSignerCertificatePem)
     )
 )
 
-check(result.success) { result.error }
+check(result.success) { result.error.orEmpty() }
 check(result.assurance?.authenticityState == AuthenticityState.AUTHENTICATED)
 ```
 
@@ -134,7 +142,7 @@ val result = registry.loadSourceFromUrl(
     )
 )
 
-check(result.success) { result.error }
+check(result.success) { result.error.orEmpty() }
 check(result.assurance?.authenticityState == AuthenticityState.INTEGRITY_VERIFIED)
 ```
 
@@ -143,10 +151,11 @@ For `AUTHENTICATED`, use `REQUIRE_AUTHENTICATED` and configure independently tru
 The parser distinguishes a national trust list from the EU List of Trusted Lists (LoTL):
 
 ```kotlin
-check(result.format == TrustListFormat.ETSI_TS_119_612_TRUST_LIST_XML)
+val source = registry.listSources().first { it.sourceId == "at-tsl" }
+check(source.format == TrustListFormat.ETSI_TS_119_612_TRUST_LIST_XML)
 ```
 
-For the EU LoTL, `result.format` is `ETSI_TS_119_612_LIST_OF_TRUST_LISTS_XML` and
+For the EU LoTL, `source.format` is `ETSI_TS_119_612_LIST_OF_TRUST_LISTS_XML` and
 `result.pointersLoaded` reports the number of `OtherTSLPointer` entries. The library does not automatically fetch the
 member-state lists referenced by those pointers; register and load each required national list explicitly.
 
@@ -163,7 +172,7 @@ val result = registry.loadSourceFromContent(
     )
 )
 
-check(result.success) { result.error }
+check(result.success) { result.error.orEmpty() }
 check(result.assurance?.signatureStatus == SignatureStatus.NOT_PRESENT)
 ```
 
@@ -187,7 +196,7 @@ Certificate-chain resolution can build a path from a presented leaf to a registr
 ## Source lifecycle
 
 ```text
-fetch → detect format → verify envelope/signature → parse
+fetch → process compact JWS if present → identify document → verify XML signature if applicable → parse
       → apply acceptance policy → atomically activate → resolve
 ```
 

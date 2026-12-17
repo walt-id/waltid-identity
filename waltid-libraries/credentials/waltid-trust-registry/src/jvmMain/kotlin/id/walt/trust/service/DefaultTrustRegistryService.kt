@@ -3,6 +3,7 @@ package id.walt.trust.service
 import id.walt.trust.fetcher.SourceFetcher
 import id.walt.trust.fetcher.SourceFormat
 import id.walt.trust.model.*
+import id.walt.trust.parser.TrustListXml
 import id.walt.trust.parser.lote.LoteJsonParser
 import id.walt.trust.parser.lote.LoteXmlParseConfig
 import id.walt.trust.parser.lote.LoteXmlParser
@@ -422,12 +423,13 @@ class DefaultTrustRegistryService(
         options: SourceLoadOptions,
         registerForRefresh: Boolean = false
     ): RefreshResult {
-        val signedEnvelope = CompactJwsValidator.isCompactJws(content)
+        val document = content.removePrefix("\uFEFF")
+        val signedEnvelope = CompactJwsValidator.isCompactJws(document)
         val verifySignatures = options.acceptancePolicy != SourceAcceptancePolicy.ALLOW_UNVERIFIED
         val envelope = try {
             when {
                 !signedEnvelope -> SourceEnvelope(
-                    content,
+                    document,
                     SourceAssurance(
                         signatureStatus = SignatureStatus.NOT_PRESENT,
                         signerTrust = SignerTrust.NOT_APPLICABLE,
@@ -439,7 +441,7 @@ class DefaultTrustRegistryService(
                     val requireTrustedSigner =
                         options.acceptancePolicy == SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                     val validation = CompactJwsValidator.validate(
-                        content,
+                        document,
                         options.trustedSignerCertificates,
                         requireTrustedSigner = requireTrustedSigner
                     )
@@ -463,7 +465,7 @@ class DefaultTrustRegistryService(
                     )
                 }
                 else -> SourceEnvelope(
-                    content = CompactJwsValidator.decodePayloadWithoutValidation(content),
+                    content = CompactJwsValidator.decodePayloadWithoutValidation(document),
                     assurance = SourceAssurance(
                         signatureStatus = SignatureStatus.NOT_CHECKED,
                         signerTrust = SignerTrust.NOT_EVALUATED,
@@ -494,11 +496,10 @@ class DefaultTrustRegistryService(
         return try {
             val sourceContent = envelope.content
             val format = SourceFetcher.detectFormat(null, sourceContent)
-            val plainXml = !signedEnvelope && format == SourceFormat.XML
+            val xml = if (!signedEnvelope && format == SourceFormat.XML) TrustListXml(sourceContent) else null
 
             val parsed = when {
-                // Detect if it's TSL (TrustServiceStatusList) or LoTE
-                plainXml && (sourceContent.contains("TrustServiceStatusList") || sourceContent.contains("TrustServiceProviderList")) -> {
+                xml?.root?.localName == "TrustServiceStatusList" -> {
                     log.info { "Parsing TSL XML for source: $sourceId (policy=${options.acceptancePolicy})" }
                     val requireTrustedSigner = options.acceptancePolicy == SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                     val config = id.walt.trust.parser.tsl.TslParseConfig(
@@ -513,18 +514,15 @@ class DefaultTrustRegistryService(
                             SourceAcceptancePolicy.REQUIRE_VALID_SIGNATURE
                         )
                     )
-                    val result = TslXmlParser.parse(sourceContent, sourceId, sourceUrl, config)
+                    val result = TslXmlParser.parse(xml, sourceId, sourceUrl, config)
                     ParsedContent(result.source, result.entities, result.services, result.identities)
                 }
 
-                plainXml && (sourceContent.contains("ListOfTrustedEntities") || sourceContent.contains("TrustedEntity")) -> {
+                xml?.root?.localName == "ListOfTrustedEntities" -> {
                     log.info { "Parsing LoTE XML for source: $sourceId" }
-                    require(LoteXmlParser.isNormative(sourceContent)) {
-                        "Expected the ETSI TS 119 602 Annex A.2.1 XML binding"
-                    }
                     val requireTrustedSigner = options.acceptancePolicy == SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                     val result = LoteXmlParser.parse(
-                        sourceContent, sourceId, sourceUrl,
+                        xml, sourceId, sourceUrl,
                         LoteXmlParseConfig(
                             validateSignature = verifySignatures,
                             signatureConfig = SignatureValidationConfig(
