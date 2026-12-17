@@ -56,7 +56,13 @@ class IssuanceNotificationService(private val loadSession: suspend (String) -> I
             throw ex
         } catch (ex: Exception) {
             // Session state may already be committed. Preserve the protocol result and surface enqueue failures.
-            logger.error { "Failed to publish issuance event (requestId=$requestId, sessionId=${session?.sessionId}, event=$event, error=${ex::class.simpleName})" }
+            // Never log the session ID: it is the live credential offer reference.
+            val loggableRequestId = requestId.takeUnless { it == session?.sessionId }
+            logger.error {
+                "Failed to publish issuance event (" +
+                    (loggableRequestId?.let { "requestId=$it, " } ?: "") +
+                    "event=$event, error=${ex::class.simpleName})"
+            }
         }
     }
 

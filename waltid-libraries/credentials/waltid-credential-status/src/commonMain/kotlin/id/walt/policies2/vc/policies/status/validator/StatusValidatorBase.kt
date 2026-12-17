@@ -9,21 +9,24 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.status.requireMsoProfile
 import id.walt.policies2.vc.policies.status.model.IETFStatusContent
+import id.walt.credentials.formats.SdJwtCredential
+import id.walt.credentials.status.StatusListRepresentation
+import id.walt.credentials.status.StatusProtocol
 import id.walt.policies2.vc.policies.status.CredentialFetcher
 import id.walt.policies2.vc.policies.status.StatusListContent
-import id.walt.policies2.vc.policies.status.runStatusCheck
+import id.walt.policies2.vc.policies.status.model.IETFEntry
 import id.walt.policies2.vc.policies.status.model.StatusContent
+import id.walt.policies2.vc.policies.status.model.StatusEntry
 import id.walt.policies2.vc.policies.status.model.StatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.StatusRetrievalError
 import id.walt.policies2.vc.policies.status.model.StatusVerificationError
-import id.walt.policies2.vc.policies.status.model.IETFEntry
 import id.walt.policies2.vc.policies.status.reader.StatusValueReader
+import id.walt.policies2.vc.policies.status.runStatusCheck
+import id.walt.policies2.vc.policies.status.signature.PidRevocationServiceAuthorizer
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlin.time.Clock
-import id.walt.credentials.status.StatusProtocol
-import id.walt.policies2.vc.policies.status.model.StatusEntry
 import kotlin.time.Instant
 
 abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : StatusPolicyAttribute>(
@@ -84,13 +87,22 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         val effectiveProfile = profile ?: StatusProtocol.ISO_MSO_STATUS_LIST.takeIf {
             referencedCredential is MdocsCredential && entry is IETFEntry
         }
-        val statusListContent = suppliedContent ?: (if (effectiveProfile == null) fetcher.fetch(entry.uri)
-            else fetcher.fetch(entry.uri, effectiveProfile)).getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
+        val requiresJwt = entry is IETFEntry && (referencedCredential is SdJwtCredential ||
+            signerAuthorizer is PidRevocationServiceAuthorizer && referencedCredential !is MdocsCredential)
+        val statusListContent = suppliedContent ?: when {
+            requiresJwt -> fetcher.fetch(entry.uri, StatusListRepresentation.TOKEN_JWT)
+            effectiveProfile != null -> fetcher.fetch(entry.uri, effectiveProfile)
+            else -> fetcher.fetch(entry.uri)
+        }.getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
 
         // A freshly served list may become valid during retrieval. Check at full precision after fetching it.
         val evaluatedAt = now()
         if (effectiveProfile == StatusProtocol.ISO_MSO_STATUS_LIST) requireMsoProfile(statusListContent)
 
+        if (requiresJwt && statusListContent !is StatusListContent.Text) {
+            throw CredentialStatusException(CheckFailure.Reason.UNSUPPORTED_PROOF,
+                StatusVerificationError("The credential profile requires a JWT status list"))
+        }
         val verified = signatureVerifier?.let { verifier ->
             requireNotNull(referencedCredential) { "Referenced credential is required for status-list signer authorization" }
             authenticateStatusList(verifier, statusListContent, referencedCredential, entry, signerAuthorizer, evaluatedAt, effectiveProfile)
