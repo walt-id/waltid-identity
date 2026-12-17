@@ -59,6 +59,9 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.stores.SqlDelightCredentialStore
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import io.ktor.http.URLBuilder
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -84,6 +87,28 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MobileWalletFactoryTest {
+    @Test
+    fun stalledProfileSourceDoesNotBlockWalletCreationOrSigningIdentity() = runTest {
+        database().use { database ->
+            val requested = CompletableDeferred<Unit>()
+            val profiles = CompletableDeferred<List<MobileWalletTransactionDataProfile>>()
+            val config = MobileWalletConfig(transactionDataProfilesLoader = {
+                requested.complete(Unit)
+                profiles.await()
+            })
+            val wallet = wallet(config, database, FakePlatformManagedKeyProvider())
+            assertTrue(!requested.isCompleted)
+            assertIs<SigningIdentityOperationResult.Active>(wallet.signingIdentity.initialize())
+            assertTrue(!requested.isCompleted)
+            val preview = launch { wallet.previewPresentation("openid4vp://authorize") }
+            requested.await()
+            assertTrue(!profiles.isCompleted)
+            preview.cancelAndJoin()
+            wallet.close()
+        }
+    }
+
+
     @Test
     fun factoryClosesItsDriverOnceAndReopensOnlyToDelete() = runTest {
         database().use { database ->
