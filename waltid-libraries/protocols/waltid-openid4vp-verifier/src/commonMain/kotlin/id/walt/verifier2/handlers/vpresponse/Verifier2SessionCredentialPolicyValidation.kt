@@ -138,7 +138,8 @@ object Verifier2SessionCredentialPolicyValidation {
                 is Error -> throw cause
                 is WebhookPolicyException -> listOf("reason", "message", "error").firstNotNullOfOrNull { field ->
                     val value = (denial as? JsonObject)?.get(field) as? JsonPrimitive
-                    value?.takeIf { it.isString && it.content.isNotBlank() }?.content?.take(MAX_STORED_JSON_TEXT)
+                    value?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                        ?.take(MAX_STORED_JSON_TEXT)?.trimEnd { it.isHighSurrogate() }
                 } ?: genericError
                 is ExpirationDatePolicyException -> "Credential has expired"
                 is NotBeforePolicyException -> "Credential is not yet valid"

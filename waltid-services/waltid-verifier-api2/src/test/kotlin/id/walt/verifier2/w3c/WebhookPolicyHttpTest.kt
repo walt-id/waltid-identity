@@ -18,7 +18,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class WebhookPolicyHttpTest {
-    private data class Reply(val status: Int, val body: String, val error: String?)
+    private data class Reply(
+        val status: Int,
+        val body: String,
+        val error: String?,
+        val expectedBody: String? = body,
+    )
 
     @Test
     fun providerRecoversCustomSessionIdsFromFixedEndpoint() {
@@ -53,13 +58,24 @@ class WebhookPolicyHttpTest {
     @Test
     fun fixedPolicyEndpointReceivesSessionIdAndReportsJsonDenialsToCallback() {
         val genericError = "Credential did not pass the 'webhook' policy"
+        val prefix = "a".repeat(1023)
+        val exact = "b".repeat(1022) + "🧭"
+        val descriptor = """{"type":"string","length":1026,"truncated":true,"prefix":"$prefix"}"""
         val replies = listOf(
             Reply(200, """{"decision":"denied"}""", null),
             Reply(403, """{"reason":"pending","message":"needs review","error":"later","details":{"ref":7}}""", "pending"),
             Reply(409, """{"reason":" ","message":"needs review","error":"later"}""", "needs review"),
             Reply(422, """{"reason":17,"message":null,"error":"invalid"}""", "invalid"),
             Reply(403, """["denied",{"ref":7}]""", genericError),
-            Reply(503, "unreadable upstream response", genericError),
+            Reply(503, "unreadable upstream response", genericError, expectedBody = null),
+            Reply(
+                403, """{"reason":"${prefix}🧭!"}""", prefix,
+                expectedBody = """{"reason":$descriptor}""",
+            ),
+            Reply(
+                403, """{"reason":"pending","details":{"note":"${prefix}🧭!","label":"$exact"}}""", "pending",
+                expectedBody = """{"reason":"pending","details":{"note":$descriptor,"label":"$exact"}}""",
+            ),
         )
         val pending = ConcurrentLinkedQueue(replies)
         val requests = ConcurrentLinkedQueue<Pair<List<String>?, String>>()
@@ -76,8 +92,8 @@ class WebhookPolicyHttpTest {
             }
             val policy = WebhookPolicy(url)
             val policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(policy)))
-            runW3cPolicyHttpCases(replies.map { reply ->
-                W3cPolicyHttpCase("HTTP ${reply.status}: ${reply.error}", reply.error == null, policies) { public ->
+            runW3cPolicyHttpCases(replies.mapIndexed { index, reply ->
+                W3cPolicyHttpCase("HTTP ${reply.status} response ${index + 1}", reply.error == null, policies) { public ->
                     val (ids, credential) = requests.remove()
                     assertEquals(listOf(public.id), ids)
                     assertNotNull(Json.decodeFromString<DigitalCredential>(credential).signed)
@@ -87,7 +103,7 @@ class WebhookPolicyHttpTest {
                     val entry = notified.policyResults!!.vcPolicies.single { it.policy is WebhookPolicy }
                     assertEquals(reply.error == null, entry.success)
                     assertEquals(reply.error, entry.error)
-                    val expected = if (reply.status == 503) null else Json.parseToJsonElement(reply.body)
+                    val expected = reply.expectedBody?.let(Json::parseToJsonElement)
                     assertEquals(expected, entry.result)
                     if (!entry.success) {
                         val violation = (notified.failure as SessionFailure.VcPolicyViolations).violations.single()
