@@ -1203,7 +1203,11 @@ The launcher uses Java 21, Maven (when building the suite jar), Docker with Mong
 6.0.28, Caddy, OpenSSL, keytool, unzip, jq, Python 3 and the runner's Playwright
 Chromium installation. It binds the suite, its TLS proxy, OSS issuer2 and a
 synthetic upstream login provider to loopback. The upstream provider registers
-the issuer callback and supports both consent and cancellation.
+the issuer callback and supports both consent and cancellation. Each approved
+login gets a single-use code. Issuer2 trusts the fixture's public signing keys
+for ID tokens issued to `issuer-api`. The fixture echoes the login nonce when
+present. Each plan has a distinct suite alias. Both wallet client IDs for the
+plan are registered with Issuer2 for that alias's exact PAR error callback.
 
 The OIDF plan `oid4vci-1_0-issuer-haip-test-plan` takes two selectors,
 `credential_format` and `vci_authorization_code_flow_variant`. The runner creates

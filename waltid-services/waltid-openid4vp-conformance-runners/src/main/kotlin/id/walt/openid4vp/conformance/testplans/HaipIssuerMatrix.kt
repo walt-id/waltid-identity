@@ -23,6 +23,31 @@ internal object HaipIssuerMatrix {
         IssuerVariantMatrix.haip().distinctBy { it.testPlanCreationVariant() },
         listOf("jwt", "attestation"),
     )
+    // The suite derives its callback from the plan alias. Each plan exercises two wallet clients.
+    internal class Registration(index: Int) {
+        val alias = "haip-registered-callback-$index"
+        val callback = "https://localhost:8443/test/a/$alias/callback"
+        val clients = mapOf("client" to "haip-registered-client-$index", "client2" to "haip-registered-second-client-$index")
+
+        fun configure(base: JsonObject) = buildJsonObject {
+            base.forEach { (name, value) -> put(name, value) }
+            put("alias", alias)
+            for ((key, id) in clients) {
+                putJsonObject(key) {
+                    base.getValue(key).jsonObject.forEach { (name, value) -> put(name, value) }
+                    put("client_id", id)
+                }
+            }
+        }
+    }
+
+    val registrations = variants.indices.map(::Registration)
+    val registeredCallbacks = buildJsonObject {
+        for (registration in registrations) {
+            for (id in registration.clients.values) put(id, registration.callback)
+        }
+    }
+
     private val json = Json { prettyPrint = true; encodeDefaults = true }
 
     @Serializable
@@ -132,7 +157,7 @@ internal object HaipIssuerMatrix {
                 Report(variant.credentialFormat, variant.authorizationCodeFlowVariant, proof)).also { it.save() }
         }
         IssuerInterface(issuerUrl.substringBeforeLast('/')).use { issuer ->
-            plans.zip(variants).forEach { (plan, variant) ->
+            plans.zip(variants).forEachIndexed { index, (plan, variant) ->
                 try {
                     val id = configurationId(variant)
                     requireIssuerConfigurationPreflight(preflightIssuerConfigurations(metadata, listOf(variant)) { id })
@@ -143,7 +168,7 @@ internal object HaipIssuerMatrix {
                     val profile = issuer.listProfiles().single { it.credentialConfigurationId == id }
                     require(profile.profileId == config.credentialProfileId)
                     val created = suite.createTestPlan(suite.createTestPlanUrlWithConfig(config.testPlanCreationUrl),
-                        config.testPlanCreationConfiguration, root.toString())
+                        registrations[index].configure(config.testPlanCreationConfiguration), root.toString())
                     plan.runner = IssuerTestPlanRunner(config, suite, issuer)
                     plan.report = plan.report.withInventory(created.id, inventory(created.modules), batchRequired)
                 } catch (e: CancellationException) {

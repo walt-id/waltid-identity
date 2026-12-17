@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -42,6 +43,7 @@ class LocalHaipIssuerTest {
         Files.write(run.resolve("mdoc.crl"), pki.crl)
         val serviceConfig = Files.readString(fixtures.resolve("issuer-service-key-attestation.conf"))
         Files.writeString(run.resolve("service.conf"), serviceConfig +
+            "\nregisteredParErrorCallbacks = ${HaipIssuerMatrix.registeredCallbacks}\n" +
             "\ncrlDistribution.points = [{name = mdoc.crl, trustedCaCertificatePem = \"\"\"${pki.trustAnchorPem}\"\"\", " +
             "sourceFile = \"${run.resolve("mdoc.crl")}\"}]\n")
         LocalOAuthIdentityProvider("$base/openid4vci/external/oauth/callback").use { idp ->
@@ -51,6 +53,10 @@ class LocalHaipIssuerTest {
                 accessTokenUrl = "${idp.baseUrl}/token"
                 clientId = "issuer-api"
                 clientSecret = "local-test"
+                idTokenTrust {
+                    issuer = "${idp.trust.issuer}"
+                    jwks = ${JsonPrimitive(idp.trust.jwks)}
+                }
             """.trimIndent())
             Files.writeString(run.resolve("web.conf"), "webHost = \"127.0.0.1\"\nwebPort = 7005\n")
             val process = ProcessBuilder(

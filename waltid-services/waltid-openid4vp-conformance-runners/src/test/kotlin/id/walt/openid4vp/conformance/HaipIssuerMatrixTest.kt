@@ -20,6 +20,24 @@ class HaipIssuerMatrixTest {
         requireNotNull(javaClass.getResource("/issuer2/$name.conf")).readText()).resolve()
 
     @Test
+    fun eachPlanRegistersBothWalletClientsAtItsOwnSuiteCallback() {
+        val base = Json.parseToJsonElement("""{"client":{"jwks":"first"},"client2":{"jwks":"second"}}""").jsonObject
+        val callbacks = HaipIssuerMatrix.registeredCallbacks
+        assertEquals(16, callbacks.size)
+        assertEquals(8, callbacks.values.distinct().size)
+        for (registration in HaipIssuerMatrix.registrations) {
+            val plan = registration.configure(base)
+            val alias = plan.getValue("alias").jsonPrimitive.content
+            for (key in listOf("client", "client2")) {
+                val client = plan.getValue(key).jsonObject
+                assertEquals(base.getValue(key).jsonObject["jwks"], client["jwks"])
+                val id = client.getValue("client_id").jsonPrimitive.content
+                assertEquals("https://localhost:8443/test/a/$alias/callback", callbacks.getValue(id).jsonPrimitive.content)
+            }
+        }
+    }
+
+    @Test
     fun unreadableLogsPreserveAdverseVerdictsAndBlockPassesAndSkips() = runBlocking {
         val report = reportWithSkip("oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature")
         for (outcome in listOf("failed", "warning", "review", "passed", "skipped", "blocked")) {

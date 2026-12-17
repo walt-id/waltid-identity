@@ -16,9 +16,13 @@ import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.SignedJWT
 import id.walt.commons.auth.ExternalIdTokenTrust
 import java.util.Date
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** Deterministic external login for issuer tests; authorization codes and PKCE stay with issuer2. */
 class LocalOAuthIdentityProvider(private val registeredCallback: String? = null) : AutoCloseable {
+    private data class Login(val clientId: String, val nonce: String?)
+    private val pendingLogins = ConcurrentHashMap<String, Login>()
     private val port = ServerSocket(0).use { it.localPort }
     val baseUrl = "http://127.0.0.1:$port"
     private val signingKey = RSAKeyGenerator(2048).keyID("test").generate()
@@ -78,21 +82,34 @@ class LocalOAuthIdentityProvider(private val registeredCallback: String? = null)
                 }.buildString())
             }
             post("/authorize") {
-                val state = call.request.queryParameters["state"]
+                val query = call.request.queryParameters
+                val state = query["state"]
+                val clientId = query["client_id"]
                 val decision = call.receiveParameters()["decision"]
-                if (registeredCallback == null || call.request.queryParameters["redirect_uri"] != registeredCallback ||
+                if (registeredCallback == null || query["redirect_uri"] != registeredCallback || clientId.isNullOrBlank() ||
                     state.isNullOrBlank() || decision !in setOf("allow", "deny")) {
                     call.respond(HttpStatusCode.BadRequest)
                     return@post
                 }
                 call.respondRedirect(URLBuilder(registeredCallback).apply {
                     if (decision == "deny") parameters.append("error", "access_denied")
-                    else parameters.append("code", "local-login")
+                    else {
+                        val code = UUID.randomUUID().toString()
+                        pendingLogins[code] = Login(clientId, query["nonce"])
+                        parameters.append("code", code)
+                    }
                     parameters.append("state", state)
                 }.buildString())
             }
             post("/token") {
-                val idToken = issueIdToken()
+                val idToken = if (registeredCallback == null) issueIdToken() else {
+                    val login = call.receiveParameters()["code"]?.let(pendingLogins::remove)
+                    if (login == null) {
+                        call.respond(HttpStatusCode.BadRequest)
+                        return@post
+                    }
+                    issueIdToken(login.clientId, login.nonce)
+                }
                 call.respondText("""{"access_token":"local-idp-token","token_type":"Bearer","id_token":"$idToken"}""",
                     ContentType.Application.Json)
             }
