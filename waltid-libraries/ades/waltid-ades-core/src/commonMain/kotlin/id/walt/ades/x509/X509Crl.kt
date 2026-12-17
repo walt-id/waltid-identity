@@ -69,8 +69,8 @@ class X509Crl(encoded: ByteArray) {
                 scope.children.map { it.tagNumber }.distinct().size != scope.children.size)) return false
         val names = scope?.contextChild(0)?.let { point ->
             val fullName = point.children.singleOrNull()?.takeIf { it.isContext(0) } ?: return false
-            if (fullName.children.isEmpty() || fullName.children.any { !it.isContext(6) || it.constructed }) return false
-            fullName.children
+            if (fullName.children.any { it.isContext(6) && it.constructed }) return false
+            fullName.children.filter { it.isContext(6) }.takeIf { it.isNotEmpty() } ?: return false
         }
         if (certificate.crlDistributionPointReasonsFor(sourceUrl, names)?.containsAll((1..8).toList()) == false) return false
         if (scope == null) return true
