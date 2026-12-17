@@ -179,6 +179,11 @@ jobs:
         with:
           pattern: '*-candidate'
           path: candidate/evidence
+      - *setup-mobile-java
+      - name: Record public stable and dynamic selections for approval
+        run: |
+          ./gradlew -p scripts/mobile-wallet/qualification --refresh-dependencies checkMavenSelection \
+            -Preport="$PWD/candidate/evidence/maven-selection.txt"
       - name: Verify the packages and retain the original indexes and approval record
         run: |
           python3 scripts/mobile-wallet/maven.py preflight candidate --version "$VERSION" --revision "$REVISION"
@@ -235,6 +240,14 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" |
             python3 scripts/mobile-wallet/candidate.py verify
+      - *setup-mobile-java
+      - name: Compare public Maven selections before writing
+        env:
+          PHASE: before
+        run: &compare-maven-selection |
+          ./gradlew -p scripts/mobile-wallet/qualification --refresh-dependencies checkMavenSelection \
+            -Preport="$RUNNER_TEMP/selection-$PHASE.txt"
+          diff -u candidate/evidence/maven-selection.txt "$RUNNER_TEMP/selection-$PHASE.txt"
       - name: Check both destinations before writing
         env:
           VERSION: ${{ steps.verified.outputs.version }}
@@ -267,6 +280,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: python3 scripts/mobile-wallet/swift_release.py binary
       - name: Publish the reviewed Maven files
+        id: maven
         env:
           VERSION: ${{ steps.verified.outputs.version }}
           REVISION: ${{ steps.verified.outputs.revision }}
@@ -279,6 +293,18 @@ jobs:
           VERSION: ${{ steps.verified.outputs.version }}
           REVISION: ${{ steps.verified.outputs.revision }}
         run: python3 scripts/mobile-wallet/maven.py check candidate --version "$VERSION" --revision "$REVISION"
+      - name: Compare public Maven selections after publication
+        # A failed upload or readback may already have changed the public index.
+        if: "!cancelled() && (steps.maven.outcome == 'success' || steps.maven.outcome == 'failure')"
+        env:
+          PHASE: after
+        run: *compare-maven-selection
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.verified.outcome == 'success'
+        with:
+          name: maven-selections-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/selection-*.txt
+          if-no-files-found: warn
 
   mobile-public-install:
     needs: mobile-publish

@@ -45,7 +45,7 @@ def inventory(bundle):
     required = {"build.json", "inventory.sha256", "release-indexes.json", "LICENSE", "NOTICE.md",
                 "apple/WalletCore.zip", "apple/package.bundle", "apple/package.json", "apple/candidate-tests.json",
                 "apple/candidate-linkage.json",
-                "THIRD-PARTY-NOTICE.md", "evidence/android-candidate/debug-runtime.txt",
+                "THIRD-PARTY-NOTICE.md", "evidence/maven-selection.txt", "evidence/android-candidate/debug-runtime.txt",
                 "evidence/android-candidate/release-runtime.txt", "evidence/demo-candidate/previewDebug-runtime.txt",
                 "evidence/demo-candidate/previewRelease-runtime.txt"}
     require(required <= files.keys() and any(key.startswith("LICENSES/") for key in files)

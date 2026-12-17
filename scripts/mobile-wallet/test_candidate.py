@@ -49,6 +49,11 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(publish.count("repositories: waltid-wallet-sdk-ios"), 2)
         self.assertLess(publish.index("maven.py resume"), publish.index("swift_release.py binary"))
         self.assertLess(publish.index("swift_release.py binary"), publish.index("maven.py publish"))
+        self.assertLess(prepare.index("checkMavenSelection"), prepare.index("candidate.py seal"))
+        self.assertLess(publish.index("PHASE: before"), publish.index("swift_release.py binary"))
+        self.assertLess(publish.index("maven.py check"), publish.index("PHASE: after"))
+        self.assertIn('diff -u candidate/evidence/maven-selection.txt "$RUNNER_TEMP/selection-$PHASE.txt"', publish)
+        self.assertIn("run: *compare-maven-selection", publish)
         self.assertIn("needs: [mobile-public-install, swift-public-install]", publish)
         self.assertIn("needs: swift-resolve", publish)
 
@@ -112,7 +117,7 @@ class CandidateTest(unittest.TestCase):
         for name in ("inventory.sha256", "repository/sdk.aar", "release-indexes.json", "LICENSE",
                      "apple/package.bundle", "apple/WalletCore.zip", "apple/WalletSDK-1.4.0-alpha02-static-sites.tar.gz",
                      "apple/candidate-linkage.json",
-                     "NOTICE.md", "THIRD-PARTY-NOTICE.md", "LICENSES/library.txt",
+                     "NOTICE.md", "THIRD-PARTY-NOTICE.md", "LICENSES/library.txt", "evidence/maven-selection.txt",
                      "evidence/android-candidate/debug-runtime.txt", "evidence/android-candidate/release-runtime.txt",
                      "evidence/demo-candidate/previewDebug-runtime.txt", "evidence/demo-candidate/previewRelease-runtime.txt"):
             path = self.bundle / name
@@ -163,7 +168,7 @@ class CandidateTest(unittest.TestCase):
 
     def test_approval_covers_retained_bytes_including_the_original_indexes(self):
         digest = seal(self.bundle, VERSION, SOURCE, WORKFLOW_SHA, 12, 2)
-        for name in ("repository/sdk.aar", "release-indexes.json", "LICENSES/library.txt",
+        for name in ("repository/sdk.aar", "release-indexes.json", "evidence/maven-selection.txt", "LICENSES/library.txt",
                      "apple/WalletCore.zip", "apple/package.bundle", "apple/WalletSDK-1.4.0-alpha02-static-sites.tar.gz",
                      "evidence/android-candidate/debug-runtime.txt", "build.json", "candidate.json"):
             path = self.bundle / name
