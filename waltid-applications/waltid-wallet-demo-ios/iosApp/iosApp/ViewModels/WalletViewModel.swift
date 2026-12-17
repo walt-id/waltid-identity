@@ -1594,6 +1594,24 @@ class WalletViewModel: ObservableObject {
         return IssuanceFailure(code: failure.code, message: "\(opening) \(recovery)", targetFailure: failure.targetFailure)
     }
 
+    private struct DeliveryEvidence {
+        var completed = Set<DeferredIssuanceID>()
+        var saved: [String] = []
+    }
+
+    private func deliveryEvidence(_ owner: IssuanceSessionID?, expected: Set<DeferredIssuanceID>) async throws -> DeliveryEvidence {
+        var evidence = DeliveryEvidence()
+        guard let owner, !expected.isEmpty else { return evidence }
+        do {
+            for result in try await walletClient.deliveryResults(owner) where expected.contains(result.id) {
+                if result.complete && !result.saved.isEmpty { evidence.completed.insert(result.id) }
+                evidence.saved.append(contentsOf: result.saved)
+            }
+        } catch is CancellationError { throw CancellationError() }
+        catch { return evidence }
+        return evidence
+    }
+
     private func completeIssuanceOutcome(
         _ rawOutcome: IssuanceOutcome,
         previousCredentials: [CredentialSummary],
@@ -1602,19 +1620,20 @@ class WalletViewModel: ObservableObject {
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
         let previousReview = signingReview
+        let owner = issuanceSession?.id
         let latest = try await readContinuations(rawOutcome, signingReview: previousReview)
+        let evidence = try await deliveryEvidence(owner, expected: previousReview?.pendingDeliveryIDs ?? [])
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
-        if let collected = previousReview?.collectedDeliveryIDs(in: latest), !collected.isEmpty {
-            deferredCredentials.removeAll { collected.contains($0.id) }
-        }
-        let outcome = rawOutcome.withContinuations(latest, signingReview: previousReview)
+        deferredCredentials.removeAll { evidence.completed.contains($0.id) }
+        let outcome = rawOutcome.withContinuations(latest, signingReview: previousReview,
+            collected: evidence.completed, savedIDs: evidence.saved)
         let issuer = offerPreview?.issuer
         let credentialIDs: [String]
         switch outcome {
         case let .stored(_, issued):
             credentialIDs = issued.map(\.id)
-        case let .deferred(_, issued, deferred):
+        case let .deferred(sessionID, issued, deferred):
             let storedIDs = issued.map(\.id)
             issuanceSession = nil
             offerPreview = nil
@@ -1624,7 +1643,7 @@ class WalletViewModel: ObservableObject {
                 else { result.append(credential) }
             }
             lastReceivedCredentialIDs = storedIDs
-            issuanceReceipt = IssuanceResultSummary(issuer: issuer, pendingIDs: Set(deferred.map(\.id)))
+            issuanceReceipt = IssuanceResultSummary(issuer: issuer, pendingIDs: Set(deferred.map(\.id)), sessionID: sessionID)
             receiveCompleted = false
             if !storedIDs.isEmpty {
                 let refreshed = try await receiptSummaries(storedIDs)
@@ -1648,7 +1667,9 @@ class WalletViewModel: ObservableObject {
             let error = receiveFailure(failure)
             let storedIDs = issued.map(\.id)
             if error.retry == .signing && error.targetFailure == nil {
-                signingReview = previousReview?.withContinuations(latest, signingReview: previousReview)
+                signingReview = previousReview?.withContinuations(latest, signingReview: previousReview,
+                    collected: evidence.completed, savedIDs: evidence.saved)
+                lastReceivedCredentialIDs = storedIDs
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error.message), tab: .receive)
                 return
             }
@@ -1665,7 +1686,7 @@ class WalletViewModel: ObservableObject {
             }
             signingReview = error.retry == .signing ? outcome : nil
             if terminal {
-                issuanceReceipt = IssuanceResultSummary(issuer: issuer, pendingIDs: Set(pending.map(\.id)), problem: error)
+                issuanceReceipt = IssuanceResultSummary(issuer: issuer, pendingIDs: Set(pending.map(\.id)), problem: error, sessionID: owner)
                 issuanceSession = nil
                 offerPreview = nil
                 authorizationRequestURL = nil
@@ -1743,9 +1764,12 @@ class WalletViewModel: ObservableObject {
         let priorReceipt = issuanceReceipt.flatMap { $0.pendingIDs.contains(credential.id) ? $0 : nil }
         let priorIDs = priorReceipt == nil ? [] : lastReceivedCredentialIDs
         func receipt(_ pending: [DeferredCredential], problem: IssuanceFailure? = nil) -> IssuanceResultSummary {
-            IssuanceResultSummary(issuer: priorReceipt?.issuer,
+            let priorProblem = priorReceipt?.problemDeliveryID == credential.id ? nil : priorReceipt?.problem
+            return IssuanceResultSummary(issuer: priorReceipt?.issuer,
                 pendingIDs: (priorReceipt?.pendingIDs ?? []).subtracting([credential.id]).union(pending.map(\.id)),
-                problem: priorReceipt?.problem ?? problem)
+                problem: priorProblem ?? problem,
+                sessionID: priorReceipt?.sessionID ?? retained.retention?.sessionID,
+                problemDeliveryID: priorProblem == nil ? (problem == nil ? nil : credential.id) : priorReceipt?.problemDeliveryID)
         }
         func receivedIDs(_ ids: [String]) -> [String] { (priorIDs + ids).reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
         let request = ReceiveRequest(offerURL: offerUrl.trimmingCharacters(in: .whitespacesAndNewlines), navigationResetKey: receiveNavigationResetKey)
@@ -1753,7 +1777,7 @@ class WalletViewModel: ObservableObject {
         receiveTask = Task {
             do {
                 let result = try await walletClient.resumeDeferredIssuance(credential.id)
-                let latest = try await readContinuations(result)
+                let latest = try await readContinuations(result, resuming: true)
                 let outcome = result.withContinuations(latest, resumingID: credential.id)
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
@@ -1780,7 +1804,8 @@ class WalletViewModel: ObservableObject {
                     lastReceivedCredentialIDs = receivedIDs(credentialIDs)
                     let originalReceipt = receipt([])
                     issuanceReceipt = IssuanceResultSummary(issuer: originalReceipt.issuer, pendingIDs: originalReceipt.pendingIDs,
-                        problem: originalReceipt.problem, detailsError: detailsError)
+                        problem: originalReceipt.problem, detailsError: detailsError,
+                        sessionID: originalReceipt.sessionID, problemDeliveryID: originalReceipt.problemDeliveryID)
                     receiveCompleted = issuanceReceiptComplete
                     if deferredCredentials.isEmpty && !credentialIDs.isEmpty {
                         offerUrl = ""
@@ -1812,8 +1837,12 @@ class WalletViewModel: ObservableObject {
                     let storedIDs = issued.map(\.id)
                     deferredCredentials.removeAll { $0.id == credential.id }
                     deferredCredentials.append(contentsOf: pending)
+                    // An empty failed lookup cannot replace the original owner or authorize a retry.
+                    if pending.isEmpty, let live = latest?.first(where: { $0.id == credential.id }) {
+                        deferredCredentials.append(live)
+                    }
                     lastReceivedCredentialIDs = receivedIDs(storedIDs)
-                    issuanceReceipt = receipt(pending, problem: error)
+                    issuanceReceipt = receipt(pending.isEmpty ? [retained] : pending, problem: error)
                     if !storedIDs.isEmpty {
                         let refreshed = try await receiptSummaries(storedIDs)
                         try Task.checkCancellation()
@@ -1854,8 +1883,8 @@ class WalletViewModel: ObservableObject {
         return rows
     }
 
-    private func readContinuations(_ outcome: IssuanceOutcome, signingReview: IssuanceOutcome? = nil) async throws -> [DeferredCredential]? {
-        guard outcome.hasPendingCredentials || signingReview?.hasPendingCredentials == true else { return nil }
+    private func readContinuations(_ outcome: IssuanceOutcome, signingReview: IssuanceOutcome? = nil, resuming: Bool = false) async throws -> [DeferredCredential]? {
+        guard resuming || outcome.hasPendingCredentials || signingReview?.hasPendingCredentials == true else { return nil }
         do { return try await walletClient.listDeferredIssuance() }
         catch is CancellationError { throw CancellationError() }
         catch { return nil } // A failed read cannot establish that an earlier delivery settled.
@@ -1873,7 +1902,7 @@ class WalletViewModel: ObservableObject {
                 guard isCurrent(request) else { return false }
                 let message = "This review is no longer available."
                 let shownInNewReceipt = issuanceReceipt == nil
-                issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, problem: .init(code: .invalidSession, message: message))
+                issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, problem: .init(code: .invalidSession, message: message), sessionID: owner)
                 setError(message, tab: .receive, shownInNewReceipt: shownInNewReceipt)
                 return false
             }
@@ -1896,7 +1925,7 @@ class WalletViewModel: ObservableObject {
             guard isCurrent(request) else { return false }
             let message = "Could not load the review. Refresh status to try again."
             let shownInNewReceipt = issuanceReceipt == nil
-            issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, detailsError: message, pendingReview: outcome)
+            issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, detailsError: message, pendingReview: outcome, sessionID: owner)
             setError(message, tab: .receive, shownInNewReceipt: shownInNewReceipt)
             return false
         }
@@ -1913,17 +1942,25 @@ class WalletViewModel: ObservableObject {
                     return
                 }
                 let pending = try await walletClient.listDeferredIssuance()
-                let refreshed = try await receiptSummaries(lastReceivedCredentialIDs)
+                let expected = signingReview?.pendingDeliveryIDs ?? issuanceReceipt?.pendingIDs ?? []
+                let evidence = try await deliveryEvidence(issuanceSession?.id ?? issuanceReceipt?.sessionID, expected: expected)
+                var ids = lastReceivedCredentialIDs
+                for id in evidence.saved where !ids.contains(id) { ids.append(id) }
+                let refreshed = try await receiptSummaries(ids)
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
                 credentials = refreshed
+                lastReceivedCredentialIDs = ids
                 deferredCredentials = pending
-                signingReview = signingReview?.withContinuations(pending, signingReview: signingReview)
+                signingReview = signingReview?.withContinuations(pending, signingReview: signingReview,
+                    collected: evidence.completed, savedIDs: evidence.saved)
                 if let receipt = issuanceReceipt {
+                    let resolved = receipt.problemDeliveryID.map { evidence.completed.contains($0) } ?? false
                     issuanceReceipt = IssuanceResultSummary(issuer: receipt.issuer,
-                        pendingIDs: receipt.pendingIDs.intersection(pending.map(\.id)), problem: receipt.problem)
+                        pendingIDs: receipt.pendingIDs.subtracting(evidence.completed), problem: resolved ? nil : receipt.problem,
+                        sessionID: receipt.sessionID, problemDeliveryID: receipt.problemDeliveryID)
                 }
-                receiveCompleted = issuanceReceiptComplete
+                receiveCompleted = signingReview == nil && issuanceReceiptComplete
                 setSuccess("Receiving status updated", tab: .receive)
             } catch is CancellationError { return }
             catch {
