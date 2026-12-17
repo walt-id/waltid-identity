@@ -183,9 +183,7 @@ class Wal1186TrustRegistryTest {
     fun `validates compact JWS LoTE with independently pinned signer`() = runTest {
         val signer = TestCertificates.createChain("Source Signer")
         val service = DefaultTrustRegistryService(InMemoryTrustStore())
-        val signedLote = compactJws(
-            lote(signer.root, operatorName = "TrustServiceStatusList Publisher"), signer.root, signer.rootKeyPair.private
-        )
+        val signedLote = compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private)
 
         val result = service.loadSourceFromContent(
             sourceId = "signed-lote",
@@ -202,6 +200,22 @@ class Wal1186TrustRegistryTest {
         assertTrue(source.assurance.accepted)
         assertEquals("JWS_COMPACT", source.metadata["signatureFormat"])
         assertNotNull(source.metadata["signerCertificateSha256"])
+    }
+
+    @Test
+    fun `routes signed LoTE JSON that mentions TSL element names to the JSON parser`() = runTest {
+        val signer = TestCertificates.createChain("LoTE Publisher")
+        val json = lote(signer.root, operatorName = "TrustServiceStatusList Publisher")
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+
+        val result = service.loadSourceFromContent(
+            sourceId = "signed-lote",
+            content = compactJws(json, signer.root, signer.rootKeyPair.private),
+            options = SourceLoadOptions(SourceAcceptancePolicy.REQUIRE_VALID_SIGNATURE)
+        )
+
+        assertTrue(result.success, result.error)
+        assertEquals(TrustListFormat.ETSI_TS_119_602_JSON, service.listSources().first().format)
     }
 
     @Test
@@ -300,14 +314,17 @@ class Wal1186TrustRegistryTest {
     fun `rejects XML inside a compact JWS LoTE envelope`() = runTest {
         val signer = TestCertificates.createChain("XML Source Signer")
         val xml = requireNotNull(javaClass.getResource("/sample-tl.xml")).readText()
+        val signedXml = compactJws(xml, signer.root, signer.rootKeyPair.private)
         val service = DefaultTrustRegistryService(InMemoryTrustStore())
-        val result = service.loadSourceFromContent(
-            sourceId = "signed-xml",
-            content = compactJws(xml, signer.root, signer.rootKeyPair.private),
-            options = SourceLoadOptions(trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root)))
+        val policies = listOf(
+            SourceLoadOptions(trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root))),
+            SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNVERIFIED)
         )
 
-        assertEquals(SourceLoadErrorCode.UNKNOWN_FORMAT, result.errorCode)
+        for (options in policies) {
+            val result = service.loadSourceFromContent("signed-xml", signedXml, options = options)
+            assertEquals(SourceLoadErrorCode.UNKNOWN_FORMAT, result.errorCode, options.acceptancePolicy.name)
+        }
         assertEquals(null, service.listSources().firstOrNull())
     }
 

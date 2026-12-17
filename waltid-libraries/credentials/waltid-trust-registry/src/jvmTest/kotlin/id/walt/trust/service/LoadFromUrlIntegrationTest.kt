@@ -19,6 +19,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.api.parallel.Resources
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -117,6 +118,23 @@ class LoadFromUrlIntegrationTest {
         val euSource = sources.find { it.sourceId == "eu-lotl" }
         assertNotNull(euSource)
         assertEquals(AuthenticityState.INTEGRITY_VERIFIED, euSource.assurance.authenticityState)
+    }
+
+    @Test
+    fun `a source URL on uploaded content is stored without registering a refresh`() = runBlocking {
+        val json = LoteFixtures.normativeJson()
+        withTrustListServer(json, "application/json") { url ->
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            val result = service.loadSourceFromContent(
+                sourceId = "upload",
+                content = json,
+                sourceUrl = url,
+                options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED)
+            )
+            assertTrue(result.success, result.error)
+            assertEquals(url, service.listSources().first().sourceUrl)
+            assertFalse(service.refreshSource("upload").success)
+        }
     }
 
     @Test

@@ -365,7 +365,7 @@ class DefaultTrustRegistryService(
         content: String,
         sourceUrl: String?,
         options: SourceLoadOptions
-    ): RefreshResult = loadSourceFromContentInternal(sourceId, content, sourceUrl, options)
+    ): RefreshResult = loadSourceFromContentInternal(sourceId, content, options, sourceUrl = sourceUrl)
 
     override suspend fun loadSourceFromUrl(
         sourceId: String,
@@ -383,7 +383,7 @@ class DefaultTrustRegistryService(
             )
         }
 
-        return loadSourceFromContentInternal(sourceId, fetchResult.content, url, options, registerForRefresh = true)
+        return loadSourceFromContentInternal(sourceId, fetchResult.content, options, refreshUrl = url)
     }
 
     @Deprecated("Use the SourceLoadOptions overload with an explicit acceptance policy")
@@ -394,7 +394,7 @@ class DefaultTrustRegistryService(
         validateSignature: Boolean,
         trustedSignerCertificates: List<String>
     ): RefreshResult {
-        return loadSourceFromContentInternal(
+        return loadSourceFromContent(
             sourceId,
             content,
             sourceUrl,
@@ -419,9 +419,9 @@ class DefaultTrustRegistryService(
     private suspend fun loadSourceFromContentInternal(
         sourceId: String,
         content: String,
-        sourceUrl: String?,
         options: SourceLoadOptions,
-        registerForRefresh: Boolean = false
+        refreshUrl: String? = null,
+        sourceUrl: String? = refreshUrl
     ): RefreshResult {
         val document = content.removePrefix("\uFEFF")
         val signedEnvelope = CompactJwsValidator.isCompactJws(document)
@@ -598,8 +598,8 @@ class DefaultTrustRegistryService(
                 }
             )
 
-            if (registerForRefresh && sourceUrl != null) {
-                registerSource(sourceId, sourceUrl, parsed.source.sourceFamily, options)
+            if (refreshUrl != null) {
+                registerSource(sourceId, refreshUrl, parsed.source.sourceFamily, options)
             }
 
             log.info { "Loaded source $sourceId: ${parsed.entities.size} entities, ${parsed.services.size} services, ${parsed.identities.size} identities" }
