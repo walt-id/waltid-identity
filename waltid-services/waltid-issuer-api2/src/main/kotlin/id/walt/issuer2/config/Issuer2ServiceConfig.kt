@@ -13,6 +13,7 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeC
 import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
+import id.walt.openid4vci.preauthorized.PreAuthorizedCodeConfig
 import kotlinx.coroutines.runBlocking
 
 internal val issuer2MdocValidityPolicy = MdocValidityPolicy(roundTimestampFunctions = true)
@@ -41,6 +42,7 @@ data class Issuer2ServiceConfig(
     val authorizationCodeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
     /** Public distribution points for complete, CA-signed certificate revocation lists. */
     val crlDistribution: CrlDistributionConfig? = null,
+    val preAuthorizedCode: PreAuthorizedCodeConfig = PreAuthorizedCodeConfig(),
 ) : WaltConfig() {
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(
