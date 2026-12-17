@@ -86,14 +86,17 @@ class CredentialFetcher(
      */
     suspend fun fetch(url: String): Result<StatusListContent> = fetch(url, null)
 
-    suspend fun fetch(url: String, profile: StatusProtocol?): Result<StatusListContent> = runStatusCheck {
-        requireStatusEndpoint(url, allowLocalHttp =
-            PrivateNetworkGuardSettings.allowLoopbackExplicit && PrivateNetworkGuardSettings.allowLoopback)
-        val request = StatusListRequest(url, when (profile) {
+    suspend fun fetch(url: String, profile: StatusProtocol?): Result<StatusListContent> =
+        fetch(url, when (profile) {
             StatusProtocol.ISO_MSO_STATUS_LIST -> StatusListRepresentation.TOKEN_CWT
             StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> StatusListRepresentation.IDENTIFIER_LIST_CWT
             else -> StatusListRepresentation.ANY_STATUS_LIST
         })
+
+    internal suspend fun fetch(url: String, representation: StatusListRepresentation): Result<StatusListContent> = runStatusCheck {
+        requireStatusEndpoint(url, allowLocalHttp =
+            PrivateNetworkGuardSettings.allowLoopbackExplicit && PrivateNetworkGuardSettings.allowLoopback)
+        val request = StatusListRequest(url, representation)
         cached(request)?.let { cached ->
             logger.debug { "Using cached status list" }
             return@runStatusCheck cached
