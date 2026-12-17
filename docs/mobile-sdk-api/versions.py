@@ -78,7 +78,38 @@ def assemble(root):
             restore(Path(work) / name, version, digest, root)
 
 
+def check_sites(required, staged):
+    """Unversioned roots may change. Every file from a retained release must survive."""
+    for path in required.rglob("*"):
+        if path.is_file():
+            relative = path.relative_to(required)
+            actual = staged / relative
+            if not actual.is_file() or actual.read_bytes() != path.read_bytes():
+                raise ValueError(f"Staged SDK docs would remove or change {relative}. Refresh the docs image.")
+
+
+def verify_image(image):
+    # Re-read the immutable releases under the promotion lock, even for an older staged image.
+    with tempfile.TemporaryDirectory() as work:
+        required = Path(work) / "required"
+        assemble(required)
+        for arch in ("amd64", "arm64"):
+            container = subprocess.check_output(
+                ["docker", "create", "--platform", f"linux/{arch}", image], text=True).strip()
+            try:
+                root = Path(work) / arch
+                subprocess.run(["docker", "cp", f"{container}:/usr/share/nginx", root], check=True)
+                check_sites(required, root)
+            finally:
+                subprocess.run(["docker", "rm", "-v", container], check=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path)
-    assemble(parser.parse_args().root)
+    parser.add_argument("--verify-image", action="store_true", help="Check an image by digest instead of assembling")
+    parser.add_argument("target", help="Assembly directory or SDK docs image")
+    args = parser.parse_args()
+    if args.verify_image:
+        verify_image(args.target)
+    else:
+        assemble(Path(args.target))
