@@ -19,7 +19,8 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Evaluates a generic JWT's IETF status reference with a caller-authorized status signer key.
  * Uses the wallet transport's HTTPS, redirect, credential stripping and size limits. No signer is
- * discovered from the returned token: authorization is the caller's responsibility.
+ * discovered from the returned token: authorization is the caller's responsibility. A null result
+ * means this decision cannot be reused without another HTTP validation.
  */
 suspend fun requireClearJwtStatus(
     status: JsonObject,
@@ -27,7 +28,7 @@ suspend fun requireClearJwtStatus(
     client: HttpClient,
     limits: CredentialStatusLimits = CredentialStatusLimits(),
     clock: Clock = Clock.System,
-): Instant = coroutineScope {
+): Instant? = coroutineScope {
     require(status.keys == setOf("status_list")) { "Unsupported JWT status mechanism" }
     val reference = requireNotNull(status["status_list"] as? JsonObject) { "Missing status_list reference" }
     val uri = requireNotNull((reference["uri"] as? JsonPrimitive)?.takeIf { it.isString }?.content) { "Invalid status-list URI" }
@@ -51,6 +52,8 @@ suspend fun requireClearJwtStatus(
         val token = IetfStatusListToken.fromJwt(decoded.protectedHeader, payload, uri, limits.maxExpandedBytes)
         require(token.validity.isValidAt(clock.now(), resource.retrievedAt)) { "Status list is outside its validity interval" }
         require(token.readStatus(index) == 0u) { "JWT status is not clear" }
+        // A fresh decision remains usable now, but HTTP policy can forbid retaining it for a preview.
+        if (!resource.storageAllowed || resource.revalidate || resource.freshUntil <= resource.retrievedAt) return@coroutineScope null
         listOfNotNull(
             token.validity.expiresAt?.let { Instant.fromEpochSeconds(0) + it.seconds },
             token.validity.ttl?.let { resource.retrievedAt + it.seconds },
