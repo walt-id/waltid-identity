@@ -17,12 +17,15 @@ import id.walt.wallet2.mobile.AndroidMobileWalletNfcConfiguration
  * @property transactionDataProfilesWarning Set when the accepted transaction data profiles could not
  *   be loaded, in which case the wallet rejects every request carrying `transaction_data`.
  */
-data class AndroidDemoMobileWallet(
+class AndroidDemoMobileWallet(
     val wallet: MobileWallet,
-    val transactionDataProfilesWarning: String?,
+    transactionDataProfilesWarning: String?,
+    internal val warningSource: () -> String? = { transactionDataProfilesWarning },
 ) {
+    val transactionDataProfilesWarning: String? get() = warningSource()
+
     suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult {
-        val demoWallet = MobileDemoWallet(wallet, transactionDataProfilesWarning)
+        val demoWallet = MobileDemoWallet(wallet, warningSource)
         val result = demoWallet.bootstrap(signingProtection)
         val availability = demoWallet.signingProtectionAvailability(signingProtection)
         check(availability == WalletDemoSigningProtectionAvailability.Available) {
@@ -53,7 +56,7 @@ suspend fun createAndroidDemoMobileWallet(
     val providerPreferences = createAndroidDemoWalletProviderPreferences(context, config)
     val pinStore = createAndroidDemoPinStore(context, config.walletId)
     val legacy = providerPreferences.load() == null && pinStore.hasPin()
-    val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
+    val transactionDataProfiles = DemoTransactionDataProfiles(config)
     return AndroidDemoMobileWallet(
         wallet = MobileWalletFactory(
             context = context,
@@ -71,7 +74,7 @@ suspend fun createAndroidDemoMobileWallet(
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
                 attestationConfig = if (legacy) config.toWalletAttestationConfig() else null,
-                transactionDataProfiles = transactionDataProfiles.profiles,
+                transactionDataProfilesLoader = transactionDataProfiles::load,
                 paymentCredentialIssuers = config.paymentCredentialIssuers(),
                 preferredLocales = LocaleList.getDefault().let { locales ->
                     List(locales.size()) { index -> locales[index].toLanguageTag() }
@@ -88,7 +91,8 @@ suspend fun createAndroidDemoMobileWallet(
                 config.toWalletProviderConnection(providerPreferences, providerPreferences.loadForIssuance(pinStore::hasPin))
             },
         ).attachKeyAttestationProviderResolver(DemoKeyAttestationProviders()),
-        transactionDataProfilesWarning = transactionDataProfiles.warning,
+        transactionDataProfilesWarning = null,
+        warningSource = { transactionDataProfiles.warning },
     )
 }
 
@@ -100,7 +104,7 @@ fun createAndroidDemoWallet(
 
     return LazyProximityDemoWallet {
         createAndroidDemoMobileWallet(context, config, interactionContextProvider).let { created ->
-            MobileDemoWallet(created.wallet, warning = created.transactionDataProfilesWarning,
+            MobileDemoWallet(created.wallet, warning = created.warningSource,
                 preferredSigningProtection = config.signingProtectionMode.defaultSelection)
         }
     }
