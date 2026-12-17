@@ -4,6 +4,8 @@ package id.walt.policies2.vc
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
 import id.walt.cose.Cose
@@ -38,6 +40,8 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.did.dids.DidService
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
+import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToByteArray
@@ -71,6 +75,76 @@ class X509TrustPolicyTest {
         assertEquals(1, result.getValue("chain_length").jsonPrimitive.int)
         assertEquals("CERTIFICATE_SUBJECT", result.getValue("issuer_binding").jsonPrimitive.content)
         assertNull(result["issuer"])
+    }
+
+    @Test
+    fun suppliesCaOnlyWhenTokenStatusNeedsItAndJwtOmitsIt() = runTest {
+        val root = selfSigned("CN=Status CA")
+        val intermediate = issued(root, "CN=Intermediate CA", ca = true)
+        val leaf = issued(intermediate, "CN=Credential issuer")
+        val policy = X509TrustPolicy(listOf(der(intermediate)))
+        val credential = jwtCredential(leaf, sdJwt = true)
+        val evidence = mutableListOf<VerifiedStatusSignerTrust>()
+
+        val withoutStatus = policy.verifyWithStatusSignerTrust(
+            credential, PolicyExecutionContext.Empty, checkTokenStatus = false, evidence::add,
+        ).getOrThrow()
+        assertTrue(evidence.isEmpty())
+        val withStatus = policy.verifyWithStatusSignerTrust(
+            credential, PolicyExecutionContext.Empty, checkTokenStatus = true, evidence::add,
+        ).getOrThrow()
+        assertEquals(withoutStatus, withStatus)
+        assertEquals(intermediate.certificate.encodedPem,
+            (evidence.single() as VerifiedStatusSignerTrust.IssuingCa).certificate)
+
+        evidence.clear()
+        val explicitChain = jwtCredential(leaf, sdJwt = true, chain = listOf(leaf, intermediate))
+        X509TrustPolicy(listOf(der(root))).verifyWithStatusSignerTrust(
+            explicitChain, PolicyExecutionContext.Empty, checkTokenStatus = true, evidence::add,
+        ).getOrThrow()
+        assertTrue(evidence.isEmpty())
+    }
+
+    @Test
+    fun distinguishesDuplicateEncodingFromAmbiguousIssuingCertificates() = runTest {
+        val root = selfSigned("CN=Status CA")
+        val reissued = X509CertificateUtil.createSelfSignedCertificate(root.key, sigAlg) {
+            subjectDn = root.certificate.data.subjectDn
+            val now = Clock.System.now()
+            validity = X509Certificate.Validity(notBefore = now - 1.days, notAfter = now + 45.days)
+            extensionBasicConstraints { cA = true }
+        }
+        val leaf = issued(root, "CN=Credential issuer")
+        val credential = jwtCredential(leaf, sdJwt = true)
+        val context = PolicyExecutionContext.Empty
+        val evidence = mutableListOf<VerifiedStatusSignerTrust>()
+        X509TrustPolicy(listOf(root.certificate.encodedPem, der(root)))
+            .verifyWithStatusSignerTrust(credential, context, true, evidence::add).getOrThrow()
+        assertEquals(root.certificate.encodedPem, (evidence.single() as VerifiedStatusSignerTrust.IssuingCa).certificate)
+
+        evidence.clear()
+        val denied = X509TrustPolicy(listOf(root.certificate.encodedPem, reissued.encodedPem))
+            .verifyWithStatusSignerTrust(credential, context, true, evidence::add)
+        assertContains(denied.exceptionOrNull()?.message.orEmpty(), "Refusing to select one")
+        assertTrue(evidence.isEmpty())
+    }
+
+    @Test
+    fun trustedAnchorWithoutCaConstraintsDoesNotAuthorizeDelegation() = runTest {
+        val anchorKey = generateKey("non-ca-trust-anchor")
+        val anchor = Issued(anchorKey, X509CertificateUtil.createSelfSignedCertificate(anchorKey, sigAlg) {
+            subjectDn = "CN=Trust anchor"
+            extensions.remove(BasicConstraintsExtension.OID)
+        })
+        assertNull(anchor.certificate.data.extensionBasicConstraints)
+        val leaf = issued(anchor, "CN=Credential issuer")
+        val evidence = mutableListOf<VerifiedStatusSignerTrust>()
+        val result = X509TrustPolicy(listOf(der(anchor))).verifyWithStatusSignerTrust(
+            jwtCredential(leaf, sdJwt = true), PolicyExecutionContext.Empty, true, evidence::add,
+        ).getOrThrow()
+
+        assertTrue(result.jsonObject.getValue("trusted").jsonPrimitive.boolean)
+        assertTrue(evidence.isEmpty())
     }
 
     @Test
@@ -341,6 +415,7 @@ class X509TrustPolicyTest {
         issuer: Issued,
         dn: String,
         validity: X509Certificate.Validity? = null,
+        ca: Boolean = false,
         san: (SubjectAlternativeNameExtension.Builder.() -> Unit)? = null,
     ): Issued {
         val key = generateKey(dn)
@@ -348,6 +423,7 @@ class X509TrustPolicyTest {
             subjectDn = dn
             subjectPublicKey(key)
             validity?.let { this.validity = it }
+            if (ca) extensionBasicConstraints { cA = true }
             san?.let { extensionSan(it) }
         }
         return Issued(key, certificate)

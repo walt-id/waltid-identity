@@ -3,6 +3,7 @@ package id.walt.policies2.vc.policies
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
 import id.walt.certificate.x509.model.GeneralName
 import id.walt.credentials.CredentialParser
@@ -42,7 +43,7 @@ import kotlinx.serialization.json.put
 data class X509TrustPolicy(
     /** Trusted root or pinned signing certificates, as PEM or base64-encoded DER. */
     val trustRoots: List<String>,
-) : CredentialVerificationPolicy2() {
+) : CredentialVerificationPolicy2(), StatusSignerTrustPolicy {
     override val id = ID
 
     /** Supplies the same configured issuing CA to MSO status verification. */
@@ -61,6 +62,13 @@ data class X509TrustPolicy(
     override suspend fun verify(
         credential: DigitalCredential,
         context: PolicyExecutionContext,
+    ): Result<JsonElement> = verifyWithStatusSignerTrust(credential, context) {}
+
+    override suspend fun verifyWithStatusSignerTrust(
+        credential: DigitalCredential,
+        context: PolicyExecutionContext,
+        checkTokenStatus: Boolean,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement> = try {
         val x5c = credential.resolveIssuerKey().x5c
         require(x5c.isNotEmpty()) { "The credential signing key was not taken from an x5c certificate chain" }
@@ -69,6 +77,11 @@ data class X509TrustPolicy(
         val signingCertificate = X509CertificateUtil.parseCertificateDerEncoded(ByteString(x5c.first().decodeFromBase64()))
         val issuer = claimedIssuer(credential)
         val issuerBinding = bindIssuer(issuer, signingCertificate)
+        if (checkTokenStatus && credential.signature is JwtBasedSignature && x5c.size == 1) {
+            verifiedDirectIssuingCa(signingCertificate)?.let {
+                onVerifiedTrust(VerifiedStatusSignerTrust.IssuingCa(it.encodedPem))
+            }
+        }
         Result.success(buildJsonObject {
             put("trusted", true)
             put("signing_certificate", signingCertificate.data.subjectDn)
@@ -80,6 +93,16 @@ data class X509TrustPolicy(
         throw cause
     } catch (cause: Throwable) {
         Result.failure(cause)
+    }
+
+    private suspend fun verifiedDirectIssuingCa(leaf: X509Certificate): X509Certificate? {
+        val anchors = trustRoots.map(X5cTrustAnchors::parseCertificate).distinctBy { it.encodedDer }
+        // A pinned leaf terminates the validated path at the leaf, even if its CA is also configured.
+        if (anchors.any { it.encodedDer == leaf.encodedDer }) return null
+        return anchors.singleOrNull { anchor ->
+            anchor.data.extensionBasicConstraints?.cA == true &&
+                X509CertificateUtil.validateCertificateChain(listOf(leaf), anchor).valid
+        }
     }
 
     /**
