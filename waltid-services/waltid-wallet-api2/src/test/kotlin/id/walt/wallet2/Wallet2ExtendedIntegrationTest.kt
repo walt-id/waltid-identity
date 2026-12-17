@@ -23,9 +23,6 @@ import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.offers.TxCode
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeConfig
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
-import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository

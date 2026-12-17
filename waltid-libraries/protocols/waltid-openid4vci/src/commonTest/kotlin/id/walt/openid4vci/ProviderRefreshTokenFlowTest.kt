@@ -2,7 +2,7 @@ package id.walt.openid4vci
 
 import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.openid4vci.core.OAuth2Provider
-import id.walt.openid4vci.core.ensureGrantActive
+import id.walt.openid4vci.handlers.granttypes.refreshtoken.ensureGrantActive
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.handlers.granttypes.refreshtoken.RefreshTokenTokenEndpoint
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
