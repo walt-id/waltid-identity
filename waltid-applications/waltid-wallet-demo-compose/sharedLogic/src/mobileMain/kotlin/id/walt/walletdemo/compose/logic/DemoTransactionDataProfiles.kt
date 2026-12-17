@@ -17,7 +17,10 @@ internal class DemoTransactionDataProfiles(private val config: DemoWalletConfig)
         private set
 
     suspend fun load(): List<MobileWalletTransactionDataProfile> =
-        config.resolveDemoTransactionDataProfiles().also { warning = it.warning }.profiles
+        config.resolveDemoTransactionDataProfiles().also { warning = it.warning }.let { result ->
+            check(result.warning == null) { requireNotNull(result.warning) }
+            result.profiles
+        }
 }
 
 internal data class DemoTransactionDataProfilesResult(
@@ -84,5 +87,5 @@ private data class TransactionDataProfileDto(
     val fields: List<String> = emptyList(),
 )
 
-// Profiles load on first presentation, so simulator network delays do not block wallet startup.
+// Profiles load only for transaction-data requests; failures remain retryable.
 private val TRANSACTION_DATA_PROFILES_TIMEOUT = 30.seconds
