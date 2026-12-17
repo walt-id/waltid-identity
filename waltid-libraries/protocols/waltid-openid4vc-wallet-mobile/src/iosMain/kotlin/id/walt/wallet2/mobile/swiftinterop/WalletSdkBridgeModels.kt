@@ -239,12 +239,14 @@ internal fun KeyUseAuthorizationReuseTimeoutValidation.toBridgeModel():
  * @property preRegisteredClientMetadataJson Explicit pre-registered client metadata, keyed by client ID.
  * @property registrationTrustAnchorsPem Registrar PEM certificates, separate from access-certificate trust.
  * @property registrationSubjects Authenticated client IDs mapped to registered semantic identifiers.
+ * @property registrationStatusSignerCertificates Exact status-list URLs mapped to explicitly trusted signer PEMs.
  */
 public data class WalletBridgeClientIdTrustConfiguration(
     public val x509TrustAnchorsPem: List<String> = emptyList(),
     public val preRegisteredClientMetadataJson: Map<String, String> = emptyMap(),
     public val registrationTrustAnchorsPem: List<String> = emptyList(),
     public val registrationSubjects: Map<String, String> = emptyMap(),
+    public val registrationStatusSignerCertificates: Map<String, String> = emptyMap(),
 )
 
 internal fun WalletBridgeClientIdTrustConfiguration.toClientIdTrustConfiguration(): ClientIdTrustConfiguration =
@@ -256,7 +258,7 @@ internal fun WalletBridgeClientIdTrustConfiguration.toClientIdTrustConfiguration
             }
         },
         registrationCertificates = registrationTrustAnchorsPem.takeIf { it.isNotEmpty() }?.let {
-            RegistrationCertificateTrustSettings(it, registrationSubjects).toRegistrationTrust()
+            RegistrationCertificateTrustSettings(it, registrationSubjects, registrationStatusSignerCertificates).toRegistrationTrust()
         },
     )
 
