@@ -58,7 +58,7 @@ class Issuer2Module @JvmOverloads constructor(
     ) AuthorizationErrorLoginStore() else null
     private val ownedStatusStorage = lazy(::configuredCredentialStatusStorage)
     private val proofReplayRepository = lazy { ConfiguredProofReplayRepository(serviceConfig.openId4VciBaseUrl()) }
-    private val authorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
+    private val authorizationCodeRepository = ConfiguredAuthorizationCodeRepository(serviceConfig.openId4VciBaseUrl())
     private val refreshTokenRepository = ConfiguredRefreshTokenRepository()
     internal val statusConsumption: CredentialStatusConsumptionRepository
     val credentialOfferService: CredentialOfferService
@@ -161,9 +161,13 @@ class Issuer2Module @JvmOverloads constructor(
                 if (ownedStatusStorage.isInitialized()) ownedStatusStorage.value.close()
             } finally {
                 try {
-                    if (proofReplayRepository.isInitialized()) proofReplayRepository.value.close()
+                    authorizationCodeRepository.close()
                 } finally {
-                    errorLogins?.close()
+                    try {
+                        if (proofReplayRepository.isInitialized()) proofReplayRepository.value.close()
+                    } finally {
+                        errorLogins?.close()
+                    }
                 }
             }
         }

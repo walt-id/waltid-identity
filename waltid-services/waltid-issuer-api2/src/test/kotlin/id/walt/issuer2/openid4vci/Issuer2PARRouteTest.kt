@@ -42,8 +42,8 @@ import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.offers.AuthenticationMethod
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.par.DuplicatePARRecordException
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
@@ -1088,9 +1088,8 @@ class Issuer2PARRouteTest {
         override suspend fun consume(requestId: String, now: Instant): PARRecord? = null
     }
 
-    private object NoopAuthorizationCodeRepository : AuthorizationCodeRepository {
-        override suspend fun save(record: AuthorizationCodeRecord) = Unit
-        override suspend fun consume(code: String): AuthorizationCodeRecord? = null
+    private object NoopAuthorizationCodeRepository : InMemoryAuthorizationCodeRepository() {
+        override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?) = true
     }
 
     private object NoopPreAuthorizedCodeRepository : PreAuthorizedCodeRepository {
