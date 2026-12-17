@@ -231,7 +231,7 @@ class EudiTestBackendTest {
 
         assertEquals("dc+sd-jwt", credentialQuery.getValue("format").jsonPrimitive.content)
         assertEquals(
-            listOf("urn:eu.europa.ec.eudi:ehic:1"),
+            listOf("urn:eudi:ehic:1"),
             credentialQuery.getValue("meta").jsonObject.getValue("vct_values").jsonArray
                 .map { it.jsonPrimitive.content },
         )
