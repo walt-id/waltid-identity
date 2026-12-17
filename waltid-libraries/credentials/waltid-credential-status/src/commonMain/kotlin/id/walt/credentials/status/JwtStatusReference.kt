@@ -17,9 +17,9 @@ import kotlin.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Evaluates a generic JWT's IETF status reference with an already authenticated issuer key.
+ * Evaluates a generic JWT's IETF status reference with a caller-authorized status signer key.
  * Uses the wallet transport's HTTPS, redirect, credential stripping and size limits. No signer is
- * discovered from the returned token: this path authorizes only the referenced JWT's own signer.
+ * discovered from the returned token: authorization is the caller's responsibility.
  */
 suspend fun requireClearJwtStatus(
     status: JsonObject,
@@ -45,7 +45,7 @@ suspend fun requireClearJwtStatus(
             throw CredentialStatusException(CheckFailure.Reason.TRANSPORT, failure)
         }
         val jwt = requireNotNull(resource.content as? StatusListContent.Text) { "A JWT status list is required" }.content
-        require(issuerKey.verifyJws(jwt).isSuccess) { "Status list is not signed by the authenticated JWT issuer" }
+        require(issuerKey.verifyJws(jwt).isSuccess) { "Status list is not signed by the authorized status signer" }
         val decoded = CompactJws.decodeUnverified(jwt)
         val payload = Json.parseToJsonElement(decoded.payload.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val token = IetfStatusListToken.fromJwt(decoded.protectedHeader, payload, uri, limits.maxExpandedBytes)
