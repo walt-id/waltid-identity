@@ -1,6 +1,11 @@
 package id.waltid.openid4vp.wallet.request
 
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.certificate.x509.validation.X509CertificateChainValidator
+import id.walt.certificate.x509.validation.validator.X509CertificateSigningKeyUsageValidator
+import id.walt.openid4vp.clientidprefix.RegistrationCertificateTrust
+import io.ktor.client.HttpClient
 import id.walt.certificate.x509.dn.DistinguishedName
 import id.walt.credentials.status.CheckFailure
 import id.walt.credentials.status.CredentialStatusException
@@ -91,13 +96,17 @@ internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificat
         }
     }
     require(coveredIds == requestedIds) { "Registration certificates do not cover every requested credential query" }
-    suspend fun validateStatus(registration: RegistrationCertificate): Instant {
+    suspend fun validateStatus(registration: RegistrationCertificate): Instant? {
         try {
-            return trust.checkStatus?.let { checker ->
+            val checker = trust.checkStatus
+            if (checker != null) {
                 checker(registration)
-                // Custom checkers provide no freshness deadline, so check them again before disclosure.
-                Clock.System.now()
-            } ?: checkRegistrationStatus(registration)
+                // Custom decisions are not reusable evidence; obtain a fresh decision before disclosure.
+                return null
+            }
+            return WebDataFetcher("WALLET_REGISTRATION_STATUS").use { fetcher ->
+                checkRegistrationStatus(registration, trust, fetcher.httpClient)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: CredentialStatusException) {
@@ -113,11 +122,11 @@ internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificat
         }
     }
     val statusRegistrations = validatedRegistrations.filter { "status" in it.claims }
-    var statusDeadline = statusRegistrations.map { validateStatus(it) }.minOrNull()
+    var statusDeadline = checkRegistrationStatuses(statusRegistrations, ::validateStatus)
     val recheckStatus: (suspend () -> Unit)? = if (statusRegistrations.isEmpty()) null else suspend {
         val deadline = statusDeadline
         if (deadline == null || Clock.System.now() >= deadline) {
-            statusDeadline = statusRegistrations.map { validateStatus(it) }.minOrNull()
+            statusDeadline = checkRegistrationStatuses(statusRegistrations, ::validateStatus)
         }
     }
     val expiresAt = validatedRegistrations.flatMap { registration ->
@@ -129,13 +138,37 @@ internal suspend fun ResolvedAuthorizationRequest.validateRegistrationCertificat
     return signed.copy(client = signed.client.copy(registrationExpiresAt = expiresAt, recheckRegistrationStatus = recheckStatus))
 }
 
-private suspend fun checkRegistrationStatus(certificate: RegistrationCertificate): Instant {
-    val publicKey = certificate.certificateChain.first()
-        .restoreSubjectPublicKey(X509CertificateUtil.services.cryptoRuntime)
+/** Refuse a combined result if an earlier list expired while a later lookup was in flight. */
+internal suspend fun checkRegistrationStatuses(
+    registrations: List<RegistrationCertificate>,
+    validate: suspend (RegistrationCertificate) -> Instant?,
+    clock: Clock = Clock.System,
+): Instant? {
+    val deadline = registrations.mapNotNull { validate(it) }.minOrNull()
+    if (deadline != null && clock.now() >= deadline) {
+        throw RegistrationStatusUnavailableException(IllegalStateException("Registration status evidence expired during refresh"))
+    }
+    return deadline
+}
+
+internal suspend fun checkRegistrationStatus(
+    certificate: RegistrationCertificate,
+    trust: RegistrationCertificateTrust,
+    client: HttpClient,
+): Instant {
+    val status = requireNotNull(certificate.claims["status"] as? JsonObject) { "Invalid registration status reference" }
+    val uri = ((status["status_list"] as? JsonObject)?.get("uri") as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val signer = uri?.let(trust.statusSignerCertificates::get) ?: certificate.certificateChain.first()
+    val now = Clock.System.now()
+    require(now >= signer.data.validity.notBefore && now < signer.data.validity.notAfter) {
+        "Registration status signer certificate is outside its validity interval"
+    }
+    val usage = X509CertificateChainValidator(
+        listOf(X509CertificateSigningKeyUsageValidator()), InMemoryTrustStore(),
+    ).validate(X509CertificateUtil.services.cryptoRuntime, listOf(signer))
+    require(usage.valid) { "Registration status signer key usage does not permit signing" }
+    val publicKey = signer.restoreSubjectPublicKey(X509CertificateUtil.services.cryptoRuntime)
     val jwk = requireNotNull(publicKey.capabilities.publicKeyExporter).exportPublicKey(KeyEncodingFormat.JWK) as EncodedKey.Jwk
     val key = JWKKey.importJWK(jwk.data.toByteArray().decodeToString()).getOrThrow()
-    val status = requireNotNull(certificate.claims["status"] as? JsonObject) { "Invalid registration status reference" }
-    return WebDataFetcher("WALLET_REGISTRATION_STATUS").use { fetcher ->
-        requireClearJwtStatus(status, key, fetcher.httpClient)
-    }
+    return minOf(requireClearJwtStatus(status, key, client), signer.data.validity.notAfter)
 }
