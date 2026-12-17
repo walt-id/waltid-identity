@@ -30,10 +30,6 @@ jobs:
           VERSION: ${{ needs.version.outputs.release_version }}
           REF: ${{ github.ref_name }}
         run: |
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha[0-9]+$ ]]; then
-            echo "::error::Use the dedicated mobile-wallet-release.yml workflow for numbered mobile alphas."
-            exit 1
-          fi
           if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
             echo "'$VERSION' is not a plain X.Y.Z release, any branch is allowed."
             exit 0

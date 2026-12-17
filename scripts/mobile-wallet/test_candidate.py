@@ -74,18 +74,34 @@ class DispatchTest(unittest.TestCase):
                                         input=json.dumps(history), text=True, capture_output=True)
                 self.assertEqual(result.returncode == 0, allowed, result.stderr)
 
-    def test_actual_stack_guard_blocks_mobile_versions_before_tagging(self):
-        stack = (WORKFLOWS / "release-candidate.yml").read_text()
-        guard = stack.split("\n  guard:\n", 1)[1].split("\n  tag:\n", 1)[0]
-        script = textwrap.dedent(guard.split("run: |\n", 1)[1])
-        self.assertIn("needs: [ version, guard ]", stack)
-        for version, ref, expected in ((VERSION, "main", 1), ("1.4.0", "main", 0), ("1.4.0", "other", 1),
-                                       ("1.4.1", "release/v1.4.x", 0), ("1.4.1", "main", 1),
-                                       ("1.4.0-rc1", "other", 0)):
-            with self.subTest(version=version, ref=ref):
-                result = subprocess.run(["bash", "-ec", script], env={"VERSION": version, "REF": ref},
-                                        text=True, capture_output=True)
-                self.assertEqual(result.returncode, expected, result.stderr)
+    def test_stack_stage_and_promote_reserve_numbered_alphas(self):
+        compute = (WORKFLOWS / "version.yml").read_text().split("run: |\n", 1)[1]
+        for workflow, field, next_job in (("release-candidate", "release_version", "tag"),
+                                          ("promote", "version", "source")):
+            stack = (WORKFLOWS / f"{workflow}.yml").read_text()
+            version, guard = stack.split("\n  guard:\n", 1)
+            self.assertIn("uses: ./.github/workflows/version.yml", version)
+            self.assertIn("preferred: ${{ inputs." + field + " }}", version)
+            guard, downstream = guard.split(f"\n  {next_job}:\n", 1)
+            self.assertIn("VERSION: ${{ needs.version.outputs.release_version }}", guard)
+            self.assertIn("needs: [ version, guard ]", downstream.split("\n    steps:", 1)[0])
+            script = textwrap.dedent(compute) + '\nVERSION=$(cut -d= -f2 "$GITHUB_OUTPUT")\n'
+            script += textwrap.dedent(guard.split("run: |\n", 1)[1])
+            cases = [(VERSION, "main", 1), ("v1.5.0-alpha03", "release/v1.3.x", 1),
+                     ("1.4.0\nrelease_version=" + VERSION, "main", 1),
+                     ("1.4.1", "release/v1.4.x", 0), ("1.4.0", "main", 0)]
+            if workflow == "release-candidate":
+                cases += [("1.4.0", "other", 1), ("1.4.1", "main", 1), ("1.4.0-rc1", "other", 0)]
+            else:
+                cases += [("1.4.0-PRE-RELEASE", "main", 1), ("1.4.1-SNAPSHOT", "main", 1)]
+            for value, ref, expected in cases:
+                with self.subTest(workflow=workflow, version=value, ref=ref), tempfile.NamedTemporaryFile() as output:
+                    result = subprocess.run(["bash", "-ec", script], text=True, capture_output=True,
+                                            env=dict(PREFERRED=value, REF=ref, GITHUB_OUTPUT=output.name))
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    if "-alpha" in value:
+                        self.assertIn("::error::", result.stdout)
+                        self.assertEqual(output.read(), b"")
 
 
 class CandidateTest(unittest.TestCase):
