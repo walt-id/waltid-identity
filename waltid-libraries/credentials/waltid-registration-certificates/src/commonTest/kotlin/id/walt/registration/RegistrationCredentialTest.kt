@@ -63,6 +63,15 @@ class RegistrationCredentialTest {
     }
 
     @Test
+    fun `explicit JWT claim paths cannot authorize a whole signed credential`() {
+        val query = CredentialQuery("identity", CredentialFormat.JWT_VC_JSON,
+            meta = JwtVcJsonMeta(listOf(listOf("Identity"))), claims = listOf(age))
+        val permission = RegistrationCredential(query)
+        assertFalse(permission.covers(query))
+        assertFailsWith<IllegalArgumentException> { listOf(permission).requireCovers(DcqlQuery(listOf(query))) }
+    }
+
+    @Test
     fun `registered entries can jointly cover type and claim alternatives`() {
         val name = ClaimsQuery(pathStrings = listOf("name"))
         val permissions = listOf("pid", "another-pid").flatMap { type ->
