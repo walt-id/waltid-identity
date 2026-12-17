@@ -1126,7 +1126,7 @@ object Wallet2RouteHandler {
                 description =
                     "Resolves the offer and builds the OAuth authorization URL. " +
                             "Authorizes the first offered configuration; useScope selects scope-based authorization. " +
-                            "The caller must redirect to this URL and capture the returned code. " +
+                            "Use S256 PKCE and check the returned state, redirect and issuer before accepting the code. " +
                             "The response includes continuation data for later token and credential requests."
                 request {
                     pathParameter<String>("walletId")
@@ -1154,7 +1154,7 @@ object Wallet2RouteHandler {
                 description =
                     "Resolves the offer and builds the OAuth authorization URL. " +
                             "Selects authorization_details or scopes automatically from issuer metadata. " +
-                            "The caller must redirect to this URL and capture the returned code. " +
+                            "Use S256 PKCE and check the returned state, redirect and issuer before accepting the code. " +
                             "The response includes continuation data for later token and credential requests."
                 request { pathParameter<String>("walletId"); body<GenerateBatchAuthorizationUrlRequest> {
                     description = "Set useDpop=true to bind required PAR to the default wallet signing key when it supports an advertised DPoP algorithm."
@@ -1180,10 +1180,10 @@ object Wallet2RouteHandler {
                     summary = if (batch) "Batch: token and granted authorization details" else "Auth-code grant: exchange authorization code for access token"
                     description =
                         "Exchanges the authorization code for an access token. " +
-                                "credentialIssuerBaseUrl is used to resolve authorization server metadata. " +
+                                "Use the verifier, credential issuer and registration from this wallet’s authorization-url launch. " +
                                 "If attestation is configured and supported by the issuer, the wallet key is used " +
                                 "to create token endpoint client authentication headers. " + MANUAL_TOKEN_ATTESTATION_DESCRIPTION +
-                                " For a DPoP-bound code, send a fresh proof for the issuer's token endpoint in tokenRequestHeaders.DPoP, signed with the PAR key. " +
+                                " For a DPoP-bound code, send a fresh proof for the issuer's token endpoint in tokenRequestHeaders.DPoP, signed with the original wallet PAR key. Manual proofs require a matching wallet signing key. " +
                                 "An issuer configured to require DPoP also requires a proof for unbound codes."
                     request {
                         pathParameter<String>("walletId")

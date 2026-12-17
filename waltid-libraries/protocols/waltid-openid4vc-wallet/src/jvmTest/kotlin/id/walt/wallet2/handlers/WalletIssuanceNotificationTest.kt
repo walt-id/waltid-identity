@@ -116,7 +116,7 @@ class WalletIssuanceNotificationTest {
         val result = WalletIssuanceHandler.receiveCredentialAuthCode(
             wallet = wallet,
             request = ReceiveAuthorizedCredentialRequest(
-                code = "authorization-code",
+                code = "authorization-code", codeVerifier = wallet.launchVerifier(client, ISSUER, "pid"),
                 credentialIssuer = ISSUER,
                 credentialEndpoint = Url("$ISSUER/credential"),
                 credentialConfigurationId = "pid",

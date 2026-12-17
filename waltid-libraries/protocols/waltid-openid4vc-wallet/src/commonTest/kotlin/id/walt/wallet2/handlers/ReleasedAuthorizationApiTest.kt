@@ -114,19 +114,20 @@ class ReleasedAuthorizationApiTest {
         assertFailsWith<IllegalArgumentException> { batch.copy(credentials = emptyList()) }
         var redemptions = 0
         batchTestClient(token = { redemptions++; BATCH_TEST_TOKEN }, credential = { error("Must not issue") }).use { http ->
+            val verifier = fixture.wallet.launchVerifier(http)
             for (invalidNonce in listOf(false, true)) {
                 val endpoint = if (invalidNonce) legacy.credentialEndpoint else Url("https://wrong.example/credential")
                 val nonce = if (invalidNonce) Url("https://wrong.example/nonce") else legacy.nonceEndpoint
                 assertFailsWith<IllegalArgumentException> {
                     WalletIssuanceHandler.receiveCredentialAuthCode(fixture.wallet,
-                        legacy.copy(credentialEndpoint = endpoint, nonceEndpoint = nonce), httpClient = http)
+                        legacy.copy(codeVerifier = verifier, credentialEndpoint = endpoint, nonceEndpoint = nonce), httpClient = http)
                 }
                 assertFailsWith<IllegalArgumentException> {
                     WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                        batch.copy(credentialEndpoint = endpoint, nonceEndpoint = nonce), httpClient = http)
+                        batch.copy(codeVerifier = verifier, credentialEndpoint = endpoint, nonceEndpoint = nonce), httpClient = http)
                 }
                 assertFailsWith<IllegalArgumentException> {
-                    WalletIssuanceHandler.receiveCredentialAuthCodeFlow(fixture.wallet, "code", null,
+                    WalletIssuanceHandler.receiveCredentialAuthCodeFlow(fixture.wallet, "code", verifier,
                         BATCH_TEST_ISSUER, endpoint, "identity", nonceEndpoint = nonce?.toString(), httpClient = http).toList()
                 }
             }

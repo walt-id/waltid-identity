@@ -786,6 +786,7 @@ class WalletIssuanceSessionService(
                         check(removeUnchangedRecord(record)) { "Issuance continuation changed while clearing" }
                     }
                 }
+                runtime.authorizationBindings.clearLocal()
                 runtime.clearChallenges()
                 sessions.clear()
                 deferred.clear()
@@ -2541,6 +2542,7 @@ class WalletIssuanceSessionService(
     private suspend fun removeUnchangedRecord(record: WalletIssuanceSessionRecord): Boolean {
         if (!runtime.compareAndSet(record, null)) return false
         when (record.kind) {
+            WalletIssuanceSessionRecordKind.AUTHORIZATION_BINDING,
             WalletIssuanceSessionRecordKind.CLIENT_ATTESTATION_FRESHNESS, WalletIssuanceSessionRecordKind.RESULT -> Unit
             WalletIssuanceSessionRecordKind.ACTIVE_SESSION -> {
                 sessions.remove(record.sessionId)

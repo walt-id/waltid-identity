@@ -22,7 +22,7 @@ data class GenerateAuthorizationUrlRequest(
     val clientId: String = Wallet2DefaultClientId,
     /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
-    /** Generate a verifier and send its challenge. Keep enabled for native applications. */
+    /** Wallet completion requires S256 PKCE. Use the original verifier on this wallet. */
     val usePkce: Boolean = true,
     /**
      * Request the credential by OAuth `scope` instead of `authorization_details`.
@@ -51,7 +51,7 @@ data class GenerateAuthorizationUrlResult(
     val authorizationUrl: Url,
     /** Opaque correlation value. Require an exact match on the original registered redirect. */
     val state: String,
-    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
+    /** Private PKCE verifier from launch. Required to complete through the same wallet. */
     val codeVerifier: String? = null,
     /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
@@ -80,7 +80,7 @@ data class GenerateBatchAuthorizationUrlRequest(
     val clientId: String = Wallet2DefaultClientId,
     /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
-    /** Generate a verifier and send its challenge. Keep enabled for native applications. */
+    /** Wallet completion requires S256 PKCE. Use the original verifier on this wallet. */
     val usePkce: Boolean = true,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
     val useDpop: Boolean = false,
@@ -109,7 +109,7 @@ data class GenerateBatchAuthorizationUrlResult(
     val authorizationUrl: Url,
     /** Opaque correlation value. Require an exact match on the original registered redirect. */
     val state: String,
-    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
+    /** Private PKCE verifier from launch. Required to complete through the same wallet. */
     val codeVerifier: String? = null,
     /** Configuration IDs from the issuer metadata, before any narrowing by the token grant. */
     val credentialConfigurationIds: List<String>,
@@ -133,9 +133,9 @@ data class GenerateBatchAuthorizationUrlResult(
 data class ExchangeCodeRequest(
     /** One-time code from the checked authorization response. Never log or blindly replay it. */
     val code: String,
-    /** Used to resolve AS metadata, including token endpoint, issuer, and token auth methods. */
+    /** Original credential issuer. The wallet uses the server and token endpoint saved at launch. */
     val credentialIssuerBaseUrl: String,
-    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
+    /** Private PKCE verifier from launch. Required to complete through the same wallet. */
     val codeVerifier: String? = null,
     /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,

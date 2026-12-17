@@ -22,14 +22,14 @@ class ReleasedTokenResultTest {
         try {
             val preAuthorized = RequestTokenRequest(Url("$BATCH_TEST_ISSUER/token"), "pre-code",
                 credentialIssuer = BATCH_TEST_ISSUER, credentialConfigurationIds = listOf("identity"))
-            val authorized = ExchangeCodeRequest("code", BATCH_TEST_ISSUER)
+            suspend fun authorized() = ExchangeCodeRequest("code", BATCH_TEST_ISSUER, wallet.launchVerifier(http))
             for (authCode in listOf(false, true)) {
-                val released = if (authCode) WalletIssuanceHandler.exchangeCode(wallet, authorized, httpClient = http)
+                val released = if (authCode) WalletIssuanceHandler.exchangeCode(wallet, authorized(), httpClient = http)
                     else WalletIssuanceHandler.requestToken(wallet, preAuthorized, httpClient = http)
                 assertEquals(RequestTokenResult("access", 60, "Bearer"), released)
                 assertEquals(setOf("accessToken", "expiresIn", "tokenType"),
                     json.parseToJsonElement(json.encodeToString(released)).jsonObject.keys)
-                val detailed = if (authCode) WalletIssuanceHandler.exchangeCodeDetailed(wallet, authorized, httpClient = http)
+                val detailed = if (authCode) WalletIssuanceHandler.exchangeCodeDetailed(wallet, authorized(), httpClient = http)
                     else WalletIssuanceHandler.requestTokenDetailed(wallet, preAuthorized, httpClient = http)
                 assertEquals(released, detailed.toReleasedResult())
                 assertEquals("identity", detailed.scope)

@@ -176,12 +176,14 @@ data class Wallet(
         issuanceSessionState = state
     }
 
+    private fun issuanceState() = issuanceSessionState ?: WalletIssuanceSessionState(id).also { issuanceSessionState = it }
+
+    internal suspend fun authorizationBindings() = issuanceSessionMutex.withLock { issuanceState().authorizationBindings }
+
     internal suspend fun clientAttestationChallenges(issuer: String, clientId: String, key: Crypto2Key, flowId: String):
             id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext {
         val publicKey = requireNotNull(key.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(key.spec)
-        val state = issuanceSessionMutex.withLock {
-            issuanceSessionState ?: WalletIssuanceSessionState(id).also { issuanceSessionState = it }
-        }
+        val state = issuanceSessionMutex.withLock { issuanceState() }
         return state.challengeContext(issuer, clientId, Jwk.sha256Thumbprint(publicKey), flowId = flowId)
     }
 
@@ -191,7 +193,7 @@ data class Wallet(
 
     /** Shared retained engine for full REST issuance and opaque deferred handles. */
     suspend fun issuanceSessions(httpClient: HttpClient? = null): WalletIssuanceSessionService = issuanceSessionMutex.withLock {
-        issuanceSessionService ?: WalletIssuanceSessionService(this, runtimeState = issuanceSessionState, httpClient = httpClient)
+        issuanceSessionService ?: WalletIssuanceSessionService(this, runtimeState = issuanceState(), httpClient = httpClient)
             .also { issuanceSessionService = it }
     }
 

@@ -96,6 +96,23 @@ internal fun batchTestOffer(): JsonObject = Json.parseToJsonElement(
 internal fun batchTestBrowserOffer(): JsonObject = JsonObject(batchTestOffer() + ("grants" to
     Json.parseToJsonElement("""{"authorization_code":{}}""")))
 
+/** Start a fresh Wallet2 browser handoff for each simulated authorization code. */
+internal suspend fun Wallet.launchVerifier(
+    http: HttpClient,
+    issuer: String = BATCH_TEST_ISSUER,
+    configuration: String = "identity",
+    clientId: String = Wallet2DefaultClientId,
+    redirect: Url = Url("openid://"),
+): String {
+    val offer = buildJsonObject {
+        put("credential_issuer", issuer)
+        put("credential_configuration_ids", buildJsonArray { add(configuration) })
+        put("grants", buildJsonObject { put("authorization_code", buildJsonObject {}) })
+    }
+    val request = GenerateAuthorizationUrlRequest(offerJson = offer, clientId = clientId, redirectUri = redirect)
+    return requireNotNull(WalletIssuanceHandler.generateAuthorizationUrl(this, request, httpClient = http).codeVerifier)
+}
+
 internal fun batchTestMetadata(batchSize: Int = 5, notificationEndpoint: Boolean = false) = """{"credential_issuer":"$BATCH_TEST_ISSUER","credential_endpoint":"$BATCH_TEST_ISSUER/credential",
     ${if (notificationEndpoint) "\"notification_endpoint\":\"$BATCH_TEST_ISSUER/notification\"," else ""}
     "deferred_credential_endpoint":"$BATCH_TEST_ISSUER/deferred","nonce_endpoint":"$BATCH_TEST_ISSUER/nonce","batch_credential_issuance":{"batch_size":$batchSize},

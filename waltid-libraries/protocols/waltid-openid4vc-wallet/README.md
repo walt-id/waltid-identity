@@ -401,6 +401,25 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 
 `generateBatchAuthorizationUrl(GenerateBatchAuthorizationUrlRequest)` authorizes the selected configurations (all offered configurations by default), negotiates authorization details or scopes from metadata, and returns `credentialConfigurationIds`. Both use the same metadata, PKCE and PAR implementation. The wallet-aware overload supplies signing capability and client attestation when required by PAR. REST adapters expose the batch contract at `credentials/receive/authorization-url/batch`; the original `authorization-url` endpoint retains the single contract.
 
+**Migration for browser codes.** Start with the wallet-aware overload and S256 PKCE. Keep the
+original wallet, credential issuer, selection, client, redirect URI and verifier. Check the exact
+redirect, state and authorization server before accepting a code or error. A shared redirect
+requires one matching `iss`. Use a dedicated registration for a server that cannot identify itself.
+Use a retained session if the server choice is ambiguous.
+
+Exchange or complete through that wallet within ten minutes. Both operations share one attempt.
+Restart after an upgrade without a launch record, lost state, expiry or an uncertain exchange.
+A wallet without a store needs the original runtime. Independently initiated and walletless
+logins must exchange directly with the original authorization server. Older readers cannot
+decode `AUTHORIZATION_BINDING`. Upgrade all readers of a shared store before enabling writes.
+
+For a DPoP token, keep the same wallet, issuer and `dpopKeyId` through fetch and polling.
+Changing the default key does not move the binding. A manual proof must be signed by a
+recoverable wallet key and match any PAR binding. The wallet retains a digest and sender
+reference until token expiry, or for one hour when the issuer omits the lifetime. If all
+evidence of a managed exchange disappears, an existing token looks like an independent
+token. The independent contract requires exactly one declared server and the original key.
+It cannot prove the token’s origin.
 
 `WalletIssuanceSessionService.start` retains the released `WalletIssuanceSession` and four-field offer preview. `startBatch` returns `WalletIssuanceBatchSession` with the same ID/offer and an additional `batchSize`. Both use one retained-session implementation. Batch acceptance after recreation reads the limit from the persisted issuer-metadata snapshot. The mobile SDK uses the batch result; its Swift facade continues exposing `offer.batchSize`.
 
@@ -433,7 +452,7 @@ progress; detailed requests retain HTTP 200 pending and HTTP 207 partial progres
 
 Wallet2 uses the shared [client attestation challenge implementation](../waltid-openid4vci-wallet/README.md#client-attestation-challenges) for pre-authorized token exchange and authorization-code issuance, including PAR and the later code exchange. Existing attester configuration enables this behavior; no new REST request fields are required. Both OSS and ES Wallet2 inherit it through this library.
 
-Freshness is scoped to an issuance flow, wallet, authorization server, client ID and instance key. Every new flow retrieves an advertised challenge before its first authenticated PAR or token request. Session-based issuance persists preparation and response freshness so reopening the same session after PAR does not refetch. Legacy split authorization calls correlate through a hash of the existing PKCE verifier; uncorrelated calls fetch afresh without new request fields. Completed flow state is removed; legacy correlation expires after ten minutes of inactivity. Old wallet-wide freshness records cannot suppress a new fetch. The existing protected issuance store and atomic adapters are retained without a schema migration. The attestation JWT is reused during retries; each PoP is freshly signed.
+Freshness is scoped to an issuance flow, wallet, authorization server, client ID and instance key. Every new flow retrieves an advertised challenge before its first authenticated PAR or token request. Session-based issuance persists preparation and response freshness so reopening the same session after PAR does not refetch. Split authorization uses a separate verifier digest for challenge freshness. Completed challenge state is removed. A new challenge cannot recreate a missing browser launch. Old wallet-wide freshness records cannot suppress a new fetch. The existing protected issuance store and atomic adapters are retained without a schema migration. The attestation JWT is reused during retries; each PoP is freshly signed.
 
 The OSS and ES `Wallet2ClientAttestationChallengeIntegrationTest` suites each cover both grants through credential storage, with endpoint discovery and with real issuer2 challenge errors. Their forwarding fixture hides unsigned `challenge_endpoint` metadata for response-only cases and injects an invalid remembered challenge after successful PAR. Issuer2 itself produces the challenge errors and validates the retried proofs. The tests check preserved grant parameters, fresh proofs, replacement challenges, and stored credentials. A local test identity provider supplies login for the real authorization-code/PKCE flow.
 

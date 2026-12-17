@@ -34,6 +34,7 @@ class WalletIssuanceSessionState(
     constructor(walletId: String, store: WalletIssuanceSessionStore? = null) : this(walletId, store, false)
 
     internal val mutex = Mutex()
+    internal val authorizationBindings = IssuanceAuthorizationBindings(this)
     internal var closed = false
     internal val sessions = LinkedHashMap<String, WalletIssuanceSessionService.ActiveSession>()
     internal val deferred = LinkedHashMap<String, WalletIssuanceSessionService.DeferredRecord>()
@@ -168,7 +169,7 @@ class WalletIssuanceSessionState(
 
     private val storeUpdates = Mutex()
 
-    private suspend fun putIfAbsent(record: WalletIssuanceSessionRecord): Boolean {
+    internal suspend fun putIfAbsent(record: WalletIssuanceSessionRecord): Boolean {
         val backingStore = requireNotNull(store)
         if (backingStore is AtomicWalletIssuanceSessionCreationStore) return backingStore.putIfAbsent(record)
         // Released adapters retain their existing single-runtime coordination contract.

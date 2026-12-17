@@ -186,6 +186,13 @@ KMS resource path) in each holder binding instead of OSS `keyId`.
 
 `resolve-offer` retains its released offer shape. `resolve-offer/batch` returns `{ "offer": { ... }, "batchSize": 2 }`, sharing the same offer projection and adding the issuer batch limit. An absent limit permits one holder binding.
 
+For browser codes, first call `authorization-url` on the same wallet with S256 PKCE.
+Check the returned state, exact registered redirect and authorization server on callback.
+For a shared redirect require one matching `iss`. Use the original verifier and client
+once with `exchange-code` or `authorized`, including their batch forms. Missing, spent
+or expired launches require a fresh authorization. Independent callers must exchange
+directly with the original server. See [migration and DPoP collection](../waltid-openid4vc-wallet/README.md#authorization-url-contracts).
+
 The isolated `request-token` and `exchange-code` routes retain their released three-field token result. Append `/batch` to either route to receive granted `authorizationDetails` and `scope` as well. The same wallet ownership checks apply to both contracts; choose one route before redeeming the code.
 
 Swagger includes ordered single, batch, multi-configuration, and authorization

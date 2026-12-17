@@ -32,6 +32,7 @@ import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationHeaders
 import id.waltid.openid4vci.wallet.authorization.AuthorizationRequestBuilder
+import id.waltid.openid4vci.wallet.authorization.AuthorizationResponseParser
 import id.waltid.openid4vci.wallet.authorization.PushedAuthorizationRequestExecutor
 import id.waltid.openid4vci.wallet.clientauth.ClientAssertionBuilder
 import id.waltid.openid4vci.wallet.credential.CredentialEncryption
@@ -894,7 +895,7 @@ object WalletIssuanceHandler {
         onCredentialStored: suspend (StoredCredential) -> Unit = {},
     ): FetchCredentialsResult {
         wallet.issuanceSessions(httpClient).ensureOpen()
-        val dpop = resolveIsolatedDpop(wallet, request.tokenType, request.dpopKeyId, request.credentialIssuerBaseUrl, httpClient)
+        val dpop = resolveIsolatedDpop(wallet, request.accessToken, request.tokenType, request.dpopKeyId, request.credentialIssuerBaseUrl, httpClient)
         if (!request.storeInWallet) return fetchCredentials(request, httpClient, dpop)
         val storage = resolveCredentialStorageContext(
             credentialIssuerBaseUrl = request.credentialIssuerBaseUrl,
@@ -1023,15 +1024,11 @@ object WalletIssuanceHandler {
         credentialConfigurationIds: List<String>,
         scope: String?,
         parEndpoint: String,
+        dpopJkt: String?,
         keyMaterial: WalletKeyStoreEntry?,
         attestationAssembler: ClientAttestationAssembler?,
         httpClient: HttpClient,
     ): GenerateBatchAuthorizationUrlResult {
-        // RFC 9449 Section 10 binds the authorization code to the wallet signing key.
-        val dpopJkt = keyMaterial
-            ?.takeIf { request.useDpop && usableDpopAlgorithms(asMetadata, it) != null }
-            ?.jwkThumbprint()
-
         val pushed = authBuilder.buildPushedAuthorizationRequestStateForCredentialConfigurations(
             credentialConfigurationIds = credentialConfigurationIds,
             issuerState = offer?.grants?.authorizationCode?.issuerState,
@@ -1234,15 +1231,6 @@ object WalletIssuanceHandler {
         anonymousPreAuthorizedAccessSupported,
     )
 
-    private suspend fun resolveAuthorizationCodeAuthorizationServerMetadata(
-        credentialIssuerBaseUrl: String,
-        httpClient: HttpClient,
-    ): ResolvedAuthorizationServerMetadata {
-        val metadataResolver = IssuerMetadataResolver(httpClient)
-        val issuerMetadata = metadataResolver.resolveCredentialIssuerMetadata(credentialIssuerBaseUrl).metadata
-        return metadataResolver.resolveIssuanceGrant(null, issuerMetadata).server
-    }
-
     // ---------------------------------------------------------------------------
     // Authorization-code grant isolated steps
     // ---------------------------------------------------------------------------
@@ -1266,17 +1254,16 @@ object WalletIssuanceHandler {
         request: GenerateAuthorizationUrlRequest,
         attestationAssembler: ClientAttestationAssembler? = null,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
-    ): GenerateAuthorizationUrlResult = generateAuthorizationUrl(
+    ): GenerateAuthorizationUrlResult = buildAuthorizationUrl(
         wallet = wallet,
         request = request,
-        keyMaterial = wallet.resolveKeyMaterial(null, setOf(KeyUsage.SIGN)),
         attestationAssembler = attestationAssembler,
         httpClient = httpClient,
     )
 
     /** Builds a single-target browser request without wallet keys. Protect state and the verifier until callback validation and exchange. */
     suspend fun generateAuthorizationUrl(request: GenerateAuthorizationUrlRequest): GenerateAuthorizationUrlResult =
-        generateAuthorizationUrl(request = request, keyMaterial = null)
+        buildAuthorizationUrl(request = request, wallet = null)
 
     /** Authorizes selected configurations, negotiating scopes or authorization details from metadata. */
     suspend fun generateBatchAuthorizationUrl(
@@ -1284,44 +1271,43 @@ object WalletIssuanceHandler {
         request: GenerateBatchAuthorizationUrlRequest,
         attestationAssembler: ClientAttestationAssembler? = null,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
-    ): GenerateBatchAuthorizationUrlResult = generateAuthorizationUrl(
+    ): GenerateBatchAuthorizationUrlResult = buildAuthorizationUrl(
         wallet = wallet,
         request = request,
-        keyMaterial = wallet.resolveKeyMaterial(null, setOf(KeyUsage.SIGN)),
         attestationAssembler = attestationAssembler,
         httpClient = httpClient,
     )
 
     /** Builds the selected browser request without wallet keys. Validate the complete callback before exchanging its code. */
     suspend fun generateBatchAuthorizationUrl(request: GenerateBatchAuthorizationUrlRequest): GenerateBatchAuthorizationUrlResult =
-        generateAuthorizationUrl(request = request, keyMaterial = null)
+        buildAuthorizationUrl(request = request, wallet = null)
 
-    private suspend fun generateAuthorizationUrl(
+    private suspend fun buildAuthorizationUrl(
         request: GenerateAuthorizationUrlRequest,
-        keyMaterial: WalletKeyStoreEntry?,
         attestationAssembler: ClientAttestationAssembler? = null,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
         wallet: Wallet? = null,
     ): GenerateAuthorizationUrlResult {
-        val result = generateAuthorizationUrl(
+        val result = buildAuthorizationUrl(
             wallet = wallet,
             request = GenerateBatchAuthorizationUrlRequest(offerUrl = request.offerUrl, offerJson = request.offerJson,
                 clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce, useDpop = request.useDpop),
-            keyMaterial = keyMaterial, attestationAssembler = attestationAssembler, httpClient = httpClient,
+            attestationAssembler = attestationAssembler, httpClient = httpClient,
             selection = if (request.useScope) AuthorizationSelection.SCOPE else AuthorizationSelection.DETAILS,
         )
         return GenerateAuthorizationUrlResult(result.authorizationUrl, result.state, result.codeVerifier,
             result.credentialConfigurationIds.single(), result.credentialIssuerBaseUrl, result.nonceEndpoint)
     }
 
-    private suspend fun generateAuthorizationUrl(
+    private suspend fun buildAuthorizationUrl(
         request: GenerateBatchAuthorizationUrlRequest,
-        keyMaterial: WalletKeyStoreEntry?,
         attestationAssembler: ClientAttestationAssembler? = null,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
         selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
         wallet: Wallet? = null,
     ): GenerateBatchAuthorizationUrlResult {
+        if (wallet != null && !request.usePkce) throw ClientRequestException("Wallet authorization requires S256 PKCE")
+        AuthorizationResponseParser.validateRedirectUri(request.redirectUri.toString())
         val offer = if (request.credentialIssuer == null) resolveOffer(request, httpClient) else null
         val resolver = IssuerMetadataResolver(httpClient)
         val issuerMetadata = resolver.resolveCredentialIssuerMetadata(request.credentialIssuer ?: requireNotNull(offer).credentialIssuer).metadata
@@ -1339,12 +1325,8 @@ object WalletIssuanceHandler {
         val asResolution = resolver.resolveIssuanceGrant(
             offer, issuerMetadata, required = WalletIssuanceGrant.AUTHORIZATION_CODE,
             configurationIds = credentialConfigurationIds, selection = selection, usePkce = request.usePkce,
+            requireUniqueServer = true,
         ).server
-        if (offer?.grants?.authorizationCode?.authorizationServer != null) {
-            require(asResolution.metadata.issuer == resolver.resolveIssuanceGrant(null, issuerMetadata).server.metadata.issuer) {
-                "Use a retained issuance session for an offer-specific browser authorization server"
-            }
-        }
         val asMetadata = asResolution.metadata
 
         val authorizationEndpoint = asMetadata.authorizationEndpoint
@@ -1365,8 +1347,13 @@ object WalletIssuanceHandler {
         require(asMetadata.requirePushedAuthorizationRequests != true || parEndpoint != null) {
             "Authorization server requires PAR but advertises no pushed_authorization_request_endpoint"
         }
-        if (parEndpoint != null) {
-            return pushAuthorizationRequest(
+        val keyMaterial = if (parEndpoint == null) null else wallet?.resolveKeyMaterial(null, setOf(KeyUsage.SIGN))
+        val sender = keyMaterial?.takeIf {
+            request.useDpop && usableDpopAlgorithms(asMetadata, it) != null
+        }?.issuanceSender()
+        val result = if (parEndpoint != null) {
+            pushAuthorizationRequest(
+                dpopJkt = sender?.thumbprint,
                 wallet = wallet,
                 request = request,
                 offer = offer,
@@ -1382,25 +1369,32 @@ object WalletIssuanceHandler {
                 attestationAssembler = attestationAssembler,
                 httpClient = httpClient,
             )
+        } else {
+            val authRequest = authBuilder.buildAuthorizationRequestForCredentialConfigurations(
+                authorizationEndpoint = authorizationEndpoint,
+                credentialConfigurationIds = credentialConfigurationIds,
+                issuerState = offer?.grants?.authorizationCode?.issuerState,
+                credentialIssuerLocations = issuerMetadata.authorizationDetailLocations(),
+                usePKCE = request.usePkce,
+                metadata = asMetadata,
+                scope = scope,
+            )
+            GenerateBatchAuthorizationUrlResult(
+                authorizationUrl = Url(authRequest.url),
+                state = authRequest.state,
+                codeVerifier = authRequest.pkceData?.codeVerifier,
+                credentialConfigurationIds = credentialConfigurationIds,
+                credentialIssuerBaseUrl = issuerMetadata.credentialIssuer,
+                nonceEndpoint = issuerMetadata.nonceEndpoint?.let { Url(it) },
+            )
         }
-
-        val authRequest = authBuilder.buildAuthorizationRequestForCredentialConfigurations(
-            authorizationEndpoint = authorizationEndpoint,
-            credentialConfigurationIds = credentialConfigurationIds,
-            issuerState = offer?.grants?.authorizationCode?.issuerState,
-            credentialIssuerLocations = issuerMetadata.authorizationDetailLocations(),
-            usePKCE = request.usePkce,
-            metadata = asMetadata,
-            scope = scope,
-        )
-        return GenerateBatchAuthorizationUrlResult(
-            authorizationUrl = Url(authRequest.url),
-            state = authRequest.state,
-            codeVerifier = authRequest.pkceData?.codeVerifier,
-            credentialConfigurationIds = credentialConfigurationIds,
-            credentialIssuerBaseUrl = issuerMetadata.credentialIssuer,
-            nonceEndpoint = issuerMetadata.nonceEndpoint?.let { Url(it) },
-        )
+        if (wallet != null) {
+            wallet.authorizationBindings().remember(requireNotNull(result.codeVerifier), IssuanceBinding.Browser(
+                issuerMetadata, asMetadata, request.clientId, request.redirectUri.toString(), credentialConfigurationIds,
+                scope, sender, asResolution.headers[CLIENT_ATTESTATION_CHALLENGE], asResolution.headers[DPOP_NONCE_HEADER],
+            ))
+        }
+        return result
     }
 
     /**
@@ -1423,20 +1417,10 @@ object WalletIssuanceHandler {
         wallet, request, attestationAssembler, httpClient, onAttestationObtained, keyMaterial, useDpop,
     ).toReleasedResult()
 
-    /** Exchanges a checked browser code using caller-managed authentication. Reuse the original redirect and PKCE verifier. */
+    /** A walletless exchange cannot prove where the code was authorized. Use the original wallet or exchange directly. */
     suspend fun exchangeCodeDetailed(request: ExchangeCodeRequest): RequestTokenDetailedResult {
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
-        val httpClient = httpClient
-        val credentialIssuerBaseUrl = request.credentialIssuerBaseUrl.takeIf { it.isNotBlank() }
-            ?: throw ClientRequestException("credentialIssuerBaseUrl must be provided")
-        val asMetadata = resolveAuthorizationCodeAuthorizationServerMetadata(credentialIssuerBaseUrl, httpClient).metadata
-        return exchangeCodeDetailed(
-            request = request,
-            tokenEndpoint = asMetadata.tokenEndpoint
-                ?: error("Authorization server metadata contains no token_endpoint"),
-            tokenAttestation = null,
-            httpClient = httpClient,
-        )
+        throw ClientRequestException("Exchange the authorization code with the wallet that started the browser request")
     }
 
     /** Exchanges a checked code with wallet-assisted authentication. Keep the sender key available for a DPoP-bound token. */
@@ -1457,21 +1441,63 @@ object WalletIssuanceHandler {
         /** See [ReceiveAuthorizedCredentialRequest.useDpop]. Client authentication is unaffected. */
         useDpop: Boolean = false,
     ): RequestTokenDetailedResult {
+        val bindings = wallet.authorizationBindings()
+        val claim = bindings.browser(request)
+        return exchangeBrowserCode(wallet, request, claim, attestationAssembler, httpClient,
+            onAttestationObtained, keyMaterial, useDpop, export = true).token
+    }
+
+    private data class BrowserExchange(
+        val token: RequestTokenDetailedResult,
+        val dpop: DpopRequestContext?,
+    )
+
+    private suspend fun exchangeBrowserCode(
+        wallet: Wallet,
+        request: ExchangeCodeRequest,
+        claim: IssuanceAuthorizationBindings.BrowserClaim,
+        attestationAssembler: ClientAttestationAssembler?,
+        httpClient: HttpClient,
+        onAttestationObtained: suspend () -> Unit,
+        keyMaterial: WalletKeyStoreEntry?,
+        useDpop: Boolean,
+        export: Boolean,
+    ): BrowserExchange {
         val manualAttestation = parseManualClientAttestationHeaders(request.tokenRequestHeaders)
-        val credentialIssuerBaseUrl = request.credentialIssuerBaseUrl.takeIf { it.isNotBlank() }
-            ?: throw ClientRequestException("credentialIssuerBaseUrl must be provided")
-        val asResolution = resolveAuthorizationCodeAuthorizationServerMetadata(credentialIssuerBaseUrl, httpClient)
-        val asMetadata = asResolution.metadata
-        val tokenEndpoint = asMetadata.tokenEndpoint
-            ?: error("Authorization server metadata contains no token_endpoint")
+        val launch = claim.launch
+        val asMetadata = launch.server
+        val tokenEndpoint = requireNotNull(asMetadata.tokenEndpoint)
         val resolvedKeyMaterial = keyMaterial ?: if (manualAttestation == null || useDpop) {
             wallet.resolveKeyMaterial(null, setOf(KeyUsage.SIGN))
+        } else null
+        val proofs = request.tokenRequestHeaders.filterKeys { it.equals("DPoP", ignoreCase = true) }.values
+        if (proofs.size > 1 || (proofs.isNotEmpty() && useDpop)) throw ClientRequestException("Use one DPoP proof")
+        val bound = launch.sender?.resolve(wallet)
+        val sender = when {
+            proofs.isNotEmpty() -> wallet.verifyTokenSender(proofs.single(), asMetadata, bound)
+            bound != null && !useDpop -> throw ClientRequestException("This code requires the original DPoP key")
+            bound != null -> bound
+            useDpop -> resolvedKeyMaterial
+            else -> null
+        }
+        val algorithms = sender?.let { usableDpopAlgorithms(asMetadata, it) }
+        if ((bound != null || proofs.isNotEmpty()) && algorithms == null) {
+            throw ClientRequestException("Cannot use the required DPoP sender")
+        }
+        val binding = if (export && algorithms != null) {
+            val key = requireNotNull(sender).issuanceSender()
+            key.resolve(wallet)
+            IssuanceBinding.Sender(launch.issuer.credentialIssuer, asMetadata.issuer, key, algorithms)
         } else null
         val tokenAttestation = if (manualAttestation == null) clientAttestationForRequest(
             flowId = attestationFlowId(request.codeVerifier),
             wallet = wallet,
             asMetadata = asMetadata,
-            discoveryHeaders = asResolution.headers,
+            restoredDiscovery = true,
+            discoveryHeaders = Headers.build {
+                launch.challenge?.let { append(CLIENT_ATTESTATION_CHALLENGE, it) }
+                launch.nonce?.let { append(DPOP_NONCE_HEADER, it) }
+            },
             clientId = request.clientId,
             attestationAssembler = attestationAssembler,
             resolveInstanceKey = {
@@ -1481,15 +1507,32 @@ object WalletIssuanceHandler {
             onAttestationObtained = onAttestationObtained,
             httpClient = httpClient,
         ) else null
-        val tokenResult = exchangeCodeDetailed(
-            request = request,
-            tokenEndpoint = tokenEndpoint,
-            tokenAttestation = tokenAttestation,
-            httpClient = httpClient,
-            asMetadata = asMetadata,
-            keyMaterial = resolvedKeyMaterial,
-            useDpop = useDpop,
-        )
+        val clientConfig = clientConfig(request.clientId, request.redirectUri)
+        val assertion = if (manualAttestation == null && tokenAttestation == null && resolvedKeyMaterial != null) {
+            clientAssertionFactory(asMetadata, request.clientId, resolvedKeyMaterial)
+        } else null
+        val factory: DPoPProofFactory? = if (proofs.isEmpty() && algorithms != null) {
+            { endpoint, nonce ->
+                buildDpopProof(sender, algorithms, endpoint, nonce = nonce ?: tokenAttestation?.context?.dpopNonce ?: launch.nonce)
+            }
+        } else null
+        val response = TokenRequestBuilder(clientConfig, httpClient).beforeSubmission(claim::beforeSubmission)
+            .exchangeAuthorizationCode(
+                tokenEndpoint = tokenEndpoint,
+                code = request.code,
+                codeVerifier = request.codeVerifier,
+                additionalHeaders = request.tokenRequestHeaders,
+                dpopProofFactory = factory,
+                clientAssertionFactory = assertion,
+                onResponseHeaders = tokenAttestation?.onResponseHeaders ?: {},
+                attestationHeadersFactory = tokenAttestation?.factory,
+            )
+        val token = RequestTokenDetailedResult(response.access_token, response.expires_in, response.token_type,
+            response.authorization_details, response.scope)
+        val dpop = dpopAlgorithmsForToken(token.tokenType ?: "Bearer", algorithms)?.let {
+            DpopRequestContext(it, requireNotNull(sender))
+        }
+        if (export && dpop != null) wallet.authorizationBindings().rememberSender(token, requireNotNull(binding))
         try {
             attestationFlowId(request.codeVerifier)?.let { wallet.removeClientAttestationFlow(it) }
         } catch (error: kotlinx.coroutines.CancellationException) {
@@ -1497,67 +1540,7 @@ object WalletIssuanceHandler {
         } catch (_: Exception) {
             log.warn { "Could not remove completed attestation flow; expiry will clean it up" }
         }
-        return tokenResult
-    }
-
-    private suspend fun exchangeCodeDetailed(
-        request: ExchangeCodeRequest,
-        tokenEndpoint: String,
-        tokenAttestation: RequestClientAttestation?,
-        httpClient: HttpClient = WalletIssuanceHandler.httpClient,
-        /**
-         * Authorization server metadata and wallet key, needed to client authenticate and sender
-         * constrain the token request. Both optional so the key-less overload still works, but a
-         * caller with a wallet should always supply them - see [exchangeCode].
-         */
-        asMetadata: AuthorizationServerMetadata? = null,
-        keyMaterial: WalletKeyStoreEntry? = null,
-        useDpop: Boolean = false,
-    ): RequestTokenDetailedResult {
-        val manualAttestation = parseManualClientAttestationHeaders(request.tokenRequestHeaders)
-        val clientConfig = ClientConfiguration(
-            clientId = request.clientId,
-            redirectUris = listOf(request.redirectUri.toString())
-        )
-
-        // Mirrors the pre-authorized-code exchange. Attestation wins over private_key_jwt when both
-        // are advertised, because it additionally attests the wallet instance rather than only proving
-        // key control.
-        val clientAssertionFactory = if (manualAttestation == null && tokenAttestation == null && asMetadata != null && keyMaterial != null) {
-            clientAssertionFactory(asMetadata = asMetadata, clientId = request.clientId, keyMaterial = keyMaterial)
-        } else {
-            null
-        }
-
-        // Sender constraining (RFC 9449), engaged only when the key can sign an advertised algorithm;
-        // DPoP is optional for the wallet, so an unusable key must fall back to Bearer, not fail.
-        val senderConstraining = if (useDpop && asMetadata != null && keyMaterial != null) {
-            usableDpopAlgorithms(asMetadata, keyMaterial)?.let { algorithms -> keyMaterial to algorithms }
-        } else {
-            null
-        }
-
-        val tokenResponse = TokenRequestBuilder(clientConfig, httpClient).exchangeAuthorizationCode(
-            tokenEndpoint = tokenEndpoint,
-            code = request.code,
-            codeVerifier = request.codeVerifier,
-            additionalHeaders = request.tokenRequestHeaders,
-            dpopProofFactory = senderConstraining?.let { (key, algorithms) ->
-                { endpoint: String, nonce: String? ->
-                    buildDpopProof(key, algorithms, endpoint, nonce = nonce ?: tokenAttestation?.context?.dpopNonce)
-                }
-            },
-            clientAssertionFactory = clientAssertionFactory,
-            onResponseHeaders = tokenAttestation?.onResponseHeaders ?: {},
-            attestationHeadersFactory = tokenAttestation?.factory,
-        )
-        return RequestTokenDetailedResult(
-            accessToken = tokenResponse.access_token,
-            expiresIn = tokenResponse.expires_in,
-            tokenType = tokenResponse.token_type,
-            authorizationDetails = tokenResponse.authorization_details,
-            scope = tokenResponse.scope,
-        )
+        return BrowserExchange(token, dpop)
     }
 
     // ---------------------------------------------------------------------------
@@ -1608,7 +1591,7 @@ object WalletIssuanceHandler {
         val bindings = wallet.resolveStoredCredentialBindings(
             request.holderBindings, request.keyId, proofRequired = request.proofRequired || request.holderBindings.size > 1,
         )
-        val dpop = resolveIsolatedDpop(wallet, request.tokenType, request.dpopKeyId,
+        val dpop = resolveIsolatedDpop(wallet, request.accessToken, request.tokenType, request.dpopKeyId,
             request.credentialIssuerBaseUrl, httpClient)
         val storage = resolveCredentialStorageContext(
             credentialIssuerBaseUrl = request.credentialIssuerBaseUrl,
@@ -1620,6 +1603,9 @@ object WalletIssuanceHandler {
         val deferredRequest = buildJsonObject { put("transaction_id", request.transactionId) }
         val issuerMetadata = request.credentialIssuerBaseUrl?.let {
             IssuerMetadataResolver(httpClient).resolveCredentialIssuerMetadata(it).metadata
+        }
+        if (dpop != null) require(request.deferredCredentialEndpoint.toString() == issuerMetadata?.deferredCredentialEndpoint) {
+            "Deferred endpoint does not match issuer metadata"
         }
         val preparedRequest = CredentialEncryption.prepare(deferredRequest, issuerMetadata)
         val credentialResponse = httpClient.requestCredentialResponse(
@@ -1704,11 +1690,19 @@ object WalletIssuanceHandler {
 
     private suspend fun resolveIsolatedDpop(
         wallet: Wallet,
+        accessToken: String,
         tokenType: String,
         keyId: String?,
         credentialIssuer: String?,
         httpClient: HttpClient,
     ): DpopRequestContext? {
+        val binding = wallet.authorizationBindings().sender(accessToken)
+        if (binding != null) {
+            require(tokenType.equals("DPoP", ignoreCase = true) && binding.issuer == credentialIssuer && binding.key.keyId == keyId) {
+                "Use the original credential issuer, token type and DPoP key"
+            }
+            return DpopRequestContext(binding.algorithms, binding.key.resolve(wallet))
+        }
         if (tokenType.equals("Bearer", ignoreCase = true)) return null
         require(tokenType.equals("DPoP", ignoreCase = true)) { "Unsupported access token type" }
         val material = requireNotNull(wallet.resolveKeyMaterial(requireNotNull(keyId) {
@@ -1805,15 +1799,6 @@ object WalletIssuanceHandler {
             ?: throw WalletSigningKeyUnavailableException("No key available for proof-of-possession")
         val holderDid = request.did ?: wallet.defaultDid()
 
-        val issuerMetadata = IssuerMetadataResolver(httpClient)
-            .resolveCredentialIssuerMetadata(request.credentialIssuer).metadata
-        require(request.credentialEndpoint.toString() == issuerMetadata.credentialEndpoint) { "Credential endpoint does not match issuer metadata" }
-        request.nonceEndpoint?.toString()?.let { require(it == issuerMetadata.nonceEndpoint) { "Nonce endpoint does not match issuer metadata" } }
-        val selections = wallet.resolveCredentialSelections(
-            request.credentials,
-            issuerMetadata.credentialConfigurationsSupported.keys.toList(), issuerMetadata, keyMaterial, holderDid)
-
-        // Exchange code for token
         val exchangeRequest = ExchangeCodeRequest(
             code = request.code,
             codeVerifier = request.codeVerifier,
@@ -1821,25 +1806,28 @@ object WalletIssuanceHandler {
             redirectUri = request.redirectUri,
             credentialIssuerBaseUrl = request.credentialIssuer,
         )
-        val tokenResult = exchangeCodeDetailed(
-            wallet = wallet,
-            request = exchangeRequest,
-            attestationAssembler = attestationAssembler,
-            httpClient = httpClient,
-            onAttestationObtained = { onEvent.emitSafely(WalletSessionEvent.issuance_attestation_obtained) },
-            keyMaterial = keyMaterial,
-            useDpop = request.useDpop,
+        val claim = wallet.authorizationBindings().browser(exchangeRequest)
+        val issuerMetadata = claim.launch.issuer
+        require(request.credentials.all { it.credentialConfigurationId in claim.launch.configurations }) {
+            "Credential was not selected for this authorization"
+        }
+        require(request.credentialEndpoint.toString() == issuerMetadata.credentialEndpoint) { "Credential endpoint does not match issuer metadata" }
+        request.nonceEndpoint?.toString()?.let { require(it == issuerMetadata.nonceEndpoint) { "Nonce endpoint does not match issuer metadata" } }
+        val selections = wallet.resolveCredentialSelections(
+            request.credentials,
+            issuerMetadata.credentialConfigurationsSupported.keys.toList(), issuerMetadata, keyMaterial, holderDid)
+
+        val (tokenResult, dpop) = exchangeBrowserCode(
+            wallet, exchangeRequest, claim, attestationAssembler, httpClient,
+            { onEvent.emitSafely(WalletSessionEvent.issuance_attestation_obtained) },
+            keyMaterial, request.useDpop, export = false,
         )
         onEvent.emitSafely(WalletSessionEvent.issuance_token_obtained)
 
-        val dpop = if (!request.useDpop) null else dpopAlgorithmsForToken(
-            tokenResult.tokenType ?: "Bearer",
-            usableDpopAlgorithms(resolveAuthorizationCodeAuthorizationServerMetadata(request.credentialIssuer, httpClient).metadata, keyMaterial),
-        )?.let { DpopRequestContext(it, keyMaterial) }
         executeCredentialTargets(
             wallet, httpClient, issuerMetadata,
             grantedCredentialSelections(issuerMetadata, selections, tokenResult.authorizationDetails, tokenResult.scope),
-            CredentialIssuanceAccess(tokenResult.accessToken, keyMaterial, dpop?.algorithms, request.clientId),
+            CredentialIssuanceAccess(tokenResult.accessToken, dpop?.keyMaterial ?: keyMaterial, dpop?.algorithms, request.clientId),
             sessions = wallet.issuanceSessions(httpClient), requestMetadata = request.metadata,
             labelFor = { request.label ?: issuerMetadata.credentialConfigurationsSupported.getValue(it).credentialMetadata?.display?.firstOrNull()?.name },
             onEvent = onEvent, beforeCredentialsStored = beforeCredentialsStored,

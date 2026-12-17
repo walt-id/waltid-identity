@@ -18,6 +18,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
@@ -66,7 +67,17 @@ class WalletTokenRoutesTest {
             for (authCode in listOf(false, true)) for (batch in listOf(false, true)) {
                 val route = if (authCode) "exchange-code" else "request-token"
                 val path = "/wallet/${wallet.id}/credentials/receive/$route" + if (batch) "/batch" else ""
-                val body = if (authCode) """{"code":"code","credentialIssuerBaseUrl":"$issuerUrl"}"""
+                val body = if (authCode) {
+                    val launch = client.post(path.replace("/exchange-code", "/authorization-url")) {
+                        header("X-Test-Account", "owner")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"offerJson":{"credential_issuer":"$issuerUrl","credential_configuration_ids":["identity"],
+                          "grants":{"authorization_code":{}}}}""")
+                    }
+                    assertEquals(HttpStatusCode.OK, launch.status, launch.bodyAsText())
+                    val verifier = Json.parseToJsonElement(launch.bodyAsText()).jsonObject.getValue("codeVerifier").jsonPrimitive.content
+                    """{"code":"code","credentialIssuerBaseUrl":"$issuerUrl","codeVerifier":"$verifier"}"""
+                }
                     else """{"tokenEndpoint":"$issuerUrl/token","preAuthorizedCode":"code","credentialIssuer":"$issuerUrl"}"""
                 val before = tokenCalls.get()
                 for (account in listOf(null, "other")) {

@@ -400,7 +400,7 @@ class KeyAttestationProofTest {
         WalletIssuanceHandler.receiveCredentialAuthCode(
             wallet,
             ReceiveAuthorizedCredentialRequest(
-                code = "auth-code", credentialIssuer = ISSUER,
+                code = "auth-code", codeVerifier = wallet.launchVerifier(client, ISSUER, CONFIG_ID), credentialIssuer = ISSUER,
                 credentialEndpoint = Url("$ISSUER/credential"), credentialConfigurationId = CONFIG_ID,
                 nonceEndpoint = Url("$ISSUER/nonce"),
             ),

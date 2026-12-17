@@ -55,6 +55,7 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
     allowSubset: Boolean = false,
     selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
     usePkce: Boolean = true,
+    requireUniqueServer: Boolean = false,
 ): ResolvedIssuanceGrant {
     val offered = offer?.getGrantTypes().orEmpty()
     val candidates = buildList {
@@ -67,8 +68,9 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
         if (required != null && required != grant) continue
         val browser = grant == WalletIssuanceGrant.AUTHORIZATION_CODE
         val wireGrant = if (browser) GrantType.AuthorizationCode.value else GrantType.PreAuthorizedCode.value
+        var eligible: ResolvedIssuanceGrant? = null
         var partial: ResolvedIssuanceGrant? = null
-        for (server in grantServers(offer, grant, issuer)) {
+        for (server in grantServers(offer, grant, issuer).distinct()) {
             if (server in failures) continue
             val resolution = try {
                 servers.getOrPut(server) {
@@ -88,16 +90,23 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
             // Explicit offers supply the pre-authorized code even when the server omits its optional grant list.
             if (metadata.grantTypesSupported?.contains(wireGrant) == false) continue
             val candidate = ResolvedIssuanceGrant(grant, resolution)
-            if (!browser || configurationIds.isEmpty()) return candidate
+            if (!browser) return candidate
             fun supports(ids: List<String>) = try {
                 metadata.requireBrowserSelection(issuer, ids, selection, usePkce)
                 true
             } catch (_: IllegalArgumentException) {
                 false
             }
-            if (supports(configurationIds)) return candidate
-            if (allowSubset && partial == null && configurationIds.any { supports(listOf(it)) }) partial = candidate
+            if (supports(configurationIds)) {
+                if (!requireUniqueServer) return candidate
+                if (eligible != null) throw ClientRequestException("Use a retained session to choose the authorization server")
+                eligible = candidate
+            } else if (allowSubset && partial == null && configurationIds.any { supports(listOf(it)) }) {
+                partial = candidate
+            }
         }
+        // Split callers must be able to verify the server independently before handing back a code.
+        if (eligible != null && failures.isEmpty()) return eligible
         // Keep the preferred grant, but only after looking for a server that covers the whole offer.
         if (partial != null) return partial
     }

@@ -260,9 +260,9 @@ data class DeferredCredentialTransaction(
 data class ReceiveAuthorizedCredentialRequest(
     /** Authorization code from the redirect callback. */
     val code: String,
-    /** PKCE verifier returned by `authorization-url`; required whenever PKCE was used. */
+    /** Required PKCE verifier from this wallet’s `authorization-url` request. */
     val codeVerifier: String? = null,
-    /** Credential Issuer Identifier, used to re-resolve issuer and authorization server metadata. */
+    /** Credential issuer identifier from the original wallet launch. */
     val credentialIssuer: String,
     /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,
@@ -316,9 +316,9 @@ data class ReceiveAuthorizedCredentialsRequest(
     val credentials: List<WalletCredentialSelection>,
     /** Authorization code from the redirect callback. */
     val code: String,
-    /** PKCE verifier returned by `authorization-url`; required whenever PKCE was used. */
+    /** Required PKCE verifier from this wallet’s `authorization-url` request. */
     val codeVerifier: String? = null,
-    /** Credential Issuer Identifier, used to re-resolve issuer and authorization server metadata. */
+    /** Credential issuer identifier from the original wallet launch. */
     val credentialIssuer: String,
     /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,

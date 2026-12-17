@@ -554,7 +554,7 @@ class WalletBatchIssuanceTest {
             }
             assertFailsWith<IllegalArgumentException> {
                 WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                    ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                    ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = fixture.wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                         credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), key = inline,
                         credentials = listOf(WalletCredentialSelection("identity"))), httpClient = http)
             }
@@ -603,7 +603,7 @@ class WalletBatchIssuanceTest {
                         result.failure
                     }
                     "authorized" -> WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                        ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                        ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = fixture.wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                             credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = selection),
                         httpClient = http).failure
                     else -> WalletIssuanceHandler.receiveCredentials(fixture.wallet,
@@ -665,7 +665,7 @@ class WalletBatchIssuanceTest {
                     else batchTestResponse(body.batchProofs())
                 })
             val result = if (authorized) WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = fixture.wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                     credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = listOf(fixture.selection(2))),
                 httpClient = http)
             else WalletIssuanceHandler.receiveCredentials(fixture.wallet,
@@ -734,7 +734,7 @@ class WalletBatchIssuanceTest {
                 failure = assertNotNull(failed.failure)
             } else {
                 val outcome = if (authorized) WalletIssuanceHandler.receiveCredentialsAuthCode(wallet,
-                    ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                    ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                         credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = listOf(fixture.selection(2))),
                     httpClient = http, onEvent = { events += it })
                 else WalletIssuanceHandler.receiveCredentials(wallet,
@@ -755,7 +755,7 @@ class WalletBatchIssuanceTest {
             assertEquals(listOf("c"), failure.notAttempted.map { it.credentialIdentifier })
             assertEquals("b", handle.credentialIdentifier)
             assertNull(handle.intervalSeconds)
-            val storedRecord = records.list().single()
+            val storedRecord = records.list().single { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
             retainedSessionId?.let { assertEquals(it, storedRecord.sessionId) }
             val payload = Json.parseToJsonElement(storedRecord.payload).jsonObject
             assertFalse("request" in payload)
@@ -840,17 +840,19 @@ class WalletBatchIssuanceTest {
     @Test fun authorizedReceiveUsesTokenIdentifiersAndBatchProofs() = runTest {
         val fixture = batchTestFixture(true)
         val targets = mutableListOf<String>()
-        val result = WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-            ReceiveAuthorizedCredentialsRequest(
-                code = "code", credentialIssuer = BATCH_TEST_ISSUER, credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"),
-                credentials = listOf(fixture.selection(2))),
-            httpClient = batchTestClient(token = {
+        val http = batchTestClient(token = {
                 """{"access_token":"access","token_type":"Bearer","authorization_details":[
                     {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":["a","b"]}]}"""
             }, credential = { body ->
                 targets += body["credential_identifier"]!!.jsonPrimitive.content
                 batchTestResponse(body.batchProofs())
-            }))
+            })
+        val result = WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
+            ReceiveAuthorizedCredentialsRequest(
+                code = "code", codeVerifier = fixture.wallet.launchVerifier(http),
+                credentialIssuer = BATCH_TEST_ISSUER, credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"),
+                credentials = listOf(fixture.selection(2))),
+            httpClient = http)
         assertEquals(listOf("a", "b"), targets)
         assertEquals(4, result.credentialIds.size)
     }
@@ -1174,7 +1176,7 @@ class WalletBatchIssuanceTest {
                 """{"transaction_id":"full-flow-retry","interval":1}"""
             }, deferred = { polls++; batchTestResponse(proofs.reversed()) })
             val result = if (authorized) WalletIssuanceHandler.receiveCredentialsAuthCode(wallet,
-                ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                     credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = listOf(fixture.selection(2))),
                 httpClient = http)
             else WalletIssuanceHandler.receiveCredentials(wallet,
@@ -1200,7 +1202,8 @@ class WalletBatchIssuanceTest {
             assertEquals(3, writes)
             assertEquals(1, polls)
             assertTrue(restarted.listIssuanceContinuations().isEmpty())
-            assertTrue(records.list().isEmpty())
+            assertEquals(if (authorized) listOf(WalletIssuanceSessionRecordKind.AUTHORIZATION_BINDING) else emptyList(),
+                records.list().map { it.kind })
             assertIs<WalletIssuanceOutcome.Failed>(restarted.resumeWhenDue(handle))
             assertEquals(1, polls)
         }
