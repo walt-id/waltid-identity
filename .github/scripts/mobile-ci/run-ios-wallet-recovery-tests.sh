@@ -31,8 +31,6 @@ python3 scripts/build-recovery-simulator-host.py --output "$output/host"
 printf 'Recovery simulator device: %s; runtime: %s\n' "$device_type" "$runtime_description"
 simulator=$("${simulator_command[@]}")
 trap 'xcrun simctl delete "$simulator"' EXIT
-xcrun simctl boot "$simulator"
-xcrun simctl bootstatus "$simulator" -b
 
 ./waltid-libraries/crypto/waltid-crypto2-signum/scripts/test-ios-keychain.sh "$simulator" "$output/signum-keychain"
 
