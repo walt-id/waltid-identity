@@ -51,6 +51,7 @@ kotlin {
             implementation(project(":waltid-libraries:crypto:waltid-jose"))
         }
         commonTest.dependencies {
+            implementation(project(":waltid-libraries:credentials:waltid-status-list"))
             implementation(identityLibs.bundles.waltid.ktortesting)
             implementation(project(":waltid-libraries:crypto:waltid-crypto2-migration-v1"))
         }
