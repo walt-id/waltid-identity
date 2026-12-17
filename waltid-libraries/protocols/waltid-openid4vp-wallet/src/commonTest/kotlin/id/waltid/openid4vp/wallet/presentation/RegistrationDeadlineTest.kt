@@ -11,6 +11,18 @@ import kotlin.time.Instant
 
 class RegistrationDeadlineTest {
     @Test
+    fun `status refresh cannot extend the registration lifetime`() = runTest {
+        val expiresAt = Instant.fromEpochSeconds(1_800_000_000)
+        var now = expiresAt - 1.seconds
+        val clock = object : Clock { override fun now(): Instant = now }
+        assertFailsWith<IllegalArgumentException> {
+            withRegistrationValidity(expiresAt, clock, recheckStatus = { now = expiresAt }) {
+                error("Expired registration must fail before signing")
+            }
+        }
+    }
+
+    @Test
     fun `the retained deadline is exclusive and preserves the host review guard`() = runTest {
         val expiresAt = Instant.fromEpochSeconds(1_800_000_000)
         var now = expiresAt - 1.seconds
