@@ -13,6 +13,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Evaluates a generic JWT's IETF status reference with an already authenticated issuer key.
@@ -24,13 +26,14 @@ suspend fun requireClearJwtStatus(
     issuerKey: Key,
     client: HttpClient,
     limits: CredentialStatusLimits = CredentialStatusLimits(),
-) = coroutineScope {
+    clock: Clock = Clock.System,
+): Instant = coroutineScope {
     require(status.keys == setOf("status_list")) { "Unsupported JWT status mechanism" }
     val reference = requireNotNull(status["status_list"] as? JsonObject) { "Missing status_list reference" }
     val uri = requireNotNull((reference["uri"] as? JsonPrimitive)?.takeIf { it.isString }?.content) { "Invalid status-list URI" }
     val index = requireNotNull((reference["idx"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull) { "Invalid status-list index" }
     require(index >= 0) { "Status-list index cannot be negative" }
-    val transport = StatusListTransport(client, this, { Clock.System.now() }, limits)
+    val transport = StatusListTransport(client, this, { clock.now() }, limits)
     try {
         val resource = try {
             transport.fetch(StatusListRequest(uri, StatusListRepresentation.TOKEN_JWT), force = true)
@@ -46,8 +49,15 @@ suspend fun requireClearJwtStatus(
         val decoded = CompactJws.decodeUnverified(jwt)
         val payload = Json.parseToJsonElement(decoded.payload.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val token = IetfStatusListToken.fromJwt(decoded.protectedHeader, payload, uri, limits.maxExpandedBytes)
-        require(token.validity.isValidAt(Clock.System.now(), resource.retrievedAt)) { "Status list is outside its validity interval" }
+        require(token.validity.isValidAt(clock.now(), resource.retrievedAt)) { "Status list is outside its validity interval" }
         require(token.readStatus(index) == 0u) { "JWT status is not clear" }
+        listOfNotNull(
+            token.validity.expiresAt?.let { Instant.fromEpochSeconds(0) + it.seconds },
+            token.validity.ttl?.let { resource.retrievedAt + it.seconds },
+            resource.freshUntil,
+            resource.retrievedAt + limits.maximumFreshness,
+        ).min()
+
     } finally {
         transport.close()
     }
