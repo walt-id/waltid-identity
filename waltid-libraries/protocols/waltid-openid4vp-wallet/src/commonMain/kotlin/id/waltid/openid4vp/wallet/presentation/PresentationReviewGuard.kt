@@ -21,17 +21,22 @@ internal suspend fun requireCurrentPresentationReview() {
     currentCoroutineContext()[PresentationReviewGuard]?.check()
 }
 
-/** Retain the verified deadline without refetching or replacing the reviewed request. */
+/** Retain the verified deadline and refresh expired status evidence without replacing the reviewed request. */
 suspend fun <T> withRegistrationValidity(
     expiresAt: Instant?,
     clock: Clock = Clock.System,
+    recheckStatus: (suspend () -> Unit)? = null,
     block: suspend () -> T,
 ): T {
-    if (expiresAt == null) return block()
+    if (expiresAt == null && recheckStatus == null) return block()
     val hostGuard = currentCoroutineContext()[PresentationReviewGuard]
     return withContext(PresentationReviewGuard {
         hostGuard?.check()
         requireCurrentRegistration(expiresAt, clock.now())
+        recheckStatus?.let { check ->
+            check()
+            requireCurrentRegistration(expiresAt, clock.now())
+        }
     }) {
         requireCurrentPresentationReview()
         block().also { requireCurrentPresentationReview() }
