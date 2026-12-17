@@ -1689,6 +1689,27 @@ class WalletTest {
     }
 
     @Test
+    fun optionalNotificationNeverPromptsForProtectedDpopSigning() = runTest {
+        for (policy in listOf(KeyUseAuthorizationPolicy.BiometricCurrentSet, KeyUseAuthorizationPolicy.None)) {
+            val notifications = mutableListOf<String>()
+            var signatures = 0
+            val wallet = issuanceWallet("dpop", mockIssuer(notifications, dpop = true), policy = policy, onSign = { signatures++ })
+            try {
+                val session = wallet.startIssuance(IssuanceRequest(CredentialOfferInput.Uri(preAuthorizedOfferUrl())))
+                val outcome = assertIs<IssuanceSession.PreAuthorized>(session).accept(clientId = "eudiw-abca")
+                val stored = assertIs<WalletIssuanceOutcome.Stored>(outcome)
+                assertEquals(listOf(wallet.credentials().single().id), stored.credentialIds)
+                // Token and credential DPoP are required. This issuer requests no holder proof.
+                val interactive = policy != KeyUseAuthorizationPolicy.None
+                assertEquals(if (interactive) 2 else 3, signatures)
+                assertEquals(if (interactive) emptyList() else listOf("credential_accepted"), notifications)
+            } finally {
+                wallet.close()
+            }
+        }
+    }
+
+    @Test
     fun issuanceRequestRejectsBlankOffer() {
         assertFailsWith<IllegalArgumentException> {
             CredentialOfferInput.Uri("")
@@ -2973,6 +2994,8 @@ class WalletTest {
         issuer: HttpClient,
         credentialStore: WalletCredentialStore = InMemoryCredentialStore(),
         registry: CredentialRegistry = DisabledCredentialRegistry(),
+        policy: KeyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None,
+        onSign: () -> Unit = {},
     ): Wallet {
         val holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
             GenerateSoftwareKeyRequest(
@@ -2983,7 +3006,16 @@ class WalletTest {
         )
         return Wallet(
             walletId = walletId,
-            keyStore = InMemoryPolicyAwareWalletKeyStore().also { it.addCrypto2Key(holderKey) },
+            keyStore = PreloadedKeyStore(
+                WalletKeyInfo(holderKey.id.value, holderKey.spec.toString()),
+                managedKey = object : ManagedKeyMaterial by holderKey {
+                    override val capabilities = holderKey.capabilities.copy(signer = Signer { data, algorithm ->
+                        onSign()
+                        requireNotNull(holderKey.capabilities.signer).sign(data, algorithm)
+                    })
+                },
+                authorizationPolicy = policy,
+            ),
             didStore = InMemoryDidStore().also {
                 it.addDid(WalletDidEntry(did = "did:key:holder", document = JsonObject(emptyMap())))
             },
@@ -2993,7 +3025,7 @@ class WalletTest {
         )
     }
 
-    private fun mockIssuer(notifications: MutableList<String>? = null): HttpClient = HttpClient(MockEngine) {
+    private fun mockIssuer(notifications: MutableList<String>? = null, dpop: Boolean = false): HttpClient = HttpClient(MockEngine) {
         engine {
             addHandler { request ->
                 when (request.url.toString()) {
@@ -3018,6 +3050,7 @@ class WalletTest {
                         {
                           "issuer":"$MOCK_ISSUER",
                           "token_endpoint":"$MOCK_ISSUER/token",
+                          ${if (dpop) """"dpop_signing_alg_values_supported":["ES256"],""" else ""}
                           "response_types_supported":["code"],
                           "authorization_details_types_supported":["openid_credential"],
                           "grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"]
@@ -3026,7 +3059,7 @@ class WalletTest {
                     )
 
                     "$MOCK_ISSUER/token" ->
-                        jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        jsonResponse("""{"access_token":"access","token_type":"${if (dpop) "DPoP" else "Bearer"}"}""")
 
                     "$MOCK_ISSUER/credential" -> jsonResponse(
                         buildJsonObject {

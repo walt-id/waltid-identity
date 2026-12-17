@@ -126,6 +126,7 @@ internal suspend fun executeCredentialTargets(
                     accessToken = access.accessToken,
                     tokenType = access.tokenType,
                     dpopProofFactory = access.dpop?.toProofFactory(access.accessToken),
+                    canSign = { sessions.canSignNotification(access.senderKey.keyId) },
                 )
                 val prepared = try {
                     wallet.prepareIssuedCredentials(rawCredentials.map {

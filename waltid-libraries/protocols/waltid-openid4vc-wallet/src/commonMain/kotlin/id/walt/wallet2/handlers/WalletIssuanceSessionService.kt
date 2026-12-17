@@ -82,6 +82,7 @@ private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
  * @constructor Create a wallet-bound engine. Share `runtimeState` across callers coordinating the same wallet.
  * If you also pass `sessionStore`, it must be the same instance held by that state.
  * @param clientAttestation supplies client authentication lazily so local recovery can run before onboarding.
+ * @param canSignNotification whether the DPoP sender key can sign without prompting the holder.
  * @param canDelegateKeyAttestation reports whether a selected proof key could use a Wallet Provider unit.
  * The review then asks for the unit's wallet client ID before the issuer-specific decision runs.
  * @param metadataTrustResolver verifies signed issuer metadata. Apply the app's unsigned metadata policy at review.
@@ -109,6 +110,7 @@ class WalletIssuanceSessionService(
     developmentHttpOrigins: Set<String>? = null,
     /** Request a wallet client ID for attested targets when an issuer-specific decision can delegate to a unit. */
     private val canDelegateKeyAttestation: () -> Boolean = { false },
+    internal val canSignNotification: suspend (keyId: String) -> Boolean = { true },
 ) : AutoCloseable {
     /** Shares the supplied runtime with other engines for this wallet. A null state creates a private runtime. */
     constructor(
@@ -1174,6 +1176,10 @@ class WalletIssuanceSessionService(
         tokenType = tokenType
             ?: (content as? DeferredContent.Remote)?.request?.tokenType
             ?: "Bearer",
+        canSign = {
+            val sender = keyMaterial ?: (content as? DeferredContent.Remote)?.request?.keyMaterial
+            sender != null && canSignNotification(sender.keyId)
+        },
         dpopProofFactory = (keyMaterial ?: (content as? DeferredContent.Remote)?.request?.keyMaterial)?.let { material ->
             dpopProofFactoryFor(
                 tokenType = tokenType ?: (content as? DeferredContent.Remote)?.request?.tokenType ?: "Bearer",

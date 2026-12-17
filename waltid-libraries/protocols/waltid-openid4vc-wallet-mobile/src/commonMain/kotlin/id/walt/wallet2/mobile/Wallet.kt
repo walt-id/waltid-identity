@@ -1050,6 +1050,7 @@ public class Wallet internal constructor(
             checkKeyPolicy = issuanceKeys::checkPolicy,
             developmentHttpOrigins = developmentHttpOrigins,
             canDelegateKeyAttestation = { issuanceProviders.canDelegateKeys },
+            canSignNotification = { keyStore.keyUseAuthorizationPolicy(it) == KeyUseAuthorizationPolicy.None },
         )
     }
     private val localSessions by issuanceService
