@@ -157,6 +157,26 @@ class MultipleRoleResolutionTest {
         }
     }
 
+    @Test
+    fun certificateEvidenceRequiresEntityAndServiceFromTheSameSource() = runTest {
+        val store = InMemoryTrustStore()
+        val registry = registry(pidListing, rpListing, store = store)
+        val presented = listOf(TestCertificates.derBase64(chain.leaf))
+        val entity = requireNotNull(store.getEntity(PID_ENTITY))
+        val service = requireNotNull(store.getService("$PID_ENTITY-service"))
+        suspend fun assertRejected() {
+            val decision = registry.resolveCertificateChain(presented, now, TrustedEntityType.PID_PROVIDER, PID_ISSUANCE_SERVICE)
+            assertEquals(TrustDecisionCode.NOT_TRUSTED, decision.decision)
+        }
+        store.upsertEntities(listOf(entity.copy(sourceId = RP_SOURCE)))
+        assertRejected()
+        store.upsertEntities(listOf(entity))
+        store.upsertServices(listOf(service.copy(sourceId = RP_SOURCE)))
+        assertRejected()
+        store.upsertServices(listOf(service.copy(entityId = RP_ENTITY)))
+        assertRejected()
+    }
+
     /** The quickstart verifier: its leaf is listed as a relying party, and its IACA as a PID provider. */
     @Test
     fun aChainWhoseLeafAndRootHaveDifferentRolesResolvesEachRole() = runTest {
@@ -198,8 +218,7 @@ class MultipleRoleResolutionTest {
     )
     private val secondRpListing = rpListing.copy(sourceId = "second-rp-list", entityId = "second-relying-party")
 
-    private suspend fun registry(vararg listings: Listing): DefaultTrustRegistryService {
-        val store = InMemoryTrustStore()
+    private suspend fun registry(vararg listings: Listing, store: InMemoryTrustStore = InMemoryTrustStore()): DefaultTrustRegistryService {
         listings.forEach { listing ->
             val der = TestCertificates.derBase64(listing.certificate)
             store.replaceSourceData(
