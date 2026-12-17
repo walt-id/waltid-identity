@@ -31,6 +31,8 @@ data class RegistrationCredential(val query: CredentialQuery) {
 
     /** Every type and claim alternative requested must stay within one registered permission. */
     fun covers(request: CredentialQuery): Boolean {
+        // A claim-limited query cannot limit what a non-selective presenter actually discloses.
+        if (request.format !in setOf(CredentialFormat.DC_SD_JWT, CredentialFormat.MSO_MDOC)) return false
         if (request.format != query.format || !coversMeta(request)) return false
         // OpenID4VP 1.0 section 6.4.1: absent claims requests mandatory data only for SD formats.
         val requestedClaims = request.claims ?: return request.format in setOf(CredentialFormat.DC_SD_JWT, CredentialFormat.MSO_MDOC)
