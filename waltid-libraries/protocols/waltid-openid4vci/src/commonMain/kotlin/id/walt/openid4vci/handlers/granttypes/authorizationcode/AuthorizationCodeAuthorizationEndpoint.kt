@@ -1,6 +1,7 @@
 package id.walt.openid4vci.handlers.granttypes.authorizationcode
 
 import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandler
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.Session
@@ -120,7 +121,7 @@ class AuthorizationCodeAuthorizationEndpoint(
             val code = generateCode()
             try {
                 val record = buildRecord(code)
-                codeRepository.save(record)
+                codeRepository.save(AuthorizationGrant(record))
                 return code to record
             } catch (e: DuplicateCodeException) {
                 if (attempt == maxGenerateAttempts - 1) throw e
