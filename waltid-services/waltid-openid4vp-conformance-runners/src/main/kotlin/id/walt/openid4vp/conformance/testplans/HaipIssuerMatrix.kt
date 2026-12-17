@@ -36,7 +36,13 @@ internal object HaipIssuerMatrix {
 
     @Serializable
     data class Report(val format: String, val flow: String, val proof: String, val planId: String? = null,
-        val error: String? = "Pending plan creation", val cases: List<Case> = emptyList())
+        val error: String? = "Pending plan creation", val cases: List<Case> = emptyList(),
+        val coverageProblems: List<String> = emptyList()) {
+        fun withInventory(id: String, offered: List<Case>, batchRequired: Boolean) = copy(
+            planId = id, error = null, cases = offered,
+            coverageProblems = HaipIssuerMatrix.coverageProblems(offered, batchRequired),
+        )
+    }
 
     private class Plan(val file: Path, var report: Report) {
         lateinit var runner: IssuerTestPlanRunner
@@ -99,6 +105,7 @@ internal object HaipIssuerMatrix {
     // Only the dedicated HAIP issuer plan uses these applicability rules.
     fun acceptanceProblems(report: Report, batchRequired: Boolean): List<String> = buildList {
         report.error?.let { add(it) }
+        addAll(report.coverageProblems)
         val passed = report.cases.filter { it.outcome == "passed" }
         if (passed.isEmpty()) add("No executed passes")
         if (batchRequired && passed.none { it.module == BATCH }) add("Missing batch issuance pass")
@@ -118,6 +125,7 @@ internal object HaipIssuerMatrix {
         keyAttester: JsonObject, sdJwtRoot: String, mdocRoot: String, metadata: JsonObject, batchConfigured: Boolean) {
         requireCompleteSelection(System.getenv())
         FullPlanEvidence.requirePinnedSuite(suite.getServerInfo())
+        val batchRequired = batchConfigured || "batch_credential_issuance" in metadata
         val plans = variants.map { variant ->
             val proof = requireNotNull(variant.credentialProofType)
             Plan(root.resolve("${variant.credentialFormat}-${variant.authorizationCodeFlowVariant}-$proof.json"),
@@ -137,7 +145,7 @@ internal object HaipIssuerMatrix {
                     val created = suite.createTestPlan(suite.createTestPlanUrlWithConfig(config.testPlanCreationUrl),
                         config.testPlanCreationConfiguration, root.toString())
                     plan.runner = IssuerTestPlanRunner(config, suite, issuer)
-                    plan.report = plan.report.copy(planId = created.id, error = null, cases = inventory(created.modules))
+                    plan.report = plan.report.withInventory(created.id, inventory(created.modules), batchRequired)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -152,10 +160,8 @@ internal object HaipIssuerMatrix {
                 }.awaitAll()
             }
         }
-        val batchRequired = batchConfigured || "batch_credential_issuance" in metadata
         val problems = plans.flatMap { plan ->
-            val coverage = if (plan.report.error == null) coverageProblems(plan.report.cases, batchRequired) else emptyList()
-            (coverage + acceptanceProblems(plan.report, batchRequired)).map { "${plan.file.fileName}: $it" }
+            acceptanceProblems(plan.report, batchRequired).map { "${plan.file.fileName}: $it" }
         }
         check(problems.isEmpty()) { "Outstanding issuer results in $root\n${problems.joinToString("\n")}" }
     }

@@ -42,8 +42,35 @@ class HaipIssuerMatrixTest {
         val happy = cases.filter { it.module == "oid4vci-1_0-issuer-happy-flow" }
         val plain = happy.single { it.variant["vci_credential_encryption"] == JsonPrimitive("plain") }
         val encrypted = happy.single { it.variant["vci_credential_encryption"] == JsonPrimitive("encrypted") }
-        val missing = HaipIssuerMatrix.coverageProblems(cases - encrypted + plain, true)
-        assertContains(missing.single(), "encrypted")
+        val offered = (cases - encrypted + plain).map {
+            it.copy(outcome = "passed", result = "PASSED", status = "FINISHED", detail = null)
+        }
+        val report = HaipIssuerMatrix.Report("mdoc", "wallet_initiated", "jwt")
+            .withInventory("plan", offered, batchRequired = true)
+        val missing = report.coverageProblems.single()
+        assertContains(missing, "encrypted")
+        assertEquals(listOf(missing), HaipIssuerMatrix.acceptanceProblems(report, true))
+
+        val directory = kotlin.io.path.createTempDirectory("haip-report").toFile()
+        try {
+            val json = Json { encodeDefaults = true }
+            directory.resolve("mdoc-wallet_initiated-jwt.json").writeText(json.encodeToString(report))
+            val failure = plain.copy(outcome = "failed", result = "FAILED", detail = "Original failure",
+                evidenceError = "Unreadable log")
+            val other = report.copy(proof = "attestation", cases = listOf(failure), coverageProblems = emptyList())
+            directory.resolve("mdoc-wallet_initiated-attestation.json").writeText(json.encodeToString(other))
+            val process = ProcessBuilder("python3", "haip-issuer-summary.py", directory.absolutePath)
+                .redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().readText()
+            assertEquals(0, process.waitFor(), output)
+            val summary = directory.resolve("summary.md").readText()
+            assertContains(summary, "| mdoc | wallet_initiated | 64 | 63 | 1 |")
+            assertContains(summary, "mdoc / wallet_initiated / [jwt](mdoc-wallet_initiated-jwt.json) — $missing")
+            assertContains(summary, "Original failure")
+            assertContains(summary, "Unreadable log")
+        } finally {
+            directory.deleteRecursively()
+        }
         val withoutFapi = cases.filterNot { it.module.startsWith("fapi2-") }
         assertEquals(40, HaipIssuerMatrix.coverageProblems(withoutFapi, true).size)
         val withoutBatch = cases.filterNot { it.module.endsWith("-batch-issuance") }

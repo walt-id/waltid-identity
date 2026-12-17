@@ -9,6 +9,7 @@ OUTCOMES = ("passed", "failed", "blocked", "skipped", "warning", "review")
 def summarize(directory):
     rows = []
     issues = []
+    coverage = []
     for fmt in ("sd_jwt_vc", "mdoc"):
         for flow in ("wallet_initiated", "issuer_initiated"):
             counts = dict.fromkeys(OUTCOMES, 0)
@@ -20,6 +21,8 @@ def summarize(directory):
                     issues.append(f"* {fmt} / {flow} / {proof} — {report.get('error', 'Plan inventory unavailable')}")
                     continue
                 inventories += 1
+                for problem in report.get("coverageProblems", []):
+                    coverage.append(f"* {fmt} / {flow} / [{proof}]({file.name}) — {problem}")
                 for index, case in enumerate(report["cases"]):
                     verdict = case["outcome"]
                     counts[verdict] += 1
@@ -38,9 +41,11 @@ def summarize(directory):
             rows.append("| " + " | ".join([fmt, flow, offered, *map(str, counts.values())]) + " |")
     table = ["| Format | Flow | Offered | Passed | Failed | Blocked | Skipped | Warning | Review |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|", *rows]
+    if coverage:
+        coverage = ["## Missing certification coverage", "", *coverage, ""]
     (directory / "summary.md").write_text("\n".join(["# Local HAIP issuer conformance evidence", "",
         "Counts use one outcome per suite-offered module and variant in each proof plan. "
-        "Log findings are listed separately below.", "", *table, "", "## Module evidence", "", *issues, ""]))
+        "Log findings are listed separately below.", "", *table, "", *coverage, "## Module evidence", "", *issues, ""]))
 
 
 if __name__ == "__main__":
