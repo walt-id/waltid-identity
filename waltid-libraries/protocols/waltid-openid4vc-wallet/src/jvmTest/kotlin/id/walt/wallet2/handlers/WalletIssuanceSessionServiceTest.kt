@@ -3169,7 +3169,7 @@ class WalletIssuanceSessionServiceTest {
         for (endpoint in listOf(TOKEN_ENDPOINT, CREDENTIAL_ENDPOINT)) {
             val rejection = if (endpoint == TOKEN_ENDPOINT) "invalid_grant" else "credential_request_denied"
             val replies = listOf(
-                null to "", HttpStatusCode.BadRequest to rejection, HttpStatusCode.BadGateway to rejection,
+                null to "", HttpStatusCode.ServiceUnavailable to rejection, HttpStatusCode.BadRequest to rejection, HttpStatusCode.BadGateway to rejection,
                 HttpStatusCode.BadGateway to "use_dpop_nonce",
                 HttpStatusCode.InternalServerError to "server_error",
                 if (endpoint == CREDENTIAL_ENDPOINT) HttpStatusCode.BadGateway to "invalid_nonce"
@@ -3180,7 +3180,7 @@ class WalletIssuanceSessionServiceTest {
                 val wallet = Wallet("receipt", staticKey = holder)
                 val records = RecordingSessionStore()
                 var calls = 0
-                val transport = client { request ->
+                val transport = client(retry = true) { request ->
                     when (request.url.toString()) {
                         ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = code == "invalid_nonce"))
                         AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
@@ -3228,7 +3228,7 @@ class WalletIssuanceSessionServiceTest {
     fun deferredPollRequiresAnExplicitRejectionBeforeReleasingItsClaim() = runTest {
         val holder = JWKKey.generate(KeyType.secp256r1)
         for ((status, error) in listOf(
-            null to "lost", HttpStatusCode.BadGateway to "invalid_transaction_id",
+            null to "lost", HttpStatusCode.ServiceUnavailable to "invalid_transaction_id", HttpStatusCode.BadGateway to "invalid_transaction_id",
             HttpStatusCode.BadGateway to "use_dpop_nonce", HttpStatusCode.Unauthorized to "invalid_transaction_id",
             HttpStatusCode.Unauthorized to "invalid_token",
         )) {
@@ -3237,7 +3237,7 @@ class WalletIssuanceSessionServiceTest {
             val records = RecordingSessionStore()
             var now = Clock.System.now()
             var polls = 0
-            val transport = client { request ->
+            val transport = client(retry = true) { request ->
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
@@ -3865,14 +3865,20 @@ class WalletIssuanceSessionServiceTest {
             attestationAssembler = attestationAssembler,
             onEvent = onEvent,
             sessionStore = sessionStore,
-            httpClient = client(handler),
+            httpClient = client(handler = handler),
         )
     }
 
     private fun client(
+        retry: Boolean = false,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ) = HttpClient(MockEngine) {
         engine { addHandler(handler) }
+        if (retry) {
+            expectSuccess = true
+            install(io.ktor.client.plugins.HttpRequestRetry) { retryOnExceptionOrServerErrors(maxRetries = 2) }
+            install(io.ktor.client.plugins.HttpRedirect) { checkHttpMethod = false }
+        }
         install(ContentNegotiation) { json(json) }
     }
 

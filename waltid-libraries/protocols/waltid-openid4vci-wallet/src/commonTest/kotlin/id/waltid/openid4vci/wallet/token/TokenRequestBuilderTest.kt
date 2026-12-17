@@ -515,6 +515,32 @@ class TokenRequestBuilderTest {
     }
 
     @Test
+    fun callerSignedDpopCannotBeReusedOnRedirectOrAttestationChallenge() = runTest {
+        for (status in listOf(HttpStatusCode.TemporaryRedirect, HttpStatusCode.BadRequest)) {
+            var sends = 0
+            val client = createMockClient {
+                sends++
+                respond("""{"error":"use_attestation_challenge"}""", status, headersOf(
+                    HttpHeaders.Location to listOf("https://auth.example.com/other-token"),
+                    CLIENT_ATTESTATION_CHALLENGE to listOf("challenge"),
+                ))
+            }
+            client.use {
+                val failure = assertFailsWith<TokenRequestException> {
+                    TokenRequestBuilder(clientConfig, client).exchangePreAuthorizedCode(
+                        tokenEndpoint = tokenEndpoint, preAuthorizedCode = "once",
+                        additionalHeaders = mapOf("dPoP" to "already-signed"),
+                        dpopProofFactory = null, onResponseHeaders = {},
+                        attestationHeadersFactory = { ClientAttestationHeaders("attestation.jwt", "pop.jwt") },
+                    )
+                }
+                assertEquals(status.value, failure.statusCode)
+                assertEquals(1, sends)
+            }
+        }
+    }
+
+    @Test
     fun testExchangePreAuthorizedCodeFollowsSameOriginTemporaryRedirect() = runTest {
         var callCount = 0
         val client = createMockClient { request ->

@@ -12,7 +12,6 @@ import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_HEADER
 import id.waltid.openid4vci.wallet.dpop.USE_DPOP_NONCE
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
@@ -57,7 +56,7 @@ internal suspend fun HttpClient.pollDeferredCredential(
         }
         if (attempt == 0) beforeFirstSend()
         val response = try {
-            post(request.endpoint) {
+            postCredential(request.endpoint) {
                 header(HttpHeaders.Authorization, "${authorizationScheme(request.tokenType)} ${request.accessToken}")
                 proof?.let { header(DPOP_HEADER, it) }
                 if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()

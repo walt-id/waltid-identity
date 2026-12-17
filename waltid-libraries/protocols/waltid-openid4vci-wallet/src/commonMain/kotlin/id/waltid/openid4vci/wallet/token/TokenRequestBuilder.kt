@@ -1,5 +1,7 @@
 package id.waltid.openid4vci.wallet.token
 
+import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.plugins.retry
 import id.walt.openid4vci.GrantType
@@ -458,7 +460,8 @@ class TokenRequestBuilder private constructor(
         }
         // A static signed PoP cannot be refreshed after either kind of challenge. This also applies
         // to refresh-token requests; only a factory can provide fresh attestation on recovery.
-        val staticAttestation = attestationHeaders != null || additionalHeaders.keys.any {
+        val staticProof = attestationHeaders != null || additionalHeaders.keys.any {
+            it.equals(DPOP_HEADER, ignoreCase = true) ||
             it.equals(ClientAttestationHeaders.HEADER_ATTESTATION_POP, ignoreCase = true)
         }
         log.debug { "Sending token request to authorization server" }
@@ -485,6 +488,7 @@ class TokenRequestBuilder private constructor(
                 attestationHeadersFactory = attestationHeadersFactory,
                 dpopProofFactory = dpopProofFactory,
                 dpopNonce = dpopNonce,
+                staticProof = staticProof,
                 onResponseHeaders = onResponseHeaders,
             )
 
@@ -494,7 +498,7 @@ class TokenRequestBuilder private constructor(
                 val errorResponse = response.oauthError()
                 val oauthError = errorResponse?.error
                 // RFC 9449 §8 uses HTTP 400. Also accept the 401 challenge used by existing servers.
-                if (!staticAttestation && !dpopRetried && dpopProofFactory != null && suppliedNonce != null &&
+                if (!staticProof && !dpopRetried && dpopProofFactory != null && suppliedNonce != null &&
                     (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.Unauthorized) &&
                     oauthError == USE_DPOP_NONCE
                 ) {
@@ -502,7 +506,7 @@ class TokenRequestBuilder private constructor(
                     return@repeat
                 }
                 if (attestationRecovery.shouldRetry(
-                        response.status, oauthError, response.headers, !staticAttestation && attestationHeadersFactory != null,
+                        response.status, oauthError, response.headers, !staticProof && attestationHeadersFactory != null,
                     )) return@repeat
                 throw TokenRequestException(
                     statusCode = response.status.value,
@@ -551,20 +555,24 @@ class TokenRequestBuilder private constructor(
         attestationHeadersFactory: ClientAttestationHeadersFactory?,
         dpopProofFactory: DPoPProofFactory?,
         dpopNonce: String?,
+        staticProof: Boolean,
         onResponseHeaders: TokenResponseHeadersHandler,
     ): HttpResponse {
         suspend fun send(endpoint: String): HttpResponse {
             val requestAttestationHeaders = attestationHeadersFactory?.invoke() ?: attestationHeaders
             val dpopProof = dpopProofFactory?.invoke(endpoint, dpopNonce)
+            suspend fun HttpClient.submit() = post(endpoint) {
+                expectSuccess = false
+                retry { noRetry() }
+                contentType(ContentType.Application.FormUrlEncoded)
+                setBody(parameters.formUrlEncode())
+                appendTokenRequestHeaders(additionalHeaders, requestAttestationHeaders, dpopProof)
+            }
             beforeSubmission()
             return try {
-                httpClient.post(endpoint) {
-                    expectSuccess = false
-                    retry { noRetry() }
-                    contentType(ContentType.Application.FormUrlEncoded)
-                    setBody(parameters.formUrlEncode())
-                    appendTokenRequestHeaders(additionalHeaders, requestAttestationHeaders, dpopProof)
-                }
+                // Only this builder may choose a new destination and regenerate the proofs.
+                if (httpClient.pluginOrNull(HttpRedirect) == null) httpClient.submit()
+                else httpClient.config { install(HttpRedirect) { checkHttpMethod = true } }.use { it.submit() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -582,7 +590,7 @@ class TokenRequestBuilder private constructor(
             onResponseHeaders(initialResponse.headers)
             return initialResponse
         }
-        if (!isSameOrigin(tokenEndpoint, location)) {
+        if (staticProof || !isSameOrigin(tokenEndpoint, location)) {
             onResponseHeaders(initialResponse.headers)
             throw TokenRequestException(initialResponse.status.value, oauthError = "unsafe_redirect")
         }

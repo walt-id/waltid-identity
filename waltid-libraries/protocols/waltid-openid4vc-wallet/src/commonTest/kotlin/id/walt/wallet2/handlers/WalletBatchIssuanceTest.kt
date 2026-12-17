@@ -996,6 +996,37 @@ class WalletBatchIssuanceTest {
         assertTrue(records.list().isEmpty())
     }
 
+    @Test fun proofBoundRequestsDoNotFollowRedirectsOrReplayOnTransportFailure() = runTest {
+        val key = batchTestFixture(true).keys[1]
+        val body = id.waltid.openid4vci.wallet.credential.CredentialEncryption.prepare(buildJsonObject {}, null)
+        for (poll in listOf(false, true)) {
+            val path = if (poll) "/deferred" else "/credential"
+            for (status in listOf(null, HttpStatusCode.ServiceUnavailable, HttpStatusCode.TemporaryRedirect,
+                HttpStatusCode.PermanentRedirect, HttpStatusCode.Found)) {
+                val destinations = mutableListOf<String>()
+                val target = if (status == HttpStatusCode.Found) "https://other.example/target" else "$BATCH_TEST_ISSUER/new-path"
+                HttpClient(MockEngine) {
+                    expectSuccess = true
+                    install(io.ktor.client.plugins.HttpRequestRetry) { retryOnExceptionOrServerErrors(maxRetries = 2) }
+                    install(io.ktor.client.plugins.HttpRedirect) { checkHttpMethod = false }
+                    engine { addHandler { request ->
+                        destinations += request.url.toString()
+                        assertNotNull(request.headers["DPoP"])
+                        if (status == null) error("Lost reply")
+                        respond("""{"error":"use_dpop_nonce"}""", status, headersOf(HttpHeaders.Location, target))
+                    } }
+                }.use { client ->
+                    val failure = kotlin.test.assertFails {
+                        client.requestCredentialResponse("$BATCH_TEST_ISSUER$path", "access", body,
+                            DpopRequestContext(setOf("ES256"), key), "pending".takeIf { poll })
+                    }
+                    if (status != null) assertEquals(status.value, kotlin.test.assertIs<CredentialEndpointException>(failure).statusCode)
+                    assertEquals(listOf("$BATCH_TEST_ISSUER$path"), destinations)
+                }
+            }
+        }
+    }
+
     @Test fun isolatedDeferredPollingReturnsIntervalAndUsesTheTokenKeyForDpopNonceRetry() = runTest {
         val fixture = batchTestFixture(true)
         val tokenKey = requireNotNull(fixture.keys[1].crypto2Key)

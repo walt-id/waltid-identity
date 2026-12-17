@@ -20,6 +20,10 @@ import id.waltid.openid4vci.wallet.nonce.NonceRequestBuilder
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.plugins.pluginOrNull
+import io.ktor.client.plugins.retry
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -121,7 +125,7 @@ internal suspend fun HttpClient.requestCredentialResponse(
             )
         }
         onStage(CredentialIssuanceStage.REQUEST)
-        val response = postFollowingRedirects(endpoint) {
+        val response = postCredential(endpoint, allowBearerRedirect = proof == null) {
             header(HttpHeaders.Authorization, "$scheme ${accessToken}")
             proof?.let { header(DPOP_HEADER, it) }
             contentType(prepared.contentType)
@@ -202,18 +206,29 @@ private val endpointJson = Json { ignoreUnknownKeys = true }
 
 private val log = KotlinLogging.logger {}
 
-private suspend fun HttpClient.postFollowingRedirects(
+// Even an injected redirect plugin configured for POST must yield to protocol decisions.
+// The derived client shares the engine and post() buffers the response before it closes.
+internal suspend fun HttpClient.postCredential(
     url: String,
+    allowBearerRedirect: Boolean = false,
     block: HttpRequestBuilder.() -> Unit
 ): HttpResponse {
-    var response = post(url, block)
-    if (response.status.value in REDIRECT_STATUS_CODES) {
+    suspend fun HttpClient.sendOnce(endpoint: String) = post(endpoint) {
+        expectSuccess = false
+        retry { noRetry() }
+        block()
+    }
+    suspend fun send(endpoint: String) = if (pluginOrNull(HttpRedirect) == null) sendOnce(endpoint)
+        else config { install(HttpRedirect) { checkHttpMethod = true } }.use { it.sendOnce(endpoint) }
+
+    var response = send(url)
+    if (allowBearerRedirect && response.status.value in REDIRECT_STATUS_CODES) {
         val location = response.headers[HttpHeaders.Location]
         if (location != null) {
             check(isSameOrigin(url, location)) {
                 "Cross-origin redirect is not supported for wallet POST requests"
             }
-            response = post(location, block)
+            response = send(location)
         }
     }
     return response
