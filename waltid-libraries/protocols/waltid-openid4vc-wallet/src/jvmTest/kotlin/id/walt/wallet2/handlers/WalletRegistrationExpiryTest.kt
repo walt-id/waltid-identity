@@ -1,5 +1,10 @@
 package id.walt.wallet2.handlers
 
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.credentials.status.requireClearJwtStatus
 import id.walt.crypto2.jose.CompactJws
@@ -44,6 +49,8 @@ import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Timeout
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertContains
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -64,6 +71,8 @@ class WalletRegistrationExpiryTest {
         statusChecker: (suspend (RegistrationCertificate) -> Unit)? = null,
         registrarFixture: RegistrationFixture? = null,
         requested: DcqlQuery = query,
+        responseUri: String = "$origin/response",
+        directPost: Boolean = false,
     ): Pair<String, ClientIdTrustConfiguration> {
         val registrar = registrarFixture ?: registrationFixture()
         val requester = JWKKey.generate(KeyType.Ed25519)
@@ -76,9 +85,9 @@ class WalletRegistrationExpiryTest {
         }), registrar.key, listOf(registrar.leaf.encodedDer.toByteArray().encodeToBase64()))
         val signed = requester.signJws(buildJsonObject {
             put("client_id", "verifier"); put("response_type", "vp_token")
-            put("response_mode", if (dcApi) "dc_api" else "fragment")
+            put("response_mode", when { dcApi -> "dc_api"; directPost -> "direct_post"; else -> "fragment" })
             if (dcApi) put("expected_origins", JsonArray(listOf(JsonPrimitive(origin))))
-            else put("redirect_uri", "$origin/response")
+            else put(if (directPost) "response_uri" else "redirect_uri", responseUri)
             put("nonce", "retained-registration")
             put("iat", Clock.System.now().epochSeconds)
             put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
@@ -88,7 +97,7 @@ class WalletRegistrationExpiryTest {
         return signed to ClientIdTrustConfiguration(
             preRegisteredClients = mapOf("verifier" to ClientMetadata(
                 jwks = ClientMetadata.Jwks(listOf(JsonObject(requester.getPublicKey().exportJWKObject() + ("kid" to JsonPrimitive("requester"))))),
-                redirectUris = listOf("$origin/response"),
+                redirectUris = listOf(responseUri),
             )),
             registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(registrar.root)),
                 subjects = mapOf("verifier" to "registered-party"), checkStatus = statusChecker),
@@ -102,6 +111,66 @@ class WalletRegistrationExpiryTest {
     private suspend fun awaitExpiry(deadline: Instant) {
         val remaining = deadline - Clock.System.now()
         if (remaining.isPositive()) delay(remaining.inWholeMilliseconds + 1)
+    }
+
+    @Test
+    fun combinedPresentationPreservesALateHttpOutcome(): Unit = runBlocking {
+        assertDirectPostDeadline(combined = true)
+    }
+
+    @Test
+    fun separateSubmissionPreservesALateHttpOutcome(): Unit = runBlocking {
+        assertDirectPostDeadline(combined = false)
+    }
+
+    private suspend fun assertDirectPostDeadline(combined: Boolean) {
+        val fixture = fixture()
+        val sends = AtomicInteger()
+        var deadline = Clock.System.now()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/response") { exchange ->
+            exchange.requestBody.use { assertTrue(it.readBytes().decodeToString().contains("vp_token=")) }
+            sends.incrementAndGet()
+            val remaining = deadline - Clock.System.now()
+            if (remaining.isPositive()) Thread.sleep(remaining.inWholeMilliseconds + 25)
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, 2)
+            exchange.responseBody.use { it.write("{}".encodeToByteArray()) }
+        }
+        val wasExplicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        PrivateNetworkGuardSettings.allowLoopback = true
+        server.start()
+        try {
+            for (expireBeforeSend in listOf(false, true)) {
+                deadline = Instant.fromEpochSeconds((Clock.System.now() + 4.seconds).epochSeconds)
+                val (signed, trust) = request(false, deadline,
+                    responseUri = "http://127.0.0.1:${server.address.port}/response", directPost = true)
+                val resolved = AuthorizationRequestResolver.resolveInlineRequestObject(signed, trust)
+                if (expireBeforeSend) awaitExpiry(deadline)
+                suspend fun submit() = if (combined) {
+                    WalletPresentFunctionality2.walletPresentHandling(
+                        holderKey = fixture.keys.first().requireCrypto2Key(), holderDid = null,
+                        presentationRequestUrl = Url("openid4vp://request"),
+                        selectCredentialsForQuery = { requested -> WalletPresentationHandler.selectFromStores(fixture.wallet, requested) },
+                        holderPoliciesToRun = null, runPolicies = null, transactionDataTypeRegistry = registry,
+                        resolvedAuthorizationRequest = resolved, clientIdTrustConfiguration = trust,
+                        scaAuthorizer = null, credentialHolderKeyResolver = null,
+                    ).getOrThrow()
+                } else {
+                    WalletPresentationHandler.sendAuthorizationResponse(fixture.wallet,
+                        SendAuthorizationResponseRequest(Url("openid4vp://request"), "presentation"),
+                        transactionDataTypeRegistry = registry, resolveAuthorizationRequest = { resolved })
+                }
+                if (expireBeforeSend) assertFailsWith<IllegalArgumentException> { submit() }
+                else assertEquals(true, submit().transmissionSuccess)
+                assertEquals(1, sends.get())
+            }
+        } finally {
+            server.stop(0)
+            if (wasExplicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
     }
 
     @Test
