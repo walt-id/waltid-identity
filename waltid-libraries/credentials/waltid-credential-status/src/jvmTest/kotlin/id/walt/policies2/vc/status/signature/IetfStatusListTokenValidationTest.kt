@@ -6,6 +6,7 @@ import id.walt.cose.CoseSign1
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseSigner
 import id.walt.credentials.formats.W3C11
+import id.walt.credentials.status.StatusListRepresentation
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.commons.util.Base64Utils.encodeToBase64Url
@@ -23,6 +24,8 @@ import id.walt.policies2.vc.policies.status.reader.IETFCwtStatusValueReader
 import id.walt.policies2.vc.policies.status.reader.IETFJwtStatusValueReader
 import id.walt.policies2.vc.policies.status.reader.format.CwtFormatMatcher
 import id.walt.policies2.vc.policies.status.reader.format.JwtFormatMatcher
+import id.walt.policies2.vc.policies.status.signature.PidRevocationServiceAuthorizer
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
 import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import id.walt.statuslist.codec.TokenStatusListCodec
@@ -74,6 +77,14 @@ class IetfStatusListTokenValidationTest {
     }
 
     @Test
+    fun `PID revocation authorizer requires a JWT list for JWT credentials`() = runTest {
+        val status = StatusListContent.Binary(signedCwt(sub = uri, exp = FAR_FUTURE))
+        coEvery { fetcher.fetch(uri, StatusListRepresentation.TOKEN_JWT) } returns Result.success(status)
+        val result = validate(status, PidRevocationServiceAuthorizer { _, _ -> error("Unexpected registry lookup") })
+        assertEquals("The credential profile requires a JWT status list", result.exceptionOrNull()?.message)
+    }
+
+    @Test
     fun `forged cwt subject is rejected after the signature verifies`() = runTest {
         val result = validate(StatusListContent.Binary(signedCwt(sub = "https://evil.example/list", exp = FAR_FUTURE)))
         assertTrue(result.isFailure)
@@ -109,7 +120,7 @@ class IetfStatusListTokenValidationTest {
         )
     }
 
-    private suspend fun validate(content: StatusListContent) = run {
+    private suspend fun validate(content: StatusListContent, authorizer: StatusListSignerAuthorizer? = null) = run {
         coEvery { fetcher.fetch(uri) } returns Result.success(content)
         validator.validate(
             entry = IETFEntry(IETFEntry.StatusListField(index = 0u, uri = uri)),
@@ -120,7 +131,7 @@ class IetfStatusListTokenValidationTest {
                 signed = null,
                 issuer = did,
             ),
-            signerAuthorizer = null,
+            signerAuthorizer = authorizer,
         )
     }
 

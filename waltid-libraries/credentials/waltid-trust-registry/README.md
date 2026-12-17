@@ -31,6 +31,13 @@ Supported inputs:
 
 Other JSON/XML shapes are rejected.
 
+For an Annex D JSON PID provider list, save the registry's returned `entityId` for provider lookup.
+The registry scopes it to the source and uses a single recognized registration identifier in
+`TETradeName` when available. Otherwise it identifies the specific provider entry. Reordering,
+adding or removing other providers preserves the ID. An entry change can invalidate an ID based on
+entry content. Duplicate PID provider IDs prevent the refreshed list from replacing the active one.
+After upgrading and refreshing an existing list, look up saved PID providers again to obtain their new IDs.
+
 ## Standards status
 
 | Area | Status |
