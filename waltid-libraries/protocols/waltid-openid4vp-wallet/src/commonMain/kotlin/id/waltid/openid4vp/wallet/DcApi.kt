@@ -57,6 +57,7 @@ public data class ResolvedDcApiRequest(
     public val authorizationRequest: AuthorizationRequest,
     public val effectiveClientMetadata: ClientMetadata? = null,
     public val registrationExpiresAt: Instant? = null,
+    public val recheckRegistrationStatus: (suspend () -> Unit)? = null,
 ) {
     public val holderBindingAudience: String = "origin:$origin"
 
@@ -147,6 +148,7 @@ public object DcApiWallet {
         clock: Clock,
     ): DcApiCredentialResponse {
         requireCurrentRegistration(request.registrationExpiresAt, clock.now())
+        request.recheckRegistrationStatus?.invoke()
         val authorizationRequest = request.authorizationRequest
         val requireCurrentPayment = paymentDeadlineCheck(authorizationRequest, clock)
         val members = buildJsonObject {
@@ -182,6 +184,7 @@ public object DcApiWallet {
         }
         requireCurrentPayment()
         requireCurrentRegistration(request.registrationExpiresAt, clock.now())
+        request.recheckRegistrationStatus?.invoke()
         return DcApiCredentialResponse(protocol = request.protocol.value, data = data)
     }
 
@@ -299,6 +302,7 @@ public object DcApiWallet {
             authorizationRequest = resolved.authorizationRequest,
             effectiveClientMetadata = resolved.effectiveClientMetadata,
             registrationExpiresAt = resolved.client.registrationExpiresAt,
+            recheckRegistrationStatus = resolved.client.recheckRegistrationStatus,
         )
     }
 
