@@ -39,6 +39,8 @@ import id.walt.sdjwt.metadata.type.validateIssuanceInput
 import io.ktor.http.URLBuilder
 import io.ktor.server.plugins.BadRequestException
 import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -281,13 +283,15 @@ class CredentialOfferService(
             expiresInSeconds = validitySeconds,
         )
         val (credentials, notifications) = resolveCredentials(request.asMultiCredentialOfferRequest())
+        val invitationSecret = ByteArray(32)
+        SecureRandom().nextBytes(invitationSecret)
         val invitation = sessionService.createSession(IssuanceSession(
             sessionId = sessionId ?: UUID.randomUUID().toString(),
             authenticationMethod = AuthenticationMethod.PRE_AUTHORIZED,
             issuanceRequests = credentials,
             expiresAt = Clock.System.now() + validitySeconds.seconds,
             notifications = notifications,
-            preAuthorizedInvitationId = UUID.randomUUID().toString(),
+            preAuthorizedInvitationId = Base64.getUrlEncoder().withoutPadding().encodeToString(invitationSecret),
         ))
         return checkNotNull(preAuthorizedInvitation(invitation, invitationEndpoint))
     }
