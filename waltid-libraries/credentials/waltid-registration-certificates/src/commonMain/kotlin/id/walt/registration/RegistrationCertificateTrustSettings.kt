@@ -10,10 +10,14 @@ import kotlinx.serialization.Serializable
 data class RegistrationCertificateTrustSettings(
     val trustAnchors: List<String>,
     val subjects: Map<String, String> = emptyMap(),
+    /** Explicit status-list URL to trusted signer PEM certificate. No signer discovery is performed. */
+    val statusSignerCertificates: Map<String, String> = emptyMap(),
 ) {
     init {
         require(trustAnchors.isNotEmpty() && trustAnchors.all(String::isNotBlank)) { "Registration trust anchors cannot be empty" }
         trustAnchors.forEach(X509CertificateUtil::parseCertificatePem)
+        require(statusSignerCertificates.keys.all(String::isNotBlank)) { "Status-list URLs cannot be blank" }
+        statusSignerCertificates.values.forEach(X509CertificateUtil::parseCertificatePem)
         require(subjects.all { (clientId, subject) -> clientId.isNotBlank() && subject.isNotBlank() }) {
             "Registration subject bindings cannot be blank"
         }
