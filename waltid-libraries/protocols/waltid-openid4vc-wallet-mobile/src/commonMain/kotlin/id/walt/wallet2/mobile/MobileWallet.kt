@@ -22,6 +22,7 @@ import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCred
 import id.walt.crypto.utils.ShaUtils
 import id.walt.did.dids.Crypto2DidService
 import id.walt.did.dids.DidService
+import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.wallet2.data.Wallet
@@ -1017,12 +1018,15 @@ public class MobileWallet internal constructor(
                 origin = request.verifiedOrigin,
                 eligibleCredentialIds = selectedCredentialIds,
             ),
-            transactionDataTypeRegistry = transactionDataProfiles().toTransactionDataTypeRegistry(),
+            transactionDataTypeRegistry = { authorizationRequest ->
+                if (authorizationRequest.transactionData.isNullOrEmpty()) TransactionDataTypeRegistry()
+                else transactionDataProfiles().toTransactionDataTypeRegistry()
+            },
             clientIdTrustConfiguration = clientIdTrustConfiguration,
             onEvent = ::emitSessionEvent,
         )
         val authorizationRequest = result.resolvedRequest.authorizationRequest
-        val profilesByType = transactionDataProfiles().associateBy { it.type }
+        val profilesByType = loadedTransactionDataProfiles.orEmpty().associateBy { it.type }
 
         return@withCredentialReads MobileWalletDigitalCredentialPreview(
             requestId = result.requestId,
@@ -1114,7 +1118,7 @@ public class MobileWallet internal constructor(
                 did = did,
                 paymentConsentRevision = paymentConsentRevision,
             ),
-            transactionDataTypeRegistry = transactionDataProfiles().toTransactionDataTypeRegistry(),
+            transactionDataTypeRegistry = loadedTransactionDataProfiles.orEmpty().toTransactionDataTypeRegistry(),
             onEvent = ::emitSessionEvent,
             scaAuthorizer = scaAuthorizer,
             paymentConsentPolicy = paymentConsentPolicy.takeIf { paymentConsentRevision != null },
@@ -1245,7 +1249,10 @@ public class MobileWallet internal constructor(
             request = PreviewPresentationRequest(
                 requestUrl = Url(requestUrl.trim()),
             ),
-            transactionDataTypeRegistry = transactionDataProfiles().toTransactionDataTypeRegistry(),
+            transactionDataTypeRegistry = { authorizationRequest ->
+                if (authorizationRequest.transactionData.isNullOrEmpty()) TransactionDataTypeRegistry()
+                else transactionDataProfiles().toTransactionDataTypeRegistry()
+            },
             clientIdTrustConfiguration = clientIdTrustConfiguration,
             onEvent = ::emitSessionEvent,
         )
@@ -1263,7 +1270,7 @@ public class MobileWallet internal constructor(
                 )
 
             is PreviewPresentationResult.Ready -> {
-                val profilesByType = transactionDataProfiles().associateBy { it.type }
+                val profilesByType = loadedTransactionDataProfiles.orEmpty().associateBy { it.type }
                 val transactionData = result.transactionData.map { item ->
                     val profile = profilesByType[item.type]
                     MobileWalletTransactionDataItem(
@@ -1385,7 +1392,7 @@ public class MobileWallet internal constructor(
                 paymentConsentRevision = paymentConsentRevision,
                 runPolicies = runPolicies,
             ),
-            transactionDataTypeRegistry = transactionDataProfiles().toTransactionDataTypeRegistry(),
+            transactionDataTypeRegistry = loadedTransactionDataProfiles.orEmpty().toTransactionDataTypeRegistry(),
             onEvent = ::emitSessionEvent,
             scaAuthorizer = scaAuthorizer,
             paymentConsentPolicy = paymentConsentPolicy,
