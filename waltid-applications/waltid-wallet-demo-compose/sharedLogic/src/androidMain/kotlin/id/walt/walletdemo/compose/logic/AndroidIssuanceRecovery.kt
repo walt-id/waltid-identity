@@ -34,16 +34,23 @@ class AndroidIssuanceRecovery {
             entries.add(entry)
         }
 
-        suspend fun release(entry: Entry) {
-            entry.interaction.current = null
-            withContext(NonCancellable) {
-                mutex.withLock {
-                    if (!entry.borrowed) return@withLock
-                    entry.borrowed = false
-                    try { withTimeoutOrNull(4_000) { outstanding(entry) } } catch (_: Exception) {
-                        // Keep ownership on an inconclusive read. The next local listing retries it.
-                    }
+        suspend fun release(entry: Entry) = withContext(NonCancellable) {
+            mutex.withLock {
+                if (!entry.borrowed) return@withLock
+                entry.borrowed = false
+                entry.interaction.current = null
+                if (retired) {
+                    entry.wallet.close()
+                    return@withLock
                 }
+                // Provider handles register before use. The main handle joins only at close.
+                entries.add(entry)
+                try {
+                    withTimeoutOrNull(4_000) { outstanding(entry) }
+                } catch (_: Exception) {
+                    // Keep ownership on an inconclusive read. The next local listing retries it.
+                }
+                Unit
             }
         }
 
@@ -128,14 +135,7 @@ class AndroidIssuanceRecovery {
             override suspend fun discardDeferredIssuance(deferredCredentialId: String) =
                 account.use(delegate, deferredCredentialId, interaction::activity) { it.discardDeferredIssuance(deferredCredentialId) }
 
-            override suspend fun close() {
-                withContext(NonCancellable) {
-                    if (entry.borrowed) {
-                        account.register(entry)
-                        account.release(entry)
-                    }
-                }
-            }
+            override suspend fun close() = account.release(entry)
 
             override suspend fun deleteWallet() {
                 account.reset(delegate)

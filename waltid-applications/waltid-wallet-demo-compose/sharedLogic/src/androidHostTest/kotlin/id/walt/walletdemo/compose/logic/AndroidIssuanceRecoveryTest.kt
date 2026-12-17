@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.wallet2.mobile.proximity.ProximityConfiguration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -33,6 +34,36 @@ class AndroidIssuanceRecoveryTest {
 
     private suspend fun AndroidIssuanceRecovery.Account.borrow(handle: Handle) =
         AndroidIssuanceRecovery.Entry(handle, AndroidIssuanceRecovery.Interaction { null }).also { register(it) }
+
+    @Test fun concurrentCloseOfTheMainWalletRetainsOneLiveResponseUntilExplicitResume() = runTest {
+        val recovery = AndroidIssuanceRecovery()
+        val account = recovery.account("one")
+        val handle = Handle("in-memory")
+        val sdk = object : ProximityDemoWallet, DemoWallet by handle {
+            override suspend fun proximityPresentationCapabilities(configuration: ProximityConfiguration) = error("unused")
+            override suspend fun startProximityPresentation(configuration: ProximityConfiguration) = error("unused")
+        }
+        val host = AndroidIssuanceRecovery.Interaction { null }
+        val main = recovery.regular("one", account, sdk, host)
+        val entered = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        handle.listing = { entered.complete(Unit); proceed.await() }
+        val first = async { main.close() }
+        entered.await()
+        val second = async { main.close() }
+        proceed.complete(Unit)
+        first.await()
+        second.await()
+        assertNull(host.current)
+        assertEquals(0, handle.closes)
+        val reopened = RecordingDemoWallet()
+        assertEquals(handle.pending, account.list(reopened).single())
+        account.use(reopened, handle.id, { null }) { it.resumeDeferredIssuance(handle.id) }
+        main.close()
+        assertEquals(1, handle.saves)
+        assertEquals(1, handle.closes)
+        assertTrue(account.list(reopened).isEmpty())
+    }
 
     @Test fun failedListingRetainsOriginalWalletAcrossProviderTeardownAndReopens() = runTest {
         val recovery = AndroidIssuanceRecovery()
