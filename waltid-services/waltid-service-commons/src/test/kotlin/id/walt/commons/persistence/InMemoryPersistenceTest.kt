@@ -4,10 +4,32 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 
 class InMemoryPersistenceTest {
+
+    @Test
+    fun absoluteDeadlineIsCheckedAfterMatchingTheExpectedValue() {
+        var now = Clock.System.now()
+        val clock = object : Clock { override fun now() = now }
+        val deadline = now + 5.minutes
+        // Model a comparison that started in time and finished exactly at the deadline.
+        val current = object {
+            override fun equals(other: Any?): Boolean { now = deadline; return true }
+            override fun hashCode() = 0
+        }
+        val store = InMemoryPersistence<Any>("grant", 60.minutes, clock = clock)
+        store["claimed"] = current
+        assertFalse(store.compareAndSetUntil("claimed", Any(), "active", deadline, deadline + 60.minutes))
+        assertTrue(store["claimed"] === current)
+
+        assertTrue(store.compareAndSetUntil("new", null, "claimed", null, now + 5.minutes))
+        now += 5.minutes
+        assertNull(store["new"])
+    }
 
     @Test
     fun `per-entry TTL overrides default expiration`() {

@@ -1,6 +1,8 @@
 package id.walt.verifier2.handlers.vpresponse
 
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.crypto.utils.MAX_STORED_JSON_TEXT
+import id.walt.policies2.vc.WebhookPolicyException
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.ExpirationDatePolicyException
 import id.walt.policies2.vc.NotBeforePolicyException
@@ -25,6 +27,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 object Verifier2SessionCredentialPolicyValidation {
 
@@ -125,18 +129,26 @@ object Verifier2SessionCredentialPolicyValidation {
             } catch (cause: Exception) {
                 Result.failure(cause)
             }
-            val error = when (val cause = result.exceptionOrNull()) {
+            val cause = result.exceptionOrNull()
+            val denial = (cause as? WebhookPolicyException)?.response
+            val genericError = "Credential did not pass the '${policy.id}' policy"
+            val error = when (cause) {
                 null -> null
                 is CancellationException -> throw cause
                 is Error -> throw cause
+                is WebhookPolicyException -> listOf("reason", "message", "error").firstNotNullOfOrNull { field ->
+                    val value = (denial as? JsonObject)?.get(field) as? JsonPrimitive
+                    value?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                        ?.take(MAX_STORED_JSON_TEXT)?.trimEnd { it.isHighSurrogate() }
+                } ?: genericError
                 is ExpirationDatePolicyException -> "Credential has expired"
                 is NotBeforePolicyException -> "Credential is not yet valid"
                 else -> {
                     log.warn { "Credential policy '${policy.id}' failed for '$queryId' credential #$index (${cause::class.simpleName})" }
-                    "Credential did not pass the '${policy.id}' policy"
+                    genericError
                 }
             }
-            return CredentialPolicyResult(policy, result.isSuccess, result.getOrNull(), error, queryId, index)
+            return CredentialPolicyResult(policy, result.isSuccess, result.getOrNull() ?: denial, error, queryId, index)
         }
         try {
             val signatures = policies.filterIsInstance<CredentialSignaturePolicy>()
