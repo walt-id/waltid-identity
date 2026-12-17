@@ -8,7 +8,6 @@ import id.walt.ktorauthnz.exceptions.ExpiredTokenException
 import id.walt.ktorauthnz.exceptions.InvalidTokenException
 import id.walt.ktorauthnz.auth.getEffectiveRequestAuthToken
 import kotlin.uuid.Uuid
-import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk
@@ -307,10 +306,10 @@ object OIDC : AuthenticationMethod("oidc") {
 
                 // TODO: logout token can also be encrypted
 
-                val jwsParts = logoutTokenStr.decodeJws()
+                val claims = CompactJws.decodeUnverifiedClaims(logoutTokenStr)
 
                 val sid =
-                    jwsParts.payload["sid"]?.jsonPrimitive?.content ?: throw IllegalStateException("Logout token is missing 'sid' claim.")
+                    claims["sid"]?.jsonPrimitive?.content ?: throw IllegalStateException("Logout token is missing 'sid' claim.")
                 log.trace { "Requested back-channel logout for OIDC session: $sid" }
 
                 val sessionId = SessionManager.getSessionIdByExternalId(OIDC_SESSION_NAMESPACE, sid)
