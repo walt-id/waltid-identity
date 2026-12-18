@@ -435,6 +435,7 @@ final public class IOSNfcHostBridge : @unchecked Sendable {
     public convenience init(onPresentment: @escaping @Sendable (WalletSDK.IOSNfcPresentmentEvent) -> Void = { _ in })
     public func capability() async -> WalletSDK.IOSNfcHostBridgeAvailability
     public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void) async -> WalletSDK.IOSNfcHostBridgePreparation
+    public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void, tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool) async -> WalletSDK.IOSNfcHostBridgePreparation
 }
 public enum IOSNfcHostBridgeAvailability : Sendable, Equatable {
     case available
