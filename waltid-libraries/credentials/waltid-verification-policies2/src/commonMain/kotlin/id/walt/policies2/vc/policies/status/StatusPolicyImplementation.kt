@@ -112,7 +112,18 @@ object StatusPolicyImplementation {
         data: DigitalCredential,
         attributes: StatusPolicyArgument,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
+    ): Result<JsonElement> = verifyWithAttributes(data, attributes, signerAuthorizer, signerAuthorizer)
+
+    internal suspend fun verifyWithAttributes(
+        data: DigitalCredential,
+        attributes: StatusPolicyArgument,
+        ietfSignerAuthorizer: StatusListSignerAuthorizer?,
+        w3cSignerAuthorizer: StatusListSignerAuthorizer?,
     ): Result<JsonElement> {
+        val signerAuthorizer = when (attributes) {
+            is IETFStatusPolicyAttribute, is AutoStatusPolicyAttribute -> ietfSignerAuthorizer
+            is W3CStatusPolicyAttribute, is W3CStatusPolicyListArguments -> w3cSignerAuthorizer
+        }
         val statusEntry = try {
             if (data is MdocsCredential && attributes is IETFStatusPolicyAttribute) {
                 mdocEntryExtractor.extractIdentifierList(data)?.let { entry ->
@@ -128,7 +139,7 @@ object StatusPolicyImplementation {
             }
             when (attributes) {
                 is AutoStatusPolicyAttribute -> return runStatusCheck {
-                    val available = verifyAutomatically(data, attributes, signerAuthorizer)
+                    val available = verifyAutomatically(data, attributes, signerAuthorizer, w3cSignerAuthorizer)
                     require(available || signerAuthorizer !is PidRevocationServiceAuthorizer) {
                         "The PID status policy requires a status-list reference"
                     }
@@ -223,6 +234,7 @@ object StatusPolicyImplementation {
         credential: DigitalCredential,
         args: AutoStatusPolicyAttribute,
         signerAuthorizer: StatusListSignerAuthorizer?,
+        w3cSignerAuthorizer: StatusListSignerAuthorizer?,
     ): Boolean {
         if (credential is MdocsCredential) {
             val mso = credential.document.issuerSigned.decodeMobileSecurityObjectCbor()
@@ -277,7 +289,7 @@ object StatusPolicyImplementation {
                 }
                 w3cStatusValidator.validate(parsed,
                     W3CStatusPolicyAttribute(args.value, args.values, parsed.purpose, type),
-                    credential, signerAuthorizer).getOrThrow()
+                    credential, w3cSignerAuthorizer).getOrThrow()
             }
         }
         return ietf != null || w3c != null

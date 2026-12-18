@@ -316,7 +316,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
             val base = "http://127.0.0.1:${server.address.port}"
             val caKey = generateKey("x509-status-ca")
             val (ca, credential) = x5cJwtUnderRoot(caKey, "$base/active")
-            val otherCaKey = generateKey("other-x509-status-ca")
+            val otherCaKey = generateKey("other-x509-status-ca", KeySpec.Rsa(2048))
             val (otherCa, otherCredential) = x5cJwtUnderRoot(otherCaKey, "$base/active")
             val (_, withoutEku) = x5cJwtUnderRoot(caKey, "$base/no-eku")
             val (_, w3cCredential) = x5cJwtUnderRoot(caKey, "$base/active", w3c = true)
@@ -695,10 +695,10 @@ class Verifier2SessionCredentialPolicyValidationTest {
         }
     }
 
-    private suspend fun generateKey(id: String) = runtime.generateSoftwareKey(
+    private suspend fun generateKey(id: String, spec: KeySpec = KeySpec.Ec(EcCurve.P256)) = runtime.generateSoftwareKey(
         GenerateSoftwareKeyRequest(
             id = KeyId(id),
-            spec = KeySpec.Ec(EcCurve.P256),
+            spec = spec,
             usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
         )
     )
@@ -713,12 +713,17 @@ class Verifier2SessionCredentialPolicyValidationTest {
         w3c: Boolean = false,
     ): Pair<X509Certificate, DigitalCredential> {
         val issuerKey = rootKey ?: generateKey("root-key")
-        val root = X509CertificateUtil.createSelfSignedCertificate(issuerKey, sigAlg) {
+        val issuerSignatureAlgorithm = if (issuerKey.spec is KeySpec.Rsa) {
+            SignatureAlgorithm.RsaPkcs1(DigestAlgorithm.SHA_256)
+        } else {
+            sigAlg
+        }
+        val root = X509CertificateUtil.createSelfSignedCertificate(issuerKey, issuerSignatureAlgorithm) {
             subjectDn = "CN=Root CA"
             extensionBasicConstraints { cA = true }
         }
         val key = signerKey ?: generateKey("issuer-key")
-        val certificate = X509CertificateUtil.createCertificate(issuerKey, root, sigAlg) {
+        val certificate = X509CertificateUtil.createCertificate(issuerKey, root, issuerSignatureAlgorithm) {
             subjectDn = "CN=Credential issuer"
             subjectPublicKey(key)
             extensionSan { addDnsName("issuer.example") }

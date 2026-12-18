@@ -14,8 +14,10 @@ import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import kotlinx.serialization.json.decodeFromJsonElement
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.policies2.vc.policies.PolicyServiceKey
+import id.walt.policies2.vc.policies.status.StatusPolicyImplementation.verifyWithAttributes
 import id.walt.policies2.vc.policies.status.model.AutoStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.W3CStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.W3CStatusPolicyListArguments
@@ -25,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.TestInstance
@@ -81,6 +84,53 @@ class StatusPolicyTest {
         )
 
         assertTrue(result.isSuccess, result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `automatic and explicit W3C checks use the configured W3C authorizer`() = runTest {
+        val w3c = server.credentials.getValue("bitstring-authorization").single().data as SingleStatusResourceData
+        val w3cArgument = w3c.attribute as W3CStatusPolicyAttribute
+        val ietf = server.credentials.values.flatten().map { it.data }
+            .filterIsInstance<SingleStatusResourceData>()
+            .first { it.valid && it.attribute is IETFStatusPolicyAttribute && it.attribute.getAllowedValues() == listOf(0u) }
+        val w3cOnly = w3c.holderCredential
+        val ietfStatus = ietf.holderCredential.getValue("status").jsonObject
+        val ietfUri = ietfStatus.getValue("status_list").jsonObject.getValue("uri").jsonPrimitive.content
+        val mixed = JsonObject(w3cOnly + ("status" to ietfStatus))
+        val issuingCaEvidence = listOf(VerifiedStatusSignerTrust.IssuingCa(MsoStatusTestIssuer.create().ca.encodedPem))
+        val policies = listOf(StatusPolicy(w3cArgument), StatusPolicy())
+        for (claims in listOf(w3cOnly, mixed)) {
+            val credential = CredentialParser.parseOnly(jsonModule.encodeToString(claims))
+            var w3cCalls = 0
+            val configured = StatusListSignerAuthorizer { _ ->
+                w3cCalls++
+                true
+            }
+            var ietfCalls = 0
+            val ietfOnly = StatusListSignerAuthorizer { request ->
+                assertEquals(ietfUri, request.statusListUri)
+                ietfCalls++
+                true
+            }
+            verifyWithAttributes(credential, w3cArgument, ietfOnly, configured).getOrThrow()
+            assertEquals(1, w3cCalls)
+            assertEquals(0, ietfCalls)
+            w3cCalls = 0
+            verifyWithAttributes(credential, AutoStatusPolicyAttribute(), ietfOnly, configured).getOrThrow()
+            assertEquals(1, w3cCalls)
+            assertEquals(if (claims == mixed) 1 else 0, ietfCalls)
+
+            val w3cRequestAuthorizer = StatusListSignerAuthorizer { request -> request.statusListUri != ietfUri }
+            val context = PolicyExecutionContext(
+                mapOf(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to w3cRequestAuthorizer),
+            )
+            for (policy in policies) {
+                val denied = policy.verifyWithStatusSignerTrust(credential, PolicyExecutionContext.Empty, issuingCaEvidence)
+                assertTrue(denied.isFailure)
+                assertTrue(denied.exceptionOrNull()?.message.orEmpty().contains("status-list", ignoreCase = true))
+                policy.verifyWithStatusSignerTrust(credential, context, issuingCaEvidence).getOrThrow()
+            }
+        }
     }
 
     @Test

@@ -130,6 +130,37 @@ class X509TrustPolicyTest {
     }
 
     @Test
+    fun mixedKeyCaRolloverSuppliesTheVerifiedIssuerToStatus() = runTest {
+        val ec = selfSigned("CN=Rollover CA")
+        val rsaKey = runtime.generateSoftwareKey(GenerateSoftwareKeyRequest(
+            id = KeyId("rsa-rollover-ca"),
+            spec = KeySpec.Rsa(2048),
+            usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
+        ))
+        val rsaAlgorithm = SignatureAlgorithm.RsaPkcs1(DigestAlgorithm.SHA_256)
+        val rsa = X509CertificateUtil.createSelfSignedCertificate(rsaKey, rsaAlgorithm) {
+            subjectDn = ec.certificate.data.subjectDn
+        }
+        val ecLeaf = issued(ec, "CN=EC-issued credential signer")
+        val rsaLeafKey = generateKey("rsa-issued-credential-leaf")
+        val rsaLeaf = Issued(rsaLeafKey, X509CertificateUtil.createCertificate(rsaKey, rsa, rsaAlgorithm) {
+            subjectDn = "CN=RSA-issued credential signer"
+            subjectPublicKey(rsaLeafKey)
+        })
+        val policy = X509TrustPolicy(listOf(rsa.encodedPem, ec.certificate.encodedPem))
+        for ((leaf, expectedIssuer) in listOf(ecLeaf to ec.certificate, rsaLeaf to rsa)) {
+            val evidence = mutableListOf<VerifiedStatusSignerTrust>()
+            val credential = jwtCredential(leaf, sdJwt = true)
+            val withoutStatus = policy.verify(credential).getOrThrow()
+            val withStatus = policy.verifyWithStatusSignerTrust(
+                credential, PolicyExecutionContext.Empty, true, evidence::add,
+            ).getOrThrow()
+            assertEquals(withoutStatus, withStatus)
+            assertEquals(expectedIssuer.encodedPem, (evidence.single() as VerifiedStatusSignerTrust.IssuingCa).certificate)
+        }
+    }
+
+    @Test
     fun trustedAnchorWithoutCaConstraintsDoesNotAuthorizeDelegation() = runTest {
         val anchorKey = generateKey("non-ca-trust-anchor")
         val anchor = Issued(anchorKey, X509CertificateUtil.createSelfSignedCertificate(anchorKey, sigAlg) {

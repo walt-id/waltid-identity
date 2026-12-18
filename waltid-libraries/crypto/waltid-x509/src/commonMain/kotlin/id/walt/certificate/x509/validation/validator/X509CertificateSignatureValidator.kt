@@ -101,6 +101,7 @@ class X509CertificateSignatureValidator(
                     certificate
                 )
             ) {
+                if (context.isLeaf) context.verifiedLeafIssuer = issuerCertificate
                 context.addTrustedCertificate(certificate)
                 context.addLogEntry(
                     ValidationResult.Severity.INFO,
