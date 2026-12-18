@@ -18,7 +18,8 @@ if [[ -n "${IOS_SIMULATOR_DESTINATION+x}" ]]; then
     exit 1
   fi
   device_type="${IOS_RECOVERY_DEVICE_TYPE:-${device#name=}}"
-  runtime_description="iOS ${os#OS=}"
+  version=${os#OS=}
+  runtime_description="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
   simulator_command=(xcrun simctl create "Wallet recovery" "$device_type" "$runtime_description")
 fi
 
