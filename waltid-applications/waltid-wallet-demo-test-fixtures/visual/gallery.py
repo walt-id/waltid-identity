@@ -38,10 +38,14 @@ def blob(root, sha, path):
 
 
 def read_catalogue(root, sha, path):
+    def read_file(name):
+        return blob(root, sha, name).decode() if sha else (root / name).read_text()
+
     try:
-        return json.loads(blob(root, sha, path) if sha else (root / path).read_bytes())
+        text = read_file(path)
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
+    return report.parse_catalogue(text, read_file)
 
 
 def inventory(root, sha):

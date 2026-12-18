@@ -13,7 +13,7 @@ transaction-code retention, stale-consent rejection, correlated callbacks and no
 
 ## Compare
 
-Run from the identity repository. Android uses Robolectric API 35 at mdpi; Compose iOS uses a 393×852 headless Skia surface. SwiftUI uses a hosted iPhone 13 layout at scale 3 on an iPhone 17 simulator running iOS 27.0. CI uses Xcode 27.2 (27B52); local comparisons accept Xcode 27.x minor, patch and build updates. The snapshot viewport does not replace the host hardware's safe areas, so the runner rejects other simulator models for SwiftUI. Choose a test-owned simulator. Do not reuse baselines on another runtime or native simulator model without an explicit environment review.
+Run from the identity repository. Android uses Robolectric API 35 at mdpi; Compose iOS uses a 393×852 headless Skia surface. Both Apple renderers use the [pinned iOS simulator runtime](../../../.github/ci/ios-simulator-version). SwiftUI uses a hosted iPhone 13 layout at scale 3 on an iPhone 17 simulator. CI uses Xcode 27.2 (27B52); local comparisons accept Xcode 27.x minor, patch and build updates. The snapshot viewport does not replace the host hardware's safe areas, so the runner rejects other simulator models for SwiftUI. Choose a test-owned simulator. Do not reuse baselines on another runtime or native simulator model without an explicit environment review.
 
 The existing build workflow runs reporting contracts on Linux and selects complete renderer comparisons through its platform eligibility rules. Android comparisons run on Linux. Compose iOS comparisons share the Kotlin simulator job's compilation cache; SwiftUI comparisons reuse the consumer job's verified release WalletCore artifact and native build directory. Native comparisons run serially on one test-owned simulator. Functional suites keep their own selection. Drafts can use `ci:visual` for comparisons alone; `ci:mobile` and `ci:macos` retain their wider gates. Forks require maintainer dispatch. Path selection chooses renderers, never a subset of their catalogue cells.
 
@@ -40,12 +40,11 @@ unified checkout. Its `waltid-identity` directory must resolve to this exact Ide
 the runner rejects another source tree. Record the companion revisions with the local evidence.
 
 The existing platform jobs retain the gallery, JUnit results, timings and differences as job
-artifacts. CI Apple comparisons require **Xcode 27.2 (27B52) and iOS 27.0**; SwiftUI also uses
-**XcodeBuildMCP 2.7.0**. Android and browser comparisons run on Linux;
+artifacts. CI Apple comparisons require **Xcode 27.2 (27B52)** and the pinned runtime.
+SwiftUI also uses **XcodeBuildMCP 2.7.0**. Android and browser comparisons run on Linux;
 all fixture clocks use UTC, and the native nearby receipt pins its locale's 24-hour cycle independently
-of the simulator's user preference. Its [official `xcode-27` runner](https://github.com/actions/runner-images/issues/14404)
-is currently a public preview. The [image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
-provides the pinned Xcode and iOS 27 runtime. Each comparison creates its own simulator.
+of the simulator's user preference. The [runner image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+lists the available Xcode versions and runtimes. Each comparison creates its own simulator.
 An unavailable runtime or a different CI Xcode version/build fails explicitly; the workflow never
 falls back to another OS or records replacement references. This pipeline requires hosted
 verification before it can establish CI portability; local success alone is insufficient.
@@ -59,6 +58,8 @@ The wallet module defaults ordinary Gradle tests to verification from both Ident
 The test-owned iOS simulator must use English (US) and a 12-hour clock to match the catalogue metadata. For a newly created simulator, set `AppleLocale` to `en_US`, `AppleLanguages` to `[en-US]` and `AppleICUForce24HourTime` to `false` in its global defaults before running comparisons or recording. Run Gradle with `TZ=UTC`; explicit localized/RTL date scenarios retain their own formatter overrides.
 
 ## Deliberate baseline updates
+
+Each revision supplies its own `{iosVersion}`. Keep the original `ios27_0` SwiftUI filenames when comparing a new runtime.
 
 Use the same destinations and fixture configuration. For Compose, invoke `sharedUI:testAndroidHostTest --tests '*WalletVisualAndroidTest'` or `sharedUI:iosSimulatorArm64Test --device "$WALLET_VISUAL_SIMULATOR_ID" --tests '*WalletVisualIosTest'` with `-Proborazzi.test.record=true -Proborazzi.test.verify=false`. The task paths use the full `:waltid-applications:waltid-wallet-demo-compose:` prefix. The outer `recordRoborazziIosSimulatorArm64` task does not accept the native test's `--device` argument. The comparison runner intentionally has no recording option. For native tests, add `"WALLET_VISUAL_RECORD":"1"` to `testRunnerEnv`. Point-Free deliberately reports record-mode assertions as failures; this is not a successful verification run.
 

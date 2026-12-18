@@ -101,11 +101,19 @@ class GalleryTests(unittest.TestCase):
 
     def test_configuration_change_survives_identical_pixels(self):
         self.add("wallet.empty")
+        self.data["renderers"] = {"compose-ios": {"baselineDirectory": self.baselines,
+                                                  "configuration": {"runtime": "{iosVersion}"}}}
+        pin = self.root / ".github/ci/ios-simulator-version"
+        pin.parent.mkdir(parents=True)
+        pin.write_text("99.1")
         before = self.checkpoint()
-        self.data["renderers"]["android"]["configuration"]["theme"] = "dark"
+        pin.write_text("99.2")
         self.checkpoint()
         result = self.build(before)
         self.assertEqual(result["counts"], {"metadata": 1})
+        change = result["changes"][0]
+        self.assertEqual(change["before"]["configuration"]["runtime"], "99.1")
+        self.assertEqual(change["after"]["configuration"]["runtime"], "99.2")
         body = gallery.markdown(result)
         self.assertIn(f"[after]({result['referenceIndexes']['after']['url']}#wallet-empty)", body)
         self.assertNotIn("#diff-", body)
