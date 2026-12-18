@@ -248,14 +248,24 @@ formats. Ordinary CI leaves this test disabled. The suite creates every offered
 request group inside each plan; module applicability uses the group's effective
 variants, and reports distinguish repeated module names by those variants.
 
-The driver takes the caller origin from the configured suite origin, passes the
-request to Wallet2's real DC API preview and submit handlers, and relays the
-returned protocol/data envelope to the suite's browser API submission endpoint.
-Only the browser/platform boundary is simulated: no suite-generated mock wallet
-response or synthetic UI evidence is used. Foreign-origin submission endpoints
-are rejected before invoking the wallet. Unsupported SDK protocols remain
-explicit capability blockers, including negative modules whose intended guard
-was not reached. SDK rejection and caller cancellation stay distinct.
+The driver checks the suite test ID, module, request protocol and the browser
+submission URL for the created test. It takes the caller origin from the suite
+configuration and invokes Wallet2's real DC API handlers with provisioned test
+credentials. The runner relays only an SDK response with the matching protocol.
+The same test's log must contain the exact returned envelope. An encrypted
+presentation also requires a VP token in the decryption of that same ciphertext.
+
+An SDK protocol error carries a single error code. A typed local authentication
+refusal is recorded as `ABORTED` and remains blocked for real platform evidence.
+Neither path generates a browser exception. Unsupported protocols stay blocked.
+Malformed requests, failed selection, storage errors and ambiguous SDK exceptions
+fail the run without supplying a wallet decision. Caller cancellation propagates.
+
+Wallet2's DC API preview currently throws generic exceptions for missing nonces,
+invalid transaction data, unsatisfied credential or claim requirements and
+incorrect request object types. Its error builder requires a caller-selected code.
+Those cases need an explicit wallet decision before a protocol response can be
+relayed. The runner never supplies a denial or transaction consent on the user's behalf.
 
 This mode requires no physical device. Genuine browser/OS integration, wallet
 consent and result screenshots remain separate evidence obligations. Neither a

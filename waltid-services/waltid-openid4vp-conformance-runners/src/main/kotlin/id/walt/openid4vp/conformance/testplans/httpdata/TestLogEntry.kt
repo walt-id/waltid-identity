@@ -46,7 +46,11 @@ data class TestLogEntry(
     @SerialName("vp_token")
     val vpToken: JsonElement? = null,
     val error: JsonElement? = null,
-    // DecryptResponse records the decrypted authorization response under claims.
+    /** ExtractVP1FinalBrowserApiResponse captures the received DigitalCredential envelope. */
+    @SerialName("api_result")
+    val apiResult: JsonElement? = null,
+    // DecryptResponse records the compact JWE under value and its decrypted payload under claims.
+    val value: JsonElement? = null,
     val claims: JsonElement? = null,
     /** The owning suite test, distinct from the log entry's own _id. */
     val testId: String? = null,

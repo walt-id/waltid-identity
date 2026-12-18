@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.adapter.DcApiWalletOutcome
 import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
@@ -19,7 +20,9 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.Verification2Session
-import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.DcApiRequestProtocol
+import id.waltid.openid4vp.wallet.DcApiWallet
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -27,12 +30,14 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.http.*
+import io.ktor.http.content.TextContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.io.TempDir
 import java.net.SocketException
 import java.nio.file.Files
@@ -55,6 +60,10 @@ class FullPlanAttemptsTest {
         private val interruptAfterDelivery: Boolean = false,
         private val failedSessionReads: Int = 0,
         private val cancelSessionRead: Boolean = false,
+        private val dcApiDecision: (() -> DcApiWalletOutcome)? = null,
+        private val staleEnvelope: Boolean = false,
+        private val staleDecryption: Boolean = false,
+        private val finishDuringCancel: Boolean = false,
         private val verifierStatus: Verification2Session.VerificationSessionStatus =
             Verification2Session.VerificationSessionStatus.SUCCESSFUL,
     ) {
@@ -68,9 +77,12 @@ class FullPlanAttemptsTest {
         var created = 0
         var delivered = 0
         var sessionReads = 0
-        private val module = Module("test-module", variant = JsonObject(mapOf(
-            "request_method" to JsonPrimitive("request_uri_signed")
-        )))
+        private val module = Module(
+            if (dcApiDecision != null) "oid4vp-1final-wallet-negative-test-example" else "test-module",
+            variant = JsonObject(mapOf(
+                "request_method" to JsonPrimitive(if (journey == Journey.VP_DC_API) "request_uri_unsigned" else "request_uri_signed")
+            )),
+        )
         private val id get() = "test-$created"
 
         suspend fun run(mode: ConformanceExecutionMode = full): TestPlanResult {
@@ -78,41 +90,55 @@ class FullPlanAttemptsTest {
             val offer = """{"credential_issuer":"https://suite.example/issue","credential_configuration_ids":["CANARY"]}"""
             val urls = if (journey == Journey.VCI_SESSION) "[]" else
                 """["https://wallet.example/present?credential_offer=${offer.encodeURLParameter()}"]"""
-            val browserRequests = if (journey == Journey.VP_DC_API)
-                """[{"request":{"digital":{"requests":[{"protocol":"openid4vp-v1-signed","data":{}}]}},
-                  "submitUrl":"https://suite.example/present"}]""" else "[]"
+            val dcData = if (journey == Journey.VP_DC_API) DcApiFixture().data else null
+            val browserRequests = if (dcData != null)
+                """[{"request":{"digital":{"requests":[{"protocol":"openid4vp-v1-unsigned","data":$dcData}]}},
+                  "submitUrl":"https://suite.example/CANARY$BROWSER_SUBMIT_PATH"}]""" else "[]"
+            var received: String? = null
+            var cancelled = false
             val httpWallet = VpWalletHttpObserver()
             val client = HttpClient(MockEngine { request ->
                 val body = when (request.url.encodedPath) {
                     "/api/runner" -> {
                         created++
                         if (failCreation) throw SocketException("Connection reset CANARY")
-                        """{"id":"$id","name":"test-module","url":"https://suite.example/CANARY"}"""
+                        """{"id":"$id","name":"${module.testModule}","url":"https://suite.example/CANARY"}"""
                     }
                     "/api/info/$id" -> {
                         val status = when {
                             created <= preDispatchInterruptions -> "INTERRUPTED"
+                            cancelled -> if (finishDuringCancel) "FINISHED" else "INTERRUPTED"
                             delivered == 0 -> "WAITING"
                             interruptAfterDelivery -> "INTERRUPTED"
                             else -> "FINISHED"
                         }
                         val verdict = if (status == "FINISHED") "\"PASSED\"" else "null"
-                        """{"_id":"$id","testId":"$id","testName":"test-module","variant":{},"started":"$time",
+                        """{"_id":"$id","testId":"$id","testName":"${module.testModule}","variant":{},"started":"$time",
                             "config":{"private":"CANARY"},"owner":{"iss":"local","sub":"test"},"planId":"plan",
                             "status":"$status","result":$verdict,"version":"test"}"""
                     }
-                    "/api/runner/$id" -> if (request.method == HttpMethod.Delete) "{}" else
-                        """{"id":"$id","name":"test-module","created":"$time","updated":"$time",
+                    "/api/runner/$id" -> if (request.method == HttpMethod.Delete) {
+                        cancelled = true
+                        "{}"
+                    } else
+                        """{"id":"$id","name":"${module.testModule}","created":"$time","updated":"$time",
                             "owner":{"iss":"local","sub":"test"},"browser":{"show_qr_code":false,
                             "urls":$urls,"browserApiRequests":$browserRequests},
                             "exposed":{"authorization_endpoint":"https://suite.example/authorize",
                             "credential_issuer":"https://suite.example/issue"}}"""
-                    "/api/log/$id" -> """[{"testId":"$id","response_status_code":${if (gateway) 502 else 400},
+                    "/api/log/$id" -> if (received != null) {
+                        val value = Json.parseToJsonElement(requireNotNull(received)).jsonObject.getValue("data").jsonObject["response"]
+                        val decrypted = if (dcApiDecision != null) "" else
+                            """,{"testId":"$id","src":"DecryptResponse","result":"SUCCESS","value":${if (staleDecryption) null else value},
+                                "claims":{"vp_token":{"pid":["CANARY"]}}}"""
+                        """[{"testId":"$id","src":"ExtractVP1FinalBrowserApiResponse","result":"SUCCESS",
+                            "api_result":${if (staleEnvelope) "{}" else received}}$decrypted]"""
+                    } else """[{"testId":"$id","response_status_code":${if (gateway) 502 else 400},
                         "src":"ExtractAuthorizationEndpointResponse","result":"SUCCESS","vp_token":"CANARY"}]"""
                     "/api/runner/browser/$id/visit" -> "{}"
                     "/verification-session/create" ->
                         """{"sessionId":"session","bootstrapAuthorizationRequestUrl":"https://suite.example/present"}"""
-                    "/present", "/openid4vp/authorize", "/credential-offer", "/issuance-session" -> {
+                    "/CANARY$BROWSER_SUBMIT_PATH", "/present", "/openid4vp/authorize", "/credential-offer", "/issuance-session" -> {
                         delivered++
                         if (mode == full) {
                             assertEquals(id, attempts.last().testId)
@@ -120,6 +146,7 @@ class FullPlanAttemptsTest {
                         }
                         if (cancelOnDelivery) throw CancellationException("CANARY")
                         if (resetOnDelivery) throw SocketException("Connection reset CANARY")
+                        if (journey == Journey.VP_DC_API) received = (request.body as TextContent).text
                         if (journey == Journey.VP_WALLET) {
                             httpWallet.receiveFixture(request).returned(WalletPresentResult(transmissionSuccess = true))
                         }
@@ -158,7 +185,11 @@ class FullPlanAttemptsTest {
                         ),
                         client, "suite.example", 443,
                         httpWallet = httpWallet,
-                        dcApiPresent = { protocol, _, _ -> DcApiCredentialResponse(protocol, JsonObject(emptyMap())) },
+                        dcApiPresent = { protocol, data, origin ->
+                            dcApiDecision?.invoke() ?: DcApiWalletOutcome.Fulfilled(DcApiWallet.buildResponse(
+                                DcApiWallet.resolveRequest(protocol, data, origin), """{"pid":["CANARY"]}""",
+                            ))
+                        },
                         conformance = suite, reportRoot = reportRoot,
                     ).runModuleRetryingTransport("plan", 0, module, mode)
                     Journey.VCI_OFFER, Journey.VCI_SESSION -> VciWalletTestPlanRunner(
@@ -172,6 +203,55 @@ class FullPlanAttemptsTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun dcApiCreditsOnlyTheReturnedWalletResponseCapturedForThisTest() = runTest {
+        val denial = DcApiWalletOutcome.Fulfilled(DcApiWallet.buildErrorResponse(
+            DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED, OID4VPErrorCode.ACCESS_DENIED,
+        ))
+        for (stale in listOf(false, true)) {
+            val fixture = Fixture(Journey.VP_DC_API, dcApiDecision = { denial }, staleEnvelope = stale)
+            val result = fixture.run()
+            assertEquals(1, fixture.delivered)
+            assertEquals(if (stale) "DELIVERED" else "REJECTED", result.walletStatus)
+            assertEquals("PASSED", result.conformanceResult)
+            assertEquals(!stale, result.isAccepted(mode = full))
+        }
+        val unrelated = Fixture(Journey.VP_DC_API, staleDecryption = true).run()
+        assertEquals("DELIVERED", unrelated.walletStatus)
+        assertFalse(unrelated.isAccepted(mode = full))
+    }
+
+    @Test
+    fun dcApiLocalAbortsAndHarnessFaultsNeverPostBrowserResults() = runTest {
+        val abort = Fixture(Journey.VP_DC_API, dcApiDecision = { DcApiWalletOutcome.LocalAbort })
+        val result = abort.run()
+        assertEquals(0, abort.delivered)
+        assertEquals("ABORTED", result.walletStatus)
+        assertEquals("INTERRUPTED", abort.attempts.single().suiteStatus)
+        assertEquals("INTERRUPTED", result.conformanceStatus)
+        assertNull(result.conformanceResult)
+        assertContains(assertNotNull(result.blockerReason), "rejection evidence")
+        assertFalse(result.isAccepted(mode = full))
+        val unknown = Fixture(Journey.VP_DC_API, dcApiDecision = { DcApiWalletOutcome.UnresolvedPreview },
+            finishDuringCancel = true)
+        val unresolved = unknown.run()
+        assertEquals(0, unknown.delivered)
+        assertNull(unresolved.walletStatus)
+        assertEquals("BLOCKED", unknown.attempts.single().outcome)
+        assertEquals("FINISHED", unresolved.conformanceStatus)
+        assertEquals("PASSED", unresolved.conformanceResult)
+        assertContains(assertNotNull(unresolved.blockerReason), "no typed decision")
+        assertFalse(unresolved.isAccepted(mode = full))
+        val fault = Fixture(Journey.VP_DC_API, dcApiDecision = { error("CANARY") }, finishDuringCancel = true)
+        val failed = fault.run()
+        assertEquals(0, fault.delivered)
+        assertNull(failed.walletStatus)
+        assertEquals("ERROR", fault.attempts.single().outcome)
+        assertEquals("PASSED", failed.conformanceResult)
+        assertFalse(failed.isAccepted(mode = full))
+        assertFalse("CANARY" in failed.errorMessage.orEmpty())
     }
 
     @Test

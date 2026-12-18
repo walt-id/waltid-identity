@@ -16,7 +16,7 @@ private val profileValues = setOf(
 private val outcomes = setOf(
     "CREATED", "CONFIGURED", "RUNNING", "WAITING", "FINISHED", "INTERRUPTED",
     "PASSED", "FAILED", "REVIEW", "WARNING", "SKIPPED", "ERROR", "TIMEOUT", "BLOCKED",
-    "PRESENTED", "REJECTED", "DELIVERED", "DELIVERY_FAILED", "STORED", "ISSUER_METADATA", "INVALID_CALLBACK",
+    "PRESENTED", "REJECTED", "ABORTED", "DELIVERED", "DELIVERY_FAILED", "STORED", "ISSUER_METADATA", "INVALID_CALLBACK",
 )
 
 internal fun String.consoleId(): String = takeIf(identifier::matches) ?: "unknown"
