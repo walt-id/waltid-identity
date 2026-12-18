@@ -59,7 +59,7 @@ The test-owned iOS simulator must use English (US) and a 12-hour clock to match 
 
 ## Deliberate baseline updates
 
-Each revision supplies its own `{iosVersion}`. Keep the original `ios27_0` SwiftUI filenames when comparing a new runtime.
+SwiftUI references use `<scenario>.native-ios.png`. The catalogue resolves `{iosVersion}` from each revision's simulator pin, so runtime upgrades keep the same filenames.
 
 Use the same destinations and fixture configuration. For Compose, invoke `sharedUI:testAndroidHostTest --tests '*WalletVisualAndroidTest'` or `sharedUI:iosSimulatorArm64Test --device "$WALLET_VISUAL_SIMULATOR_ID" --tests '*WalletVisualIosTest'` with `-Proborazzi.test.record=true -Proborazzi.test.verify=false`. The task paths use the full `:waltid-applications:waltid-wallet-demo-compose:` prefix. The outer `recordRoborazziIosSimulatorArm64` task does not accept the native test's `--device` argument. The comparison runner intentionally has no recording option. For native tests, add `"WALLET_VISUAL_RECORD":"1"` to `testRunnerEnv`. Point-Free deliberately reports record-mode assertions as failures; this is not a successful verification run.
 
