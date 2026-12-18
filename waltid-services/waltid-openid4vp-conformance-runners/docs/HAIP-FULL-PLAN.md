@@ -88,6 +88,14 @@ Each sets full-plan and required-suite handling, always executes, and writes its
 own JUnit outputs without raw stdout/stderr. Additional role-specific service and
 profile settings still need configuring. These tasks are not added to CI.
 
+Archive the single `run-<role>-<id>/` directory printed by the task, including
+its role report, plans and coverage. Each invocation gets a fresh directory.
+Gradle writes `run.json` there even on test failure. It records the task, role,
+Identity and Unified Git revisions, indicators for tracked changes and untracked
+files in each checkout, suite pin and plan IDs with the observed server revision
+and build time when available. An empty plan list means no suite build
+was observed in a plan inventory. Keep JUnit reports and raw logs private.
+
 The VP wallet's mdoc fixture uses a fresh document-signer certificate and signed
 CRL generated from committed public test keys. The adapter serves the public CRL;
 MSO validity is bounded by the signer's validity. Never use test keys in production.

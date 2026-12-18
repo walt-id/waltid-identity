@@ -14,11 +14,13 @@ import java.nio.file.Path
  */
 object ConformanceReportWriter {
     val DEFAULT_REPORT_ROOT: String
-        get() = if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN) {
-            "build/reports/openid-conformance-full-plan"
-        } else {
-            "build/reports/openid-conformance"
-        }
+        get() = defaultReportRoot(ConformanceExecutionMode.current)
+
+    internal fun defaultReportRoot(mode: ConformanceExecutionMode): String = when (mode) {
+        ConformanceExecutionMode.FULL_PLAN ->
+            System.getProperty("conformance.fullPlan.reportRoot", "build/reports/openid-conformance-full-plan")
+        ConformanceExecutionMode.CI -> "build/reports/openid-conformance"
+    }
 
     private val json = Json { prettyPrint = true }
 
