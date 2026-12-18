@@ -43,7 +43,7 @@
       "environment": "Xcode 27 / iOS {iosVersion} / hosted SwiftUI / iPhone 17 simulator / iPhone 13 layout / scale 3 / en-US / light / Large / UTC",
       "baselineDirectory": "waltid-applications/waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests",
       "suite": "WalletVisualTests",
-      "suffix": ".native-ios27_0-phone-en-light",
+      "suffix": ".native-ios",
       "configuration": {
         "viewport": [
           390,
