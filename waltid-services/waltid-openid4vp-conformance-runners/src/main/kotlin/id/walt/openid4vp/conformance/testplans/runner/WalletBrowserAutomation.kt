@@ -43,7 +43,7 @@ internal class WalletConformanceBrowserAutomation(
             val page = browser.page
             page.setDefaultTimeout(30_000.0)
             page.setDefaultNavigationTimeout(30_000.0)
-            println("Opening wallet browser interaction via ${interaction.method}: ${interaction.url}")
+            println("Opening wallet browser interaction")
             openBrowserInteraction(page, interaction)
 
             val deadline = System.currentTimeMillis() + Duration.ofSeconds(config.timeoutSeconds).toMillis()
@@ -65,12 +65,12 @@ internal class WalletConformanceBrowserAutomation(
                     return
                 }
                 if (currentUrl.startsWith(adapterPublicUrl) && page.content().contains("Wallet failed")) {
-                    error("Wallet adapter failed to complete the interaction: ${page.content().take(1_000)}")
+                    error("Wallet adapter failed to complete the interaction")
                 }
                 page.waitForTimeout(250.0)
             }
 
-            error("Timed out waiting for the wallet browser interaction to complete; last URL=${page.url()}")
+            error("Timed out waiting for the wallet browser interaction to complete")
         } finally {
             browser.close()
         }

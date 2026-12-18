@@ -6,11 +6,12 @@ import id.walt.openid4vp.conformance.testplans.httpdata.*
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner.Companion.baseUrlBuilderSetup
 import id.walt.openid4vp.conformance.utils.JsonUtils.fromJson
 import id.walt.openid4vp.conformance.utils.JsonUtils.lenientJson
+import id.walt.openid4vp.conformance.testplans.consoleId
+import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -91,9 +92,6 @@ class ConformanceInterface(
             // Tolerate response fields added by newer conformance-suite releases
             json(lenientJson)
         }
-        install(Logging) {
-            level = LogLevel.INFO
-        }
         install(HttpTimeout) {
             requestTimeoutMillis = 60_000
             connectTimeoutMillis = 30_000
@@ -147,11 +145,10 @@ class ConformanceInterface(
             FullPlanEvidence.requirePinnedSuite(it)
         } else null
         val configuration = testPlanCreationConfiguration.withCiOrigin(System.getenv())
-        if (!fullPlan) println("POST body: $configuration")
         val response = conformanceHttp.post(createTestPlanUrl) {
             contentType(ContentType.Application.Json)
             setBody(configuration)
-        }.bodyAsText().also { println(it) }
+        }.bodyAsText()
 
         // Check if response is an error
         if (response.contains("\"error\"")) {
@@ -185,7 +182,7 @@ class ConformanceInterface(
      * Create a test with configuration URL created with [buildCreateTestUrl] supplied in [createTestUrl]
      */
     suspend fun createTest(createTestUrl: Url): CreateTestResponse {
-        val response = conformanceHttp.post(createTestUrl).bodyAsText().also { println(it) }
+        val response = conformanceHttp.post(createTestUrl).bodyAsText()
 
         if (response.contains("\"error\"")) {
             throw IllegalStateException("Conformance suite error: $response")
@@ -271,7 +268,7 @@ class ConformanceInterface(
             throw ConformanceEvidenceRequired(testId, observed.status, observed.result)
         }
         return pending.onEach { entry ->
-                println("Filling image placeholder '${entry.upload}' for ${entry.src} (${entry.requirements.joinToString()})")
+                println("Filling image placeholder for test ${testId.consoleId()}")
                 uploadImagePlaceholder(testId, entry.upload!!, AUTOMATED_EVIDENCE_IMAGE)
             }
             .size
@@ -294,7 +291,7 @@ class ConformanceInterface(
     suspend fun cancelTest(testId: String) {
         val response = conformanceHttp.delete("/api/runner/$testId")
         if (!response.status.isSuccess() && response.status != HttpStatusCode.NotFound) {
-            println("Could not cancel test $testId: HTTP ${response.status.value}")
+            println("Could not cancel test ${testId.consoleId()}: HTTP ${response.status.value}")
         }
     }
 
@@ -321,7 +318,7 @@ class ConformanceInterface(
             counter++
 
             val testRunInfo = getTestRunInfo(testId)
-            println("Current conformance test status: ${testRunInfo.status}")
+            println("Current conformance test status: ${testRunInfo.status.consoleOutcome()}")
 
 
             if (shouldBeWaiting) {

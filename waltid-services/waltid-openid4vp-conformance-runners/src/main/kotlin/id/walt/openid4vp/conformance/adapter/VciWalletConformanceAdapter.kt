@@ -121,16 +121,11 @@ class VciWalletConformanceAdapter(
         this.httpClient = client
 
         println("[VCI Adapter] Starting on port $adapterPort")
-        println("[VCI Adapter] Wallet API: $walletApiUrl")
 
         // Setup wallet with static key if not provided
         if (walletId == null) {
             walletId = setupTestWallet(client)
         }
-
-        println("[VCI Adapter] Wallet ID: $walletId")
-        println("[VCI Adapter] Credential Offer: ${getCredentialOfferEndpoint()}")
-        println("[VCI Adapter] Redirect URI: ${getRedirectUri()}")
 
         try {
             // A tunnel to the suite listener can itself originate on loopback. Keep the
@@ -240,8 +235,7 @@ class VciWalletConformanceAdapter(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            println("[VCI Adapter] ERROR: ${e.message}")
-            e.printStackTrace()
+            println("[VCI Adapter] Offer processing failed: ${e::class.simpleName}")
             call.respond(HttpStatusCode.InternalServerError, "Error: ${e.message}")
         }
     }
@@ -312,8 +306,7 @@ class VciWalletConformanceAdapter(
             throw e
         } catch (e: Exception) {
             // The suite decides whether rejection was expected. Do not turn SDK rejection into success.
-            val origin = e.stackTrace.firstOrNull { it.className.startsWith("id.walt") }
-            println("[VCI Adapter] SDK failure during $stage: ${e::class.simpleName} at $origin")
+            println("[VCI Adapter] SDK failure during $stage: ${e::class.simpleName}")
             val observed = VciWalletSdkResult.fromFailure(e)
             call.respondText(Json.encodeToString(observed), ContentType.Application.Json,
                 if (observed.status == "REJECTED") HttpStatusCode.BadRequest else HttpStatusCode.InternalServerError)
@@ -348,7 +341,7 @@ class VciWalletConformanceAdapter(
         val state = call.request.queryParameters["state"]
         val error = call.request.queryParameters["error"]
 
-        println("[VCI Adapter] Auth callback - code: ${code?.take(12)}…, state: $state, error: $error")
+        println("[VCI Adapter] Auth callback received, error=${error != null}")
 
         when {
             error != null -> {
@@ -473,7 +466,6 @@ class VciWalletConformanceAdapter(
 
         // 4. Everything after the redirect is the wallet's job.
         val url = "$walletApiUrl/wallet/$walletId/credentials/receive/authorized$batchSuffix"
-        println("[VCI Adapter] POST $url")
         val existingDeferred = deferredHandles(client).keys
         val response = client.post(url) {
             contentType(ContentType.Application.Json)
@@ -540,7 +532,7 @@ class VciWalletConformanceAdapter(
                     ?: Result.failure(IllegalStateException("redirect to $location carried no code"))
             }
 
-            println("[VCI Adapter] Authorization redirect -> $location")
+            println("[VCI Adapter] Following authorization redirect")
             current = target.toString()
         }
 
@@ -556,7 +548,6 @@ class VciWalletConformanceAdapter(
         val batchHolderKeyIds = if (requestBatch) this.batchHolderKeyIds else emptyList()
         return try {
             val url = "$walletApiUrl/wallet/$walletId/credentials/receive"
-            println("[VCI Adapter] POST $url")
 
             val configurationIds = if (!requestBatch) emptyList() else {
                 val resolved = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/resolve-offer") {
@@ -680,7 +671,7 @@ class VciWalletConformanceAdapter(
             val infoResponse = client.get("$walletApiUrl/wallet/$id")
             val info = Json.parseToJsonElement(infoResponse.bodyAsText()).jsonObject
             if (info["hasStaticKey"]?.jsonPrimitive?.booleanOrNull == true) {
-                println("[VCI Adapter] Using existing wallet: $id")
+                println("[VCI Adapter] Using existing wallet")
                 return id
             }
         }
@@ -711,7 +702,7 @@ class VciWalletConformanceAdapter(
         val newWalletId = createResult["walletId"]?.jsonPrimitive?.content
             ?: throw IllegalStateException("Failed to create wallet: ${createResponse.bodyAsText()}")
 
-        println("[VCI Adapter] Created wallet: $newWalletId")
+        println("[VCI Adapter] Created wallet")
 
         // Generate the signing key and a DID. "backend" is the sealed-class discriminator of
         // TypedKeyGenerationRequest - without it the wallet answers 400 and, since these responses

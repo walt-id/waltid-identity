@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.testplans.consoleId
+import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
 import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
@@ -64,10 +66,8 @@ class WalletTestPlanRunner(
     suspend fun test(): List<TestPlanResult> {
         println()
         println("=".repeat(80))
-        println("Test Plan: ${testPlan.description}")
+        println("VP Wallet Test Plan: ${testPlan.planName.consoleId()}")
         println("=".repeat(80))
-        println("  Plan name: ${testPlan.planName}")
-        println("  Variant: ${testPlan.variant}")
         println("  HAIP: ${testPlan.isHAIP}")
         println("  Encrypted response: ${testPlan.requiresEncryptedResponse}")
         println("  Signed request: ${testPlan.requiresSignedRequest}")
@@ -79,13 +79,12 @@ class WalletTestPlanRunner(
             // Create test plan (response includes modules)
             val planResponse = createTestPlan()
             val testPlanId = planResponse.id
-            println("Test plan created: $testPlanId")
-            println("View plan: https://$conformanceHost:$conformancePort/plan-detail.html?plan=$testPlanId")
+            println("Test plan created: ${testPlanId.consoleId()}")
 
             // Get test modules from create response
             val modules = planResponse.modules
             println("Test modules: ${modules.size}")
-            modules.forEach { println("   - ${it.testModule}") }
+            modules.forEach { println("   - ${it.testModule.consoleId()}") }
             println()
 
             // Fetched once per plan: the suite publishes some modules for variants its own applicability
@@ -94,7 +93,7 @@ class WalletTestPlanRunner(
 
             // Run each module
             modules.forEachIndexed { index, module ->
-                println("[${index + 1}/${modules.size}] Running module: ${module.testModule}")
+                println("[${index + 1}/${modules.size}] Running module: ${module.testModule.consoleId()}")
 
                 val inapplicable = WalletModuleApplicability.inapplicableReason(
                     testModule = module.testModule,
@@ -102,7 +101,7 @@ class WalletTestPlanRunner(
                     variantSelection = testPlan.axisValues + module.variant.mapValues { it.value.jsonPrimitive.content },
                 )
                 val result = if (inapplicable != null) {
-                    println("   Skipped: not applicable to this variant - $inapplicable")
+                    println("   Skipped: not applicable to this variant")
                     TestPlanResult(
                         testName = "${testPlan.producerId}/${module.testModule}",
                         conformanceTestId = "N/A",
@@ -117,10 +116,7 @@ class WalletTestPlanRunner(
                 FullPlanEvidence.record(testPlanId, index, module, qualified, reportRoot = reportRoot)
                 results.add(qualified)
 
-                println("   Result: ${result.walletStatus}")
-                if (result.errorMessage != null) {
-                    println("   Error: ${result.errorMessage}")
-                }
+                println("   Result: ${result.walletStatus.consoleOutcome()}")
                 println()
             }
         } catch (e: Throwable) {
@@ -163,25 +159,15 @@ class WalletTestPlanRunner(
     private suspend fun createTestPlan(): CreateTestPlanResponse {
         val variantJson = Json.encodeToString(testPlan.variant)
 
-        println("DEBUG: Creating test plan...")
-        println("DEBUG: Plan name: ${testPlan.planName}")
-        println("DEBUG: Variant JSON: $variantJson")
-        println("DEBUG: Configuration: ${testPlan.configuration}")
-
         val createTestPlanUrl = conformance.createTestPlanUrlWithConfig {
             append("planName", testPlan.planName)
             append("variant", variantJson)
         }
 
-        println("DEBUG: URL: $createTestPlanUrl")
-
         // POST /api/plan takes the test configuration as the raw request body (TestPlanApi
         // .createTestPlan(@RequestBody JsonObject config)). Wrapping it in another object makes the
         // suite store an empty configuration and every module then fails on missing config fields.
-        val response = conformance.createTestPlan(createTestPlanUrl, testPlan.configuration)
-
-        println("Created test plan: ${response.id}")
-        return response
+        return conformance.createTestPlan(createTestPlanUrl, testPlan.configuration)
     }
 
     /**
@@ -204,7 +190,7 @@ class WalletTestPlanRunner(
                 val reset = result.conformanceResult == "ERROR" &&
                     result.errorMessage?.contains("connection reset", ignoreCase = true) == true
                 if (attempt == 1 && reset) {
-                    println("   Retrying ${module.testModule} once after a connection reset")
+                    println("   Retrying ${module.testModule.consoleId()} once after a connection reset")
                     continue
                 }
                 return result
@@ -213,7 +199,7 @@ class WalletTestPlanRunner(
             } catch (e: SuiteReachedTerminalBeforeReady) {
                 if (attempt == 1 && interruptedBeforeReadyByGateway(e)) {
                     println(
-                        "   Retrying ${module.testModule} once: the suite interrupted it before " +
+                        "   Retrying ${module.testModule.consoleId()} once: the suite interrupted it before " +
                             "WAITING after a gateway status from the tunnel",
                     )
                     continue
@@ -257,12 +243,10 @@ class WalletTestPlanRunner(
         try {
             // Create test instance for this module (same API as verifier tests)
             val createTestUrl = conformance.buildCreateTestUrl(testPlanId, module.testModule, module.variant)
-            println("   Creating test: $createTestUrl")
 
             val createTestResponse = conformance.createTest(createTestUrl)
             testId = createTestResponse.id
-            println("   Test ID: $testId")
-            println("   View: https://$conformanceHost:$conformancePort/log-detail.html?log=$testId")
+            println("   Test ID: ${testId.consoleId()}")
 
             // Wait for test to be ready (WAITING state)
             conformance.waitForTestStatus(testId, shouldBeWaiting = true)
@@ -277,10 +261,10 @@ class WalletTestPlanRunner(
             } else {
                 val requestUrl = testRunResult.getBrowserUrls().firstOrNull()
                     ?: error("Conformance suite published no browser URL to hand to the wallet")
-                println("   Authorization request for the wallet: $requestUrl")
+                println("   Delivering authorization request to the wallet")
 
                 val walletResponse = conformanceHttp.get(requestUrl)
-                println("   Wallet (via adapter) responded: ${walletResponse.status}")
+                println("   Wallet (via adapter) responded: HTTP ${walletResponse.status.value}")
                 val body = walletResponse.bodyAsText()
                 observedWalletStatus = observedHttpWalletStatus(walletResponse.status.value, body)
                 conformance.markBrowserUrlVisited(testId, requestUrl)
@@ -289,7 +273,7 @@ class WalletTestPlanRunner(
                 // in the end-user's browser, not consumed as a back channel. The suite fails the module
                 // if nobody visits it, so stand in for the browser here.
                 body.walletRedirectTo()?.let { redirectTo ->
-                    println("   Opening redirect_uri from the direct_post response: $redirectTo")
+                    println("   Opening wallet response redirect")
                     submitRedirectFragment(conformanceHttp.get(redirectTo), redirectTo)
                 }
             }
@@ -428,12 +412,9 @@ class WalletTestPlanRunner(
                 result.isAccepted() -> "[PASS]"
                 else -> "[UNACCEPTED]"
             }
-            println("  [$i] $icon ${result.testName}")
-            println("       Conformance: ${result.conformanceResult}")
-            println("       Wallet:      ${result.walletStatus}")
-            if (result.errorMessage != null) {
-                println("       Error:       ${result.errorMessage}")
-            }
+            println("  [$i] $icon ${result.conformanceTestId.consoleId()}")
+            println("       Conformance: ${result.conformanceResult.consoleOutcome()}")
+            println("       Wallet:      ${result.walletStatus.consoleOutcome()}")
         }
 
         println("=".repeat(80))
@@ -472,7 +453,7 @@ class WalletTestPlanRunner(
         }
         // window.location.hash includes the '#', and is empty when the URL carries no fragment.
         val fragment = redirectUrl.substringAfter('#', "").let { if (it.isEmpty()) "" else "#$it" }
-        println("   Submitting redirect fragment (${fragment.length} chars) to $submitUrl")
+        println("   Submitting redirect fragment")
         conformanceHttp.post(submitUrl) { setBody(fragment) }
     }
 

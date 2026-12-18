@@ -36,7 +36,7 @@ class VpWalletConformanceAdapter(
     val authorizationEndpoint: String get() = "http://127.0.0.1:$adapterPort$AUTHORIZE_PATH"
 
     fun start(httpClient: HttpClient) {
-        println("[Adapter] Starting on port $adapterPort -> wallet $walletApiUrl (wallet $walletId)")
+        println("[Adapter] Starting on port $adapterPort")
         server = embeddedServer(CIO, port = adapterPort) {
             routing {
                 issuerCrl?.let { crl ->
@@ -46,7 +46,6 @@ class VpWalletConformanceAdapter(
                 post(AUTHORIZE_PATH) { present(call, httpClient) }
             }
         }.start(wait = false)
-        println("[Adapter] Authorization endpoint: $authorizationEndpoint")
     }
 
     fun stop() {
@@ -68,7 +67,7 @@ class VpWalletConformanceAdapter(
         }
 
         val requestUrl = "$OPENID4VP_SCHEME?$query"
-        println("[Adapter] Presenting request: ${requestUrl.take(160)}")
+        println("[Adapter] Presenting request")
 
         val response = httpClient.post("$walletApiUrl/wallet/$walletId/credentials/present") {
             contentType(ContentType.Application.Json)
@@ -77,7 +76,7 @@ class VpWalletConformanceAdapter(
 
         if (!response.status.isSuccess()) {
             val error = response.bodyAsText()
-            println("[Adapter] Wallet refused the request: ${response.status} $error")
+            println("[Adapter] Wallet refused the request: HTTP ${response.status.value}")
             // A wallet that rejects a malformed request is the expected outcome of the suite's
             // negative modules, so surface it rather than turning it into an adapter failure.
             call.respondText(error, ContentType.Application.Json, response.status)
@@ -85,7 +84,7 @@ class VpWalletConformanceAdapter(
         }
 
         val result = response.body<JsonObject>()
-        println("[Adapter] Wallet presented: transmission_success=${result["transmission_success"]}")
+        println("[Adapter] Wallet responded: HTTP ${response.status.value}")
         // Serialised by hand: this server installs no ContentNegotiation, so responding with an
         // object would fail negotiation with 406 and the caller would lose the wallet's result.
         call.respondText(result.toString(), ContentType.Application.Json, HttpStatusCode.OK)

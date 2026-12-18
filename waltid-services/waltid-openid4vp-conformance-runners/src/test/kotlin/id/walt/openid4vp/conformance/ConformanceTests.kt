@@ -23,7 +23,7 @@ class ConformanceTests {
             runCatching {
                 ConformanceInterface(conformanceHost, conformancePort).getServerVersion()
             }.onFailure {
-                println("Error getting server version: $it")
+                println("Error getting server version: ${it::class.simpleName}")
             }
         }
 

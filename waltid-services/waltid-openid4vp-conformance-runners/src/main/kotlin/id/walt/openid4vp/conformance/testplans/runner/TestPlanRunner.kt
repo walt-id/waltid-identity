@@ -1,5 +1,8 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.testplans.consoleId
+import id.walt.openid4vp.conformance.testplans.consoleOutcome
+import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.ConformanceVerifierPolicies
@@ -16,7 +19,6 @@ import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import io.ktor.client.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
@@ -27,17 +29,9 @@ class TestPlanRunner(
     http: HttpClient,
     val conformanceHost: String,
     val conformancePort: Int,
-    val testPlanName: String = "unknown"
-) {
-    companion object {
-        val baseUrlBuilderSetup: URLBuilder.(host: String, port: Int) -> Unit = { cHost, cPort ->
-            protocol = URLProtocol.HTTPS
-            host = cHost
-            port = cPort
-        }
-    }
-
-    private val conformanceHttp = HttpClient {
+    val testPlanName: String = "unknown",
+    val conformance: ConformanceInterface = ConformanceInterface(conformanceHost, conformancePort),
+    private val conformanceHttp: HttpClient = HttpClient {
         followRedirects = false
 
         defaultRequest {
@@ -49,12 +43,16 @@ class TestPlanRunner(
             // Tolerate response fields added by newer conformance-suite releases
             json(lenientJson)
         }
-        install(Logging) {
-            level = LogLevel.ALL
+    },
+) {
+    companion object {
+        val baseUrlBuilderSetup: URLBuilder.(host: String, port: Int) -> Unit = { cHost, cPort ->
+            protocol = URLProtocol.HTTPS
+            host = cHost
+            port = cPort
         }
     }
 
-    val conformance = ConformanceInterface(conformanceHost, conformancePort)
     val verifier2 = Verifier2Interface(http)
 
     /**
@@ -66,25 +64,24 @@ class TestPlanRunner(
      * run reports the whole matrix.
      */
     suspend fun test(): List<TestPlanResult> {
-        println("-- Conformane -- -> Setup")
+        println("Preparing verifier plan")
 
         // Create test plan
         val createTestPlanUrl = conformance.createTestPlanUrlWithConfig(
             config.testPlanCreationUrl
         )
 
-        println("Creating test plan... ($createTestPlanUrl)")
         val createTestPlanResponse = conformance.createTestPlan(createTestPlanUrl, config.testPlanCreationConfiguration)
 
         val testPlanId = createTestPlanResponse.id
         val modules = createTestPlanResponse.modules
-        println("Created test plan: $testPlanId with ${modules.size} module(s)")
+        println("Created test plan: ${testPlanId.consoleId()} with ${modules.size} module(s)")
 
         return modules.mapIndexed { index, module ->
             println()
-            println("-- Module ${index + 1}/${modules.size}: ${module.testModule}")
+            println("-- Module ${index + 1}/${modules.size}: ${module.testModule.consoleId()}")
             runCatching { runModuleRetryingTransport(testPlanId, module) }.getOrElse { error ->
-                println("Module ${module.testModule} failed: ${error.message}")
+                println("Module ${module.testModule.consoleId()} failed: ${error.safeConformanceFailure()}")
                 TestPlanResult(
                     testName = "$testPlanName / ${module.testModule}",
                     conformanceTestId = "N/A",
@@ -112,13 +109,13 @@ class TestPlanRunner(
             try {
                 val result = runModule(testPlanId, module)
                 if (attempt == 1 && result.errorMessage?.contains("connection reset", ignoreCase = true) == true) {
-                    println("Retrying ${module.testModule} once after a connection reset")
+                    println("Retrying ${module.testModule.consoleId()} once after a connection reset")
                     continue
                 }
                 if (attempt == 1 && unusedVerifierAfterGateway(result)) {
                     cancelQuietly(result.conformanceTestId)
                     println(
-                        "Retrying ${module.testModule} once: the response endpoint returned a " +
+                        "Retrying ${module.testModule.consoleId()} once: the response endpoint returned a " +
                             "gateway status and the verifier session stayed unused",
                     )
                     continue
@@ -129,7 +126,7 @@ class TestPlanRunner(
             } catch (e: SuiteReachedTerminalBeforeReady) {
                 if (attempt == 1 && interruptedBeforeReadyByGateway(e)) {
                     println(
-                        "Retrying ${module.testModule} once: the suite interrupted it before " +
+                        "Retrying ${module.testModule.consoleId()} once: the suite interrupted it before " +
                             "WAITING after a gateway status from the tunnel",
                     )
                     continue
@@ -189,7 +186,7 @@ class TestPlanRunner(
     private fun expectationFor(testModule: String): ExpectedModuleOutcome {
         val declared = config.moduleOutcomes[testModule]
         if (declared == null) {
-            println("NOTICE: module '$testModule' is not declared in moduleOutcomes - inferring from its name")
+            println("NOTICE: module '${testModule.consoleId()}' is not declared in moduleOutcomes - inferring from its name")
         }
         return ExpectedModuleOutcome.forOutcome(
             declared ?: ExpectedModuleOutcome.undeclaredOutcomeFor(testModule)
@@ -217,14 +214,11 @@ class TestPlanRunner(
 
         // Create test - pass the variant from the module definition
         val createTestUrl = conformance.buildCreateTestUrl(testPlanId, module.testModule, module.variant)
-        println("Creating test... ($createTestUrl)")
         val createTestResponse = conformance.createTest(createTestUrl)
         println()
 
         val testId = createTestResponse.id
-        println("Created test: $testId")
-
-        println("View test run at: https://$conformanceHost:$conformancePort/log-detail.html?log=${testId}")
+        println("Created test: ${testId.consoleId()}")
 
         try {
             return completeCreatedModule(testId, module, expected)
@@ -269,13 +263,11 @@ class TestPlanRunner(
         val testRunResult = conformance.getTestRun(testId)
         val authorizationEndpointToUse = testRunResult.getExposedAuthorizationEndpoint().replace("http://", "https://")
 
-        println("Use authorization endpoint: $authorizationEndpointToUse")
-
         println("-- Verifier 2 -- -> Creating verification session...")
 
         val verificationSessionResponse = verifier2.createVerificationSession(authorizationEndpointToUse, config.verificationSessionSetup)
         val verificationSessionId = verificationSessionResponse.sessionId
-        println("Created Verification Session: $verificationSessionResponse")
+        println("Created verification session")
 
         println("-- Conformance & Verifier 2 -- -> Present to Verifier2")
 
@@ -300,7 +292,7 @@ class TestPlanRunner(
         }
 
         val verifier2Info = verifier2.getVerificationSessionInfo(verificationSessionId)
-        println("Verifier2: status=${verifier2Info.status} reason=${verifier2Info.statusReason}")
+        println("Verifier2: status=${verifier2Info.status}")
 
         val revocationFailure = if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN &&
             module.testModule == "oid4vp-1final-verifier-present-revoked-credential") {
@@ -324,7 +316,7 @@ class TestPlanRunner(
         }
 
         val testRunInfo = conformance.getTestRunInfo(testId)
-        println("Conformance: status=${testRunInfo.status} result=${testRunInfo.result}")
+        println("Conformance: status=${testRunInfo.status.consoleOutcome()} result=${testRunInfo.result.consoleOutcome()}")
 
         return TestPlanResult(
             testName = "$testPlanName / ${module.testModule}",

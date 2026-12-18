@@ -24,6 +24,8 @@ import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.testplans.keys.ClientAttestationTestAuthority
+import id.walt.openid4vp.conformance.testplans.conformanceHttpClient
+import id.walt.openid4vp.conformance.testplans.conformanceStep
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.keys.TestKeyMaterial
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
@@ -55,7 +57,6 @@ import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
-import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.install
@@ -144,13 +145,11 @@ class VciWalletConformanceTests {
             println(" VCI Wallet Conformance Tests")
             println("═".repeat(60))
             if (isConformanceAvailable) {
-                println(" Conformance suite: ${conformanceAvailable.getOrNull()}")
+                println(" Conformance suite available")
             } else {
                 println(" Conformance suite: NOT AVAILABLE (tests will be skipped)")
             }
-            println(" Wallet API: $walletApiUrl")
             println(" Adapter port: $adapterPort")
-            println(" Adapter host IP: $adapterHostIp")
             println("═".repeat(60))
             println()
         }
@@ -327,10 +326,10 @@ class VciWalletConformanceTests {
                                     "EnsureIncomingTls13" to
                                         "TLS protocol not found; this header should have been set by the nginx proxy",
                                 )
-                                assertEquals(emptyList(), warnings.filter { (it.src to it.msg) !in missingTlsHeaders },
+                                assertTrue(warnings.all { (it.src to it.msg) in missingTlsHeaders },
                                     "Batch acceptance only tolerates missing tunnel TLS headers")
                             } else {
-                                assertEquals("PASSED", result.conformanceResult, result.errorMessage)
+                                assertEquals("PASSED", result.conformanceResult)
                             }
                             val credentials = client.get("$walletApiUrl/wallet/$walletId/credentials")
                                 .body<List<StoredCredentialMetadata>>()
@@ -370,19 +369,19 @@ class VciWalletConformanceTests {
                     vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
                 ),
             )))
-        }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+        }.also { assertEquals(HttpStatusCode.OK, it.status) }
             .body<VerificationSessionCreationResponse>()
         val requestUrl = assertNotNull(session.bootstrapAuthorizationRequestUrl)
         val presentation = client.post("$walletApiUrl/wallet/$walletId/credentials/present/build-vp-token") {
             contentType(ContentType.Application.Json)
             setBody(BuildVpTokenRequest(requestUrl, selectedCredentialIds = mapOf("pid" to listOf(credentialId))))
-        }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }.body<BuildVpTokenResult>()
+        }.also { assertEquals(HttpStatusCode.OK, it.status) }.body<BuildVpTokenResult>()
         client.post("$walletApiUrl/wallet/$walletId/credentials/present/send-response") {
             contentType(ContentType.Application.Json)
             setBody(SendAuthorizationResponseRequest(requestUrl, presentation.vpToken, presentation.idToken))
-        }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+        }.also { assertEquals(HttpStatusCode.OK, it.status) }
         val result = client.get("$walletApiUrl/verification-session/${session.sessionId}/info").body<JsonObject>()
-        assertEquals("SUCCESSFUL", result["status"]?.jsonPrimitive?.content, result.toString())
+        assertEquals("SUCCESSFUL", result["status"]?.jsonPrimitive?.content)
     }
 
     /**
@@ -570,7 +569,7 @@ class VciWalletConformanceTests {
      * which is the natural binding for SD-JWT VC (`cnf.jwk`).
      */
     private fun withInProcessWallet(withVerifier: Boolean = false, block: suspend (walletId: String) -> Unit) {
-        E2ETest(WALLET_HOST, WALLET_PORT, failEarly = true).testBlock(
+        E2ETest(WALLET_HOST, WALLET_PORT, failEarly = true, loglevelOption = "error").testBlock(
             timeout = 30.minutes,
             features = if (withVerifier) listOf(OSSWallet2FeatureCatalog, OSSVerifier2FeatureCatalog)
                 else listOf(OSSWallet2FeatureCatalog),
@@ -608,16 +607,16 @@ class VciWalletConformanceTests {
                 }
             },
         ) {
-            val walletId = testAndReturn("Create wallet") {
-                testHttpClient().post("/wallet") {
+            val walletId = conformanceStep("Create wallet") {
+                conformanceHttpClient().post("/wallet") {
                     contentType(ContentType.Application.Json)
                     setBody(CreateWalletRequest())
                 }.also { assertEquals(HttpStatusCode.Created, it.status) }
                     .body<WalletCreatedResponse>().walletId
             }
 
-            test("Import the pre-registered client key the wallet authenticates with") {
-                testHttpClient().post("/wallet/$walletId/keys/import") {
+            conformanceStep("Import the pre-registered client key the wallet authenticates with") {
+                conformanceHttpClient().post("/wallet/$walletId/keys/import") {
                     contentType(ContentType.Application.Json)
                     setBody(
                         ImportKeyRequest(
@@ -631,7 +630,7 @@ class VciWalletConformanceTests {
 
             // Counted as an E2E step so a failing plan fails this JUnit test even if the runner
             // throws outside fail-early bookkeeping. failIfNeeded fails on unaccepted modules.
-            test("Run OpenID4VCI wallet plan") {
+            conformanceStep("Run OpenID4VCI wallet plan") {
                 block(walletId)
             }
         }
