@@ -39,7 +39,7 @@ object WebDataFetcherManager {
             engine = result.engine?.copy(followRedirects = false),
         )
         // A reviewed wallet response discloses data to one destination. General fetch settings
-        // must not resend it, log it, change the HTTP method or hide the receiver's status.
+        // must not resend it, log it, change the HTTP method or turn an HTTP error into an exception.
         if (id == WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN.name) {
             return result.copy(
                 retry = null,
