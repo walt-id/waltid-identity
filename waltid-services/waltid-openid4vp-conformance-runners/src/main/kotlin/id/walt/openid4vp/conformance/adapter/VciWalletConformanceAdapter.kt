@@ -73,6 +73,7 @@ import kotlinx.coroutines.CancellationException
  * @param attestationAuthority Test attester for plans using attestation-based client authentication
  * @param useScope Authorize the offered configuration by scope, as HAIP requires
  * @param batchHolderKeyIds Two distinct stored holder keys for batch modules; empty for single-copy plans
+ * @param batchVerifier Reads and presents the exact returned IDs before a full-plan batch can qualify
  * @param issuanceSessions In-process SDK session resolver for FAPI VCI modules
  * @param deferredTimeoutMillis Maximum polling budget for retained deferred issuance
  * @param controlPort Loopback port for the session driver and test attester
@@ -91,6 +92,7 @@ class VciWalletConformanceAdapter(
     private val deferredTimeoutMillis: Long = ConformanceConfig.HTTP_REQUEST_TIMEOUT_MS - 5_000L,
     private val controlPort: Int = ConformanceConfig.VCI_WALLET_CONTROL_PORT,
     private val executionMode: ConformanceExecutionMode = ConformanceExecutionMode.current,
+    private val batchVerifier: VciBatchHolderVerifier? = null,
 ) {
     init {
         require(deferredTimeoutMillis > 0) { "Deferred polling budget must be positive" }
@@ -215,7 +217,7 @@ class VciWalletConformanceAdapter(
             }
             when (result) {
                 is ClaimResult.Failed -> call.respondText(result.message, status = HttpStatusCode.BadRequest)
-                is ClaimResult.Stored -> call.respondReceipt(VciWalletReceipt.Stored(call.invocationId(), result.count))
+                is ClaimResult.Stored -> call.respondReceipt(storageReceipt(call.invocationId(), result.ids, requestBatch))
             }
         } catch (e: CancellationException) {
             throw e
@@ -287,7 +289,7 @@ class VciWalletConformanceAdapter(
                 require(initial.sessionId == session.id)
                 val outcome = completeSessionIssuance(initial, deferredTimeoutMillis) { id -> service.resumeDeferred(id) }
                 val requestedCount = if (batch) batchHolderKeyIds.size * session.offer.credentials.size else 1
-                call.respondReceipt(VciWalletReceipt.from(call.invocationId(), outcome, requestedCount))
+                call.respondReceipt(sessionReceipt(call.invocationId(), outcome, requestedCount, batch))
             } finally {
                 service.cancel(session.id)
             }
@@ -300,6 +302,24 @@ class VciWalletConformanceAdapter(
         }
     }
 
+    internal suspend fun sessionReceipt(
+        invocationId: String,
+        outcome: WalletIssuanceOutcome?,
+        requestedCount: Int,
+        batch: Boolean,
+    ): VciWalletReceipt? {
+        val receipt = VciWalletReceipt.from(invocationId, outcome, requestedCount)
+        return if (receipt is VciWalletReceipt.Stored && outcome is WalletIssuanceOutcome.Stored)
+            storageReceipt(invocationId, outcome.credentialIds.toSet(), batch)
+        else receipt
+    }
+
+    private suspend fun storageReceipt(invocationId: String, ids: Set<String>, batch: Boolean): VciWalletReceipt {
+        if (!batch || executionMode != ConformanceExecutionMode.FULL_PLAN) return VciWalletReceipt.Stored(invocationId, ids.size)
+        if (batchVerifier?.verify(ids, batchHolderKeyIds) != true) return VciWalletReceipt.UnverifiedBatch(invocationId)
+        return VciWalletReceipt.Stored(invocationId, ids.size, batchVerified = true)
+    }
+
     // A public readiness probe has no invocation. Only echo the runner's opaque UUID.
     private fun ApplicationCall.invocationId(): String =
         request.headers.getAll(INVOCATION_HEADER)?.singleOrNull()
@@ -307,8 +327,12 @@ class VciWalletConformanceAdapter(
 
     private suspend fun ApplicationCall.respondReceipt(receipt: VciWalletReceipt?) {
         if (receipt == null) return respondText("Issuance failed", status = HttpStatusCode.InternalServerError)
-        respondText(Json.encodeToString(receipt), ContentType.Application.Json,
-            if (receipt is VciWalletReceipt.Stored) HttpStatusCode.OK else HttpStatusCode.BadRequest)
+        val status = when (receipt) {
+            is VciWalletReceipt.Stored -> HttpStatusCode.OK
+            is VciWalletReceipt.Rejected -> HttpStatusCode.BadRequest
+            is VciWalletReceipt.UnverifiedBatch -> HttpStatusCode.InternalServerError
+        }
+        respondText(Json.encodeToString(receipt), ContentType.Application.Json, status)
     }
 
     /** Keep the raw callback intact and never follow a code to another server or path. */
@@ -604,7 +628,7 @@ class VciWalletConformanceAdapter(
             stored.isEmpty() -> ClaimResult.Failed("No credentials were stored")
             stored.any(String::isBlank) || requestedCount < 1 || stored.size < requestedCount ->
                 ClaimResult.Failed("Invalid stored credential count")
-            else -> ClaimResult.Stored(stored.size)
+            else -> ClaimResult.Stored(stored)
         }
         if (pending.isEmpty()) return completed()
         return withTimeoutOrNull(deferredTimeoutMillis) {
@@ -798,7 +822,7 @@ class VciWalletConformanceAdapter(
             ?.let { TX_CODE_IN_DESCRIPTION.find(it)?.groupValues?.get(1) }
 
     private sealed interface ClaimResult {
-        class Stored(val count: Int) : ClaimResult
+        class Stored(val ids: Set<String>) : ClaimResult
         class Failed(val message: String) : ClaimResult
     }
 
@@ -875,7 +899,11 @@ internal sealed interface VciWalletReceipt {
 
     @Serializable
     @SerialName("stored")
-    data class Stored(override val invocationId: String, val count: Int) : VciWalletReceipt
+    data class Stored(override val invocationId: String, val count: Int, val batchVerified: Boolean = false) : VciWalletReceipt
+
+    @Serializable
+    @SerialName("batch_binding_unverified")
+    data class UnverifiedBatch(override val invocationId: String) : VciWalletReceipt
 
     @Serializable
     @SerialName("rejected")
@@ -907,6 +935,7 @@ internal suspend fun observedIssuanceOutcome(
     invocationId: String,
     batch: Boolean,
     sdkSession: Boolean,
+    executionMode: ConformanceExecutionMode = ConformanceExecutionMode.current,
 ): String {
     val receipt = try {
         Json.decodeFromString<VciWalletReceipt>(response.bodyAsText())
@@ -915,8 +944,14 @@ internal suspend fun observedIssuanceOutcome(
     }
     if (invocationId.isBlank() || receipt.invocationId != invocationId) return "ERROR"
     return when (receipt) {
-        is VciWalletReceipt.Stored -> if (response.status == HttpStatusCode.OK &&
-            receipt.count >= (if (batch) 2 else 1)) "STORED" else "ERROR"
+        is VciWalletReceipt.Stored -> when {
+            response.status != HttpStatusCode.OK || receipt.count < (if (batch) 2 else 1) -> "ERROR"
+            batch && executionMode == ConformanceExecutionMode.FULL_PLAN &&
+                (!receipt.batchVerified || receipt.count != 2) -> "BATCH_BINDING_UNVERIFIED"
+            else -> "STORED"
+        }
+        is VciWalletReceipt.UnverifiedBatch -> if (batch && response.status == HttpStatusCode.InternalServerError)
+            "BATCH_BINDING_UNVERIFIED" else "ERROR"
         is VciWalletReceipt.Rejected -> if (sdkSession && response.status == HttpStatusCode.BadRequest)
             receipt.code.name else "ERROR"
     }

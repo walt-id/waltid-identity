@@ -19,6 +19,7 @@ import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.MsoMdocMeta
 import id.walt.dcql.models.meta.SdJwtVcMeta
+import id.walt.openid4vp.conformance.adapter.VciBatchHolderVerifier
 import id.walt.openid4vp.conformance.adapter.VciWalletConformanceAdapter
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
@@ -198,7 +199,7 @@ class VciWalletConformanceTests {
             }
         }
         val adapter = startAdapterIfNeeded(httpClient, walletId, attestationAuthority,
-            effectiveHolderKeyIds, effectiveClientKeyId, useScope)
+            effectiveHolderKeyIds, effectiveClientKeyId, useScope, plan.credentialFormat)
         val adapterBaseUrl = "http://127.0.0.1:$adapterPort"
 
         try {
@@ -224,6 +225,7 @@ class VciWalletConformanceTests {
         batchHolderKeyIds: List<String>,
         clientKeyId: String?,
         useScope: Boolean,
+        credentialFormat: String,
     ): VciWalletConformanceAdapter? {
         val adapterAlreadyRunning = try {
             val response = httpClient.get("http://127.0.0.1:$adapterPort/health")
@@ -247,6 +249,9 @@ class VciWalletConformanceTests {
             useScope = useScope,
             batchHolderKeyIds = batchHolderKeyIds,
             testKeyId = clientKeyId,
+            batchVerifier = VciBatchHolderVerifier(credentialFormat) {
+                OSSWallet2Service.resolver.resolveWallet(walletId)
+            },
             issuanceSessions = { walletIdentifier ->
                 val config = ConfigManager.getConfig<OSSWallet2ServiceConfig>().attestationConfig
                 WalletIssuanceSessionService(
