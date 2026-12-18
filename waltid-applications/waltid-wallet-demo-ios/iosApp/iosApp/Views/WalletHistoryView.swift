@@ -565,10 +565,11 @@ struct HistoryReviewContent: View {
         }
         let claims = detail.sections.filter { $0.kind == .claims }
         if !claims.isEmpty {
+            let singleCard = claims.count == 1 && other.contains { $0.kind == .credentials && $0.rows.count == 1 }
             WalletSection("Disclosure review") {
                 VStack(spacing: 0) {
                     ForEach(Array(claims.enumerated()), id: \.offset) { _, section in
-                        ReviewInformationGroup(title: section.title) {
+                        ReviewInformationGroup(title: singleCard ? nil : section.title) {
                             ForEach(Array(section.rows.enumerated()), id: \.offset) { index, field in
                                 ClaimValueRow(item: ClaimItem(path: ClaimItemPath(id: String(index)), label: field.label,
                                                              value: .text(field.value), rawValue: nil))

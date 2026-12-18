@@ -1,12 +1,15 @@
 package id.walt.wallet2.mobile.history
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.walt.credentials.CredentialParser
+import id.walt.credentials.examples.SdJwtExamples
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
-import id.walt.wallet2.history.*
+import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletKeyStore
+import id.walt.wallet2.history.*
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.WalletWriter
@@ -142,11 +145,20 @@ class SqlHistoryTest {
     @Test fun rejectsAnAlteredRecordBeforeLookupOrExportAndRetainsImportOrigin() = runTest {
         withDatabase { database ->
             val q = database.walletPersistenceQueries
-            val store = SqlWalletHistory(q, "A", ByteArray(32) { 1 })
+            val store = SqlWalletHistory(q, "A", ByteArray(32) { 1 }, displayLocales = listOf("en-GB"))
+            val card = StoredCredential("private-card", CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second,
+                metadata = Json.parseToJsonElement("""{"credentialDisplay":[{"locale":"de","name":"Ausweis"},{"locale":"en","name":"Private title"}]}""").jsonObject)
+            val plain = Json { encodeDefaults = true }.encodeToJsonElement(HistoryLinks.serializer(), HistoryLinks().withCredentials(listOf(card)))
+            assertTrue(plain.jsonObject.keys.intersect(setOf("issuerName", "credentialNames", "cardByType")).isEmpty())
             val original = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Completed, approvedPayment = mapOf("payee.name" to "local-only")),
-                links = HistoryLinks(credentialIds = listOf("private-card")))
+                links = HistoryLinks().withCredentials(listOf(card), store.displayLocales))
             store.record(original)
+            val reopened = SqlWalletHistory(q, "A", ByteArray(32) { 1 }, displayLocales = listOf("de"))
+            val detail = assertNotNull(reopened.get(original.id)).details()
+            assertEquals("Private title", detail.sections.single { it.kind == HistorySection.Kind.Credentials }.rows.single().label)
+            reopened.close()
             val exported = store.portableHistory().single().toString()
+            assertFalse("Private title" in exported)
             assertFalse("private-card" in exported)
             assertFalse("local-only" in exported)
             assertEquals(original.facts, store.get(original.id)?.facts)

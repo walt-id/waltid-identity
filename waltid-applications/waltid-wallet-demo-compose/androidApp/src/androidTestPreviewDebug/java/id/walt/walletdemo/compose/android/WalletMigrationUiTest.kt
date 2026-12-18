@@ -171,6 +171,8 @@ class WalletMigrationUiTest {
             assertTrue(device.wait(Until.hasObject(By.textContains("Synthetic History Verifier")), 10_000))
             val cards = By.res(java.util.regex.Pattern.compile("history[.]card[.].+"))
             val linked = requireNotNull(device.wait(Until.findObject(cards), 10_000)).resourceName
+            assertTrue(device.hasObject(By.textContains("Test PID")))
+            assertFalse(device.hasObject(By.textContains("urn:eudi:pid:wal1874:test")))
             WalletGalleryEvidence.capture(device, "android-history-sharing")
             tagged(linked).click()
             tagged("history.credential." + linked.removePrefix("history.card."))
@@ -215,6 +217,9 @@ class WalletMigrationUiTest {
             val resume = By.res(java.util.regex.Pattern.compile("issuance-resume-.+"))
             val pending = requireNotNull(device.wait(Until.findObject(pendingId), 10_000))
             assertTrue(device.wait(Until.hasObject(cards), 10_000))
+            for (name in listOf("Migration Test Issuer", "Test PID", "Staff badge")) {
+                assertTrue(name, device.hasObject(By.textContains(name)))
+            }
             WalletGalleryEvidence.capture(device, "android-history-pending")
             pending.click()
             val action = requireNotNull(device.wait(Until.findObject(resume), 10_000))

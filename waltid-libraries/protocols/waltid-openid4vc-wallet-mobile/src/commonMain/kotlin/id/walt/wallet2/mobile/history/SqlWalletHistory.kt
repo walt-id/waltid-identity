@@ -10,6 +10,7 @@ internal class SqlWalletHistory(
     private val queries: WalletPersistenceQueries,
     walletId: String,
     databaseKey: ByteArray,
+    override val displayLocales: List<String> = emptyList(),
 ) : WalletHistoryStore {
     private val auth = HistoryAuthentication(walletId, databaseKey)
     private fun row(id: String) = queries.walletHistoryEntry(id, ::Row).executeAsOneOrNull()

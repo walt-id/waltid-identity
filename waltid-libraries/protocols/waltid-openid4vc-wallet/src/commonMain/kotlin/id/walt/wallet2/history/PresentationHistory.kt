@@ -1,10 +1,13 @@
 package id.walt.wallet2.history
 
+import id.walt.credentials.display.CredentialTitles
+import id.walt.credentials.display.DisplayLocales
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.models.CredentialFormat
 import id.walt.mdoc.parser.MdocParser
 import id.walt.sdjwt.SDJwt
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.credentialTypeMetadata
 import id.walt.wallet2.consent.PaymentConsent
 import id.walt.wallet2.consent.PaymentFieldPlacement
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
@@ -21,13 +24,33 @@ internal val paymentHistoryLabels = mapOf(
     "recurrence.mit_options.initial_amount" to "Initial amount", "recurrence.mit_options.amount_variable" to "Variable amount",
 )
 
-internal fun WalletHistoryEvent.withReview(consent: PaymentConsent?, selected: Collection<StoredCredential>): WalletHistoryEvent {
+internal fun StoredCredential.historyType(): String? {
+    val hints = credential.credentialData.credentialTypeMetadata()
+    val type = if (credential.format == "mso_mdoc") hints["docType"] ?: hints["doctype"] ?: hints["doc_type"] else hints["vct"]
+    return (type as? JsonPrimitive)?.content?.takeIf { it.length in 1..256 }
+}
+
+internal fun StoredCredential.historyTitle(locales: List<String>): String? {
+    val displays = when (val value = metadata?.get("credentialDisplay")) {
+        is JsonArray -> value.filterIsInstance<JsonObject>()
+        is JsonObject -> listOf(value)
+        else -> emptyList()
+    }
+    fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    DisplayLocales.select(displays, locales) { it.text("locale") }?.text("name").historyName()?.let { return it }
+    val type = credential.credentialData.credentialTypeMetadata()
+    return CredentialTitles.fromPayload(credential.format, type.toString(), fallback = label)
+        .takeUnless { it == credential.format }.historyName()
+}
+
+internal fun WalletHistoryEvent.withReview(consent: PaymentConsent?, selected: Collection<StoredCredential>,
+    displayLocales: List<String>? = null): WalletHistoryEvent {
     val terms = consent?.fields.orEmpty().mapNotNull { field ->
         val name = field.path.joinToString(".")
         if (name in paymentHistoryLabels && field.placement != PaymentFieldPlacement.OMITTED &&
             field.value.length in 1..256 && field.value.none(Char::isISOControl)) name to field.value else null
     }.toMap()
-    return copy(facts = facts.copy(approvedPayment = terms), links = links.withCredentials(selected.toList()))
+    return copy(facts = facts.copy(approvedPayment = terms), links = links.withCredentials(selected.toList(), displayLocales))
 }
 
 internal fun presentationAttempt(request: ResolvedAuthorizationRequest?) = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(

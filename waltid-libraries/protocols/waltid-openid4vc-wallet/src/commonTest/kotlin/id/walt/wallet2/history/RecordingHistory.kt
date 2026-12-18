@@ -2,7 +2,7 @@ package id.walt.wallet2.history
 
 import kotlinx.serialization.json.jsonPrimitive
 
-internal class RecordingHistory : WalletHistoryStore {
+internal class RecordingHistory(override val displayLocales: List<String>? = null) : WalletHistoryStore {
     val events = mutableMapOf<String, WalletHistoryEvent>()
 
     override suspend fun record(event: WalletHistoryEvent) {

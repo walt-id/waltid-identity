@@ -87,6 +87,7 @@ private val HistoryEntry.partyName get() = facts?.relyingParty?.legalName ?: fac
         "DPAReport" -> recordedDetails["dpaName"]
         else -> recordedDetails["credentialIssuerName"]
     }?.firstOrNull()
+    ?: links.issuerName?.takeIf { issuance && provenance == HistoryProvenance.Wallet }
     ?: facts?.issuance?.issuer?.substringAfter("://")?.substringBefore('/')?.substringAfterLast('@')
 
 private fun HistoryEntry.action(): String =
@@ -150,6 +151,12 @@ fun HistoryEntry.summary() = HistorySummary(id, type, time, provenance, result, 
 private fun String.words() = replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase()
     .replaceFirstChar(Char::uppercase)
 
+// Never collapse two different configurations or disclosure groups under the same title.
+private fun Collection<String>.distinctTitles(name: (String) -> String?): Map<String, String> {
+    val titles = associateWith { name(it) ?: it }
+    return if (titles.values.toSet().size == titles.size) titles else associateWith { it }
+}
+
 fun HistoryEntry.details(): HistoryDetail {
     val outcome = when (facts?.outcome) {
         HistoryOutcome.Completed -> when {
@@ -177,6 +184,7 @@ fun HistoryEntry.details(): HistoryDetail {
             provenance != HistoryProvenance.Wallet -> "As recorded by the source wallet"
             party != null || !facts?.trustedReaderNames.isNullOrEmpty() -> "Verified at the time"
             issue?.issuerMetadataSigned == true -> "Signed issuer metadata"
+            issuance && links.issuerName != null -> "Issuer-provided name"
             issue?.issuer != null -> "Issuer address"
             else -> "No verified name recorded"
         },
@@ -231,11 +239,14 @@ fun HistoryEntry.details(): HistoryDetail {
         val copies = (local.credentialIds + local.pendingIds).groupBy(local.configurationById::get)
         section("Credentials", HistorySection.Kind.Credentials) {
             val selected = issue?.selectedCopies.orEmpty()
-            for (configuration in (issue?.offered.orEmpty() + selected.keys + copies.keys).distinct()) {
+            val configurations = (issue?.offered.orEmpty() + selected.keys + copies.keys).distinct()
+            val names = configurations.filterNotNull().distinctTitles(local.credentialNames::get)
+            for (configuration in configurations) {
                 val ids = copies[configuration].orEmpty()
                 val count = configuration?.let(selected::get)
-                if (configuration != null && (ids.isEmpty() || ids.size < (count ?: 0))) {
-                    row(configuration, count?.let { "Selected × $it" } ?: "Offered")
+                val title = configuration?.let(names::getValue)
+                if (title != null && (ids.isEmpty() || ids.size < (count ?: 0))) {
+                    row(title, count?.let { "Selected × $it" } ?: "Offered")
                 }
                 ids.forEachIndexed { index, id ->
                     val state = when {
@@ -244,8 +255,9 @@ fun HistoryEntry.details(): HistoryDetail {
                         id in local.awaitingSave -> "Waiting to save"
                         else -> "Pending issuance"
                     }
-                    val status = if (configuration != null && ids.size > 1) "$state · ${index + 1} of ${ids.size}" else state
-                    val label = configuration ?: if (ids.size == 1) "Credential" else "Credential ${index + 1}"
+                    val status = if (ids.size > 1 && (title != null || id in local.credentialNames)) "$state · ${index + 1} of ${ids.size}" else state
+                    val label = title ?: local.credentialNames[id]
+                        ?: if (ids.size == 1) "Credential" else "Credential ${index + 1}"
                     add(HistoryDetailRow(label, status, id))
                 }
             }
@@ -262,10 +274,12 @@ fun HistoryEntry.details(): HistoryDetail {
         val selected = facts?.selected.orEmpty()
         val inherent = facts?.unavoidable.orEmpty()
         val fields = (shared + prepared + requested + selected + inherent).distinct()
-        fields.groupBy { it.credentialType }.forEach { (credential, claims) ->
+        val groups = fields.groupBy { it.credentialType }
+        val titles = groups.keys.distinctTitles { local.cardByType[it]?.let(local.credentialNames::get) }
+        groups.forEach { (credential, claims) ->
             val labels = claims.associateWith { it.path.joinToString(" › ") { part -> part.words() } }
             val counts = labels.values.groupingBy { it }.eachCount()
-            section(credential, HistorySection.Kind.Claims) {
+            section(titles.getValue(credential), HistorySection.Kind.Claims) {
                 for ((claim, label) in labels) {
                     val status = when {
                         claim in shared && type == "W2WPresentationRequest" -> "Received"

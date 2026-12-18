@@ -142,7 +142,7 @@ internal fun openSqlDelightWallet(
 ): Wallet {
     val queries = db.walletPersistenceQueries
     val managedStatus = config.persistence.databaseKeySource == DatabaseKeySource.Managed && overrides.credentials == null
-    val history = id.walt.wallet2.mobile.history.SqlWalletHistory(queries, config.walletId, historyKey)
+    val history = id.walt.wallet2.mobile.history.SqlWalletHistory(queries, config.walletId, historyKey, config.preferredLocales)
     val auditedKeys = id.walt.wallet2.mobile.history.AuditedKeyProvider(keyProvider, history)
     val keyStore = SqlDelightKeyStore(auditedKeys, queries, config.walletId)
     val writer = persistenceOwner?.storageLease?.writer ?: WalletWriter(db)

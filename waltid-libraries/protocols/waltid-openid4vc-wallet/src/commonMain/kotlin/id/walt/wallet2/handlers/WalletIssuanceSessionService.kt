@@ -359,11 +359,7 @@ class WalletIssuanceSessionService(
             id = sessionId,
             offer = resolved.toPreview(preferredLocales),
         )
-        history?.advanceIssuance(sessionId) { facts, links ->
-            val issuer = publicSession.offer.issuer
-            facts.copy(issuance = issuanceOffer(issuer.identifier, issuer.metadataProvenance is WalletIssuanceMetadataProvenance.Signed,
-                publicSession.offer.credentials.map { it.configurationId })) to links
-        }
+        history?.recordOffer(sessionId, publicSession.offer)
         val selectedKeyId = request.keyId ?: if (request.key == null) {
             keyMaterial.keyId.takeIf { it.isNotBlank() }
                 ?: wallet.defaultKeyId

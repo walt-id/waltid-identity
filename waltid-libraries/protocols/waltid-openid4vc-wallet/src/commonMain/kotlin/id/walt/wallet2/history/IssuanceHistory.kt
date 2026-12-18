@@ -1,7 +1,10 @@
 package id.walt.wallet2.history
 
+import id.walt.credentials.display.CredentialTitles
 import id.walt.wallet2.handlers.*
 import id.walt.wallet2.data.StoredCredential
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.time.Instant
 
@@ -10,6 +13,29 @@ internal fun issuanceOffer(issuer: String, signed: Boolean, offered: List<String
     issuerMetadataSigned = signed,
     offered = offered.map { it.take(256) },
 )
+
+internal suspend fun WalletHistoryStore.recordOffer(session: String, offer: WalletIssuanceOfferPreview) {
+    val issuer = offer.issuer
+    advanceIssuance(session) { facts, links ->
+        val issuance = issuanceOffer(issuer.identifier, issuer.metadataProvenance is WalletIssuanceMetadataProvenance.Signed,
+            offer.credentials.map { it.configurationId })
+        val local = if (displayLocales == null) links else links.copy(
+            issuerName = issuer.name.historyName(),
+            credentialNames = buildMap {
+                for (card in offer.credentials) {
+                    if (card.configurationId.length > 256) continue
+                    val type = buildJsonObject {
+                        card.vct?.let { put("vct", it) }
+                        card.doctype?.let { put("doctype", it) }
+                    }
+                    val title = CredentialTitles.fromPayload(card.format, type.toString(), card.name, card.configurationId)
+                    if (title != card.configurationId) title.historyName()?.let { put(card.configurationId, it) }
+                }
+            },
+        )
+        facts.copy(issuance = issuance) to local
+    }
+}
 
 internal fun HistoryIssuance.withSelections(selections: List<ResolvedWalletCredentialSelection>): HistoryIssuance {
     val copies = selections.groupBy { it.selection.credentialConfigurationId }

@@ -396,15 +396,17 @@ internal class WalletVisualScenarios(
         val age = HistoryClaim("Identity card", listOf("age_over_18"))
         val facts = if (issuance) HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance,
             issuance = HistoryIssuance(issuer = "https://city.example", issuerMetadataSigned = true,
-            offered = listOf("Identity card", "Staff badge"),
-            selectedCopies = linkedMapOf("Identity card" to 1, "Staff badge" to 1), copiesRequested = 2, copiesSaved = 1))
+            offered = listOf("pid", "staff"),
+            selectedCopies = linkedMapOf("pid" to 1, "staff" to 1), copiesRequested = 2, copiesSaved = 1))
         else HistoryFacts(HistoryOutcome.Completed, relyingParty = HistoryRelyingParty("Cedar Bank", "CB-01", "AT", "00"),
             requested = listOf(age, HistoryClaim("Identity card", listOf("birth_date"))), selected = listOf(age),
             constructed = listOf(age), disclosed = listOf(age))
         val detail = HistoryEntry("review", if (issuance) "2026-11-20T12:00:00Z" else "2026-11-20T12:00:09.234567Z", if (issuance) "CredentialIssuance" else "Presentation",
             if (issuance) "NotCompleted" else "Completed", HistoryProvenance.Wallet, facts,
             if (issuance) HistoryLinks(credentialIds = listOf("saved"), pendingIds = listOf("pending"),
-                configurationById = mapOf("saved" to "Identity card", "pending" to "Staff badge")) else HistoryLinks(credentialIds = listOf("saved"))).details()
+                configurationById = mapOf("saved" to "pid", "pending" to "staff"), issuerName = "City of Linden",
+                credentialNames = mapOf("pid" to "Identity card", "staff" to "Staff badge"))
+            else HistoryLinks(credentialIds = listOf("saved"), credentialNames = mapOf("saved" to "Identity card"))).details()
         check(detail == WalletVisualFixtures.historyReview(id))
         content {
             ReviewScaffold(

@@ -2,6 +2,7 @@ package id.walt.wallet2.history
 
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import id.walt.wallet2.data.StoredCredential
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import org.kotlincrypto.hash.sha2.SHA256
@@ -103,19 +104,39 @@ data class RecordedPresentation(
     override fun toString(): String = "RecordedPresentation(<redacted>)"
 }
 
-/** Local references never enter a portable log or a report. */
+// A malformed display hint must never prevent recording the transaction.
+internal fun String?.historyName(): String? = this?.trim()?.takeIf {
+    it.length in 1..128 && it.none(Char::isISOControl)
+}
+
+/** Local references and display names never enter a portable log or a report. */
 @Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 data class HistoryLinks(
     val credentialIds: List<String> = emptyList(),
     val relatedId: String? = null, val pendingIds: List<String> = emptyList(),
     val configurationById: Map<String, String> = emptyMap(),
     val awaitingSave: Set<String> = emptySet(),
     private val versions: Map<String, String> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) internal val issuerName: String? = null,
+    /** Keyed by offer configuration for issuance, by selected copy for sharing. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) internal val credentialNames: Map<String, String> = emptyMap(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) internal val cardByType: Map<String, String> = emptyMap(),
 ) {
-    /** Pin the copies observed at issuance or presentation, before the host can replace them. */
-    fun withCredentials(records: List<StoredCredential>): HistoryLinks = copy(
+    /**
+     * Pin the exact copies before a host can replace them. For sharing, pass [displayLocales] to
+     * remember their titles. Issuance already has the names from the original offer.
+     */
+    fun withCredentials(records: List<StoredCredential>, displayLocales: List<String>? = null): HistoryLinks = copy(
         credentialIds = (credentialIds + records.map { it.id }).distinct(),
         versions = records.associate { it.id to it.historyVersion() } + versions,
+        credentialNames = if (displayLocales == null) credentialNames else buildMap {
+            for (record in records) record.historyTitle(displayLocales)?.let { put(record.id, it) }
+        },
+        cardByType = if (displayLocales == null || records.size < 2) emptyMap() else
+            records.groupBy { it.historyType() }.mapNotNull { (type, items) ->
+                if (type != null && items.size == 1) type to items.single().id else null
+            }.toMap(),
     )
 
     /** Compare the same snapshot that will be displayed. An ID alone is insufficient. */
@@ -214,6 +235,9 @@ fun interface WalletHistoryWriter {
 
 /** A cursor belongs to its wallet and filter. The next page is empty only when there are no matching entries left. */
 interface WalletHistoryStore : WalletHistoryWriter {
+    /** Language preferences for retaining local display names. Stores that omit them keep identifiers only. */
+    val displayLocales: List<String>? get() = null
+
     suspend fun page(type: String?, cursor: String?, limit: Int): HistoryPage
     suspend fun get(id: String): HistoryEntry?
     suspend fun purge(id: String): Boolean

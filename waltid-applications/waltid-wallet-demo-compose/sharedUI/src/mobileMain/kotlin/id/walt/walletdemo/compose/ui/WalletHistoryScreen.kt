@@ -444,8 +444,9 @@ internal fun HistoryReviewContent(
         }
     }
     if (claims.isNotEmpty()) WalletSection("Disclosure review") {
+        val singleCard = claims.size == 1 && other.any { it.kind == HistorySection.Kind.Credentials && it.rows.size == 1 }
         claims.forEach { section ->
-            ReviewInformationGroup(section.title) {
+            ReviewInformationGroup(section.title.takeUnless { singleCard }) {
                 section.rows.forEachIndexed { index, field ->
                     ClaimValueRow(ClaimItem(ClaimItemPath.root().indexedChild(index), label = field.label,
                         value = DisplayValue.Text(field.value)))

@@ -64,6 +64,8 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         reach(party)
         let card = prefix("history.card.")
         XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(labelled("Test PID").exists)
+        XCTAssertFalse(labelled("urn:eudi:pid:wal1874:test").exists)
         attachScreenshot(app, name: "Verified requester in saved sharing details")
         card.tapAfterScrolling()
         XCTAssertTrue(element("credential-technical-details").waitForExistence(timeout: 10), app.debugDescription)
@@ -142,6 +144,9 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let pending = prefix("history.pending.")
         reach(pending)
         XCTAssertTrue(prefix("history.card.").exists)
+        for name in ["Migration Test Issuer", "Test PID", "Staff badge"] {
+            XCTAssertTrue(labelled(name).exists, name)
+        }
         attachScreenshot(app, name: "Saved PID and pending badge")
         pending.tapAfterScrolling()
         let resume = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'issuance-resume-' OR label == 'Check with issuer'")).firstMatch
