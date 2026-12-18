@@ -379,6 +379,12 @@ internal class NfcEngagementApduProcessor(
     internal var handoverStarted: Boolean = false
         private set
 
+    // A negotiated request commits the reader before it has read any of the staged Hs.
+    internal val handoverSelectRead: Boolean
+        get() = selectedFile == SelectedFile.NDEF &&
+            (staticHandoverReported || negotiatedPhase == NegotiatedPhase.COMPLETE) &&
+            readCoverage.all { it }
+
     init {
         if (configuration is NfcEngagementConfiguration.Static) {
             NfcHandoverCodec.validateSelect(configuration.handoverSelect.toByteArray(), limits)
