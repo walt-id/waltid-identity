@@ -358,3 +358,30 @@ func importWallet(_ wallet: Wallet, from url: URL, passphrase: String,
     return try await review.restore(itemIDs: selection.itemIDs, restoreHistory: selection.restoreHistory)
 }
 // doc-snippet:end swift-wallet-migration
+
+// doc-snippet:start swift-history-page
+func presentationPaths(_ wallet: Wallet, entryID: String) async throws -> [[String]]? {
+    guard let entry = try await wallet.historyEntry(id: entryID)?.entry else { return nil }
+    let shared = entry.facts?.disclosed ?? entry.recordedPresentation?.presented
+    return shared?.map { $0.path }
+}
+// doc-snippet:end swift-history-page
+
+// doc-snippet:start swift-history-report
+func reviewReport(
+    _ wallet: Wallet,
+    id: String,
+    confirm: (WalletTransactionReceipt.Review) async -> Bool
+) async throws -> WalletTransactionReceipt? {
+    let receipt = try await wallet.prepareHistoryReport(id: id)
+    if await confirm(receipt.review) { return receipt }
+    try await wallet.recordReportHandoff(reportID: receipt.reportID, handoff: .cancelled)
+    return nil
+}
+// doc-snippet:end swift-history-report
+
+// doc-snippet:start swift-history-purge
+func deleteHistoryEntry(_ wallet: Wallet, id: String) async throws -> Bool {
+    try await wallet.purgeHistoryEntry(id: id)
+}
+// doc-snippet:end swift-history-purge

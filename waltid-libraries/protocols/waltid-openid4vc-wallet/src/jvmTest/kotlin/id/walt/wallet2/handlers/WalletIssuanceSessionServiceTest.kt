@@ -10,6 +10,9 @@ import id.walt.did.dids.DidService
 import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.Signer
+import id.walt.wallet2.history.RecordingHistory
+import id.walt.wallet2.history.details
+import id.walt.wallet2.history.summary
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.errors.ClientRequestException
@@ -2126,7 +2129,8 @@ class WalletIssuanceSessionServiceTest {
                 else -> respondError(HttpStatusCode.NotFound)
             }
         }
-        val wallet = Wallet("localized", staticKey = key, credentialStores = listOf(credentialStore))
+        val history = RecordingHistory(listOf("de-AT"))
+        val wallet = Wallet("localized", staticKey = key, credentialStores = listOf(credentialStore), history = history)
         var current = Clock.System.now()
         val startedBy = WalletIssuanceSessionService(wallet, sessionStore = records, httpClient = client, now = { current })
 
@@ -2144,6 +2148,11 @@ class WalletIssuanceSessionServiceTest {
         assertIs<WalletIssuanceOutcome.Stored>(resumedBy.resumeDeferred(deferred.credentials.single().id))
 
         assertEquals("Deutscher Nachweis", credentialStore.credentials.single().label)
+        val event = history.events.values.single()
+        val entry = assertNotNull(history.get(event.id))
+        assertEquals("Deutscher Aussteller", entry.summary().name)
+        assertEquals("Deutscher Nachweis", entry.details().sections.single().rows.single().label)
+        assertFalse("Deutsch" in event.portable().toString())
     }
 
     @Test
@@ -2638,7 +2647,8 @@ class WalletIssuanceSessionServiceTest {
                 throw IOException("Commit acknowledgement lost")
             }
         }
-        val wallet = Wallet("receipt", staticKey = key, credentialStores = listOf(store))
+        val history = RecordingHistory()
+        val wallet = Wallet("receipt", staticKey = key, credentialStores = listOf(store), history = history)
         val records = RecordingSessionStore()
         var now = Clock.System.now()
         val targets = listOf("later", "immediate")
@@ -2671,8 +2681,10 @@ class WalletIssuanceSessionServiceTest {
         }
         // Discard the interrupted immediate write without first asking the wallet to reconstruct it.
         open().discardDeferred(immediate)
+        assertEquals(listOf(later), history.events.values.single().links.pendingIds)
         checkOwners()
         open().discardDeferred(later)
+        assertTrue(history.events.values.single().links.pendingIds.isEmpty())
         assertTrue(open().listIssuanceContinuations().isEmpty())
         checkOwners()
         transport.close()

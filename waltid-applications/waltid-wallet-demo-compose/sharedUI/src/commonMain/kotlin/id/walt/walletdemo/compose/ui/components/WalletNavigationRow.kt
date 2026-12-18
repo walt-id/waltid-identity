@@ -18,6 +18,7 @@ internal fun WalletNavigationRow(
     summary: String? = null,
     icon: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
+    trailingText: String? = null,
 ) {
     ListItem(
         // ListItem top-aligns both icons when supportingContent wraps.
@@ -29,7 +30,13 @@ internal fun WalletNavigationRow(
             }
         },
         leadingContent = icon,
-        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+        trailingContent = {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (trailingText != null) Text(trailingText, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+            }
+        },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             trailingIconColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)),
         modifier = modifier.fillMaxWidth()

@@ -32,7 +32,11 @@ final class WalletIntegrationTests: XCTestCase {
             phase = "authenticate Kotlin document"
             let review = try await wallet.previewMigrationImport(from: file, passphrase: password)
             XCTAssertEqual(review.items.filter { $0.action == .requestFromIssuer }.count, 2)
-            XCTAssertEqual(review.historyCount, 1)
+            if ProcessInfo.processInfo.environment["WALLET_MIGRATION_INTEROP"] == "1" {
+                XCTAssertGreaterThan(review.historyCount, 1)
+            } else {
+                XCTAssertEqual(review.historyCount, 1) // The public reference file contains one deletion.
+            }
             let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
             XCTAssertFalse(String(describing: review).contains(transferable.id))
             XCTAssertFalse(String(describing: transferable).contains(transferable.id))
@@ -41,7 +45,7 @@ final class WalletIntegrationTests: XCTestCase {
             phase = "commit visitor pass"
             let receipt = try await review.restore(itemIDs: Set(review.items.map(\.id)), restoreHistory: true)
             XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
-            XCTAssertEqual(receipt.history?.added, 1)
+            XCTAssertEqual(receipt.history?.added, review.historyCount)
             XCTAssertEqual(receipt.history?.suppressed, 0)
             XCTAssertTrue(receipt.items.contains { $0.item.credentialType == transferable.credentialType && $0.disposition == .restored })
             guard case .visitIssuer(let visit) = try await receipt.nextReissuance() else {
@@ -63,6 +67,7 @@ final class WalletIntegrationTests: XCTestCase {
             phase = "review Swift export"
             let export = try await wallet.reviewMigrationExport()
             XCTAssertEqual(export.items.count, 1)
+            XCTAssertEqual(export.historyCount, review.historyCount)
             phase = "encrypt Swift document"
             try await export.export(includingValuesFor: Set(export.items.map(\.id)), passphrase: password, to: file)
             phase = "authenticate Swift export"

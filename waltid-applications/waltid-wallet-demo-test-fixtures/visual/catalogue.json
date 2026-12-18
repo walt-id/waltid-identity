@@ -116,6 +116,34 @@
       "title": "Settings"
     },
     {
+      "id": "history.list",
+      "requirements": ["Sharing, pending issuance, decline, unknown delivery, reissuance and removal"],
+      "composeTest": "historyList",
+      "swiftTest": "testHistoryList",
+      "title": "Transaction history"
+    },
+    {
+      "id": "history.activity",
+      "requirements": ["Keys, failed status sync, security incident, cancelled report and imported issuance"],
+      "composeTest": "historyActivity",
+      "swiftTest": "testHistoryActivity",
+      "title": "Wallet activity"
+    },
+    {
+      "id": "history.sharing",
+      "requirements": ["Read-only requester identity, age proof shared and birth date withheld"],
+      "composeTest": "historySharing",
+      "swiftTest": "testHistorySharing",
+      "title": "Sharing history"
+    },
+    {
+      "id": "history.issuance",
+      "requirements": ["Recorded issuer, pending issuance and saved copy count"],
+      "composeTest": "historyIssuance",
+      "swiftTest": "testHistoryIssuance",
+      "title": "Issuance history"
+    },
+    {
       "id": "settings.migration.default",
       "requirements": ["Export and import actions in the dedicated wallet settings destination"],
       "composeTest": "settingsMigration",
@@ -1711,6 +1739,10 @@
     "payment.recurring.details",
     "components.dates",
     "wallet.home.credential",
+    "history.list",
+    "history.activity",
+    "history.sharing",
+    "history.issuance",
     "onboarding.wallet_provider.summary",
     "onboarding.wallet_provider",
     "onboarding.wallet_provider.custom",

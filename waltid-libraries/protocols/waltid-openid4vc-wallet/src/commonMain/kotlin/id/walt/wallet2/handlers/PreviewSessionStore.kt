@@ -307,6 +307,13 @@ public class PreviewSessionStore<T>(
         tombstones.entries.removeAll { (_, tombstone) -> tombstone.walletId == walletId }
     }
 
+    internal suspend fun <R : Any> whileInactive(
+        walletId: String, matches: (String, T) -> Boolean, block: suspend () -> R?,
+    ): R? = mutex.withLock {
+        cleanupExpired(now())
+        if (entries.any { (id, entry) -> entry.walletId == walletId && matches(id, entry.value) }) null else block()
+    }
+
     internal suspend fun activeIds(): List<String> = mutex.withLock {
         cleanupExpired(now())
         entries.keys.toList()

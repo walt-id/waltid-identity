@@ -1,11 +1,17 @@
 package id.walt.wallet2.mobile.migration
 
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
+import id.walt.wallet2.history.HistoryFacts
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.WalletHistoryEvent
+import id.walt.wallet2.history.markMigrationReissuance
+import id.walt.wallet2.mobile.history.SqlWalletHistory
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.serializedCredential
 import id.walt.wallet2.data.Wallet.IssuanceDelivery
 import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletWriter
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
@@ -24,7 +30,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.io.Source
 import kotlinx.io.Sink
 import kotlinx.serialization.json.*
-import org.kotlincrypto.macs.hmac.sha2.HmacSHA256
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -35,21 +40,12 @@ internal class WalletMigration(
     profiles: List<MigrationCredentialProfile>,
     receiptTrust: CredentialReceiptTrust?,
     private val writer: WalletWriter,
-    walletId: String,
-    historyKey: ByteArray,
+    val log: SqlWalletHistory,
 ) {
-    private val purgeKey = try {
-        HmacSHA256(historyKey).doFinal(("walt.id/wallet-history/v1/" + walletId).encodeToByteArray())
-    } finally { historyKey.fill(0) }
-
-    private fun purgeMarker(id: String) = HmacSHA256(purgeKey).doFinal(
-        migrationJson.encodeToString(listOf("purged", id)).encodeToByteArray()
-    ).toHexString()
-
     private val localCredentials = if (hostCredentials == null) SqlDelightCredentialStore(queries) else null
     val credentials = hostCredentials ?: checkNotNull(localCredentials)
-    private val recordsDeletions = profiles.isNotEmpty()
     private val inventory = MigrationInventory(profiles, receiptTrust)
+    private val hasIssuerProfiles = profiles.isNotEmpty()
     private val mutex = Mutex()
     private var exporting: Pair<String, Revision>? = null
     private var importing: ImportSnapshot? = null
@@ -100,7 +96,7 @@ internal class WalletMigration(
             require(exporting == review.token to revision && ids.size == values.size) { "Wallet changed. Review the export again." }
             val history = if (includeHistory) {
                 requireHistoryFits()
-                history()
+                log.portableHistory()
             } else emptyList()
             checkRevision(revision)
             MigrationData(history, references, values)
@@ -149,7 +145,7 @@ internal class WalletMigration(
     }
 
     suspend fun discard(token: String) = mutex.withLock { if (importing?.token == token) importing = null }
-    fun close() { importing = null; exporting = null; purgeKey.fill(0) }
+    fun close() { importing = null; exporting = null; log.close() }
 
     suspend fun apply(wallet: Wallet, review: MigrationImportReview, itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore {
         var credentialsChanged = false
@@ -192,9 +188,11 @@ internal class WalletMigration(
                     var added = 0
                     var suppressed = 0
                     for (event in reviewed.history) {
-                        val marker = purgeMarker(event.requiredString("transactionIdentifier"))
-                        if (queries.walletHistoryWasPurged(marker).executeAsOne()) suppressed++
-                        else if (append(event, imported = true)) added++
+                        when (log.appendPortable(event, imported = true)) {
+                            SqlWalletHistory.Merge.Added -> added++
+                            SqlWalletHistory.Merge.Suppressed -> suppressed++
+                            SqlWalletHistory.Merge.AlreadyPresent -> Unit
+                        }
                     }
                     requireHistoryFits()
                     MigrationHistoryResult(added, reviewed.history.size - added - suppressed, suppressed)
@@ -234,6 +232,8 @@ internal class WalletMigration(
     /** The host credential store may have accepted a write just before process death. */
     suspend fun recover() = mutex.withLock {
         queries.clearSettledMigrationDeliveries()
+        queries.migrationItemsInState("Pending").executeAsList().mapNotNull { it.session_id }.distinct()
+            .forEach { log.markMigrationReissuance(it) }
         reconcile()
         if (localCredentials != null || (queries.pendingOverrideDeletions().executeAsList().isEmpty() &&
                 queries.migrationItemsInState("Staged").executeAsList().isEmpty())) return@withLock false
@@ -319,8 +319,11 @@ internal class WalletMigration(
     suspend fun correlateVisit(session: IssuanceSession) = mutex.withLock {
         val id = queries.migrationState().executeAsOne().visiting_item ?: return@withLock
         val row = queries.migrationItem(id).executeAsOneOrNull() ?: return@withLock
-        if (row.session_id == null && nextRow(row.document_id)?.id == id && matches(session, row.item()))
+        if (row.session_id == null && nextRow(row.document_id)?.id == id && matches(session, row.item())) {
             link(session, row, fromVisit = true)
+            if (queries.migrationItem(row.id).executeAsOneOrNull()?.session_id == session.id.value)
+                log.markMigrationReissuance(session.id.value)
+        }
     }
 
     private fun matches(session: IssuanceSession, item: JournalItem): Boolean {
@@ -346,11 +349,12 @@ internal class WalletMigration(
         try {
             require(matches(session, item)) { "This issuer offer does not match the selected credential" }
             link(session, row)
-            session
         } catch (failure: Throwable) {
             withContext(kotlinx.coroutines.NonCancellable) { wallet.cancelIssuance(session.id) }
             throw failure
         }
+        log.markMigrationReissuance(session.id.value)
+        session
     }
 
     private fun pendingRows(documentId: String) = queries.migrationItemsForDocument(documentId).executeAsList()
@@ -454,7 +458,7 @@ internal class WalletMigration(
     suspend fun deleteCredential(id: String): Boolean = mutex.withLock {
         writer.acquire().use {
             reconcile()
-            if (recordsDeletions) deleteWithHistory(id) else credentials.removeCredential(id)
+            deleteWithHistory(id)
         }
     }
 
@@ -464,9 +468,23 @@ internal class WalletMigration(
             // The host can commit an import and then throw. A later delete must win on restart.
             queries.clearStagedCredential(id)
         }
-        val record = credentials.getCredential(id) ?: return false
-        val ref = inventory.describe(record).reference ?: return credentials.removeCredential(id)
-        val event = buildJsonObject {
+        // Deleting by ID must work even when a damaged credential can no longer be decoded.
+        val expected = localCredentials?.let { queries.selectCredentialById(id).executeAsOneOrNull() ?: return false }
+        if (expected == null && !hostContains(id)) return false
+        val ref = if (!hasIssuerProfiles) null else {
+            val record = try {
+                credentials.getCredential(id) ?: return false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Existence was established independently. Omit issuer attribution if decoding fails.
+                null
+            }
+            record?.let { inventory.describe(it).reference }
+        }
+        val event = if (ref == null) {
+            WalletHistoryEvent(type = "CredentialDeletion", facts = HistoryFacts(HistoryOutcome.Completed)).portable()
+        } else buildJsonObject {
             put("transactionIdentifier", Uuid.random().toString())
             put("time", Clock.System.now().toString())
             put("transactionType", "CredentialDeletion")
@@ -479,10 +497,10 @@ internal class WalletMigration(
         }
         if (localCredentials != null) return queries.transactionWithResult {
             val current = queries.selectCredentialById(id).executeAsOneOrNull() ?: return@transactionWithResult false
-            if (current.serialized_credential != record.originalValue()) return@transactionWithResult false
+            if (current != expected) return@transactionWithResult false
             queries.deleteCredentialStatus(id)
             queries.deleteCredentialById(id)
-            append(event, imported = false)
+            log.appendPortable(event, imported = false)
             true
         }
         queries.prepareOverrideDeletion(id, event.toString())
@@ -491,12 +509,16 @@ internal class WalletMigration(
         return removed
     }
 
+    private suspend fun hostContains(id: String): Boolean =
+        if (credentials is WalletCredentialIdIndex) id in credentials.orderedCredentialIds()
+        else credentials.getCredential(id) != null
+
     // Only reconcile the receipt. An ID can now refer to a replacement with different disclosures.
     // Removing any surviving record requires fresh consent, even if its signed issuer JWT matches.
     private suspend fun reconcileDeletions(): Boolean {
         var changed = false
         for (pending in queries.pendingOverrideDeletions().executeAsList()) {
-            val absent = credentials.getCredential(pending.credential_id) == null
+            val absent = !hostContains(pending.credential_id)
             finishDeletion(pending.credential_id, Json.parseToJsonElement(pending.event).jsonObject, absent)
             changed = changed || absent
         }
@@ -504,16 +526,8 @@ internal class WalletMigration(
     }
 
     private fun finishDeletion(id: String, event: JsonObject, removed: Boolean) = queries.transaction {
-        if (removed) append(event, imported = false)
+        if (removed) log.appendPortable(event, imported = false)
         queries.finishOverrideDeletion(id)
-    }
-
-    private fun append(event: JsonObject, imported: Boolean): Boolean {
-        val id = event.requiredString("transactionIdentifier")
-        val existing = queries.migrationHistoryById(id).executeAsOneOrNull()
-        require(existing == null || Json.parseToJsonElement(existing) == event) { "A different history entry already uses this transaction ID" }
-        if (existing == null) queries.appendMigrationHistory(id, event.toString(), if (imported) 1 else 0)
-        return existing == null
     }
 
     private fun requireHistoryFits() = queries.migrationHistoryBudget { count, bytes ->
@@ -522,18 +536,15 @@ internal class WalletMigration(
         }
     }.executeAsOne()
 
-    fun history(): List<JsonObject> =
-        queries.migrationHistory().executeAsList().map { Json.parseToJsonElement(it).jsonObject }
-
-    fun purgeHistory() = queries.transaction {
-        var offset = 0L
-        while (true) {
-            val ids = queries.migrationHistoryIds(offset).executeAsList()
-            if (ids.isEmpty()) break
-            ids.forEach { queries.rememberPurgedWalletHistory(purgeMarker(it)) }
-            offset += ids.size
+    suspend fun exportHistory(password: CharArray, destination: Sink) = withContext(Dispatchers.Default) {
+        val bytes = mutex.withLock {
+            val start = queries.migrationState().executeAsOne().revision
+            requireHistoryFits()
+            val entries = log.portableHistory()
+            require(queries.migrationState().executeAsOne().revision == start) { "Wallet history changed. Start the export again." }
+            JsonArray(entries).toString().encodeToByteArray()
         }
-        queries.purgeMigrationHistory()
+        try { MigrationDocument.write(bytes, password, destination) } finally { bytes.fill(0) }
     }
 
     // A transfer is bounded by the file. Keep only the review projection and conflict keys in memory.

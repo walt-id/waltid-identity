@@ -192,11 +192,16 @@ class NativeScaPresentationAuthorizerTest {
             good.copy(securityLevel = KeySecurityLevel.UNKNOWN),
             good.copy(authorizationEvidence = KeyAuthorizationEvidence.UNKNOWN),
         )) {
-            val fixture = fixture()
+            val incidents = mutableListOf<id.walt.wallet2.history.WalletHistoryEvent>()
+            val fixture = fixture { incidents.add(it) }
             fixture.provider.facts = facts
             val preview = fixture.preview()
             assertFailsWith<KeyUseAuthorizationException> { fixture.submit(preview) }
             assertEquals(0, fixture.provider.signatures)
+            val incident = incidents.single()
+            assertEquals("SecurityException", incident.type)
+            assertEquals(id.walt.wallet2.history.HistoryReason.AuthenticationRejected, incident.facts.reason)
+            assertEquals("Payment authentication", incident.facts.operation)
         }
     }
 
@@ -261,9 +266,9 @@ class NativeScaPresentationAuthorizerTest {
         }
     }
 
-    private suspend fun fixture(): Fixture {
+    private suspend fun fixture(audit: id.walt.wallet2.history.WalletHistoryWriter? = null): Fixture {
         val provider = SyntheticPaymentProvider.create()
-        val walletFixture = scaWalletFixture(provider.key, provider)
+        val walletFixture = scaWalletFixture(provider.key, provider, audit = audit)
         return Fixture(provider.key, provider, walletFixture.request).also { it.wallet = walletFixture.wallet }
     }
 }

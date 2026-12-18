@@ -1524,6 +1524,16 @@ class ProximityRequestProcessorTest {
             assertEquals(0u, first.status)
             val returned = first.documents!!.single().issuerSigned.namespaces!!.getValue("org.iso.18013.5.1").entries
             assertEquals(setOf("given_name", "family_name"), returned.map { it.value.elementIdentifier }.toSet())
+            val events = fixture.observed.associateBy { it.id }.values
+            assertTrue(events.first().links.matches(fixture.wallet.findCredential("mdl-1")!!))
+            assertTrue(events.last().links.credentialIds.isEmpty())
+            val transactions = events.map { it.facts }
+            assertEquals(2, transactions.size)
+            assertEquals(returned.map { it.value.elementIdentifier }.toSet(),
+                transactions.first().disclosed.map { it.path.last() }.toSet())
+            assertEquals(id.walt.wallet2.history.HistoryOutcome.DeliveryUnconfirmed, transactions.first().outcome)
+            assertTrue(transactions.last().disclosed.isEmpty())
+            assertEquals(id.walt.wallet2.history.HistoryOutcome.Failed, transactions.last().outcome)
             assertEquals(0u, result.response.status)
             assertNull(result.response.documents)
             val document = assertNotNull(result.unsatisfiedRequest).documents.single()
@@ -2222,8 +2232,15 @@ class ProximityRequestProcessorTest {
         }
         val keyStore = InMemoryKeyStore().also { it.addCrypto2Key(holderKey) }
         val credentialStore = InMemoryCredentialStore()
+        val observed = mutableListOf<id.walt.wallet2.history.WalletHistoryEvent>()
         val wallet = Wallet(
             id = "proximity-request-processor",
+            history = object : id.walt.wallet2.history.WalletHistoryStore {
+                override suspend fun record(event: id.walt.wallet2.history.WalletHistoryEvent) { observed += event }
+                override suspend fun get(id: String) = error("Unexpected history read")
+                override suspend fun purge(id: String) = error("Unexpected history purge")
+                override suspend fun page(type: String?, cursor: String?, limit: Int) = error("Unexpected history page read")
+            },
             keyStores = listOf(keyStore),
             credentialStores = listOf(credentialStore),
         )
@@ -2238,6 +2255,7 @@ class ProximityRequestProcessorTest {
             assertNotNull(readerKey.capabilities.publicKeyExporter).exportPublicKey()
         ).toCoseKey()
         return Fixture(
+            observed = observed,
             wallet = wallet,
             runtime = runtime,
             readerEphemeralKey = ExactCbor.of(
@@ -2469,6 +2487,7 @@ class ProximityRequestProcessorTest {
     }
 
     private class Fixture(
+        val observed: MutableList<id.walt.wallet2.history.WalletHistoryEvent>,
         val wallet: Wallet,
         val runtime: CryptoRuntime,
         val readerEphemeralKey: ExactCbor<CoseKey>,

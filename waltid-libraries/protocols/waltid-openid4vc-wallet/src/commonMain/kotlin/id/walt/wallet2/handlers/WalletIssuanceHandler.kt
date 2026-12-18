@@ -58,6 +58,8 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import id.waltid.openid4vci.wallet.metadata.ResolvedCredentialIssuerMetadata
+import id.walt.wallet2.history.directIssuanceFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -289,7 +291,7 @@ object WalletIssuanceHandler {
         beforeCredentialsStored: suspend (Int) -> Unit,
         onCredentialStored: suspend (StoredCredential) -> Unit,
         metadataTrustResolver: CredentialIssuerMetadataTrustResolver?,
-    ): Flow<StoredCredential> = channelFlow {
+    ): Flow<StoredCredential> = wallet.directIssuanceFlow { history ->
         val manualAttestation = parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         wallet.issuanceSessions(httpClient).ensureOpen()
         val keyMaterial = request.key?.key?.let { WalletKeyStoreEntry(it.getKeyId(), it, null) }
@@ -330,6 +332,8 @@ object WalletIssuanceHandler {
 
         val selections = wallet.resolveCredentialSelections(request.credentials, offer.credentialConfigurationIds,
             issuerMetadata, keyMaterial, did)
+        history?.decision(issuerMetadata.credentialIssuer, effectiveResolvedOffer.resolvedIssuerMetadata is ResolvedCredentialIssuerMetadata.Signed,
+            offer.credentialConfigurationIds, selections)
         log.debug { "Offer contains ${offeredCredentials.size} credential(s)" }
 
         // 4. Request token
@@ -402,14 +406,18 @@ object WalletIssuanceHandler {
                 dpopAlgorithmsForToken(tokenResponse.token_type, dpopAlgorithms),
                 request.clientId.takeUnless { anonymousPreAuthorizedCode },
                 walletClientId = request.clientId),
-            sessions = wallet.issuanceSessions(httpClient), requestMetadata = requestMetadata, onEvent = onEvent,
+            sessions = wallet.issuanceSessions(httpClient), sessionId = history?.sessionId, requestMetadata = requestMetadata, onEvent = onEvent,
             beforeCredentialsStored = beforeCredentialsStored,
-            onCredentialStored = { entry, _ ->
+            onCredentialStored = { entry, target ->
+                history?.saved(entry.id, target.credentialConfigurationId)
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)
             },
-            onDeferredCredential = onDeferredCredential,
+            onDeferredCredential = { target ->
+                target.deferredCredentialId?.let { history?.deferred(it, target.credentialConfigurationId) }
+                onDeferredCredential(target)
+            },
         )
 
         onEvent.emitSafely(WalletSessionEvent.issuance_completed)
@@ -1848,7 +1856,7 @@ object WalletIssuanceHandler {
         beforeCredentialsStored: suspend (Int) -> Unit = {},
         onCredentialStored: suspend (StoredCredential) -> Unit = {},
         onDeferredCredential: suspend (DeferredCredentialTransaction) -> Unit = {},
-    ): Flow<StoredCredential> = channelFlow {
+    ): Flow<StoredCredential> = wallet.directIssuanceFlow { history ->
         wallet.issuanceSessions(httpClient).ensureOpen()
         val keyMaterial = request.key?.key?.let { WalletKeyStoreEntry(it.getKeyId(), it, null) }
             ?: wallet.resolveKeyMaterial(request.keyId, setOf(KeyUsage.SIGN))
@@ -1874,6 +1882,9 @@ object WalletIssuanceHandler {
             request.credentials,
             issuerMetadata.credentialConfigurationsSupported.keys.toList(), issuerMetadata, keyMaterial, holderDid)
 
+        // Browser launches resolve unsigned metadata only. Reuse the issuer bound to this authorization.
+        history?.decision(issuerMetadata.credentialIssuer, signed = false, offered = emptyList(), selections = selections)
+
         val (tokenResult, dpop) = exchangeBrowserCode(
             wallet, exchangeRequest, claim, attestationAssembler, httpClient,
             { onEvent.emitSafely(WalletSessionEvent.issuance_attestation_obtained) },
@@ -1885,15 +1896,19 @@ object WalletIssuanceHandler {
             wallet, httpClient, issuerMetadata,
             grantedCredentialSelections(issuerMetadata, selections, tokenResult.authorizationDetails, tokenResult.scope),
             CredentialIssuanceAccess(tokenResult.accessToken, dpop?.keyMaterial ?: keyMaterial, dpop?.algorithms, request.clientId),
-            sessions = wallet.issuanceSessions(httpClient), requestMetadata = request.metadata,
+            sessions = wallet.issuanceSessions(httpClient), sessionId = history?.sessionId, requestMetadata = request.metadata,
             labelFor = { request.label ?: issuerMetadata.credentialConfigurationsSupported.getValue(it).credentialMetadata?.display?.firstOrNull()?.name },
             onEvent = onEvent, beforeCredentialsStored = beforeCredentialsStored,
-            onCredentialStored = { entry, _ ->
+            onCredentialStored = { entry, target ->
+                history?.saved(entry.id, target.credentialConfigurationId)
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)
             },
-            onDeferredCredential = onDeferredCredential,
+            onDeferredCredential = { target ->
+                target.deferredCredentialId?.let { history?.deferred(it, target.credentialConfigurationId) }
+                onDeferredCredential(target)
+            },
         )
         onEvent.emitSafely(WalletSessionEvent.issuance_completed)
     }

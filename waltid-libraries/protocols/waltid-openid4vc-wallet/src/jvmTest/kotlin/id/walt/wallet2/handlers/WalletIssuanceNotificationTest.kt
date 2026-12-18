@@ -25,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
+import id.walt.wallet2.history.*
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertIs
@@ -37,7 +38,8 @@ class WalletIssuanceNotificationTest {
     fun preAuthorizedReceivePostsCredentialAcceptedAfterStorage() = runTest {
         val notifications = mutableListOf<String>()
         val client = issuanceClient(notifications)
-        val wallet = wallet()
+        val history = RecordingHistory()
+        val wallet = wallet(history = history)
 
         val result = WalletIssuanceHandler.receiveCredential(
             wallet = wallet,
@@ -47,6 +49,11 @@ class WalletIssuanceNotificationTest {
 
         assertEquals(1, result.credentialIds.size)
         assertEquals("credential_accepted", notifications.single())
+        val event = history.events.values.single()
+        assertEquals(HistoryOutcome.Completed, event.facts.outcome)
+        assertEquals(result.credentialIds, event.links.credentialIds)
+        assertEquals(mapOf("pid" to 1), event.facts.issuance?.selectedCopies)
+        assertEquals(listOf("pid"), event.facts.issuance?.offered)
     }
 
     @Test
@@ -111,7 +118,8 @@ class WalletIssuanceNotificationTest {
     fun authorizationCodeReceivePostsCredentialAccepted() = runTest {
         val notifications = mutableListOf<String>()
         val client = issuanceClient(notifications)
-        val wallet = wallet()
+        val history = RecordingHistory()
+        val wallet = wallet(history = history)
 
         val result = WalletIssuanceHandler.receiveCredentialAuthCode(
             wallet = wallet,
@@ -126,6 +134,14 @@ class WalletIssuanceNotificationTest {
 
         assertEquals(1, result.credentialIds.size)
         assertEquals("credential_accepted", notifications.single())
+        val event = history.events.values.single()
+        assertEquals(HistoryOutcome.Completed, event.facts.outcome)
+        assertEquals(result.credentialIds, event.links.credentialIds)
+        val issuance = assertNotNull(event.facts.issuance)
+        assertEquals(ISSUER, issuance.issuer)
+        assertEquals(false, issuance.issuerMetadataSigned)
+        assertTrue(issuance.offered.isEmpty())
+        assertEquals(1, (client.engine as MockEngine).requestHistory.count { it.url.toString() == "$ISSUER/.well-known/openid-credential-issuer" })
     }
 
     @Test
@@ -339,9 +355,10 @@ class WalletIssuanceNotificationTest {
         assertTrue(error is IllegalArgumentException)
     }
 
-    private suspend fun wallet(store: WalletCredentialStore = RecordingCredentialStore()): Wallet =
+    private suspend fun wallet(store: WalletCredentialStore = RecordingCredentialStore(), history: WalletHistoryStore? = null): Wallet =
         Wallet(
             id = "notification-wallet",
+            history = history,
             staticKey = JWKKey.generate(KeyType.Ed25519),
             credentialStores = listOf(store),
         )

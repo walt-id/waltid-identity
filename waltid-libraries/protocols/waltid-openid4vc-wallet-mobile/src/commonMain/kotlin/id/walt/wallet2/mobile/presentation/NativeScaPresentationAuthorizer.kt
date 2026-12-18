@@ -3,6 +3,7 @@ package id.walt.wallet2.mobile.presentation
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.SignatureAlgorithm
 import id.walt.crypto2.keys.*
+import id.walt.wallet2.history.*
 import id.walt.wallet2.handlers.WalletScaPresentationAuthorizer
 import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
 import id.waltid.openid4vp.wallet.presentation.ScaAuthenticationMethods
@@ -13,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 /** Binds payment evidence to native signing, using a fresh single-use authorization for timed keys. */
 internal class NativeScaPresentationAuthorizer(
     private val provider: PlatformManagedKeyProvider,
+    private val audit: WalletHistoryWriter? = null,
 ) : WalletScaPresentationAuthorizer {
     override suspend fun authorize(key: Key, presentation: ScaPresentation): ScaAuthenticationMethods {
         checkBinding(key, presentation)
@@ -29,7 +31,7 @@ internal class NativeScaPresentationAuthorizer(
         return withPaymentSigner(key) { operation(methods, it) }
     }
 
-    private fun checkBinding(key: Key, presentation: ScaPresentation) {
+    private suspend fun checkBinding(key: Key, presentation: ScaPresentation) {
         if (key.id.value != presentation.holderKeyId || presentation.signingAlgorithm != "ES256") {
             unavailable("the selected proof key is not eligible")
         }
@@ -82,8 +84,12 @@ internal class NativeScaPresentationAuthorizer(
         inherence = ScaAuthenticationMethods.Inherence.OTHER,
     )
 
-    private fun unavailable(reason: String): Nothing = throw KeyUseAuthorizationException(
-        KeyUseAuthorizationFailure.UnsupportedCombination,
-        "TS12 authentication evidence is unavailable: $reason",
-    )
+    private suspend fun unavailable(reason: String): Nothing {
+        audit?.record(WalletHistoryEvent(type = "SecurityException", facts = HistoryFacts(
+            HistoryOutcome.Failed, HistoryReason.AuthenticationRejected, operation = "Payment authentication")))
+        throw KeyUseAuthorizationException(
+            KeyUseAuthorizationFailure.UnsupportedCombination,
+            "TS12 authentication evidence is unavailable: $reason",
+        )
+    }
 }
