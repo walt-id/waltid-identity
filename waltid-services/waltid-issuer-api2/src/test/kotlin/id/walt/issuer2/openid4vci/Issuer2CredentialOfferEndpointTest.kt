@@ -27,6 +27,8 @@ import id.walt.issuer2.testsupport.getSession
 import id.walt.issuer2.issuer2Module
 import id.walt.issuer2.testsupport.listSessions
 import id.walt.issuer2.notifications.IssuanceNotifications
+import id.walt.issuer2.testsupport.Issuer2TestNotificationServer
+import id.walt.ktornotifications.core.KtorSessionNotifications.WebhookRetryPolicy
 import id.walt.issuer2.web.plugins.issuer2AuthenticationPluginAmendment
 import id.walt.mdoc.dataelement.json.JsonElementToCborMappingConfig
 import id.walt.mdoc.dataelement.json.JsonStringToCborMappingConfig
@@ -39,6 +41,11 @@ import id.walt.openid4vci.offers.TxCode
 import id.walt.mdoc.issuance.MsoData
 import id.walt.sdjwt.SDMap
 import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
+import io.klogging.Level
+import io.klogging.config.ANSI_INFO
+import io.klogging.config.loggingConfiguration
+import io.klogging.rendering.RENDER_SIMPLE
+import io.klogging.sending.SendString
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -1007,6 +1014,100 @@ class Issuer2CredentialOfferEndpointTest {
         return client.get("${url.encodedPath}$query").also {
             assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText())
         }.body()
+    }
+
+    @Test
+    fun shouldNotLogRedeemableOfferData() {
+        // A webhook makes the shared delivery worker log each outcome; those lines must not carry the session ID.
+        val notificationServer = Issuer2TestNotificationServer().apply { startServer() }
+        try {
+            testApplication {
+                installIssuer2WithConfigFiles()
+                val client = apiClient()
+                client.listProfiles()
+
+                val captured = java.util.concurrent.ConcurrentLinkedQueue<String>()
+                loggingConfiguration(append = true) {
+                    sink("test-log-capture", RENDER_SIMPLE, SendString { captured += it })
+                    // INFO is what production emits; lower levels are a separate decision (session ids in debug lines).
+                    logging { fromMinLevel(Level.INFO) { toSink("test-log-capture") } }
+                }
+                try {
+                    // BY_VALUE delivers successfully; BY_REFERENCE gets 503s, so it is retried once and then dead-lettered.
+                    val webhookUrls = mapOf(
+                        CredentialOfferValueMode.BY_VALUE to notificationServer.webhookUrl(),
+                        CredentialOfferValueMode.BY_REFERENCE to notificationServer.unavailableWebhookUrl(),
+                    )
+                    val secrets = mutableListOf<String>()
+                    for (valueMode in CredentialOfferValueMode.entries) {
+                        val response = client.createCredentialOffer(
+                            CredentialOfferCreateRequest(
+                                profileId = OPEN_BADGE_PROFILE_ID,
+                                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                                valueMode = valueMode,
+                                txCode = TX_CODE,
+                                txCodeValue = TX_CODE_VALUE,
+                                runtimeOverrides = CredentialOfferRuntimeOverrides(
+                                    notifications = IssuanceNotifications(
+                                        webhook = IssuanceNotifications.WebhookNotification(
+                                            url = assertNotNull(webhookUrls[valueMode]),
+                                            retryPolicy = WebhookRetryPolicy(
+                                                maxAttempts = 2,
+                                                initialBackoffSeconds = 0,
+                                                maxBackoffSeconds = 0,
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            )
+                        )
+                        // Redeeming by reference is what a wallet does, and its request must not log the reference either.
+                        val preAuthorizedCode = response.resolveOffer(client).grants?.preAuthorizedCode?.preAuthorizedCode
+                        secrets += listOf(response.credentialOffer, response.offerId, assertNotNull(preAuthorizedCode))
+                    }
+
+                    // Access logs and webhook worker outcomes are asynchronous: wait for each before inspecting the output.
+                    fun count(fragment: String) = captured.count { fragment in it }
+                    val expected = mapOf(
+                        "Created: POST /issuer2/credential-offers" to 2,
+                        "OK: GET /openid4vci/credential-offer in " to 1,
+                        "Webhook delivered (deliveryId=" to 1,
+                        "Webhook delivery failed and will be retried (deliveryId=" to 1,
+                        "Webhook moved to dead-letter (deliveryId=" to 1,
+                    )
+                    val deadline = Clock.System.now() + 10.seconds
+                    while (expected.any { (fragment, min) -> count(fragment) < min } && Clock.System.now() < deadline) {
+                        kotlinx.coroutines.delay(50)
+                    }
+                    for ((fragment, min) in expected) {
+                        assertTrue(count(fragment) >= min, "Expected at least $min log line(s) containing '$fragment'")
+                    }
+
+                    val logs = captured.joinToString("\n")
+                    for (secret in secrets + TX_CODE_VALUE) {
+                        val leaked = secret in logs
+                        assertFalse(leaked, "Redeemable offer data appeared in production logs")
+                    }
+                    // Webhook event names such as credential_offer_created are safe; the offer parameters and payload are not.
+                    val payloadMarkers = listOf(
+                        "openid-credential-offer",
+                        "credential_offer=",
+                        "credential_offer_uri=",
+                        "\"credential_offer",
+                        "pre-authorized_code",
+                        "target=",
+                    )
+                    for (marker in payloadMarkers) {
+                        val leaked = marker in logs
+                        assertFalse(leaked, "Offer payload or session reference appeared in production logs")
+                    }
+                } finally {
+                    loggingConfiguration { ANSI_INFO(this) }
+                }
+            }
+        } finally {
+            notificationServer.stopServer()
+        }
     }
 
     private fun ApplicationTestBuilder.installIssuer2WithConfigFiles(

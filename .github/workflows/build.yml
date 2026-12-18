@@ -301,6 +301,10 @@ jobs:
       run-visual-compose: ${{ needs.macos-eligibility.outputs.run-visual-compose == 'true' }}
       run-visual-native: ${{ needs.macos-eligibility.outputs.run-visual-native == 'true' }}
   android-device-tests:
+    permissions:
+      actions: read
+      checks: write
+      contents: read
     uses: ./.github/workflows/android-device-tests.yml
     needs: android-eligibility
     if: ${{ needs.android-eligibility.outputs.should-run == 'true' }}
