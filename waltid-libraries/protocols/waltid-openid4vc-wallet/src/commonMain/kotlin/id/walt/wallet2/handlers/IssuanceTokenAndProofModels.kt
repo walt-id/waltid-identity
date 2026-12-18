@@ -42,9 +42,10 @@ data class RequestTokenRequest(
     /** Select configurations and let metadata determine the authorization parameters. */
     val credentialConfigurationIds: List<String>? = null,
     /**
-     * Explicit details, mutually exclusive with scope or automatic selection. Supply [credentialIssuer]
-     * for discovery and issuer location checks. Raw callers without issuer context must supply all
-     * required locations themselves. The token endpoint does not identify a credential issuer.
+     * Explicit details, mutually exclusive with scope or automatic selection.
+     * Supply [credentialIssuer][RequestTokenRequest.credentialIssuer] for discovery and issuer
+     * location checks. Without issuer context, supply all required locations explicitly.
+     * The token endpoint does not identify a credential issuer.
      */
     val authorizationDetails: List<AuthorizationDetail>? = null,
     /** Explicit OAuth scope for the token request. Use only one selection mechanism. */
