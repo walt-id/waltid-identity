@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.report.FullPlanAttempts.Attempt
@@ -19,6 +20,7 @@ import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.Verification2Session
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -79,6 +81,7 @@ class FullPlanAttemptsTest {
             val browserRequests = if (journey == Journey.VP_DC_API)
                 """[{"request":{"digital":{"requests":[{"protocol":"openid4vp-v1-signed","data":{}}]}},
                   "submitUrl":"https://suite.example/present"}]""" else "[]"
+            val httpWallet = VpWalletHttpObserver()
             val client = HttpClient(MockEngine { request ->
                 val body = when (request.url.encodedPath) {
                     "/api/runner" -> {
@@ -109,7 +112,7 @@ class FullPlanAttemptsTest {
                     "/api/runner/browser/$id/visit" -> "{}"
                     "/verification-session/create" ->
                         """{"sessionId":"session","bootstrapAuthorizationRequestUrl":"https://suite.example/present"}"""
-                    "/present", "/credential-offer", "/issuance-session" -> {
+                    "/present", "/openid4vp/authorize", "/credential-offer", "/issuance-session" -> {
                         delivered++
                         if (mode == full) {
                             assertEquals(id, attempts.last().testId)
@@ -117,6 +120,9 @@ class FullPlanAttemptsTest {
                         }
                         if (cancelOnDelivery) throw CancellationException("CANARY")
                         if (resetOnDelivery) throw SocketException("Connection reset CANARY")
+                        if (journey == Journey.VP_WALLET) {
+                            httpWallet.receiveFixture(request).returned(WalletPresentResult(transmissionSuccess = true))
+                        }
                         if (journey == Journey.VCI_SESSION) """{"status":"STORED"}""" else """{"transmission_success":true}"""
                     }
                     "/verification-session/session/info" -> {
@@ -147,9 +153,10 @@ class FullPlanAttemptsTest {
                         Oid4vpWalletVariantPlan(
                             WalletVariant("sd_jwt_vc", "x509_hash", "request_uri_signed",
                                 if (journey == Journey.VP_DC_API) "dc_api.jwt" else "direct_post.jwt", "haip"),
-                            "https://wallet.example", "suite.example", 443,
+                            "https://wallet.example/present", "suite.example", 443,
                         ),
                         client, "suite.example", 443,
+                        httpWallet = httpWallet,
                         dcApiPresent = { protocol, _, _ -> DcApiCredentialResponse(protocol, JsonObject(emptyMap())) },
                         conformance = suite, reportRoot = reportRoot,
                     ).runModuleRetryingTransport("plan", 0, module, mode)

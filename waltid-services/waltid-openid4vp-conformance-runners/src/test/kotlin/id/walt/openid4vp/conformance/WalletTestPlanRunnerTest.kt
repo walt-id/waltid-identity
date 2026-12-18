@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.report.isAccepted
@@ -7,6 +8,8 @@ import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletVariant
 import id.walt.openid4vp.conformance.testplans.runner.WalletTestPlanRunner
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -20,11 +23,35 @@ import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class WalletTestPlanRunnerTest {
+    private val plan = Oid4vpWalletVariantPlan(
+        WalletVariant("sd_jwt_vc", "x509_hash", "request_uri_signed", "direct_post.jwt", "haip"),
+        "https://wallet.example/authorize", "suite.example", 443,
+    )
+
+    @Test
+    fun redirectsAndFragmentSubmissionsStayOnTheSuiteOrigin() = runTest {
+        val visited = mutableListOf<String>()
+        HttpClient(MockEngine { request ->
+            visited += request.url.host
+            respond("xhr.open('POST', 'https://other.example/collect', true)")
+        }).use { client ->
+            val runner = WalletTestPlanRunner(plan, client, "suite.example", 443,
+                conformance = ConformanceInterface("suite.example", 443, client))
+            for (url in listOf("https://other.example/", "http://suite.example/", "https://suite.example:1234/")) {
+                assertFailsWith<IllegalStateException> { runner.openWalletRedirect(url) }
+            }
+            assertEquals(emptyList(), visited)
+            assertFailsWith<IllegalStateException> { runner.openWalletRedirect("https://suite.example/page#fragment") }
+            assertEquals(listOf("suite.example"), visited)
+        }
+    }
+
     @Test
     fun reportsObservedWalletOutcomeAndPreservesSuiteEvidence() = runTest {
         data class Module(
@@ -34,20 +61,41 @@ class WalletTestPlanRunnerTest {
             val verdict: String = "PASSED",
             val responseFields: String? = null,
             val responseSource: String = "ExtractAuthorizationEndpointResponseFromFormBody",
+            val logId: String = name,
+            val localRejection: Boolean = false,
+            val expected: String? = null,
+            val accepted: Boolean = false,
         )
 
+        val httpWallet = VpWalletHttpObserver()
         val modules = listOf(
-            Module("oid4vp-1final-wallet-happy-flow", HttpStatusCode.OK, responseFields = """"vp_token":{}"""),
+            Module("oid4vp-1final-wallet-happy-flow", HttpStatusCode.OK, responseFields = """"vp_token":{"pid":["vp"]}""",
+                expected = "PRESENTED", accepted = true),
             Module("oid4vp-1final-wallet-negative-test-required-non-matching-credential", HttpStatusCode.OK,
-                responseFields = """"error":"access_denied""""),
+                responseFields = """"error":"access_denied"""", expected = "REJECTED", accepted = true),
             Module("oid4vp-1final-wallet-encrypted-evidence", HttpStatusCode.OK,
                 responseFields = """"claims":{"vp_token":{"pid":["synthetic-presentation"]}}""",
-                responseSource = "net.openid.conformance.condition.client.DecryptResponse"),
+                responseSource = "net.openid.conformance.condition.client.DecryptResponse",
+                expected = "PRESENTED", accepted = true),
             Module("oid4vp-1final-wallet-negative-test-encrypted-refusal", HttpStatusCode.OK,
-                responseFields = """"claims":{"error":"access_denied"}""", responseSource = "DecryptResponse"),
+                responseFields = """"claims":{"error":"access_denied"}""", responseSource = "DecryptResponse",
+                expected = "REJECTED", accepted = true),
+            Module("oid4vp-1final-wallet-negative-test-required-claim", HttpStatusCode.OK,
+                responseFields = """"error":"access_denied"""", expected = "REJECTED", accepted = true),
+            Module("oid4vp-1final-wallet-negative-test-client-validation", HttpStatusCode.BadRequest,
+                localRejection = true, responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
+                expected = "REJECTED", accepted = true),
+            Module("oid4vp-1final-wallet-negative-test-contradiction", HttpStatusCode.BadRequest,
+                localRejection = true, responseFields = """"vp_token":{"pid":["vp"]}""", expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-mixed", HttpStatusCode.OK,
+                responseFields = """"error":"access_denied","vp_token":{"pid":["vp"]}""", expected = "DELIVERED"),
+            Module("oid4vp-1final-wallet-negative-test-other-case", HttpStatusCode.OK,
+                responseFields = """"error":"invalid_request"""", logId = "another-case", expected = "DELIVERED"),
+            Module("oid4vp-1final-wallet-negative-test-upstream-error", HttpStatusCode.UnprocessableEntity,
+                responseFields = """"error":"invalid_request""""),
             Module("oid4vp-1final-wallet-negative-test-invalid-client-id-prefix", HttpStatusCode.BadRequest),
             Module("oid4vp-1final-wallet-fewer-claims-than-available", HttpStatusCode.BadRequest),
-            Module("oid4vp-1final-wallet-pid-claims-path-object-member", HttpStatusCode.OK),
+            Module("oid4vp-1final-wallet-pid-claims-path-object-member", HttpStatusCode.OK, expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-optional-credential-set", suiteStatus = "INTERRUPTED", verdict = "WARNING"),
             Module("oid4vp-1final-wallet-all-mandatory-claims", verdict = "SKIPPED"),
             Module("oid4vp-1final-wallet-no-claims-in-dcql-query"),
@@ -58,10 +106,6 @@ class WalletTestPlanRunnerTest {
         val headers = headersOf(HttpHeaders.ContentType, "application/json")
         val time = "2026-01-01T00:00:00Z"
         val reportRoot = Files.createTempDirectory("vp-wallet-runner-report")
-        val plan = Oid4vpWalletVariantPlan(
-            WalletVariant("sd_jwt_vc", "x509_hash", "request_uri_signed", "direct_post.jwt", "haip"),
-            "https://wallet.example", "suite.example", 443,
-        )
         try {
             HttpClient(MockEngine { request ->
                 val path = request.url.encodedPath
@@ -96,16 +140,22 @@ class WalletTestPlanRunnerTest {
                         val module = modules.getValue(id)
                         val fields = module.responseFields
                         val body = if (fields == null) "[]" else
-                            """[{"src":"${module.responseSource}","result":"SUCCESS",$fields}]"""
+                            """[{"testId":"${module.logId}","src":"${module.responseSource}","result":"SUCCESS",$fields}]"""
                         respond(body, headers = headers)
                     }
                     path.startsWith("/api/runner/") -> respond(
                         """{"id":"$id","name":"$id","created":"$time","updated":"$time","owner":{"iss":"local","sub":"test"},
-                            "browser":{"show_qr_code":false,"urls":["https://wallet.example/$id"]},"exposed":{}}""",
+                            "browser":{"show_qr_code":false,"urls":["https://wallet.example/authorize?state=$id"]},"exposed":{}}""",
                         headers = headers,
                     )
-                    request.url.host == "wallet.example" -> {
-                        val status = requireNotNull(modules.getValue(id).walletStatus)
+                    path == "/openid4vp/authorize" -> {
+                        val module = modules.getValue(requireNotNull(request.url.parameters["state"]))
+                        val status = requireNotNull(module.walletStatus)
+                        if (module.localRejection) {
+                            httpWallet.receiveFixture(request).failed(UnsignedAuthorizationRequestNotAllowedException())
+                        } else if (status == HttpStatusCode.OK) {
+                            httpWallet.receiveFixture(request).returned(WalletPresentResult(transmissionSuccess = true))
+                        }
                         respond(if (status == HttpStatusCode.OK) """{"transmission_success":true}""" else "{}", status)
                     }
                     else -> error("Unexpected fixture request: $path")
@@ -116,25 +166,26 @@ class WalletTestPlanRunnerTest {
                 val results = WalletTestPlanRunner(
                     plan, client, "suite.example", 443,
                     conformance = ConformanceInterface("suite.example", 443, client),
-                    reportRoot = reportRoot.toString(),
+                    reportRoot = reportRoot.toString(), httpWallet = httpWallet,
                 ).test()
                 assertEquals(modules.keys - excluded, created)
-                assertEquals(listOf("PRESENTED", "REJECTED", "PRESENTED", "REJECTED", "REJECTED", "REJECTED", "DELIVERED", null, null, null), results.map { it.walletStatus })
-                assertEquals(listOf("PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "PASSED", "WARNING", "SKIPPED", null),
-                    results.map { it.conformanceResult })
-                assertEquals(listOf("FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "INTERRUPTED", "FINISHED", null),
-                    results.map { it.conformanceStatus })
+                assertEquals(modules.size, results.size)
+                modules.values.zip(results).forEach { (module, result) ->
+                    assertEquals(module.expected, result.walletStatus, module.name)
+                    assertEquals(module.verdict.takeUnless { module.name == excluded }, result.conformanceResult, module.name)
+                    assertEquals(module.suiteStatus.takeUnless { module.name == excluded }, result.conformanceStatus, module.name)
+                    assertEquals(module.accepted, result.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN), module.name)
+                }
                 // The CI applicability filter can exclude this case. Full-plan mode still needs a real execution.
                 assertEquals(true, results.last().isAccepted(mode = ConformanceExecutionMode.CI))
-                assertEquals(listOf(true, true, true, true, true, false, false, false, false, false),
-                    results.map { it.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN) })
                 val report = Files.readString(reportRoot.resolve("vp-wallet/results.json"))
                 val rows = Json.decodeFromString<List<ConformanceReportWriter.Entry>>(report)
                 assertNull(rows.single { it.name.endsWith("/$excluded") }.logUrl)
                 assertNotNull(rows.single { it.suiteStatus == "FINISHED" && it.suiteResult == "SKIPPED" }.logUrl)
                 val mismatch = rows.single { it.name.endsWith("/oid4vp-1final-wallet-fewer-claims-than-available") }
                 assertFalse(mismatch.accepted)
-                assertEquals("Expected wallet outcome PRESENTED, observed REJECTED", mismatch.error)
+                assertEquals("blocked", mismatch.status)
+                assertNotNull(mismatch.error)
             }
         } finally {
             reportRoot.toFile().deleteRecursively()

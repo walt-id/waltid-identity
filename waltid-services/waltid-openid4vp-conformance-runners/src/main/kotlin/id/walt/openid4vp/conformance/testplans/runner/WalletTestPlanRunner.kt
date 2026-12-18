@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome
+import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.consoleId
@@ -18,7 +20,6 @@ import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletModuleApplicability
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletTestPlan
-import id.walt.openid4vp.conformance.utils.JsonUtils.lenientJson
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -30,7 +31,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -62,6 +62,7 @@ class WalletTestPlanRunner(
     private val dcApiPresent: (suspend (String, JsonObject, String) -> DcApiCredentialResponse)? = null,
     private val conformance: ConformanceInterface = ConformanceInterface(conformanceHost, conformancePort),
     private val reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
+    private val httpWallet: VpWalletHttpObserver = VpWalletHttpObserver(),
 ) {
 
     /**
@@ -240,6 +241,8 @@ class WalletTestPlanRunner(
         // making exactly the failures that need investigating the ones that could not be investigated.
         var testId: String? = null
         var observedWalletStatus: String? = null
+        var httpBlocker: String? = null
+        var localRejection = false
 
         try {
             // Create test instance for this module (same API as verifier tests)
@@ -253,38 +256,47 @@ class WalletTestPlanRunner(
             // Wait for test to be ready (WAITING state)
             conformance.waitForTestStatus(testId, shouldBeWaiting = true)
 
-            // In a wallet test plan the suite is the verifier: it publishes the authorization
-            // request as a redirect at the wallet's authorization_endpoint (our adapter). Opening
-            // that URL is what hands the request to the wallet, so there is no exposed
-            // authorization_endpoint to read here - that only exists for verifier plans.
+            // The suite publishes a browser interaction for the wallet. For HTTP, verify the
+            // registered endpoint before handing its query to this run's local adapter.
             val testRunResult = conformance.getTestRun(testId)
             if (testPlan.axisValues["response_mode"] == "dc_api.jwt") {
                 attempts?.dispatch()
                 observedWalletStatus = deliverDcApiRequest(testRunResult, module.variant.getValue("request_method").jsonPrimitive.content)
             } else {
-                val requestUrl = testRunResult.getBrowserUrls().firstOrNull()
-                    ?: error("Conformance suite published no browser URL to hand to the wallet")
+                check(testRunResult.id == testId && testRunResult.name == moduleId)
+                val requestUrl = testRunResult.getBrowserUrls().single()
+                val adapter = Url(testPlan.walletApiUrl)
+                val target = Url(requestUrl)
+                check(target.sameOriginAs(adapter) && target.encodedPath == adapter.encodedPath && target.fragment.isEmpty()) {
+                    "Unexpected wallet authorization endpoint"
+                }
                 println("   Delivering authorization request to the wallet")
 
                 attempts?.dispatch()
-                val walletResponse = conformanceHttp.get(requestUrl)
-                println("   Wallet (via adapter) responded: HTTP ${walletResponse.status.value}")
-                val body = walletResponse.bodyAsText()
-                observedWalletStatus = observedHttpWalletStatus(walletResponse.status.value, body)
+                val outcome = httpWallet.deliver(conformanceHttp, requestUrl)
+                val transmission = (outcome as? HttpWalletOutcome.Transmission)?.result
+                localRejection = outcome == HttpWalletOutcome.LocalRejection
+                observedWalletStatus = when {
+                    localRejection -> "REJECTED"
+                    transmission?.transmissionSuccess == true -> "DELIVERED"
+                    transmission?.transmissionSuccess == false -> "DELIVERY_FAILED"
+                    else -> null
+                }
+                if (observedWalletStatus == null) {
+                    httpBlocker = "No matching Wallet2 presentation result or typed validation rejection"
+                }
+                observedWalletStatus?.let { attempts?.observedWallet(it) }
                 conformance.markBrowserUrlVisited(testId, requestUrl)
 
-                // OpenID4VP 1.0 8.2: a redirect_uri returned in the direct_post response must be opened
-                // in the end-user's browser, not consumed as a back channel. The suite fails the module
-                // if nobody visits it, so stand in for the browser here.
-                body.walletRedirectTo()?.let { redirectTo ->
-                    println("   Opening wallet response redirect")
-                    submitRedirectFragment(conformanceHttp.get(redirectTo), redirectTo)
+                // Only open a redirect from the confirmed Wallet2 transmission. An adapter error
+                // body or an untrusted verifier must never steer the runner's browser.
+                if (transmission?.transmissionSuccess == true) {
+                    transmission.redirectTo?.let { openWalletRedirect(it) }
                 }
             }
 
-            // Wait for the test to complete. The negative modules ask for a screenshot of the
-            // wallet's error page (ExpectRedirectUriErrorPage + waitForPlaceholders), so they only
-            // leave WAITING once that evidence is supplied - same gate as the verifier happy flows.
+            // A protocol response can retire a screenshot prompt. The suite decides whether
+            // evidence is still required, independently of the observed wallet action.
             conformance.waitForTestStatus(testId, shouldBeWaiting = false, fulfillImagePlaceholders = true)
 
             // Get final result from test info
@@ -292,14 +304,24 @@ class WalletTestPlanRunner(
 
             // Wallet2 reports a successful transmission for a delivered OAuth error too.
             // Read the actual response fields observed at the suite endpoint before classifying it.
-            if (observedWalletStatus == "DELIVERED") {
-                observedWalletStatus = try {
-                    conformance.getTestLog(testId).observedWalletResponse() ?: observedWalletStatus
+            if (observedWalletStatus == "DELIVERED" || localRejection) {
+                val response = try {
+                    conformance.getTestLog(testId).observedWalletResponse(testId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     println("   Could not read wallet response evidence (${e::class.simpleName})")
-                    observedWalletStatus
+                    null
+                }
+                when {
+                    localRejection -> if (response != WalletResponse.NONE) {
+                        httpBlocker = "Missing or conflicting suite evidence for a local Wallet2 rejection"
+                    }
+                    response == WalletResponse.PRESENTED || response == WalletResponse.REJECTED -> {
+                        observedWalletStatus = response.name
+                        attempts?.observedWallet(observedWalletStatus)
+                    }
+                    else -> httpBlocker = "No unambiguous presentation or error in this test's response log"
                 }
             }
 
@@ -310,6 +332,7 @@ class WalletTestPlanRunner(
                 conformanceResult = testInfo.result,
                 walletStatus = observedWalletStatus,
                 expectedWalletStatus = expectedWalletStatus(moduleId),
+                blockerReason = httpBlocker,
             )
         } catch (e: CancellationException) {
             throw e
@@ -338,9 +361,9 @@ class WalletTestPlanRunner(
                 walletStatus = observedWalletStatus,
                 expectedWalletStatus = expectedWalletStatus(moduleId),
                 blockerReason = if (id == null) "Suite did not create a test instance" else when (e) {
-                    is ConformanceEvidenceRequired -> e.message
+                    is ConformanceEvidenceRequired -> listOfNotNull(e.message, httpBlocker).joinToString(". ")
                     is UnsupportedDcApiProtocolException -> "Wallet SDK does not support this DC API protocol"
-                    else -> null
+                    else -> httpBlocker
                 },
                 errorMessage = e.safeConformanceFailure(if (id == null) "Create test" else "Run test"),
             )
@@ -430,18 +453,14 @@ class WalletTestPlanRunner(
         println()
     }
 
-    /**
-     * `redirect_to` the wallet reported after posting the response, if any.
-     *
-     * Read defensively: a rejected request answers with an error body instead.
-     */
-    private fun String.walletRedirectTo(): String? = runCatching {
-        val result = lenientJson.parseToJsonElement(this).jsonObject
-        // `redirect_to` covers same-device flows; for direct_post the verifier hands the redirect back
-        // in its acknowledgement body, which the wallet surfaces verbatim as `verifier_response`.
-        result["redirect_to"]?.jsonPrimitive?.contentOrNull
-            ?: result["verifier_response"]?.jsonObject?.get("redirect_uri")?.jsonPrimitive?.contentOrNull
-    }.getOrNull()
+    private fun Url.sameOriginAs(expected: Url) =
+        protocol == expected.protocol && host == expected.host && port == expected.port && user == null && password == null
+
+    private fun requireSuiteOrigin(url: String) {
+        check(Url(url).sameOriginAs(Url("https://$conformanceHost:$conformancePort"))) {
+            "Wallet callback must belong to the configured conformance suite"
+        }
+    }
 
     /**
      * Stand in for the browser on the suite's implicit-callback page.
@@ -452,7 +471,11 @@ class WalletTestPlanRunner(
      * not been submitted by the user's browser", which is what happens when the redirect is merely
      * fetched. Replicating the two calls avoids driving a real browser just to run three lines of JS.
      */
-    private suspend fun submitRedirectFragment(redirectResponse: HttpResponse, redirectUrl: String) {
+    internal suspend fun openWalletRedirect(redirectUrl: String) {
+        requireSuiteOrigin(redirectUrl)
+        println("   Opening wallet response redirect")
+        val redirectResponse = conformanceHttp.get(redirectUrl)
+        check(redirectResponse.status.value in 200..299) { "Wallet redirect failed" }
         val submitUrl = IMPLICIT_SUBMIT_PATTERN.find(redirectResponse.bodyAsText())?.groupValues?.get(1)
             // Thymeleaf escapes forward slashes when inlining the URL into JavaScript.
             ?.replace("\\/", "/")
@@ -462,8 +485,10 @@ class WalletTestPlanRunner(
         }
         // window.location.hash includes the '#', and is empty when the URL carries no fragment.
         val fragment = redirectUrl.substringAfter('#', "").let { if (it.isEmpty()) "" else "#$it" }
+        requireSuiteOrigin(submitUrl)
         println("   Submitting redirect fragment")
-        conformanceHttp.post(submitUrl) { setBody(fragment) }
+        val response = conformanceHttp.post(submitUrl) { setBody(fragment) }
+        check(response.status.value in 200..299) { "Wallet redirect fragment submission failed" }
     }
 
     private companion object {
@@ -472,7 +497,10 @@ class WalletTestPlanRunner(
     }
 }
 
-private fun List<TestLogEntry>.observedWalletResponse(): String? {
+private enum class WalletResponse { PRESENTED, REJECTED, NONE }
+
+private fun List<TestLogEntry>.observedWalletResponse(testId: String): WalletResponse? {
+    if (isEmpty() || any { it.testId != testId }) return null
     val responses = filter { it.result == "SUCCESS" }.mapNotNull { entry ->
         when (entry.src?.substringAfterLast('.')) {
             "ExtractAuthorizationEndpointResponseFromFormBody",
@@ -481,24 +509,18 @@ private fun List<TestLogEntry>.observedWalletResponse(): String? {
             else -> null
         }
     }
-    val presented = responses.any { (vpToken, _) -> vpToken != null && vpToken != JsonNull }
-    val rejected = responses.any { (_, error) -> (error as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true }
-    return when {
-        presented && !rejected -> "PRESENTED"
-        rejected && !presented -> "REJECTED"
-        else -> null
+    if (responses.isEmpty()) return WalletResponse.NONE
+    val presented = responses.any { (token, _) ->
+        when (token) {
+            is JsonPrimitive -> token.isString && token.content.isNotBlank()
+            is JsonObject -> token.isNotEmpty()
+            else -> false
+        }
     }
-}
-
-private fun observedHttpWalletStatus(status: Int, body: String): String? {
-    if (status == 400 || status == 422) return "REJECTED"
-    if (status !in 200..299) return null
-    val transmitted = runCatching {
-        (lenientJson.parseToJsonElement(body).jsonObject["transmission_success"] as? JsonPrimitive)?.booleanOrNull
-    }.getOrNull()
-    return when (transmitted) {
-        true -> "DELIVERED"
-        false -> "DELIVERY_FAILED"
-        null -> null
+    val rejected = responses.any { (_, error) -> error is JsonPrimitive && error.isString && error.content.isNotBlank() }
+    return when {
+        presented && responses.none { (_, error) -> error != null && error != JsonNull } -> WalletResponse.PRESENTED
+        rejected && responses.none { (token, _) -> token != null && token != JsonNull } -> WalletResponse.REJECTED
+        else -> null
     }
 }

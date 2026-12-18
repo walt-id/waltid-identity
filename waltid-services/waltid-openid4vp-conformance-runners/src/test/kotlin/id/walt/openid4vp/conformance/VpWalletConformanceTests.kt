@@ -7,6 +7,7 @@ import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.did.dids.DidService
 import id.walt.openid4vp.conformance.adapter.VpWalletConformanceAdapter
+import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.adapter.DcApiWalletConformanceDriver
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.certificate.x509.X509CertificateUtil
@@ -41,6 +42,7 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.application.install
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -125,6 +127,7 @@ class VpWalletConformanceTests {
                 requestTimeoutMillis = ConformanceConfig.HTTP_REQUEST_TIMEOUT_MS
                 connectTimeoutMillis = ConformanceConfig.HTTP_CONNECT_TIMEOUT_MS
             }
+            followRedirects = false
             expectSuccess = false
         }
     }
@@ -139,6 +142,7 @@ class VpWalletConformanceTests {
     fun runDcApiConformanceTests() = runWalletPlans(dcApi = true)
 
     private fun runWalletPlans(dcApi: Boolean) {
+        val httpWallet = VpWalletHttpObserver()
         E2ETest(WALLET_HOST, WALLET_PORT, failEarly = true, loglevelOption = "error").testBlock(
             // 22 matrix points, and any module the suite cannot complete costs a 60 s poll budget
             // before it is recorded. Full runs can exceed 30 min; a shorter timeout reports an
@@ -162,7 +166,10 @@ class VpWalletConformanceTests {
                 )
             },
             init = { DidService.minimalInit() },
-            module = { wallet2Module(withPlugins = false) },
+            module = {
+                if (!dcApi) install(httpWallet.plugin)
+                wallet2Module(withPlugins = false)
+            },
         ) {
             val wallet = conformanceHttpClient()
             val walletId = provisionWallet(wallet)
@@ -200,7 +207,7 @@ class VpWalletConformanceTests {
                     println("=".repeat(80))
                     val planResults = runCatching {
                         WalletTestPlanRunner(plan, adapterHttp, conformanceHost, conformancePort,
-                            dcApiPresent = dcApiDriver?.let { it::present }).test()
+                            dcApiPresent = dcApiDriver?.let { it::present }, httpWallet = httpWallet).test()
                     }.getOrElse { error ->
                         if (error is CancellationException) throw error
                         println("Plan ${plan.name} failed: ${error.safeConformanceFailure()}")

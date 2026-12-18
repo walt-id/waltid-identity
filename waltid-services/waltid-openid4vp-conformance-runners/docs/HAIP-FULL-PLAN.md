@@ -175,6 +175,25 @@ second attempt. A lost creation response or an ambiguous delivery stops that
 case. The role gate checks all attempt IDs for duplicates and requires the
 last attempt to match the accepted terminal result.
 
+## VP wallet HTTP evidence
+
+The runner verifies the suite's browser URL against the configured authorization
+endpoint and passes its original query to the local adapter. A single-use ID
+travels over loopback to Wallet2. The test server observes the decoded request
+and the handler's typed result or validation failure. An adapter error, HTTP
+status, exception message or unmatched response supplies no decision.
+
+Successful transmission also requires this test's suite log to distinguish a
+presentation from an OAuth error. A refusal must contain no VP token. A local
+validation rejection does not establish protocol delivery or fulfill a screen
+prompt. A redirect and its fragment submission must stay on the suite origin.
+
+The unattended HTTP harness has no user interaction for rejecting a retained
+preview. Wallet2 stops locally for a missing nonce or invalid transaction data
+and disallows a redirect URI alongside a direct POST response URI. Leave those
+cases blocked when no typed outcome or required evidence is available. The
+runner never retries the request through the stateless rejection endpoint.
+
 ## Wallet driver and ordinary CI behavior
 
 VCI batch modules request two holder copies per selected configuration. The

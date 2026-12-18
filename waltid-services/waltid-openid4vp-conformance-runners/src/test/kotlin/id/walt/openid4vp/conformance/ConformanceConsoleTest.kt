@@ -3,6 +3,7 @@ package id.walt.openid4vp.conformance
 import id.walt.commons.testing.E2ETest
 import id.walt.openid4vp.conformance.adapter.VciWalletConformanceAdapter
 import id.walt.openid4vp.conformance.adapter.VpWalletConformanceAdapter
+import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.testplans.conformanceHttpClient
 import id.walt.openid4vp.conformance.testplans.conformanceStep
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
@@ -16,6 +17,7 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.Verification2Session
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -43,6 +45,7 @@ import kotlin.test.*
 @ResourceLock(Resources.SYSTEM_ERR)
 class ConformanceConsoleTest {
     @TempDir lateinit var reports: Path
+    private val httpWallet = VpWalletHttpObserver()
 
     private val config = Json.decodeFromString<JsonObject>("""{
         "client":{"jwks":{"keys":[{"d":"CANARY-primary"}]}},
@@ -62,7 +65,7 @@ class ConformanceConsoleTest {
             override val configuration = config
         }
         runFixture("oid4vp-1final-wallet-happy-flow", "PRESENTED") { client, suite ->
-            WalletTestPlanRunner(plan, client, "suite.example", 443,
+            WalletTestPlanRunner(plan, client, "suite.example", 443, httpWallet = httpWallet,
                 conformance = suite, reportRoot = reports.toString()).test().single().walletStatus
         }
     }
@@ -171,11 +174,16 @@ class ConformanceConsoleTest {
                     "status":"${if (delivered) "FINISHED" else "WAITING"}","result":"PASSED","version":"test"}"""
                 "/api/runner/test-id" -> """{"id":"test-id","name":"$module","created":"$time","updated":"$time",
                     "owner":{"iss":"local","sub":"test"},"browser":{"show_qr_code":false,
-                    "urls":["https://wallet.example/authorize?state=CANARY-state&credential_offer=${offer.encodeURLParameter()}"]},
+                    "urls":["https://wallet.example/CANARY-endpoint?state=CANARY-state&credential_offer=${offer.encodeURLParameter()}"]},
                     "exposed":{"authorization_endpoint":"https://suite.example/CANARY-authorization"}}"""
                 "/api/runner/browser/test-id/visit" -> "{}"
-                "/api/log/test-id" -> """[{"src":"ExtractAuthorizationEndpointResponse","result":"SUCCESS","vp_token":"CANARY-vp"}]"""
-                "/authorize" -> """{"transmission_success":true,"redirect_to":"https://suite.example/redirect?code=CANARY-code#CANARY-fragment"}"""
+                "/api/log/test-id" -> """[{"testId":"test-id","src":"ExtractAuthorizationEndpointResponse","result":"SUCCESS","vp_token":"CANARY-vp"}]"""
+                "/openid4vp/authorize" -> {
+                    val result = WalletPresentResult(transmissionSuccess = true,
+                        redirectTo = "https://suite.example/redirect?code=CANARY-code#CANARY-fragment")
+                    httpWallet.receiveFixture(request).returned(result)
+                    Json.encodeToString(result)
+                }
                 "/redirect" -> "xhr.open('POST', 'https://suite.example/submit?state=CANARY-submit', true)"
                 "/submit" -> {
                     delivered = request.body.toByteArray().decodeToString() == "#CANARY-fragment"

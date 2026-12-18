@@ -33,7 +33,7 @@ class VpWalletConformanceAdapter(
     private val issuerCrl = issuerCrl?.copyOf()
     private var server: EmbeddedServer<*, *>? = null
 
-    val authorizationEndpoint: String get() = "http://127.0.0.1:$adapterPort$AUTHORIZE_PATH"
+    val authorizationEndpoint: String get() = loopbackEndpoint(adapterPort)
 
     fun start(httpClient: HttpClient) {
         println("[Adapter] Starting on port $adapterPort")
@@ -66,19 +66,21 @@ class VpWalletConformanceAdapter(
             return
         }
 
-        val requestUrl = "$OPENID4VP_SCHEME?$query"
+        val requestUrl = presentationUrl(query)
         println("[Adapter] Presenting request")
 
         val response = httpClient.post("$walletApiUrl/wallet/$walletId/credentials/present") {
+            if (Url(walletApiUrl).host == "127.0.0.1") {
+                call.request.headers[INVOCATION_HEADER]?.let { header(INVOCATION_HEADER, it) }
+            }
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject { put("requestUrl", requestUrl) })
         }
 
         if (!response.status.isSuccess()) {
             val error = response.bodyAsText()
-            println("[Adapter] Wallet refused the request: HTTP ${response.status.value}")
-            // A wallet that rejects a malformed request is the expected outcome of the suite's
-            // negative modules, so surface it rather than turning it into an adapter failure.
+            println("[Adapter] Wallet API returned: HTTP ${response.status.value}")
+            // Relay the HTTP failure. Only the in-process observer can attest to a rejection.
             call.respondText(error, ContentType.Application.Json, response.status)
             return
         }
@@ -92,9 +94,7 @@ class VpWalletConformanceAdapter(
 
     companion object {
         const val ISSUER_CRL_PATH = "/conformance/issuer.crl"
+        internal fun loopbackEndpoint(port: Int) = "http://127.0.0.1:$port$AUTHORIZE_PATH"
         private const val AUTHORIZE_PATH = "/openid4vp/authorize"
-
-        /** Canonical form a wallet receives an authorization request in. */
-        private const val OPENID4VP_SCHEME = "openid4vp://authorize"
     }
 }
