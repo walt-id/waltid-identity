@@ -3,13 +3,9 @@
 `CONFORMANCE_EXECUTION_MODE=full-plan` is an opt-in gap-analysis mode for the
 OSS verifier, VP wallet and VCI wallet runners. It checks each offered plan
 against the [independent 5.3.4 case list](../src/main/resources/haip/expected-cases-5.3.4.csv).
-A gap run is not a certification
-submission. Wallet2 adapter results establish backend/API behavior, not mobile-wallet
-or DC API UI conformance.
-
-Issuer-specific plan expansion, browser automation and fixture generation belong
-to the subsequent issuer PR. Keep the existing issuer runner and shared remote
-suite pin unchanged until the coordinated upgrade is validated.
+This run measures backend and SDK behavior locally. It cannot establish mobile UI
+or browser behavior and does not submit anything for certification. The issuer
+uses its own plan expansion and eligibility rules on the stacked branch.
 
 ## Suite and local environment
 
@@ -53,14 +49,9 @@ Issuer-side combinations remain in the separate issuer work. Selection does not 
 
 ## Selection and commands
 
-Full-plan mode selects the two HAIP verifier variants, the two HAIP VP wallet
-HTTP variants, the two DC API SDK combinations, and six VCI wallet profiles: SD-JWT VC and mdoc, each with issuer-initiated offers by value/by reference and wallet-initiated issuance.
-Each VCI wallet profile uses client attestation and DPoP; the suite expands immediate/plain,
-deferred/plain and immediate/encrypted issuance plus its applicable FAPI client modules.
-The additional mdoc, by-reference and wallet-initiated combinations are enabled only in this upgraded-suite mode; ordinary CI selection stays unchanged.
-The VCI wallet runner rejects module/variant slices in full-plan mode.
-Ordinary CI retains its existing selection, including deferred and FAPI skips.
-Explicitly selected checks can exercise those modules independently.
+The VCI wallet runner rejects module and variant filters in full-plan mode.
+Ordinary CI keeps its existing selection, including deferred and FAPI exclusions.
+Explicitly selected CI checks can exercise those modules independently.
 
 Run from the Unified build checkout. For verifier runs, point the HTTPS tunnel
 or reverse proxy at local port 7003 and let the Gradle task start verifier-api2.
@@ -117,19 +108,23 @@ for VP wallet. DC API request and response protocols must match the selected
 request method. Each role checks its complete set of profiles after all its
 test methods finish, including when a filter leaves out a required profile.
 
-Full-plan output is isolated under `build/reports/openid-conformance-full-plan/`:
+Look under `build/reports/openid-conformance-full-plan/run-<role>-<id>/`.
 
-- `plans/<plan-id>.json`: suite identity, offered modules and variants, requested
-  variant, and SHA-256 of the submitted configuration. Private configuration values
-  and keys are excluded.
-- `coverage/<plan-id>/<index>.json`: one record per offered module/variant. A partial
-  run leaves unexecuted modules explicitly blocked rather than omitting them.
-- `<role>/instances/<plan-id>/<index>.json` records the created test ID and
-  terminal status and result after matching the suite's test information to
-  the plan, module and effective variant. The role check reconciles these
-  records with indexed coverage and the final results by unique test ID.
-- Role reports retain existing JSON fields and preserve product outcomes separately
-  from screenshot/manual evidence gates.
+- `run.json` identifies this invocation and its source revisions.
+- `plans/<plan-id>.json` records the suite identity, offered modules and variants,
+  requested variant and SHA-256 of the submitted configuration. Keep the actual
+  configuration private.
+- `coverage/<plan-id>/<index>.json` starts as blocked for each offered position.
+  After execution it records the case, test ID and verdict.
+- `attempts/<plan-id>/<index>.json` links every attempt to that position.
+- `<role>/instances/<plan-id>/<index>.json` records the created ID, terminal state
+  and log summaries. The runner matches these to the suite plan, module and
+  effective variant, then checks the result and coverage by unique test ID.
+- `<role>/results.json` separates product observations from the suite verdict
+  and runner acceptance. VCI reports include `expectedWalletStatus` and
+  `walletStatus`. A successful storage case should show `STORED`. The discovery
+  mismatch requires `ISSUER_METADATA`. The four invalid issuer and state cases
+  require `INVALID_CALLBACK`. A missing observation cannot qualify.
 
 Only completed suite `PASSED` results with the expected observed product outcome
 qualify as executed passes. Warnings, review requirements and blockers are counted
@@ -160,9 +155,14 @@ query and credential index. It must confirm rejection after authenticating the
 list and finding status value 1 or, for the identifier list, finding the
 credential's exact MSO identifier. Keep exception text private.
 
-Result-screen requirements need actual evidence: full-plan mode uploads no
-synthetic screenshots. Product defects and genuine UI evidence remain separate
-follow-ups; do not weaken validation or acceptance to make a gap run green.
+A negative verifier case requires a completed rejection of the expected
+condition in the session that handled this case. Expiry or a different policy
+failure cannot qualify. The full mDL plans use the public 5.3.4 IACA trust
+anchor to authenticate the suite's document and status signers.
+
+When a result-screen prompt appears, the runner rechecks the suite state.
+A genuine protocol response may complete the test. A remaining prompt requires
+real evidence. The runner cannot supply user consent or a screenshot.
 
 ## Full-plan attempt history
 
@@ -199,47 +199,30 @@ runner never retries the request through the stateless rejection endpoint.
 
 ## Wallet driver and ordinary CI behavior
 
-VCI batch modules request two holder copies per selected configuration. The
-driver confirms two distinct stored credential IDs per requested pair before
-reporting batch success. This applies to immediate and deferred issuance. The
-driver accumulates IDs from the initial result and subsequent deferred responses.
-Deferred progress resumes only handles created by the current offer, respecting
-updated intervals and never redeeming the single-use grant again. An adapter-owned
-polling deadline returns a failed claim; parent cancellation propagates.
+An issuer-initiated test requires exactly the selected inline offer or reference.
+Wallet initiation uses the exposed issuer with no offer. Both SDK and REST
+issuance validate the authorization callback against the saved request before
+redeeming the code. The REST driver resolves the authorization server through
+Wallet2 metadata discovery to obtain its issuer and callback policy.
 
-FAPI modules use the Wallet2 retained issuance SDK and suite-exposed issuer,
-preserving the full callback for SDK state and issuer validation. Redirect resolution
-does not inherit authorization-request query parameters. For a focused live smoke
-check, explicitly run `vciWalletSdJwtHaipFapiHappyPath`. It uses CI-mode reporting and
-does not replace a complete full-plan inventory.
+The adapter returns a typed receipt for the current invocation. Readiness,
+partial storage, stale receipts and unrelated continuations cannot count as
+success. Deferred requests use returned wallet handles and same-session
+successors at their updated intervals. The detailed REST endpoint also handles
+single selections in full-plan mode and explicitly selected deferred CI cases.
+This keeps the wallet handle available without redeeming a grant twice.
 
-The new verifier status/type expectations and expanded deferred/FAPI selection are
-opt-in full-plan or explicit-check behavior. Shared driver correctness fixes remain
-active in ordinary CI: failed claims return HTTP 400 and unexpected wallet outcomes
-cannot pass solely because the suite accepted a protocol exchange. Existing CI
-selection, summary fields, acceptance rules and artifact names remain compatible.
+Full-plan batches require both returned IDs to resolve to the requested pair
+of holder keys. The adapter signs a fresh challenge with each stored binding
+and checks the resulting presentations against those credentials. This local
+check uses the wallet and verifier libraries and accepts either delivery order.
+A missing binding or unverifiable proof yields `BATCH_BINDING_UNVERIFIED`.
 
-## Coordinated rollout
-
-This is the verifier/wallet foundation (PR1). The issuer upgrade will be stacked on
-it separately (PR2). Report functionality gaps for allocation rather than including
-unassigned product fixes. Validate the combined local HAIP results before upgrading
-the shared remote suite pin and merging the combined work into main.
-
-## Additional VCI entry paths
-
-By-reference offers remain references when passed to Wallet2: the adapter wraps
-`credential_offer_uri` in the deep-link source expected by the API and routes the
-authorization-code grant through its authorization flow. It does not substitute
-inline metadata for the by-reference case.
-
-Wallet-initiated modules start the retained SDK session with the suite-exposed
-credential issuer and a configuration matching the selected format, without a
-credential offer. Batch modules select two configured wallet holder keys. The SDK
-continues to own metadata discovery, PAR, PKCE/state, DPoP, client attestation,
-credential requests and storage. Deferred session outcomes are polled by their
-returned handles and intervals until stored, rejected or the adapter's polling
-budget expires. Parent cancellation still propagates.
+The VCI adapter exposes the callback and offer routes on port 7007. Its SDK
+control and test attestation routes stay on loopback port 7008. Keep raw logs,
+keys and callback parameters private. For a live FAPI smoke test, explicitly
+run `vciWalletSdJwtHaipFapiHappyPath`. This produces CI-mode evidence for the
+selected module only.
 
 ## DC API SDK transport boundary
 
