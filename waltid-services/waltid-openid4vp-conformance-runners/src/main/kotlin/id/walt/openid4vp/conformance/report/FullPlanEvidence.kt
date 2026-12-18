@@ -6,6 +6,7 @@ import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestResponse
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
+import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -51,6 +52,8 @@ internal object FullPlanEvidence {
         val suiteResult: String? = null,
         val error: String? = null,
         val resultName: String? = null,
+        val expectedWalletStatus: String? = null,
+        val walletStatus: String? = null,
     )
 
     fun record(
@@ -65,9 +68,9 @@ internal object FullPlanEvidence {
             result.skipReason != null || result.conformanceResult == "BLOCKED" -> "blocked"
             result.conformanceTestId == "N/A" -> "blocked"
             else -> "executed"
-        }, result.conformanceTestId.takeUnless { it.isBlank() || it == "N/A" }, result.conformanceStatus, result.conformanceResult,
+        }, result.conformanceTestId.takeUnless { it.isBlank() || it == "N/A" }, result.conformanceStatus, result.suiteResult,
             result.blockerMessage ?: result.skipReason ?: result.errorMessage, mode = mode, reportRoot = reportRoot,
-            resultName = result.testName)
+            resultName = result.testName, expectedWalletStatus = result.expectedWalletStatus, walletStatus = result.walletStatus)
     }
 
     fun record(
@@ -76,13 +79,15 @@ internal object FullPlanEvidence {
         mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
         reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
         resultName: String? = null,
+        expectedWalletStatus: String? = null,
+        walletStatus: String? = null,
     ) {
         if (mode != ConformanceExecutionMode.FULL_PLAN) return
         require(planId.matches(Regex("[A-Za-z0-9_-]+")) && index >= 0)
         val dir = Path.of(reportRoot, "coverage", planId)
         Files.createDirectories(dir)
         Files.writeString(dir.resolve("$index.json"), json.encodeToString(
-            Coverage(module, status, testId, suiteStatus, suiteResult, error, resultName)
+            Coverage(module, status, testId, suiteStatus, suiteResult, error, resultName, expectedWalletStatus, walletStatus)
         ))
     }
 
@@ -267,7 +272,14 @@ internal object FullPlanEvidence {
                     entry.suiteStatus == test.suiteStatus && entry.suiteResult == test.suiteResult) {
                     "Incomplete or inconsistent execution evidence for ${plan.id}/$index"
                 }
-                FullPlanAttempts.requireComplete(reportRoot, plan.id, index, test.testId, seen, test.terminalLogs.keys)
+                val expected = if (role == Role.VCI_WALLET) VciWalletModuleApplicability.expectedWalletStatus(module.testModule) else null
+                if (expected != null) {
+                    check(row.expectedWalletStatus == expected && row.walletStatus == expected &&
+                        entry.expectedWalletStatus == expected && entry.walletStatus == expected) {
+                        "Missing or inconsistent VCI wallet action for ${plan.id}/$index"
+                    }
+                }
+                FullPlanAttempts.requireComplete(reportRoot, plan.id, index, test.testId, seen, test.terminalLogs.keys, expected)
             }
         }
     }

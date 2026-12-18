@@ -8,8 +8,8 @@ import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
+import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
-import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
@@ -108,9 +108,11 @@ class VciWalletTestPlanRunner(
                     fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN,
                     explicitlySelected = requiredModules.isNotEmpty(),
                     deferred = isDeferred(module))
-                val result = (if (skip != null) TestPlanResult(
-                    conformanceTestId = "N/A", conformanceResult = "SKIPPED", walletStatus = "SKIPPED", skipReason = skip,
-                ) else runModule(testPlanId, index, module)).copy(testName = "${testPlan.producerId}/${module.testModule}")
+                val result = if (skip != null) TestPlanResult(
+                    testName = "${testPlan.producerId}/${module.testModule}",
+                    conformanceTestId = "N/A", conformanceResult = "SKIPPED", skipReason = skip,
+                    expectedWalletStatus = VciWalletModuleApplicability.expectedWalletStatus(module.testModule),
+                ) else runModule(testPlanId, index, module)
                 results.add(conformance.recordResult(index, result))
                 println("   Status: ${result.conformanceResult.consoleOutcome()}")
                 println()
@@ -163,33 +165,51 @@ class VciWalletTestPlanRunner(
     internal suspend fun runModule(
         testPlanId: String,
         index: Int,
-        module: id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module,
+        module: Module,
         mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
     ): TestPlanResult {
-        if (mode == ConformanceExecutionMode.FULL_PLAN) {
-            return FullPlanAttempts(testPlanId, index, reportRoot).run(conformance, "${testPlan.producerId}/${module.testModule}") {
+        val expected = VciWalletModuleApplicability.expectedWalletStatus(module.testModule)
+        // The same HAIP module can run with three different delivery settings.
+        val variant = if (mode == ConformanceExecutionMode.FULL_PLAN) {
+            listOf("vci_credential_issuance_mode", "vci_credential_encryption").joinToString("") { key ->
+                module.variant[key]?.let { ",$key=${it.jsonPrimitive.content}" }.orEmpty()
+            }
+        } else ""
+        val name = "${testPlan.producerId}$variant/${module.testModule}"
+        val result = if (mode == ConformanceExecutionMode.FULL_PLAN) {
+            FullPlanAttempts(testPlanId, index, reportRoot, expected).run(conformance, name) {
                 runModuleOnce(testPlanId, module, it)
             }
+        } else {
+            // Ordinary CI retains its existing tunnel retry policy.
+            val first = runModuleOnce(testPlanId, module)
+            if (!interruptedByGateway(first)) first else {
+                cancelQuietly(first.conformanceTestId)
+                println(
+                    "   Retrying ${module.testModule.consoleId()} once: the suite interrupted it after a gateway status from the tunnel",
+                )
+                runModuleOnce(testPlanId, module)
+            }
         }
-
-        // Ordinary CI retains its existing tunnel retry policy.
-        val first = runModuleOnce(testPlanId, module)
-        if (!interruptedByGateway(first)) return first
-        cancelQuietly(first.conformanceTestId)
-        println(
-            "   Retrying ${module.testModule.consoleId()} once: the suite interrupted it after a gateway status from the tunnel",
-        )
-        return runModuleOnce(testPlanId, module)
+        return result.copy(testName = name, expectedWalletStatus = expected)
     }
 
     private suspend fun runModuleOnce(
         testPlanId: String,
-        module: id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module,
+        module: Module,
         history: FullPlanAttempts? = null,
     ): TestPlanResult {
         var testId: String? = null
+        var observed: String? = null
         try {
-            return runModuleAttempt(testPlanId, module, history) { testId = it }
+            val url = conformance.buildCreateTestUrl(testPlanId, module.testModule, module.variant)
+            testId = conformance.createTest(url).id
+            history?.created(testId)
+            println("   Test ID: ${testId.consoleId()}")
+
+            observed = issueCredential(testId, module, history)
+            history?.observedWallet(observed)
+            return awaitVerdict(testId, module, observed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SuiteReachedTerminalBeforeReady) {
@@ -197,11 +217,10 @@ class VciWalletTestPlanRunner(
         } catch (e: Exception) {
             testId?.let { cancelQuietly(it) }
             return TestPlanResult(
-                testName = "${testPlan.producerId}/${module.testModule}",
                 conformanceTestId = testId ?: "N/A",
                 blockerReason = if (testId == null) "Suite did not create a test instance" else null,
                 conformanceResult = "ERROR",
-                walletStatus = "ERROR",
+                walletStatus = observed,
                 errorMessage = e.safeConformanceFailure(if (testId == null) "Create test" else "Run test"),
             )
         }
@@ -232,23 +251,11 @@ class VciWalletTestPlanRunner(
         }
     }
 
-    private suspend fun runModuleAttempt(
-        testPlanId: String,
-        module: id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module,
+    private suspend fun issueCredential(
+        testId: String,
+        module: Module,
         history: FullPlanAttempts?,
-        rememberTestId: (String) -> Unit,
-    ): TestPlanResult {
-        // Start test with variant
-        val variantJson = module.variant.takeIf { it.isNotEmpty() } ?: JsonObject(emptyMap())
-
-        val createTestUrl = conformance.buildCreateTestUrl(testPlanId, module.testModule, variantJson)
-        val createTestResponse = conformance.createTest(createTestUrl)
-        val testId = createTestResponse.id
-        rememberTestId(testId)
-        history?.created(testId)
-
-        println("   Test ID: ${testId.consoleId()}")
-
+    ): String {
         val sdkSession = module.testModule.startsWith("fapi2-security-profile-final-client-test-") ||
             testPlan.authFlowVariant == "wallet_initiated"
         val initiation = awaitInitiation(testId, sdkSession, history)
@@ -279,10 +286,12 @@ class VciWalletTestPlanRunner(
             }
         }
         val observedWalletStatus = observedIssuanceOutcome(walletResponse, invocationId, batch, sdkSession)
-        history?.observedWallet(observedWalletStatus)
         println("   Adapter response: HTTP ${walletResponse.status.value}, wallet=${observedWalletStatus.consoleOutcome()}")
         println()
+        return observedWalletStatus
+    }
 
+    private suspend fun awaitVerdict(testId: String, module: Module, observedWalletStatus: String): TestPlanResult {
         val maxAttempts = MODULE_POLL_ATTEMPTS
         var attempts = 0
 
@@ -309,41 +318,25 @@ class VciWalletTestPlanRunner(
             if (testInfo.status == "INTERRUPTED") {
                 // An interrupted module did not finish its checks. WARNING here is usually TLS plus
                 // a cancelled wait, not a completed pass - do not map it the way FINISHED WARNING is.
-                val result = testInfo.result ?: "UNKNOWN"
                 return TestPlanResult(
                     conformanceTestId = testId,
                     conformanceStatus = testInfo.status,
-                    conformanceResult = result,
-                    walletStatus = result,
+                    conformanceResult = testInfo.result,
+                    walletStatus = observedWalletStatus,
                     errorMessage = "Suite interrupted this module",
                 )
             }
 
             if (testInfo.status == "FINISHED") {
-                val result = testInfo.result ?: "UNKNOWN"
-                // The suite reports SKIPPED for a module it decided not to exercise - typically an
-                // optional feature this wallet does not advertise. That is not a wallet failure, and
-                // counting it as one made a clean run read as "6 passed, 6 failed".
-                // WARNING/REVIEW are mapped the same way as OpenID4VP verifier REVIEW: Cloudflare
-                // Quick Tunnels cannot satisfy EnsureIncomingTls12/13, so TLS-only WARNING must not
-                // fail the row or fill the GitHub Error column.
-                val skipped = result == "SKIPPED"
-                val outcomeFailure = VciWalletModuleApplicability.walletOutcomeFailure(module.testModule, observedWalletStatus)
-                val walletStatus = when {
-                    skipped -> "SKIPPED"
-                    outcomeFailure != null -> "FAILED"
-                    result == "PASSED" || result == "WARNING" || result == "REVIEW" -> "PASSED"
-                    else -> result
-                }
+                val skipped = testInfo.result == "SKIPPED"
                 return TestPlanResult(
                     conformanceTestId = testId,
                     conformanceStatus = testInfo.status,
-                    conformanceResult = result,
-                    walletStatus = walletStatus,
+                    conformanceResult = testInfo.result,
+                    walletStatus = observedWalletStatus,
                     skipReason = "Suite skipped this module".takeIf { skipped },
-                    errorMessage = if (!skipped && walletStatus != "PASSED") {
-                        outcomeFailure ?: "Test finished: $result"
-                    } else null
+                    errorMessage = if (skipped) null else
+                        VciWalletModuleApplicability.walletOutcomeFailure(module.testModule, observedWalletStatus),
                 )
             }
 
@@ -389,8 +382,8 @@ class VciWalletTestPlanRunner(
         println("═".repeat(80))
 
         val full = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
-        val passed = results.count { if (full) it.isAccepted() else it.conformanceResult == "PASSED" }
-        val failed = results.count { it.conformanceResult == "FAILED" }
+        val passed = results.count { it.skipReason == null && it.isAccepted() }
+        val failed = results.count { !it.isAccepted() && it.blockerReason == null && it.conformanceResult !in setOf("ERROR", "TIMEOUT") }
         val errors = results.count { it.conformanceResult == "ERROR" }
         val timeouts = results.count { it.conformanceResult == "TIMEOUT" }
 
@@ -403,14 +396,15 @@ class VciWalletTestPlanRunner(
         println()
 
         results.forEachIndexed { i, result ->
-            val icon = if (full && !result.isAccepted()) "✗" else when (result.conformanceResult) {
-                "PASSED" -> "✓"
-                "FAILED" -> "✗"
-                "ERROR" -> "!"
-                "TIMEOUT" -> "⏱"
-                else -> "?"
+            val icon = when {
+                result.conformanceResult == "ERROR" -> "!"
+                result.conformanceResult == "TIMEOUT" -> "⏱"
+                !result.isAccepted() -> "✗"
+                result.skipReason != null -> "-"
+                else -> "✓"
             }
-            println("  [$i] $icon ${result.conformanceTestId.consoleId()}: ${result.conformanceResult.consoleOutcome()}")
+            println("  [$i] $icon ${result.conformanceTestId.consoleId()}: ${result.conformanceResult.consoleOutcome()} " +
+                "expected=${result.expectedWalletStatus.consoleOutcome()} observed=${result.walletStatus.consoleOutcome()}")
         }
 
         println("═".repeat(80))
@@ -422,7 +416,7 @@ class VciWalletTestPlanRunner(
         }
     }
 
-    private fun isDeferred(module: CreateTestPlanResponse.Module): Boolean =
+    private fun isDeferred(module: Module): Boolean =
         (module.variant["vci_credential_issuance_mode"]?.jsonPrimitive?.content
             ?: testPlan.variant["vci_credential_issuance_mode"]) == "deferred"
 

@@ -6,6 +6,7 @@ import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeRe
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.runner.ConformanceTransportRetry
+import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -15,7 +16,12 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /** One history per offered position. A second attempt must never replace the first one's evidence. */
-internal class FullPlanAttempts(planId: String, index: Int, reportRoot: String) {
+internal class FullPlanAttempts(
+    planId: String,
+    index: Int,
+    reportRoot: String,
+    private val expectedWalletStatus: String? = null,
+) {
     @Serializable
     internal data class Attempt(
         val number: Int,
@@ -26,6 +32,7 @@ internal class FullPlanAttempts(planId: String, index: Int, reportRoot: String) 
         val suiteResult: String? = null,
         val walletStatus: String? = null,
         val verifierStatus: String? = null,
+        val expectedWalletStatus: String? = null,
     )
 
     private val file = path(reportRoot, planId, index)
@@ -51,7 +58,11 @@ internal class FullPlanAttempts(planId: String, index: Int, reportRoot: String) 
         save(current.copy(dispatchStarted = true))
     }
 
-    fun observedWallet(status: String) = save(current.copy(walletStatus = status.consoleOutcome()))
+    // Keep typed SDK failures even when the code is outside the progress log's allowlist.
+    fun observedWallet(status: String) {
+        val action = WalletIssuanceErrorCode.entries.firstOrNull { it.name == status }?.name ?: status.consoleOutcome()
+        save(current.copy(walletStatus = action))
+    }
 
     fun observedSuite(status: String, result: String?) =
         save(current.copy(suiteStatus = status.consoleOutcome(), suiteResult = result?.consoleOutcome()))
@@ -64,7 +75,7 @@ internal class FullPlanAttempts(planId: String, index: Int, reportRoot: String) 
         Files.createDirectories(file.parent)
         Files.createFile(file)
         while (true) {
-            history += Attempt(history.size + 1)
+            history += Attempt(history.size + 1, expectedWalletStatus = expectedWalletStatus)
             save(current)
             try {
                 val result = try {
@@ -129,7 +140,7 @@ internal class FullPlanAttempts(planId: String, index: Int, reportRoot: String) 
         /** The final ID was already reconciled with coverage. Earlier IDs must be unique too. */
         fun requireComplete(
             root: String, planId: String, index: Int, finalId: String, seen: MutableSet<String>,
-            terminalIds: Set<String>,
+            terminalIds: Set<String>, expectedWalletStatus: String? = null,
         ) {
             val file = path(root, planId, index)
             check(Files.isRegularFile(file)) { "Missing attempt history for $planId/$index" }
@@ -141,6 +152,12 @@ internal class FullPlanAttempts(planId: String, index: Int, reportRoot: String) 
                     row.testId != null && seen.add(row.testId)) { "Invalid earlier attempt for $planId/$index" }
             }
             val last = attempts.last()
+            if (expectedWalletStatus != null) {
+                check(attempts.all { it.expectedWalletStatus == expectedWalletStatus } &&
+                    attempts.dropLast(1).all { it.walletStatus == null } && last.walletStatus == expectedWalletStatus) {
+                    "Missing or inconsistent wallet action for $planId/$index"
+                }
+            }
             check(last.testId == finalId && last.dispatchStarted && last.outcome == "COMPLETED" &&
                 last.suiteStatus == "FINISHED" && last.suiteResult == "PASSED") {
                 "Missing or inconsistent final attempt for $planId/$index"

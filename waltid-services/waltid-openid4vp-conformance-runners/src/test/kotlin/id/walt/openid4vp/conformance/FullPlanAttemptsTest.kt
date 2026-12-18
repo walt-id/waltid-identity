@@ -49,6 +49,7 @@ class FullPlanAttemptsTest {
     private val full = ConformanceExecutionMode.FULL_PLAN
     private val setup = CrossDeviceFlowSetup(GeneralFlowConfig())
     private enum class Journey { VERIFIER, VP_WALLET, VP_DC_API, VCI_OFFER, VCI_SESSION }
+    private val Journey.expectedIssuance get() = "STORED".takeIf { this == Journey.VCI_OFFER || this == Journey.VCI_SESSION }
 
     private inner class Fixture(
         private val journey: Journey,
@@ -262,7 +263,8 @@ class FullPlanAttemptsTest {
             assertFalse(result.isAccepted(mode = full))
             assertEquals(1, fixture.created)
             assertEquals(0, fixture.delivered)
-            assertEquals(Attempt(1, outcome = "BLOCKED", walletStatus = result.walletStatus), fixture.attempts.single())
+            assertEquals(Attempt(1, outcome = "BLOCKED", walletStatus = result.walletStatus,
+                expectedWalletStatus = journey.expectedIssuance), fixture.attempts.single())
         }
     }
 
@@ -276,7 +278,8 @@ class FullPlanAttemptsTest {
             assertEquals(1, fixture.delivered)
             val rows = fixture.attempts
             assertEquals(2, rows.size)
-            assertEquals(Attempt(1, "test-1", false, "GATEWAY_INTERRUPTION", "INTERRUPTED"), rows.first())
+            assertEquals(Attempt(1, "test-1", false, "GATEWAY_INTERRUPTION", "INTERRUPTED",
+                expectedWalletStatus = journey.expectedIssuance), rows.first())
             assertEquals("test-2", result.conformanceTestId)
             val seen = mutableSetOf(result.conformanceTestId)
             FullPlanAttempts.requireComplete(fixture.dir.toString(), "plan", 0, result.conformanceTestId, seen,
@@ -347,7 +350,8 @@ class FullPlanAttemptsTest {
             assertFailsWith<CancellationException> { fixture.run() }
             assertEquals(1, fixture.created)
             assertEquals(1, fixture.delivered)
-            assertEquals(Attempt(1, "test-1", true, "CANCELLED"), fixture.attempts.single())
+            assertEquals(Attempt(1, "test-1", true, "CANCELLED",
+                expectedWalletStatus = journey.expectedIssuance), fixture.attempts.single())
         }
     }
 

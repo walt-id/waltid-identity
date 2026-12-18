@@ -10,6 +10,7 @@ import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestResponse
 import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
+import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -114,16 +115,20 @@ class HaipInventoryTest {
         val evidence = write()
         return plan.modules.mapIndexed { index, module ->
             val info = info(index)
+            val action = if (role == Role.VCI_WALLET) VciWalletModuleApplicability.expectedWalletStatus(module.testModule) else null
             val attempts = Files.createDirectories(root.resolve("attempts/${plan.id}"))
             Files.writeString(attempts.resolve("$index.json"), kotlinx.serialization.json.Json.encodeToString(
-                listOf(FullPlanAttempts.Attempt(1, info.id, true, "COMPLETED", info.status, info.result))))
+                listOf(FullPlanAttempts.Attempt(1, info.id, true, "COMPLETED", info.status, info.result,
+                    walletStatus = action, expectedWalletStatus = action))))
             evidence.created(plan.id, module.testModule, module.variant.toString(),
                 CreateTestResponse(info.id, info.testName, "https://suite.example"))
             evidence.observed(info.id, info)
             evidence.collected(TerminalLog.summarize(info.id, listOf(TestLogEntry(testId = info.id))))
-            val result = TestPlanResult(info.testName, info.id, info.status, info.result)
+            val result = TestPlanResult(info.testName, info.id, info.status, info.result,
+                walletStatus = action, expectedWalletStatus = action)
             assertEquals(result, evidence.recordResult(index, result))
-            Entry(info.testName, "passed", info.result, info.status, info.id, accepted = true, executionMode = full.value)
+            Entry(info.testName, "passed", info.result, info.status, info.id, accepted = true, executionMode = full.value,
+                walletStatus = action, expectedWalletStatus = action)
         }
     }
 
@@ -141,6 +146,26 @@ class HaipInventoryTest {
         Files.walk(root).use { paths ->
             assertTrue(paths.filter { Files.isRegularFile(it) }.noneMatch { "must-never-be-stored" in Files.readString(it) })
         }
+    }
+
+    @Test
+    fun vciPassCannotHideMissingOrConflictingWalletActions() {
+        val role = Role.VCI_WALLET
+        val plans = fixtures.filter { it.role == role }
+        val entries = plans.flatMap { it.run() }
+        val first = entries.first()
+        for (replacement in listOf(first.copy(walletStatus = "PASSED"), first.copy(expectedWalletStatus = null))) {
+            assertFailsWith<IllegalStateException> { finish(role, listOf(replacement) + entries.drop(1)) }
+        }
+        val planId = plans.first().plan.id
+        for (folder in listOf("attempts", "coverage")) {
+            val path = root.resolve("$folder/$planId/0.json")
+            val original = Files.readString(path)
+            Files.writeString(path, original.replace(checkNotNull(first.walletStatus), "PASSED"))
+            assertFailsWith<IllegalStateException> { finish(role, entries) }
+            Files.writeString(path, original)
+        }
+        finish(role, entries)
     }
 
     @Test
@@ -314,7 +339,9 @@ class HaipInventoryTest {
             suite.recordResult(0, when (role) {
                 Role.VP_VERIFIER -> result.copy(verifierStatus = VerificationSessionStatus.SUCCESSFUL)
                 Role.VP_WALLET -> result.copy(walletStatus = "PRESENTED", expectedWalletStatus = "PRESENTED")
-                Role.VCI_WALLET -> result.copy(walletStatus = "PASSED")
+                Role.VCI_WALLET -> VciWalletModuleApplicability.expectedWalletStatus(module.testModule).let {
+                    result.copy(walletStatus = it, expectedWalletStatus = it)
+                }
                 Role.VCI_ISSUER -> error("Issuer has its own evidence policy")
             })
         }
@@ -371,7 +398,7 @@ class HaipInventoryTest {
             val (result, log) = fixture.exercise(logStatus = HttpStatusCode.NotFound) { "canary" }
             assertEquals("Terminal suite log unavailable", log.error)
             if (fixture.role == Role.VP_WALLET) assertEquals("PRESENTED", result.walletStatus)
-            if (fixture.role == Role.VCI_WALLET) assertEquals("PASSED", result.walletStatus)
+            if (fixture.role == Role.VCI_WALLET) assertEquals(result.expectedWalletStatus, result.walletStatus)
             assertFalse(result.isAccepted(mode = full))
         }
     }
