@@ -22,7 +22,6 @@ import id.walt.wallet2.handlers.WalletIssuanceSessionRequest
 import id.walt.wallet2.handlers.WalletIssuanceAuthorizationCallback
 import id.walt.wallet2.handlers.ReceiveCredentialResult
 import id.walt.wallet2.handlers.ReceiveCredentialsResult
-import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletCredentialSelection
@@ -77,6 +76,7 @@ import kotlinx.coroutines.CancellationException
  * @param issuanceSessions In-process SDK session resolver for FAPI VCI modules
  * @param deferredTimeoutMillis Maximum polling budget for retained deferred issuance
  * @param controlPort Loopback port for the session driver and test attester
+ * @param executionMode Full plans need wallet-scoped continuations even for a single credential
  */
 class VciWalletConformanceAdapter(
     private val walletApiUrl: String = "http://127.0.0.1:7005",
@@ -90,6 +90,7 @@ class VciWalletConformanceAdapter(
     private val issuanceSessions: (suspend (String) -> WalletIssuanceSessionService)? = null,
     private val deferredTimeoutMillis: Long = ConformanceConfig.HTTP_REQUEST_TIMEOUT_MS - 5_000L,
     private val controlPort: Int = ConformanceConfig.VCI_WALLET_CONTROL_PORT,
+    private val executionMode: ConformanceExecutionMode = ConformanceExecutionMode.current,
 ) {
     init {
         require(deferredTimeoutMillis > 0) { "Deferred polling budget must be positive" }
@@ -181,6 +182,8 @@ class VciWalletConformanceAdapter(
 
         val requestBatch = call.request.queryParameters["batch"]?.toBooleanStrictOrNull()
             ?: batchHolderKeyIds.isNotEmpty()
+        val detailed = requestBatch || executionMode == ConformanceExecutionMode.FULL_PLAN ||
+            call.request.queryParameters["deferred"]?.toBooleanStrictOrNull() == true
 
         try {
             println("[VCI Adapter] Received credential offer")
@@ -202,12 +205,12 @@ class VciWalletConformanceAdapter(
                 // A reference does not expose its grants until resolved.
                 offerJson == null ->
                     if (call.request.queryParameters["grant_type"] == "authorization_code")
-                        claimCredentialAuthCode(client, offer, requestBatch)
-                    else claimCredentialPreAuth(client, offer, requestBatch)
+                        claimCredentialAuthCode(client, offer, requestBatch, detailed)
+                    else claimCredentialPreAuth(client, offer, requestBatch, detailed)
                 grants?.containsKey(PRE_AUTHORIZED_CODE_GRANT) == true ->
-                    claimCredentialPreAuth(client, offer, requestBatch)
+                    claimCredentialPreAuth(client, offer, requestBatch, detailed)
                 grants?.containsKey("authorization_code") == true ->
-                    claimCredentialAuthCode(client, offer, requestBatch)
+                    claimCredentialAuthCode(client, offer, requestBatch, detailed)
                 else -> ClaimResult.Failed("No supported grant type in offer")
             }
             when (result) {
@@ -381,9 +384,10 @@ class VciWalletConformanceAdapter(
      * The stateless REST endpoints accept a code alone. Bind the browser response to this
      * invocation's authorization request using the same parser as WalletIssuanceSessionService.
      */
-    private suspend fun claimCredentialAuthCode(client: HttpClient, offer: String, requestBatch: Boolean = batchHolderKeyIds.isNotEmpty()): ClaimResult {
+    private suspend fun claimCredentialAuthCode(
+        client: HttpClient, offer: String, requestBatch: Boolean, detailed: Boolean,
+    ): ClaimResult {
         if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult.Failed("Batch requires two configured holder keys")
-        val batchHolderKeyIds = if (requestBatch) this.batchHolderKeyIds else emptyList()
         val offerSource = buildOfferSource(offer)
 
         // 1. Endpoints the wallet needs back on the final call; authorization-url does not return them.
@@ -417,7 +421,7 @@ class VciWalletConformanceAdapter(
         }
 
         // 2. Authorization URL, PKCE verifier and state.
-        val batchSuffix = if (batchHolderKeyIds.isEmpty()) "" else "/batch"
+        val batchSuffix = if (requestBatch) "/batch" else ""
         // The released scope endpoint authorizes one configuration; the batch receive endpoint
         // then requests its explicit holder copies under that same authorization.
         val authorizationSuffix = if (useScope) "" else batchSuffix
@@ -446,7 +450,7 @@ class VciWalletConformanceAdapter(
             return ClaimResult.Failed("Authorization request does not match the resolved issuer")
         }
         val codeVerifier = authorization["codeVerifier"]?.jsonPrimitive?.contentOrNull
-        val configurationIds = if (batchHolderKeyIds.isEmpty() || useScope) {
+        val configurationIds = if (!requestBatch || useScope) {
             listOf(authorization["credentialConfigurationId"]?.jsonPrimitive?.content
                 ?: return ClaimResult.Failed("authorization-url returned no credentialConfigurationId"))
         } else authorization.getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content }
@@ -471,8 +475,10 @@ class VciWalletConformanceAdapter(
         }
 
         // 4. Everything after the redirect is the wallet's job.
-        val url = "$walletApiUrl/wallet/$walletId/credentials/receive/authorized$batchSuffix"
-        val existingDeferred = deferredHandles(client).keys
+        // The released single result has only issuer transaction IDs. The detailed endpoint
+        // accepts the same single selection and returns the wallet's own continuation ID.
+        val receiveSuffix = if (detailed) "/batch" else ""
+        val url = "$walletApiUrl/wallet/$walletId/credentials/receive/authorized$receiveSuffix"
         val response = client.post(url) {
             contentType(ContentType.Application.Json)
             setBody(
@@ -481,8 +487,8 @@ class VciWalletConformanceAdapter(
                     codeVerifier?.let { put("codeVerifier", it) }
                     put("credentialIssuer", credentialIssuer)
                     put("credentialEndpoint", credentialEndpoint)
-                    if (batchHolderKeyIds.isEmpty()) put("credentialConfigurationId", configurationIds.single())
-                    else put("credentials", batchSelections(configurationIds))
+                    if (detailed) put("credentials", selections(configurationIds, requestBatch))
+                    else put("credentialConfigurationId", configurationIds.single())
                     nonceEndpoint?.let { put("nonceEndpoint", it) }
                     put("clientId", CLIENT_ID)
                     put("redirectUri", getRedirectUri())
@@ -496,7 +502,7 @@ class VciWalletConformanceAdapter(
                 }.toString()
             )
         }
-        return finishIssuance(client, response, existingDeferred, requestBatch,
+        return finishIssuance(client, response, detailed,
             if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
     }
 
@@ -519,20 +525,21 @@ class VciWalletConformanceAdapter(
             when (name) {
                 "code", "state", "iss", "error" -> true
                 "error_description", "error_uri" -> error("Authorization error")
-                else -> ConformanceExecutionMode.current != ConformanceExecutionMode.CI
+                else -> executionMode != ConformanceExecutionMode.CI
             }
         }
         return if (response.size == fields.size) toString()
         else toString().substringBefore('?') + "?" + response.joinToString("&")
     }
 
-    private suspend fun claimCredentialPreAuth(client: HttpClient, offer: String, requestBatch: Boolean = batchHolderKeyIds.isNotEmpty()): ClaimResult {
+    private suspend fun claimCredentialPreAuth(
+        client: HttpClient, offer: String, requestBatch: Boolean, detailed: Boolean,
+    ): ClaimResult {
         if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult.Failed("Batch requires two configured holder keys")
-        val batchHolderKeyIds = if (requestBatch) this.batchHolderKeyIds else emptyList()
         return try {
             val url = "$walletApiUrl/wallet/$walletId/credentials/receive"
 
-            val configurationIds = if (!requestBatch) emptyList() else {
+            val configurationIds = if (!detailed) emptyList() else {
                 val resolved = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/resolve-offer") {
                     contentType(ContentType.Application.Json)
                     setBody(buildOfferSource(offer).toString())
@@ -543,16 +550,15 @@ class VciWalletConformanceAdapter(
             }
             val requestBody = buildJsonObject {
                 buildOfferRequest(offer).entries.forEach { (key, value) -> put(key, value) }
-                if (requestBatch) put("credentials", batchSelections(configurationIds))
+                if (detailed) put("credentials", selections(configurationIds, requestBatch))
             }
-            val existingDeferred = deferredHandles(client).keys
             val response = client.post(url) {
                 contentType(ContentType.Application.Json)
                 setBody(requestBody.toString())
             }
 
-            finishIssuance(client, response, existingDeferred, requestBatch,
-                if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
+            finishIssuance(client, response, detailed,
+                if (requestBatch) batchHolderKeyIds.size * configurationIds.size else configurationIds.size.coerceAtLeast(1))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -560,18 +566,15 @@ class VciWalletConformanceAdapter(
         }
     }
 
-    private suspend fun deferredHandles(client: HttpClient): Map<String, WalletIssuanceContinuation> {
-        val response = client.get("$walletApiUrl/wallet/$walletId/credentials/receive/deferred")
-        check(response.status == HttpStatusCode.OK) { "Cannot list retained issuance handles" }
-        return Json.decodeFromString<List<WalletIssuanceContinuation>>(response.bodyAsText()).associateBy { it.id }
-    }
+    // CredentialTargetExecutor uses each initial REST handle as its session ID. A successor
+    // can change its handle and polling interval, but must still belong to that session.
+    private data class PendingCredential(val sessionId: String, val intervalSeconds: Long)
 
     /** A released 409 carries detailed pending work. A 207 always means the wallet stopped on a failure. */
     private suspend fun finishIssuance(
         client: HttpClient,
         response: HttpResponse,
-        existingDeferred: Set<String>,
-        batch: Boolean,
+        detailed: Boolean,
         requestedCount: Int,
     ): ClaimResult {
         val conflict = response.status == HttpStatusCode.Conflict
@@ -579,16 +582,22 @@ class VciWalletConformanceAdapter(
             return ClaimResult.Failed("Issuance HTTP ${response.status.value}")
         }
         val body = response.bodyAsText()
-        val (ids, pendingCount) = if (batch || conflict) {
+        val pending = linkedMapOf<String, PendingCredential>()
+        val ids = if (detailed || conflict) {
             val result = Json.decodeFromString<ReceiveCredentialsResult>(body)
             if (result.failure != null || result.storageOutcome != null || conflict && result.deferredCredentials.isEmpty()) {
                 return ClaimResult.Failed("Incomplete issuance")
             }
-            result.credentialIds to result.deferredCredentials.size
+            for (target in result.deferredCredentials) {
+                val id = target.deferredCredentialId
+                if (id.isNullOrBlank() || id in pending) return ClaimResult.Failed("Missing or duplicate wallet continuation")
+                pending[id] = PendingCredential(id, target.intervalSeconds)
+            }
+            result.credentialIds
         } else {
             val result = Json.decodeFromString<ReceiveCredentialResult>(body)
-            require(result.deferredTransactionIds.all { (config, transaction) -> config.isNotBlank() && transaction.isNotBlank() })
-            result.credentialIds to result.deferredTransactionIds.size
+            if (result.deferredTransactionIds.isNotEmpty()) return ClaimResult.Failed("Missing wallet continuation")
+            result.credentialIds
         }
         val stored = ids.toMutableSet()
         fun completed(): ClaimResult = when {
@@ -597,21 +606,19 @@ class VciWalletConformanceAdapter(
                 ClaimResult.Failed("Invalid stored credential count")
             else -> ClaimResult.Stored(stored.size)
         }
-        if (pendingCount == 0) return completed()
-
-        val pending = deferredHandles(client).filterKeys { it !in existingDeferred }.toMutableMap()
-        if (pending.size != pendingCount) return ClaimResult.Failed("Missing or ambiguous deferred issuance")
+        if (pending.isEmpty()) return completed()
         return withTimeoutOrNull(deferredTimeoutMillis) {
             while (pending.isNotEmpty()) {
                 val (id, handle) = pending.entries.first()
-                require(id.isNotBlank())
-                val seconds = handle.intervalSeconds ?: 0L
+                val seconds = handle.intervalSeconds
                 require(seconds >= 0) { "Invalid deferred polling interval" }
                 delay(Math.multiplyExact(seconds, 1_000L))
-                val resumed = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/deferred/$id")
+                val resumed = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/deferred") {
+                    url { appendPathSegments(id, encodeSlash = true) }
+                }
                 if (resumed.status != HttpStatusCode.OK) return@withTimeoutOrNull ClaimResult.Failed("Deferred resume failed")
                 val outcome = Json.decodeFromString<WalletIssuanceOutcome>(resumed.bodyAsText())
-                require(outcome.sessionId.isNotBlank())
+                if (outcome.sessionId != handle.sessionId) return@withTimeoutOrNull ClaimResult.Failed("Unrelated deferred issuance")
                 pending.remove(id)
                 when (outcome) {
                     is WalletIssuanceOutcome.Stored -> {
@@ -623,7 +630,12 @@ class VciWalletConformanceAdapter(
                     is WalletIssuanceOutcome.Deferred -> {
                         require(outcome.credentials.isNotEmpty())
                         stored.addAll(outcome.storedCredentialIds)
-                        outcome.credentials.forEach { next -> pending[next.id] = WalletIssuanceContinuation(next) }
+                        for (next in outcome.credentials) {
+                            if (next.id.isBlank() || next.id in pending) {
+                                return@withTimeoutOrNull ClaimResult.Failed("Missing or duplicate wallet continuation")
+                            }
+                            pending[next.id] = handle.copy(intervalSeconds = next.intervalSeconds ?: handle.intervalSeconds)
+                        }
                     }
                     else -> return@withTimeoutOrNull ClaimResult.Failed("Deferred issuance did not store credentials")
                 }
@@ -744,16 +756,11 @@ class VciWalletConformanceAdapter(
         if (offerJsonObject != null) put("offerJson", offerJsonObject) else put("offerUrl", offer)
     }
 
-    private fun batchSelections(configurationIds: List<String>): JsonArray = buildJsonArray {
-        configurationIds.forEach { configurationId ->
-            add(buildJsonObject {
-                put("credentialConfigurationId", configurationId)
-                put("holderBindings", buildJsonArray {
-                    batchHolderKeyIds.forEach { keyId -> add(buildJsonObject { put("keyId", keyId) }) }
-                })
-            })
-        }
-    }
+    private fun selections(configurationIds: List<String>, batch: Boolean): JsonElement =
+        Json.encodeToJsonElement(configurationIds.map { id ->
+            if (batch) WalletCredentialSelection(id, holderBindings = batchHolderKeyIds.map { CredentialHolderBinding(keyId = it) })
+            else WalletCredentialSelection(id)
+        })
 
     private fun buildOfferRequest(offer: String, includeAuthParams: Boolean = false): JsonObject {
         val offerJsonObject = parseOfferJson(offer)

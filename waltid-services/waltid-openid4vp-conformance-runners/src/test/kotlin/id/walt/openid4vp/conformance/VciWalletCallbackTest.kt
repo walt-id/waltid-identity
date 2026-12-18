@@ -2,6 +2,8 @@ package id.walt.openid4vp.conformance
 
 import id.walt.openid4vp.conformance.adapter.VciWalletConformanceAdapter
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.wallet2.handlers.ReceiveAuthorizedCredentialsRequest
+import id.walt.wallet2.handlers.WalletCredentialSelection
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -27,6 +29,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 class VciWalletCallbackTest {
+    @Test
+    fun singleDeferredRedemptionKeepsTheAuthorizedConfigurationAndOneDefaultHolder() = runBlocking {
+        for (mode in ConformanceExecutionMode.entries) {
+            checkCallbacks(mode = mode, deferred = true, scope = mode == ConformanceExecutionMode.FULL_PLAN) { redirect ->
+                listOf(Case("$redirect?$CODE&state=saved&iss=${ISSUER.encodeURLParameter()}", accept = true))
+            }
+        }
+    }
+
     @Test
     fun issuerInitiatedScopeCallbacksRedeemOnlyTheSavedRequest() = runBlocking {
         checkCallbacks { redirect ->
@@ -89,12 +100,15 @@ class VciWalletCallbackTest {
         scope: Boolean = true,
         server: String = ISSUER,
         requireIssuer: Boolean = true,
+        mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
+        deferred: Boolean = false,
         cases: (String) -> List<Case>,
     ) {
         val adapter = VciWalletConformanceAdapter(
             walletApiUrl = "https://wallet.example",
             adapterPort = ServerSocket(0).use { it.localPort },
             walletId = "test", useScope = scope, batchHolderKeyIds = listOf("first", "second"),
+            executionMode = mode,
         )
         val redirect = adapter.getRedirectUri()
         val servers = if (server == ISSUER) "" else """"authorization_servers":["$server"],"""
@@ -119,9 +133,12 @@ class VciWalletCallbackTest {
                     headersOf(HttpHeaders.Location, "/test/continue"))
                 "/test/continue" -> return@MockEngine respond("", case.status,
                     headersOf(HttpHeaders.Location, List(if (case.duplicateLocation) 2 else 1) { case.location }))
-                "$RECEIVE/deferred" -> "[]"
                 "$RECEIVE/authorized" -> """{"credentialIds":["one"]}"""
-                "$RECEIVE/authorized/batch" -> """{"credentialIds":["one","two"]}"""
+                "$RECEIVE/authorized/batch" -> if (deferred)
+                    """{"credentialIds":[],"deferredCredentials":[{"credentialConfigurationId":"identity",
+                        "transactionId":"issuer-transaction","holderBindings":[{}],"intervalSeconds":1,"deferredCredentialId":"own"}]}"""
+                    else """{"credentialIds":["one","two"]}"""
+                "$RECEIVE/deferred/own" -> """{"type":"stored","sessionId":"own","credentialIds":["one"]}"""
                 else -> return@MockEngine respond("", HttpStatusCode.NotFound)
             }
             respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
@@ -130,15 +147,17 @@ class VciWalletCallbackTest {
             try {
                 adapter.start(backend)
                 HttpClient().use { client ->
-                    for (batch in listOf(false, true)) {
+                    for (batch in if (deferred) listOf(false) else listOf(false, true)) {
                         for ((index, scenario) in cases(redirect).withIndex()) {
                             case = scenario
                             val start = engine.requestHistory.size
                             val response = client.post(adapter.getCredentialOfferEndpoint()) {
                                 parameter("batch", batch)
+                                if (mode == ConformanceExecutionMode.CI && deferred) parameter("deferred", true)
                                 parameter("credential_offer", OFFER)
                             }
-                            scenario.checkResult(response, engine.requestHistory.drop(start), redirect, scope, batch, index)
+                            scenario.checkResult(response, engine.requestHistory.drop(start), redirect, scope, batch, index,
+                                detailed = batch || mode == ConformanceExecutionMode.FULL_PLAN || deferred, deferred = deferred)
                         }
                     }
                 }
@@ -155,6 +174,8 @@ class VciWalletCallbackTest {
         scope: Boolean,
         batch: Boolean,
         index: Int,
+        detailed: Boolean,
+        deferred: Boolean,
     ) {
         val label = "case $index, batch=$batch"
         val suffix = if (batch) "/batch" else ""
@@ -175,9 +196,15 @@ class VciWalletCallbackTest {
             return
         }
         assertEquals(HttpStatusCode.OK, response.status, label)
-        assertEquals(browser, paths.take(browser.size), label)
-        val redeemed = requests.single { it.url.encodedPath == "$RECEIVE/authorized$suffix" }
-        val body = Json.parseToJsonElement(redeemed.body.toByteArray().decodeToString()).jsonObject
+        val receive = if (detailed) "$RECEIVE/authorized/batch" else "$RECEIVE/authorized"
+        val polls = if (deferred) listOf("$RECEIVE/deferred/own") else emptyList()
+        assertEquals(browser + receive + polls, paths, label)
+        val redeemed = requests.single { it.url.encodedPath == receive }.body.toByteArray().decodeToString()
+        if (detailed && !batch) {
+            val selection = Json.decodeFromString<ReceiveAuthorizedCredentialsRequest>(redeemed)
+            assertEquals(listOf(WalletCredentialSelection("identity")), selection.credentials)
+        }
+        val body = Json.parseToJsonElement(redeemed).jsonObject
         assertEquals("CANARY+code/=", body.getValue("code").jsonPrimitive.content)
         assertEquals("verifier", body.getValue("codeVerifier").jsonPrimitive.content)
         assertEquals(redirect, body.getValue("redirectUri").jsonPrimitive.content)
