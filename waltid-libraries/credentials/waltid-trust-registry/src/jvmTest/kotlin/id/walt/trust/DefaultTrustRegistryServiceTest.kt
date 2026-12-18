@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
-class Wal1186TrustRegistryTest {
+class DefaultTrustRegistryServiceTest {
 
     @Test
     fun `resolves leaf to registry root when root is omitted from presented chain`() = runTest {
@@ -356,7 +356,7 @@ class Wal1186TrustRegistryTest {
             content = lote(chain.root),
             options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED)
         )
-        val decision = service.resolveByProviderId("https://example.org/ListOfTrustedEntities/wal-1186-root", Clock.System.now())
+        val decision = service.resolveByProviderId("https://example.org/ListOfTrustedEntities/test-root", Clock.System.now())
 
         assertTrue(result.success, result.error)
         assertEquals(AuthenticityState.UNVERIFIED, result.assurance?.authenticityState)
@@ -499,10 +499,10 @@ class Wal1186TrustRegistryTest {
 
     private fun lote(
         root: X509Certificate,
-        providers: Map<String, String?> = mapOf("WAL-1186 Root" to null),
+        providers: Map<String, String?> = mapOf("Test Root" to null),
         serviceTypes: List<String> = listOf("http://uri.etsi.org/TrstSvc/Svctype/CA/QC"),
         annexD: Boolean = false,
-        operatorName: String = "WAL-1186 Test Operator",
+        operatorName: String = "Test Operator",
     ): String = buildJsonObject {
         put("LoTE", buildJsonObject {
             put("ListAndSchemeInformation", buildJsonObject {
@@ -539,7 +539,7 @@ class Wal1186TrustRegistryTest {
                         put("TEInformationURI", buildJsonArray {
                             add(buildJsonObject {
                                 put("lang", JsonPrimitive("en"))
-                                put("uriValue", JsonPrimitive("https://example.org/ListOfTrustedEntities/wal-1186-root"))
+                                put("uriValue", JsonPrimitive("https://example.org/ListOfTrustedEntities/test-root"))
                             })
                         })
                     })
