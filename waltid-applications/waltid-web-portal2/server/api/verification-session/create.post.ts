@@ -1,5 +1,7 @@
 import { parsePaymentJson } from "~/utils/ts12Payment";
 import { createError, defineEventHandler, readRawBody } from "h3";
+import { isRecord } from "../../../utils/offerRouting";
+import { prepareWalletReturn } from "../../utils/verificationReturn";
 import { applyVerificationPolicy, walletForVerification } from "../../../utils/verificationRouting";
 import { forwardJson, httpError, readJsonObject } from "../../utils/forwardJson";
 import {
@@ -23,6 +25,12 @@ export default defineEventHandler(async (event) => {
     httpError(error);
   }
 
+  const portalSameDevice = prepared.portalSameDevice === true;
+  delete prepared.portalSameDevice;
+  const walletReturn = portalSameDevice && wallet.id !== "walt-id" &&
+    prepared.flow_type === "cross_device"
+    ? prepareWalletReturn(event, prepared)
+    : undefined;
   const forwarded = wallet.materialId
     ? injectPidMaterial(prepared, loadPidMaterial(wallet.materialId))
     : prepared;
@@ -35,6 +43,13 @@ export default defineEventHandler(async (event) => {
       statusMessage: "Verifier create failed",
       data: redactVerifierSecrets(result.body),
     });
+  }
+  if (walletReturn) {
+    const id = isRecord(result.body) && (result.body.sessionId ?? result.body.id);
+    if (id !== walletReturn.sessionId) {
+      throw createError({ statusCode: 502, statusMessage: "Verifier returned an unexpected session ID" });
+    }
+    walletReturn.setBinding();
   }
   return redactVerifierSecrets(result.body);
 });
