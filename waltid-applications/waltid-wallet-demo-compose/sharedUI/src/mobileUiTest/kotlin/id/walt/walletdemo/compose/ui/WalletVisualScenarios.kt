@@ -407,15 +407,23 @@ internal class WalletVisualScenarios(
                 configurationById = mapOf("saved" to "Identity card", "pending" to "Staff badge")) else HistoryLinks(credentialIds = listOf("saved"))).details()
         check(detail == WalletVisualFixtures.historyReview(id))
         content {
-            ReviewScaffold(header = { HistoryHeader(detail.title, nested = false, busy = false) {} }) {
+            ReviewScaffold(
+                header = { HistoryHeader(detail.title, nested = false, busy = false) {} },
+                actions = { HistoryActions(detail.reportable, active = false, busy = false, report = {}, delete = {}) },
+            ) {
                 HistoryReviewContent(detail, HistoryProvenance.Wallet, availableCopies = setOf("saved"), pending = listOf("pending"))
-                HistoryActions(detail.reportable, active = false, busy = false, report = {}, delete = {})
             }
         }
         onNodeWithText(if (issuance) "Pending issuance" else "Not shared", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("history.back").assertIsDisplayed()
-        onNodeWithTag(if (issuance) "history.card.saved" else "history.prepareReport").assertIsDisplayed()
-        onNodeWithTag("history.delete").assertIsDisplayed()
+        val inFooter = hasAnyAncestor(hasTestTag("wallet.footer"))
+        onNodeWithTag("history.delete").assert(inFooter).assertIsDisplayed()
+        if (issuance) {
+            onNodeWithTag("history.card.saved").assertIsDisplayed()
+            onNodeWithTag("history.prepareReport").assertDoesNotExist()
+        } else {
+            onNodeWithTag("history.prepareReport").assert(inFooter).assertTextEquals("Prepare signed receipt").assertIsDisplayed()
+        }
         onNodeWithText(detail.source, substring = true, useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("wallet.presentationSubmitButton").assertDoesNotExist()
         onNodeWithTag("wallet.offerAcceptButton").assertDoesNotExist()

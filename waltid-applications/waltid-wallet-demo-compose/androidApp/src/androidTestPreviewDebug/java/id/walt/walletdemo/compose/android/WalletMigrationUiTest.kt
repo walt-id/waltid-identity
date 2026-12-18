@@ -142,6 +142,7 @@ class WalletMigrationUiTest {
             if (tagged(tag).isChecked) WalletComposeE2EHelper.clickByTag(device, tag)
             assertTrue("Birth date was not withheld",
                 device.wait(Until.hasObject(By.res(tag).checkable(true).checked(false)), 5_000))
+            WalletGalleryEvidence.capture(device, "android-history-share-consent")
             tagged("wallet.presentationSubmitButton").click()
             val result = "history/result/" + request.getValue("state").jsonPrimitive.content
             val timeout = android.os.SystemClock.elapsedRealtime() + 30_000
@@ -178,6 +179,7 @@ class WalletMigrationUiTest {
             tagged("history.prepareReport").click()
             tagged("history.signedData").click()
             assertFalse(device.hasObject(By.res("history.back")))
+            assertFalse(device.hasObject(By.res("history.delete")))
             assertFalse(device.hasObject(cards))
             WalletGalleryEvidence.capture(device, "android-history-report")
             tagged("history.cancelReport").click()
@@ -199,6 +201,8 @@ class WalletMigrationUiTest {
 
             // Complete the deferred copy from a restored event without replaying issuance.
             WalletComposeE2EHelper.sendDeepLink(context, fixture("offer/mixed").getValue("credentialOffer").jsonPrimitive.content)
+            tagged("wallet.offerAcceptButton")
+            WalletGalleryEvidence.capture(device, "android-history-offer")
             tagged("wallet.offerAcceptButton").click()
             requireNotNull(WalletComposeE2EHelper.waitForResource(device, "issuance-done", 90_000)).click()
             fun requests() = fixture("counts").getValue("protocolRequests").jsonObject

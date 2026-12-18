@@ -21,7 +21,8 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let environment = [
             "E2E_WALLET_ID": walletID, "WALLET_ID": walletID,
             "WALLET_SIGNING_PROTECTION_MODE": "disabled",
-            "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": "",
+            "ATTESTATION_BASE_URL": "",
+            "TRANSACTION_DATA_PROFILES_URL": base.appendingPathComponent("transaction-data-profiles").absoluteString,
             "WALLET_TEST_HTTP_ORIGIN": "http://localhost:\(issuerPort)",
             "WALLET_MIGRATION_PROFILES": String(decoding: profiles, as: UTF8.self),
             "WALLET_HISTORY_TEST_CA_PEM": try XCTUnwrap(trust["pem"] as? String),
@@ -31,6 +32,8 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(element("wallet.transactionHistory").waitForExistence(timeout: 45))
         let offer = try await response(base, "offer/mixed")
         ui.openWalletLink(try XCTUnwrap(offer["credentialOffer"] as? String))
+        XCTAssertTrue(element("wallet.offerAcceptButton").waitForExistence(timeout: 45))
+        attachScreenshot(app, name: "Review PID and badge offer")
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
         let done = app.buttons.matching(NSPredicate(format: "label == 'Done' OR identifier == 'wallet.resultDone'")).firstMatch
         if done.waitForExistence(timeout: 12), done.isHittable { done.tap() }
@@ -68,13 +71,15 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         if childBack.isHittable { childBack.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         let report = element("history.prepareReport")
-        reach(report)
+        reach(labelled("Not shared"), above: report)
+        XCTAssertTrue(report.isHittable && element("history.delete").isHittable)
         attachScreenshot(app, name: "Requested and shared fields")
         report.tapAfterScrolling()
         let forward = element("history.shareReceipt")
         reach(forward)
         XCTAssertTrue(element("history.signedData").exists)
         XCTAssertFalse(element("history.back").exists)
+        XCTAssertFalse(element("history.delete").exists)
         XCTAssertFalse(card.exists)
         attachScreenshot(app, name: "Review signed receipt")
         forward.tapAfterScrolling()
@@ -100,9 +105,9 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         app.selectHistoryFilter("Presentation", label: "Sharing")
         XCTAssertTrue(shared.waitForExistence(timeout: 10))
         attachScreenshot(app, name: "Sharing history after filtering")
-        shared.tap()
+        shared.tapAfterScrolling()
         let delete = element("history.delete")
-        reach(delete)
+        XCTAssertTrue(delete.waitForExistence(timeout: 10), app.debugDescription)
         delete.tapAfterScrolling()
         let confirmation = app.buttons.matching(NSPredicate(
             format: "identifier == 'history.confirmDelete' OR (label == 'Delete entry' AND identifier != 'history.delete')"
@@ -168,7 +173,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let birthDate = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@", "wallet.presentationDisclosureToggle.", "birth_date"
         )).firstMatch
-        reach(birthDate)
+        reach(birthDate, above: share)
         func selected() -> Bool? {
             guard birthDate.exists, birthDate.isEnabled else { return nil }
             if let value = birthDate.value as? NSNumber { return value.boolValue }
@@ -189,6 +194,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         guard XCTWaiter.wait(for: [withheld], timeout: 10) == .completed else {
             return XCTFail("Birth date still selected: " + birthDate.description)
         }
+        attachScreenshot(app, name: "Review with birth date withheld")
         share.tap()
     }
 
@@ -204,9 +210,13 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", id)).firstMatch
     }
 
-    private func reach(_ element: XCUIElement) {
-        for _ in 0..<10 where !element.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element.isHittable, "Control unavailable: " + element.description)
+    private func reach(_ element: XCUIElement, above action: XCUIElement? = nil) {
+        // XCTest can hit part of a row while its centre is still behind the footer.
+        func visible() -> Bool {
+            element.isHittable && element.frame.maxY <= (action?.frame.minY ?? .infinity)
+        }
+        for _ in 0..<10 where !visible() { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(visible(), "Control unavailable: " + element.description)
     }
 
     private func response(_ base: URL, _ path: String) async throws -> [String: Any] {
