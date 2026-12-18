@@ -169,6 +169,21 @@ public class NfcHostApduRouter internal constructor(
         }
     }
 
+    /**
+     * Whether the reader has read the complete Handover Select for a non-NFC bearer.
+     * The host must also have sent the final APDU response before treating field loss as success.
+     */
+    public suspend fun canCompleteHandoverOnFieldLoss(): Boolean {
+        if (!processMutex.tryLock()) return false
+        return try {
+            !deactivated && selectedApplication == NfcHostApplication.ENGAGEMENT &&
+                engagement?.handoverSelectRead == true &&
+                (retrieval == null || !canSelectApplication(NfcHostApplication.RETRIEVAL))
+        } finally {
+            processMutex.unlock()
+        }
+    }
+
     /** Invalidates all in-flight callbacks and requires fresh application selection. */
     public suspend fun deactivate(reason: ProximityCloseReason = ProximityCloseReason.PEER_DISCONNECTED) {
         val firstDeactivation = deactivationMutex.withLock {

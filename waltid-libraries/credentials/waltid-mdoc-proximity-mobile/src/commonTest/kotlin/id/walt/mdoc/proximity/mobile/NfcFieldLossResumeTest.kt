@@ -50,10 +50,13 @@ class NfcFieldLossResumeTest {
 
         assertFalse(router.resumableAfterFieldLoss)
         assertFalse(router.tryResetAfterFieldLoss())
+        assertTrue(router.canCompleteHandoverOnFieldLoss())
+        router.deactivate()
+        assertFalse(router.canCompleteHandoverOnFieldLoss())
     }
 
     @Test
-    fun `field loss after the negotiated Handover Request ends the session`() = runTest {
+    fun `a negotiated handover requires the whole Handover Select before field loss is successful`() = runTest {
         val handoverSelect = handoverMessage("Hs")
         val router = NfcHostApduRouter(
             engagement = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { ByteString(handoverSelect) }),
@@ -69,6 +72,13 @@ class NfcFieldLossResumeTest {
 
         assertFalse(router.resumableAfterFieldLoss)
         assertFalse(router.tryResetAfterFieldLoss())
+        assertFalse(router.canCompleteHandoverOnFieldLoss())
+
+        assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(0, 2)))
+        assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(2, handoverSelect.size - 1)))
+        assertFalse(router.canCompleteHandoverOnFieldLoss())
+        assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(handoverSelect.size + 1, 1)))
+        assertTrue(router.canCompleteHandoverOnFieldLoss())
     }
 
     @Test
