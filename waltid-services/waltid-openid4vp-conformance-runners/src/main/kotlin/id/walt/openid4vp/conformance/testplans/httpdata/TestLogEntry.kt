@@ -54,6 +54,9 @@ data class TestLogEntry(
     val claims: JsonElement? = null,
     /** The owning suite test, distinct from the log entry's own _id. */
     val testId: String? = null,
+    /** Suite verdict recorded by AbstractTestModule on its FINISHED entry. */
+    @SerialName("testmodule_result")
+    val testModuleResult: String? = null,
 ) {
     /** An image placeholder that is still waiting to be filled. */
     val isPendingUpload: Boolean get() = upload != null && img == null && !imageNoLongerRequired
