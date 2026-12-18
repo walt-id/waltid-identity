@@ -33,6 +33,22 @@ actual object ETSITrustListInlineResolver {
         validateSignatures: Boolean,
         trustedSourceSignerCertificates: List<String>,
         publicKeyJwk: String?
+    ): Result<JsonElement> = resolveWithIssuingCa(
+        certificateChain, trustLists, expectedEntityType, expectedServiceType, allowStaleSource,
+        requireAuthenticated, validateSignatures, trustedSourceSignerCertificates, publicKeyJwk,
+    ) {}
+
+    internal actual suspend fun resolveWithIssuingCa(
+        certificateChain: List<String>,
+        trustLists: List<String>,
+        expectedEntityType: String?,
+        expectedServiceType: String?,
+        allowStaleSource: Boolean,
+        requireAuthenticated: Boolean,
+        validateSignatures: Boolean,
+        trustedSourceSignerCertificates: List<String>,
+        publicKeyJwk: String?,
+        onVerifiedCa: (String) -> Unit,
     ): Result<JsonElement> {
         // Create an ephemeral trust registry for this verification request
         val trustStore = InMemoryTrustStore()
@@ -75,6 +91,8 @@ actual object ETSITrustListInlineResolver {
                     loadedCount++
                     log.debug { "Loaded source $sourceId: ${result.entitiesLoaded} entities, ${result.servicesLoaded} services" }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 log.warn(e) { "Error loading trust list source $sourceId" }
             }
@@ -109,7 +127,11 @@ actual object ETSITrustListInlineResolver {
                 expectedServiceType = expectedServiceType
             )
         }
-        return evaluateAndBuildResult(decision, allowStaleSource, requireAuthenticated)
+        return evaluateAndBuildResult(decision, allowStaleSource, requireAuthenticated).onSuccess {
+            if (certificateChain.size == 1 && publicKeyJwk == null) {
+                decision.evidence.singleOrNull { it.type == "DIRECT_ISSUING_CA" }?.value?.let(onVerifiedCa)
+            }
+        }
     }
     
     private fun isUrl(source: String): Boolean {
