@@ -366,10 +366,11 @@ class DefaultTrustRegistryService(
      * write, in the same [TrustStore.replaceSourceDataIf], so a concurrent refresh cannot slip in between.
      *
      * With [skipUnchanged], content identical to what the stored source was loaded from, from the same URL and
-     * admitted under the same acceptance policy and trusted signer certificates, is neither parsed nor stored again,
-     * and the result is [RefreshResult.unchanged]. Any difference, or a source stored before these were recorded, is
-     * admitted again. Leave it off to re-parse anyway, for example after an upgrade that changes what parsing
-     * extracts.
+     * admitted under the same acceptance policy, trusted signer certificates and [LOADER_VERSION], is not stored again,
+     * and the result is [RefreshResult.unchanged]. It is still parsed and admitted at the current time, as any load
+     * is: admission depends on the time, through the validity of the signer's certificates, so a list whose signer
+     * expired since it was stored fails as a load would, and the stored list stays. Any difference, or a source
+     * stored before these were recorded, is stored again.
      *
      * A caller that read the stored source to decide on the refresh passes it as [replacing]: the refresh then stores
      * nothing, with [SourceLoadErrorCode.SOURCE_CHANGED], when the stored source is no longer that one, for example
@@ -404,22 +405,9 @@ class DefaultTrustRegistryService(
         options: SourceLoadOptions,
         skipUnchanged: Boolean,
         replacing: TrustSource? = null
-    ): RefreshResult {
-        if (skipUnchanged) {
-            val stored = store.getSource(sourceId)
-            if (stored != null && stored.sourceUrl == url &&
-                stored.metadata[CONTENT_SHA256_METADATA_KEY] == contentSha256(content) &&
-                stored.metadata[ADMISSION_SHA256_METADATA_KEY] == admissionSha256(options)
-            ) {
-                if (replacing != null && !isSameRevision(stored, replacing)) return sourceChanged(sourceId)
-                log.info { "Trust source $sourceId is unchanged at ${SourceUrlRedaction.describe(url)}" }
-                // The same bytes from the same URL, admitted under the same options: as good a registration as a load.
-                registerSource(sourceId, url, stored.sourceFamily, options)
-                return RefreshResult(sourceId = sourceId, success = true, assurance = stored.assurance, unchanged = true)
-            }
-        }
-        return loadSourceFromContentInternal(sourceId, content, options, refreshUrl = url, refresh = RefreshCondition(replacing))
-    }
+    ): RefreshResult = loadSourceFromContentInternal(
+        sourceId, content, options, refreshUrl = url, refresh = RefreshCondition(replacing, skipUnchanged)
+    )
 
     override suspend fun loadSourceFromContent(
         sourceId: String,
@@ -659,13 +647,33 @@ class DefaultTrustRegistryService(
             )
         }
 
+        val contentHash = contentSha256(content)
+        val admissionHash = admissionSha256(options)
+
+        // Admitted just now, so only the write is saved: the same bytes from the same URL, admitted under the same
+        // options and loader version, would store what is stored.
+        if (refresh != null && refresh.skipUnchanged && refreshUrl != null) {
+            val stored = store.getSource(sourceId)
+            if (stored != null && stored.sourceUrl == refreshUrl &&
+                stored.metadata[CONTENT_SHA256_METADATA_KEY] == contentHash &&
+                stored.metadata[ADMISSION_SHA256_METADATA_KEY] == admissionHash
+            ) {
+                if (refresh.replacing != null && !isSameRevision(stored, refresh.replacing)) {
+                    return sourceChanged(sourceId, finalAssurance)
+                }
+                log.info { "Trust source $sourceId is unchanged at ${SourceUrlRedaction.describe(refreshUrl)}" }
+                registerSource(sourceId, refreshUrl, stored.sourceFamily, options)
+                return RefreshResult(sourceId = sourceId, success = true, assurance = stored.assurance, unchanged = true)
+            }
+        }
+
         val freshness = evaluateFreshness(parsed.source, now())
         val sourceWithFreshness = parsed.source.copy(
             assurance = finalAssurance,
             freshnessState = freshness,
             metadata = parsed.source.metadata +
-                (CONTENT_SHA256_METADATA_KEY to contentSha256(content)) +
-                (ADMISSION_SHA256_METADATA_KEY to admissionSha256(options))
+                (CONTENT_SHA256_METADATA_KEY to contentHash) +
+                (ADMISSION_SHA256_METADATA_KEY to admissionHash)
         )
         // The subject key comes from the certificate itself, replacing whatever a parser or the list put there.
         val identities = parsed.identities.map { identity ->
@@ -706,8 +714,11 @@ class DefaultTrustRegistryService(
         )
     }
 
-    /** What a refresh requires of the source stored when it writes. */
-    private data class RefreshCondition(val replacing: TrustSource?) {
+    /**
+     * What a refresh requires of the source stored when it writes, and whether it may leave an unchanged list as
+     * stored.
+     */
+    private data class RefreshCondition(val replacing: TrustSource?, val skipUnchanged: Boolean = false) {
         /** Why [candidate] must not replace [stored], or null when it may. */
         fun refusal(candidate: TrustSource, stored: TrustSource?, assurance: SourceAssurance): RefreshResult? = when {
             replacing != null && (stored == null || !isSameRevision(stored, replacing)) ->
@@ -985,14 +996,17 @@ class DefaultTrustRegistryService(
     private fun contentSha256(content: String): String = HashUtils.sha256Hex(content.encodeToByteArray())
 
     /**
-     * SHA-256 (hex) of what admitted a list besides its content: the acceptance policy and the trusted signer
-     * certificates, each by its SHA-256 and in sorted order, so that listing them differently is not a change.
+     * SHA-256 (hex) of what admitted a list and shaped what was stored, besides its content: the [LOADER_VERSION], the
+     * acceptance policy and the trusted signer certificates, each by its SHA-256 and in sorted order, so that listing
+     * them differently is not a change.
      */
     private fun admissionSha256(options: SourceLoadOptions): String {
         val signers = options.trustedSignerCertificates
             .map { computeCertificateSha256(it) ?: contentSha256(it.trim()) }
             .sorted()
-        return contentSha256("policy=${options.acceptancePolicy.name};signers=${signers.joinToString(",")}")
+        return contentSha256(
+            "loader=$LOADER_VERSION;policy=${options.acceptancePolicy.name};signers=${signers.joinToString(",")}"
+        )
     }
 
     companion object {
@@ -1004,6 +1018,13 @@ class DefaultTrustRegistryService(
          * the source was admitted under. An unchanged refresh reuses a load only when this matches too.
          */
         const val ADMISSION_SHA256_METADATA_KEY = "admissionSha256"
+
+        /**
+         * Raise it whenever parsing or admission changes what a load stores, for example a parser fix or a stricter
+         * check: [ADMISSION_SHA256_METADATA_KEY] includes it, so every stored list is stored again at its next
+         * refresh, even when its content did not change.
+         */
+        const val LOADER_VERSION = 1
 
         /**
          * Whether [stored] is still the load [expected] was read from: the same URL, content, admission settings and

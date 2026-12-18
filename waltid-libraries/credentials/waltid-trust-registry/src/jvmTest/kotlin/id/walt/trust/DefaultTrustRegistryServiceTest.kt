@@ -278,6 +278,41 @@ class DefaultTrustRegistryServiceTest {
 
     @Test
     @ResourceLock(Resources.GLOBAL)
+    fun `an unchanged list whose signer certificate expired since it was stored is refused, not skipped`() = runBlocking {
+        val signer = TestCertificates.createChain("Expiring Source Signer", leafNotAfter = java.time.Instant.now().minusSeconds(1))
+        val expired = compactJws(lote(signer.root), signer.leaf, signer.leafKeyPair.private)
+        val options = SourceLoadOptions(
+            acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED,
+            trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root))
+        )
+        withTrustListServer(expired, "application/jwt") { url ->
+            val store = InMemoryTrustStore()
+            val service = DefaultTrustRegistryService(store)
+            // The same list as stored while its signer was still valid: same URL, bytes and admission settings. The
+            // admission settings come from a list the root signs itself, loaded under the same options.
+            val probe = service.loadSourceFromContent(
+                "probe", compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private), null, options
+            )
+            assertTrue(probe.success, probe.error)
+            val admittedEarlier = assertNotNull(store.getSource("probe")).copy(
+                sourceId = "pid",
+                sourceUrl = url,
+                displayName = "admitted while its signer was valid",
+                metadata = store.getSource("probe")!!.metadata +
+                    (DefaultTrustRegistryService.CONTENT_SHA256_METADATA_KEY to HashUtils.sha256Hex(expired.encodeToByteArray()))
+            )
+            store.replaceSourceData(admittedEarlier, emptyList(), emptyList(), emptyList())
+
+            val refresh = service.refreshSourceFromUrl("pid", url, options, skipUnchanged = true)
+
+            assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, refresh.errorCode, "the expired signer is checked again: $refresh")
+            assertTrue(!refresh.success && !refresh.unchanged, "$refresh")
+            assertEquals(admittedEarlier, store.getSource("pid"), "the stored list stays")
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
     fun `allow unsigned never falls back to the payload of a tampered JWS`() = runBlocking {
         val signer = TestCertificates.createChain("URL Source Signer")
         val signed = compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private)
