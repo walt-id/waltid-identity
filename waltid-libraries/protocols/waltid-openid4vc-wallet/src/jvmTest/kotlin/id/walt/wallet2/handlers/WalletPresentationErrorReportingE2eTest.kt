@@ -137,6 +137,11 @@ class WalletPresentationErrorReportingE2eTest {
                 buildJsonObject { put("response_type", "vp_token"); put("nonce", "nonce") } to "invalid_request",
                 buildJsonObject { put("response_type", "vp_token"); put("nonce", "nonce"); put("scope", "unknown") } to "invalid_scope",
                 buildJsonObject { put("response_type", "code"); put("nonce", "nonce") } to "unsupported_response_type",
+                buildJsonObject {
+                    put("response_type", "vp_token")
+                    put("nonce", "nonce")
+                    put("redirect_uri", "http://127.0.0.1:${server.address.port}/competing")
+                } to "invalid_request",
             )
             for (signed in listOf(false, true)) {
                 for ((parameters, expectedCode) in cases) {
@@ -172,6 +177,17 @@ class WalletPresentationErrorReportingE2eTest {
                         assertIs<ResolvedAuthorizationRequest.Plain>(invalid.resolvedAuthorizationRequest)
                     }
                     assertEquals(expectedCode, invalid.error.code.code)
+                    val hasCompetingRedirect = "redirect_uri" in parameters
+                    if (hasCompetingRedirect) {
+                        assertTrue(invalid.error.message.contains("redirect_uri"))
+                        val failure = assertFailsWith<IllegalStateException> {
+                            WalletPresentationHandler.sendAuthorizationResponse(
+                                wallet, SendAuthorizationResponseRequest(url, vpToken = "{}"),
+                                clientIdTrustConfiguration = trust,
+                            )
+                        }
+                        assertTrue(failure.message.orEmpty().contains("redirect_uri"))
+                    }
                     assertEquals(before, posts.size, "Preview must not report errors before consent")
                     val result = WalletPresentationHandler.rejectPresentation(wallet, RejectPresentationRequest(invalid.handle))
                     assertEquals(true, result.transmissionSuccess)
@@ -181,6 +197,15 @@ class WalletPresentationErrorReportingE2eTest {
                     assertEquals("session-$signed-$expectedCode", form["state"])
                     assertEquals(null, form["error_description"])
                     assertEquals(null, form["vp_token"])
+                    if (hasCompetingRedirect) {
+                        val stateless = WalletPresentationHandler.rejectPresentationByRequestUrl(
+                            RejectPresentationByRequestUrlRequest(url, errorCode = "access_denied", errorDescription = "ignored"),
+                            clientIdTrustConfiguration = trust,
+                        )
+                        assertEquals(true, stateless.transmissionSuccess)
+                        val expected = "error=invalid_request&state=session-$signed-$expectedCode"
+                        assertEquals(listOf(expected, expected), posts.drop(before))
+                    }
                 }
             }
         } finally {

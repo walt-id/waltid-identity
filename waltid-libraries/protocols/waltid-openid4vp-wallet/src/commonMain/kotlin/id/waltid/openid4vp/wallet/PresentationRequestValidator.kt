@@ -84,6 +84,12 @@ object PresentationRequestValidator {
             return PresentationRequestValidationResult.Invalid(error)
         }
 
+        if (transport == PresentationValidationTransport.Http && request.hasForbiddenDirectPostRedirect()) {
+            return invalid(
+                WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
+                "redirect_uri must not be present with response_mode=${request.responseMode}",
+            )
+        }
         if (request.nonce.isNullOrBlank()) {
             return invalid(
                 WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
@@ -209,6 +215,16 @@ object PresentationRequestValidator {
         require(resolvedRequest.client.responseDestinationAuthenticated) {
             "An Authorization Request must bind its response destination before an error response can be sent safely"
         }
+        val request = resolvedRequest.authorizationRequest
+        if (request.hasForbiddenDirectPostRedirect()) {
+            val responseUri = request.responseUri
+            require(responseUri == resolvedRequest.client.boundResponseDestination) {
+                "Authorization Request response_uri differs from the authenticated destination"
+            }
+            require(responseUri != null && responseUri.isHttpCallbackUri()) {
+                "response_uri must be an absolute HTTP(S) URL without a fragment"
+            }
+        }
     }
 
     /** Applies the same safety gate while retaining an already established protocol error. */
@@ -248,9 +264,6 @@ object PresentationRequestValidator {
             -> {
                 require(!request.responseUri.isNullOrBlank()) {
                     "Authorization Request response_uri is required; an error response cannot be sent safely"
-                }
-                require(request.redirectUri == null) {
-                    "redirect_uri must not be present with response_mode=${request.responseMode}"
                 }
             }
 

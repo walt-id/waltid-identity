@@ -683,6 +683,27 @@ class PresentationRequestValidatorTest {
     }
 
     @Test
+    fun malformedDirectPostCannotReportToAChangedOrNonHttpResponseUri() {
+        val malformed = request(redirectUri = "https://verifier.example/competing")
+        val verified = ResolvedAuthorizationRequest.UnsignedRequestObject(malformed, requestObject = "request")
+        val changed = verified.copy(authorizationRequest = malformed.copy(responseUri = "https://other.example/response"))
+        val nonHttp = ResolvedAuthorizationRequest.UnsignedRequestObject(
+            malformed.copy(responseUri = "org.example.wallet:/response"),
+            requestObject = "request",
+        )
+        for ((request, expected) in listOf(
+            changed to "differs from the authenticated destination",
+            nonHttp to "must be an absolute HTTP(S) URL",
+        )) {
+            val failure = assertFailsWith<UnsafePresentationErrorResponseException> {
+                validate(request.authorizationRequest, resolvedRequest = request)
+            }
+            assertEquals(WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST, failure.error.code)
+            assertTrue(failure.responseSafetyFailure.message.orEmpty().contains(expected))
+        }
+    }
+
+    @Test
     fun credentialAvailabilityErrorIsRetainedWhenReportingIsUnsafe() {
         val error = requireNotNull(PresentationRequestValidator.validateCredentialAvailability(
             query = requireNotNull(request().dcqlQuery), availableCredentialQueryIds = emptySet(),

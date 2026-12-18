@@ -15,11 +15,18 @@ private val invalidEscape = Regex("%(?![0-9A-Fa-f]{2})")
 // stand in for the callback during client authentication.
 internal fun AuthorizationRequest.httpDestination(): String? {
     val mode = walletResponseMode()
-    if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES || mode in OpenID4VPResponseMode.DC_API_RESPONSES) {
-        return responseUri ?: redirectUri
-    }
+    if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) return responseUri
+    if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) return responseUri ?: redirectUri
     return unambiguousRedirectUri()
 }
+
+internal fun AuthorizationRequest.hasForbiddenDirectPostRedirect(): Boolean =
+    responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES && redirectUri != null
+
+internal fun String?.isDirectPostModeValue(): Boolean = this == "direct_post" || this == "direct_post.jwt"
+
+internal fun String.isHttpCallbackUri(): Boolean =
+    substringBefore(':').lowercase() in setOf("http", "https") && isCallbackUri()
 
 private fun AuthorizationRequest.unambiguousRedirectUri(): String? {
     require(responseUri == null || redirectUri == null) { "A redirect response cannot also specify response_uri" }
