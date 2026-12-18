@@ -6,6 +6,11 @@ import org.xml.sax.InputSource
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
+/** Keep the root used for dispatch and parsing tied to the original input for signature verification. */
+internal class TrustListXml(val content: String) {
+    val root: Element = SecureXmlParser.parseXml(content).documentElement
+}
+
 /**
  * Secure XML parsing utilities with XXE protection.
  *
