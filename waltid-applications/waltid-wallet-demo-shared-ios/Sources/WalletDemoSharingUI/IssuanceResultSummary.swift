@@ -26,7 +26,7 @@ public struct IssuanceResultSummary {
 
 extension DeferredCredential {
     public var canResume: Bool {
-        status != .remoteOutcomeUncertain && status != .storageOutcomeUncertain
+        status == .awaitingIssuer || status == .awaitingLocalSave
     }
 }
 
@@ -73,7 +73,11 @@ extension IssuanceOutcome {
                 let retained = latest?.first { live in
                     live.id == item.id && (owner == nil || live.retention?.sessionID == nil || live.retention?.sessionID == owner)
                 }
-                var status = retained?.status ?? item.status
+                // Keep the ID for refresh. A result alone cannot authorize another collection.
+                var status = retained?.status ?? .unresolved
+                if status == .unresolved, item.status == .remoteOutcomeUncertain || item.status == .storageOutcomeUncertain {
+                    status = item.status
+                }
                 if status == .unresolved, item.id == resumingID, case let .failed(_, error, _, _) = self {
                     if error.code == .remoteOutcomeUncertain { status = .remoteOutcomeUncertain }
                     if error.code == .storageOutcomeUncertain { status = .storageOutcomeUncertain }

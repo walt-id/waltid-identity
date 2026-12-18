@@ -24,6 +24,7 @@ data class WalletDemoIssuanceSession(
     val id: String,
     val grant: WalletDemoIssuanceGrant,
     val preview: WalletDemoOfferPreview,
+    val registeredRedirectUri: String? = null,
 )
 
 data class WalletDemoIssuanceReview(
@@ -34,6 +35,7 @@ data class WalletDemoIssuanceReview(
 data class WalletDemoIssuanceAuthorization(
     val id: String,
     val url: String,
+    val state: String? = null,
 )
 
 data class WalletDemoDeferredCredential(
@@ -51,7 +53,7 @@ data class WalletDemoDeferredCredential(
 enum class WalletDemoContinuationStatus {
     Unresolved, Unavailable, AwaitingIssuer, AwaitingLocalSave, RemoteOutcomeUncertain, StorageOutcomeUncertain;
 
-    val canResume: Boolean get() = this != Unavailable && this != RemoteOutcomeUncertain && this != StorageOutcomeUncertain
+    val canResume: Boolean get() = this == AwaitingIssuer || this == AwaitingLocalSave
 }
 
 fun WalletDemoDeferredCredential.credentialDisplay(preferredLocales: List<String> = platformPreferredLocales()): WalletDemoMetadataDisplay? =
@@ -79,8 +81,14 @@ data class WalletDemoIssuanceReceipt(
 
 sealed interface WalletDemoIssuanceRetry {
     val sessionId: String
-    data class Offer(override val sessionId: String) : WalletDemoIssuanceRetry
+    data class Offer(override val sessionId: String, val registeredRedirectUri: String? = null) : WalletDemoIssuanceRetry
     data class Signing(override val sessionId: String, val targets: List<String> = emptyList()) : WalletDemoIssuanceRetry
+}
+
+/** Preserve the registration when restoring an offer. The next approval starts a new authorization. */
+internal fun WalletDemoIssuanceOutcome.withBrowserRegistration(redirectUri: String?): WalletDemoIssuanceOutcome {
+    val offer = (this as? WalletDemoIssuanceOutcome.Failed)?.retry as? WalletDemoIssuanceRetry.Offer ?: return this
+    return if (redirectUri == null) this else copy(retry = offer.copy(registeredRedirectUri = redirectUri))
 }
 
 sealed interface WalletDemoIssuanceOutcome {
@@ -182,19 +190,24 @@ fun WalletDemoIssuanceOutcome.withContinuations(
     fun updated(items: List<WalletDemoDeferredCredential>): List<WalletDemoDeferredCredential> {
         val expected = (earlier + listOfNotNull(resuming) + items).associateBy { it.id }
         return expected.values.filterNot { it.id in evidence.completed }.map { item ->
-            val owner = item.sessionId ?: resuming?.sessionId ?: signingReview?.retry?.sessionId
+            val owner = resuming?.takeIf { it.id == item.id }?.sessionId ?: item.sessionId ?: signingReview?.retry?.sessionId
             val retained = byId[item.id]?.takeIf { owner == null || it.sessionId == null || owner == it.sessionId }
             val uncertain = if (item.id == resuming?.id) when ((this as? WalletDemoIssuanceOutcome.Failed)?.kind) {
                 WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain -> WalletDemoContinuationStatus.RemoteOutcomeUncertain
                 WalletDemoIssuanceFailureKind.StorageOutcomeUncertain -> WalletDemoContinuationStatus.StorageOutcomeUncertain
                 else -> null
             } else null
-            val missing = retained == null && items.none { it.id == item.id }
+            // The result identifies pending work. Only a current listing can authorize another attempt.
+            val fallback = when {
+                item.status == WalletDemoContinuationStatus.RemoteOutcomeUncertain ||
+                    item.status == WalletDemoContinuationStatus.StorageOutcomeUncertain -> item.status
+                items.none { it.id == item.id } -> WalletDemoContinuationStatus.Unavailable
+                else -> WalletDemoContinuationStatus.Unresolved
+            }
             item.copy(
-                status = uncertain ?: retained?.status?.takeUnless { it == WalletDemoContinuationStatus.Unresolved }
-                    ?: if (missing) WalletDemoContinuationStatus.Unavailable else item.status,
+                status = retained?.status?.takeUnless { it == WalletDemoContinuationStatus.Unresolved } ?: uncertain ?: fallback,
                 displayMetadataJson = retained?.displayMetadataJson ?: item.displayMetadataJson,
-                sessionId = retained?.sessionId ?: item.sessionId ?: resuming?.sessionId,
+                sessionId = retained?.sessionId ?: owner,
                 persisted = retained?.persisted ?: item.persisted,
             )
         }

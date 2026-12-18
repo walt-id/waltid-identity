@@ -250,6 +250,23 @@ class DigitalCredentialCreateModelTest {
         assertEquals(0, client.cancels)
     }
 
+    @Test fun aReportedDeliveryNeedsLiveConfirmationFromItsOwnSession() = runTest(dispatcher) {
+        val client = Client()
+        val reported = WalletDemoDeferredCredential("pending", "mdl", 5, status = WalletDemoContinuationStatus.AwaitingIssuer,
+            sessionId = "issuance-session")
+        client.outcome = WalletDemoIssuanceOutcome.Deferred(emptyList(), listOf(reported))
+        client.pending = listOf(reported.copy(sessionId = "another"))
+        val model = model(client)
+        model.start(false); runCurrent()
+        model.accept(null, emptyMap()); runCurrent()
+        model.resume(reported.id); runCurrent()
+        val receipt = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
+        assertEquals(setOf(reported.id), receipt.receipt.pendingIds)
+        assertFalse(receipt.pending.single().status.canResume)
+        assertEquals(0, client.resumes)
+        model.done(); store.clear(); runCurrent()
+    }
+
     @Test fun refreshDoesNotRepeatIssuanceAndUncertainWorkCannotBeResumed() = runTest(dispatcher) {
         val client = Client()
         val pending = WalletDemoDeferredCredential("pending", "mdl", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)

@@ -320,7 +320,7 @@ internal class SdkDemoWallet(
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
         wallet.reviewedOffer<IssuanceSession.AuthorizationCode>(sessionId)
             .beginAuthorization(IssuanceClientRegistration("eudiw-abca", redirectUri), credentials.toIssuanceSelections())
-            .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url) }
+            .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url, pending.request.state) }
 
     override suspend fun pendingReview(retry: WalletDemoIssuanceRetry): WalletDemoIssuanceReview? {
         val id = IssuanceSessionId(retry.sessionId)

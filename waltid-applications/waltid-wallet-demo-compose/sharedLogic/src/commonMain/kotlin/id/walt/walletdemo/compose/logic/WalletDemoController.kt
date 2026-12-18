@@ -1352,7 +1352,7 @@ class WalletDemoController(
                         completeIssuanceOutcome(ready, request, outcome)
                     }
                     WalletDemoIssuanceGrant.AuthorizationCode -> {
-                        val authorization = wallet.beginAuthorizationIssuance(session.id, issuanceRedirectUri, selections)
+                        val authorization = wallet.beginAuthorizationIssuance(session.id, session.registeredRedirectUri ?: issuanceRedirectUri, selections)
                         currentCoroutineContext().ensureActive()
                         val waiting = ActiveIssuance.AwaitingBrowserReturn(session, authorization.id)
                         if (!isCurrent(request) || !issuanceSession.compareAndSet(active, waiting)) return@launch
@@ -1802,7 +1802,8 @@ class WalletDemoController(
             issuanceSession.compareAndSet(active, null)
             showMissingIssuanceReview(request, outcome, retry = false)
         }
-        return review
+        val redirect = (retry as? WalletDemoIssuanceRetry.Offer)?.registeredRedirectUri ?: return review
+        return review?.copy(session = review.session.copy(registeredRedirectUri = redirect))
     }
 
     private fun showMissingIssuanceReview(
@@ -1884,7 +1885,7 @@ class WalletDemoController(
     }
 
     /** The provider consumed the callback exactly once. Restore review from the returned session, never the URI. */
-    suspend fun showRecoveredIssuance(outcome: WalletDemoIssuanceOutcome) = withContext(dispatcher) {
+    suspend fun showRecoveredIssuance(outcome: WalletDemoIssuanceOutcome, redirectUri: String? = null) = withContext(dispatcher) {
         val current = state.first {
             it.auth == WalletAuthState.Unlocked && it.session is WalletSessionState.Ready &&
                 !it.isBusy && it.offerPreview == null && it.presentationReview == null && issuanceSession.value == null
@@ -1896,7 +1897,7 @@ class WalletDemoController(
             issuanceSession.compareAndSet(submitted, null)
             return@withContext
         }
-        completeIssuanceOutcome(current.session as WalletSessionState.Ready, request, outcome)
+        completeIssuanceOutcome(current.session as WalletSessionState.Ready, request, outcome.withBrowserRegistration(redirectUri))
     }
 
     fun authorizationRequestOpened() { _state.update { it.copy(authorizationRequestUrl = null) } }

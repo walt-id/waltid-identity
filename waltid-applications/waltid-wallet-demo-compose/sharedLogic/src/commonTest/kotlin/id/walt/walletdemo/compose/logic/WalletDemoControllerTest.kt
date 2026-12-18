@@ -2576,7 +2576,7 @@ class WalletDemoControllerTest {
 
     @Test
     fun closingExternalSigningReviewPreservesTheEarlierDeliveryForPolling() = runTest {
-        val pending = WalletDemoDeferredCredential("earlier", "first", 5)
+        val pending = WalletDemoDeferredCredential("earlier", "first", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)
         val wallet = FakeDemoWallet(pendingCredentials = listOf(pending),
             preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", deferredCredentials = listOf(pending),
                 retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("second"))),
@@ -2622,7 +2622,7 @@ class WalletDemoControllerTest {
 
     @Test
     fun lockingDuringTheSigningStatusReadPreservesTheEarlierDelivery() = runTest {
-        val pending = WalletDemoDeferredCredential("earlier", "first", 5)
+        val pending = WalletDemoDeferredCredential("earlier", "first", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)
         val wallet = FakeDemoWallet(preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed",
             deferredCredentials = listOf(pending), retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("second"))),
             deferredOutcome = WalletDemoIssuanceOutcome.Stored(listOf(sampleCredential.id)))
@@ -2983,6 +2983,34 @@ class WalletDemoControllerTest {
         assertEquals("openid://authorization", controller.state.value.authorizationRequestUrl)
         assertEquals(listOf("previous-authorization"), wallet.completedAuthorizationIds)
         assertEquals(0, wallet.signingApprovals)
+    }
+
+    @Test
+    fun recoveredProviderOfferKeepsRegistrationThroughRefreshAndWaitsForReapproval() = runTest {
+        val wallet = FakeDemoWallet(issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
+            authorizationOutcome = WalletDemoIssuanceOutcome.Stored(listOf(sampleCredential.id)),
+            credentials = listOf(sampleCredential), reviewState = IssuanceReviewState.Accepted)
+        val controller = unlockedControllerWith(wallet, this)
+        val redirect = "walt-wallet-create://authorize"
+        wallet.signingReadFails = true
+        launch {
+            controller.showRecoveredIssuance(WalletDemoIssuanceOutcome.Failed("Token signing dismissed",
+                retry = WalletDemoIssuanceRetry.Offer("issuance-session")), redirect)
+        }
+        runCurrent()
+        wallet.signingReadFails = false
+        controller.refreshIssuanceStatus()
+        runCurrent()
+        assertTrue(controller.state.value.acceptOfferEnabled)
+        assertTrue(wallet.browserRedirects.isEmpty())
+        controller.acceptOffer()
+        runCurrent()
+        assertEquals(listOf(redirect), wallet.browserRedirects)
+        assertTrue(wallet.completedAuthorizationIds.isEmpty())
+        controller.openResolvedLink("$redirect?code=fresh&state=fresh", WalletLinkKind.AuthorizationCallback)
+        runCurrent()
+        assertEquals(listOf("browser-authorization"), wallet.completedAuthorizationIds)
+        assertTrue(controller.state.value.receiveCompleted)
     }
 
     @Test
@@ -3364,8 +3392,10 @@ class WalletDemoControllerTest {
             id = "deferred-1",
             credentialConfigurationId = "ExampleCredential",
             intervalSeconds = 5,
+            status = WalletDemoContinuationStatus.AwaitingIssuer,
         )
         val wallet = FakeDemoWallet(
+            pendingCredentials = listOf(deferredCredential),
             preAuthorizedOutcome = WalletDemoIssuanceOutcome.Deferred(
                 storedCredentialIds = emptyList(),
                 credentials = listOf(deferredCredential),
@@ -3487,8 +3517,26 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun receiptRequiresALiveMatchingDeliveryBeforeResume() {
+        val raw = WalletDemoDeferredCredential("delivery", "pid", 5, status = WalletDemoContinuationStatus.AwaitingIssuer,
+            sessionId = "owner", persisted = false)
+        val outcome = WalletDemoIssuanceOutcome.Deferred(emptyList(), listOf(raw))
+        fun checked(latest: List<WalletDemoDeferredCredential>?) =
+            assertIs<WalletDemoIssuanceOutcome.Deferred>(outcome.withContinuations(latest)).credentials.single()
+        for (latest in listOf(null, emptyList(), listOf(raw.copy(sessionId = "other")),
+            listOf(raw.copy(status = WalletDemoContinuationStatus.Unresolved)))) {
+            val item = checked(latest)
+            assertFalse(item.status.canResume)
+            assertEquals(raw.copy(status = WalletDemoContinuationStatus.Unresolved), item)
+        }
+        for (status in listOf(WalletDemoContinuationStatus.AwaitingLocalSave, WalletDemoContinuationStatus.AwaitingIssuer)) {
+            assertTrue(checked(listOf(raw.copy(status = status))).status.canResume)
+        }
+    }
+
+    @Test
     fun failedDeliveryLookupSurvivesFailedListingAndLocalRefresh() = runTest {
-        val pending = WalletDemoDeferredCredential("live", "pid", 0, sessionId = "issuance-session", persisted = false)
+        val pending = WalletDemoDeferredCredential("live", "pid", 0, status = WalletDemoContinuationStatus.AwaitingIssuer, sessionId = "issuance-session", persisted = false)
         val wallet = FakeDemoWallet(pendingCredentials = listOf(pending), deferredOutcome =
             WalletDemoIssuanceOutcome.Failed("Storage unavailable", kind = WalletDemoIssuanceFailureKind.Storage))
         val controller = unlockedControllerWith(wallet, this)
@@ -3526,7 +3574,7 @@ class WalletDemoControllerTest {
 
     @Test
     fun failedStatusReadPreservesUncertainOutcomeAndDoesNotEnableASecondResume() = runTest {
-        val pending = WalletDemoDeferredCredential("pending", "pid", null)
+        val pending = WalletDemoDeferredCredential("pending", "pid", null, status = WalletDemoContinuationStatus.AwaitingIssuer)
         val wallet = FakeDemoWallet(pendingCredentials = listOf(pending),
             deferredOutcome = WalletDemoIssuanceOutcome.Failed("Response lost", deferredCredentials = listOf(pending),
                 kind = WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain))
@@ -3543,7 +3591,7 @@ class WalletDemoControllerTest {
 
     @Test
     fun deferredFailureReplacesHandleWithLatestIntervalAndPreservesStoredProgress() = runTest {
-        val pending = WalletDemoDeferredCredential("pending", "pid", 5)
+        val pending = WalletDemoDeferredCredential("pending", "pid", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)
         val updated = pending.copy(intervalSeconds = 15)
         val wallet = FakeDemoWallet(
             pendingCredentials = listOf(pending),
@@ -3568,7 +3616,7 @@ class WalletDemoControllerTest {
 
     @Test
     fun mixedDeferredResumeRefreshesSavedCredentialsAndReportsPendingTargets() = runTest {
-        val pending = WalletDemoDeferredCredential("pending", "pid", 5)
+        val pending = WalletDemoDeferredCredential("pending", "pid", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)
         val updated = pending.copy(intervalSeconds = 15)
         val wallet = FakeDemoWallet(pendingCredentials = listOf(pending),
             deferredOutcome = WalletDemoIssuanceOutcome.Deferred(listOf("cred-1"), listOf(updated)))
@@ -3585,7 +3633,7 @@ class WalletDemoControllerTest {
 
     @Test
     fun deferredPollingIsSingleFlightAndItsLateResultCannotReplaceANewReceiveFlow() = runTest {
-        val pending = WalletDemoDeferredCredential("pending", "pid", 5)
+        val pending = WalletDemoDeferredCredential("pending", "pid", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)
         val gate = CompletableDeferred<Unit>()
         val wallet = FakeDemoWallet(
             pendingCredentials = listOf(pending),
@@ -4868,8 +4916,8 @@ class WalletDemoControllerTest {
 
     @Test
     fun resumedBatchCannotCompleteWithOnlySomeConfirmedDetails() = runTest {
-        val pending = WalletDemoDeferredCredential("pending", "ExampleCredential", null)
-        val wallet = FakeDemoWallet(credentials = listOf(sampleCredential),
+        val pending = WalletDemoDeferredCredential("pending", "ExampleCredential", null, status = WalletDemoContinuationStatus.AwaitingLocalSave)
+        val wallet = FakeDemoWallet(credentials = listOf(sampleCredential), pendingCredentials = listOf(pending),
             preAuthorizedOutcome = WalletDemoIssuanceOutcome.Deferred(emptyList(), listOf(pending)),
             deferredOutcome = WalletDemoIssuanceOutcome.Stored(listOf("cred-1", "cred-2")))
         val controller = unlockedControllerWith(wallet, this)
@@ -5546,7 +5594,9 @@ private class FakeDemoWallet(
         return reviewState
     }
 
+    val browserRedirects = mutableListOf<String>()
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization {
+        browserRedirects += redirectUri
         receivedIssuanceSelections += credentials
         authorizationFailure?.let {
             authorizationFailure = null

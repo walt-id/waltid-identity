@@ -16,6 +16,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.fragment.app.FragmentActivity
 import id.walt.walletdemo.compose.logic.DemoNfcTap
 import id.walt.walletdemo.compose.logic.WalletDemoTab
+import id.walt.walletdemo.compose.logic.WalletLinkKind
+import id.walt.walletdemo.compose.logic.matchesWalletAuthorization
 import id.walt.walletdemo.compose.logic.DemoWalletConfig
 import id.walt.walletdemo.compose.logic.WalletAuthState
 import id.walt.walletdemo.compose.logic.WalletDemoController
@@ -140,7 +142,9 @@ class MainActivity : FragmentActivity() {
             activityModel.drainOrphanCreateAuthorization()
             return
         }
-        controller.handleDeepLink(uri.toString())
+        if (matchesWalletAuthorization(this, walletConfig.walletId, DigitalCredentialCreateAuthHandoff.REDIRECT_URI, uri)) {
+            controller.openResolvedLink(uri.toString(), WalletLinkKind.AuthorizationCallback)
+        } else controller.handleDeepLink(uri.toString())
     }
 
 }

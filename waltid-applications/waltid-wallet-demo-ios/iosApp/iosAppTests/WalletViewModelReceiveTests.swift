@@ -343,7 +343,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         try await waitUntil { model.isReady }
         let owner = IssuanceSessionID(rawValue: "transaction-code-session")!
         let item = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential",
-            intervalSeconds: 5, retention: .init(sessionID: owner, persisted: false))
+            intervalSeconds: 5, status: .awaitingIssuer, retention: .init(sessionID: owner, persisted: false))
         model.deferredCredentials = [item]
         model.issuanceReceipt = IssuanceResultSummary(pendingIDs: [item.id], sessionID: owner)
         model.lastReceivedCredentialIDs = ["earlier"]
@@ -377,7 +377,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
-        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)
+        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5, status: .awaitingIssuer)
         model.deferredCredentials = [pending]
         model.issuanceReceipt = IssuanceResultSummary(pendingIDs: [.init(rawValue: "pending")!])
         model.lastReceivedCredentialIDs = ["earlier-saved"]
@@ -388,6 +388,24 @@ final class WalletViewModelReceiveTests: XCTestCase {
         model.resumeDeferredCredential(pending)
         try await waitUntil { !model.isLoading }
         XCTAssertEqual(model.lastReceivedCredentialIDs, ["earlier-saved", "credential-1"])
+    }
+
+    func testResumeRequiresAMatchingLiveDelivery() {
+        let owner = IssuanceSessionID(rawValue: "session")!
+        let item = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "pid", intervalSeconds: 5,
+            status: .awaitingIssuer, retention: .init(sessionID: owner, persisted: false))
+        let outcome = IssuanceOutcome.deferred(sessionID: owner, stored: [], credentials: [item])
+        let other = DeferredCredential(id: item.id, credentialConfigurationID: "pid", intervalSeconds: 5,
+            status: .awaitingIssuer, retention: .init(sessionID: IssuanceSessionID(rawValue: "other")!, persisted: true))
+        let unknown = DeferredCredential(id: item.id, credentialConfigurationID: "pid", intervalSeconds: 5)
+        for live: [DeferredCredential]? in [nil, [], [other], [unknown]] {
+            guard case let .deferred(_, _, pending) = outcome.withContinuations(live) else { return XCTFail() }
+            XCTAssertEqual(pending.first?.id, item.id)
+            XCTAssertEqual(pending.first?.retention, item.retention)
+            XCTAssertEqual(pending.first?.canResume, false)
+        }
+        guard case let .deferred(_, _, pending) = outcome.withContinuations([item]) else { return XCTFail() }
+        XCTAssertEqual(pending.first?.canResume, true)
     }
 
     func testRetainedPresentationDoesNotEraseNewIntervalOrUncertainFailure() {
@@ -484,7 +502,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
-        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)
+        let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5, status: .awaitingIssuer)
         model.deferredCredentials = [pending]
         XCTAssertTrue(model.credentials.isEmpty)
         model.resumeDeferredCredential(pending)
@@ -1713,7 +1731,7 @@ private actor TransactionCodeWalletClient: WalletClient {
     func setPendingRead(_ read: (@Sendable () async throws -> [DeferredCredential])?) { pendingRead = read }
 
     private var reportedPending: [DeferredCredential] {
-        (failWithProgress || deferWithProgress) && credentialIssued ? [.init(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)] : []
+        (failWithProgress || deferWithProgress) && credentialIssued ? [.init(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5, status: .awaitingIssuer)] : []
     }
 
     func listDeferredIssuance() async throws -> [DeferredCredential] {

@@ -1,6 +1,8 @@
 package id.walt.walletdemo.compose.logic
 
 import android.content.Context
+import android.net.Uri
+import kotlinx.serialization.json.Json
 import androidx.fragment.app.FragmentActivity
 import id.walt.wallet2.mobile.AndroidWalletNfcConfiguration
 import id.walt.wallet2.mobile.Wallet
@@ -105,6 +107,16 @@ fun createAndroidDemoWallet(
     val wallet = SdkDemoWallet(created.wallet, warning = created.transactionDataProfilesWarning,
         preferredSigningProtection = config.signingProtectionMode.defaultSelection)
     recovery.regular(config.walletId, account, wallet, interaction)
+}
+
+/** The main wallet can reapprove a provider offer after process loss. Only route its new browser state. */
+fun matchesWalletAuthorization(context: Context, walletId: String, redirectUri: String, callback: Uri): Boolean {
+    if (!callback.isHierarchical || callback.fragment != null || callback.buildUpon().clearQuery().build().toString() != redirectUri) return false
+    val state = callback.getQueryParameters("state").singleOrNull()?.takeIf { it.isNotBlank() } ?: return false
+    val saved = context.applicationContext.getSharedPreferences("wallet-browser-issuance", Context.MODE_PRIVATE)
+        .getString(walletId, null) ?: return false
+    val pending = runCatching { Json.decodeFromString<BrowserIssuance>(saved) }.getOrNull() ?: return false
+    return pending.redirectUri == redirectUri && pending.state == state
 }
 
 internal fun lazyAndroidDemoWallet(context: Context, walletId: String, create: suspend () -> ProximityDemoWallet): ProximityDemoWallet {

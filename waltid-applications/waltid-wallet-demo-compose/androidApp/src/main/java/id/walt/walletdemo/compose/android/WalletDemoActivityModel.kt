@@ -90,7 +90,7 @@ internal class WalletDemoActivityModel(
                         val outcome = wallet.completeAuthorization(id, uri)
                         if (outcome.retainsBrowserAuthorization) continue
                         DigitalCredentialCreateAuthHandoff.clear(applicationContext, id)
-                        controller.showRecoveredIssuance(outcome)
+                        controller.showRecoveredIssuance(outcome, DigitalCredentialCreateAuthHandoff.REDIRECT_URI)
                         WalletDemoCredentialStoreNotifier.notifyChanged()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
