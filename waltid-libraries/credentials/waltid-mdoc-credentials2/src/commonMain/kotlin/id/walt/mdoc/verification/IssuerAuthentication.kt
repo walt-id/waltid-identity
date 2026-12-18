@@ -69,12 +69,14 @@ private suspend fun validateIssuerCertificateChain(
         certificateChain, InMemoryTrustStore(certificateChain.takeLast(1)),
     )
     if (validationResult.hasErrors) {
-        throw IllegalArgumentException(
-            "Document signer certificate chain contains errors: ${
-                validationResult.errorLog.joinToString("\n") { "${it.subjectDn}: ${it.message}" }
-            }")
+        val checks = validationResult.errorLog.map { it.validatorId }.distinct().sorted()
+        throw DocumentSignerCertificateException(checks)
     }
 }
+
+/** Failed validator identifiers. Contains no certificate or disclosure values. */
+class DocumentSignerCertificateException internal constructor(val checks: List<String>) :
+    IllegalArgumentException("Document signer certificate chain contains errors: " + checks.joinToString())
 
 private val systemClockAuthenticationCertificateUtil = issuerAuthenticationCertificateUtil()
 

@@ -3,6 +3,7 @@ package id.walt.proximity.physical
 
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
+import id.walt.certificate.x509.profile.IsoIaCaRootX509CertificateProfile.profileIaCaRootCertificate
 import id.walt.cose.*
 import id.walt.credentials.CredentialParser
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
@@ -33,10 +34,12 @@ internal data class PhysicalCredentialFixture(val wallet: Wallet, val runtime: C
             val root = key("peer-root")
             val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
             val rootCertificate = X509CertificateUtil.createSelfSignedCertificate(root, algorithm) {
-                subjectDn = "CN=Independent peer test root"
+                profileIaCaRootCertificate(issuerDn = "CN=Independent peer test root,C=AT",
+                    issuerEmailAddress = null, issuerUri = "https://issuer.example")
             }
             val untrustedRoot = X509CertificateUtil.createSelfSignedCertificate(key("untrusted-root"), algorithm) {
-                subjectDn = "CN=Untrusted peer test root"
+                profileIaCaRootCertificate(issuerDn = "CN=Untrusted peer test root,C=AT",
+                    issuerEmailAddress = null, issuerUri = "https://issuer.example")
             }
             val signer = X509CertificateUtil.createCertificate(root, rootCertificate, algorithm) {
                 profileDocumentSignerCertificate(crlDistributionPointUri = "https://issuer.example/crl",

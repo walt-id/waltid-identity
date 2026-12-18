@@ -45,10 +45,12 @@ internal class IosBlePeripheralRole internal constructor(
     override val serviceUuid: BleServiceUuid,
     private val preferL2cap: Boolean,
     private val sessionScope: CoroutineScope,
+    private val readerIdent: ByteArray? = null,
     managerFactory: (CBPeripheralManagerDelegateProtocol) -> CBPeripheralManager = {
         CBPeripheralManager(delegate = it, queue = null, options = null)
     },
 ) : BlePreparedPlatformRole {
+    private val profile = if (readerIdent == null) BleGattService.MDOC else BleGattService.READER
     override val role: BlePlatformRole = BlePlatformRole.PERIPHERAL_SERVER
     override val l2capPsm: UInt? get() = publishedPsm.value?.toUInt()
     private val closed = atomic(false)
@@ -213,19 +215,19 @@ internal class IosBlePeripheralRole internal constructor(
             }
         }
         stateCharacteristic = CBMutableCharacteristic(
-            type = CBUUID.UUIDWithString(BleGattUuid.MDOC_STATE),
+            type = CBUUID.UUIDWithString(profile.state),
             properties = CBCharacteristicPropertyNotify + CBCharacteristicPropertyWriteWithoutResponse,
             value = null,
             permissions = CBAttributePermissionsWriteable,
         )
         clientToServerCharacteristic = CBMutableCharacteristic(
-            type = CBUUID.UUIDWithString(BleGattUuid.MDOC_CLIENT_TO_SERVER),
+            type = CBUUID.UUIDWithString(profile.clientToServer),
             properties = CBCharacteristicPropertyWriteWithoutResponse,
             value = null,
             permissions = CBAttributePermissionsWriteable,
         )
         serverToClientCharacteristic = CBMutableCharacteristic(
-            type = CBUUID.UUIDWithString(BleGattUuid.MDOC_SERVER_TO_CLIENT),
+            type = CBUUID.UUIDWithString(profile.serverToClient),
             properties = CBCharacteristicPropertyNotify,
             value = null,
             permissions = 0uL,
@@ -238,10 +240,18 @@ internal class IosBlePeripheralRole internal constructor(
                 permissions = CBAttributePermissionsReadable,
             )
         }
+        val ident = readerIdent?.let {
+            CBMutableCharacteristic(
+                type = CBUUID.UUIDWithString(BleGattUuid.READER_IDENT),
+                properties = CBCharacteristicPropertyRead,
+                value = it.toNSData(),
+                permissions = CBAttributePermissionsReadable,
+            )
+        }
         service = CBMutableService(CBUUID.UUIDWithString(serviceUuid.platformString()), primary = true).also { service ->
             service.setCharacteristics(
                 listOf(stateCharacteristic, clientToServerCharacteristic, serverToClientCharacteristic) +
-                    listOfNotNull(psmCharacteristic)
+                    listOfNotNull(psmCharacteristic, ident)
             )
             manager.addService(service)
         }
@@ -409,7 +419,8 @@ internal class IosBlePeripheralRole internal constructor(
             serviceUuid: BleServiceUuid,
             preferL2cap: Boolean,
             sessionScope: CoroutineScope,
-        ): IosBlePeripheralRole = IosBlePeripheralRole(serviceUuid, preferL2cap, sessionScope).also { role ->
+            readerIdent: ByteArray? = null,
+        ): IosBlePeripheralRole = IosBlePeripheralRole(serviceUuid, preferL2cap, sessionScope, readerIdent).also { role ->
             try {
                 role.start()
             } catch (failure: Throwable) {

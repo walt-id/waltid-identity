@@ -14,26 +14,48 @@ import kotlin.time.Duration.Companion.seconds
 @PhysicalDeviceTest
 class AndroidHolderPhysicalTest {
     @Test(timeout = 240_000)
-    fun successDisconnectDuringReviewAndFreshRecovery() = runBlocking {
-        PhysicalRun("holder").use { run ->
+    fun successDisconnectDuringReviewAndFreshRecovery() = HolderExchange.runHolderExchange(mobileReader = false)
+}
+
+@PhysicalDeviceTest
+class MobileReaderHolderPhysicalTest {
+    @Test(timeout = 240_000)
+    fun syntheticDisclosure() = HolderExchange.runHolderExchange(mobileReader = true)
+}
+
+private object HolderExchange {
+    fun runHolderExchange(mobileReader: Boolean) = runBlocking {
+        val rounds = if (mobileReader) 1 else 3
+        PhysicalRun("holder", mobileReader).use { run ->
             run.launch()
             val fixture = PhysicalCredentialFixture.create()
             val coordinator = ProximityCoordinator(fixture.wallet, AndroidBleProximityTransportFactory(run.context),
                 AndroidNfcHostPlatformAdapter(run.context, ComponentName(run.context, PhysicalMdocService::class.java)) { run.activity })
             try {
                 withTimeout(210.seconds) {
-                    for (round in 1..3) {
+                    for (round in 1..rounds) {
                         val session = coordinator.start(configuration(run.configuration))
                         try {
                             val ready = withTimeout(30.seconds) { session.state.first {
-                                it is ProximityState.EngagementReady || it is ProximityState.Failed
+                                if (it is ProximityState.CheckingPrerequisites && !it.capabilities.mayStart) {
+                                    val capabilities = it.capabilities
+                                    val unavailable = listOf(capabilities.nfcEngagement, capabilities.bluetoothLowEnergy,
+                                        capabilities.nfcRetrieval).filter { route -> route.selected }
+                                        .mapNotNull { route -> route.unavailable?.code }
+                                    if (unavailable.isNotEmpty()) fail("Holder prerequisites: $unavailable")
+                                }
+                                if (it is ProximityState.Failed) fail("Holder engagement: ${it.error.code}")
+                                it is ProximityState.EngagementReady
                             } }
                             val engagements = assertIs<ProximityState.EngagementReady>(ready).engagements
                             run.event("holder-ready-$round",
                                 "qr" to (engagements.filterIsInstance<ProximityEngagement.Qr>().singleOrNull()?.payload ?: ""),
                                 "root" to fixture.root.toHexString(), "wrongRoot" to fixture.untrustedRoot.toHexString())
                             val review = assertIs<ProximityState.ReviewRequired>(withTimeout(60.seconds) {
-                                session.state.first { it is ProximityState.ReviewRequired || it is ProximityState.Failed }
+                                session.state.first {
+                                    if (it is ProximityState.Failed) fail("Holder exchange: ${it.error.code}")
+                                    it is ProximityState.ReviewRequired
+                                }
                             }).review
                             assertEquals(setOf("given_name", "family_name"), review.documents.single().credentialOptions.single()
                                 .requestedElements.map { it.elementIdentifier }.toSet())
@@ -46,7 +68,8 @@ class AndroidHolderPhysicalTest {
                                 route.engagement)
                             assertEquals(if (run.configuration == "nfc-direct-disconnect") ProximityTransport.Nfc else ProximityTransport.BluetoothLowEnergy,
                                 route.transport)
-                            run.event("holder-review-$round", "engagement" to route.engagement.name, "transport" to route.transport.name)
+                            run.event("holder-review-$round", "engagement" to route.engagement.name, "transport" to route.transport.name,
+                                "readerAuthentication" to review.readerAuthenticationSummary.name)
                             if (round == 2) {
                                 withTimeout(15.seconds) { session.state.first { it is ProximityState.Failed || it is ProximityState.Cancelled } }
                                 assertTrue(ProximityActionType.Approve !in session.state.value.legalActions)
@@ -63,7 +86,7 @@ class AndroidHolderPhysicalTest {
                             }
                         } finally { session.close() }
                     }
-                    run.event("holder-passed", "rounds" to "3")
+                    run.event("holder-passed", "rounds" to rounds.toString())
                 }
             } finally { fixture.runtime.close() }
         }
@@ -74,7 +97,8 @@ class AndroidHolderPhysicalTest {
             roles = if (name.endsWith("peripheral")) ProximityBleRoles.PeripheralServer else ProximityBleRoles.CentralClient,
             bearerPolicy = if (name.startsWith("ble-l2cap")) ProximityBleBearerPolicy.PreferL2cap else ProximityBleBearerPolicy.GattOnly)
         return ProximityConfiguration(session = if (name.startsWith("nfc")) {
-            ProximitySessionConfiguration.ConventionalNfc(handover = ProximityNfcHandover.Static,
+            ProximitySessionConfiguration.ConventionalNfc(
+                handover = if (name.startsWith("nfc-negotiated-")) ProximityNfcHandover.Negotiated else ProximityNfcHandover.Static,
                 retrieval = if (name == "nfc-direct-disconnect") ProximityRetrievalOptions(bluetoothLowEnergy = null,
                     nfc = ProximityNfcRetrievalConfiguration(255, 256)) else ProximityRetrievalOptions(bluetoothLowEnergy = ble))
         } else ProximitySessionConfiguration.Qr(ProximityRetrievalOptions(bluetoothLowEnergy = ble)))

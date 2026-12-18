@@ -228,13 +228,7 @@ class MdocRequestMatcher(
         }
     }
 
-    private fun ElementReference.mdlAgeThreshold(): Int? =
-        takeIf { namespace == MDL_NAMESPACE }
-            ?.elementIdentifier
-            ?.takeIf { it.startsWith(AGE_OVER_PREFIX) }
-            ?.removePrefix(AGE_OVER_PREFIX)
-            ?.takeIf { it.length == 2 && it.all { digit -> digit in '0'..'9' } }
-            ?.toInt()
+    private fun ElementReference.mdlAgeThreshold(): Int? = mdlAgeThreshold(namespace, elementIdentifier)
 
     private fun validateRequestReferences(request: DeviceRequest) {
         request.docRequests.forEach { docRequest ->
@@ -259,10 +253,5 @@ class MdocRequestMatcher(
                 "UseCase references a DocRequest outside the request"
             }
         }
-    }
-
-    private companion object {
-        const val MDL_NAMESPACE = "org.iso.18013.5.1"
-        const val AGE_OVER_PREFIX = "age_over_"
     }
 }

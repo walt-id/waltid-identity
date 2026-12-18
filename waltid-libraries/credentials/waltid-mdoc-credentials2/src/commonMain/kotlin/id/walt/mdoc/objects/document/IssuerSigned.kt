@@ -66,9 +66,10 @@ data class IssuerSigned private constructor(
      */
     fun decodeMobileSecurityObject() = runCatching {
         coseCompliantCbor.decodeFromByteArray<MobileSecurityObject>(mobileSecurityObjectBytes())
-    }.getOrElse { ex ->
-        log.trace(ex) { "Unable to parse MSO with decodeMobileSecurityObject(), MSO is: ${issuerAuth.payload?.toHexString()}" }
-        throw IllegalArgumentException("Unable to parse MSO (mobile security object) of IssuerSigned: ${ex.message}", ex)
+    }.getOrElse { failure ->
+        if (failure is Error) throw failure
+        log.trace { "MSO decode failed: invalid CBOR payload" }
+        throw IllegalArgumentException("Invalid mobile security object encoding")
     }
 
     /** Reads signed MSO fields without dropping extensions unknown to the typed model. */
