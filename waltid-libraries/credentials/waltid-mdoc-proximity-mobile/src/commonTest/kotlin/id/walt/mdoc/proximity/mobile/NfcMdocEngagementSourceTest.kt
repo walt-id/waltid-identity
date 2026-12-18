@@ -698,6 +698,7 @@ class NfcMdocEngagementSourceTest {
             val carrier = NfcHandoverCodec.validateSelect(handoverSelect).carriers.single()
             assertEquals(ByteString("nfc".encodeToByteArray()), carrier.carrierRecord.identifier)
             assertEquals(carrier.carrierRecord.identifier, carrier.alternative.carrierDataReference)
+            assertFalse(router.canCompleteHandoverOnFieldLoss())
             assertStatus(NfcStatusWord.SUCCESS, router.process(select(MdocNfcAid.DATA_TRANSFER)))
 
             val engaged = selection.await()
@@ -863,7 +864,7 @@ class NfcMdocEngagementSourceTest {
             val source = NfcMdocEngagementSource(
                 NfcMdocEngagementConfiguration(
                     NfcMdocEngagementScope.NfcOnly(NfcMdocEngagementProfile.Negotiated),
-                    conventionalRetrieval = null,
+                    conventionalRetrieval = DeviceRetrievalMethod.Nfc(65_535u, 65_536u),
                 ),
                 platform,
                 listOf(FakeTransportProvider(readerMethod, loopback.holder)),
@@ -885,6 +886,9 @@ class NfcMdocEngagementSourceTest {
             assertStatus(NfcStatusWord.SUCCESS, router.process(updateBinary(0, withNlen(exactRequest))))
             val staged = NfcResponseApdu.decode(router.process(readBinary(0, 65_536)).toByteArray()).data.toByteArray()
             val exactSelect = staged.copyOfRange(2, staged.size)
+            // NFC was available, but the reader selected BLE and left the field before it connected.
+            assertTrue(router.canCompleteHandoverOnFieldLoss())
+            router.deactivate(ProximityCloseReason.HANDOVER_COMPLETED)
             val engaged = selection.await()
 
             assertEquals(loopback.holder, engaged.connection)
