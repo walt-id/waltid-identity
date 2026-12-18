@@ -1,7 +1,7 @@
 package id.walt.trust.parser.tsl
 
 import id.walt.trust.model.*
-import id.walt.trust.parser.SecureXmlParser
+import id.walt.trust.parser.TrustListXml
 import id.walt.trust.parser.getChildTextContent
 import id.walt.trust.parser.getChildrenByLocalName
 import id.walt.trust.parser.getFirstChildByLocalName
@@ -79,22 +79,32 @@ object TslXmlParser {
         sourceId: String,
         sourceUrl: String? = null,
         config: TslParseConfig = TslParseConfig()
+    ): ParsedTslSource = parse(TrustListXml(xml), sourceId, sourceUrl, config)
+
+    internal fun parse(
+        document: TrustListXml,
+        sourceId: String,
+        sourceUrl: String?,
+        config: TslParseConfig
     ): ParsedTslSource {
-        val doc = SecureXmlParser.parseXml(xml)
-        val root = doc.documentElement
+        val root = document.root
         require(root.localName == "TrustServiceStatusList" && root.namespaceURI == TSL_NAMESPACE) {
             "Expected ETSI TS 119 612 TrustServiceStatusList in namespace $TSL_NAMESPACE"
         }
 
-        // Extract scheme information
         val schemeInfo = root.getFirstChildByLocalName("SchemeInformation")
-        val territory = schemeInfo?.getChildTextContent("SchemeTerritory")
-        val issueDate = schemeInfo?.getChildTextContent("ListIssueDateTime")?.parseInstant()
-        val nextUpdate = schemeInfo?.getFirstChildByLocalName("NextUpdate")?.getChildTextContent("dateTime")?.parseInstant()
-        val sequenceNumber = schemeInfo?.getChildTextContent("TSLSequenceNumber")
-        val versionId = schemeInfo?.getChildTextContent("TSLVersionIdentifier")
-        val tslType = schemeInfo?.getChildTextContent("TSLType")
-        val pointerCount = schemeInfo?.getFirstChildByLocalName("PointersToOtherTSL")
+        require(schemeInfo != null && schemeInfo.parentNode == root && schemeInfo.namespaceURI == TSL_NAMESPACE) {
+            "Expected SchemeInformation directly under TrustServiceStatusList"
+        }
+        val versionId = requireNotNull(schemeInfo.getChildTextContent("TSLVersionIdentifier")) {
+            "Missing TSLVersionIdentifier in SchemeInformation"
+        }
+        val territory = schemeInfo.getChildTextContent("SchemeTerritory")
+        val issueDate = schemeInfo.getChildTextContent("ListIssueDateTime")?.parseInstant()
+        val nextUpdate = schemeInfo.getFirstChildByLocalName("NextUpdate")?.getChildTextContent("dateTime")?.parseInstant()
+        val sequenceNumber = schemeInfo.getChildTextContent("TSLSequenceNumber")
+        val tslType = schemeInfo.getChildTextContent("TSLType")
+        val pointerCount = schemeInfo.getFirstChildByLocalName("PointersToOtherTSL")
             ?.getChildrenByLocalName("OtherTSLPointer")?.size ?: 0
         val format = if (tslType == EU_LOTL_TYPE || tslType?.endsWith("listofthelists") == true) {
             TrustListFormat.ETSI_TS_119_612_LIST_OF_TRUST_LISTS_XML
@@ -105,7 +115,7 @@ object TslXmlParser {
         // Validate signature if configured
         val signatureResult: SignatureValidationResult? = if (config.validateSignature) {
             logger.debug { "Validating XMLDSig signature for TSL $sourceId" }
-            XmlDsigValidator.validate(xml, config.signatureConfig)
+            XmlDsigValidator.validate(document.content, config.signatureConfig)
         } else {
             logger.debug { "Signature validation skipped for TSL $sourceId" }
             null
@@ -174,7 +184,7 @@ object TslXmlParser {
             assurance = assurance,
             freshnessState = evaluateFreshness(nextUpdate),
             metadata = buildMap {
-                versionId?.let { put("tslVersion", it) }
+                put("tslVersion", versionId)
                 tslType?.let { put("tslType", it) }
                 put("pointerCount", pointerCount.toString())
                 signatureResult?.signerCertificate?.let { cert ->

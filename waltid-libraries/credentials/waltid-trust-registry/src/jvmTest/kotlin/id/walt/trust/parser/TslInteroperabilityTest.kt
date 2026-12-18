@@ -3,6 +3,8 @@ package id.walt.trust.parser
 import id.walt.trust.model.FreshnessState
 import id.walt.trust.model.TrustListFormat
 import id.walt.trust.model.TrustStatus
+import id.walt.trust.parser.TslFixtures.lotl
+import id.walt.trust.parser.TslFixtures.nationalTsl
 import id.walt.trust.parser.tsl.TslParseConfig
 import id.walt.trust.parser.tsl.TslXmlParser
 import kotlin.test.Test
@@ -33,8 +35,10 @@ class TslInteroperabilityTest {
         assertTrue(parsed.entities.isEmpty())
         assertTrue(parsed.services.isEmpty())
     }
+}
 
-    private val nationalTsl = """
+internal object TslFixtures {
+    val nationalTsl = """
         <TrustServiceStatusList xmlns="http://uri.etsi.org/02231/v2#" TSLTag="http://uri.etsi.org/19612/TSLTag">
           <SchemeInformation>
             <TSLVersionIdentifier>6</TSLVersionIdentifier><TSLSequenceNumber>1</TSLSequenceNumber>
@@ -56,7 +60,7 @@ class TslInteroperabilityTest {
         </TrustServiceStatusList>
     """.trimIndent()
 
-    private val lotl = """
+    val lotl = """
         <TrustServiceStatusList xmlns="http://uri.etsi.org/02231/v2#" TSLTag="http://uri.etsi.org/19612/TSLTag">
           <SchemeInformation>
             <TSLVersionIdentifier>6</TSLVersionIdentifier><TSLSequenceNumber>1</TSLSequenceNumber>
