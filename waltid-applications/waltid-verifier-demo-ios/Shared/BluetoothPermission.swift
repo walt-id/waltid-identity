@@ -1,17 +1,53 @@
 import CoreBluetooth
 
-/// The SDK's preflight never presents permission UI. Keep the manager alive while iOS prompts.
-/// If preflight races the prompt, the user can retry in the same session after granting access.
-final class BluetoothPermission: NSObject, CBCentralManagerDelegate {
-    private var manager: CBCentralManager?
+protocol BluetoothPermissionManager: AnyObject {
+    var delegate: CBCentralManagerDelegate? { get set }
+}
 
-    func requestIfNeeded() {
-        guard CBCentralManager.authorization == .notDetermined, manager == nil else { return }
-        manager = CBCentralManager(delegate: self, queue: .main,
-                                   options: [CBCentralManagerOptionShowPowerAlertKey: false])
+extension CBCentralManager: BluetoothPermissionManager {}
+
+/// Wait only for authorization. The SDK checks the radio and handles denied access.
+@MainActor
+final class BluetoothPermission: NSObject, @preconcurrency CBCentralManagerDelegate {
+    private let authorization: () -> CBManagerAuthorization
+    private let makeManager: (CBCentralManagerDelegate) -> BluetoothPermissionManager
+    private var manager: BluetoothPermissionManager?
+    private var onDecision: (() -> Void)?
+
+    init(
+        authorization: @escaping () -> CBManagerAuthorization = { CBCentralManager.authorization },
+        makeManager: @escaping (CBCentralManagerDelegate) -> BluetoothPermissionManager = {
+            CBCentralManager(delegate: $0, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+        }
+    ) {
+        self.authorization = authorization
+        self.makeManager = makeManager
+    }
+
+    func requestIfNeeded(onDecision: @escaping () -> Void) {
+        cancel()
+        guard authorization() == .notDetermined else {
+            onDecision()
+            return
+        }
+        self.onDecision = onDecision
+        manager = makeManager(self)
+    }
+
+    func cancel() {
+        manager?.delegate = nil
+        manager = nil
+        onDecision = nil
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        if CBCentralManager.authorization != .notDetermined { manager = nil }
+        authorizationDidChange(central)
+    }
+
+    func authorizationDidChange(_ source: BluetoothPermissionManager) {
+        guard source === manager, authorization() != .notDetermined else { return }
+        let completion = onDecision
+        cancel()
+        completion?()
     }
 }

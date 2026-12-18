@@ -15,12 +15,16 @@ final class VerifierModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     private(set) var engagement: Engagement = .qr
-    private let permission = BluetoothPermission()
+    private let permission: BluetoothPermission
     private var work: Task<Void, Never>?
     private var session: ProximityVerificationSession?
 
+    init(permission: BluetoothPermission? = nil) {
+        self.permission = permission ?? BluetoothPermission()
+    }
+
     #if DEBUG && VERIFIER_DEVICE_TEST
-    func requestBluetooth() { permission.requestIfNeeded() }
+    func requestBluetooth() { permission.requestIfNeeded {} }
     #endif
 
     func select(_ next: Preset) {
@@ -48,9 +52,14 @@ final class VerifierModel: ObservableObject {
         state = nil
         engagement = method
         busy = true
+        permission.requestIfNeeded { [weak self] in self?.begin(method) }
+    }
+
+    private func begin(_ method: Engagement) {
         work = Task {
             let verifier = Verifier()
             do {
+                try Task.checkCancellation()
                 let identity = signed ? try ReaderIdentity(chain: certificates(chain), privateKey: DemoReaderKey.load()) : nil
                 let config = try ProximityVerificationConfiguration(
                     documents: documents(requests),
@@ -58,7 +67,6 @@ final class VerifierModel: ObservableObject {
                     engagement: method,
                     identity: identity, central: central, peripheral: peripheral
                 )
-                permission.requestIfNeeded()
                 let active = try await verifier.startProximityVerification(configuration: config)
                 session = active
                 for await next in active.states {
@@ -79,7 +87,9 @@ final class VerifierModel: ObservableObject {
     }
 
     func clear() {
+        permission.cancel()
         work?.cancel()
+        if work == nil { busy = false }
         state = nil
         error = nil
     }

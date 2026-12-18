@@ -27,7 +27,7 @@ private enum class Screen(val title: String) {
 /** The composition owns one foreground exchange. Closing always precedes another start. */
 @Composable
 internal fun Demo(
-    verifier: () -> Verifier,
+    verifier: suspend () -> Verifier,
     readerKey: ReaderKey,
     demoRoot: String?,
     requestPermissions: (Engagement, Boolean, Boolean) -> Unit,

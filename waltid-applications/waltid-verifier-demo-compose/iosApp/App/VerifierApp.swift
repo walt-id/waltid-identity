@@ -26,12 +26,17 @@ private struct Demo: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }
 
-private final class AppleHost: DemoAppleHost {
+@MainActor
+private final class AppleHost: @preconcurrency DemoAppleHost {
     private let permission = BluetoothPermission()
-    func requestBluetooth() { permission.requestIfNeeded() }
-    func publicKeyPem() -> String? { try? DemoReaderKey.publicPEM() }
+    func requestBluetooth(onDecision: @escaping () -> Void) {
+        permission.requestIfNeeded(onDecision: onDecision)
+    }
 
-    func sign(payload: KotlinByteArray) -> KotlinByteArray? {
+    func cancelBluetoothRequest() { permission.cancel() }
+    nonisolated func publicKeyPem() -> String? { try? DemoReaderKey.publicPEM() }
+
+    nonisolated func sign(payload: KotlinByteArray) -> KotlinByteArray? {
         let message = Data((0..<payload.size).map { UInt8(bitPattern: payload.get(index: $0)) })
         guard let raw = try? DemoReaderKey.sign(message) else { return nil }
         let bytes = KotlinByteArray(size: Int32(raw.count))

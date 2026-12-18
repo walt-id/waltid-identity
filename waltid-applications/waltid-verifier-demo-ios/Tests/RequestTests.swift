@@ -1,7 +1,78 @@
+import CoreBluetooth
 import CryptoKit
 import Security
 import XCTest
 @testable import VerifierDemo
+
+@MainActor
+final class BluetoothPermissionTests: XCTestCase {
+    private final class Manager: BluetoothPermissionManager {
+        weak var delegate: CBCentralManagerDelegate?
+    }
+
+    func testFirstDecisionContinuesOnceWithoutWaitingForRadioPower() {
+        for decision in [CBManagerAuthorization.allowedAlways, .denied] {
+            var authorization = CBManagerAuthorization.notDetermined
+            let manager = Manager()
+            let permission = BluetoothPermission(authorization: { authorization }) { delegate in
+                manager.delegate = delegate
+                return manager
+            }
+            var starts = 0
+            permission.requestIfNeeded { starts += 1 }
+            permission.authorizationDidChange(manager)
+            XCTAssertEqual(starts, 0)
+            XCTAssertNotNil(manager.delegate)
+
+            authorization = decision
+            permission.authorizationDidChange(manager)
+            XCTAssertEqual(starts, 1)
+            XCTAssertNil(manager.delegate)
+            permission.authorizationDidChange(manager)
+            XCTAssertEqual(starts, 1)
+        }
+    }
+
+    func testKnownDecisionsGoStraightToPrerequisiteChecks() {
+        for decision in [CBManagerAuthorization.allowedAlways, .denied, .restricted] {
+            let permission = BluetoothPermission(authorization: { decision }) { _ in
+                XCTFail("Already decided")
+                return Manager()
+            }
+            var starts = 0
+            permission.requestIfNeeded { starts += 1 }
+            XCTAssertEqual(starts, 1)
+        }
+    }
+
+    func testCancelledPromptCannotStartTheNextExchange() {
+        var authorization = CBManagerAuthorization.notDetermined
+        var managers: [Manager] = []
+        let permission = BluetoothPermission(authorization: { authorization }) { delegate in
+            let manager = Manager()
+            manager.delegate = delegate
+            managers.append(manager)
+            return manager
+        }
+        let model = VerifierModel(permission: permission)
+        model.start(.qr)
+        XCTAssertTrue(model.busy)
+        model.clear()
+        XCTAssertFalse(model.busy)
+        XCTAssertNil(managers.first?.delegate)
+
+        model.start(.nfc)
+        guard managers.count == 2 else { return XCTFail("Expected a fresh manager") }
+        authorization = .allowedAlways
+        permission.authorizationDidChange(managers[0])
+        XCTAssertNotNil(managers[1].delegate)
+        model.clear()
+        XCTAssertFalse(model.busy)
+        permission.authorizationDidChange(managers[1])
+        XCTAssertFalse(model.busy)
+        XCTAssertNil(managers[1].delegate)
+    }
+}
 
 final class RequestTests: XCTestCase {
     func testMinimalAgeRequest() throws {
