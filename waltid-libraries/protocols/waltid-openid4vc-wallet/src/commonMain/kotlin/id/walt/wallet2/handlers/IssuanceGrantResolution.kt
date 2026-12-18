@@ -2,6 +2,7 @@ package id.walt.wallet2.handlers
 
 import id.walt.errors.ClientRequestException
 import id.walt.openid4vci.GrantType
+import id.walt.openid4vci.ResponseType
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
@@ -44,6 +45,7 @@ internal fun AuthorizationServerMetadata.requireBrowserSelection(
     selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
 ) {
     require(!authorizationEndpoint.isNullOrBlank() && !tokenEndpoint.isNullOrBlank())
+    require(ResponseType.CODE.value in responseTypesSupported) { "Authorization requires response_type=code" }
     require(requirePushedAuthorizationRequests != true || !pushedAuthorizationRequestEndpoint.isNullOrBlank()) {
         "Authorization server requires PAR but has no endpoint"
     }

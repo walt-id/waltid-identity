@@ -40,6 +40,7 @@ class BrowserGrantContinuityTest {
         var reject = false
         var scoped = true
         var detailsA: String? = "openid_credential"
+        var responseTypesA = listOf("code")
         var discovery = 0
         val posts = mutableListOf<String>()
         val client = HttpClient(MockEngine) {
@@ -55,15 +56,18 @@ class BrowserGrantContinuityTest {
                         discovery++
                         val server = url.substringBefore("/.well-known/")
                         val details = if (server == a) detailsA else "openid_credential"
+                        val responseTypes = if (server == a) responseTypesA else listOf("code")
                         val grant = if (server == b || both) "authorization_code" else "client_credentials"
                         """{"issuer":"$server","authorization_endpoint":"$server/authorize","token_endpoint":"$server/token",
-                           "grant_types_supported":["$grant"],"response_types_supported":["code"],
+                           "grant_types_supported":["$grant"],"response_types_supported":${Json.encodeToString(responseTypes)},
+                           "code_challenge_methods_supported":["S256"],
                            ${if (par) """"pushed_authorization_request_endpoint":"$server/par","require_pushed_authorization_requests":true,""" else ""}
                            "dpop_signing_alg_values_supported":["ES256"]""" +
                             (details?.let { ""","authorization_details_types_supported":["$it"]""" } ?: "") + "}"
                     }
                     "$b/par" -> {
                         val form = parseQueryString(request.body.toByteArray().decodeToString())
+                        assertEquals("code", form["response_type"])
                         assertEquals(fixture.keys[0].jwkThumbprint(), form["dpop_jkt"])
                         status = HttpStatusCode.Created
                         """{"request_uri":"urn:example:request","expires_in":90}"""
@@ -134,6 +138,40 @@ class BrowserGrantContinuityTest {
             assertFailsWith<ClientRequestException> { exchange(start) }
             assertEquals(2, peer.discovery)
             assertEquals(listOf("$b/token"), peer.posts)
+        }
+    }
+
+    @Test fun retainedLaunchSkipsAHybridOnlyServerBeforeChoosingTheFirstCandidate() = runTest {
+        val fixture = batchTestFixture(true)
+        val peer = Peer(fixture).apply {
+            both = true
+            responseTypesA = listOf("code id_token")
+        }
+        peer.client.use { http ->
+            val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http)
+            val preview = service.start(WalletIssuanceSessionRequest(
+                credentialIssuer = issuer, credentialConfigurationIds = listOf("identity"),
+            ))
+            val url = Url(service.beginAuthorization(preview.id).url)
+            assertEquals("b.example", url.host)
+            assertEquals("code", url.parameters["response_type"])
+            assertTrue(peer.posts.isEmpty())
+        }
+    }
+
+    @Test fun splitLaunchExcludesHybridOnlyServersBeforeCountingCandidatesOrSubmittingPar() = runTest {
+        val fixture = batchTestFixture(true)
+        val peer = Peer(fixture).apply {
+            both = true
+            responseTypesA = listOf("code id_token")
+            par = true
+        }
+        peer.client.use {
+            peer.launch(fixture.reopen(), dpop = true)
+            assertEquals(listOf("$b/par"), peer.posts)
+            peer.responseTypesA = listOf("code id_token", "code")
+            assertFailsWith<ClientRequestException> { peer.launch(fixture.reopen(), dpop = true) }
+            assertEquals(listOf("$b/par"), peer.posts)
         }
     }
 
