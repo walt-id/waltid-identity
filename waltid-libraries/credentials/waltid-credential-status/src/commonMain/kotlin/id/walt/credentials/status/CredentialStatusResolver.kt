@@ -107,7 +107,7 @@ data class CredentialStatusResolution(
  * An explicit MSO trust point always applies.
  */
 class CredentialStatusResolver(
-    client: HttpClient,
+    private val client: HttpClient,
     scope: CoroutineScope,
     private val now: () -> Instant,
     private val limits: CredentialStatusLimits = CredentialStatusLimits(),
@@ -215,7 +215,7 @@ class CredentialStatusResolver(
                 StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> StatusListRepresentation.IDENTIFIER_LIST_CWT
                 StatusProtocol.BITSTRING_STATUS_LIST, StatusProtocol.STATUS_LIST_2021 -> StatusListRepresentation.VC_JWT
             }
-            val request = StatusListRequest(reference.entry.uri, representation)
+            val request = client.statusListRequest(reference.entry.uri, representation)
             var resource: StatusListResource? = null
             results[reference.id] = try {
                 resource = transport.fetch(request, force, session)

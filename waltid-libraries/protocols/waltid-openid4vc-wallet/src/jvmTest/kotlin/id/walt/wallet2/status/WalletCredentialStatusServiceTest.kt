@@ -30,6 +30,9 @@ import id.walt.credentials.formats.W3C11
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.webdatafetching.WebDataFetcherManager
+import id.walt.webdatafetching.WebDataFetchingConfiguration
+import id.walt.webdatafetching.config.RequestEngineConfiguration
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -39,6 +42,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.asFlow
@@ -68,6 +73,26 @@ import kotlin.time.Duration
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 class WalletCredentialStatusServiceTest {
+    @Test
+    fun rejectedStatusProxyDoesNotKeepTheCallerAlive() {
+        val id = "wallet-credential-status"
+        val proxy = RequestEngineConfiguration.SocksProxyConfiguration("proxy.invalid", 1080)
+        val owner = Job()
+        try {
+            val settings = WebDataFetchingConfiguration(engine = RequestEngineConfiguration(proxy = proxy))
+            WebDataFetcherManager.appendConfiguration(id, settings)
+            val failure = assertFailsWith<IllegalArgumentException> {
+                WalletCredentialStatusService(Wallet("wallet"), parentScope = CoroutineScope(owner)).close()
+            }
+            assertTrue(id in failure.message.orEmpty())
+            owner.complete()
+            assertTrue(owner.isCompleted)
+        } finally {
+            owner.cancel()
+            WebDataFetcherManager.appendConfiguration(id, WebDataFetchingConfiguration.Default)
+        }
+    }
+
     @Test
     fun identifierListObservationSurvivesWalletServiceRestart() = runTest {
         val issuer = MsoStatusTestIssuer.create()

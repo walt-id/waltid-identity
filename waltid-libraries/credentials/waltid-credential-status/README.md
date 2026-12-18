@@ -129,7 +129,10 @@ Use one resolver per wallet/trust configuration. The caller owns its coroutine s
 unauthenticated HTTP client. The resolver derives a client with redirect and outgoing credential
 guards; closing the resolver closes that derived client, not the caller's client. Caller-supplied
 clients must still enforce private-network/egress policy and disable external body caches and logging.
-The wallet service's default client uses the shared `WebDataFetcher` private-network guard.
+The wallet service uses `WebDataFetcher.direct("wallet-credential-status")` by default. It disables
+wire logging. On JVM and Android it uses direct OkHttp connections and rejects a configured proxy
+for this fetcher. A change to the managed URL rules prevents reuse of earlier list responses,
+including within a refresh batch. It leaves issuer backoff and saved observations intact.
 
 Default limits are 10 seconds per list request, 30 seconds per credential resolution, four concurrent
 resolutions/requests, 2 MiB per response, 8 MiB expanded data, 16 MiB/64 lists in each bounded cache,
