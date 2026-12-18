@@ -3,6 +3,7 @@ package id.walt.wallet2.history
 import id.walt.credentials.display.CredentialTitles
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.handlers.*
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.kotlincrypto.hash.sha2.SHA256
@@ -72,19 +73,14 @@ internal suspend fun WalletHistoryStore.advanceIssuance(session: String,
 internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOutcome, resolvedPending: String? = null,
     copies: List<StoredCredential> = emptyList(),
 ) {
-    val saved = when (result) {
-        is WalletIssuanceOutcome.Stored -> result.credentialIds
-        is WalletIssuanceOutcome.Deferred -> result.storedCredentialIds
-        is WalletIssuanceOutcome.Failed -> result.storedCredentialIds
-        is WalletIssuanceOutcome.Cancelled -> emptyList()
+    val (saved, storedTargets) = when (result) {
+        is WalletIssuanceOutcome.Stored -> result.credentialIds to result.storedTargets
+        is WalletIssuanceOutcome.Deferred -> result.storedCredentialIds to result.storedTargets
+        is WalletIssuanceOutcome.Failed -> result.storedCredentialIds to result.storedTargets
+        is WalletIssuanceOutcome.Cancelled -> emptyList<String>() to emptyMap<String, CredentialIssuanceTarget>()
     }
     val delivered = copies.filter { it.id in saved }
-    val targets = when (result) {
-        is WalletIssuanceOutcome.Stored -> result.storedTargets
-        is WalletIssuanceOutcome.Deferred -> result.storedTargets
-        is WalletIssuanceOutcome.Failed -> result.storedTargets
-        is WalletIssuanceOutcome.Cancelled -> emptyMap()
-    }.mapValues { it.value.credentialConfigurationId }
+    val targets = storedTargets.mapValues { it.value.credentialConfigurationId }
     // A real delivery after erasure gets a new identity, without reviving the deleted offer.
     if (resolvedPending != null && saved.isNotEmpty() && get(issuanceHistoryId(result.sessionId)) == null) {
         val delivery = issuanceHistoryId("delivery/$resolvedPending")

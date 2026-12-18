@@ -1,8 +1,8 @@
 package id.walt.wallet2.mobile.digitalcredentials
 
 import id.walt.credentials.display.CssColors
-import id.walt.wallet2.data.displayObjects
-import id.walt.wallet2.data.preferredDisplay
+import id.walt.credentials.display.DisplayLocales
+import id.walt.wallet2.mobile.credentials.displayObjects
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -32,8 +32,8 @@ internal object RegistryIcons {
     ): CardArt {
         val credentialDisplays = metadata.displayObjects("credentialDisplay")
         val issuerDisplays = metadata.displayObjects("issuerDisplay")
-        val credentialDisplay = credentialDisplays.preferredDisplay(preferredLocales)
-        val issuerDisplay = issuerDisplays.preferredDisplay(preferredLocales)
+        val credentialDisplay = DisplayLocales.select(credentialDisplays, preferredLocales) { it.locale() }
+        val issuerDisplay = DisplayLocales.select(issuerDisplays, preferredLocales) { it.locale() }
         val preferredUris = listOfNotNull(
             credentialDisplay.backgroundImageUri(),
             credentialDisplay.logoUri(),
@@ -90,6 +90,9 @@ internal fun solidColorPng(rgb: Int, size: Int = 32): ByteArray {
     ihdr[9] = 2
     return buildPng(ihdr, zlibStore(raw))
 }
+
+private fun JsonObject.locale(): String? =
+    (this["locale"] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun JsonObject?.backgroundImageUri(): String? =
     this?.get("background_image")?.jsonObject?.get("uri")?.jsonPrimitive?.contentOrNull

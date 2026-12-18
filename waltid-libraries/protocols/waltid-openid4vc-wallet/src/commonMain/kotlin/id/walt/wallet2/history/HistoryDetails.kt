@@ -283,10 +283,11 @@ fun HistoryEntry.details(): HistoryDetail {
             row("Requested copies", issue?.copiesRequested?.takeIf { known == 0 || it != known }?.toString())
             row("Saved copies", issue?.copiesSaved?.takeIf { known == 0 || it != saved.size }?.toString())
         }
-        val requested = facts?.requested ?: recordedPresentation?.requested.orEmpty()
+        // Concrete response fields already account for their parent and wildcard selectors.
+        val requested = (facts?.requested ?: recordedPresentation?.requested.orEmpty()).mapNotNull { it.field() }
         val shared = (facts?.disclosed ?: recordedPresentation?.presented.orEmpty()).toSet()
         val prepared = facts?.constructed.orEmpty()
-        val selected = facts?.selected.orEmpty()
+        val selected = facts?.selected.orEmpty().mapNotNull { it.field() }
         val inherent = facts?.unavoidable.orEmpty()
         val fields = (shared + prepared + requested + selected + inherent).distinct()
         val groups = fields.groupBy { it.credentialType }

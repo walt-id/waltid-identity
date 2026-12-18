@@ -5,8 +5,6 @@ import id.walt.credentials.display.DisplayLocales
 import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.metadata.issuer.ClaimDescription
 import id.walt.openid4vci.metadata.issuer.claimDescriptionConflicts
-import id.walt.wallet2.data.displayObjects
-import id.walt.wallet2.data.preferredDisplay
 import id.walt.wallet2.mobile.presentation.MetadataDisplay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -57,8 +55,14 @@ private fun JsonObject.text(key: String): String? =
 
 private fun JsonObject.artwork(): String? = text("uri")?.takeIf { it.startsWith("https://", ignoreCase = true) }
 
+internal fun JsonObject?.displayObjects(key: String): List<JsonObject> = when (val value = this?.get(key)) {
+    is JsonArray -> value.filterIsInstance<JsonObject>()
+    is JsonObject -> listOf(value)
+    else -> emptyList()
+}
+
 private fun JsonObject.display(key: String, locales: List<String>): MetadataDisplay? {
-    val selected = displayObjects(key).preferredDisplay(locales) ?: return null
+    val selected = DisplayLocales.select(displayObjects(key), locales) { it.text("locale") } ?: return null
     val logo = selected["logo"] as? JsonObject
     val image = (selected["background_image"] ?: selected["backgroundImage"]) as? JsonObject
     return MetadataDisplay(

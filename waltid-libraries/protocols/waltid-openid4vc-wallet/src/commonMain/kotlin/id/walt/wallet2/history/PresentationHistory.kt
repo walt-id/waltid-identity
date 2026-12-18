@@ -1,16 +1,15 @@
 package id.walt.wallet2.history
 
 import id.walt.credentials.display.CredentialTitles
+import id.walt.credentials.display.DisplayLocales
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.models.CredentialFormat
 import id.walt.mdoc.parser.MdocParser
 import id.walt.sdjwt.SDJwt
-import id.walt.wallet2.data.StoredCredential
-import id.walt.wallet2.data.credentialTypeMetadata
-import id.walt.wallet2.data.displayObjects
-import id.walt.wallet2.data.preferredDisplay
 import id.walt.wallet2.consent.PaymentConsent
 import id.walt.wallet2.consent.PaymentFieldPlacement
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.credentialTypeMetadata
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import id.waltid.openid4vp.wallet.presentation.PresentationEvidence
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
@@ -25,6 +24,16 @@ internal val paymentHistoryLabels = mapOf(
     "recurrence.mit_options.initial_amount" to "Initial amount", "recurrence.mit_options.amount_variable" to "Variable amount",
 )
 
+private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+private fun JsonObject?.localName(locales: List<String>): String? {
+    val selected = when (val value = this?.get("credentialDisplay")) {
+        is JsonObject -> value
+        is JsonArray -> DisplayLocales.select(value.filterIsInstance<JsonObject>(), locales) { it.text("locale") }
+        else -> null
+    }
+    return selected?.text("name")
+}
+
 /** Pin the chosen copies and, for local stores, remember their review names. */
 fun WalletHistoryStore.presentationLinks(records: Collection<StoredCredential>): HistoryLinks {
     val links = HistoryLinks().withCredentials(records)
@@ -33,8 +42,7 @@ fun WalletHistoryStore.presentationLinks(records: Collection<StoredCredential>):
     val copies = mutableMapOf<String, MutableList<String>>()
     for (record in records) {
         val format = record.credential.format
-        val display = record.metadata.displayObjects("credentialDisplay").preferredDisplay(locales)
-        val name = (display?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content.historyName()
+        val name = record.metadata.localName(locales).historyName()
         val hints = if (records.size > 1 || name == null) record.credential.credentialData.credentialTypeMetadata() else null
         val title = CredentialTitles.fromPayload(format, hints?.toString(), name, record.label).historyName()
         if (title != null) names[record.id] = title
@@ -78,33 +86,44 @@ internal class PresentationHistory(
         val emitted = mutableListOf<HistoryClaim>()
         val inherent = mutableListOf<HistoryClaim>()
         val selected = mutableListOf<HistoryClaim>()
-        for ((queryId, matches) in selection) {
-            val values = vp[queryId]?.jsonArray ?: continue
+        val requested = mutableListOf<HistoryClaim>()
+        for (query in request.authorizationRequest.dcqlQuery?.credentials.orEmpty()) {
+            val matches = selection[query.id].orEmpty()
+            val values = vp[query.id]?.jsonArray
+            if (values == null) {
+                requested += query.historyPaths().values
+                continue
+            }
             check(values.size == matches.size) { "Presentation does not match the selected credential count" }
             for ((token, match) in values.zip(matches)) {
-                val query = match.originalQuery
-                val type = query.meta.getTypeString() ?: query.format.id.first()
-                val selectedPaths = match.selectedDisclosures?.keys.orEmpty()
-                query.claims.orEmpty().filter { it.path.joinToString(".") in selectedPaths }.forEach {
-                    selected += HistoryClaim(type, it.path.map { segment -> if (segment == JsonNull) "*" else segment.jsonPrimitive.content })
-                }
-                when (query.format) {
+                val paths = when (query.format) {
                     CredentialFormat.DC_SD_JWT -> {
-                        val signed = token.jsonPrimitive.content
-                        val sd = SDJwt.parse(signed)
-                        emitted += subjectPaths(type, sd.fullPayload)
-                        inherent += subjectPaths(type, sd.undisclosedPayload)
+                        val sd = SDJwt.parse(token.jsonPrimitive.content)
+                        val payload = sd.fullPayload
+                        val type = payload.getValue("vct")
+                        check(type is JsonPrimitive && type.isString && type == match.credential.data["vct"]) {
+                            "Presentation credential type differs from selection"
+                        }
+                        val fields = subjectPaths(type.content, payload)
+                        emitted += fields
+                        inherent += subjectPaths(type.content, sd.undisclosedPayload)
+                        query.historyPaths(type.content, payload, fields)
                     }
                     CredentialFormat.MSO_MDOC -> {
                         val doc = MdocParser.parseToDocument(token.jsonPrimitive.content)
                         emitted += doc.disclosedHistoryPaths()
+                        query.historyPaths(doc.docType)
                     }
-                    else -> Unit
+                    else -> query.historyPaths()
+                }
+                requested += paths.values
+                match.selectedDisclosures?.keys.orEmpty().mapNotNullTo(selected) { key ->
+                    paths[key]?.copy(acceptedTypes = emptyList())
                 }
             }
         }
         event = event.copy(facts = event.facts.copy(outcome = HistoryOutcome.DeliveryUnconfirmed,
-            reason = HistoryReason.DeliveryUnknown, requested = request.authorizationRequest.dcqlQuery.requestedHistoryPaths(),
+            reason = HistoryReason.DeliveryUnknown, requested = requested.distinct(),
             relyingParty = request.historyParty(), selected = selected.distinct(), unavoidable = inherent.distinct(),
             constructed = emitted.distinct()))
         writer.record(event)
