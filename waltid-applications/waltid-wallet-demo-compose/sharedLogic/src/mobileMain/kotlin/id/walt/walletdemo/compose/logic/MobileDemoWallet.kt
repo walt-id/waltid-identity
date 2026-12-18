@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.map
 
 internal class MobileDemoWallet(
     private val mobileWallet: MobileWallet,
-    private val warning: String? = null,
+    private val warning: () -> String? = { null },
     private val isIos: Boolean = false,
     private val onRegistrationRefreshed: suspend () -> Unit = {},
     private val preferredSigningProtection: WalletDemoSigningProtection = WalletDemoSigningProtection.Biometric,
@@ -201,7 +201,7 @@ internal class MobileDemoWallet(
                 did = result.did,
                 publicJwk = result.publicJwk,
                 signingProtection = result.authorization.toDemoSigningProtection(),
-                warning = warning,
+                warning = warning(),
             )
         }
 

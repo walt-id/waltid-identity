@@ -78,7 +78,7 @@ env:
 jobs:
   gradle:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       # KLOGGING_MIN_* only affect Klogging internals / delivery path. Application TRACE comes
       # from test klogging.conf; this file is loaded first and keeps CI at INFO+.

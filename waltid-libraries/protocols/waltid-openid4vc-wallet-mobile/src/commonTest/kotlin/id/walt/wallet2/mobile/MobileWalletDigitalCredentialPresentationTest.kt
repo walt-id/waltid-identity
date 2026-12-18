@@ -52,6 +52,7 @@ import id.walt.wallet2.data.withImportedHolderKeyBinding
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
+import io.ktor.http.URLBuilder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -85,6 +86,43 @@ import kotlin.test.assertTrue
  * become the metadata the provider consent UI renders.
  */
 class MobileWalletDigitalCredentialPresentationTest {
+
+    @Test
+    fun credentialOnlyPreviewsNeverWaitForTheOptionalProfileSource() = runTest {
+        var loads = 0
+        val source = CompletableDeferred<List<MobileWalletTransactionDataProfile>>()
+        val fixture = walletFixture(sdJwtCredential(), transactionDataProfilesLoader = { loads++; source.await() })
+        val dc = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery()))
+        assertEquals(1, dc.credentialOptions.size)
+        val data = Json.parseToJsonElement(sdJwtQuery()).jsonObject
+        val url = URLBuilder("openid4vp://authorize").apply {
+            data.forEach { (name, value) ->
+                if (name !in setOf("client_id", "response_mode")) parameters.append(name,
+                    if (value is JsonPrimitive) value.content else value.toString())
+            }
+            parameters.append("client_id", "redirect_uri:https://verifier.example/response")
+            parameters.append("response_mode", "direct_post")
+            parameters.append("response_uri", "https://verifier.example/response")
+        }.buildString()
+        assertTrue(fixture.wallet.previewPresentation(url) is MobileWalletPresentationPreviewResult.Ready)
+        assertEquals(0, loads)
+        assertFalse(source.isCompleted)
+    }
+
+    @Test
+    fun aFailedProfileLoadCanBeRetriedOnTheSameWallet() = runTest {
+        var loads = 0
+        val fixture = walletFixture(sdJwtCredential(), transactionDataProfilesLoader = {
+            if (++loads == 1) error("Temporary profile service outage")
+            listOf(MobileWalletTransactionDataProfile(PAYMENT_TYPE, "Payment Authorization", listOf("amount", "currency")))
+        })
+        val request = dcApiRequest(data = sdJwtQuery(transactionData = listOf(paymentTransactionData())))
+        assertFailsWith<IllegalStateException> { fixture.wallet.previewDigitalCredentialPresentation(request) }
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(request)
+        assertEquals(PAYMENT_TYPE, preview.request.transactionData.single().type)
+        fixture.wallet.previewDigitalCredentialPresentation(request)
+        assertEquals(2, loads)
+    }
 
     @Test
     fun statusReviewedSubmissionOwnsSelectionsBeforeItsFirstSuspendedRead() = runTest {
@@ -974,6 +1012,7 @@ class MobileWalletDigitalCredentialPresentationTest {
     private suspend fun walletFixture(
         vararg credentials: StoredCredential,
         transactionDataProfiles: List<MobileWalletTransactionDataProfile> = emptyList(),
+        transactionDataProfilesLoader: (suspend () -> List<MobileWalletTransactionDataProfile>)? = null,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
     ): Fixture {
         // The DC API is a crypto2-only surface, so the wallet holds nothing but a managed key.
@@ -981,6 +1020,7 @@ class MobileWalletDigitalCredentialPresentationTest {
             keys = listOf(signingKey("dc-api-holder-key")),
             credentials = credentials,
             transactionDataProfiles = transactionDataProfiles,
+            transactionDataProfilesLoader = transactionDataProfilesLoader,
             clientIdTrustConfiguration = clientIdTrustConfiguration,
         )
     }
@@ -989,6 +1029,7 @@ class MobileWalletDigitalCredentialPresentationTest {
         keys: List<Crypto2Key>,
         credentials: Array<out StoredCredential>,
         transactionDataProfiles: List<MobileWalletTransactionDataProfile> = emptyList(),
+        transactionDataProfilesLoader: (suspend () -> List<MobileWalletTransactionDataProfile>)? = null,
         bindMdocs: Boolean = true,
         registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
@@ -1014,6 +1055,7 @@ class MobileWalletDigitalCredentialPresentationTest {
             credentialStore = credentialStore,
 
             transactionDataProfiles = transactionDataProfiles,
+            transactionDataProfilesLoader = transactionDataProfilesLoader,
             clientIdTrustConfiguration = clientIdTrustConfiguration,
             credentialRegistry = registry,
             registrationProjection = registrationProjection,
