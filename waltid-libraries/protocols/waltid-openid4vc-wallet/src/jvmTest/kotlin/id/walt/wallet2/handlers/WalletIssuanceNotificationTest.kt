@@ -438,6 +438,7 @@ class WalletIssuanceNotificationTest {
               "authorization_endpoint": "$ISSUER/authorize",
               "token_endpoint": "$ISSUER/token",
               "response_types_supported": ["code"],
+              "authorization_details_types_supported": ["openid_credential"],
               "dpop_signing_alg_values_supported": ["EdDSA"]
             }
         """

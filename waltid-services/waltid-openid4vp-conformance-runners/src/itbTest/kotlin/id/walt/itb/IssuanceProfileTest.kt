@@ -42,7 +42,8 @@ class IssuanceProfileTest {
                 val body = when (request.url.encodedPath) {
                     "/.well-known/openid-credential-issuer" -> metadata
                     "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration" ->
-                        """{"issuer":"$issuer","token_endpoint":"$issuer/token","authorization_endpoint":"$issuer/authorize","response_types_supported":["code"],"grant_types_supported":["authorization_code"],"token_endpoint_auth_methods_supported":["none"]}"""
+                        """{"issuer":"$issuer","token_endpoint":"$issuer/token","authorization_endpoint":"$issuer/authorize","response_types_supported":["code"],
+                           "authorization_details_types_supported":["openid_credential"],"grant_types_supported":["authorization_code"],"token_endpoint_auth_methods_supported":["none"]}"""
                     "/token" -> """{"access_token":"synthetic-token","token_type":"Bearer"}"""
                     "/nonce" -> """{"c_nonce":"itb-proof-nonce"}"""
                     "/credential" -> {

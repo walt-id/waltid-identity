@@ -1738,11 +1738,20 @@ class WalletIssuanceSessionServiceTest {
             )
             val first = open()
             val offer = if (browser) authRequest() else preAuthorizedRequest()
-            val id = first.start(offer.copy(keyId = holder.id.value)).id
+            val selected = offer.copy(keyId = holder.id.value)
+            val id = if (browser) first.startBatch(selected.offerRequest()).id else first.start(selected).id
+            val registration = ClientConfiguration("eudiw-abca", listOf("walt-wallet-create://authorize"))
+            var previousLaunch: WalletIssuanceAuthorization? = null
             var previousReturn: WalletIssuanceAuthorizationCallback? = null
             suspend fun approve(service: WalletIssuanceSessionService): WalletIssuanceOutcome {
                 if (!browser) return service.continuePreAuthorized(id)
-                val authorization = service.beginAuthorization(id)
+                val authorization = service.beginAuthorization(id, registration, null, {})
+                assertEquals("walt-wallet-create://authorize", authorization.redirectUri)
+                previousLaunch?.let { prior ->
+                    assertNotEquals(prior.state, authorization.state)
+                    assertNotEquals(prior.pkce.codeChallenge, authorization.pkce.codeChallenge)
+                }
+                previousLaunch = authorization
                 previousReturn?.let { stale ->
                     val rejected = assertIs<WalletIssuanceOutcome.Failed>(service.continueAuthorization(stale))
                     assertEquals(WalletIssuanceErrorCode.INVALID_CALLBACK, rejected.error.code)
@@ -1767,6 +1776,9 @@ class WalletIssuanceSessionServiceTest {
             assertTrue(open().recentResults(id).isEmpty())
             assertEquals(0, tokens)
             assertEquals(0, requests)
+            if (browser) assertFailsWith<IllegalStateException> {
+                open().beginAuthorization(id, ClientConfiguration("eudiw-abca", listOf("openid://")), null, {})
+            }
             signingFailure = null
             assertIs<WalletIssuanceOutcome.Deferred>(approve(open()))
             assertEquals(1, tokens)
