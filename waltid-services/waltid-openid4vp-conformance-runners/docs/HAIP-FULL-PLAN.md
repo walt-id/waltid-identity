@@ -142,8 +142,12 @@ can contain warning or review entries even when the summary has zero final
 `WARNING` or `REVIEW` verdicts.
 
 Each terminal instance requires a nonempty `/api/log/<test-id>` response.
-Every entry must identify that same test. Missing, unreadable or mixed logs
-block qualification even when the suite reports `PASSED`. The instance record
+Every entry must identify that same test. A finished case also needs exactly
+one completion event for its module with the same verdict as `/api/info`.
+Interrupted cases can lack an interruption event because the suite publishes
+the status first. Missing, unreadable, truncated or mixed logs block a pass.
+The final role check compares product outcomes in coverage, the last attempt
+and the report with each module's expected action. The instance record
 keeps `terminalLogs` by attempt ID with counts by condition and severity.
 Unknown names and severities count under `OTHER`. The report excludes raw log
 messages, images, request data and response contents.
@@ -203,6 +207,11 @@ preview. Wallet2 stops locally for a missing nonce or invalid transaction data
 and disallows a redirect URI alongside a direct POST response URI. Leave those
 cases blocked when no typed outcome or required evidence is available. The
 runner never retries the request through the stateless rejection endpoint.
+
+Ordinary CI uses the same HTTP observation rules. A generic Wallet2 exception
+can now leave a selected negative case blocked even when a previous run credited
+an HTTP 400. Check the wallet decision and the suite response before attributing
+that change to a regression in the product.
 
 ## Wallet driver and ordinary CI behavior
 

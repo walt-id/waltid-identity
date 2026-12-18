@@ -133,10 +133,13 @@ internal object FullPlanEvidence {
         val suiteResult: String? = null,
         val terminalLogs: Map<String, TerminalLog> = emptyMap(),
     ) {
-        fun logError(): String? {
+        fun logError(module: String): String? {
             if (testId !in terminalLogs) return "Missing terminal suite log"
             for ((id, log) in terminalLogs) {
-                if (!log.matches(id)) return log.error ?: "Invalid terminal suite log"
+                // Each previous attempt must be an interrupted pre-dispatch retry.
+                val matches = if (id == testId) log.matchesTerminal(id, module, suiteStatus, suiteResult)
+                    else log.matchesTerminal(id, module, "INTERRUPTED", null)
+                if (!matches) return log.error ?: "Terminal log is incomplete or disagrees with suite information"
             }
             return null
         }
@@ -222,7 +225,7 @@ internal object FullPlanEvidence {
                 result.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN) &&
                     (terminal.suiteStatus != result.conformanceStatus || terminal.suiteResult != result.conformanceResult) ->
                     result.copy(blockerReason = "Result differs from terminal suite information")
-                else -> result.copy(blockerReason = terminal.logError())
+                else -> result.copy(blockerReason = terminal.logError(plan.modules[index].testModule))
             }
             record(plan.id, index, plan.modules[index], qualified, ConformanceExecutionMode.FULL_PLAN, reportRoot)
             return qualified
@@ -270,7 +273,7 @@ internal object FullPlanEvidence {
                 val row = json.decodeFromString<Coverage>(Files.readString(coverage.resolve("$index.json")))
                 val test = json.decodeFromString<Instance>(Files.readString(tests.resolve("$index.json")))
                 val entry = byId[test.testId]
-                check(test.logError() == null && seen.add(test.testId) &&
+                check(test.logError(module.testModule) == null && seen.add(test.testId) &&
                     row.testId == test.testId && row.module == module &&
                     row.status == "executed" && test.suiteStatus == "FINISHED" && test.suiteResult == "PASSED" &&
                     row.suiteStatus == test.suiteStatus && row.suiteResult == test.suiteResult &&

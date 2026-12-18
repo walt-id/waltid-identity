@@ -146,7 +146,7 @@ class HaipInventoryTest {
             evidence.created(plan.id, module.testModule, module.variant.toString(),
                 CreateTestResponse(info.id, info.testName, "https://suite.example"))
             evidence.observed(info.id, info)
-            evidence.collected(TerminalLog.summarize(info.id, listOf(TestLogEntry(testId = info.id))))
+            evidence.collected(TerminalLog.summarize(info.id, listOf(TestLogEntry(testId = info.id, src = module.testModule, result = "FINISHED", testModuleResult = "PASSED"))))
             val result = TestPlanResult(info.testName, info.id, info.status, info.result,
                 walletStatus = action, expectedWalletStatus = action, verifierStatus = status, expected = expected,
                 confirmedVerifierRejection = rejection)
@@ -462,15 +462,32 @@ class HaipInventoryTest {
                 {"testId":"$id","src":"net.openid.conformance.condition.client.DecryptResponse","result":"SUCCESS","claims":{"vp_token":"canary"}},
                 {"testId":"$id","src":"canary","result":"WARNING","_id":"canary"},
                 {"testId":"$id","src":"EnsureHttpStatusCodeIs200","result":"FAILURE","actual":"canary"},
-                {"testId":"$id","src":"canary","result":"canary","requirements":["canary"]}
+                {"testId":"$id","src":"canary","result":"canary","requirements":["canary"]},
+                {"testId":"$id","src":"${fixture.plan.modules.first().testModule}","result":"FINISHED","testmodule_result":"PASSED"}
             ]""" }
             assertTrue(result.isAccepted(mode = full))
             assertTrue(log.matches(result.conformanceTestId))
-            assertEquals(6, log.entries)
+            assertEquals(7, log.entries)
             assertEquals(mapOf("REVIEW" to 2), log.conditions["ExpectRedirectUriErrorPage"])
             assertEquals(mapOf("SUCCESS" to 1), log.conditions["DecryptResponse"])
             assertEquals(mapOf("FAILURE" to 1), log.conditions["EnsureHttpStatusCodeIs200"])
-            assertEquals(mapOf("WARNING" to 1, "OTHER" to 1), log.conditions["OTHER"])
+            assertEquals(mapOf("WARNING" to 1, "OTHER" to 1, "FINISHED" to 1), log.conditions["OTHER"])
+        }
+    }
+
+    @Test
+    fun finishedSuitePassRequiresTheMatchingCompletionEvent() = runTest {
+        val fixture = verifier.first()
+        val module = fixture.plan.modules.first().testModule
+        for (marker in listOf(
+            """"src":"$module","result":"INFO"""",
+            """"src":"$module","result":"FINISHED","testmodule_result":"FAILED"""",
+            """"src":"wrong-module","result":"FINISHED","testmodule_result":"PASSED"""",
+        )) {
+            val (result, _) = fixture.exercise { id -> """[{"testId":"$id",$marker}]""" }
+            assertEquals("PASSED", result.conformanceResult)
+            assertNotNull(result.blockerReason)
+            assertFalse(result.isAccepted(mode = full))
         }
     }
 
@@ -501,11 +518,12 @@ class HaipInventoryTest {
     @Test
     fun terminalReviewsInterruptionsAndExistingBlockersRemainUnaccepted() = runTest {
         val fixture = verifier.first()
-        val (review, reviewLog) = fixture.exercise(verdict = "REVIEW") { id -> """[{"testId":"$id","result":"REVIEW"}]""" }
+        val (review, reviewLog) = fixture.exercise(verdict = "REVIEW") { id -> """[{"testId":"$id","result":"REVIEW"},
+            {"testId":"$id","src":"${fixture.plan.modules.first().testModule}","result":"FINISHED","testmodule_result":"REVIEW"}]""" }
         assertFalse(review.isAccepted(mode = full))
         assertNull(review.blockerReason)
         assertEquals("REVIEW", review.conformanceResult)
-        assertEquals(1, reviewLog.entries)
+        assertEquals(2, reviewLog.entries)
         val (failed, _) = fixture.exercise(verdict = "FAILED") { "[]" }
         assertEquals("FAILED", failed.conformanceResult)
         assertNotNull(failed.blockerReason)
@@ -532,7 +550,7 @@ class HaipInventoryTest {
             evidence.created(info.planId, info.testName, module.variant.toString(),
                 CreateTestResponse(attempt.id, info.testName, "https://suite.example"))
             assertTrue(evidence.observed(attempt.id, attempt))
-            val entries = if (attempt == retry) listOf(TestLogEntry(testId = retry.id)) else emptyList()
+            val entries = if (attempt == retry) listOf(TestLogEntry(testId = retry.id, src = module.testModule, result = "FINISHED", testModuleResult = "PASSED")) else emptyList()
             evidence.collected(TerminalLog.summarize(attempt.id, entries))
         }
         val result = evidence.recordResult(0, TestPlanResult(info.testName, retry.id, "FINISHED", "PASSED"))
