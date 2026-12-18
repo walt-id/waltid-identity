@@ -28,8 +28,8 @@ import id.walt.policies2.vc.policies.status.signature.PidRevocationServiceAuthor
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import id.walt.policies2.vc.policies.status.validator.W3CStatusValidator
-import id.walt.webdatafetching.ssrf.installPrivateNetworkGuard
-import io.ktor.client.*
+import id.walt.webdatafetching.WebDataFetcher
+import id.walt.webdatafetching.WebDataFetcherId
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborString
@@ -43,10 +43,9 @@ import kotlin.time.Clock
 import kotlinx.serialization.serializer
 
 object StatusPolicyImplementation {
-    private val httpClient = HttpClient {
-        followRedirects = false
-        installPrivateNetworkGuard()
-    }
+    // Status list URLs come from the credential being verified, so they are attacker-controlled.
+    // WebDataFetcher installs the private-network guard, a response size cap, and timeouts.
+    private val httpClient = WebDataFetcher(WebDataFetcherId.STATUS_POLICY2).httpClient
 
     private val limits = CredentialStatusLimits()
     private val credentialFetcher = CredentialFetcher(httpClient, Clock.System::now, limits)
