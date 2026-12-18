@@ -146,11 +146,16 @@ keeps `terminalLogs` by attempt ID with counts by condition and severity.
 Unknown names and severities count under `OTHER`. The report excludes raw log
 messages, images, request data and response contents.
 
-Old hardcoded VP exclusions are not inherited. Verifier status checks retain
-signature validation; revoked-credential rejection counts as revocation coverage
-only when the status policy evaluates the revoked value. Unrelated signer or parsing
-errors do not establish revocation. Unsupported ISO identifier-list checking is an
-explicit product-capability blocker before module creation.
+Full plans omit legacy VP exclusions. Verifier status checks retain signature
+validation. The revoked-credential modules run in both formats and retain their
+suite verdict and verifier session status.
+Verifier2 currently reports the same status policy violation for revocation, an
+invalid list signature and a failed fetch. Both modules therefore remain unqualified
+even if the suite observes a list fetch and passes the test. Qualification needs a
+verifier decision tied to the same session, presentation, query and credential index
+that confirms rejection after authenticating the list and evaluating the entry as 1.
+Keep exception text private. The ISO identifier-list module remains blocked before
+creation.
 
 Result-screen requirements need actual evidence: full-plan mode uploads no
 synthetic screenshots. Product defects and genuine UI evidence remain separate

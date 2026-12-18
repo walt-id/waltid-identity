@@ -6,9 +6,6 @@ import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariant
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.ConformanceVerifierPolicies
 import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome
-import id.walt.policies2.vc.CredentialPolicyResult
-import id.walt.policies2.vc.policies.StatusPolicy
-import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,16 +18,6 @@ import kotlin.test.assertTrue
  * "No test modules ... applicable", so these rules are worth asserting rather than rediscovering.
  */
 class VerifierVariantMatrixTest {
-
-    @Test
-    fun `revocation coverage requires actual status evaluation rather than unrelated rejection`() {
-        val status = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
-        assertEquals(null, ConformanceVerifierPolicies.revocationFailureReason(listOf(
-            CredentialPolicyResult(status, false, error = "Status validation failed: expected one of [0], but got 1"))))
-        assertTrue(ConformanceVerifierPolicies.revocationFailureReason(listOf(
-            CredentialPolicyResult(status, false, error = "Status-list signer is not authorized"))) != null)
-        assertTrue(ConformanceVerifierPolicies.revocationFailureReason(emptyList()) != null)
-    }
 
     @Test
     fun `full plan status policy retains signature checking and exposes unsupported identifier lists`() {

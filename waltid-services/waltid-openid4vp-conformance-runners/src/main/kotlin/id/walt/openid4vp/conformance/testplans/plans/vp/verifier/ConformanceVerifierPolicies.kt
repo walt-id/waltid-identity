@@ -1,11 +1,11 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.verifier
 
-import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 
 /**
@@ -14,14 +14,25 @@ import id.walt.verifier2.data.Verification2Session
  * Full-plan mode adds credential status checks and inherits the verifier's presentation policies.
  */
 object ConformanceVerifierPolicies {
-    /** A signer/parsing failure is not proof that a revoked status value was evaluated. */
-    internal fun revocationFailureReason(results: List<CredentialPolicyResult>): String? {
-        val evaluatedRevocation = results.any {
-            it.policy.id == "credential-status" && !it.success &&
-                it.error?.contains("Status validation failed: expected one of [0], but got 1") == true
+    internal fun revocationFailureReason(
+        session: Verification2Session,
+        expectedSessionId: String,
+        expectedQueryId: String?,
+    ): String {
+        if (session.id != expectedSessionId || session.status != Verification2Session.VerificationSessionStatus.FAILED) {
+            return "Verifier did not report a rejection for this session"
         }
-        return if (evaluatedRevocation) null else
-            "Revocation was not demonstrated: rejection did not evaluate revoked status value 1"
+        // Both HAIP queries request a single credential. A different failure cannot establish revocation.
+        val violation = (session.failure as? SessionFailure.VcPolicyViolations)?.violations?.singleOrNull()
+        if (expectedQueryId == null || violation == null || violation.success || violation.policy !is StatusPolicy ||
+            violation.queryId != expectedQueryId || violation.credentialIndex != 0
+        ) {
+            return "Verifier did not isolate a status policy rejection for the requested credential"
+        }
+
+        // Verifier2 redacts the cause before storing the session. Even StatusVerificationError covers
+        // invalid signatures and claims. Only a typed decision from this evaluation could clear the gate.
+        return "Verifier rejected the credential under its status policy without evidence of authenticated status value 1"
     }
 
     fun unsupportedModuleReason(module: String): String? =

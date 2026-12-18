@@ -339,9 +339,11 @@ class TestPlanRunner(
 
         val revocationFailure = if (attempts != null &&
             module.testModule == "oid4vp-1final-verifier-present-revoked-credential") {
-            val policies = verifier2Info.policyResults
             ConformanceVerifierPolicies.revocationFailureReason(
-                policies?.vcPolicies.orEmpty() + policies?.specificVcPolicies?.values.orEmpty().flatten())
+                verifier2Info,
+                verificationSessionId,
+                config.verificationSessionSetup.core.dcqlQuery?.credentials?.singleOrNull()?.id,
+            )
         } else null
 
         if (evidenceRequired != null) {
@@ -353,6 +355,7 @@ class TestPlanRunner(
                 conformanceStatus = evidenceRequired.suiteStatus,
                 conformanceResult = evidenceRequired.suiteResult,
                 verifierStatus = verifier2Info.status,
+                errorMessage = revocationFailure,
                 blockerReason = evidenceRequired.message,
                 expected = expected,
             )

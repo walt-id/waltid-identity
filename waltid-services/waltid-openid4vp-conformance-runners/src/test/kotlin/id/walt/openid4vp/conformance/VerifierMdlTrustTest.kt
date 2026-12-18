@@ -51,7 +51,7 @@ class VerifierMdlTrustTest {
         val localPolicies = policies.copy(vc_policies = VCPolicyList(checks.map {
             if (it is X509TrustPolicy) it.copy(trustRoots = listOf(issuer.ca.encodedPem)) else it
         }))
-        withStatusListServer { server ->
+        withStatusListServer("application/statuslist+cwt") { server ->
             val status = Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier(server.uri)))
             val mdoc = issuer.credential(status, includeCa = false)
             val credential = CredentialParser.detectAndParse(requireNotNull(mdoc.signed)).second
@@ -77,17 +77,17 @@ class VerifierMdlTrustTest {
             assertEquals(statusRejected + ("x509-trust" to false), verify(clear, policies))
         }
     }
+}
 
-    private suspend fun withStatusListServer(check: suspend (StatusListTestServer) -> Unit) {
-        // The status fetcher requires explicit loopback permission for the local HTTP fixture.
-        val previous = PrivateNetworkGuardSettings.allowLoopback
-        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
-        try {
-            PrivateNetworkGuardSettings.allowLoopback = true
-            StatusListTestServer("application/statuslist+cwt").use { check(it) }
-        } finally {
-            if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
-            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
-        }
+internal suspend fun withStatusListServer(mediaType: String, check: suspend (StatusListTestServer) -> Unit) {
+    // The status fetcher requires explicit loopback permission for the local HTTP fixture.
+    val previous = PrivateNetworkGuardSettings.allowLoopback
+    val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+    try {
+        PrivateNetworkGuardSettings.allowLoopback = true
+        StatusListTestServer(mediaType).use { check(it) }
+    } finally {
+        if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
+        else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
     }
 }
