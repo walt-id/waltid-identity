@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
 import id.walt.openid4vp.conformance.adapter.observedSdkIssuanceOutcome
+import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
@@ -255,7 +256,7 @@ class VciWalletTestPlanRunner(
             checkNotNull(issuer) { "VCI module did not expose a credential issuer" }
             val offer = if (testPlan.authFlowVariant == "wallet_initiated") null else
                 conformance.getTestRun(testId).getBrowserUrls().firstOrNull()
-            walletHttpClient.post("$walletAdapterUrl/issuance-session") {
+            walletHttpClient.post(ConformanceConfig.VCI_WALLET_CONTROL_URL + ConformanceConfig.VCI_WALLET_SESSION_PATH) {
                 parameter("credential_issuer", issuer)
                 offer?.let { parameter("offer_url", it) }
                 parameter("format", testPlan.credentialFormat)

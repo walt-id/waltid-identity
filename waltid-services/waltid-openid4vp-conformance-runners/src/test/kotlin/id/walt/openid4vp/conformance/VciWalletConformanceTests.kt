@@ -96,7 +96,7 @@ class VciWalletConformanceTests {
 
         /** Wallet2 runs in-process, so its URL is derived rather than configured. */
         private val walletApiUrl = "http://$WALLET_HOST:$WALLET_PORT"
-        private val adapterPort = 7007
+        private val adapterPort = ConformanceConfig.VCI_WALLET_ADAPTER_PORT
         private val conformanceHost = ConformanceConfig.CONFORMANCE_HOST
         private val conformancePort = ConformanceConfig.CONFORMANCE_PORT
 
@@ -590,7 +590,7 @@ class VciWalletConformanceTests {
                         // the real config path is the point: it is what builds the assembler the
                         // wallet uses, so a broken attestationConfig would otherwise pass unnoticed.
                         attestationConfig = WalletAttestationConfig(
-                            attesterUrl = "http://127.0.0.1:$adapterPort" +
+                            attesterUrl = ConformanceConfig.VCI_WALLET_CONTROL_URL +
                                 ConformanceConfig.VCI_WALLET_ATTESTATION_PATH,
                             requestBody = buildJsonObject {
                                 put(ATTESTER_REQUEST_JWK_FIELD, PUBLIC_JWK_PLACEHOLDER)

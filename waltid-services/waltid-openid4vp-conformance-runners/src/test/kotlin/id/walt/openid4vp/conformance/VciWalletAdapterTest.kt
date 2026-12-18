@@ -1,36 +1,156 @@
 package id.walt.openid4vp.conformance
 
+import com.nimbusds.jwt.SignedJWT
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto2.keys.EncodedKey
+import id.walt.crypto2.serialization.BinaryData
 import id.walt.openid4vp.conformance.adapter.VciWalletConformanceAdapter
-import id.walt.openid4vp.conformance.adapter.resolveAuthorizationRedirect
 import id.walt.openid4vp.conformance.adapter.completeSessionIssuance
+import id.walt.openid4vp.conformance.adapter.observedSdkIssuanceOutcome
+import id.walt.openid4vp.conformance.adapter.resolveAuthorizationRedirect
+import id.walt.openid4vp.conformance.config.ConformanceConfig
+import id.walt.openid4vp.conformance.testplans.keys.ClientAttestationTestAuthority
+import id.walt.openid4vp.conformance.testplans.keys.TestKeyMaterial
+import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.handlers.WalletDeferredCredential
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
-import kotlinx.coroutines.CancellationException
+import id.walt.wallet2.handlers.WalletIssuanceSessionService
+import id.waltid.openid4vci.wallet.attestation.GenericHttpWalletAttestationProvider
+import id.waltid.openid4vci.wallet.attestation.PUBLIC_JWK_PLACEHOLDER
 import id.waltid.openid4vci.wallet.authorization.AuthorizationResponseParser
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import java.net.ConnectException
+import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.assertTrue
 
 class VciWalletAdapterTest {
+    @Test
+    fun suitePortExcludesPrivateControlsEvenThroughALoopbackTunnel() = runBlocking<Unit> {
+        withControls { client, publicPort, controlPort ->
+            val suite = "http://127.0.0.1:$publicPort"
+            assertNoControls(client, suite)
+
+            val controls = "http://127.0.0.1:$controlPort"
+            val session = client.post(controls + ConformanceConfig.VCI_WALLET_SESSION_PATH) {
+                parameter("credential_issuer", "https://issuer.example")
+                parameter("format", "sd_jwt_vc")
+            }
+            // The real SDK must report the discovery mismatch supplied by our test issuer.
+            assertEquals("ISSUER_METADATA", observedSdkIssuanceOutcome(session))
+
+            val provider = GenericHttpWalletAttestationProvider(
+                attesterUrl = controls + ConformanceConfig.VCI_WALLET_ATTESTATION_PATH,
+                requestBodyTemplate = buildJsonObject { put("jwk", PUBLIC_JWK_PLACEHOLDER) },
+                httpClient = client,
+            )
+            val jwk = TestKeyMaterial.SUITE_WALLET_CLIENT_PUBLIC_JWK
+            val attestation = provider.getAttestationJwt(
+                EncodedKey.Jwk(BinaryData(jwk.encodeToByteArray()), privateMaterial = false),
+                ConformanceConfig.VCI_WALLET_CLIENT_ID,
+            )
+            val claims = Json.parseToJsonElement(SignedJWT.parse(attestation).payload.toString()).jsonObject
+            assertEquals(ConformanceConfig.VCI_WALLET_CLIENT_ID, claims.getValue("sub").jsonPrimitive.content)
+            assertEquals(Json.parseToJsonElement(jwk), claims.getValue("cnf").jsonObject.getValue("jwk"))
+        }
+    }
+
+    @Test
+    fun nonLoopbackInterfaceServesSuiteRoutesButCannotConnectToControlPort() = runBlocking<Unit> {
+        val address = NetworkInterface.getNetworkInterfaces().asSequence()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.asSequence() }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress }
+        assumeTrue(address != null, "A non-loopback IPv4 interface is required")
+        withControls { client, publicPort, controlPort ->
+            val suite = "http://${requireNotNull(address).hostAddress}:$publicPort"
+            assertEquals(HttpStatusCode.OK, client.get("$suite/health").status)
+            assertEquals(HttpStatusCode.OK, client.post("$suite/credential-offer").status)
+            assertEquals(HttpStatusCode.OK, client.get("$suite/callback?code=test&state=test").status)
+            assertNoControls(client, suite)
+            assertFailsWith<ConnectException> {
+                Socket().use { it.connect(InetSocketAddress(address, controlPort), 2_000) }
+            }
+        }
+    }
+
+    private suspend fun assertNoControls(client: HttpClient, suite: String) {
+        assertEquals(HttpStatusCode.NotFound, client.post("$suite/issuance-session") {
+            parameter("credential_issuer", "https://issuer.example")
+            parameter("format", "sd_jwt_vc")
+        }.status)
+        assertEquals(HttpStatusCode.NotFound, client.post("$suite/wallet-instance-attestation/jwk") {
+            setBody("""{"jwk":${TestKeyMaterial.SUITE_WALLET_CLIENT_PUBLIC_JWK}}""")
+        }.status)
+    }
+
+    private suspend fun withControls(block: suspend (HttpClient, Int, Int) -> Unit) {
+        val (publicPort, controlPort) = ServerSocket(0).use { first ->
+            first.localPort to ServerSocket(0).use { it.localPort }
+        }
+        val wallet = Wallet("test", staticKey = JWKKey.importJWK(TestKeyMaterial.SUITE_WALLET_CLIENT_KEY).getOrThrow())
+        val authority = ClientAttestationTestAuthority.create(ConformanceConfig.VCI_WALLET_CLIENT_ID)
+        HttpClient(MockEngine { request ->
+            val body = when (request.url.encodedPath) {
+                "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example",
+                    "credential_endpoint":"https://issuer.example/credential",
+                    "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity"}}}"""
+                "/.well-known/oauth-authorization-server" -> """{"issuer":"https://wrong.example",
+                    "authorization_endpoint":"https://issuer.example/authorize","token_endpoint":"https://issuer.example/token",
+                    "response_types_supported":["code"]}"""
+                else -> error("Unexpected issuer request")
+            }
+            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        }) { install(ContentNegotiation) { json() } }.use { issuer ->
+            WalletIssuanceSessionService(wallet, httpClient = issuer).use { sessions ->
+                val adapter = VciWalletConformanceAdapter(
+                    adapterPort = publicPort, controlPort = controlPort, walletId = wallet.id,
+                    attestationAuthority = authority, issuanceSessions = { sessions },
+                )
+                try {
+                    adapter.start(issuer)
+                    HttpClient().use { client -> block(client, publicPort, controlPort) }
+                } finally {
+                    adapter.stop()
+                }
+            }
+        }
+    }
+
     @Test
     fun sdkDeferredIssuanceRetainsStoredCopiesAndResumesUpdatedHandles() = runBlocking<Unit> {
         val ids = mutableListOf<String>()

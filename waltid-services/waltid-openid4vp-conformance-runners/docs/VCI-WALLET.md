@@ -49,8 +49,11 @@ otherwise DPoP or TLS checks can fail on fixture configuration.
 
 The suite must also reach the adapter. For a local Docker suite on macOS,
 `CONFORMANCE_ADAPTER_HOST=host.docker.internal` normally provides that route.
-For a remote suite, provide a reachable HTTPS adapter URL. Keep ports 7016 and
-7007 free; batch acceptance refuses to reuse an existing adapter with unknown keys.
+For a remote suite, forward only the adapter on port 7007 over HTTPS. This serves
+credential offers, OAuth callbacks and the health check. The SDK session driver
+and test attester use a separate listener at `127.0.0.1:7008`. Keep that listener
+and Wallet2 on `127.0.0.1:7016` private. Keep all three ports free for the run.
+Batch acceptance refuses to reuse an existing adapter with unknown keys.
 
 Run from the coordinated unified-build root:
 

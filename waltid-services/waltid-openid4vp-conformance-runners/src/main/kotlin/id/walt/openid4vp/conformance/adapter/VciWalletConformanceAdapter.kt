@@ -44,16 +44,20 @@ import kotlinx.coroutines.CancellationException
  *
  * ## Endpoints
  *
- * - `GET/POST /credential-offer` - Receives credential offers from conformance suite
+ * - `POST /credential-offer` - Receives credential offers from conformance suite
  * - `GET /callback` - OAuth authorization callback
  * - `GET /health` - Health check
- * - `POST /wallet-instance-attestation/jwk` - Test attester, when one is supplied
+ *
+ * ## Loopback-only controls
+ *
+ * - `POST /issuance-session` - Local SDK session driver
+ * - `POST /wallet-instance-attestation/jwk` - Wallet2 test attester
  *
  * ## Configuration
  *
  * - Default wallet-api2 URL: `http://127.0.0.1:7005`
  * - Default adapter port: 7007
- * - Binds to 0.0.0.0 for Docker container accessibility
+ * - Only the suite listener binds to 0.0.0.0 for Docker container accessibility
  *
  * @param walletApiUrl Base URL of wallet-api2 service
  * @param adapterPort Port to listen on
@@ -65,10 +69,11 @@ import kotlinx.coroutines.CancellationException
  * @param batchHolderKeyIds Two distinct stored holder keys for batch modules; empty for single-copy plans
  * @param issuanceSessions In-process SDK session resolver for FAPI VCI modules
  * @param deferredTimeoutMillis Maximum polling budget for retained deferred issuance
+ * @param controlPort Loopback port for the session driver and test attester
  */
 class VciWalletConformanceAdapter(
     private val walletApiUrl: String = "http://127.0.0.1:7005",
-    private val adapterPort: Int = 7007,
+    private val adapterPort: Int = ConformanceConfig.VCI_WALLET_ADAPTER_PORT,
     private var walletId: String? = null,
     private val testDid: String? = null,
     private val testKeyId: String? = null,
@@ -77,6 +82,7 @@ class VciWalletConformanceAdapter(
     private val batchHolderKeyIds: List<String> = emptyList(),
     private val issuanceSessions: (suspend (String) -> WalletIssuanceSessionService)? = null,
     private val deferredTimeoutMillis: Long = ConformanceConfig.HTTP_REQUEST_TIMEOUT_MS - 5_000L,
+    private val controlPort: Int = ConformanceConfig.VCI_WALLET_CONTROL_PORT,
 ) {
     init {
         require(deferredTimeoutMillis > 0) { "Deferred polling budget must be positive" }
@@ -87,6 +93,7 @@ class VciWalletConformanceAdapter(
     }
 
     private var server: EmbeddedServer<*, *>? = null
+    private var controlServer: EmbeddedServer<*, *>? = null
     private var httpClient: HttpClient? = null
 
     /**
@@ -125,18 +132,31 @@ class VciWalletConformanceAdapter(
         println("[VCI Adapter] Credential Offer: ${getCredentialOfferEndpoint()}")
         println("[VCI Adapter] Redirect URI: ${getRedirectUri()}")
 
-        server = embeddedServer(CIO, port = adapterPort, host = "0.0.0.0") {
-            routing {
-                get("/health") {
-                    call.respondText("VCI Wallet Conformance Adapter is running")
-                }
-
-                post("/credential-offer") { handleCredentialOfferApi(call) }
-                post("/issuance-session") { handleIssuanceSession(call) }
-                get("/callback") { handleAuthCallback(call) }
-                post(WALLET_INSTANCE_ATTESTATION_PATH) { handleWalletInstanceAttestation(call) }
+        try {
+            // A tunnel to the suite listener can itself originate on loopback. Keep the
+            // private routes off that listener regardless of source address or headers.
+            if (issuanceSessions != null || attestationAuthority != null) {
+                controlServer = embeddedServer(CIO, port = controlPort, host = ConformanceConfig.VCI_WALLET_CONTROL_HOST) {
+                    routing {
+                        post(ConformanceConfig.VCI_WALLET_SESSION_PATH) { handleIssuanceSession(call) }
+                        post(WALLET_INSTANCE_ATTESTATION_PATH) { handleWalletInstanceAttestation(call) }
+                    }
+                }.start(wait = false)
             }
-        }.start(wait = false)
+
+            server = embeddedServer(CIO, port = adapterPort, host = "0.0.0.0") {
+                routing {
+                    get("/health") {
+                        call.respondText("VCI Wallet Conformance Adapter is running")
+                    }
+                    post("/credential-offer") { handleCredentialOfferApi(call) }
+                    get("/callback") { handleAuthCallback(call) }
+                }
+            }.start(wait = false)
+        } catch (failure: Throwable) {
+            stop()
+            throw failure
+        }
 
         println("[VCI Adapter] Started successfully")
     }
@@ -144,8 +164,13 @@ class VciWalletConformanceAdapter(
     /** Stop the adapter server */
     fun stop() {
         println("[VCI Adapter] Stopping...")
-        server?.stop(1000, 2000)
-        server = null
+        try {
+            server?.stop(1000, 2000)
+        } finally {
+            server = null
+            controlServer?.stop(1000, 2000)
+            controlServer = null
+        }
         httpClient = null
         authorizationCodesByState.clear()
     }
