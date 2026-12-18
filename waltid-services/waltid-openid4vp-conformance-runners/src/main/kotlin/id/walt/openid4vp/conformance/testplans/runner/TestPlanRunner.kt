@@ -7,7 +7,7 @@ import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
-import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.RevocationCheck
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.verifierSessionFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
 import id.walt.openid4vp.conformance.testplans.http.Verifier2Interface
@@ -326,11 +326,13 @@ class TestPlanRunner(
         }
         println("Verifier2: status=${verifier2Info.status}")
 
-        val revocationFailure = if (attempts != null) {
-            RevocationCheck.entries.singleOrNull { it.module == module.testModule }?.failureReason(
+        val verifierFailure = if (attempts != null) {
+            verifierSessionFailure(
+                module.testModule,
                 verifier2Info,
                 verificationSessionId,
-                config.verificationSessionSetup.core.dcqlQuery?.credentials?.singleOrNull()?.id,
+                config.verificationSessionSetup.core.dcqlQuery?.credentials?.singleOrNull(),
+                expected.verifier,
             )
         } else null
 
@@ -343,7 +345,7 @@ class TestPlanRunner(
                 conformanceStatus = evidenceRequired.suiteStatus,
                 conformanceResult = evidenceRequired.suiteResult,
                 verifierStatus = verifier2Info.status,
-                errorMessage = revocationFailure,
+                errorMessage = verifierFailure,
                 blockerReason = evidenceRequired.message,
                 expected = expected,
             )
@@ -359,7 +361,7 @@ class TestPlanRunner(
             conformanceResult = testRunInfo.result,
             verifierStatus = verifier2Info.status,
             expected = expected,
-            errorMessage = revocationFailure,
+            errorMessage = verifierFailure,
         )
     }
 

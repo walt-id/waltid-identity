@@ -210,18 +210,18 @@ class Oid4vpVerifierVariantPlan(
                 if (mode == ConformanceExecutionMode.FULL_PLAN) {
                     put(RevocationCheck.IDENTIFIER_LIST.module, ExpectedVerifierOutcome.REJECT)
                 }
-                put("oid4vp-1final-verifier-invalid-session-transcript", ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.SESSION_TRANSCRIPT.module, ExpectedVerifierOutcome.REJECT)
             } else {
                 if (mode == ConformanceExecutionMode.FULL_PLAN) {
-                    put("oid4vp-1final-verifier-wrong-vct", ExpectedVerifierOutcome.REJECT)
+                    put(VerifierRejection.WRONG_VCT.module, ExpectedVerifierOutcome.REJECT)
                 }
-                put("oid4vp-1final-verifier-invalid-kb-jwt-signature", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-credential-signature", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-sd-hash", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-kb-jwt-nonce", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-kb-jwt-aud", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-kb-jwt-iat-in-past", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-kb-jwt-iat-in-future", ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.KB_SIGNATURE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.CREDENTIAL_SIGNATURE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.SD_HASH.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.NONCE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.AUDIENCE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.IAT_PAST.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.IAT_FUTURE.module, ExpectedVerifierOutcome.REJECT)
             }
         }
     }

@@ -11,12 +11,8 @@ import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode.FULL_PLAN
 import id.walt.openid4vp.conformance.report.isAccepted
-import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
-import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
-import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
-import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.X509TrustPolicy
@@ -31,31 +27,24 @@ import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus.FAI
 import id.walt.verifier2.handlers.vpresponse.Verifier2SessionCredentialPolicyValidation
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.defaultRequest
-import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.*
-import kotlin.time.Instant
 
 class VerifierIdentifierListTest {
     @TempDir lateinit var root: Path
     private val variant = VerifierVariantMatrix.haip().single { it.isMdoc }
-    private val config = Oid4vpVerifierVariantPlan(
+    private val plan = Oid4vpVerifierVariantPlan(
         variant, "https://verifier.example", "suite.example", 443, executionMode = FULL_PLAN,
-    ).config
+    )
 
     @Test
     fun `a listed identifier and an unauthorized signer produce indistinguishable verifier failures`() = runTest {
         val issuer = MsoStatusTestIssuer.create()
         val trust = X509TrustPolicy(listOf(issuer.ca.encodedPem))
-        val policies = config.verificationSessionSetup.core.policies
+        val policies = plan.config.verificationSessionSetup.core.policies
         val local = policies.copy(vc_policies = VCPolicyList(policies.vc_policies!!.policies.map {
             if (it is X509TrustPolicy) trust else it
         }))
@@ -108,60 +97,17 @@ class VerifierIdentifierListTest {
     // The offline HTTP fixture carries the actual policy violation through the public session view.
     private suspend fun checkRunner(violation: CredentialPolicyResult) {
         val module = "oid4vp-1final-verifier-present-credential-on-identifier-list"
-        val info = TestRunInfo(
-            id = "instance", testId = "instance", testName = module, variant = variant.testPlanCreationVariant(),
-            started = Instant.parse("2026-01-01T00:00:00Z"), config = JsonObject(emptyMap()),
-            owner = TestRunInfo.Owner("local", "test"), planId = "plan", status = "WAITING", result = null, version = "5.3.4",
-        )
         val session = Verification2Session(
-            id = "session", setup = config.verificationSessionSetup, status = FAILED,
+            id = "session", setup = plan.config.verificationSessionSetup, status = FAILED,
             authorizationRequest = AuthorizationRequest(), authorizationRequestUrl = null,
             requestMode = Verification2Session.RequestMode.REQUEST_URI_SIGNED,
             failure = SessionFailure.VcPolicyViolations("", listOf(violation)),
         )
-        var presented = false
-        HttpClient(MockEngine { request ->
-            val body = when (request.url.encodedPath) {
-                "/api/runner" -> {
-                    assertEquals(module, request.url.parameters["test"])
-                    """{"id":"instance","name":"$module","url":"https://suite.example/test"}"""
-                }
-                "/api/info/instance" -> Json.encodeToString(
-                    if (presented) info.copy(status = "FINISHED", result = "PASSED") else info,
-                )
-                "/api/runner/instance" -> """{"id":"instance","name":"$module","created":"${info.started}","updated":"${info.started}",
-                    "owner":{"iss":"local","sub":"test"},"browser":{"show_qr_code":false},
-                    "exposed":{"authorization_endpoint":"https://suite.example/authorize"}}"""
-                "/verification-session/create" ->
-                    """{"sessionId":"session","bootstrapAuthorizationRequestUrl":"https://suite.example/present"}"""
-                "/present" -> {
-                    presented = true
-                    "{}"
-                }
-                "/verification-session/session/info" -> Json.encodeToString(session.publicView())
-                else -> error("Unexpected request")
-            }
-            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
-        }) {
-            install(ContentNegotiation) { json() }
-            defaultRequest { contentType(ContentType.Application.Json) }
-        }.use { client ->
-            val runner = TestPlanRunner(
-                config, client, "suite.example", 443,
-                conformance = ConformanceInterface("suite.example", 443, client), conformanceHttp = client,
-            )
-            val result = runner.runModuleRetryingTransport(
-                info.planId, 0, Module(module, variant = info.variant), FULL_PLAN, root.toString(),
-            )
-            assertTrue(presented)
-            assertEquals("instance", result.conformanceTestId)
-            assertEquals("FINISHED", result.conformanceStatus)
-            assertEquals("PASSED", result.conformanceResult)
-            assertEquals(FAILED, result.verifierStatus)
-            assertNull(result.blockerReason)
-            assertNull(result.skipReason)
-            assertContains(assertNotNull(result.errorMessage), "authenticated identifier-list membership")
-            assertFalse(result.isAccepted(mode = FULL_PLAN))
-        }
+        val result = plan.runWithPassingSuite(root, module, session)
+        assertEquals(FAILED, result.verifierStatus)
+        assertNull(result.blockerReason)
+        assertNull(result.skipReason)
+        assertContains(assertNotNull(result.errorMessage), "authenticated identifier-list membership")
+        assertFalse(result.isAccepted(mode = FULL_PLAN))
     }
 }
