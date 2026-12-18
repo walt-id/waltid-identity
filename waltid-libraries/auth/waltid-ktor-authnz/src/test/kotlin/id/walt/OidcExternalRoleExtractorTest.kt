@@ -126,4 +126,47 @@ class OidcExternalRoleExtractorTest {
         assertEquals(emptySet(), result.realmRoles)
         assertEquals(emptyMap(), result.clientRoles)
     }
+
+    @Test
+    fun `reads claims whose name contains dots`() {
+        val config = baseConfig.copy(
+            externalRoleExtraction = baseConfig.externalRoleExtraction.copy(
+                enabled = true,
+                realmRolesClaimPath = "https://example.com/roles",
+                clientRolesClaimPath = "https://example.com/clients",
+            )
+        )
+
+        val payload = buildJsonObject {
+            putJsonArray("https://example.com/roles") { add(kotlinx.serialization.json.JsonPrimitive("tenant-admin")) }
+            putJsonObject("https://example.com/clients") {
+                putJsonObject("waltid_ktor_authnz") {
+                    putJsonArray("roles") { add(kotlinx.serialization.json.JsonPrimitive("wallet-operator")) }
+                }
+            }
+        }
+
+        val result = OidcExternalRoleExtractor.extract(payload, config, "https://issuer", "subject")
+
+        assertNotNull(result)
+        assertEquals(setOf("tenant-admin"), result.realmRoles)
+        assertEquals(mapOf("waltid_ktor_authnz" to setOf("wallet-operator")), result.clientRoles)
+    }
+
+    @Test
+    fun `ignores client roles that are not objects`() {
+        val config = baseConfig.copy(
+            externalRoleExtraction = baseConfig.externalRoleExtraction.copy(enabled = true, clientRolesClaimPath = "clients")
+        )
+
+        listOf(
+            buildJsonObject { putJsonArray("clients") { add(kotlinx.serialization.json.JsonPrimitive("wallet-operator")) } },
+            buildJsonObject { putJsonObject("clients") { put("waltid_ktor_authnz", "wallet-operator") } },
+        ).forEach { payload ->
+            val result = OidcExternalRoleExtractor.extract(payload, config, "https://issuer", "subject")
+
+            assertNotNull(result)
+            assertEquals(emptyMap(), result.clientRoles)
+        }
+    }
 }

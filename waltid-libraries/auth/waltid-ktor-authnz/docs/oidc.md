@@ -163,8 +163,8 @@ Explanation of config values:
 - `redirectAfterLogin`: where the ktor-authnz backend will redirect the user from the callback page
 - `externalRoleExtraction` (optional): extract roles from ID token claims for downstream IAM mapping
   - `enabled` (default: `false`)
-  - `realmRolesClaimPath` (default: `realm_access.roles`)
-  - `clientRolesClaimPath` (default: `resource_access`)
+  - `realmRolesClaimPath` (default: `realm_access.roles`): a claim name, which may contain dots, or a dot-separated path
+  - `clientRolesClaimPath` (default: `resource_access`): likewise
   - `clientId` (optional; defaults to the OIDC `clientId`)
 
 ## Request flow
