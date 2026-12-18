@@ -166,14 +166,10 @@ jobs:
           VERSION: ${{ needs.version.outputs.release_version }}
         run: |
           set -euo pipefail
-          images="$(
-            {
-              jq -r '.[].image' \
-                .github/workflows/data/docker-matrix.json \
-                .github/workflows/data/api-docker-matrix.json
-              echo waltid-sdk-docs
-            } | sort -u
-          )"
+          # The 1.3.x docs image lacks versioned SDK references. Leave stable and latest untouched.
+          images="$(jq -r '.[].image | select(. != "waltid-sdk-docs")' \
+            .github/workflows/data/docker-matrix.json \
+            .github/workflows/data/api-docker-matrix.json | sort -u)"
           for image in $images; do
             echo "::group::waltid/${image}"
             digest="$(awk -F= -v image="$image" '$1 == image {print $2}' "$RUNNER_TEMP/jib-digests")"

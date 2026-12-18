@@ -24,18 +24,33 @@ jobs:
     steps:
       - name: Calculate release version
         id: release_version
+        env:
+          PREFERRED: ${{ inputs.preferred }}
+          SUFFIX: ${{ inputs.suffix }}
         run: |
-          if [ "${{ inputs.preferred }}" == "" ]; then
+          if [ -z "$PREFERRED" ]; then
             echo "Using computed value"
-            SUFFIX=${{ inputs.suffix }}
-            BRANCH=$(echo ${{ github.ref }} | sed -e 's/refs\/heads\///' -e 's/\//-/g')
+            BRANCH=$(echo "$GITHUB_REF" | sed -e 's/refs\/heads\///' -e 's/\//-/g')
             if [ "${SUFFIX}" == "" ]; then
                SUFFIX="-${BRANCH}"
             fi
-            echo "SUFFIX=${SUFFIX}" >> $GITHUB_ENV
-            echo "release_version=1.0.$(date +'%g%m%d%H%M')${SUFFIX}" >> $GITHUB_OUTPUT
+            echo "SUFFIX=${SUFFIX}" >> "$GITHUB_ENV"
+            VERSION="1.0.$(date +'%g%m%d%H%M')${SUFFIX}"
           else
             echo "Using provided input"
-            CLEANED=$(echo "${{ inputs.preferred }}" | sed 's/^v//')
-            echo "release_version=$CLEANED" >> $GITHUB_OUTPUT
+            VERSION=${PREFERRED#v}
           fi
+          # Validate the entire value that Stage and Promote will read from the output file.
+          if [[ "$VERSION" == *$'\n'* || "$VERSION" == *$'\r'* ]]; then
+            echo "::error::Expected a single release version."
+            exit 1
+          fi
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha[0-9]+$ ]]; then
+            echo "::error::Numbered mobile alphas are reserved for Wallet SDK releases."
+            exit 1
+          fi
+          if [[ "$VERSION" == stable || "$VERSION" == latest ]]; then
+            echo "::error::Use a release version instead of an image alias."
+            exit 1
+          fi
+          echo "release_version=$VERSION" >> "$GITHUB_OUTPUT"
