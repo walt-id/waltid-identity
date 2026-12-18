@@ -73,6 +73,12 @@ class FullPlanAttemptsTest {
 
         suspend fun run(mode: ConformanceExecutionMode = full): TestPlanResult {
             val time = "2026-01-01T00:00:00Z"
+            val offer = """{"credential_issuer":"https://suite.example/issue","credential_configuration_ids":["CANARY"]}"""
+            val urls = if (journey == Journey.VCI_SESSION) "[]" else
+                """["https://wallet.example/present?credential_offer=${offer.encodeURLParameter()}"]"""
+            val browserRequests = if (journey == Journey.VP_DC_API)
+                """[{"request":{"digital":{"requests":[{"protocol":"openid4vp-v1-signed","data":{}}]}},
+                  "submitUrl":"https://suite.example/present"}]""" else "[]"
             val client = HttpClient(MockEngine { request ->
                 val body = when (request.url.encodedPath) {
                     "/api/runner" -> {
@@ -95,9 +101,7 @@ class FullPlanAttemptsTest {
                     "/api/runner/$id" -> if (request.method == HttpMethod.Delete) "{}" else
                         """{"id":"$id","name":"test-module","created":"$time","updated":"$time",
                             "owner":{"iss":"local","sub":"test"},"browser":{"show_qr_code":false,
-                            "urls":["https://wallet.example/present?credential_offer=CANARY"],
-                            "browserApiRequests":[{"request":{"digital":{"requests":[
-                            {"protocol":"openid4vp-v1-signed","data":{}}]}},"submitUrl":"https://suite.example/present"}]},
+                            "urls":$urls,"browserApiRequests":$browserRequests},
                             "exposed":{"authorization_endpoint":"https://suite.example/authorize",
                             "credential_issuer":"https://suite.example/issue"}}"""
                     "/api/log/$id" -> """[{"testId":"$id","response_status_code":${if (gateway) 502 else 400},

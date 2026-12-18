@@ -5,6 +5,16 @@ REST API. `VciWalletConformanceTests` starts a fresh in-process Wallet2 on
 `127.0.0.1:7016` and an adapter on port `7007`. Do not start a separate Wallet2
 for these tests. Authorization-code redirects are followed automatically.
 
+Issuer-initiated tests wait for one browser link carrying exactly one
+`credential_offer` (by value) or `credential_offer_uri` (by reference), as
+selected by the plan. This also applies to FAPI client tests that can stop
+during discovery. Wallet-initiated tests start from the exposed issuer with
+no offer. The suite's `by_value` default has no effect in that flow.
+
+The loopback SDK session driver accepts either `offer_url` for issuer
+initiation or `credential_issuer` for wallet initiation. Sending both or
+neither fails before the SDK starts.
+
 ## Profiles and batch acceptance
 
 | Test | Format | Grant | Client authentication |

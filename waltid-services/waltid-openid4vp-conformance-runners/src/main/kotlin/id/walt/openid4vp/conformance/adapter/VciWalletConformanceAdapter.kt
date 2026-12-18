@@ -189,7 +189,10 @@ class VciWalletConformanceAdapter(
         try {
             println("[VCI Adapter] Received credential offer")
 
-            // Extract offer from query params or body
+            // A probe may carry no offer. Never choose between multiple offers.
+            if (!call.request.queryParameters.hasSingleSource("credential_offer", "credential_offer_uri", optional = true)) {
+                return call.respond(HttpStatusCode.BadRequest, "Ambiguous or empty credential offer")
+            }
             val offer = extractOffer(call)
             if (offer == null) {
                 println("[VCI Adapter] No offer provided - availability check")
@@ -242,22 +245,26 @@ class VciWalletConformanceAdapter(
 
     /** Drive either VCI flow through the retained SDK used by native wallets. */
     private suspend fun handleIssuanceSession(call: ApplicationCall) {
+        // An issuer-initiated session carries only its offer. If that parameter
+        // disappears in transit, there is no issuer field to fall back to.
+        val parameters = call.request.queryParameters
+        if (!parameters.hasSingleSource("credential_issuer", "offer_url")) {
+            return call.respond(HttpStatusCode.BadRequest, "Expected exactly one VCI initiation source")
+        }
         val service = issuanceSessions?.invoke(requireNotNull(walletId))
         if (service == null) {
             call.respond(HttpStatusCode.ServiceUnavailable, "Wallet SDK session driver is not configured")
             return
         }
         val client = requireNotNull(httpClient)
-        val issuer = call.request.queryParameters["credential_issuer"]
-            ?: return call.respond(HttpStatusCode.BadRequest, "Missing credential issuer")
-        val format = when (val selected = call.request.queryParameters["format"]) {
+        val format = when (val selected = parameters["format"]) {
             "sd_jwt_vc" -> "dc+sd-jwt"
             "mdoc" -> "mso_mdoc"
             else -> selected
         }
         var stage = "prepare request"
         try {
-            val offerUrl = call.request.queryParameters["offer_url"]
+            val offerUrl = parameters["offer_url"]
             val request = if (offerUrl != null) {
                 // The suite targets our HTTP adapter; native SDK sessions accept the
                 // actual inline offer or an openid-credential-offer deep link.
@@ -271,6 +278,7 @@ class VciWalletConformanceAdapter(
                 WalletIssuanceSessionRequest(offerJson = inline, offerUrl = reference, keyId = testKeyId,
                     clientId = CLIENT_ID, redirectUri = Url(getRedirectUri()))
             } else {
+                val issuer = requireNotNull(parameters["credential_issuer"])
                 val metadata = IssuerMetadataResolver(client).resolveCredentialIssuerMetadata(issuer).metadata
                 val configuration = metadata.credentialConfigurationsSupported.entries.firstOrNull { (_, value) ->
                     value.format.value == format
@@ -729,6 +737,12 @@ class VciWalletConformanceAdapter(
     // ─────────────────────────────────────────────────────────────────────────────
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────────
+
+    private fun Parameters.hasSingleSource(first: String, second: String, optional: Boolean = false): Boolean {
+        val names = listOf(first, second).filter { contains(it) }
+        if (names.isEmpty()) return optional
+        return names.size == 1 && !getAll(names.single())?.singleOrNull().isNullOrBlank()
+    }
 
     private suspend fun extractOffer(call: ApplicationCall): String? {
         return call.request.queryParameters["credential_offer"]

@@ -32,6 +32,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
@@ -58,6 +59,41 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class VciWalletAdapterTest {
+    @Test
+    fun sdkResolvesIssuerOffersWithoutAFallbackIssuerAndRejectsCompetingSources() = runBlocking<Unit> {
+        withControls { client, publicPort, controlPort ->
+            val session = "http://127.0.0.1:$controlPort" + ConformanceConfig.VCI_WALLET_SESSION_PATH
+            val endpoint = "http://127.0.0.1:$publicPort/credential-offer"
+            val reference = "https://issuer.example/credential_offer/test"
+            val inline = "$endpoint?credential_offer=${AUTH_OFFER.encodeURLParameter()}"
+            val referenced = "$endpoint?credential_offer_uri=${reference.encodeURLParameter()}"
+            for (url in listOf(inline, referenced)) {
+                val response = client.post(session) {
+                    parameter("offer_url", url)
+                    parameter("format", "sd_jwt_vc")
+                }
+                assertEquals("ISSUER_METADATA", observedSdkIssuanceOutcome(response))
+            }
+            assertEquals(HttpStatusCode.BadRequest, client.post(session).status)
+            assertEquals(HttpStatusCode.BadRequest, client.post(session) {
+                parameter("credential_issuer", "https://issuer.example")
+                parameter("offer_url", inline)
+            }.status)
+            assertEquals(HttpStatusCode.BadRequest, client.post(session) {
+                parameter("offer_url", inline)
+                parameter("offer_url", referenced)
+            }.status)
+            assertEquals(HttpStatusCode.BadRequest, client.post(endpoint) {
+                parameter("credential_offer", AUTH_OFFER)
+                parameter("credential_offer_uri", reference)
+            }.status)
+            assertEquals(HttpStatusCode.BadRequest, client.post(endpoint) {
+                parameter("credential_offer_uri", reference)
+                parameter("credential_offer_uri", reference)
+            }.status)
+        }
+    }
+
     @Test
     fun suitePortExcludesPrivateControlsEvenThroughALoopbackTunnel() = runBlocking<Unit> {
         withControls { client, publicPort, controlPort ->
@@ -126,6 +162,7 @@ class VciWalletAdapterTest {
         val authority = ClientAttestationTestAuthority.create(ConformanceConfig.VCI_WALLET_CLIENT_ID)
         HttpClient(MockEngine { request ->
             val body = when (request.url.encodedPath) {
+                "/credential_offer/test" -> AUTH_OFFER
                 "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example",
                     "credential_endpoint":"https://issuer.example/credential",
                     "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity"}}}"""
@@ -421,6 +458,7 @@ class VciWalletAdapterTest {
     }
 
     private companion object {
+        const val AUTH_OFFER = """{"credential_issuer":"https://issuer.example","credential_configuration_ids":["identity"],"grants":{"authorization_code":{"issuer_state":"test"}}}"""
         const val OFFER = """{"credential_issuer":"https://issuer.example","credential_configuration_ids":["config"],"grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"test"}}}"""
     }
 }

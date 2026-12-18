@@ -8,6 +8,7 @@ import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
+import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.consoleProfileValue
@@ -19,15 +20,17 @@ import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletTestPlan
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
+import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
 import io.ktor.client.*
 import io.ktor.client.request.*
-import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import java.net.URI
 
 /**
  * Executes VCI wallet conformance test plans through the local wallet adapter.
@@ -37,8 +40,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * 1. Create test plan on conformance suite (suite acts as issuer)
  * 2. Get list of test modules
  * 3. For each module:
- *    a. Start module (conformance suite calls the adapter credential-offer endpoint)
- *    b. Follow authorization redirects when needed
+ *    a. Start the module and wait for the selected initiation
+ *    b. Validate the suite's offer for issuer-initiated flows
  *    c. Start issuance through the adapter
  *    d. Adapter completes the OAuth callback and credential fetch
  *    e. Poll for result
@@ -245,31 +248,29 @@ class VciWalletTestPlanRunner(
         println("   Test ID: ${testId.consoleId()}")
 
         val sdkSession = module.testModule.startsWith("fapi2-security-profile-final-client-test-") ||
-            (testPlan.grantType == "authorization_code" && testPlan.authFlowVariant == "wallet_initiated")
-        val walletResponse = if (module.testModule.startsWith("fapi2-security-profile-final-client-test-") ||
-            (testPlan.grantType == "authorization_code" && testPlan.authFlowVariant == "wallet_initiated")) {
-            var issuer: String? = null
-            repeat(OFFER_POLL_ATTEMPTS) {
-                if (issuer == null) {
-                    val info = conformance.getTestRunInfo(testId)
-                    if (history != null) info.requireNonTerminal(testId)
-                    if (info.status == "WAITING") {
-                        issuer = conformance.getTestRun(testId).exposed["credential_issuer"]?.jsonPrimitive?.content
-                    }
-                    if (issuer == null) delay(POLL_INTERVAL_MILLISECONDS)
-                }
-            }
-            checkNotNull(issuer) { "VCI module did not expose a credential issuer" }
-            val offer = if (testPlan.authFlowVariant == "wallet_initiated") null else
-                conformance.getTestRun(testId).getBrowserUrls().firstOrNull()
+            testPlan.authFlowVariant == "wallet_initiated"
+        val initiation = awaitInitiation(testId, sdkSession, history)
+        val batch = module.testModule.endsWith("-batch-credential-issuance")
+        val walletResponse = if (sdkSession) {
             history?.dispatch()
             walletHttpClient.post(ConformanceConfig.VCI_WALLET_CONTROL_URL + ConformanceConfig.VCI_WALLET_SESSION_PATH) {
-                parameter("credential_issuer", issuer)
-                offer?.let { parameter("offer_url", it) }
+                when (initiation) {
+                    is Initiation.Wallet -> parameter("credential_issuer", initiation.issuer)
+                    is Initiation.Issuer -> parameter("offer_url", initiation.url)
+                }
                 parameter("format", testPlan.credentialFormat)
-                parameter("batch", module.testModule.endsWith("-batch-credential-issuance"))
+                parameter("batch", batch)
             }
-        } else deliverCredentialOfferToWallet(testId, module.testModule.endsWith("-batch-credential-issuance"), history)
+        } else {
+            check(initiation is Initiation.Issuer)
+            println("   Delivering ${initiation.parameter} to the wallet adapter")
+            history?.dispatch()
+            walletHttpClient.post("$walletAdapterUrl/credential-offer") {
+                parameter(initiation.parameter, initiation.value)
+                parameter("grant_type", testPlan.grantType)
+                parameter("batch", batch)
+            }
+        }
         val observedWalletStatus = if (sdkSession) observedSdkIssuanceOutcome(walletResponse)
             else if (walletResponse.status.isSuccess()) "STORED" else "ERROR"
         history?.observedWallet(observedWalletStatus)
@@ -415,53 +416,89 @@ class VciWalletTestPlanRunner(
         }
     }
 
-    /**
-     * Hand the suite's credential offer to the wallet.
-     *
-     * The suite publishes the offer as an `openid-credential-offer://` deep link for a human to open;
-     * nothing happens until someone does, which is why an automated run otherwise just times out.
-     * Forwarding the offer parameter to the adapter is what a user tapping that link would achieve.
-     */
-    private suspend fun deliverCredentialOfferToWallet(testId: String, batch: Boolean, history: FullPlanAttempts?): HttpResponse {
-        // Poll for the offer URL rather than for a status: the authorization-code grant parks the test
-        // in WAITING, but the pre-authorized code grant does not, so waiting on WAITING would time out
-        // for a perfectly healthy pre-auth run.
-        // A plain loop rather than repeat {}: `return@repeat` continues with the next iteration
-        // instead of leaving the loop, so the previous version always polled the full budget and
-        // could overwrite an offer it had already found with a later empty read.
-        var offerUrl: String? = null
-        var attempt = 0
-        while (offerUrl == null && attempt < OFFER_POLL_ATTEMPTS) {
-            if (history != null) conformance.getTestRunInfo(testId).requireNonTerminal(testId)
-            offerUrl = conformance.getTestRun(testId).getBrowserUrls().firstOrNull()
-            if (offerUrl == null) delay(POLL_INTERVAL_MILLISECONDS)
-            attempt++
+    private sealed interface Initiation {
+        class Wallet(val issuer: String) : Initiation
+        class Issuer(val url: String, val parameter: String, val value: String) : Initiation
+    }
+
+    private suspend fun awaitInitiation(testId: String, sdkSession: Boolean, history: FullPlanAttempts?): Initiation {
+        val walletInitiated = when (testPlan.authFlowVariant) {
+            "wallet_initiated" -> {
+                check(testPlan.grantType == "authorization_code") { "Wallet initiation requires authorization code" }
+                true
+            }
+            "issuer_initiated" -> false
+            else -> error("Unsupported VCI initiation")
         }
-        val resolvedOfferUrl = offerUrl
-            ?: error("Conformance suite published no credential offer URL to hand to the wallet")
 
-        // Parsed by hand rather than with Url(): the deep link uses a custom scheme.
-        val parameters = parseQueryString(resolvedOfferUrl.substringAfter('?', ""))
-        val (parameterName, parameterValue) = OFFER_PARAMETER_NAMES
-            .firstNotNullOfOrNull { name -> parameters[name]?.let { name to it } }
-            ?: error("Credential offer URL carries none of $OFFER_PARAMETER_NAMES")
+        repeat(OFFER_POLL_ATTEMPTS) {
+            // Ordinary pre-authorized issuance can publish an offer without entering WAITING.
+            val info = if (sdkSession || history != null) conformance.getTestRunInfo(testId) else null
+            if (history != null) info?.requireNonTerminal(testId)
+            if (!sdkSession || info?.status == "WAITING") {
+                conformance.getTestRun(testId).initiation(walletInitiated, sdkSession)?.let { return it }
+            }
+            delay(POLL_INTERVAL_MILLISECONDS)
+        }
+        error("Suite did not expose the selected VCI initiation")
+    }
 
-        // POSTed with the wallet's own client: POST /credential-offer is the adapter's programmatic
-        // entry point (GET renders a page for a human), and the conformance client pins its host and
-        // protocol to the suite via defaultRequest, so it cannot address the adapter at all.
-        println("   Delivering $parameterName to the wallet adapter")
-        history?.dispatch()
-        return walletHttpClient.post("$walletAdapterUrl/credential-offer") {
-            parameter(parameterName, parameterValue)
-            parameter("grant_type", testPlan.grantType)
-            parameter("batch", batch)
+    // Read issuer and browser state together. The issuer alone never starts an
+    // issuer-initiated FAPI case, even one expected to stop during discovery.
+    private fun TestRunResult.initiation(walletInitiated: Boolean, sdkSession: Boolean): Initiation? {
+        val issuer = (exposed["credential_issuer"] as? JsonPrimitive)
+            ?.takeIf { it.isString && it.content.isNotBlank() }?.content
+        check(browser.browserApiRequests.isEmpty()) { "Unexpected VCI browser API request" }
+        if (walletInitiated) {
+            check(browser.urls.isEmpty() && browser.urlsWithMethod.isEmpty()) {
+                "Unexpected credential offer for wallet initiation"
+            }
+            return issuer?.let { Initiation.Wallet(it) }
+        }
+
+        if (browser.urls.isEmpty()) return null
+        check(browser.urls.size == 1) { "Expected exactly one credential offer URL" }
+        val url = getBrowserUrls().singleOrNull() ?: error("Invalid credential offer URL")
+        // 5.3.4 mirrors the same URL with the HTTP method in this second list.
+        if (browser.urlsWithMethod.isNotEmpty()) {
+            val mirror = browser.urlsWithMethod.singleOrNull() as? JsonObject
+            check(mirror?.get("url") == JsonPrimitive(url) && mirror["method"] == JsonPrimitive("GET")) {
+                "Conflicting credential offer URLs"
+            }
+        }
+        return checkedOffer(url).takeIf { !sdkSession || issuer != null }
+    }
+
+    private fun checkedOffer(url: String): Initiation.Issuer {
+        val expected = when (testPlan.credentialOfferVariant) {
+            "by_value" -> "credential_offer"
+            "by_reference" -> "credential_offer_uri"
+            else -> error("Unsupported VCI offer delivery")
+        }
+        // Count even valueless keys before Ktor normalizes the query. Preserve the
+        // original decoded offer for REST and the entire link for the retained SDK.
+        try {
+            val query = URI(url).rawQuery ?: error("Missing offer query")
+            val names = query.split('&').map { it.substringBefore('=').decodeURLQueryComponent() }
+                .filter { it == "credential_offer" || it == "credential_offer_uri" }
+            check(names.singleOrNull() == expected)
+            val value = Url(url).parameters.getAll(expected)?.singleOrNull()
+            check(!value.isNullOrBlank())
+            val parsed = CredentialOfferParser.parseFromQueryParams(url)
+            if (expected == "credential_offer") {
+                check(parsed.credentialOffer != null)
+            } else {
+                val reference = URI(value)
+                check(parsed.credentialOfferUri == value && reference.host != null &&
+                    reference.scheme?.lowercase() in setOf("https", "http"))
+            }
+            return Initiation.Issuer(url, expected, value)
+        } catch (_: Exception) {
+            error("Expected exactly one valid $expected parameter")
         }
     }
 
     private companion object {
-        /** Offer delivery is either by value or by reference, per OpenID4VCI 1.0. */
-        val OFFER_PARAMETER_NAMES = listOf("credential_offer", "credential_offer_uri")
-
         /** ~15s of polling for the suite to publish its credential offer URL. */
         const val OFFER_POLL_ATTEMPTS = 30
 

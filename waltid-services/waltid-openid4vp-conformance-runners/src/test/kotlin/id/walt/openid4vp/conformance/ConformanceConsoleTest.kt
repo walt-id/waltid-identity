@@ -154,6 +154,7 @@ class ConformanceConsoleTest {
         run: suspend (HttpClient, ConformanceInterface) -> String?,
     ) {
         var delivered = false
+        val offer = """{"credential_issuer":"https://suite.example","credential_configuration_ids":["CANARY-offer"]}"""
         val time = "2026-01-01T00:00:00Z"
         val headers = headersOf(HttpHeaders.ContentType, "application/json")
         val client = HttpClient(MockEngine { request ->
@@ -170,7 +171,7 @@ class ConformanceConsoleTest {
                     "status":"${if (delivered) "FINISHED" else "WAITING"}","result":"PASSED","version":"test"}"""
                 "/api/runner/test-id" -> """{"id":"test-id","name":"$module","created":"$time","updated":"$time",
                     "owner":{"iss":"local","sub":"test"},"browser":{"show_qr_code":false,
-                    "urls":["https://wallet.example/authorize?state=CANARY-state&credential_offer=CANARY-offer"]},
+                    "urls":["https://wallet.example/authorize?state=CANARY-state&credential_offer=${offer.encodeURLParameter()}"]},
                     "exposed":{"authorization_endpoint":"https://suite.example/CANARY-authorization"}}"""
                 "/api/runner/browser/test-id/visit" -> "{}"
                 "/api/log/test-id" -> """[{"src":"ExtractAuthorizationEndpointResponse","result":"SUCCESS","vp_token":"CANARY-vp"}]"""
@@ -181,7 +182,7 @@ class ConformanceConsoleTest {
                     "{}"
                 }
                 "/credential-offer" -> {
-                    delivered = request.url.parameters["credential_offer"] == "CANARY-offer"
+                    delivered = request.url.parameters["credential_offer"] == offer
                     "Wallet SDK CANARY-credential"
                 }
                 "/verification-session/create" -> """{"sessionId":"session","bootstrapAuthorizationRequestUrl":"https://suite.example/present?request=CANARY-request"}"""
