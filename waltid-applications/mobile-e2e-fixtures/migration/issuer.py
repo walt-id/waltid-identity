@@ -221,6 +221,8 @@ class MigrationHandler(Handler):
                 return self.reply({"error": "no_document"}, 404)
             if method == "GET" and path == "/history/trust":
                 return self.reply({"pem": fixture.history_verifier.anchor})
+            if method == "GET" and path == "/transaction-data-profiles":
+                return self.reply([{"type": "urn:eudi:sca:payment:1"}])
             if method == "GET" and path in ("/history/presentation", "/history/mismatched-client"):
                 return self.reply(fixture.history_request(path.endswith("mismatched-client")))
             if method == "GET" and path.startswith("/history/result/"):

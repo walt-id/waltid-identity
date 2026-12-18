@@ -404,7 +404,7 @@ private struct HistoryEventScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        WalletReviewScaffold(showsActions: receipt != nil) {
+        WalletReviewScaffold(showsActions: record != nil) {
             if let message { Text(message).foregroundStyle(.red) }
             if let receipt {
                 HistoryReviewContent(detail: receipt.review.detail, provenance: nil)
@@ -417,12 +417,6 @@ private struct HistoryEventScreen: View {
                 if let related = links.relatedID, related != id, related != parent, !path.contains(.event(related)) {
                     WalletNavigationRow("View related transaction") { open(.event(related)) }
                 }
-                HistoryActions(reportable: record.detail.reportable, active: activeRequest, report: {
-                    act {
-                        receipt = try await wallet.prepareHistoryReport(id: id)
-                        handedOff = false
-                    }
-                }, delete: { confirm = true })
             } else if message == nil { ProgressView() }
         } actions: {
             if let receipt {
@@ -434,6 +428,13 @@ private struct HistoryEventScreen: View {
                     } },
                     secondary: WalletAction(handedOff ? "I cancelled sharing" : "Cancel report",
                         identifier: "history.cancelReport") { cancelReport(receipt) })
+            } else if let record {
+                HistoryActions(reportable: record.detail.reportable, active: activeRequest, report: {
+                    act {
+                        receipt = try await wallet.prepareHistoryReport(id: id)
+                        handedOff = false
+                    }
+                }, delete: { confirm = true })
             }
         }
         .disabled(busy)
@@ -513,13 +514,10 @@ struct HistoryActions: View {
     let delete: () -> Void
 
     var body: some View {
-        if reportable {
-            Button(active ? "Prepare signed receipt" : "Report this request", action: report)
-                .accessibilityIdentifier("history.prepareReport")
-        }
-        if !active {
-            Button("Delete entry", role: .destructive, action: delete).accessibilityIdentifier("history.delete")
-        }
+        WalletActions(
+            primary: reportable ? WalletAction("Prepare signed receipt", identifier: "history.prepareReport", perform: report) : nil,
+            secondary: active ? nil : WalletAction("Delete entry", identifier: "history.delete", role: .destructive, perform: delete)
+        )
     }
 }
 

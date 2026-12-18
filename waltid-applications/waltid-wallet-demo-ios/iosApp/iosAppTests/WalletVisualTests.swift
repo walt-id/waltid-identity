@@ -500,10 +500,11 @@ final class WalletVisualTests: XCTestCase {
         let id = issuance ? "history.issuance" : "history.sharing"
         let detail = try WalletVisualFixtures().history(id, as: WalletHistoryDetail.Content.self)
         try capture(NavigationView {
-            WalletReviewScaffold(showsActions: false) {
+            WalletReviewScaffold {
                 HistoryReviewContent(detail: detail, provenance: .wallet, availableCopies: ["saved"], pending: ["pending"])
+            } actions: {
                 HistoryActions(reportable: detail.reportable, active: false, report: {}, delete: {})
-            } actions: { EmptyView() }
+            }
             .historyHeader(detail.title, close: {})
         }.navigationViewStyle(.stack), id: id)
     }

@@ -293,18 +293,28 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         pages.SaveableStateProvider(visible) {
             ReviewScaffold(modifier = edgeBack, header = {
                 HistoryHeader(title, route.size > 1, busy, if (signed == null || handedOff) ::leavePage else null)
-            }, actions = if (signed == null) null else ({
-                WalletActions(
-                    primary = if (handedOff) null else WalletAction("Share signed receipt", { action {
-                        requireNotNull(wallet).recordReportHandoff(signed.reportId, ReportHandoff.Started)
+            }, actions = when {
+                signed != null -> ({
+                    WalletActions(
+                        primary = if (handedOff) null else WalletAction("Share signed receipt", { action {
+                            requireNotNull(wallet).recordReportHandoff(signed.reportId, ReportHandoff.Started)
+                            refresh++
+                            handedOff = true
+                            share(signed.jws, ::cancelReport)
+                        } }, !busy, "history.shareReceipt"),
+                        secondary = WalletAction(if (handedOff) "I cancelled sharing" else "Cancel report",
+                            ::cancelReport, !busy, "history.cancelReport"),
+                    )
+                })
+                pageKind == "event" && item != null && detail != null -> ({
+                    HistoryActions(detail.reportable, initialEntry != null, busy, { action {
+                        receipt = requireNotNull(wallet).prepareHistoryReport(item.id)
+                        push("receipt")
                         refresh++
-                        handedOff = true
-                        share(signed.jws, ::cancelReport)
-                    } }, !busy, "history.shareReceipt"),
-                    secondary = WalletAction(if (handedOff) "I cancelled sharing" else "Cancel report",
-                        ::cancelReport, !busy, "history.cancelReport"),
-                )
-            })) {
+                    } }, { confirmPurge = true })
+                })
+                else -> null
+            }) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 when {
                     review != null -> {
@@ -345,11 +355,6 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                         item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->
                             WalletNavigationRow("View related transaction", { push("event:" + id) })
                         }
-                        HistoryActions(detail.reportable, initialEntry != null, busy, { action {
-                            receipt = requireNotNull(wallet).prepareHistoryReport(item.id)
-                            push("receipt")
-                            refresh++
-                        } }, { confirmPurge = true })
                     }
                 }
             }
@@ -387,12 +392,10 @@ internal fun HistoryHeader(title: String, nested: Boolean, busy: Boolean, leave:
 
 @Composable
 internal fun HistoryActions(reportable: Boolean, active: Boolean, busy: Boolean, report: () -> Unit, delete: () -> Unit) {
-    if (reportable) TextButton(report, Modifier.testTag("history.prepareReport"), enabled = !busy) {
-        Text(if (active) "Prepare signed receipt" else "Report this request")
-    }
-    if (!active) TextButton(delete, Modifier.testTag("history.delete"), enabled = !busy) {
-        Text("Delete entry", color = MaterialTheme.colorScheme.error)
-    }
+    WalletActions(
+        primary = if (reportable) WalletAction("Prepare signed receipt", report, !busy, "history.prepareReport") else null,
+        secondary = if (active) null else WalletAction("Delete entry", delete, !busy, "history.delete", destructive = true),
+    )
 }
 
 @Composable
