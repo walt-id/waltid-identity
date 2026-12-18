@@ -123,7 +123,8 @@ class FullPlanAttemptsTest {
                         if (journey == Journey.VP_WALLET) {
                             httpWallet.receiveFixture(request).returned(WalletPresentResult(transmissionSuccess = true))
                         }
-                        if (journey == Journey.VCI_SESSION) """{"status":"STORED"}""" else """{"transmission_success":true}"""
+                        if (journey == Journey.VCI_SESSION || journey == Journey.VCI_OFFER) request.storedReceipt()
+                        else """{"transmission_success":true}"""
                     }
                     "/verification-session/session/info" -> {
                         if (cancelSessionRead) throw CancellationException("CANARY")

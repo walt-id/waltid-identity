@@ -15,10 +15,15 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.json.*
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import java.net.URI
 import id.walt.wallet2.handlers.WalletIssuanceSessionService
 import id.walt.wallet2.handlers.WalletIssuanceSessionRequest
 import id.walt.wallet2.handlers.WalletIssuanceAuthorizationCallback
+import id.walt.wallet2.handlers.ReceiveCredentialResult
+import id.walt.wallet2.handlers.ReceiveCredentialsResult
+import id.walt.wallet2.handlers.WalletIssuanceContinuation
+import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletCredentialSelection
 import id.walt.wallet2.handlers.CredentialHolderBinding
@@ -191,46 +196,29 @@ class VciWalletConformanceAdapter(
                 return
             }
 
-            // Parse JSON offer to determine grant type
             val offerJson = parseOfferJson(offer)
-            if (offerJson == null) {
-                // A referenced offer does not expose its grants until resolved. The runner
-                // knows which grant the suite selected; keep authorization in Wallet2.
-                val result = if (call.request.queryParameters["grant_type"] == "authorization_code") {
+            val grants = offerJson?.get("grants")?.jsonObject
+            val result = when {
+                // A reference does not expose its grants until resolved.
+                offerJson == null ->
+                    if (call.request.queryParameters["grant_type"] == "authorization_code")
+                        claimCredentialAuthCode(client, offer, requestBatch)
+                    else claimCredentialPreAuth(client, offer, requestBatch)
+                grants?.containsKey(PRE_AUTHORIZED_CODE_GRANT) == true ->
+                    claimCredentialPreAuth(client, offer, requestBatch)
+                grants?.containsKey("authorization_code") == true ->
                     claimCredentialAuthCode(client, offer, requestBatch)
-                } else claimCredentialPreAuth(client, offer, requestBatch)
-                call.respond(if (result.success) HttpStatusCode.OK else HttpStatusCode.BadRequest, "Processed: ${result.message}")
-                return
+                else -> ClaimResult.Failed("No supported grant type in offer")
             }
-
-            // Determine grant type and route accordingly
-            val grants = offerJson["grants"]?.jsonObject
-            val hasPreAuthCode = grants?.containsKey(PRE_AUTHORIZED_CODE_GRANT) == true
-            val hasAuthCode = grants?.containsKey("authorization_code") == true
-
-            println("[VCI Adapter] Grants - preAuth: $hasPreAuthCode, authCode: $hasAuthCode")
-
-            when {
-                hasPreAuthCode -> {
-                    val result = claimCredentialPreAuth(client, offer, requestBatch)
-                    call.respond(if (result.success) HttpStatusCode.OK else HttpStatusCode.BadRequest, "Pre-auth claim: ${result.message}")
-                }
-
-                hasAuthCode -> {
-                    val result = claimCredentialAuthCode(client, offer, requestBatch)
-                    call.respond(if (result.success) HttpStatusCode.OK else HttpStatusCode.BadRequest, "Auth-code claim: ${result.message}")
-                }
-
-                else -> {
-                    call.respond(HttpStatusCode.BadRequest, "No supported grant type in offer")
-                }
+            when (result) {
+                is ClaimResult.Failed -> call.respondText(result.message, status = HttpStatusCode.BadRequest)
+                is ClaimResult.Stored -> call.respondReceipt(VciWalletReceipt.Stored(call.invocationId(), result.count))
             }
-
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             println("[VCI Adapter] Offer processing failed: ${e::class.simpleName}")
-            call.respond(HttpStatusCode.InternalServerError, "Error: ${e.message}")
+            call.respondText("Offer processing failed", status = HttpStatusCode.InternalServerError)
         }
     }
 
@@ -293,11 +281,10 @@ class VciWalletConformanceAdapter(
                 stage = "continue authorization"
                 val initial = service.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback.toString()))
                 stage = "finish issuance"
+                require(initial.sessionId == session.id)
                 val outcome = completeSessionIssuance(initial, deferredTimeoutMillis) { id -> service.resumeDeferred(id) }
                 val requestedCount = if (batch) batchHolderKeyIds.size * session.offer.credentials.size else 1
-                val observed = VciWalletSdkResult.from(outcome, requestedCount)
-                call.respondText(Json.encodeToString(observed), ContentType.Application.Json,
-                    if (observed.status == "STORED") HttpStatusCode.OK else HttpStatusCode.BadRequest)
+                call.respondReceipt(VciWalletReceipt.from(call.invocationId(), outcome, requestedCount))
             } finally {
                 service.cancel(session.id)
             }
@@ -306,10 +293,19 @@ class VciWalletConformanceAdapter(
         } catch (e: Exception) {
             // The suite decides whether rejection was expected. Do not turn SDK rejection into success.
             println("[VCI Adapter] SDK failure during $stage: ${e::class.simpleName}")
-            val observed = VciWalletSdkResult.fromFailure(e)
-            call.respondText(Json.encodeToString(observed), ContentType.Application.Json,
-                if (observed.status == "REJECTED") HttpStatusCode.BadRequest else HttpStatusCode.InternalServerError)
+            call.respondReceipt(VciWalletReceipt.fromFailure(call.invocationId(), e))
         }
+    }
+
+    // A public readiness probe has no invocation. Only echo the runner's opaque UUID.
+    private fun ApplicationCall.invocationId(): String =
+        request.headers.getAll(INVOCATION_HEADER)?.singleOrNull()
+            ?.takeIf { it.matches(Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) }.orEmpty()
+
+    private suspend fun ApplicationCall.respondReceipt(receipt: VciWalletReceipt?) {
+        if (receipt == null) return respondText("Issuance failed", status = HttpStatusCode.InternalServerError)
+        respondText(Json.encodeToString(receipt), ContentType.Application.Json,
+            if (receipt is VciWalletReceipt.Stored) HttpStatusCode.OK else HttpStatusCode.BadRequest)
     }
 
     /** Keep the raw callback intact and never follow a code to another server or path. */
@@ -386,7 +382,7 @@ class VciWalletConformanceAdapter(
      * invocation's authorization request using the same parser as WalletIssuanceSessionService.
      */
     private suspend fun claimCredentialAuthCode(client: HttpClient, offer: String, requestBatch: Boolean = batchHolderKeyIds.isNotEmpty()): ClaimResult {
-        if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult(false, "Batch requires two configured holder keys")
+        if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult.Failed("Batch requires two configured holder keys")
         val batchHolderKeyIds = if (requestBatch) this.batchHolderKeyIds else emptyList()
         val offerSource = buildOfferSource(offer)
 
@@ -396,13 +392,13 @@ class VciWalletConformanceAdapter(
             setBody(offerSource.toString())
         }
         if (!resolveResponse.status.isSuccess()) {
-            return ClaimResult(false, "resolve-offer ${resolveResponse.status}: ${resolveResponse.bodyAsText()}")
+            return ClaimResult.Failed("resolve-offer HTTP ${resolveResponse.status.value}")
         }
         val resolved = Json.parseToJsonElement(resolveResponse.bodyAsText()).jsonObject
         val credentialIssuer = resolved.nonBlankString("credentialIssuer")
-            ?: return ClaimResult(false, "resolve-offer returned no credentialIssuer")
+            ?: return ClaimResult.Failed("resolve-offer returned no credentialIssuer")
         val credentialEndpoint = resolved.nonBlankString("credentialEndpoint")
-            ?: return ClaimResult(false, "resolve-offer returned no credentialEndpoint")
+            ?: return ClaimResult.Failed("resolve-offer returned no credentialEndpoint")
         val nonceEndpoint = resolved["nonceEndpoint"]?.jsonPrimitive?.contentOrNull
 
         // The REST summary omits the AS issuer and its iss policy. Use Wallet2's discovery
@@ -417,7 +413,7 @@ class VciWalletConformanceAdapter(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return ClaimResult(false, "Cannot verify authorization server metadata")
+            return ClaimResult.Failed("Cannot verify authorization server metadata")
         }
 
         // 2. Authorization URL, PKCE verifier and state.
@@ -438,21 +434,21 @@ class VciWalletConformanceAdapter(
             )
         }
         if (!authUrlResponse.status.isSuccess()) {
-            return ClaimResult(false, "authorization-url ${authUrlResponse.status}: ${authUrlResponse.bodyAsText()}")
+            return ClaimResult.Failed("authorization-url HTTP ${authUrlResponse.status.value}")
         }
         val authorization = Json.parseToJsonElement(authUrlResponse.bodyAsText()).jsonObject
         val authorizationUrl = authorization.nonBlankString("authorizationUrl")
-            ?: return ClaimResult(false, "authorization-url returned no authorizationUrl")
+            ?: return ClaimResult.Failed("authorization-url returned no authorizationUrl")
         val state = authorization.nonBlankString("state")
-            ?: return ClaimResult(false, "authorization-url returned no state")
+            ?: return ClaimResult.Failed("authorization-url returned no state")
         if (authorization.nonBlankString("credentialIssuerBaseUrl") != credentialIssuer ||
             authorizationUrl.substringBefore('?') != server.authorizationEndpoint?.substringBefore('?')) {
-            return ClaimResult(false, "Authorization request does not match the resolved issuer")
+            return ClaimResult.Failed("Authorization request does not match the resolved issuer")
         }
         val codeVerifier = authorization["codeVerifier"]?.jsonPrimitive?.contentOrNull
         val configurationIds = if (batchHolderKeyIds.isEmpty() || useScope) {
             listOf(authorization["credentialConfigurationId"]?.jsonPrimitive?.content
-                ?: return ClaimResult(false, "authorization-url returned no credentialConfigurationId"))
+                ?: return ClaimResult.Failed("authorization-url returned no credentialConfigurationId"))
         } else authorization.getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content }
 
         // 3. Validate before any redemption or polling, including the batch path.
@@ -471,7 +467,7 @@ class VciWalletConformanceAdapter(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return ClaimResult(false, "Invalid authorization callback")
+            return ClaimResult.Failed("Invalid authorization callback")
         }
 
         // 4. Everything after the redirect is the wallet's job.
@@ -500,7 +496,7 @@ class VciWalletConformanceAdapter(
                 }.toString()
             )
         }
-        return finishIssuance(client, response, existingDeferred,
+        return finishIssuance(client, response, existingDeferred, requestBatch,
             if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
     }
 
@@ -531,7 +527,7 @@ class VciWalletConformanceAdapter(
     }
 
     private suspend fun claimCredentialPreAuth(client: HttpClient, offer: String, requestBatch: Boolean = batchHolderKeyIds.isNotEmpty()): ClaimResult {
-        if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult(false, "Batch requires two configured holder keys")
+        if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult.Failed("Batch requires two configured holder keys")
         val batchHolderKeyIds = if (requestBatch) this.batchHolderKeyIds else emptyList()
         return try {
             val url = "$walletApiUrl/wallet/$walletId/credentials/receive"
@@ -541,7 +537,7 @@ class VciWalletConformanceAdapter(
                     contentType(ContentType.Application.Json)
                     setBody(buildOfferSource(offer).toString())
                 }
-                check(resolved.status.isSuccess()) { "resolve-offer ${resolved.status}: ${resolved.bodyAsText()}" }
+                check(resolved.status.isSuccess()) { "resolve-offer HTTP ${resolved.status.value}" }
                 Json.parseToJsonElement(resolved.bodyAsText()).jsonObject
                     .getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content }
             }
@@ -555,87 +551,85 @@ class VciWalletConformanceAdapter(
                 setBody(requestBody.toString())
             }
 
-            finishIssuance(client, response, existingDeferred,
+            finishIssuance(client, response, existingDeferred, requestBatch,
                 if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            ClaimResult(false, "Exception: ${e.message}")
+            ClaimResult.Failed("Credential receipt failed")
         }
     }
 
-    private suspend fun deferredHandles(client: HttpClient): Map<String, JsonObject> {
+    private suspend fun deferredHandles(client: HttpClient): Map<String, WalletIssuanceContinuation> {
         val response = client.get("$walletApiUrl/wallet/$walletId/credentials/receive/deferred")
-        check(response.status.isSuccess()) { "Cannot list retained issuance handles: ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonArray.associate { element ->
-            val handle = element.jsonObject
-            handle.getValue("id").jsonPrimitive.content to handle
-        }
+        check(response.status == HttpStatusCode.OK) { "Cannot list retained issuance handles" }
+        return Json.decodeFromString<List<WalletIssuanceContinuation>>(response.bodyAsText()).associateBy { it.id }
     }
 
-    /** Resume only handles created by this offer; never redeem the single-use grant again. */
+    /** A released 409 carries detailed pending work. A 207 always means the wallet stopped on a failure. */
     private suspend fun finishIssuance(
         client: HttpClient,
-        response: io.ktor.client.statement.HttpResponse,
+        response: HttpResponse,
         existingDeferred: Set<String>,
+        batch: Boolean,
         requestedCount: Int,
     ): ClaimResult {
+        val conflict = response.status == HttpStatusCode.Conflict
+        if (!conflict && response.status != HttpStatusCode.OK) {
+            return ClaimResult.Failed("Issuance HTTP ${response.status.value}")
+        }
         val body = response.bodyAsText()
-        // A released response may be 409 when deferred progress cannot fit its old wire shape.
-        if (!response.status.isSuccess() && response.status != HttpStatusCode.Conflict) {
-            return ClaimResult(false, "Status ${response.status}: $body")
+        val (ids, pendingCount) = if (batch || conflict) {
+            val result = Json.decodeFromString<ReceiveCredentialsResult>(body)
+            if (result.failure != null || result.storageOutcome != null || conflict && result.deferredCredentials.isEmpty()) {
+                return ClaimResult.Failed("Incomplete issuance")
+            }
+            result.credentialIds to result.deferredCredentials.size
+        } else {
+            val result = Json.decodeFromString<ReceiveCredentialResult>(body)
+            require(result.deferredTransactionIds.all { (config, transaction) -> config.isNotBlank() && transaction.isNotBlank() })
+            result.credentialIds to result.deferredTransactionIds.size
         }
+        val stored = ids.toMutableSet()
+        fun completed(): ClaimResult = when {
+            stored.isEmpty() -> ClaimResult.Failed("No credentials were stored")
+            stored.any(String::isBlank) || requestedCount < 1 || stored.size < requestedCount ->
+                ClaimResult.Failed("Invalid stored credential count")
+            else -> ClaimResult.Stored(stored.size)
+        }
+        if (pendingCount == 0) return completed()
+
         val pending = deferredHandles(client).filterKeys { it !in existingDeferred }.toMutableMap()
-        if (pending.isEmpty() && !response.status.isSuccess()) return ClaimResult(false, body)
-        val initial = if (response.status.isSuccess()) Json.parseToJsonElement(body)
-            else runCatching { Json.parseToJsonElement(body) }.getOrNull()
-        val stored = (initial as? JsonObject)?.storedIds("credentialIds").orEmpty().toMutableSet()
-        fun completed(message: String): ClaimResult = when {
-            stored.isEmpty() -> ClaimResult(false, "No credentials were stored")
-            requestedCount < 1 || stored.size < requestedCount ->
-                ClaimResult(false, "Expected $requestedCount distinct stored credentials, got ${stored.size}")
-            else -> ClaimResult(true, message)
-        }
-        if (pending.isEmpty()) return completed(body)
+        if (pending.size != pendingCount) return ClaimResult.Failed("Missing or ambiguous deferred issuance")
         return withTimeoutOrNull(deferredTimeoutMillis) {
             while (pending.isNotEmpty()) {
                 val (id, handle) = pending.entries.first()
-                val seconds = handle["intervalSeconds"]?.jsonPrimitive?.longOrNull ?: 0L
+                require(id.isNotBlank())
+                val seconds = handle.intervalSeconds ?: 0L
                 require(seconds >= 0) { "Invalid deferred polling interval" }
                 delay(Math.multiplyExact(seconds, 1_000L))
                 val resumed = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/deferred/$id")
-                if (!resumed.status.isSuccess()) return@withTimeoutOrNull ClaimResult(false, "Deferred resume: ${resumed.status}")
-                val outcome = Json.parseToJsonElement(resumed.bodyAsText()).jsonObject
-                when (outcome["type"]?.jsonPrimitive?.contentOrNull) {
-                    "stored" -> {
-                        val ids = outcome.storedIds("credentialIds")
-                        if (ids.isEmpty()) {
-                            return@withTimeoutOrNull ClaimResult(false, "No credentials were stored by deferred issuance")
+                if (resumed.status != HttpStatusCode.OK) return@withTimeoutOrNull ClaimResult.Failed("Deferred resume failed")
+                val outcome = Json.decodeFromString<WalletIssuanceOutcome>(resumed.bodyAsText())
+                require(outcome.sessionId.isNotBlank())
+                pending.remove(id)
+                when (outcome) {
+                    is WalletIssuanceOutcome.Stored -> {
+                        if (outcome.credentialIds.isEmpty()) {
+                            return@withTimeoutOrNull ClaimResult.Failed("No credentials were stored by deferred issuance")
                         }
-                        stored.addAll(ids)
-                        pending.remove(id)
+                        stored.addAll(outcome.credentialIds)
                     }
-                    "deferred" -> {
-                        stored.addAll(outcome.storedIds("storedCredentialIds"))
-                        pending.remove(id)
-                        outcome.getValue("credentials").jsonArray.forEach { element ->
-                            val next = element.jsonObject
-                            pending[next.getValue("id").jsonPrimitive.content] = next
-                        }
+                    is WalletIssuanceOutcome.Deferred -> {
+                        require(outcome.credentials.isNotEmpty())
+                        stored.addAll(outcome.storedCredentialIds)
+                        outcome.credentials.forEach { next -> pending[next.id] = WalletIssuanceContinuation(next) }
                     }
-                    else -> return@withTimeoutOrNull ClaimResult(false, "Deferred issuance did not store credentials: ${outcome["type"]}")
+                    else -> return@withTimeoutOrNull ClaimResult.Failed("Deferred issuance did not store credentials")
                 }
             }
-            completed("Deferred credentials stored")
-        } ?: ClaimResult(false, "Deferred issuance exceeded polling budget")
-    }
-
-    private fun JsonObject.storedIds(field: String): List<String> {
-        val ids = get(field) as? JsonArray ?: return emptyList()
-        return ids.map { id ->
-            require(id is JsonPrimitive && id.isString && id.content.isNotBlank()) { "Invalid stored credential ID" }
-            id.content
-        }
+            completed()
+        } ?: ClaimResult.Failed("Deferred issuance exceeded polling budget")
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -687,7 +681,7 @@ class VciWalletConformanceAdapter(
         }
         val createResult = Json.parseToJsonElement(createResponse.bodyAsText()).jsonObject
         val newWalletId = createResult["walletId"]?.jsonPrimitive?.content
-            ?: throw IllegalStateException("Failed to create wallet: ${createResponse.bodyAsText()}")
+            ?: throw IllegalStateException("Failed to create wallet (HTTP ${createResponse.status.value})")
 
         println("[VCI Adapter] Created wallet")
 
@@ -699,7 +693,7 @@ class VciWalletConformanceAdapter(
             setBody("""{"backend": "jwk", "keyType": "secp256r1"}""")
         }
         check(keyResponse.status.isSuccess()) {
-            "Failed to generate wallet key: ${keyResponse.status} ${keyResponse.bodyAsText()}"
+            "Failed to generate wallet key (HTTP ${keyResponse.status.value})"
         }
 
         val didResponse = client.post("$walletApiUrl/wallet/$newWalletId/dids/create") {
@@ -707,7 +701,7 @@ class VciWalletConformanceAdapter(
             setBody("""{"method": "key"}""")
         }
         check(didResponse.status.isSuccess()) {
-            "Failed to create wallet DID: ${didResponse.status} ${didResponse.bodyAsText()}"
+            "Failed to create wallet DID (HTTP ${didResponse.status.value})"
         }
 
         return newWalletId
@@ -796,8 +790,10 @@ class VciWalletConformanceAdapter(
             ?.get("description")?.jsonPrimitive?.contentOrNull
             ?.let { TX_CODE_IN_DESCRIPTION.find(it)?.groupValues?.get(1) }
 
-    /** Outcome of delegating a grant to the wallet; [message] carries the wallet's own response body. */
-    private data class ClaimResult(val success: Boolean, val message: String)
+    private sealed interface ClaimResult {
+        class Stored(val count: Int) : ClaimResult
+        class Failed(val message: String) : ClaimResult
+    }
 
     private companion object {
         /** Client identifier the VCI wallet plans register with the conformance suite. */
@@ -834,20 +830,26 @@ internal suspend fun completeSessionIssuance(
     resume: suspend (String) -> WalletIssuanceOutcome,
 ): WalletIssuanceOutcome? {
     if (initial !is WalletIssuanceOutcome.Deferred) return initial
+    if (initial.credentials.isEmpty()) return null
     return withTimeoutOrNull(timeoutMillis) {
         val pending = initial.credentials.associateBy { it.id }.toMutableMap()
         val stored = initial.storedCredentialIds.toMutableSet()
         while (pending.isNotEmpty()) {
             val (id, credential) = pending.entries.first()
+            if (id.isBlank()) return@withTimeoutOrNull null
             val interval = credential.intervalSeconds ?: 0L
             require(interval >= 0) { "Invalid deferred polling interval" }
             delay(Math.multiplyExact(interval, 1_000L))
-            when (val outcome = resume(id)) {
+            val outcome = resume(id)
+            if (outcome.sessionId != initial.sessionId) return@withTimeoutOrNull null
+            when (outcome) {
                 is WalletIssuanceOutcome.Stored -> {
+                    if (outcome.credentialIds.isEmpty()) return@withTimeoutOrNull null
                     stored.addAll(outcome.credentialIds)
                     pending.remove(id)
                 }
                 is WalletIssuanceOutcome.Deferred -> {
+                    if (outcome.credentials.isEmpty()) return@withTimeoutOrNull null
                     stored.addAll(outcome.storedCredentialIds)
                     pending.remove(id)
                     outcome.credentials.forEach { pending[it.id] = it }
@@ -859,37 +861,56 @@ internal suspend fun completeSessionIssuance(
     }
 }
 
-/** Carries SDK evidence across the local adapter without leaking protocol bodies. */
+/** Both wallet drivers return only the action and the per-dispatch correlation ID. */
 @Serializable
-internal data class VciWalletSdkResult(val status: String, val errorCode: String? = null) {
+internal sealed interface VciWalletReceipt {
+    val invocationId: String
+
+    @Serializable
+    @SerialName("stored")
+    data class Stored(override val invocationId: String, val count: Int) : VciWalletReceipt
+
+    @Serializable
+    @SerialName("rejected")
+    data class Rejected(override val invocationId: String, val code: WalletIssuanceErrorCode) : VciWalletReceipt
+
     companion object {
-        fun fromFailure(error: Exception): VciWalletSdkResult = when (error) {
-            is AuthorizationServerIssuerMismatchException -> VciWalletSdkResult("REJECTED", "ISSUER_METADATA")
-            else -> VciWalletSdkResult("ERROR")
+        fun fromFailure(invocationId: String, error: Exception): Rejected? = when (error) {
+            is AuthorizationServerIssuerMismatchException -> Rejected(invocationId, WalletIssuanceErrorCode.ISSUER_METADATA)
+            else -> null
         }
 
-        fun from(outcome: WalletIssuanceOutcome?, requestedCount: Int = 1): VciWalletSdkResult = when (outcome) {
-            is WalletIssuanceOutcome.Stored -> VciWalletSdkResult(
-                if (requestedCount > 0 && outcome.credentialIds.filter(String::isNotBlank).toSet().size >= requestedCount)
-                    "STORED" else "ERROR"
-            )
-            is WalletIssuanceOutcome.Failed -> VciWalletSdkResult("REJECTED", outcome.error.code.name)
-            else -> VciWalletSdkResult("ERROR")
-        }
+        fun from(invocationId: String, outcome: WalletIssuanceOutcome?, requestedCount: Int = 1): VciWalletReceipt? =
+            when (outcome) {
+                is WalletIssuanceOutcome.Stored -> {
+                    val count = outcome.credentialIds.toSet().size
+                    Stored(invocationId, count).takeIf {
+                        requestedCount > 0 && count >= requestedCount && outcome.credentialIds.none(String::isBlank)
+                    }
+                }
+                is WalletIssuanceOutcome.Failed -> Rejected(invocationId, outcome.error.code)
+                else -> null
+            }
     }
 }
 
-/** HTTP errors alone never establish that callback validation ran. */
-internal suspend fun observedSdkIssuanceOutcome(response: HttpResponse): String {
-    if (response.status.value >= 500) return "ERROR"
-    val result = try {
-        Json.decodeFromString<VciWalletSdkResult>(response.bodyAsText())
-    } catch (e: kotlinx.serialization.SerializationException) {
+/** Neither readiness nor a receipt from an earlier dispatch is a wallet action for this attempt. */
+internal suspend fun observedIssuanceOutcome(
+    response: HttpResponse,
+    invocationId: String,
+    batch: Boolean,
+    sdkSession: Boolean,
+): String {
+    val receipt = try {
+        Json.decodeFromString<VciWalletReceipt>(response.bodyAsText())
+    } catch (_: kotlinx.serialization.SerializationException) {
         return "ERROR"
     }
-    return when {
-        response.status.isSuccess() && result.status == "STORED" && result.errorCode == null -> "STORED"
-        response.status == HttpStatusCode.BadRequest && result.status == "REJECTED" -> result.errorCode ?: "ERROR"
-        else -> "ERROR"
+    if (invocationId.isBlank() || receipt.invocationId != invocationId) return "ERROR"
+    return when (receipt) {
+        is VciWalletReceipt.Stored -> if (response.status == HttpStatusCode.OK &&
+            receipt.count >= (if (batch) 2 else 1)) "STORED" else "ERROR"
+        is VciWalletReceipt.Rejected -> if (sdkSession && response.status == HttpStatusCode.BadRequest)
+            receipt.code.name else "ERROR"
     }
 }

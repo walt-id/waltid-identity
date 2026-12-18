@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
-import id.walt.openid4vp.conformance.adapter.observedSdkIssuanceOutcome
+import id.walt.openid4vp.conformance.adapter.INVOCATION_HEADER
+import id.walt.openid4vp.conformance.adapter.observedIssuanceOutcome
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
+import java.util.UUID
 
 /**
  * Executes VCI wallet conformance test plans through the local wallet adapter.
@@ -251,9 +253,11 @@ class VciWalletTestPlanRunner(
             testPlan.authFlowVariant == "wallet_initiated"
         val initiation = awaitInitiation(testId, sdkSession, history)
         val batch = module.testModule.endsWith("-batch-credential-issuance")
+        val invocationId = UUID.randomUUID().toString()
         val walletResponse = if (sdkSession) {
             history?.dispatch()
             walletHttpClient.post(ConformanceConfig.VCI_WALLET_CONTROL_URL + ConformanceConfig.VCI_WALLET_SESSION_PATH) {
+                header(INVOCATION_HEADER, invocationId)
                 when (initiation) {
                     is Initiation.Wallet -> parameter("credential_issuer", initiation.issuer)
                     is Initiation.Issuer -> parameter("offer_url", initiation.url)
@@ -266,13 +270,13 @@ class VciWalletTestPlanRunner(
             println("   Delivering ${initiation.parameter} to the wallet adapter")
             history?.dispatch()
             walletHttpClient.post("$walletAdapterUrl/credential-offer") {
+                header(INVOCATION_HEADER, invocationId)
                 parameter(initiation.parameter, initiation.value)
                 parameter("grant_type", testPlan.grantType)
                 parameter("batch", batch)
             }
         }
-        val observedWalletStatus = if (sdkSession) observedSdkIssuanceOutcome(walletResponse)
-            else if (walletResponse.status.isSuccess()) "STORED" else "ERROR"
+        val observedWalletStatus = observedIssuanceOutcome(walletResponse, invocationId, batch, sdkSession)
         history?.observedWallet(observedWalletStatus)
         println("   Adapter response: HTTP ${walletResponse.status.value}, wallet=${observedWalletStatus.consoleOutcome()}")
         println()

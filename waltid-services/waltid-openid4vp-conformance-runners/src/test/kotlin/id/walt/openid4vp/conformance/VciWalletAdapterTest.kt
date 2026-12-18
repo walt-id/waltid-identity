@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.adapter.INVOCATION_HEADER
 import com.nimbusds.jwt.SignedJWT
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -8,7 +9,7 @@ import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.openid4vp.conformance.adapter.VciWalletConformanceAdapter
 import id.walt.openid4vp.conformance.adapter.completeSessionIssuance
-import id.walt.openid4vp.conformance.adapter.observedSdkIssuanceOutcome
+import id.walt.openid4vp.conformance.adapter.observedIssuanceOutcome
 import id.walt.openid4vp.conformance.adapter.resolveAuthorizationRedirect
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.testplans.keys.ClientAttestationTestAuthority
@@ -25,6 +26,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -54,6 +56,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -69,10 +72,11 @@ class VciWalletAdapterTest {
             val referenced = "$endpoint?credential_offer_uri=${reference.encodeURLParameter()}"
             for (url in listOf(inline, referenced)) {
                 val response = client.post(session) {
+                    header(INVOCATION_HEADER, INVOCATION)
                     parameter("offer_url", url)
                     parameter("format", "sd_jwt_vc")
                 }
-                assertEquals("ISSUER_METADATA", observedSdkIssuanceOutcome(response))
+                assertEquals("ISSUER_METADATA", observedIssuanceOutcome(response, INVOCATION, batch = false, sdkSession = true))
             }
             assertEquals(HttpStatusCode.BadRequest, client.post(session).status)
             assertEquals(HttpStatusCode.BadRequest, client.post(session) {
@@ -102,11 +106,12 @@ class VciWalletAdapterTest {
 
             val controls = "http://127.0.0.1:$controlPort"
             val session = client.post(controls + ConformanceConfig.VCI_WALLET_SESSION_PATH) {
+                header(INVOCATION_HEADER, INVOCATION)
                 parameter("credential_issuer", "https://issuer.example")
                 parameter("format", "sd_jwt_vc")
             }
             // The real SDK must report the discovery mismatch supplied by our test issuer.
-            assertEquals("ISSUER_METADATA", observedSdkIssuanceOutcome(session))
+            assertEquals("ISSUER_METADATA", observedIssuanceOutcome(session, INVOCATION, batch = false, sdkSession = true))
 
             val provider = GenericHttpWalletAttestationProvider(
                 attesterUrl = controls + ConformanceConfig.VCI_WALLET_ATTESTATION_PATH,
@@ -238,7 +243,7 @@ class VciWalletAdapterTest {
                 parameter("grant_type", "authorization_code")
             }
             assertEquals(HttpStatusCode.BadRequest, response.status)
-            assertTrue(response.bodyAsText().contains("resolver-reached"))
+            assertFalse(response.bodyAsText().contains("resolver-reached"))
             assertEquals(reference, receivedReference)
             assertEquals(0, unexpectedReceives.get(), "Authorization offers must not enter pre-authorized receive")
         }
@@ -274,8 +279,8 @@ class VciWalletAdapterTest {
                         if (received.get()) """[{"id":"old","intervalSeconds":0},{"id":"new","intervalSeconds":0}]"""
                         else """[{"id":"old","intervalSeconds":0}]""")
                     "/wallet/test/credentials/receive/deferred/new" -> exchange.json(200,
-                        if (polls.incrementAndGet() == 1) """{"type":"deferred","credentials":[{"id":"new","intervalSeconds":0}]}"""
-                        else """{"type":"stored","credentialIds":["stored"]}""")
+                        if (polls.incrementAndGet() == 1) """{"type":"deferred","sessionId":"session","storedCredentialIds":[],"credentials":[{"id":"new","credentialConfigurationId":"config","intervalSeconds":0}]}"""
+                        else """{"type":"stored","sessionId":"session","credentialIds":["stored"]}""")
                     else -> { oldHandlePolls.incrementAndGet(); exchange.json(500, "{}") }
                 }
             }
@@ -321,7 +326,7 @@ class VciWalletAdapterTest {
                         if (received.get()) """[{"id":"new","intervalSeconds":0}]""" else "[]")
                     "/wallet/test/credentials/receive/deferred/new" -> {
                         polls.incrementAndGet()
-                        exchange.json(200, """{"type":"stored","credentialIds":[]}""")
+                        exchange.json(200, """{"type":"stored","sessionId":"session","credentialIds":[]}""")
                     }
                     else -> exchange.json(404, "{}")
                 }
@@ -344,7 +349,7 @@ class VciWalletAdapterTest {
                 when (exchange.requestURI.path) {
                     "/wallet/test/credentials/receive" -> {
                         received.set(true)
-                        exchange.json(409, "{}")
+                        exchange.json(200, """{"credentialIds":[],"deferredTransactionIds":{"config":"transaction"}}""")
                     }
                     "/wallet/test/credentials/receive/deferred" -> exchange.json(200,
                         if (received.get()) """[{"id":"new","intervalSeconds":60}]""" else "[]")
@@ -374,12 +379,92 @@ class VciWalletAdapterTest {
     }
 
     @Test
+    fun onlyACompleteBatchProducesAReceiptAndWalletBodiesStayPrivate() = runBlocking<Unit> {
+        val success = """{"credentialIds":["CANARY-first","CANARY-second"]}"""
+        val partial = """{"credentialIds":["CANARY-first","CANARY-second"],
+            "failure":{"target":{"credentialConfigurationId":"config"},"stage":"STORAGE"}}"""
+        var status = 200
+        var body = success
+        withAdapter(batchHolderKeyIds = listOf("first", "second")) { backend, client, endpoint ->
+            backend.createContext("/wallet/test/credentials/receive") { exchange ->
+                when (exchange.requestURI.path) {
+                    "/wallet/test/credentials/receive/resolve-offer" -> exchange.json(200, """{"credentialConfigurationIds":["config"]}""")
+                    "/wallet/test/credentials/receive/deferred" -> exchange.json(200, "[]")
+                    "/wallet/test/credentials/receive" -> exchange.json(status, body)
+                    else -> exchange.json(404, "{}")
+                }
+            }
+            backend.start()
+            for ((code, responseBody) in listOf(
+                207 to partial,
+                207 to success,
+                200 to partial,
+                200 to """{"credentialIds":[true,"CANARY-second"]}""",
+                200 to """{"credentialIds":[" ","CANARY-second"]}""",
+                200 to """{"credentialIds":["CANARY-first","CANARY-second"],"storageOutcome":{}}""",
+                200 to """{"credentialIds":["CANARY-first","CANARY-second"],"deferredCredentials":[${deferred("new")}]}""",
+                200 to "malformed CANARY",
+                409 to success,
+                200 to success,
+            )) {
+                status = code
+                body = responseBody
+                val response = client.post(endpoint) {
+                    header(INVOCATION_HEADER, INVOCATION)
+                    parameter("credential_offer", OFFER)
+                }
+                val complete = code == 200 && body == success
+                assertEquals(if (complete) HttpStatusCode.OK else HttpStatusCode.BadRequest, response.status)
+                assertFalse("CANARY" in response.bodyAsText())
+                assertEquals(if (complete) "STORED" else "ERROR",
+                    observedIssuanceOutcome(response, INVOCATION, batch = true, sdkSession = false))
+            }
+        }
+    }
+
+    @Test
+    fun releasedConflictRequiresCompletionOfEveryDetailedDeferredTarget() = runBlocking<Unit> {
+        val received = AtomicBoolean()
+        val polls = AtomicInteger()
+        val redemptions = AtomicInteger()
+        withAdapter { backend, client, endpoint ->
+            backend.createContext("/wallet/test/credentials/receive") { exchange ->
+                when (val path = exchange.requestURI.path) {
+                    "/wallet/test/credentials/receive" -> {
+                        redemptions.incrementAndGet()
+                        received.set(true)
+                        // The released map cannot represent two datasets under one configuration.
+                        exchange.json(409, """{"credentialIds":["CANARY-already-stored"],
+                            "deferredCredentials":[${deferred("first")},${deferred("second")}]}""")
+                    }
+                    "/wallet/test/credentials/receive/deferred" -> exchange.json(200, if (received.get())
+                        """[{"id":"first","intervalSeconds":0},{"id":"second","intervalSeconds":0}]""" else "[]")
+                    else -> {
+                        val id = path.substringAfterLast('/')
+                        polls.incrementAndGet()
+                        exchange.json(200, """{"type":"stored","sessionId":"$id","credentialIds":["CANARY-$id"]}""")
+                    }
+                }
+            }
+            backend.start()
+            val response = client.post(endpoint) {
+                header(INVOCATION_HEADER, INVOCATION)
+                parameter("credential_offer", OFFER)
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("STORED", observedIssuanceOutcome(response, INVOCATION, batch = false, sdkSession = false))
+            assertFalse("CANARY" in response.bodyAsText())
+            assertEquals(1, redemptions.get())
+            assertEquals(2, polls.get())
+        }
+    }
+
+    @Test
     fun batchRequiresTwoDistinctStoredIdsForImmediateAndDeferredIssuance() = runBlocking<Unit> {
         data class Case(
             val initialIds: String,
             val polledIds: String?,
             val expected: HttpStatusCode,
-            val initialStatus: Int = 200,
         )
         val cases = listOf(
             Case("[]", null, HttpStatusCode.BadRequest),
@@ -392,9 +477,8 @@ class VciWalletAdapterTest {
             Case("[]", """["a","b"]""", HttpStatusCode.OK),
             Case("""["a"]""", """["a"]""", HttpStatusCode.BadRequest),
             Case("""["a"]""", """["b"]""", HttpStatusCode.OK),
-            Case("""["a"]""", """["b"]""", HttpStatusCode.OK, initialStatus = 409),
         )
-        for ((initialIds, polledIds, expected, initialStatus) in cases) {
+        for ((initialIds, polledIds, expected) in cases) {
             withAdapter(batchHolderKeyIds = listOf("holder-a", "holder-b")) { backend, client, endpoint ->
                 val requestedBody = java.util.concurrent.atomic.AtomicReference<String>()
                 val received = AtomicBoolean()
@@ -406,13 +490,14 @@ class VciWalletAdapterTest {
                         "/wallet/test/credentials/receive" -> {
                             requestedBody.set(exchange.requestBody.readBytes().decodeToString())
                             received.set(true)
-                            exchange.json(initialStatus, """{"credentialIds":$initialIds}""")
+                            val pending = if (polledIds != null) deferred("new") else ""
+                            exchange.json(200, """{"credentialIds":$initialIds,"deferredCredentials":[$pending]}""")
                         }
                         "/wallet/test/credentials/receive/deferred" ->
                             exchange.json(200, if (received.get() && polledIds != null) """[{"id":"new"}]""" else "[]")
                         "/wallet/test/credentials/receive/deferred/new" -> {
                             polls.incrementAndGet()
-                            exchange.json(200, """{"type":"stored","credentialIds":$polledIds}""")
+                            exchange.json(200, """{"type":"stored","sessionId":"session","credentialIds":$polledIds}""")
                         }
                         else -> exchange.json(404, "{}")
                     }
@@ -457,7 +542,11 @@ class VciWalletAdapterTest {
         responseBody.write(bytes)
     }
 
+    private fun deferred(id: String) = """{"credentialConfigurationId":"config","credentialIdentifier":"dataset-$id",
+        "transactionId":"transaction-$id","holderBindings":[{}],"intervalSeconds":1,"deferredCredentialId":"$id"}"""
+
     private companion object {
+        const val INVOCATION = "12345678-0000-4000-8000-0123456789ab"
         const val AUTH_OFFER = """{"credential_issuer":"https://issuer.example","credential_configuration_ids":["identity"],"grants":{"authorization_code":{"issuer_state":"test"}}}"""
         const val OFFER = """{"credential_issuer":"https://issuer.example","credential_configuration_ids":["config"],"grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"test"}}}"""
     }

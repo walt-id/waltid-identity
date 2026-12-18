@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.adapter.INVOCATION_HEADER
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.report.isAccepted
@@ -107,6 +108,17 @@ class VciWalletInitiationTest {
     }
 
     @Test
+    fun suitePassCannotCreditReadinessOrAReceiptFromAnotherAttempt() = runTest {
+        for (invalidReceipt in listOf(
+            "Credential offer endpoint ready",
+            """{"status":"STORED"}""",
+            """{"type":"stored","invocationId":"CANARY-old","count":2}""",
+        )) {
+            exercise("sd_jwt_vc", issuance, "by_value", listOf(endpoint + valueQuery), invalidReceipt = invalidReceipt)
+        }
+    }
+
+    @Test
     fun ordinaryPreAuthorizationCanReceiveAnOfferWithoutWaitingForAStatusTransition() = runTest {
         val preAuth = """{"credential_issuer":"$issuer","credential_configuration_ids":["identity"],
             "grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"CANARY"}}}"""
@@ -129,6 +141,7 @@ class VciWalletInitiationTest {
         exposedIssuer: String = issuer,
         mirror: String? = null,
         reject: Boolean = false,
+        invalidReceipt: String? = null,
     ): Url? {
         val plan = object : VciWalletTestPlan {
             override val description = "VCI"
@@ -180,8 +193,8 @@ class VciWalletInitiationTest {
                         else -> null
                     }
                     if (error != null) return@MockEngine respond(
-                        """{"status":"REJECTED","errorCode":"$error"}""", HttpStatusCode.BadRequest, headers)
-                    """{"status":"STORED"}"""
+                        """{"type":"rejected","invocationId":"${request.headers[INVOCATION_HEADER]}","code":"$error"}""", HttpStatusCode.BadRequest, headers)
+                    invalidReceipt ?: request.storedReceipt()
                 }
                 else -> error("Unexpected request")
             }
@@ -192,13 +205,18 @@ class VciWalletInitiationTest {
                 conformance = ConformanceInterface("suite.example", 443, client), reportRoot = dir.toString(),
             ).runModule("plan", 0, Module(module), mode)
         }
-        assertEquals(!reject, result.isAccepted(mode = mode), "$format / $module / $delivery")
+        assertEquals(!reject && invalidReceipt == null, result.isAccepted(mode = mode), "$format / $module / $delivery")
         assertFalse("CANARY" in result.errorMessage.orEmpty())
         assertEquals(reject, cancelled)
         if (mode == ConformanceExecutionMode.FULL_PLAN) {
             val history = Files.readString(dir.resolve("attempts/plan/0.json"))
             assertFalse("CANARY" in history)
-            assertEquals(!reject, Json.decodeFromString<List<FullPlanAttempts.Attempt>>(history).single().dispatchStarted)
+            val attempt = Json.decodeFromString<List<FullPlanAttempts.Attempt>>(history).single()
+            assertEquals(!reject, attempt.dispatchStarted)
+            if (invalidReceipt != null) {
+                assertEquals("PASSED", attempt.suiteResult)
+                assertEquals("ERROR", attempt.walletStatus)
+            }
         }
         if (reject) {
             assertTrue(dispatched.isEmpty())

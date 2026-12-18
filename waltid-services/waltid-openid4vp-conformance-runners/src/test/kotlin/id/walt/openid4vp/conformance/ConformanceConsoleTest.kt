@@ -82,8 +82,11 @@ class ConformanceConsoleTest {
             override val configuration = config
         }
         runFixture("oid4vci-1_0-wallet-test-happy-flow", "HTTP 200") { client, suite ->
-            VciWalletTestPlanRunner(plan, "suite.example", 443, client,
-                conformance = suite, reportRoot = reports.toString()).test().single().walletStatus
+            // This fixture returns a credential canary instead of a storage receipt.
+            assertFailsWith<IllegalStateException> {
+                VciWalletTestPlanRunner(plan, "suite.example", 443, client,
+                    conformance = suite, reportRoot = reports.toString()).test()
+            }.message
         }
     }
 
