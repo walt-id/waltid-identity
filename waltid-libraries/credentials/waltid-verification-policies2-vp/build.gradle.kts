@@ -12,6 +12,7 @@ kotlin {
     sourceSets {
         commonTest { kotlin.srcDir("../waltid-mdoc-credentials2/src/commonTestFixtures/kotlin") }
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 
@@ -37,7 +38,6 @@ kotlin {
             implementation(project(":waltid-libraries:credentials:waltid-dcql"))
             implementation(project(":waltid-libraries:credentials:waltid-digital-credentials"))
             implementation(project(":waltid-libraries:credentials:waltid-credential-key-resolver"))
-            implementation(project(":waltid-libraries:crypto:waltid-crypto"))
             implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
             implementation(project(":waltid-libraries:crypto:waltid-x509"))
             implementation(project(":waltid-libraries:crypto:waltid-jose"))

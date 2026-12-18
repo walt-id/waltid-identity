@@ -7,7 +7,7 @@ import com.nimbusds.jose.jwk.ECKey
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.JwsUtils.decodeJws
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.did.dids.DidService
 import id.walt.mdoc.dataelement.MapElement
 import id.walt.oid4vc.data.OpenIDProviderMetadata

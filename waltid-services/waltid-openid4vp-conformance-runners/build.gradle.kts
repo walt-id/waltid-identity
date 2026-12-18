@@ -10,6 +10,7 @@ plugins {
 group = "id.walt"
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     api(project(":waltid-services:waltid-service-commons"))
 
     /* -- KTOR -- */

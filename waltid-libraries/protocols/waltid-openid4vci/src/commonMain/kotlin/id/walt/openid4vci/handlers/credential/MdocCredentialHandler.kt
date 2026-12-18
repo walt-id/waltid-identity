@@ -19,7 +19,7 @@ import id.walt.openid4vci.handlers.endpoints.credential.signEach
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.CredentialDisplay
 import id.walt.mdoc.objects.mso.ValidityInfo
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.openid4vci.requests.credential.CredentialRequest
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding
 import id.walt.openid4vci.proofs.CredentialProofValidationException
@@ -82,7 +82,7 @@ class MdocCredentialHandler(
         x5Chain: List<X509Certificate>?,
         display: List<CredentialDisplay>?,
         w3cVersion: String?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         validFrom: Instant?,
         validUntil: Instant?,
@@ -150,7 +150,7 @@ class MdocCredentialHandler(
         x5Chain: List<X509Certificate>?,
         display: List<CredentialDisplay>?,
         w3cVersion: String?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         validFrom: Instant?,
         validUntil: Instant?,
@@ -229,7 +229,7 @@ class MdocCredentialHandler(
         configuration: CredentialConfiguration,
         issuanceBatch: CredentialIssuanceBatch,
         x5Chain: List<X509Certificate>?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         validFrom: Instant?,
         validUntil: Instant?,
         expectedUpdate: Instant?,

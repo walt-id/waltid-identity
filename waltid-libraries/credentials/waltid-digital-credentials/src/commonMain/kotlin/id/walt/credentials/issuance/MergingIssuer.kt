@@ -2,7 +2,7 @@ package id.walt.credentials.issuance
 
 import id.walt.credentials.issuance.CredentialDataMergeUtils.mergeWithMapping
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.sdjwt.SDMap

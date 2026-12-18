@@ -5,6 +5,7 @@ plugins {
 group = "id.walt"
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     // Testing
     implementation(kotlin("test"))
     implementation(identityLibs.kotlinx.coroutines.service.test.jvm)

@@ -6,7 +6,7 @@ import id.walt.crypto.keys.azure.AzureKeyRestApi
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.keys.oci.OCIKeyRestApi
 import id.walt.crypto.keys.tse.TSEKey
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException

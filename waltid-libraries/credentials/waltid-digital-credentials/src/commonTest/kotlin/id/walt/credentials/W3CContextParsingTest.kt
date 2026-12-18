@@ -2,7 +2,7 @@ package id.walt.credentials
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import id.walt.credentials.formats.W3C2
 import id.walt.credentials.CredentialDetectorTypes.CredentialPrimaryDataType

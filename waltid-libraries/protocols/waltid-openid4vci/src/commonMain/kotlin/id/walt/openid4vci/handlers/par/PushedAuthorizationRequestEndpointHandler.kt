@@ -1,6 +1,6 @@
 package id.walt.openid4vci.handlers.par
 
-import id.walt.crypto.utils.UuidUtils
+import id.walt.commons.util.UuidUtils
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.handlers.endpoints.par.PushedAuthorizationEndpointHandler

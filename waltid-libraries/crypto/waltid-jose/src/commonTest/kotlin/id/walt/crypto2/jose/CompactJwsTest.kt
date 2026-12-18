@@ -17,6 +17,36 @@ class CompactJwsTest {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
     @Test
+    fun `header extraction does not interpret payload or signature bytes`() {
+        val header = JsonObject(mapOf("alg" to JsonPrimitive("ES256"), "kid" to JsonPrimitive("issuer-key")))
+        val token = Base64.UrlSafe.encode(header.toString().encodeToByteArray()) + ".not-json.signature"
+        assertEquals(header, CompactJws.decodeUnverifiedHeader(token))
+        assertFails { CompactJws.decodeUnverifiedClaims(token) }
+        assertFailsWith<IllegalArgumentException> { CompactJws.decodeUnverifiedHeader("invalid") }
+    }
+
+    @Test
+    fun `unverified claims require a well-formed JSON object and strict UTF-8`() = runTest {
+        val key = generate(KeySpec.Ec(EcCurve.P256), SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256))
+        val claims = JsonObject(mapOf("sub" to JsonPrimitive("holder")))
+        val signed = CompactJws.sign(claims.toString().encodeToByteArray(), key, JwsAlgorithm.ES256)
+        assertEquals(claims, CompactJws.decodeUnverifiedClaims(signed))
+        val unsecured = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).let { encoder ->
+            encoder.encode("""{"alg":"none"}""".encodeToByteArray()) + "." + encoder.encode(claims.toString().encodeToByteArray()) + "."
+        }
+        assertEquals(claims, CompactJws.decodeUnverifiedClaims(unsecured))
+        val padded = Base64.UrlSafe.encode("""{"alg":"none","typ":"JWT"}""".encodeToByteArray()) + "." +
+            Base64.UrlSafe.encode(claims.toString().encodeToByteArray()) + "."
+        assertEquals(claims, CompactJws.decodeUnverifiedClaims(padded))
+        assertFailsWith<IllegalArgumentException> { CompactJws.verify(unsecured, key, JwsAlgorithm.ES256) }
+        for (invalid in listOf("[]".encodeToByteArray(), "invalid".encodeToByteArray(), byteArrayOf(0xc3.toByte(), 0x28))) {
+            val token = CompactJws.sign(invalid, key, JwsAlgorithm.ES256)
+            assertFails { CompactJws.decodeUnverifiedClaims(token) }
+        }
+        assertFailsWith<IllegalArgumentException> { CompactJws.decodeUnverifiedClaims("not-a-jws") }
+    }
+
+    @Test
     fun `arbitrary payload and protected headers round trip`() = runTest {
         val key = generate(KeySpec.Ec(EcCurve.P256), SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256))
         val payload = byteArrayOf(0, 1, 2, 3)

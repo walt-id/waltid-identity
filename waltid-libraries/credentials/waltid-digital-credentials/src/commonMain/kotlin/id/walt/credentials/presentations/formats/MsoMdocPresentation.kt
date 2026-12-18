@@ -3,8 +3,8 @@ package id.walt.credentials.presentations.formats
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.presentations.PresentationFormat
-import id.walt.crypto.utils.Base64Utils.matchesBase64
-import id.walt.crypto.utils.Base64Utils.matchesBase64Url
+import id.walt.commons.util.Base64Utils.matchesBase64
+import id.walt.commons.util.Base64Utils.matchesBase64Url
 import id.walt.crypto.utils.HexUtils.matchesHex
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

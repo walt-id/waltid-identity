@@ -1,6 +1,6 @@
 package id.walt.webwallet.manifest.extractor
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.oid4vc.requests.AuthorizationRequest
 import id.walt.oid4vc.requests.EntraIssuanceRequest
 import id.walt.webwallet.manifest.provider.ManifestProvider

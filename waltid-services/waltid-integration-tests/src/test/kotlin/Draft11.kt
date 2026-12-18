@@ -1,7 +1,7 @@
 import com.nimbusds.jose.JWSAlgorithm
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.issuer.issuance.IssuanceRequest
 import id.walt.oid4vc.OpenID4VCI.getCIProviderMetadataUrl

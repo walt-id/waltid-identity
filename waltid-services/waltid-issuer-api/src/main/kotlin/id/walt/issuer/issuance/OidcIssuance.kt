@@ -1,6 +1,6 @@
 package id.walt.issuer.issuance
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.issuer.issuance.OidcApi.metadataDraft11
 import id.walt.oid4vc.OpenID4VCIVersion
 import id.walt.oid4vc.data.CredentialOffer

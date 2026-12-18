@@ -1,6 +1,6 @@
 package id.waltid.openid4vp.wallet.request
 
-import id.walt.crypto.utils.UuidUtils
+import id.walt.commons.util.UuidUtils
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJwe
 import id.walt.crypto2.jose.CompactJws

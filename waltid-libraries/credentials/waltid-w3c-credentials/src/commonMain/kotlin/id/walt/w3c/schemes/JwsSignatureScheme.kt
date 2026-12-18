@@ -9,7 +9,7 @@ import id.walt.crypto.keys.Key
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key as Crypto2Key
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.Json

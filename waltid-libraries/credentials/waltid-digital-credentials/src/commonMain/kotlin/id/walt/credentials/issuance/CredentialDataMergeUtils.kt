@@ -4,7 +4,7 @@ import id.walt.credentials.mapping.JsonCredentialMapping
 import id.walt.credentials.mapping.FunctionCall as MappingFunctionCall
 import id.walt.credentials.mapping.MappingExpressionEvaluator
 import id.walt.mdoc.issuance.MdocDataMapping
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.w3c.vc.vcs.W3CVC
 import kotlinx.serialization.json.*
 import love.forte.plugin.suspendtrans.annotation.JsPromise

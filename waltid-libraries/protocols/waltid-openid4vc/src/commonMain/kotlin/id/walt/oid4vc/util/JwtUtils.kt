@@ -1,6 +1,6 @@
 package id.walt.oid4vc.util
 
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 

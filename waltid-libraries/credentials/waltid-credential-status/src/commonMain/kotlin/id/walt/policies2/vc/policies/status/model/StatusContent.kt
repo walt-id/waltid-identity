@@ -1,7 +1,7 @@
 package id.walt.policies2.vc.policies.status.model
 
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName

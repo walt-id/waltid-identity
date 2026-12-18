@@ -1,4 +1,4 @@
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.mdoc.schema.MdocsSchema
 import id.walt.mdoc.schema.MdocsSchema.MdocsDatatype.*
 import id.walt.mdoc.schema.MdocsSchema.MdocsSchemaType

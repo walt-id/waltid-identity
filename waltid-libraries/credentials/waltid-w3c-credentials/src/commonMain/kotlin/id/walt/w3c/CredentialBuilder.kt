@@ -1,6 +1,6 @@
 package id.walt.w3c
 
-import id.walt.crypto.utils.UuidUtils.randomUUID
+import id.walt.commons.util.UuidUtils.randomUUID
 import id.walt.w3c.CredentialBuilderType.W3CV11CredentialBuilder
 import id.walt.w3c.CredentialBuilderType.W3CV2CredentialBuilder
 import id.walt.w3c.vc.vcs.W3CBaseDataModels

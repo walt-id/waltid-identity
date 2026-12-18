@@ -14,6 +14,7 @@ tasks.test {
 }
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     api(project(":waltid-services:waltid-service-commons"))
 

@@ -7,8 +7,8 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.representations.X5CCertificateString
 import id.walt.credentials.signatures.CoseCredentialSignature
 import id.walt.credentials.signatures.JwtBasedSignature
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.dcql.DcqlCredential
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.RawDcqlCredential

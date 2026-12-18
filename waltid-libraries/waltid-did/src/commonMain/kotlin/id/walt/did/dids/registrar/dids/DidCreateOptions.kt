@@ -1,7 +1,7 @@
 package id.walt.did.dids.registrar.dids
 
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.did.utils.EnumUtils.enumValueIgnoreCase
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement

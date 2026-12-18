@@ -1,7 +1,7 @@
 @file:OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
 
 import kotlin.ExperimentalUnsignedTypes
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import kotlinx.serialization.cbor.CborArray
 import kotlinx.serialization.cbor.CborElement
 import kotlinx.serialization.cbor.CborInteger

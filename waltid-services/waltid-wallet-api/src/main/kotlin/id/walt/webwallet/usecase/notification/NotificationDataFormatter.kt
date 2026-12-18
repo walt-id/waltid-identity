@@ -1,6 +1,6 @@
 package id.walt.webwallet.usecase.notification
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.webwallet.db.models.Notification
 import id.walt.webwallet.db.models.Notification.CredentialIssuanceData
 import id.walt.webwallet.usecase.entity.EntityNameResolutionUseCase

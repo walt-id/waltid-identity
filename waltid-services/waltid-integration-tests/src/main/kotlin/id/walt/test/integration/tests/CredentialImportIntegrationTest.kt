@@ -2,7 +2,7 @@ package id.walt.test.integration.tests
 
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.did.dids.DidService
 import id.walt.test.integration.environment.api.wallet.WalletApi
 import io.klogging.Klogging

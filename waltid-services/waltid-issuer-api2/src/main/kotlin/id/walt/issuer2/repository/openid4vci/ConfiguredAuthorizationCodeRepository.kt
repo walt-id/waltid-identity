@@ -2,7 +2,7 @@ package id.walt.issuer2.repository.openid4vci
 
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.PersistenceConfiguration
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.AuthorizationGrantState

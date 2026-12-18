@@ -4,7 +4,7 @@ package id.walt.issuer2.repository.fixtures
 import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.domain.IssuanceSessionFailure
 
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.mdoc.issuance.MsoData
 import id.walt.openid4vci.offers.AuthenticationMethod

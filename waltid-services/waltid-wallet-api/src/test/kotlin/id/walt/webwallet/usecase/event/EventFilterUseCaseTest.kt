@@ -1,7 +1,7 @@
 
 package id.walt.webwallet.usecase.event
 
-import id.walt.crypto.utils.UuidUtils.randomUUID
+import id.walt.commons.util.UuidUtils.randomUUID
 import id.walt.webwallet.service.events.*
 import id.walt.webwallet.usecase.entity.EntityNameResolutionUseCase
 import id.walt.webwallet.utils.JsonUtils

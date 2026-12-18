@@ -1,7 +1,7 @@
 package id.walt.issuer2.config
 
 import id.walt.commons.config.WaltConfig
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.mdoc.issuance.MsoData
 import id.walt.sdjwt.SDMap

@@ -1,7 +1,7 @@
 
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.webwallet.db.models.Account
 import id.walt.webwallet.db.models.AccountWalletListing
 import id.walt.webwallet.utils.PKIXUtils

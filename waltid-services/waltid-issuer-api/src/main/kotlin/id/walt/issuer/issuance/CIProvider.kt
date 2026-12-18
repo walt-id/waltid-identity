@@ -11,10 +11,10 @@ import id.walt.commons.config.ConfigManager
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.issuer.config.CredentialTypeConfig
 import id.walt.issuer.config.OIDCIssuerServiceConfig
 import id.walt.mdoc.COSECryptoProviderKeyInfo

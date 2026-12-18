@@ -1,6 +1,6 @@
 package id.walt.policies.policies
 
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.policies.CredentialDataValidatorPolicy
 import id.walt.policies.DynamicPolicyException
 import id.walt.w3c.utils.VCFormat

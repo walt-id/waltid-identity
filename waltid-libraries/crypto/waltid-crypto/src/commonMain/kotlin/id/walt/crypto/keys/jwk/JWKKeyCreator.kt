@@ -3,7 +3,7 @@ package id.walt.crypto.keys.jwk
 import id.walt.crypto.keys.JwkKeyMeta
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.Base64Utils.matchesBase64
+import id.walt.commons.util.Base64Utils.matchesBase64
 import io.github.oshai.kotlinlogging.KotlinLogging
 import love.forte.plugin.suspendtrans.annotation.JsPromise
 import love.forte.plugin.suspendtrans.annotation.JvmAsync

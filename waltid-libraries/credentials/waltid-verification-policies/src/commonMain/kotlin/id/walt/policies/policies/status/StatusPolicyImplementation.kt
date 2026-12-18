@@ -15,7 +15,7 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.signatures.JwtCredentialSignature
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import id.walt.mdoc.doc.MDoc
 import id.walt.policies.policies.status.reader.IETFCwtStatusValueReader
 import id.walt.policies.policies.status.reader.IETFJwtStatusValueReader

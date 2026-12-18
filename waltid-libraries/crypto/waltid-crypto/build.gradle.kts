@@ -12,6 +12,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // Kotlinx.serialization
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.serialization.cbor)

@@ -1,6 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
 import id.walt.errors.ClientRequestException

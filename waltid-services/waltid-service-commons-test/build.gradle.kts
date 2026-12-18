@@ -13,6 +13,7 @@ kotlin {
 
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     implementation(identityLibs.nimbus.jose.jwt)
 
     configurations.all {

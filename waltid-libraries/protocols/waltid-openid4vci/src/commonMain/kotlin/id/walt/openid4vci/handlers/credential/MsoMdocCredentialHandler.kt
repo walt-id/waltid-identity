@@ -18,7 +18,7 @@ import id.walt.sdjwt.SDMap
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Instant
 import id.walt.crypto2.keys.Key as Crypto2Key
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 
 
 /**
@@ -46,7 +46,7 @@ abstract class MsoMdocCredentialHandler : CredentialEndpointHandler {
         x5Chain: List<X509Certificate>?,
         display: List<CredentialDisplay>?,
         w3cVersion: String?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         validFrom: Instant?,
         validUntil: Instant?,

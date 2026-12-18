@@ -4,9 +4,9 @@ import id.walt.cose.CoseHeaders
 import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.UnreachableDisclosuresException
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.matchesBase64Url
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.matchesBase64Url
+import id.walt.commons.util.ShaUtils
 import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.policies2.vc.SerializableRuntimeException

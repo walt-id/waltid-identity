@@ -1,6 +1,6 @@
 package id.walt.did.dids.registrar.local.jwk
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.keys.Key
 import id.walt.did.dids.document.DidDocument
 import id.walt.did.dids.document.DidJwkDocument

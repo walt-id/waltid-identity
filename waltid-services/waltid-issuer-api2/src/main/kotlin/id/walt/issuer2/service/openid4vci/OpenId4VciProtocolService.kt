@@ -8,7 +8,7 @@ import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto2.jose.exportPublicJwkObject
-import id.walt.crypto.utils.JwsUtils.decodeJws
+import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.StoredKeyCodec
@@ -670,7 +670,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         }
 
         val idTokenClaims = try {
-            resolvedIdToken.decodeJws().payload
+            CompactJws.decodeUnverifiedClaims(resolvedIdToken)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1056,7 +1056,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             is DeferredCredentialRequestResult.Failure -> return oauth2Provider.writeDeferredCredentialError(result.error)
             is DeferredCredentialRequestResult.OAuthFailure -> return oauth2Provider.writeDeferredCredentialError(result.error)
         }
-        val claims = authorization.token.decodeJws().payload
+        val claims = CompactJws.decodeUnverifiedClaims(authorization.token)
         return try {
             val session = claims.stringClaim("sub")?.let { sessionService.getSessionOrNull(it) }
                 ?: return oauth2Provider.writeDeferredCredentialError(CredentialError(CredentialErrorCodes.INVALID_TRANSACTION_ID))
@@ -1207,7 +1207,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             }
         }
         val tokenClaims = try {
-            accessToken.decodeJws().payload
+            CompactJws.decodeUnverifiedClaims(accessToken)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

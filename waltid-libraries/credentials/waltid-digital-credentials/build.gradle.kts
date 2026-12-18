@@ -14,6 +14,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // JSON
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.serialization.cbor)
@@ -37,7 +38,6 @@ kotlin {
             api(project(":waltid-libraries:crypto:waltid-jose"))
             api(project(":waltid-libraries:credentials:waltid-w3c-credentials"))
             api(project(":waltid-libraries:credentials:waltid-credential-key-resolver"))
-            api(project(":waltid-libraries:credentials:waltid-mdoc-credentials"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))
             api(project(":waltid-libraries:credentials:waltid-dcql"))
             api(project(":waltid-libraries:sdjwt:waltid-sdjwt"))

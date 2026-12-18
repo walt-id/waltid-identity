@@ -1,7 +1,7 @@
 package id.walt.policies2.vc.policies.status
 
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.credentials.status.CredentialStatusLimits
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond

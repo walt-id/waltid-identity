@@ -2,7 +2,7 @@ package id.walt.etsi.validator
 
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.JwtBasedSignature
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject

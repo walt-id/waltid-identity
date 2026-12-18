@@ -3,7 +3,7 @@ package id.walt.credentials.keyresolver.resolvers
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import kotlinx.io.bytestring.ByteString
 
 /**

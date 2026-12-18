@@ -8,7 +8,7 @@ import id.walt.commons.web.modules.AuthenticationServiceModule
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.did.dids.DidService
 import id.walt.ktorauthnz.sessions.AuthSessionInformation
 import id.walt.ktorauthnz.accounts.identifiers.methods.EmailIdentifier

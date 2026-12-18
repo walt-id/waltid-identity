@@ -5,7 +5,7 @@ package id.walt.verifier2.handlers.vpresponse
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.hpke.Hpke
 import id.walt.crypto2.jose.CompactJwe

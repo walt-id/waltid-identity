@@ -1,6 +1,6 @@
 package id.walt.verifier.openid.transactiondata
 
-import id.walt.crypto.utils.ShaUtils.calculateSha256Base64Url
+import id.walt.commons.util.ShaUtils.calculateSha256Base64Url
 
 const val DEFAULT_HASH_ALGORITHM = "sha-256"
 

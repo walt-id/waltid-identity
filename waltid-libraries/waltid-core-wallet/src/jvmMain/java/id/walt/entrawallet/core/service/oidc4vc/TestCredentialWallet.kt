@@ -2,12 +2,12 @@ package id.walt.entrawallet.core.service.oidc4vc
 
 import com.nimbusds.jose.jwk.ECKey
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
-import id.walt.crypto.utils.Base64Utils.base64UrlToBase64
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.crypto.utils.JwsUtils.decodeJws
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.did.dids.DidService
 import id.walt.entrawallet.core.service.exchange.CredentialDataResult
 import id.walt.entrawallet.core.utils.SessionAttributes

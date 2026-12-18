@@ -6,22 +6,19 @@ import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.jose.exportPublicJwk
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.KeySpec
 import id.walt.crypto2.keys.Key as Crypto2Key
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
-import id.walt.mdoc.dataelement.DataElement as LegacyMdocDataElement
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.mso.KeyAuthorization
 import id.walt.mdoc.objects.mso.Status
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding
 import id.walt.openid4vci.proofs.invalidCredentialProof
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.cbor.CborElement
-import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -51,7 +48,7 @@ object MdocCredentialSigner {
         validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>? = null,
         authorizedTransactionDataTypes: List<String>? = null,
         signedAt: Instant? = null,
         requireExpectedUpdateWithinWindow: Boolean = false,
@@ -90,7 +87,7 @@ object MdocCredentialSigner {
         validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>? = null,
         authorizedTransactionDataTypes: List<String>? = null,
         signedAt: Instant? = null,
         requireExpectedUpdateWithinWindow: Boolean = false,
@@ -129,7 +126,7 @@ object MdocCredentialSigner {
         validUntil: Instant?,
         expectedUpdate: Instant?,
         status: Status?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         requireExpectedUpdateWithinWindow: Boolean,
         valueMappingFunction: (
@@ -147,7 +144,7 @@ object MdocCredentialSigner {
         val effectiveValueMappingFunction = MdocIssuer.namespaceElementMapping(
             convert = { namespace, identifier, value ->
                 mDocNameSpacesDataMappingConfig?.get(namespace)?.entriesConfigMap?.get(identifier)
-                    ?.executeMapping(value)?.toKotlinxCborElement()
+                    ?.executeMapping(value)
             },
             fallback = valueMappingFunction,
         )
@@ -232,7 +229,4 @@ object MdocCredentialSigner {
         data class Crypto2(val key: Crypto2Key, val algorithm: Int) : IssuerSigningKey
     }
 
-    @OptIn(ExperimentalSerializationApi::class)
-    private fun LegacyMdocDataElement.toKotlinxCborElement(): CborElement =
-        Cbor.decodeFromByteArray(toCBOR())
 }

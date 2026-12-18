@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonArray
 import id.walt.ktorauthnz.tokens.TokenLogin
 import id.walt.ktorauthnz.exceptions.ExpiredTokenException
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key as Crypto2Key
@@ -118,18 +117,14 @@ class JwtTokenHandler private constructor(
             checkExpirationIfExists(payload)
             return true
         }
-        val payload = runCatching { token.decodeJws().payload }.getOrElse { return false }
+        val payload = runCatching { CompactJws.decodeUnverifiedClaims(token) }.getOrElse { return false }
         checkExpirationIfExists(payload)
 
         return verificationKey.verifyJws(token).isSuccess
     }
 
     private fun String.payload(): JsonObject = runCatching {
-        if (crypto2Keys != null) {
-            Json.parseToJsonElement(CompactJws.decodeUnverified(this).payload.decodeToString()) as? JsonObject
-        } else {
-            decodeJws().payload
-        }
+        CompactJws.decodeUnverifiedClaims(this)
     }.getOrNull() ?: throw InvalidTokenException("Token is not a JWT")
 
     private fun String.getTokenClaim(claim: String): String {

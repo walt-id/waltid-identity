@@ -1,6 +1,6 @@
 package id.walt.webwallet.service.account.x5c
 
-import id.walt.crypto.utils.Base64Utils.base64Decode
+import id.walt.commons.util.Base64Utils.base64Decode
 import java.io.ByteArrayInputStream
 import java.security.cert.*
 
