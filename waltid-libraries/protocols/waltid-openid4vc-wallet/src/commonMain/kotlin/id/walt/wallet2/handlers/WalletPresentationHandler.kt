@@ -1230,7 +1230,7 @@ object WalletPresentationHandler {
                 resolvedAuthorizationRequest = resolvedAuthorizationRequest,
                 isolated = inputs.records,
                 retainedEvent = wallet.history?.let {
-                    preview.historyEvent(request.previewHandle).withReview(approvedPayment, inputs.records.values, it.displayLocales)
+                    preview.historyEvent(request.previewHandle).withReview(approvedPayment, it.presentationLinks(inputs.records.values))
                 },
                 selectCredentialsForQuery = {
                     onEvent(WalletSessionEvent.presentation_credentials_selected)
@@ -1550,7 +1550,7 @@ object WalletPresentationHandler {
             val holders = wallet.presentationKeys(keyMaterial, request.did, authorizationRequest, selected.matches, scaAuthorizer, inputs.records)
             val evidence = wallet.history?.let {
                 PresentationHistory(it, resolvedRequest.authenticatedRequest,
-                    previewedRequest.historyEvent.withReview(approvedPayment, inputs.records.values, it.displayLocales))
+                    previewedRequest.historyEvent.withReview(approvedPayment, it.presentationLinks(inputs.records.values)))
             }
             WalletPresentFunctionality2.walletPresentDcApiHandling(
                 holderKey = holderKey,

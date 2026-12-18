@@ -112,7 +112,8 @@ internal fun String?.historyName(): String? = this?.trim()?.takeIf {
 /** Local references and display names never enter a portable log or a report. */
 @Serializable
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-data class HistoryLinks(
+@ConsistentCopyVisibility
+data class HistoryLinks internal constructor(
     val credentialIds: List<String> = emptyList(),
     val relatedId: String? = null, val pendingIds: List<String> = emptyList(),
     val configurationById: Map<String, String> = emptyMap(),
@@ -123,20 +124,12 @@ data class HistoryLinks(
     @EncodeDefault(EncodeDefault.Mode.NEVER) internal val credentialNames: Map<String, String> = emptyMap(),
     @EncodeDefault(EncodeDefault.Mode.NEVER) internal val cardByType: Map<String, String> = emptyMap(),
 ) {
-    /**
-     * Pin the exact copies before a host can replace them. For sharing, pass [displayLocales] to
-     * remember their titles. Issuance already has the names from the original offer.
-     */
-    fun withCredentials(records: List<StoredCredential>, displayLocales: List<String>? = null): HistoryLinks = copy(
+    /** Link a follow-up event to its source, or leave the event unlinked. */
+    constructor(relatedId: String? = null) : this(credentialIds = emptyList(), relatedId = relatedId)
+
+    internal fun withCredentials(records: Collection<StoredCredential>): HistoryLinks = copy(
         credentialIds = (credentialIds + records.map { it.id }).distinct(),
         versions = records.associate { it.id to it.historyVersion() } + versions,
-        credentialNames = if (displayLocales == null) credentialNames else buildMap {
-            for (record in records) record.historyTitle(displayLocales)?.let { put(record.id, it) }
-        },
-        cardByType = if (displayLocales == null || records.size < 2) emptyMap() else
-            records.groupBy { it.historyType() }.mapNotNull { (type, items) ->
-                if (type != null && items.size == 1) type to items.single().id else null
-            }.toMap(),
     )
 
     /** Compare the same snapshot that will be displayed. An ID alone is insufficient. */
@@ -235,7 +228,7 @@ fun interface WalletHistoryWriter {
 
 /** A cursor belongs to its wallet and filter. The next page is empty only when there are no matching entries left. */
 interface WalletHistoryStore : WalletHistoryWriter {
-    /** Language preferences for retaining local display names. Stores that omit them keep identifiers only. */
+    /** Null keeps identifiers only. An empty list selects the default display in local metadata. */
     val displayLocales: List<String>? get() = null
 
     suspend fun page(type: String?, cursor: String?, limit: Int): HistoryPage

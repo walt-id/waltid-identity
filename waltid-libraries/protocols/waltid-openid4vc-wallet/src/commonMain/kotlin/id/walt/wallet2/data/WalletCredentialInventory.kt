@@ -1,5 +1,6 @@
 package id.walt.wallet2.data
 
+import id.walt.credentials.display.DisplayLocales
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonArray
@@ -73,3 +74,16 @@ fun JsonObject.credentialTypeMetadata(): JsonObject {
         }
     }
 }
+
+/** Stored issuer or credential display metadata may be a single entry or an array. */
+fun JsonObject?.displayObjects(key: String): List<JsonObject> = when (val value = this?.get(key)) {
+    is JsonArray -> value.filterIsInstance<JsonObject>()
+    is JsonObject -> listOf(value)
+    else -> emptyList()
+}
+
+/** Select one stored display entry using the same locale fallback as the offer review. */
+fun List<JsonObject>.preferredDisplay(locales: List<String>): JsonObject? =
+    DisplayLocales.select(this, locales) { display ->
+        (display["locale"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    }

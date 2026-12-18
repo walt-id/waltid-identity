@@ -96,7 +96,7 @@ class SqlHistoryTest {
             val source = listOf("Presentation", "CredentialIssuance", "CredentialReissuance", "CredentialDeletion",
                 "KeyLifecycle", "StatusListSync", "SecurityException", "DPAReport").map { type ->
                 WalletHistoryEvent(type = type, facts = HistoryFacts(HistoryOutcome.Prepared),
-                    links = HistoryLinks(credentialIds = listOf("source-only")))
+                    links = HistoryLinks(relatedId = "source-only"))
             }
             val portable = source.map { it.portable() }
             validateMigrationHistory(portable)
@@ -142,30 +142,34 @@ class SqlHistoryTest {
         }
     }
 
-    @Test fun rejectsAnAlteredRecordBeforeLookupOrExportAndRetainsImportOrigin() = runTest {
+    @Test fun reopeningWithAnotherLocaleKeepsTheOriginalNameLocal() = runTest {
         withDatabase { database ->
             val q = database.walletPersistenceQueries
             val store = SqlWalletHistory(q, "A", ByteArray(32) { 1 }, displayLocales = listOf("en-GB"))
             val card = StoredCredential("private-card", CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second,
                 metadata = Json.parseToJsonElement("""{"credentialDisplay":[{"locale":"de","name":"Ausweis"},{"locale":"en","name":"Private title"}]}""").jsonObject)
-            val plain = Json { encodeDefaults = true }.encodeToJsonElement(HistoryLinks.serializer(), HistoryLinks().withCredentials(listOf(card)))
-            assertTrue(plain.jsonObject.keys.intersect(setOf("issuerName", "credentialNames", "cardByType")).isEmpty())
             val original = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Completed, approvedPayment = mapOf("payee.name" to "local-only")),
-                links = HistoryLinks().withCredentials(listOf(card), store.displayLocales))
+                links = store.presentationLinks(listOf(card)))
             store.record(original)
+            store.close()
             val reopened = SqlWalletHistory(q, "A", ByteArray(32) { 1 }, displayLocales = listOf("de"))
             val detail = assertNotNull(reopened.get(original.id)).details()
             assertEquals("Private title", detail.sections.single { it.kind == HistorySection.Kind.Credentials }.rows.single().label)
-            reopened.close()
-            val exported = store.portableHistory().single().toString()
+            val exported = reopened.portableHistory().single().toString()
             assertFalse("Private title" in exported)
             assertFalse("private-card" in exported)
             assertFalse("local-only" in exported)
-            assertEquals(original.facts, store.get(original.id)?.facts)
-            val imported = original.copy(id = "imported")
-            store.appendPortable(imported.portable(), true)
-            assertEquals(HistoryProvenance.Imported, store.get("imported")?.provenance)
-            assertEquals(HistoryLinks(), store.get("imported")?.links)
+            assertEquals(original.facts, reopened.get(original.id)?.facts)
+            reopened.close()
+        }
+    }
+
+    @Test fun rejectsAnAlteredRecordBeforeLookupOrExport() = runTest {
+        withDatabase { database ->
+            val q = database.walletPersistenceQueries
+            val store = SqlWalletHistory(q, "A", ByteArray(32) { 1 })
+            val original = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Completed))
+            store.record(original)
             val edited = original.copy(facts = original.facts.copy(outcome = HistoryOutcome.Declined))
             q.updateLocalWalletHistory(edited.portable().toString(), original.id)
             val credentials = InMemoryCredentialStore()

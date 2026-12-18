@@ -14,6 +14,7 @@ import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.handlers.PresentationCredentialSelection
 import id.walt.wallet2.handlers.PresentationDisclosureSelection
 import id.walt.wallet2.history.HistoryFacts
+import id.walt.wallet2.history.HistoryLinks
 import id.walt.wallet2.history.HistoryOutcome
 import id.walt.wallet2.history.WalletHistoryEvent
 import id.walt.wallet2.history.withReview
@@ -59,7 +60,7 @@ class RetainedPaymentConsentTest {
         fixture.metadata = JsonObject(emptyMap()) // A changing remote document must not replace the reviewed snapshot.
         val approved = confirm(prepared.revision)
         val terms = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Pending))
-            .withReview(approved, emptyList()).facts.approvedPayment
+            .withReview(approved, HistoryLinks()).facts.approvedPayment
         assertEquals(mapOf("payee.name" to "Super Store", "currency" to "EUR", "amount" to "11.56"), terms)
         assertEquals(fetches, fixture.requests.size)
         assertFailure(PaymentConsentFailure.CONSENT_REQUIRED) { confirm(prepared.revision) }

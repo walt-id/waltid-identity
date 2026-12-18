@@ -153,8 +153,18 @@ private fun String.words() = replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z]
 
 // Never collapse two different configurations or disclosure groups under the same title.
 private fun Collection<String>.distinctTitles(name: (String) -> String?): Map<String, String> {
-    val titles = associateWith { name(it) ?: it }
-    return if (titles.values.toSet().size == titles.size) titles else associateWith { it }
+    val titles = associateWith { name(it) ?: it }.toMutableMap()
+    val owners = titles.keys.groupBy(titles::getValue)
+    val conflicts = ArrayDeque(owners.filterValues { it.size > 1 }.keys)
+    // An identifier used as a fallback may itself be another item's display name.
+    while (conflicts.isNotEmpty()) {
+        for (id in owners[conflicts.removeFirst()].orEmpty()) {
+            if (titles[id] == id) continue
+            titles[id] = id
+            conflicts.addLast(id)
+        }
+    }
+    return titles
 }
 
 fun HistoryEntry.details(): HistoryDetail {
@@ -248,6 +258,7 @@ fun HistoryEntry.details(): HistoryDetail {
                 if (title != null && (ids.isEmpty() || ids.size < (count ?: 0))) {
                     row(title, count?.let { "Selected × $it" } ?: "Offered")
                 }
+                val byName = if (sharing) ids.groupBy(local.credentialNames::get) else emptyMap()
                 ids.forEachIndexed { index, id ->
                     val state = when {
                         sharing -> "Selected for sharing"
@@ -255,9 +266,13 @@ fun HistoryEntry.details(): HistoryDetail {
                         id in local.awaitingSave -> "Waiting to save"
                         else -> "Pending issuance"
                     }
-                    val status = if (ids.size > 1 && (title != null || id in local.credentialNames)) "$state · ${index + 1} of ${ids.size}" else state
-                    val label = title ?: local.credentialNames[id]
-                        ?: if (ids.size == 1) "Credential" else "Credential ${index + 1}"
+                    val name = title ?: local.credentialNames[id]
+                    val peers = byName[name] ?: ids
+                    val status = if (name != null && peers.size > 1) {
+                        val position = if (sharing) peers.indexOf(id) else index
+                        "$state · ${position + 1} of ${peers.size}"
+                    } else state
+                    val label = name ?: if (ids.size == 1) "Credential" else "Credential ${index + 1}"
                     add(HistoryDetailRow(label, status, id))
                 }
             }

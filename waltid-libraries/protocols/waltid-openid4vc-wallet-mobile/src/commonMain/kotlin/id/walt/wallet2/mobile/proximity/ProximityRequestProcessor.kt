@@ -88,11 +88,11 @@ internal class ProximityRequestProcessor(
     private val historyMutex = Mutex()
     private var observed: Pair<Int, WalletHistoryEvent>? = null
 
-    private suspend fun updateHistory(exchange: Int, transform: (WalletHistoryEvent) -> WalletHistoryEvent) {
+    private suspend fun updateHistory(exchange: Int, transform: WalletHistoryStore.(WalletHistoryEvent) -> WalletHistoryEvent) {
         val writer = wallet.history ?: return
         historyMutex.withLock {
             val previous = observed?.takeIf { it.first == exchange }?.second ?: return@withLock
-            val event = transform(previous)
+            val event = writer.transform(previous)
             writer.record(event)
             observed = exchange to event
         }
@@ -225,9 +225,9 @@ internal class ProximityRequestProcessor(
             }
             updateHistory(prompt.exchange) {
                 it.copy(facts = it.facts.copy(selected = selected.distinct()),
-                    links = HistoryLinks().withCredentials(owned.documents.map { choice ->
+                    links = presentationLinks(owned.documents.map { choice ->
                         snapshot.inventory.getValue(choice.credentialId).stored
-                    }, wallet.history?.displayLocales))
+                    }))
             }
             approved = Approved(
                 prompt.exchange, reviewId, owned, snapshot.applicationProfiles,
