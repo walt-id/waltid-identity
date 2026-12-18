@@ -27,7 +27,7 @@ import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.deferred.DeferredDecisionException
 import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialSigningKey
 import id.walt.mdoc.issuance.MsoDataMapping
-import id.walt.issuer2.config.issuer2MdocValidityPolicy
+import id.walt.mdoc.issuance.MdocValidityPolicy
 import id.walt.issuer2.utils.JsonObjectPathMapper
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.credentials.issuance.MdlAgeValidation
@@ -187,7 +187,7 @@ internal class DeferredOfferCompletionService(
                 MsoDataMapping.parseInstant(JsonPrimitive(value), "expectedUpdate")
             }
         }
-        MsoDataMapping.validateOfferValidity(request.msoData, signerValidity, InstantClock(now), issuer2MdocValidityPolicy)
+        MsoDataMapping.validateOfferValidity(request.msoData, signerValidity, InstantClock(now), MdocValidityPolicy(roundTimestampFunctions = true))
     }
 
     private suspend fun validateSigningCertificates(certificates: List<X509Certificate>) {
