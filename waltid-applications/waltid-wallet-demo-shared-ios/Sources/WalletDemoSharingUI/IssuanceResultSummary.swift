@@ -11,6 +11,11 @@ public struct IssuanceResultSummary {
     public let sessionID: IssuanceSessionID?
     public let problemDeliveryID: DeferredIssuanceID?
 
+    public func contains(_ delivery: DeferredCredential) -> Bool {
+        pendingIDs.contains(delivery.id) &&
+            (sessionID == nil || delivery.retention?.sessionID == nil || sessionID == delivery.retention?.sessionID)
+    }
+
     public init(issuer: IssuanceIssuerPreview? = nil, pendingIDs: Set<DeferredIssuanceID> = [], problem: IssuanceFailure? = nil,
                 detailsError: String? = nil, pendingReview: IssuanceOutcome? = nil,
                 sessionID: IssuanceSessionID? = nil, problemDeliveryID: DeferredIssuanceID? = nil) {

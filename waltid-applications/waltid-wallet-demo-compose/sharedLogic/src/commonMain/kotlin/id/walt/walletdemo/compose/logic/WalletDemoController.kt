@@ -1632,6 +1632,7 @@ class WalletDemoController(
         val pending = current.deferredCredentials.firstOrNull { it.id == deferredCredentialId } ?: return
         if (!pending.status.canResume) return
         val priorReceipt = current.issuanceReceipt?.takeIf { deferredCredentialId in it.pendingIds }
+        if (priorReceipt != null && !priorReceipt.contains(pending)) return
         val priorIds = current.lastReceivedCredentialIds.takeIf { priorReceipt != null }.orEmpty()
         val sessionId = priorReceipt?.sessionId ?: pending.sessionId
         val priorProblem = priorReceipt?.problem.takeUnless { priorReceipt?.problemDeliveryId == deferredCredentialId }

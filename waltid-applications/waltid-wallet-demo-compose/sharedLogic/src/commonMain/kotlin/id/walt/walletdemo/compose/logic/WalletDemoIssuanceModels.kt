@@ -77,7 +77,10 @@ data class WalletDemoIssuanceReceipt(
     val pendingReview: WalletDemoIssuanceOutcome.Failed? = null,
     val sessionId: String? = null,
     val problemDeliveryId: String? = null,
-)
+) {
+    fun contains(delivery: WalletDemoDeferredCredential): Boolean = delivery.id in pendingIds &&
+        (sessionId == null || delivery.sessionId == null || sessionId == delivery.sessionId)
+}
 
 sealed interface WalletDemoIssuanceRetry {
     val sessionId: String

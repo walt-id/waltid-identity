@@ -20,7 +20,7 @@ interface ProximityPresentationBackend {
 /** Mobile demo backend that adds the Wallet SDK proximity capability without transport internals. */
 interface ProximityDemoWallet : DemoWallet, ProximityPresentationBackend
 
-/** The platform stores this wallet's opaque IDs before the browser can leave the app. */
+/** Keep correlation for this wallet before opening the browser. Do not retain the callback or code. */
 @Serializable
 internal data class BrowserIssuance(
     val sessionId: String,

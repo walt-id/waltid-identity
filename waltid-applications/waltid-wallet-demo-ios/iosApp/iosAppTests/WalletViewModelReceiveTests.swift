@@ -352,6 +352,14 @@ final class WalletViewModelReceiveTests: XCTestCase {
         try await waitUntil { !model.isLoading }
         XCTAssertEqual(model.issuanceReceipt?.pendingIDs, [item.id])
         XCTAssertTrue(model.deferredCredentials.isEmpty)
+        let other = DeferredCredential(id: item.id, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5,
+            status: .awaitingIssuer, retention: .init(sessionID: IssuanceSessionID(rawValue: "other")!, persisted: true))
+        await client.setPendingRead { [other] }
+        model.refreshIssuanceStatus()
+        try await waitUntil { !model.isLoading }
+        XCTAssertEqual(model.issuanceReceipt?.contains(other), false)
+        model.resumeDeferredCredential(other)
+        XCTAssertFalse(model.isLoading)
         await client.setPendingRead { [item] }
         model.refreshIssuanceStatus()
         try await waitUntil { !model.isLoading }

@@ -110,7 +110,7 @@ struct ReceiveView: View {
     }
 
     private var pendingCredentials: [DeferredCredential] {
-        viewModel.deferredCredentials.filter { viewModel.issuanceReceipt?.pendingIDs.contains($0.id) ?? true }
+        viewModel.deferredCredentials.filter { viewModel.issuanceReceipt?.contains($0) ?? true }
     }
 
     private var resultContent: some View {

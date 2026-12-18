@@ -1766,11 +1766,8 @@ class WalletViewModel: ObservableObject {
 
     func resumeDeferredCredential(_ credential: DeferredCredential) {
         guard !isLoading, let retained = deferredCredentials.first(where: { $0.id == credential.id }), retained.canResume else { return }
-        let priorReceipt: IssuanceResultSummary? = issuanceReceipt.flatMap { receipt in
-            guard receipt.pendingIDs.contains(credential.id) else { return nil }
-            if let owner = retained.retention?.sessionID, let prior = receipt.sessionID, owner != prior { return nil }
-            return receipt
-        }
+        let priorReceipt = issuanceReceipt.flatMap { $0.pendingIDs.contains(credential.id) ? $0 : nil }
+        if let priorReceipt, !priorReceipt.contains(retained) { return }
         let priorIDs = priorReceipt == nil ? [] : lastReceivedCredentialIDs
         func receipt(_ pending: [DeferredCredential], problem: IssuanceFailure? = nil) -> IssuanceResultSummary {
             let priorProblem = priorReceipt?.problemDeliveryID == credential.id ? nil : priorReceipt?.problem

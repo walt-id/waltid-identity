@@ -7,6 +7,7 @@ import id.walt.errors.ClientRequestException
 import id.walt.errors.ClientStateConflictException
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.stores.inmemory.InMemoryIssuanceSessionStore
+import id.waltid.openid4vci.wallet.token.TokenRequestException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -175,7 +176,11 @@ class BrowserGrantContinuityTest {
         peer.client.use { http ->
             val start = peer.launch(fixture.reopen())
             peer.reject = true
-            assertFails { handler.exchangeCode(fixture.reopen(), start, httpClient = http) }
+            val rejection = assertFailsWith<TokenRequestException> {
+                handler.exchangeCode(fixture.reopen(), start, httpClient = http)
+            }
+            assertEquals(400, rejection.statusCode)
+            assertEquals("invalid_client", rejection.oauthError)
             peer.reject = false
             assertFailsWith<ClientRequestException> { handler.exchangeCode(fixture.reopen(), start, httpClient = http) }
             assertEquals(listOf("$b/token"), peer.posts)

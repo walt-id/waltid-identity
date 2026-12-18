@@ -67,7 +67,7 @@ internal fun ReceiveTab(
     }
 
     if (state.issuanceReceipt != null || state.deferredCredentials.isNotEmpty()) {
-        val pending = state.deferredCredentials.filter { state.issuanceReceipt?.pendingIds?.contains(it.id) ?: true }
+        val pending = state.deferredCredentials.filter { state.issuanceReceipt?.contains(it) ?: true }
         val missingDetails = state.missingReceivedCredentialIds().isNotEmpty() || state.issuanceReceipt?.detailsError != null
         val dismissal = rememberSuccessDismissal(state.receiveNavigationResetKey,
             enabled = state.receiveCompleted && !state.isBusy && state.issuanceReceiptComplete() && pending.isEmpty()

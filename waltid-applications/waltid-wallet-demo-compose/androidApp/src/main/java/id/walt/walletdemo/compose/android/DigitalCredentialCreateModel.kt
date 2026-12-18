@@ -176,7 +176,7 @@ internal class DigitalCredentialCreateModel(
             val latest = client.continuations()
             val evidence = deliveryEvidence(previous.receipt.sessionId, previous.receipt.pendingIds, client::deliveryResults)
             val receipt = evidence.reconcile(previous.receipt)
-            val pending = latest.filter { it.id in receipt.pendingIds && (it.sessionId == null || it.sessionId == receipt.sessionId) }
+            val pending = latest.filter(receipt::contains)
             val ids = previous.receivedIds + evidence.savedIds
             val saved = readSaved(ids, previous.saved)
             currentCoroutineContext().ensureActive()
