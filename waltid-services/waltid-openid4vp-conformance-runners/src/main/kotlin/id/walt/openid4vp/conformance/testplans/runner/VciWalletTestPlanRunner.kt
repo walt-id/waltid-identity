@@ -285,7 +285,10 @@ class VciWalletTestPlanRunner(
                 parameter("batch", batch)
             }
         }
-        val observedWalletStatus = observedIssuanceOutcome(walletResponse, invocationId, batch, sdkSession)
+        val observedWalletStatus = observedIssuanceOutcome(
+            walletResponse, invocationId, batch, sdkSession,
+            executionMode = if (history != null) ConformanceExecutionMode.FULL_PLAN else ConformanceExecutionMode.CI,
+        )
         println("   Adapter response: HTTP ${walletResponse.status.value}, wallet=${observedWalletStatus.consoleOutcome()}")
         println()
         return observedWalletStatus

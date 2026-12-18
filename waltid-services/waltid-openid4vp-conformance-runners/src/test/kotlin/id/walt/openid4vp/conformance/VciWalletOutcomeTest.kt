@@ -68,6 +68,15 @@ class VciWalletOutcomeTest {
     }
 
     @Test
+    fun fullPlanBatchRequiresHolderProofEvenWhenTheSuitePasses() = runTest {
+        val batch = "oid4vci-1_0-wallet-test-batch-credential-issuance"
+        val missing = exercise(batch, "BATCH_BINDING_UNVERIFIED")
+        assertFalse(missing.isAccepted(mode = FULL_PLAN))
+        assertEquals("PASSED", missing.suiteResult)
+        assertTrue(exercise(batch, "STORED").isAccepted(mode = FULL_PLAN))
+    }
+
+    @Test
     fun repeatedIssuanceModulesRetainTheirOwnVariantAndTestId() = runTest {
         for ((index, axes) in listOf("immediate" to "plain", "deferred" to "plain", "immediate" to "encrypted").withIndex()) {
             val result = exercise(issuance, "STORED", index = index, issuanceMode = axes.first, encryption = axes.second)
@@ -202,7 +211,10 @@ class VciWalletOutcomeTest {
                 "/issuance-session" -> {
                     assertFalse(dispatched)
                     dispatched = true
-                    if (receipt == "STORED") request.storedReceipt() else return@MockEngine respond(
+                    if (name.endsWith("-batch-credential-issuance")) {
+                        val verified = receipt == "STORED"
+                        """{"type":"stored","invocationId":"${request.headers[INVOCATION_HEADER]}","count":2,"batchVerified":$verified}"""
+                    } else if (receipt == "STORED") request.storedReceipt() else return@MockEngine respond(
                         """{"type":"rejected","invocationId":"${request.headers[INVOCATION_HEADER]}","code":"$receipt"}""",
                         HttpStatusCode.BadRequest, headers)
                 }
