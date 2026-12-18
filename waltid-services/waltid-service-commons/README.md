@@ -53,8 +53,9 @@ dependencies {
 
 # Browser origins for API2 services
 
-Issuer2, Verifier2 and Wallet2 reject cross-origin browser requests by default. Configure exact origins in each
-service's `config/web.conf`:
+Issuer2, Verifier2 and Wallet2 allow cross-origin browser requests from any origin, without credentials, when
+`config/web.conf` is missing or `corsAllowedOrigins` is empty or `["*"]`. To restrict access, list exact origins in
+each service's `config/web.conf`:
 
 ```hocon
 corsAllowedOrigins = ["https://wallet.example", "http://localhost:3000"]
@@ -62,11 +63,12 @@ corsAllowCredentials = false
 ```
 
 Set `corsAllowCredentials = true` only when an allowlisted browser application needs cookies or other browser-managed
-credentials. Origins must include the scheme and any non-default port. Wildcards, `null` origins, URL paths and embedded
-credentials are not allowed. Same-origin requests and requests without an `Origin` header are unaffected.
+credentials. It requires exact origins: the service fails to start if it is combined with an empty or `["*"]` list.
+Origins must include the scheme and any non-default port. Partial wildcards such as `https://*.example`, `null`
+origins, URL paths and embedded credentials are not allowed, and `"*"` cannot be mixed with exact origins. Same-origin
+requests and requests without an `Origin` header are unaffected.
 
-Existing browser integrations must configure their origins before upgrading. These settings apply to API2 services;
-Enterprise keeps its own CORS configuration.
+These settings apply to API2 services; Enterprise keeps its own CORS configuration.
 
 # Feature system
 
