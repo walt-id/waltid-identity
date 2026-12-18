@@ -1,6 +1,7 @@
 package id.walt.wallet2.history
 
 import id.walt.dcql.DcqlMatcher
+import id.walt.dcql.DcqlMatchingContext
 import id.walt.dcql.RawDcqlCredential
 import id.walt.dcql.models.DcqlQuery
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
@@ -13,9 +14,52 @@ import java.util.Base64
 import kotlin.test.*
 
 class PresentationDisclosureHistoryTest {
+    private fun encoded(text: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
+
+    @Test fun reviewShowsEachDisclosedFieldOnceUnderTheActualCredentialType() = runTest {
+        val payload = Json.parseToJsonElement("""{"vct":"urn:pid","roles":["a","b"],"address":{"locality":"Town","0":"zero"}}""").jsonObject
+        val card = RawDcqlCredential("card", "dc+sd-jwt", payload)
+        val token = encoded("""{"alg":"ES256","typ":"dc+sd-jwt"}""") + "." + encoded(payload.toString()) + ".c2ln~"
+        val response = buildJsonObject { putJsonArray("pid") { add(token) } }
+        for (types in listOf(listOf("urn:pid"), listOf("urn:staff", "urn:pid"), listOf("urn:base"))) {
+            val query = Json.decodeFromString<DcqlQuery>("""{"credentials":[{
+                "id":"pid","format":"dc+sd-jwt","meta":{"vct_values":${Json.encodeToString(types)}},
+                "claims":[{"id":"roles","path":["roles",null]},{"id":"address","path":["address"]},
+                    {"id":"star","path":["address","*"]},{"id":"street","path":["address","street"]}],
+                "claim_sets":[["roles","address","star","street"],["roles","address"]]
+            }]}""")
+            val matches = DcqlMatcher.findMatches(query, listOf(card),
+                DcqlMatchingContext(mapOf(card to setOf("urn:pid", "urn:base")))).getOrThrow()
+            val request = ResolvedAuthorizationRequest.Plain(AuthorizationRequest(clientId = "redirect_uri:https://verifier.example", dcqlQuery = query))
+            val events = mutableListOf<WalletHistoryEvent>()
+            val observer = PresentationHistory(WalletHistoryWriter { events += it }, request)
+            observer.begin()
+            observer.prepared(request, response.toString(), matches)
+            fun rows(): List<HistoryDetailRow> = events.last().run {
+                HistoryEntry(id, time.toString(), type, portable().getValue("transactionResult").jsonPrimitive.content, HistoryProvenance.Wallet, facts)
+                    .details().sections.single { it.kind == HistorySection.Kind.Claims }.rows
+            }
+            val facts = events.last().facts
+            assertEquals(2, facts.selected.size)
+            assertEquals(4, facts.constructed.size)
+            assertEquals(setOf("urn:pid"), (facts.selected + facts.constructed + facts.unavoidable).map { it.credentialType }.toSet())
+            assertTrue(facts.disclosed.isEmpty())
+            assertEquals(4, rows().count { it.value == "Prepared · delivery unconfirmed" })
+            observer.finish(WalletPresentResult(transmissionSuccess = true))
+            val completed = events.last()
+            assertEquals(facts.constructed, completed.facts.disclosed)
+            val stored = Json.decodeFromJsonElement<HistoryFacts>(completed.portable().getValue("walletHistory"))
+            val requested = stored.requested.first()
+            assertEquals(types, requested.acceptedTypes.ifEmpty { listOf(requested.credentialType) })
+            assertEquals(completed.facts, stored)
+            val reviewed = rows()
+            assertEquals(6, reviewed.size)
+            assertEquals(setOf("Address › *", "Address › Street"), reviewed.filter { it.value == "Not shared" }.map { it.label }.toSet())
+        }
+    }
+
     @Test fun auditMatchesVerifierPathsWhenTheHolderWithholdsBirthDate() = runTest {
         val encoder = Base64.getUrlEncoder().withoutPadding()
-        fun encoded(text: String) = encoder.encodeToString(text.toByteArray())
         fun disclosure(name: String, value: String) = encoded(JsonArray(listOf("synthetic-salt", name, value).map(::JsonPrimitive)).toString())
         val given = disclosure("given_name", "Alex")
         val family = disclosure("family_name", "Sample")

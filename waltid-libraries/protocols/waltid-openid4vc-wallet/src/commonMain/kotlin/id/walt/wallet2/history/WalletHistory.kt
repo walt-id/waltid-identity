@@ -10,9 +10,28 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** A credential type and a path within it. Mdoc paths start with the namespace. */
+/**
+ * A credential type and a path within it. Mdoc paths start with the namespace.
+ * For a matched SD-JWT the type is its own vct, including when a parent type was requested.
+ */
 @Serializable
-data class HistoryClaim(val credentialType: String, val path: List<String>) {
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@ConsistentCopyVisibility
+data class HistoryClaim internal constructor(
+    val credentialType: String,
+    val path: List<String>,
+    // Preserve query constraints only when they differ from the credential actually used.
+    @EncodeDefault(EncodeDefault.Mode.NEVER) internal val acceptedTypes: List<String> = emptyList(),
+    @EncodeDefault(EncodeDefault.Mode.NEVER) internal val coversChildren: Boolean = false,
+) {
+    constructor(credentialType: String, path: List<String>) : this(credentialType, path, emptyList())
+
+    internal fun field(): HistoryClaim? = when {
+        coversChildren -> null
+        acceptedTypes.isEmpty() -> this
+        else -> HistoryClaim(credentialType, path)
+    }
+
     override fun toString(): String = "HistoryClaim(<redacted>)"
 
     init {
