@@ -267,7 +267,7 @@ fun TestPlanResult.isAccepted(
     expectRejection: Boolean = false,
     mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
 ): Boolean {
-    if (blockerReason != null) return false
+    if (blockerReason != null || (mode == ConformanceExecutionMode.FULL_PLAN && skipReason != null)) return false
     if (expectedWalletStatus != null) {
         val suitePassed = conformanceResult == "PASSED" ||
             (mode == ConformanceExecutionMode.CI && conformanceResult in setOf("WARNING", "REVIEW"))
@@ -275,7 +275,6 @@ fun TestPlanResult.isAccepted(
             errorMessage == null && conformanceStatus == "FINISHED" && suitePassed && walletStatus == expectedWalletStatus
     }
     if (mode == ConformanceExecutionMode.FULL_PLAN) {
-        if (skipReason != null) return skipReason.startsWith("Not applicable to this variant:")
         return conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
             errorMessage == null && conformanceStatus == "FINISHED" && conformanceResult == "PASSED" &&
             isAccepted(expectRejection, ConformanceExecutionMode.CI)

@@ -202,6 +202,7 @@ class Oid4vpVerifierVariantPlan(
 
             // Negative modules: the verifier must reject the presentation.
             if (mode == ConformanceExecutionMode.FULL_PLAN) {
+                put("oid4vp-1final-verifier-present-credential-without-status", ExpectedVerifierOutcome.ACCEPT)
                 put("oid4vp-1final-verifier-present-revoked-credential", ExpectedVerifierOutcome.REJECT)
             }
             if (variant.isMdoc) {

@@ -52,6 +52,8 @@ class VerifierVariantMatrixTest {
                 executionMode = ConformanceExecutionMode.FULL_PLAN)
             assertEquals(ExpectedVerifierOutcome.REJECT,
                 plan.config.moduleOutcomes["oid4vp-1final-verifier-present-revoked-credential"])
+            assertEquals(ExpectedVerifierOutcome.ACCEPT,
+                plan.config.moduleOutcomes["oid4vp-1final-verifier-present-credential-without-status"])
             assertEquals(if (variant.isMdoc) ExpectedVerifierOutcome.REJECT else null,
                 plan.config.moduleOutcomes["oid4vp-1final-verifier-present-credential-on-identifier-list"])
         }
@@ -75,7 +77,8 @@ class VerifierVariantMatrixTest {
         VerifierVariantMatrix.haip().forEach { variant ->
             val plan = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
                 executionMode = ConformanceExecutionMode.CI)
-            for (module in listOf("present-revoked-credential", "present-credential-on-identifier-list", "wrong-vct")) {
+            for (module in listOf("present-revoked-credential", "present-credential-without-status",
+                "present-credential-on-identifier-list", "wrong-vct")) {
                 assertEquals(null, plan.config.moduleOutcomes["oid4vp-1final-verifier-$module"])
             }
             assertEquals(null, plan.config.verificationSessionSetup.core.policies.vc_policies)

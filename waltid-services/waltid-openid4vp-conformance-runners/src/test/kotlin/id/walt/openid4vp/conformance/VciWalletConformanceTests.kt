@@ -23,6 +23,7 @@ import id.walt.openid4vp.conformance.adapter.VciWalletConformanceAdapter
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.keys.ClientAttestationTestAuthority
 import id.walt.openid4vp.conformance.testplans.conformanceHttpClient
 import id.walt.openid4vp.conformance.testplans.conformanceStep
@@ -131,8 +132,11 @@ class VciWalletConformanceTests {
 
         @JvmStatic
         @AfterAll
-        fun writeSkippedSummaryIfSuiteUnavailable() {
-            if (isConformanceAvailable) return
+        fun checkRoleEvidence() {
+            if (isConformanceAvailable) {
+                FullPlanEvidence.requireCompleteRole(ConformanceReportWriter.Role.VCI_WALLET)
+                return
+            }
             ConformanceReportWriter.writeUnavailableIfEmpty(
                 role = ConformanceReportWriter.Role.VCI_WALLET,
                 reason = "Conformance suite not available at $conformanceHost:$conformancePort",

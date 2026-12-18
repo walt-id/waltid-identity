@@ -13,6 +13,7 @@ import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.conformanceHttpClient
 import id.walt.openid4vp.conformance.testplans.conformanceStep
@@ -89,8 +90,11 @@ class VpWalletConformanceTests {
 
         @JvmStatic
         @AfterAll
-        fun writeSkippedSummaryIfSuiteUnavailable() {
-            if (isConformanceAvailable) return
+        fun checkRoleEvidence() {
+            if (isConformanceAvailable) {
+                FullPlanEvidence.requireCompleteRole(ConformanceReportWriter.Role.VP_WALLET)
+                return
+            }
             ConformanceReportWriter.writeUnavailableIfEmpty(
                 role = ConformanceReportWriter.Role.VP_WALLET,
                 reason = "Conformance suite not available at $conformanceHost:$conformancePort",

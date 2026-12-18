@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.http
 
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.httpdata.*
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner.Companion.baseUrlBuilderSetup
@@ -50,6 +51,8 @@ class ConformanceInterface(
     val conformancePort: Int,
     client: HttpClient? = null,
 ) : AutoCloseable {
+
+    private var haipPlan: FullPlanEvidence.HaipPlan? = null
 
     companion object {
         /**
@@ -138,8 +141,10 @@ class ConformanceInterface(
      */
     suspend fun createTestPlan(
         createTestPlanUrl: Url,
-        testPlanCreationConfiguration: JsonObject
+        testPlanCreationConfiguration: JsonObject,
+        evidenceRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
     ): CreateTestPlanResponse {
+        haipPlan = null
         val fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
         val server = if (fullPlan) conformanceHttp.get("/api/server").body<JsonObject>().also {
             FullPlanEvidence.requirePinnedSuite(it)
@@ -156,7 +161,10 @@ class ConformanceInterface(
         }
 
         return response.fromJson<CreateTestPlanResponse>().also { plan ->
-            if (server != null) FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration)
+            if (server != null) {
+                haipPlan = FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration,
+                    reportRoot = evidenceRoot, requestedPlan = createTestPlanUrl.parameters["planName"].orEmpty())
+            }
         }
     }
 
@@ -188,12 +196,16 @@ class ConformanceInterface(
             throw IllegalStateException("Conformance suite error: $response")
         }
 
-        return response.fromJson<CreateTestResponse>()
+        return response.fromJson<CreateTestResponse>().also { created ->
+            val params = createTestUrl.parameters
+            haipPlan?.created(params["plan"], params["test"], params["variant"], created)
+        }
     }
 
     /** Get [TestRunResult] for a test referenced by [testId] */
     suspend fun getTestRun(testId: String): TestRunResult =
         conformanceHttp.getConformanceState("/api/runner/$testId", "Read test runner state").body<TestRunResult>()
+            .also { haipPlan?.requireCreated(testId, it.id, it.name) }
 
     /** Mark a front-channel browser URL as visited, matching the conformance-suite UI behavior. */
     suspend fun markBrowserUrlVisited(testId: String, url: String) {
@@ -224,7 +236,7 @@ class ConformanceInterface(
     /** Get [TestRunInfo] for a test referenced by [testId] */
     suspend fun getTestRunInfo(testId: String): TestRunInfo {
         val response = conformanceHttp.getConformanceState("/api/info/$testId", "Read test status")
-        return response.body<TestRunInfo>()
+        return response.body<TestRunInfo>().also { haipPlan?.observed(testId, it) }
     }
 
     /** Get the full test log for a test referenced by [testId] */

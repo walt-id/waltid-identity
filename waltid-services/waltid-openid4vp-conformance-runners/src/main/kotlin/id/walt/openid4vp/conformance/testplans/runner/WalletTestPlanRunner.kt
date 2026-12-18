@@ -257,7 +257,7 @@ class WalletTestPlanRunner(
             // authorization_endpoint to read here - that only exists for verifier plans.
             val testRunResult = conformance.getTestRun(testId)
             if (testPlan.axisValues["response_mode"] == "dc_api.jwt") {
-                observedWalletStatus = deliverDcApiRequest(testRunResult)
+                observedWalletStatus = deliverDcApiRequest(testRunResult, module.variant.getValue("request_method").jsonPrimitive.content)
             } else {
                 val requestUrl = testRunResult.getBrowserUrls().firstOrNull()
                     ?: error("Conformance suite published no browser URL to hand to the wallet")
@@ -352,7 +352,7 @@ class WalletTestPlanRunner(
         else "PRESENTED"
 
     /** Relay suite data to the real SDK; emulate only the browser/platform transport boundary. */
-    internal suspend fun deliverDcApiRequest(run: TestRunResult): String {
+    internal suspend fun deliverDcApiRequest(run: TestRunResult, requestMethod: String): String {
         val interaction = run.getBrowserApiRequests().single()
         val submit = Url(interaction.submitUrl)
         val suite = Url("https://$conformanceHost:$conformancePort")
@@ -362,11 +362,17 @@ class WalletTestPlanRunner(
         val origin = "${suite.protocol.name}://${suite.host}" +
             if (suite.port == suite.protocol.defaultPort) "" else ":${suite.port}"
         val request = interaction.request.getValue("digital").jsonObject.getValue("requests").jsonArray.single().jsonObject
+        val protocol = when (requestMethod) {
+            "request_uri_signed" -> "openid4vp-v1-signed"
+            "request_uri_unsigned" -> "openid4vp-v1-unsigned"
+            "request_uri_multisigned" -> "openid4vp-v1-multisigned"
+            else -> error("Unknown DC API request method")
+        }
+        check(request["protocol"] == JsonPrimitive(protocol)) { "DC API protocol does not match the offered module variant" }
         val present = checkNotNull(dcApiPresent) { "No SDK DC API driver configured" }
         var walletStatus = "PRESENTED"
         val response = try {
-            val result = present(request.getValue("protocol").jsonPrimitive.content,
-                request.getValue("data").jsonObject, origin)
+            val result = present(protocol, request.getValue("data").jsonObject, origin)
             if ((result.data["error"] as? JsonPrimitive)?.contentOrNull != null) walletStatus = "REJECTED"
             buildJsonObject { put("protocol", result.protocol); put("data", result.data) }
         } catch (cancelled: CancellationException) {
@@ -381,6 +387,9 @@ class WalletTestPlanRunner(
                     put("message", "Wallet SDK rejected the DC API request")
                 })
             }
+        }
+        check("protocol" !in response || response["protocol"] == JsonPrimitive(protocol)) {
+            "DC API response protocol does not match the request"
         }
         val posted = conformanceHttp.post(interaction.submitUrl) {
             contentType(ContentType.Application.Json)

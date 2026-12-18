@@ -1,8 +1,9 @@
 # Local HAIP verifier and wallet full-plan runs
 
 `CONFORMANCE_EXECUTION_MODE=full-plan` is an opt-in gap-analysis mode for the
-OSS verifier, VP wallet and VCI wallet runners. It inventories the complete
-suite-offered modules for each selected profile. A gap run is not a certification
+OSS verifier, VP wallet and VCI wallet runners. It checks each offered plan
+against the [independent 5.3.4 case list](../src/main/resources/haip/expected-cases-5.3.4.csv).
+A gap run is not a certification
 submission. Wallet2 adapter results establish backend/API behavior, not mobile-wallet
 or DC API UI conformance.
 
@@ -93,6 +94,21 @@ MSO validity is bounded by the signer's validity. Never use test keys in product
 
 ## Evidence and acceptance
 
+The reference lists 138 VCI wallet, 116 VP wallet and 21 VP verifier cases.
+Each row identifies a published test module and its distinguishing axes.
+The source paths are relative to the stock suite's
+`src/main/java/net/openid/conformance/` directory. When changing the suite
+pin, review the three HAIP plans, group exclusions, module applicability and
+defaults before updating the versioned list and `HaipInventory`.
+
+The runner compares module names and effective variants as a multiset and
+retains the suite's original indexes. Wallet-initiated VCI has no offer in
+the list, though the suite consumes the unused `by_value` default. The suite
+resolves `grant_management=disabled` for VCI and `credential_type=custom`
+for VP wallet. DC API request and response protocols must match the selected
+request method. Each role checks its complete set of profiles after all its
+test methods finish, including when a filter leaves out a required profile.
+
 Full-plan output is isolated under `build/reports/openid-conformance-full-plan/`:
 
 - `plans/<plan-id>.json`: suite identity, offered modules and variants, requested
@@ -100,14 +116,18 @@ Full-plan output is isolated under `build/reports/openid-conformance-full-plan/`
   and keys are excluded.
 - `coverage/<plan-id>/<index>.json`: one record per offered module/variant. A partial
   run leaves unexecuted modules explicitly blocked rather than omitting them.
+- `<role>/instances/<plan-id>/<index>.json` records the created test ID and
+  terminal status and result after matching the suite's test information to
+  the plan, module and effective variant. The role check reconciles these
+  records with indexed coverage and the final results by unique test ID.
 - Role reports retain existing JSON fields and preserve product outcomes separately
   from screenshot/manual evidence gates.
 
 Only completed suite `PASSED` results with the expected observed product outcome
 qualify as executed passes. Warnings, review requirements and blockers are counted
 separately from failures, remain unaccepted, and prevent successful qualification.
-Empty/unavailable/all-skipped runs cannot qualify. Suite-declared inapplicability
-remains visible. The summary counts final module verdicts. Individual test logs
+An absent, skipped, unstarted or inapplicable reference case prevents qualification.
+The summary counts final module verdicts. Individual test logs
 can contain warning or review entries even when the summary has zero final
 `WARNING` or `REVIEW` verdicts.
 

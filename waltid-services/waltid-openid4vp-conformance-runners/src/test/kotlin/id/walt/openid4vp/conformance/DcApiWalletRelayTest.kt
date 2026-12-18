@@ -50,7 +50,7 @@ class DcApiWalletRelayTest {
             val result = runner(client) { protocol, _, origin ->
                 assertEquals("https://suite.example", origin)
                 DcApiCredentialResponse(protocol, buildJsonObject { put("response", "a.b.c.d.e") })
-            }.deliverDcApiRequest(interaction())
+            }.deliverDcApiRequest(interaction(), "request_uri_unsigned")
             assertEquals("PRESENTED", result)
         }
         assertEquals(1, posts)
@@ -61,7 +61,7 @@ class DcApiWalletRelayTest {
         HttpClient(MockEngine { error("Must not post") }).use { client ->
             assertFailsWith<IllegalArgumentException> {
                 runner(client) { _, _, _ -> error("Must not invoke SDK") }
-                    .deliverDcApiRequest(interaction("https://foreign.example/submit"))
+                    .deliverDcApiRequest(interaction("https://foreign.example/submit"), "request_uri_unsigned")
             }
         }
     }
@@ -71,12 +71,31 @@ class DcApiWalletRelayTest {
         HttpClient(MockEngine { error("Must not post") }).use { client ->
             assertFailsWith<UnsupportedDcApiProtocolException> {
                 runner(client) { _, _, _ -> throw UnsupportedDcApiProtocolException("openid4vp-v1-multisigned") }
-                    .deliverDcApiRequest(interaction())
+                    .deliverDcApiRequest(interaction(), "request_uri_unsigned")
             }
             assertFailsWith<CancellationException> {
                 runner(client) { _, _, _ -> throw CancellationException("parent") }
-                    .deliverDcApiRequest(interaction())
+                    .deliverDcApiRequest(interaction(), "request_uri_unsigned")
             }
+        }
+    }
+
+    @Test
+    fun protocolMustMatchBothTheOfferedGroupAndTheSdkResponse() = runTest {
+        var invocations = 0
+        var posts = 0
+        HttpClient(MockEngine { posts++; respond("ok") }).use { client ->
+            val relay = runner(client) { _, _, _ ->
+                invocations++
+                DcApiCredentialResponse("openid4vp-v1-signed", buildJsonObject { put("response", "unexpected") })
+            }
+            for (method in listOf("request_uri_signed", "request_uri_multisigned")) {
+                assertFailsWith<IllegalStateException> { relay.deliverDcApiRequest(interaction(), method) }
+            }
+            assertEquals(0, invocations)
+            assertFailsWith<IllegalStateException> { relay.deliverDcApiRequest(interaction(), "request_uri_unsigned") }
+            assertEquals(1, invocations)
+            assertEquals(0, posts)
         }
     }
 }
