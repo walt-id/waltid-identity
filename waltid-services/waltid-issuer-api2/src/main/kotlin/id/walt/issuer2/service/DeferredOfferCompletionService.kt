@@ -83,7 +83,7 @@ internal class DeferredOfferCompletionService(
                     pendingLoginDestinations = if (session.authorizationClaims == null) destinations else emptyList(),
                     explicitClaims = overrides?.credentialData,
                 )
-                validateConfiguration(request, configuration)
+                validateConfiguration(request, configuration, overrides?.msoData?.validUntil != null || overrides?.x5Chain != null)
                 val accepted = session.deferredState?.transactions.orEmpty().values.map { it.accepted }
                     .filter { it.credentialIdentifier == saved.credentialIdentifier }
                 val status = request.credentialStatus
@@ -121,7 +121,7 @@ internal class DeferredOfferCompletionService(
         session.copy(issuanceRequests = entries.map { it.first }, notifications = notifications.single())
     }
 
-    private suspend fun validateConfiguration(request: IssuanceRequest, configuration: CredentialConfiguration) {
+    private suspend fun validateConfiguration(request: IssuanceRequest, configuration: CredentialConfiguration, enforceSignerExpiry: Boolean) {
         require(request.issuerDid?.isNotBlank() != false)
         val legacyKey = KeyManager.resolveSerializedKey(request.issuerKey)
         val signingKey = restoreSessionIssuerCrypto2Key(request, runtime)
@@ -157,13 +157,13 @@ internal class DeferredOfferCompletionService(
             CredentialFormat.SD_JWT_VC -> Unit
             CredentialFormat.MSO_MDOC -> {
                 require(certificates != null && !configuration.doctype.isNullOrBlank())
-                validateMdocSettings(request, certificates.first().data.validity)
+                validateMdocSettings(request, certificates.first().data.validity, enforceSignerExpiry)
             }
             else -> throw IllegalArgumentException("Unsupported credential format")
         }
     }
 
-    private suspend fun validateMdocSettings(request: IssuanceRequest, signerValidity: X509Certificate.Validity) {
+    private suspend fun validateMdocSettings(request: IssuanceRequest, signerValidity: X509Certificate.Validity, enforceSignerExpiry: Boolean) {
         require(request.credentialData.isNotEmpty() && request.credentialData.values.all { it is JsonObject }) {
             "mso_mdoc credentialData must contain namespace objects"
         }
@@ -187,7 +187,7 @@ internal class DeferredOfferCompletionService(
                 MsoDataMapping.parseInstant(JsonPrimitive(value), "expectedUpdate")
             }
         }
-        MsoDataMapping.validateOfferValidity(request.msoData, signerValidity, InstantClock(now), MdocValidityPolicy(roundTimestampFunctions = true))
+        MsoDataMapping.validateOfferValidity(request.msoData, signerValidity, InstantClock(now), MdocValidityPolicy(roundTimestampFunctions = true), enforceSignerExpiry)
     }
 
     private suspend fun validateSigningCertificates(certificates: List<X509Certificate>) {

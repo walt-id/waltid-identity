@@ -24,6 +24,7 @@ object MsoDataMapping {
         signerValidity: X509Certificate.Validity,
         earliestSigningClock: Clock,
         policy: MdocValidityPolicy,
+        enforceSignerExpiry: Boolean,
     ) {
         msoData?.requireNonBlankFields()
         val issuedAt = earliestSigningClock.now()
@@ -38,10 +39,13 @@ object MsoDataMapping {
         if (rawStart != null && !JsonCredentialMapping.isTemplate(rawStart) && from != null) {
             require(truncateMdocTDate(from) >= signed) { "msoData.validFrom cannot be before the MSO signed time" }
         }
+        if (enforceSignerExpiry && end != null) require(end <= signerValidity.notAfter) {
+            "msoData.validUntil exceeds the signer certificate validity"
+        }
         val isExpiryTemplate = rawEnd != null && JsonCredentialMapping.isTemplate(rawEnd)
         if (isExpiryTemplate && end != null) require(end > issuedAt) { "msoData.validUntil must be after issuance" }
-        // This release bounds the fallback validity by the signer certificate. Explicit expiry
-        // values follow the existing MSO validity contract, including issuance-time templates.
+        // The v1.3.x offer may contain a previously accepted explicit expiry. Revalidate the
+        // signer bound when completion supplies a replacement expiry or certificate chain.
         val latestEnd = end?.let(::truncateMdocTDate) ?: signingValidity.validUntil
         val earliestStart = maxOf(signed, truncateMdocTDate(from ?: signed))
         require(latestEnd > earliestStart) { "msoData.validUntil must be after validFrom" }

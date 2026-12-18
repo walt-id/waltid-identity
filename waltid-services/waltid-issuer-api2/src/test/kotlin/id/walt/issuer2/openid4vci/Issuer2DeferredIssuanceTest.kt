@@ -214,6 +214,7 @@ class Issuer2DeferredIssuanceTest {
             targeted(sd.profileId to finance, mdl.profileId to """{"selectiveDisclosure":null}"""),
             targeted(sd.profileId to finance, mdl.profileId to """{"credentialData":{"missingNamespace":true}}"""),
             targeted(sd.profileId to finance, mdl.profileId to """{"msoData":{"expectedUpdate":"invalid"}}"""),
+            targeted(sd.profileId to finance, mdl.profileId to """{"msoData":{"validUntil":"<timestamp-in:730d>"}}"""),
             targeted(sd.profileId to """{"subjectId":null}"""), targeted(sd.profileId to """{"idTokenClaimsMapping":{}}"""),
             targeted(sd.profileId to """{"unknown":true}"""), targeted(sd.profileId to """{"msoData":{}}"""),
             targeted(sd.profileId to """{"credentialData":{"department":5}}"""),
