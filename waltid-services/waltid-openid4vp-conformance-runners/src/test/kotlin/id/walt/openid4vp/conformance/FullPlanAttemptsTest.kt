@@ -157,7 +157,7 @@ class FullPlanAttemptsTest {
                         if (cancelSessionRead) throw CancellationException("CANARY")
                         if (++sessionReads <= failedSessionReads) throw SocketException("Connection reset CANARY")
                         Json.encodeToString(Verification2Session(
-                            setup = setup, status = verifierStatus,
+                            id = "session", setup = setup, status = verifierStatus,
                             authorizationRequest = AuthorizationRequest(), authorizationRequestUrl = null,
                             requestMode = Verification2Session.RequestMode.URL_ENCODED, statusReason = "CANARY",
                         ))
