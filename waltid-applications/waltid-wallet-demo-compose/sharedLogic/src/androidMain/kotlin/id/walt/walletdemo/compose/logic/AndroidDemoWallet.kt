@@ -100,7 +100,7 @@ fun createAndroidDemoWallet(
     config: DemoWalletConfig = DemoWalletConfig(),
     recovery: AndroidIssuanceRecovery = AndroidIssuanceRecovery(),
     interactionContextProvider: () -> FragmentActivity? = { null },
-): ProximityDemoWallet = lazyAndroidDemoWallet(context, config.walletId) {
+): MobileDemoWallet = lazyAndroidDemoWallet(context, config.walletId) {
     val account = recovery.account(config.walletId)
     val interaction = AndroidIssuanceRecovery.Interaction(interactionContextProvider)
     val created = openAndroidDemoWallet(context.applicationContext, config, interaction::activity)
@@ -119,9 +119,9 @@ fun matchesWalletAuthorization(context: Context, walletId: String, redirectUri: 
     return pending.redirectUri == redirectUri && pending.state == state
 }
 
-internal fun lazyAndroidDemoWallet(context: Context, walletId: String, create: suspend () -> ProximityDemoWallet): ProximityDemoWallet {
+internal fun lazyAndroidDemoWallet(context: Context, walletId: String, create: suspend () -> MobileDemoWallet): MobileDemoWallet {
     val preferences = context.applicationContext.getSharedPreferences("wallet-browser-issuance", Context.MODE_PRIVATE)
-    return LazyProximityDemoWallet(
+    return LazyMobileDemoWallet(
         readAuthorization = { preferences.getString(walletId, null) },
         writeAuthorization = { value -> check(preferences.edit().putString(walletId, value).commit()) { "Could not save browser issuance" } },
         createWallet = create,

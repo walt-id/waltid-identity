@@ -1,0 +1,596 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Use a unique passphrase of 16–128 UTF-8 bytes. Some characters use more than one byte.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende eine eindeutige Passphrase mit 16–128 UTF-8-Bytes. Einige Zeichen benötigen mehr als ein Byte."
+          }
+        }
+      }
+    },
+    "Previously deleted transactions skipped: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuvor gelöschte Transaktionen übersprungen: %lld"
+          }
+        }
+      }
+    },
+    "%@ is unavailable. The request will stay pending.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist nicht verfügbar. Die Anfrage bleibt offen."
+          }
+        }
+      }
+    },
+    "Continue without this PID": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne diese PID fortfahren"
+          }
+        }
+      }
+    },
+    "From %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ab %@"
+          }
+        }
+      }
+    },
+    "Until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis %@"
+          }
+        }
+      }
+    },
+    "%@ · #%lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · #%lld"
+          }
+        }
+      }
+    },
+    "Import and export": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import und Export"
+          }
+        }
+      }
+    },
+    "Credentials and history": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachweise und Verlauf"
+          }
+        }
+      }
+    },
+    "Signing key recovery": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaturschlüssel wiederherstellen"
+          }
+        }
+      }
+    },
+    "Choose an encrypted file": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschlüsselte Datei auswählen"
+          }
+        }
+      }
+    },
+    "%lld restored · %lld awaiting reissuance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld wiederhergestellt · Neuausstellung ausstehend: %lld"
+          }
+        }
+      }
+    },
+    "1 credential restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Nachweis wiederhergestellt"
+          }
+        }
+      }
+    },
+    "%lld credentials restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Nachweise wiederhergestellt"
+          }
+        }
+      }
+    },
+    "%lld awaiting reissuance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuausstellung ausstehend: %lld"
+          }
+        }
+      }
+    },
+    "No new transactions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine neuen Transaktionen"
+          }
+        }
+      }
+    },
+    "1 transaction added": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Transaktion hinzugefügt"
+          }
+        }
+      }
+    },
+    "%lld transactions added": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Transaktionen hinzugefügt"
+          }
+        }
+      }
+    },
+    "Include transaction history": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transaktionsverlauf einschließen"
+          }
+        }
+      }
+    },
+    "Selected: %lld · Transactions: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgewählt: %lld · Transaktionen: %lld"
+          }
+        }
+      }
+    },
+    "Values: %lld · References: %lld · Transactions: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Werte: %lld · Verweise: %lld · Transaktionen: %lld"
+          }
+        }
+      }
+    },
+    "No new credentials restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine neuen Nachweise wiederhergestellt"
+          }
+        }
+      }
+    },
+    "Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Wallet-Datei enthält keinen Signaturschlüssel. Wenn du eine Sicherung hast, wähle sie aus, bevor du einen neuen Schlüssel erstellst."
+          }
+        }
+      }
+    },
+    "Export wallet data": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallet-Daten exportieren"
+          }
+        }
+      }
+    },
+    "Import wallet data": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallet-Daten importieren"
+          }
+        }
+      }
+    },
+    "Choose file": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei auswählen"
+          }
+        }
+      }
+    },
+    "Unlock file": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei entsperren"
+          }
+        }
+      }
+    },
+    "Passphrase": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passphrase"
+          }
+        }
+      }
+    },
+    "Confirm passphrase": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passphrase bestätigen"
+          }
+        }
+      }
+    },
+    "Enter the same passphrase in both fields.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib in beiden Feldern dieselbe Passphrase ein."
+          }
+        }
+      }
+    },
+    "Restore from file": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Datei wiederherstellen"
+          }
+        }
+      }
+    },
+    "Request from issuer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Aussteller anfordern"
+          }
+        }
+      }
+    },
+    "Unavailable": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht verfügbar"
+          }
+        }
+      }
+    },
+    "Restore transaction history": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transaktionsverlauf wiederherstellen"
+          }
+        }
+      }
+    },
+    "Save encrypted file": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschlüsselte Datei sichern"
+          }
+        }
+      }
+    },
+    "Encrypted file saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschlüsselte Datei gesichert"
+          }
+        }
+      }
+    },
+    "Restore selection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswahl wiederherstellen"
+          }
+        }
+      }
+    },
+    "Pending issuer requests": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausstehende Ausstelleranfragen"
+          }
+        }
+      }
+    },
+    "Visit issuer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussteller besuchen"
+          }
+        }
+      }
+    },
+    "Credential offer from issuer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachweisangebot des Ausstellers"
+          }
+        }
+      }
+    },
+    "Review issuer offer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausstellerangebot prüfen"
+          }
+        }
+      }
+    },
+    "Return to issuance to finish the pending request.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kehre zur Ausstellung zurück, um die Anfrage abzuschließen."
+          }
+        }
+      }
+    },
+    "Restore complete": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellung abgeschlossen"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück"
+          }
+        }
+      }
+    },
+    "Check the passphrase, file and available storage, then try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe Passphrase, Datei und freien Speicher und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Check the issuer service and use its offer for the selected credential.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe den Ausstellerdienst und verwende dessen Angebot für den ausgewählten Nachweis."
+          }
+        }
+      }
+    },
+    "If you leave a value out, the file still includes its issuer reference.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du einen Wert weglässt, enthält die Datei weiterhin den Verweis auf den Aussteller."
+          }
+        }
+      }
+    },
+    "Include value": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wert einschließen"
+          }
+        }
+      }
+    },
+    "Issuer reference only": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Ausstellerverweis"
+          }
+        }
+      }
+    },
+    "This file has no credentials or history this wallet can restore.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Wallet kann aus der Datei weder Nachweise noch einen Verlauf wiederherstellen."
+          }
+        }
+      }
+    },
+    "No eligible credentials or history to export.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es gibt keine übertragbaren Nachweise und keinen Verlauf zum Exportieren."
+          }
+        }
+      }
+    },
+    "Transactions: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transaktionen: %lld"
+          }
+        }
+      }
+    },
+    "Restored": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederhergestellt"
+          }
+        }
+      }
+    },
+    "Skipped": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersprungen"
+          }
+        }
+      }
+    },
+    "Conflict": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konflikt"
+          }
+        }
+      }
+    },
+    "Reissued": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neu ausgestellt"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbrechen"
+          }
+        }
+      }
+    },
+    "Finish setting up the signing key to request credentials.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richte den Signaturschlüssel ein, um Nachweise anzufordern."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

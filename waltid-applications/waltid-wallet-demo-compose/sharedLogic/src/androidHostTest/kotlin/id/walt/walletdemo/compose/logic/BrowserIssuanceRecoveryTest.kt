@@ -26,7 +26,8 @@ class BrowserIssuanceRecoveryTest {
         val context: Context = RuntimeEnvironment.getApplication()
         val redirect = "walt-wallet-create://authorize"
         val callback = Uri.parse("$redirect?code=second&state=fresh")
-        val sdk = object : ProximityDemoWallet, DemoWallet by RecordingDemoWallet() {
+        val sdk = object : MobileDemoWallet, DemoWallet by RecordingDemoWallet() {
+            override suspend fun migrationWallet() = error("unused")
             override suspend fun proximityPresentationCapabilities(configuration: ProximityConfiguration) = error("unused")
             override suspend fun startProximityPresentation(configuration: ProximityConfiguration) = error("unused")
             override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>) =
@@ -53,7 +54,8 @@ class BrowserIssuanceRecoveryTest {
         val context: Context = RuntimeEnvironment.getApplication()
         val recording = RecordingDemoWallet()
         val allowCallbackToComplete = CompletableDeferred<Unit>()
-        val sdk = object : ProximityDemoWallet, DemoWallet by recording {
+        val sdk = object : MobileDemoWallet, DemoWallet by recording {
+            override suspend fun migrationWallet(): Nothing = error("unused")
             override suspend fun completeAuthorization(authorizationId: String, callbackUri: String): WalletDemoIssuanceOutcome {
                 allowCallbackToComplete.await()
                 return recording.completeAuthorization(authorizationId, callbackUri)

@@ -84,8 +84,8 @@ struct HomeView: View {
         .onChange(of: viewModel.isReady) { ready in if !ready { showingSettings = false; showingScanner = false } }
         .onChange(of: NearbySheetSessionState(active: proximity.active, entryReady: proximity.hasEntryContent,
             closing: proximity.closing)) { _ in synchronizeNearbySheet() }
-        .onChange(of: viewModel.externalFlow) { flow in
-            if flow != nil && showingSettings {
+        .onChange(of: viewModel.externalFlow != nil || showingOnlineFlow) { needsHome in
+            if needsHome && showingSettings {
                 dismissingSettings = true
                 showingSettings = false
             }
@@ -251,13 +251,21 @@ private struct NearbySheetSessionState: Equatable {
 
 /// Keep wallet-opening status visible after the key operation succeeds.
 private struct WalletSetupView: View {
+    @State private var importing = false
+    @State private var importSummary: String?
     @ObservedObject var viewModel: WalletViewModel
     @ObservedObject var model: WalletIdentityScreenModel
 
     var body: some View {
         if model.identity == nil {
             WalletIdentityView(biometricAvailability: viewModel.biometricSigningRecoveryAvailability,
-                biometricKind: viewModel.access.biometricKind, model: model)
+                biometricKind: viewModel.access.biometricKind, model: model,
+                importRow: WalletImportRow(summary: importSummary) { importing = true })
+                .sheet(isPresented: $importing) {
+                    NavigationView {
+                        WalletMigrationView(viewModel: viewModel, onRestored: { importSummary = $0 })
+                    }.navigationViewStyle(.stack)
+                }
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Your signing key is ready").font(.title2)
