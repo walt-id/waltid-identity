@@ -10,7 +10,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.assertEquals
 import id.walt.crypto2.CryptoRuntime
@@ -140,25 +139,25 @@ internal fun batchTestClient(
                         ${if (authorizationDetailsSupported) "\"authorization_details_types_supported\":[\"openid_credential\"]," else ""}
                         ${if (par != null) "\"pushed_authorization_request_endpoint\":\"$BATCH_TEST_ISSUER/par\",\"require_pushed_authorization_requests\":true," else ""}
                         "response_types_supported":["code"]}"""
-                "$BATCH_TEST_ISSUER/token" -> token(parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()))
+                "$BATCH_TEST_ISSUER/token" -> token(parseQueryString(request.body.toByteArray().decodeToString()))
                 "$BATCH_TEST_ISSUER/par" -> {
                     status = HttpStatusCode.Created
-                    requireNotNull(par)(parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()))
+                    requireNotNull(par)(parseQueryString(request.body.toByteArray().decodeToString()))
                     """{"request_uri":"urn:ietf:params:oauth:request_uri:test","expires_in":60}"""
                 }
                 "$BATCH_TEST_ISSUER/nonce" -> """{"c_nonce":"nonce"}"""
                 "$BATCH_TEST_ISSUER/credential" -> {
                     assertEquals("Bearer access", request.headers[HttpHeaders.Authorization])
                     status = credentialStatus
-                    credential(Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject)
+                    credential(Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject)
                 }
                 "$BATCH_TEST_ISSUER/deferred" -> {
                     status = deferredStatus()
-                    deferred(Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject)
+                    deferred(Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject)
                 }
                 "$BATCH_TEST_ISSUER/notification" -> {
                     status = HttpStatusCode.NoContent
-                    notification(Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject)
+                    notification(Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject)
                     ""
                 }
                 else -> error("Unexpected endpoint ${request.url}")

@@ -21,6 +21,8 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.auth.HttpAuthHeader
 import io.ktor.http.auth.parseAuthorizationHeaders
+import io.ktor.http.content.OutgoingContent
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -564,8 +566,13 @@ class TokenRequestBuilder private constructor(
             suspend fun HttpClient.submit() = post(endpoint) {
                 expectSuccess = false
                 retry { noRetry() }
-                contentType(ContentType.Application.FormUrlEncoded)
-                setBody(parameters.formUrlEncode())
+                // Only an explicit protocol retry may send another form. OkHttp treats channels as one-shot.
+                val bytes = parameters.formUrlEncode().encodeToByteArray()
+                setBody(object : OutgoingContent.ReadChannelContent() {
+                    override val contentType = ContentType.Application.FormUrlEncoded
+                    override val contentLength = bytes.size.toLong()
+                    override fun readFrom() = ByteReadChannel(bytes)
+                })
                 appendTokenRequestHeaders(additionalHeaders, requestAttestationHeaders, dpopProof)
             }
             beforeSubmission()

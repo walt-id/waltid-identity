@@ -8,7 +8,6 @@ import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeString
@@ -43,11 +42,11 @@ class TokenRequestBuilderTest {
         }
     }
 
-    private fun HttpRequestData.formParameters(): Parameters =
+    private suspend fun HttpRequestData.formParameters(): Parameters =
         parseQueryString(bodyText())
 
-    private fun HttpRequestData.bodyText(): String =
-        (body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+    private suspend fun HttpRequestData.bodyText(): String =
+        body.toByteArray().decodeToString()
 
     @Test
     fun testExchangeAuthorizationCodeSuccess() = runTest {

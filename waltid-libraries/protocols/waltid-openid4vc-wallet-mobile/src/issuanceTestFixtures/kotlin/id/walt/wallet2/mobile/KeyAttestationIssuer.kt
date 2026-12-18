@@ -26,12 +26,11 @@ import id.walt.wallet2.stores.inmemory.InMemoryIssuanceSessionStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.content.OutgoingContent
-import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
 import io.ktor.serialization.kotlinx.json.json
@@ -258,8 +257,4 @@ internal class KeyAttestationIssuer(
     }
 }
 
-private fun HttpRequestData.bodyText(): String = when (val content = body) {
-    is TextContent -> content.text
-    is OutgoingContent.ByteArrayContent -> content.bytes().decodeToString()
-    else -> ""
-}
+private suspend fun HttpRequestData.bodyText(): String = body.toByteArray().decodeToString()

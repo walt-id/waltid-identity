@@ -4,19 +4,15 @@ import id.walt.crypto2.keys.Key
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.wallet2.handlers.WalletIssuanceSessionService.DeferredRequest
 import id.waltid.openid4vci.wallet.credential.PreparedCredentialRequest
-import id.waltid.openid4vci.wallet.credential.acceptCredentialResponse
-import id.waltid.openid4vci.wallet.credential.isApplicationJwt
 import id.waltid.openid4vci.wallet.dpop.DPOP_HEADER
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_ATTEMPTS
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_HEADER
 import id.waltid.openid4vci.wallet.dpop.USE_DPOP_NONCE
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
-import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 
@@ -57,12 +53,9 @@ internal suspend fun HttpClient.pollDeferredCredential(
         }
         beforeSend()
         val response = try {
-            postCredential(request.endpoint) {
+            postCredential(request.endpoint, prepared) {
                 header(HttpHeaders.Authorization, "${authorizationScheme(request.tokenType)} ${request.accessToken}")
                 proof?.let { header(DPOP_HEADER, it) }
-                if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()
-                contentType(prepared.contentType)
-                setBody(prepared.body)
             }
         } catch (error: CancellationException) {
             throw error

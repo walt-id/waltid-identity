@@ -82,6 +82,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
@@ -89,7 +90,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
-import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
@@ -4731,13 +4731,13 @@ class WalletIssuanceSessionServiceTest {
         }
     """.trimIndent()
 
-    private fun HttpRequestData.proofJwt(): String {
+    private suspend fun HttpRequestData.proofJwt(): String {
         val proofs = Json.parseToJsonElement(bodyText()).jsonObject.getValue("proofs").jsonObject
         return proofs.getValue(ProofType.JWT.value).jsonArray.single().jsonPrimitive.content
     }
 
-    private fun HttpRequestData.bodyText(): String =
-        (body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+    private suspend fun HttpRequestData.bodyText(): String =
+        body.toByteArray().decodeToString()
 
     private suspend fun didDocument(did: String, keyId: String, key: JWKKey) = buildJsonObject {
         put("id", did)

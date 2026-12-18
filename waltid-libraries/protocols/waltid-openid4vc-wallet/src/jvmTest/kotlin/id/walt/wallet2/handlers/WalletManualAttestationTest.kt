@@ -16,12 +16,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
-import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
 import io.ktor.serialization.kotlinx.json.json
@@ -144,7 +144,7 @@ class WalletManualAttestationTest {
     fun noManualHeadersPreservePrivateKeyJwtAndAnonymousAccess() = runTest {
         val wallet = Wallet("alternatives", staticKey = JWKKey.generate(KeyType.secp256r1))
         client("\"private_key_jwt\"") { request ->
-            val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            val form = parseQueryString(request.body.toByteArray().decodeToString())
             assertNotNull(form["client_assertion"])
             assertNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION])
             jsonResponse("""{"access_token":"private-key-access","token_type":"Bearer"}""")
@@ -153,7 +153,7 @@ class WalletManualAttestationTest {
                 launch(wallet, it).copy(tokenRequestHeaders = emptyMap()), httpClient = it).accessToken)
         }
         client("\"attest_jwt_client_auth\"", anonymous = true) { request ->
-            val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            val form = parseQueryString(request.body.toByteArray().decodeToString())
             assertNull(form["client_id"])
             assertNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION])
             jsonResponse("""{"access_token":"anonymous-access","token_type":"Bearer"}""")
@@ -271,10 +271,10 @@ class WalletManualAttestationTest {
         }
     }
 
-    private fun assertManualRequest(request: HttpRequestData) {
+    private suspend fun assertManualRequest(request: HttpRequestData) {
         assertEquals(listOf("manual-wia"), request.headers.getAll(ClientAttestationHeaders.HEADER_ATTESTATION))
         assertEquals(listOf("manual-pop"), request.headers.getAll(ClientAttestationHeaders.HEADER_ATTESTATION_POP))
-        val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+        val form = parseQueryString(request.body.toByteArray().decodeToString())
         assertEquals("manual-client", form["client_id"])
         assertNull(form["client_assertion"])
         assertNull(form["client_assertion_type"])

@@ -29,11 +29,11 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
-import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
@@ -74,11 +74,11 @@ class WalletCredentialEncryptionTest {
                             jsonResponse(authorizationServerMetadata())
                         path.endsWith("/token") -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                         path.endsWith("/credential") -> {
-                            val body = request.body as OutgoingContent.ByteArrayContent
+                            val body = request.body
                             val type = body.contentType?.withoutParameters()?.toString()?.lowercase() ?: "missing"
                             requestTypes += type
                             assertAcceptsJwtAndJson(request.headers[HttpHeaders.Accept])
-                            val compactJwe = body.bytes().decodeToString()
+                            val compactJwe = body.toByteArray().decodeToString()
                             check(type == "application/jwt") { "Unexpected credential request type $type" }
                             val credentialRequest = Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(compactJwe)
                             val encryption = CredentialResponseEncryptionParameters.fromJsonObject(
@@ -135,9 +135,9 @@ class WalletCredentialEncryptionTest {
                             jsonResponse(authorizationServerMetadata())
                         path.endsWith("/token") -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                         path.endsWith("/credential") -> {
-                            val body = request.body as OutgoingContent.ByteArrayContent
+                            val body = request.body
                             assertAcceptsJwtAndJson(request.headers[HttpHeaders.Accept])
-                            val compactJwe = body.bytes().decodeToString()
+                            val compactJwe = body.toByteArray().decodeToString()
                             val initialEncryption = CredentialResponseEncryptionParameters.fromJsonObject(
                                 Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(compactJwe)
                                     .getValue("credential_response_encryption").jsonObject,
@@ -153,10 +153,10 @@ class WalletCredentialEncryptionTest {
                             )
                         }
                         path.endsWith("/deferred") -> {
-                            val body = request.body as OutgoingContent.ByteArrayContent
+                            val body = request.body
                             pollTypes += body.contentType?.withoutParameters()?.toString()?.lowercase() ?: "missing"
                             assertAcceptsJwtAndJson(request.headers[HttpHeaders.Accept])
-                            val decrypted = Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(body.bytes().decodeToString())
+                            val decrypted = Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(body.toByteArray().decodeToString())
                             check(decrypted.getValue("transaction_id").jsonPrimitive.content == "deferred-tx") {
                                 "Deferred request did not carry the original transaction id"
                             }

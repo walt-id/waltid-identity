@@ -11,7 +11,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -57,7 +56,7 @@ class BrowserGrantContinuityTest {
                            "dpop_signing_alg_values_supported":["ES256"],"authorization_details_types_supported":["openid_credential"]}"""
                     }
                     "$b/par" -> {
-                        val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+                        val form = parseQueryString(request.body.toByteArray().decodeToString())
                         assertEquals(fixture.keys[0].jwkThumbprint(), form["dpop_jkt"])
                         status = HttpStatusCode.Created
                         """{"request_uri":"urn:example:request","expires_in":90}"""

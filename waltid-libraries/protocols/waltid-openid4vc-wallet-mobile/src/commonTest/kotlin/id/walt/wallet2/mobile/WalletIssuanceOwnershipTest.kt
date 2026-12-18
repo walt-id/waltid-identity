@@ -2,7 +2,6 @@ package id.walt.wallet2.mobile
 
 import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import io.ktor.http.parseQueryString
-import io.ktor.http.content.OutgoingContent
 import kotlinx.serialization.json.*
 import kotlin.test.assertContains
 import kotlin.test.assertNotNull
@@ -405,7 +404,7 @@ class WalletIssuanceOwnershipTest {
                         else """{"request_uri":"urn:example:retry","expires_in":60}""" to HttpStatusCode.Created
                     "/token" -> {
                         fixture.tokenCalls++
-                        val parameters = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+                        val parameters = parseQueryString(request.body.toByteArray().decodeToString())
                         if (parameters["grant_type"] == "authorization_code" || parameters["tx_code"] == "456") {
                             """{"access_token":"access","token_type":"Bearer"}""" to HttpStatusCode.OK
                         } else {
@@ -413,7 +412,7 @@ class WalletIssuanceOwnershipTest {
                         }
                     }
                     "/credential" -> {
-                        val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+                        val payload = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                         fixture.proofs += payload.getValue("proofs").jsonObject.getValue("jwt").jsonArray.map { it.jsonPrimitive.content }
                         """{"transaction_id":"batch","interval":5}""" to HttpStatusCode.Accepted
                     }

@@ -87,6 +87,7 @@ kotlin {
 
         jvmTest { kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin") }
         jvmTest.dependencies {
+            implementation(identityLibs.ktor.client.okhttp)
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
             implementation(kotlin("test-junit5"))
             implementation(identityLibs.slf4j.simple)

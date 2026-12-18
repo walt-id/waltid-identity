@@ -16,7 +16,6 @@ import io.ktor.client.request.get
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -2098,7 +2097,7 @@ class WalletBatchIssuanceTest {
                     "/nonce" -> respond("""{"c_nonce":"nonce-${++nonceRequests}"}""",
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
                     "/credential" -> {
-                        val body = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+                        val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                         collections += body.batchProofs()
                         respond(if (collections.size == 1) """{"error":"invalid_nonce"}""" else batchTestResponse(body.batchProofs()),
                             if (collections.size == 1) HttpStatusCode.BadRequest else HttpStatusCode.OK,
