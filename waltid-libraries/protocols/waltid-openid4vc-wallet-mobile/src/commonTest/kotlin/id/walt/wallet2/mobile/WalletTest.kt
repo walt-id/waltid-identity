@@ -3059,7 +3059,7 @@ class WalletTest {
                     )
 
                     "$MOCK_ISSUER/token" ->
-                        jsonResponse("""{"access_token":"access","token_type":"${if (dpop) "DPoP" else "Bearer"}"}""")
+                        jsonResponse(issuanceToken(MOCK_CONFIGURATION_ID, type = if (dpop) "DPoP" else "Bearer"))
 
                     "$MOCK_ISSUER/credential" -> jsonResponse(
                         buildJsonObject {

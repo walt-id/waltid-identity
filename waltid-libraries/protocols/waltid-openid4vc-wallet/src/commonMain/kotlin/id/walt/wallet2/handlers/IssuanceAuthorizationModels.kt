@@ -4,7 +4,10 @@ import id.walt.errors.ClientFacingError
 import id.walt.errors.ClientRequestException
 import id.walt.errors.HttpStatusError
 import io.ktor.http.Url
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -12,8 +15,9 @@ import kotlinx.serialization.json.JsonObject
  *
  * @constructor Supply one offer source and the registered client settings.
  */
-@OptIn(ExperimentalVersionOverloading::class)
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = GenerateAuthorizationUrlRequestSerializer::class)
 data class GenerateAuthorizationUrlRequest(
     /** Credential offer URL, possibly containing a redeemable code. Leave absent for inline input. */
     override val offerUrl: Url? = null,
@@ -23,7 +27,7 @@ data class GenerateAuthorizationUrlRequest(
     val clientId: String = Wallet2DefaultClientId,
     /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
-    /** Wallet completion requires S256 PKCE. Use the original verifier on this wallet. */
+    /** Wallet2 requires S256 PKCE on every browser launch. Passing false fails before discovery. */
     val usePkce: Boolean = true,
     /**
      * Request the credential by OAuth `scope` instead of `authorization_details`.
@@ -36,6 +40,10 @@ data class GenerateAuthorizationUrlRequest(
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
     @IntroducedAt("2")
     val useDpop: Boolean = false,
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -68,8 +76,9 @@ data class GenerateAuthorizationUrlResult(
  *
  * @constructor Supply one offer source, or an issuer and distinct configuration IDs.
  */
-@OptIn(ExperimentalVersionOverloading::class)
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = GenerateBatchAuthorizationUrlRequestSerializer::class)
 data class GenerateBatchAuthorizationUrlRequest(
     /** Wallet-initiated issuance without an offer. Mutually exclusive with offerUrl/offerJson. */
     val credentialIssuer: String? = null,
@@ -83,11 +92,15 @@ data class GenerateBatchAuthorizationUrlRequest(
     val clientId: String = Wallet2DefaultClientId,
     /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
-    /** Wallet completion requires S256 PKCE. Use the original verifier on this wallet. */
+    /** Wallet2 requires S256 PKCE on every browser launch. Passing false fails before discovery. */
     val usePkce: Boolean = true,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
     @IntroducedAt("2")
     val useDpop: Boolean = false,
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 ) : CredentialOfferSource {
     init {
         require(credentialConfigurationIds == null || (credentialConfigurationIds.isNotEmpty() &&
@@ -133,7 +146,9 @@ data class GenerateBatchAuthorizationUrlResult(
  *
  * @constructor Use the one-time code, original verifier and the same client registration as the browser request.
  */
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = ExchangeCodeRequestSerializer::class)
 data class ExchangeCodeRequest(
     /** One-time code from the checked authorization response. Never log or blindly replay it. */
     val code: String,
@@ -147,6 +162,10 @@ data class ExchangeCodeRequest(
     val redirectUri: Url = Url("openid://"),
     /** Manual client authentication; see [ReceiveCredentialRequest.tokenRequestHeaders]. */
     val tokenRequestHeaders: Map<String, String> = emptyMap(),
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 )
 
 /**

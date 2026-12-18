@@ -80,7 +80,7 @@ public class BrowserIssuer {
                      "challenge_endpoint":"${endpoint("challenge", "$server/challenge")}"
                      ${if (unsafeField == "par") ""","pushed_authorization_request_endpoint":"http://server.example/par"""" else ""}}
                 """
-                "/token" -> """{"access_token":"access","token_type":"Bearer"}"""
+                "/token" -> issuanceToken("identity")
                 "/nonce" -> """{"c_nonce":"nonce"}"""
                 "/credential" -> credential?.let { """{"credentials":[{"credential":${JsonPrimitive(it)}}]}""" }
                     ?: return@addHandler respond("""{"transaction_id":"delivery","interval":5}""",

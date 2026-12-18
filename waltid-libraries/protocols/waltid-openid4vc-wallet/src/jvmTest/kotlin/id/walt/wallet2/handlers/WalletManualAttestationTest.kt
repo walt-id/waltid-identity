@@ -76,7 +76,7 @@ class WalletManualAttestationTest {
         client("\"attest_jwt_client_auth\"") { request ->
             calls++
             assertManualRequest(request)
-            jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+            jsonResponse(BATCH_TEST_TOKEN)
         }.use {
             val wallets = listOf(Wallet("empty"), Wallet("unavailable", keyStores = listOf(unavailableStore)))
             for (wallet in wallets) for (authorizationCode in listOf(false, true)) for (detailed in listOf(false, true)) {
@@ -98,7 +98,7 @@ class WalletManualAttestationTest {
             val claims = Json.parseToJsonElement(proof.split('.')[1].decodeFromBase64Url().decodeToString()).jsonObject
             assertEquals("POST", claims["htm"]?.jsonPrimitive?.content)
             assertEquals("$issuer/token", claims["htu"]?.jsonPrimitive?.content)
-            jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+            jsonResponse(grantedToken(type = "DPoP", configurations = listOf("identity")))
         }.use {
             val token = WalletIssuanceHandler.exchangeCodeDetailed(wallet, launch(wallet, it), assembler, it, useDpop = true)
             assertEquals("DPoP", token.tokenType)
@@ -113,7 +113,7 @@ class WalletManualAttestationTest {
             client(methods) { request ->
                 tokenCalls++
                 assertManualRequest(request)
-                jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                jsonResponse(BATCH_TEST_TOKEN)
             }.use {
                 val result = exchange(wallet, authorizationCode, detailed, it, configuredAssembler)
                 assertEquals("access", result)
@@ -147,7 +147,7 @@ class WalletManualAttestationTest {
             val form = parseQueryString(request.body.toByteArray().decodeToString())
             assertNotNull(form["client_assertion"])
             assertNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION])
-            jsonResponse("""{"access_token":"private-key-access","token_type":"Bearer"}""")
+            jsonResponse(grantedToken("private-key-access", configurations = listOf("identity")))
         }.use {
             assertEquals("private-key-access", WalletIssuanceHandler.exchangeCode(wallet,
                 launch(wallet, it).copy(tokenRequestHeaders = emptyMap()), httpClient = it).accessToken)

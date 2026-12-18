@@ -41,7 +41,11 @@ data class RequestTokenRequest(
     val anonymousPreAuthorizedCode: Boolean = false,
     /** Select configurations and let metadata determine the authorization parameters. */
     val credentialConfigurationIds: List<String>? = null,
-    /** Explicit authorization details for the token request. Use only one selection mechanism. */
+    /**
+     * Explicit details, mutually exclusive with scope or automatic selection. Supply [credentialIssuer]
+     * for discovery and issuer location checks. Raw callers without issuer context must supply all
+     * required locations themselves. The token endpoint does not identify a credential issuer.
+     */
     val authorizationDetails: List<AuthorizationDetail>? = null,
     /** Explicit OAuth scope for the token request. Use only one selection mechanism. */
     val scope: String? = null,
@@ -135,7 +139,7 @@ data class RequestTokenDetailedResult(
     val tokenType: String? = null,
     /** Granted authorization details, including any issuer dataset IDs. */
     val authorizationDetails: List<AuthorizationDetail>? = null,
-    /** Granted OAuth scope, when supplied. */
+    /** Granted OAuth scope, including the requested scope when the server omits an unchanged value. */
     val scope: String? = null,
 ) {
     internal fun toReleasedResult(): RequestTokenResult = RequestTokenResult(accessToken, expiresIn, tokenType)
@@ -184,7 +188,7 @@ data class SignProofRequest(
      * Resolved against the issuer metadata at [issuerUrl][SignProofRequest.issuerUrl].
      */
     val credentialConfigurationId: String,
-    /** Fresh issuer challenge for this proof, when required. */
+    /** Supply a fresh issuer challenge from [RequestNonceResult] when the issuer advertises a nonce endpoint. */
     val nonce: String? = null,
     /** Inline key to sign the proof with; takes precedence over [keyId][SignProofRequest.keyId]. */
     val key: DirectSerializedKey? = null,
@@ -233,7 +237,7 @@ data class SignProofsRequest(
      * Resolved against the issuer metadata at [issuerUrl][SignProofsRequest.issuerUrl].
      */
     val credentialConfigurationId: String,
-    /** Fresh issuer challenge for this proof, when required. */
+    /** Supply a fresh issuer challenge from [RequestNonceResult] when the issuer advertises a nonce endpoint. */
     val nonce: String? = null,
     /** Inline key to sign the proof with; takes precedence over [keyId][SignProofsRequest.keyId]. */
     val key: DirectSerializedKey? = null,

@@ -44,7 +44,8 @@ class IssuanceProfileTest {
                     "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration" ->
                         """{"issuer":"$issuer","token_endpoint":"$issuer/token","authorization_endpoint":"$issuer/authorize","response_types_supported":["code"],
                            "authorization_details_types_supported":["openid_credential"],"grant_types_supported":["authorization_code"],"token_endpoint_auth_methods_supported":["none"]}"""
-                    "/token" -> """{"access_token":"synthetic-token","token_type":"Bearer"}"""
+                    "/token" -> """{"access_token":"synthetic-token","token_type":"Bearer","authorization_details":[
+                        {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":["dataset-a"]}]}"""
                     "/nonce" -> """{"c_nonce":"itb-proof-nonce"}"""
                     "/credential" -> {
                         val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject

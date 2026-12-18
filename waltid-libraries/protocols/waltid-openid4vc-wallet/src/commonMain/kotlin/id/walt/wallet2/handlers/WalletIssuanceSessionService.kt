@@ -247,13 +247,13 @@ class WalletIssuanceSessionService(
     suspend fun start(
         request: WalletIssuanceSessionRequest,
         preferredLocales: List<String> = emptyList(),
-    ): WalletIssuanceSession = startSession(request.offerRequest(), preferredLocales, request.clientId, request.redirectUri.toString()).public
+    ): WalletIssuanceSession = startSession(request.offerRequest(), preferredLocales, request.clientId, request.redirectUri.registeredRedirect(request.rawRedirectUri)).public
 
     /** Starts the same retained session and also exposes the issuer's batch capability. */
     suspend fun startBatch(
         request: WalletIssuanceSessionRequest,
         preferredLocales: List<String> = emptyList(),
-    ): WalletIssuanceBatchSession = startSession(request.offerRequest(), preferredLocales, request.clientId, request.redirectUri.toString()).toBatchSession()
+    ): WalletIssuanceBatchSession = startSession(request.offerRequest(), preferredLocales, request.clientId, request.redirectUri.registeredRedirect(request.rawRedirectUri)).toBatchSession()
 
     /** Resolves the offer without requiring a browser registration or a pre-authorized client identity. */
     suspend fun startBatch(
@@ -1393,13 +1393,18 @@ class WalletIssuanceSessionService(
     private class SigningDismissed(val failure: CredentialIssuanceFailure) : Exception()
 
     private fun <T> PendingIssuanceProof.remainingSelections(
-        selections: List<T>, metadata: CredentialIssuerMetadata, selection: (T) -> WalletCredentialSelection,
+        selections: List<T>, resolved: ResolvedSessionOffer, selection: (T) -> WalletCredentialSelection,
     ): List<T> {
         val first = selections.indexOfFirst { selection(it).includes(target) }
         require(first >= 0) { "Signing target is outside the accepted selection" }
         val remaining = selections.drop(first)
-        val granted = CredentialRequestBuilder.resolveTargets(metadata,
-            remaining.map { selection(it).credentialConfigurationId }.distinct(), token.authorization_details, token.scope)
+        // A pre-upgrade checkpoint can predate grant validation. Both retained flows use
+        // details when supported, otherwise scopes when all accepted configurations have one.
+        val metadata = resolved.issuerMetadata.metadata
+        val ids = selections.map { selection(it).credentialConfigurationId }.distinct()
+        val selector = CredentialRequestBuilder.preAuthorizedTokenParameters(metadata, ids, resolved.authorizationServerMetadata)
+        val checked = token.checkedGrant(metadata, ids, selector)
+        val granted = CredentialRequestBuilder.resolveTargets(metadata, ids, checked.authorization_details, checked.scope)
         require(target in granted) { "Signing target is outside the grant" }
         return remaining.filter { granted.any(selection(it)::includes) }
     }
@@ -1413,7 +1418,7 @@ class WalletIssuanceSessionService(
             mutex.withLock {
                 if (sessions[active.public.id] !== active || active.state != SessionState.PROCESSING) return@withLock false
                 val awaiting = active.copy(state = SessionState.AWAITING_SIGNATURE, pendingProof = proof,
-                    selections = proof.remainingSelections(requireNotNull(active.selections), active.resolved.issuerMetadata.metadata) { it.selection },
+                    selections = proof.remainingSelections(requireNotNull(active.selections), active.resolved) { it.selection },
                     authorization = null, expiresAtEpochMilliseconds = proof.expiresAt)
                 persistActive(awaiting)
                 sessions[active.public.id] = awaiting
@@ -1526,15 +1531,14 @@ class WalletIssuanceSessionService(
         val anonymous = metadata.preAuthorizedGrantAnonymousAccessSupported == true &&
             active.request.tokenRequestHeaders.isEmpty() && attestationJwt == null
         active.tokenRequestAnonymous = anonymous
+        val issuer = active.resolved.issuerMetadata.metadata
+        val configurations = requireNotNull(active.selections).map { it.selection.credentialConfigurationId }
+        val parameters = CredentialRequestBuilder.preAuthorizedTokenParameters(issuer, configurations, metadata)
         val token = TokenRequestBuilder.forPreAuthorizedGrant(active.clientId, httpClient).beforeSubmission(beforeSubmission).exchangePreAuthorizedCode(
             tokenEndpoint = tokenEndpoint,
             preAuthorizedCode = preAuthorizedCode,
             txCode = transactionCode,
-            additionalParameters = CredentialRequestBuilder.preAuthorizedTokenParameters(
-                active.resolved.issuerMetadata.metadata,
-                requireNotNull(active.selections).map { it.selection.credentialConfigurationId },
-                metadata,
-            ),
+            additionalParameters = parameters,
             additionalHeaders = active.request.tokenRequestHeaders,
             attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
                 { buildAttestationHeaders(active, reusableAttestationJwt) }
@@ -1548,7 +1552,7 @@ class WalletIssuanceSessionService(
                 )
             },
         )
-        return token
+        return token.checkedGrant(issuer, configurations, parameters)
     }
 
     private suspend fun tokenForAuthorizationCode(
@@ -1579,7 +1583,10 @@ class WalletIssuanceSessionService(
                 )
             },
         )
-        return token
+        val issuer = active.resolved.issuerMetadata.metadata
+        val configurations = requireNotNull(active.selections).map { it.selection.credentialConfigurationId }.distinct()
+        val scope = CredentialRequestBuilder.authorizationScope(issuer, configurations, metadata)
+        return token.checkedGrant(issuer, if (scope == null) configurations else emptyList(), scope)
     }
 
     /**
@@ -1772,8 +1779,7 @@ class WalletIssuanceSessionService(
         if (parEndpoint != null) {
             val pushed = builder.buildPushedAuthorizationRequestStateForCredentialConfigurations(
                 credentialConfigurationIds = credentialConfigurationIds,
-                credentialIssuerLocations = resolved.issuerMetadata.metadata.authorizationServers?.takeIf { it.isNotEmpty() }
-                    ?.let { listOf(resolved.issuerMetadata.metadata.credentialIssuer) },
+                credentialIssuerLocations = resolved.issuerMetadata.metadata.authorizationDetailLocations(),
                 scope = CredentialRequestBuilder.authorizationScope(resolved.issuerMetadata.metadata, credentialConfigurationIds, metadata),
                 issuerState = issuerState,
                 usePKCE = true,
@@ -1821,8 +1827,7 @@ class WalletIssuanceSessionService(
         val direct = builder.buildAuthorizationRequestForCredentialConfigurations(
             authorizationEndpoint = endpoint,
             credentialConfigurationIds = credentialConfigurationIds,
-            credentialIssuerLocations = resolved.issuerMetadata.metadata.authorizationServers?.takeIf { it.isNotEmpty() }
-                ?.let { listOf(resolved.issuerMetadata.metadata.credentialIssuer) },
+            credentialIssuerLocations = resolved.issuerMetadata.metadata.authorizationDetailLocations(),
             scope = CredentialRequestBuilder.authorizationScope(resolved.issuerMetadata.metadata, credentialConfigurationIds, metadata),
             issuerState = issuerState,
             usePKCE = true,
@@ -2133,7 +2138,7 @@ class WalletIssuanceSessionService(
             persistedSnapshot = record,
             reviewedSelections = persisted.reviewedSelections,
             selections = persisted.selections?.let { accepted ->
-                val remaining = persisted.pendingProof?.remainingSelections(accepted, resolved.issuerMetadata.metadata) { it.selection } ?: accepted
+                val remaining = persisted.pendingProof?.remainingSelections(accepted, resolved) { it.selection } ?: accepted
                 remaining.map { ResolvedWalletCredentialSelection(it.selection, restoreBindings(it.bindings), it.generatedForOffer) }
             },
         )

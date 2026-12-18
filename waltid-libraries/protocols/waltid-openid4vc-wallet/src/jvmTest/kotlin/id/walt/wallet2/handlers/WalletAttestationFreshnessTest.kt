@@ -43,7 +43,7 @@ class WalletAttestationFreshnessTest {
             when (request.url.encodedPath) {
                 "/.well-known/openid-credential-issuer" -> jsonResponse(issuerMetadata)
                 "/.well-known/oauth-authorization-server" -> jsonResponse(metadata, challenge = "metadata-challenge")
-                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse("""{"access_token":"access","token_type":"Bearer"}""") }
+                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse(grantedToken(configurations = listOf("identity"))) }
                 "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                 else -> error("Unexpected request ${request.url}")
             }
@@ -82,7 +82,7 @@ class WalletAttestationFreshnessTest {
                         val dpop = Json.parseToJsonElement(CompactJws.decodeUnverified(
                             requireNotNull(request.headers["DPoP"])).payload.decodeToString()).jsonObject
                         assertEquals("fallback-nonce", dpop["nonce"]?.jsonPrimitive?.content)
-                        jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                        jsonResponse(grantedToken(type = "DPoP", configurations = listOf("identity")))
                     }
                     "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                     else -> error("Unexpected request ${request.url}")
@@ -114,7 +114,7 @@ class WalletAttestationFreshnessTest {
                     parChallenges += claims(request)["challenge"]?.jsonPrimitive?.content
                     jsonResponse("""{"request_uri":"urn:par:${parChallenges.size}","expires_in":60}""", HttpStatusCode.Created, "challenge-${parChallenges.size}")
                 }
-                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse("""{"access_token":"access","token_type":"Bearer"}""") }
+                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse(grantedToken(configurations = listOf("identity"))) }
                 "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                 else -> error("Unexpected request ${request.url}")
             }
@@ -151,7 +151,7 @@ class WalletAttestationFreshnessTest {
                     val dpop = Json.parseToJsonElement(CompactJws.decodeUnverified(
                         requireNotNull(request.headers["DPoP"])).payload.decodeToString()).jsonObject
                     assertEquals("nonce-only", dpop["nonce"]?.jsonPrimitive?.content)
-                    jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    jsonResponse(grantedToken(type = "DPoP", configurations = listOf("identity")))
                 }
                 "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                 else -> error("Unexpected request ${request.url}")
@@ -185,7 +185,7 @@ class WalletAttestationFreshnessTest {
                         tokenRequests++
                         assertEquals(if (authorized && par) "par-$fetches" else "endpoint-$fetches",
                             claims(request)["challenge"]?.jsonPrimitive?.content)
-                        jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        jsonResponse(grantedToken(configurations = listOf("identity")))
                     }
                     "/credential" -> jsonResponse("""{"transaction_id":"tx-$tokenRequests","interval":5}""", HttpStatusCode.Accepted)
                     else -> error("Unexpected request ${request.url}")

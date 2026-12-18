@@ -405,7 +405,14 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 original wallet, credential issuer, selection, client, redirect URI and verifier. Check the exact
 redirect, state and authorization server before accepting a code or error. A shared redirect
 requires one matching `iss`. Use a dedicated registration for a server that cannot identify itself.
-Use a retained session if the server choice is ambiguous.
+Use a retained session if the server choice is ambiguous. All Wallet2 launches require S256.
+An explicit `usePkce = false` fails before discovery, including on walletless calls.
+
+For native schemes, pass the registered string directly as `rawRedirectUri` on Kotlin launch
+and completion requests, or use the session’s `ClientConfiguration` registration. For example,
+`com.example.app:/oauth/callback?tenant=one` must retain its single slash and fixed query.
+A Ktor `Url` constructed from that string already contains a host and cannot recover the
+original spelling. JSON clients continue to send the exact string in `redirectUri`.
 
 Exchange or complete through that wallet within ten minutes. Both operations share one attempt.
 Restart after an upgrade without a launch record, lost state, expiry or an uncertain exchange.
@@ -431,6 +438,18 @@ alongside `credentialIssuer` and `tokenEndpoint`. Wallet2 checks only that decla
 grant support and endpoint. Without the selector, metadata-assisted redemption must establish
 unique endpoint ownership. A raw caller-managed request without discovery remains available.
 A selector states the caller's choice. Only a retained offer proves what the wallet reviewed.
+
+When issuer metadata declares authorization servers, Wallet2 adds the issuer to the
+`locations` of credential details and sends it as `resource` for credential scopes.
+A conflicting location fails before redemption. Raw callers without issuer discovery must
+supply any required locations. If either authorization or redemption requested credential
+details, the token must grant usable dataset identifiers. An omitted or conflicting dataset
+grant consumes that exchange. Restart with a fresh grant. A scope-only request can return
+narrower scopes or explicit datasets. Keep the granted selection through recovery.
+
+For isolated `signProof` and `signProofs`, call `requestNonce` first when issuer metadata
+advertises `nonce_endpoint`. Pass the fresh challenge as `nonce` on the signing request.
+One challenge covers every proof in the batch. The DPoP nonce belongs to a different proof.
 Check support before using the field with an older deployment that may ignore unknown fields.
 
 `requestToken` and `exchangeCode` retain the released three-field `RequestTokenResult` (`accessToken`, `expiresIn`, `tokenType`). Isolated batch callers use `requestTokenDetailed` and `exchangeCodeDetailed` to retain granted `authorizationDetails` and `scope`. Both delegate to the same token exchange implementation. REST adapters expose the detailed result at `credentials/receive/request-token/batch` and `credentials/receive/exchange-code/batch`; each code is redeemed once through the chosen contract.

@@ -540,7 +540,7 @@ class KeyAttestationProofTest {
                          "grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"],
                          "pre-authorized_grant_anonymous_access_supported":true}
                     """.trimIndent()
-                    "$ISSUER/token" -> HttpStatusCode.OK to """{"access_token":"access","token_type":"Bearer"}"""
+                    "$ISSUER/token" -> HttpStatusCode.OK to grantedToken(configurations = listOf(CONFIG_ID))
                     "$ISSUER/nonce" -> HttpStatusCode.OK to """{"c_nonce":"anonymous-nonce"}"""
                     "$ISSUER/credential" -> {
                         val raw = request.body.toByteArray().decodeToString()
@@ -583,7 +583,7 @@ class KeyAttestationProofTest {
                      "authorization_details_types_supported":["openid_credential"],
                      "grant_types_supported":["authorization_code","urn:ietf:params:oauth:grant-type:pre-authorized_code"]}
                 """.trimIndent()
-                "$ISSUER/token" -> HttpStatusCode.OK to """{"access_token":"access","token_type":"Bearer"}"""
+                "$ISSUER/token" -> HttpStatusCode.OK to grantedToken(configurations = listOf(CONFIG_ID))
                 "$ISSUER/nonce" -> HttpStatusCode.OK to """{"c_nonce":"${nonce()}"}"""
                 "$ISSUER/credential" -> {
                     val body = request.body.toByteArray().decodeToString()

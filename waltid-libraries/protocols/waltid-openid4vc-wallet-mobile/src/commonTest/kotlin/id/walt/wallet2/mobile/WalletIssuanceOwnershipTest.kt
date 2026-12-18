@@ -406,7 +406,7 @@ class WalletIssuanceOwnershipTest {
                         fixture.tokenCalls++
                         val parameters = parseQueryString(request.body.toByteArray().decodeToString())
                         if (parameters["grant_type"] == "authorization_code" || parameters["tx_code"] == "456") {
-                            """{"access_token":"access","token_type":"Bearer"}""" to HttpStatusCode.OK
+                            issuanceToken("identity", "other") to HttpStatusCode.OK
                         } else {
                             """{"error":"invalid_grant"}""" to HttpStatusCode.BadRequest
                         }

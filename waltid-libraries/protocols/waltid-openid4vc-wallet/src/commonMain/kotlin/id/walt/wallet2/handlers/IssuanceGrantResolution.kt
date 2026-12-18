@@ -11,6 +11,8 @@ import id.waltid.openid4vci.wallet.DiscoveryException
 import id.waltid.openid4vci.wallet.metadata.AuthorizationServerIssuerMismatchException
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.waltid.openid4vci.wallet.metadata.ResolvedAuthorizationServerMetadata
+import id.waltid.openid4vci.wallet.token.TokenRequestBuilder
+import id.waltid.openid4vci.wallet.token.TokenRequestException
 import kotlinx.coroutines.CancellationException
 
 internal data class ResolvedIssuanceGrant(
@@ -40,13 +42,12 @@ internal fun AuthorizationServerMetadata.requireBrowserSelection(
     issuer: CredentialIssuerMetadata,
     ids: List<String>,
     selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
-    usePkce: Boolean = true,
 ) {
     require(!authorizationEndpoint.isNullOrBlank() && !tokenEndpoint.isNullOrBlank())
     require(requirePushedAuthorizationRequests != true || !pushedAuthorizationRequestEndpoint.isNullOrBlank()) {
         "Authorization server requires PAR but has no endpoint"
     }
-    require(!usePkce || AuthorizationRequestBuilder.supportsS256(this)) { "Authorization requires S256 PKCE" }
+    require(AuthorizationRequestBuilder.supportsS256(this)) { "Authorization requires S256 PKCE" }
     selection.scope(issuer, ids, this)
 }
 
@@ -60,7 +61,6 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
     configurationIds: List<String> = offer?.credentialConfigurationIds.orEmpty(),
     allowSubset: Boolean = false,
     selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
-    usePkce: Boolean = true,
     requireUniqueServer: Boolean = false,
 ): ResolvedIssuanceGrant {
     val offered = offer?.getGrantTypes().orEmpty()
@@ -98,7 +98,7 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
             val candidate = ResolvedIssuanceGrant(grant, resolution)
             if (!browser) return candidate
             fun supports(ids: List<String>) = try {
-                metadata.requireBrowserSelection(issuer, ids, selection, usePkce)
+                metadata.requireBrowserSelection(issuer, ids, selection)
                 true
             } catch (_: IllegalArgumentException) {
                 false
@@ -161,4 +161,54 @@ internal suspend fun IssuerMetadataResolver.resolveTokenServer(
         .filter { it.metadata.tokenEndpoint == tokenEndpoint }
     require(matches.size <= 1) { "Several authorization servers share this token endpoint. Use a retained issuance session." }
     return matches.singleOrNull() ?: error("Token endpoint does not match any declared authorization server")
+}
+
+/** Validate against the selector actually sent, including offers which used neither selector. */
+internal fun TokenRequestBuilder.TokenResponse.checkedGrant(
+    issuer: CredentialIssuerMetadata,
+    configurations: Collection<String>,
+    parameters: Map<String, String>,
+): TokenRequestBuilder.TokenResponse = checkedGrant(
+    issuer, if ("authorization_details" in parameters) configurations else emptyList(), parameters["scope"],
+)
+
+/**
+ * OpenID4VCI 6.2: a request for credential details requires a usable grant even if the
+ * response also carries scope. A scope-only request can legitimately return datasets.
+ * Validate before exporting a token or checkpointing it for signing.
+ */
+internal fun TokenRequestBuilder.TokenResponse.checkedGrant(
+    issuer: CredentialIssuerMetadata?,
+    requestedDetails: Collection<String>,
+    requestedScope: String?,
+): TokenRequestBuilder.TokenResponse {
+    val details = authorization_details.orEmpty()
+    val targets = try {
+        // Check the whole grant first. A conflict outside the requested subset is still ambiguous.
+        CredentialRequestBuilder.grantedDatasets(issuer?.credentialIssuer, details)
+    } catch (invalid: IllegalArgumentException) {
+        throw TokenRequestException(statusCode = 200, cause = invalid)
+    }
+    if (requestedDetails.isNotEmpty() && targets.none { it.credentialConfigurationId in requestedDetails }) {
+        throw TokenRequestException(statusCode = 200)
+    }
+    if (requestedScope == null) return this
+    // RFC 6749 §5.1. Omission retains the original scope. A narrower response also limits
+    // the datasets the caller can use, even if the server still listed additional identifiers.
+    val effectiveScope = scope ?: requestedScope
+    val requested = issuer?.configurationsForScope(requestedScope).orEmpty()
+    if (requested.isEmpty()) return copy(scope = effectiveScope)
+    val allowed = requested.intersect(requireNotNull(issuer).configurationsForScope(effectiveScope))
+    if (allowed.isEmpty() || (details.any { it.type == "openid_credential" } &&
+            targets.none { it.credentialConfigurationId in allowed })) {
+        throw TokenRequestException(statusCode = 200)
+    }
+    return copy(scope = effectiveScope, authorization_details = authorization_details?.filter {
+        it.type != "openid_credential" || it.credentialConfigurationId in allowed
+    })
+}
+
+internal fun CredentialIssuerMetadata.configurationsForScope(scope: String): Set<String> {
+    val scopes = scope.split(' ').filter(String::isNotBlank).toSet()
+    return credentialConfigurationsSupported.filterValues { it.scope in scopes }.keys
 }

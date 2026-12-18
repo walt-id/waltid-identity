@@ -19,6 +19,7 @@ import id.walt.credentials.CredentialParser
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
 import id.walt.certificate.x509.profile.IsoIaCaRootX509CertificateProfile.profileIaCaRootCertificate
+import id.waltid.openid4vci.wallet.metadata.ResolvedCredentialIssuerMetadata
 import id.waltid.openid4vci.wallet.oauth.ClientConfiguration
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.Cose
@@ -176,7 +177,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken(type = "DPoP"))
                 CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                 DEFERRED_ENDPOINT -> {
                     polls++
@@ -732,7 +733,7 @@ class WalletIssuanceSessionServiceTest {
                             1,
                         )["challenge"]?.jsonPrimitive?.content
                         respond(
-                            content = """{"access_token":"access","token_type":"Bearer"}""",
+                            content = grantedToken(),
                         status = HttpStatusCode.OK,
                         headers = headersOf(
                             HttpHeaders.ContentType to listOf(ContentType.Application.Json.toString()),
@@ -781,7 +782,7 @@ class WalletIssuanceSessionServiceTest {
                     tokenCalls++
                     assertEquals("dpop-only", jwtPart(requireNotNull(request.headers["DPoP"]), 1)["nonce"]?.jsonPrimitive?.content)
                     assertEquals("attestation-only", jwtPart(requireNotNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION_POP]), 1)["challenge"]?.jsonPrimitive?.content)
-                    jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    jsonResponse(grantedToken(type = "DPoP"))
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"transaction-1","interval":5}""", HttpStatusCode.Accepted)
                 else -> respondError(HttpStatusCode.NotFound)
@@ -820,7 +821,7 @@ class WalletIssuanceSessionServiceTest {
                     tokens++
                     val claims = jwtPart(requireNotNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION_POP]), 1)
                     assertEquals("persisted-challenge", claims["challenge"]?.jsonPrimitive?.content)
-                    jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken())
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"transaction-1","interval":5}""", HttpStatusCode.Accepted)
                 else -> error("Unexpected request: ${request.url}")
@@ -873,7 +874,7 @@ class WalletIssuanceSessionServiceTest {
                                 ),
                             )
                         } else {
-                            jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                            jsonResponse(grantedToken())
                         }
                     }
                     CREDENTIAL_ENDPOINT -> jsonResponse(
@@ -921,7 +922,7 @@ class WalletIssuanceSessionServiceTest {
                                 headers = headersOf(HttpHeaders.Location, REDIRECTED_TOKEN_ENDPOINT),
                             )
                         } else {
-                            jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                            jsonResponse(grantedToken())
                         }
                     }
                     CREDENTIAL_ENDPOINT -> jsonResponse(
@@ -1076,7 +1077,7 @@ class WalletIssuanceSessionServiceTest {
                     challengeCalls++
                     jsonResponse("""{"attestation_challenge":"must-not-be-requested"}""")
                 }
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":5}""",
                     HttpStatusCode.Accepted,
@@ -1100,7 +1101,7 @@ class WalletIssuanceSessionServiceTest {
                 AS_METADATA -> jsonResponse(authorizationServerMetadata())
                 TOKEN_ENDPOINT -> {
                     tokenCalls += 1
-                    jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken())
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":5}""",
@@ -1266,7 +1267,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(responseIssuer = true))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":5}""",
                     HttpStatusCode.Accepted,
@@ -1324,7 +1325,7 @@ class WalletIssuanceSessionServiceTest {
                 TOKEN_ENDPOINT -> {
                     assertNotNull(request.headers["DPoP"])
                     jsonResponse(
-                        """{"access_token":"access-token","token_type":"DPoP","c_nonce":"legacy-token-nonce"}"""
+                        grantedToken("access-token", type = "DPoP") { put("c_nonce", "legacy-token-nonce") }
                     )
                 }
                 NONCE_ENDPOINT -> {
@@ -1395,7 +1396,7 @@ class WalletIssuanceSessionServiceTest {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, nonceEndpoint = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
                 TOKEN_ENDPOINT -> jsonResponse(
-                    """{"access_token":"must-not-be-a-proof-nonce","token_type":"Bearer","c_nonce":"legacy-token-nonce"}"""
+                    grantedToken("must-not-be-a-proof-nonce") { put("c_nonce", "legacy-token-nonce") }
                 )
                 CREDENTIAL_ENDPOINT -> {
                     credentialCalls += 1
@@ -1427,7 +1428,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, nonceEndpoint = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, anonymousPreAuthorized = true))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken("access-token"))
                 CREDENTIAL_ENDPOINT -> {
                     credentialCalls += 1
                     val proof = request.proofJwt()
@@ -1456,7 +1457,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, nonceEndpoint = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata())
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken("access-token"))
                 CREDENTIAL_ENDPOINT -> {
                     credentialCalls += 1
                     val proof = request.proofJwt()
@@ -1489,7 +1490,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata())
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":5}""",
                     HttpStatusCode.Accepted,
@@ -1549,7 +1550,7 @@ class WalletIssuanceSessionServiceTest {
                         tokenCalls++
                         tokenStarted.complete(Unit)
                         releaseToken.await()
-                        jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        jsonResponse(grantedToken())
                     }
                     CREDENTIAL_ENDPOINT -> {
                         credentialCalls++
@@ -1619,7 +1620,7 @@ class WalletIssuanceSessionServiceTest {
                 }
                 TOKEN_ENDPOINT -> {
                     tokenCalls++
-                    jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken())
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":5}""", HttpStatusCode.Accepted)
@@ -1727,7 +1728,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true, authorizationCode = browser))
-                    TOKEN_ENDPOINT -> { tokens++; jsonResponse("""{"access_token":"access","token_type":"DPoP"}""") }
+                    TOKEN_ENDPOINT -> { tokens++; jsonResponse(grantedToken(type = "DPoP")) }
                     CREDENTIAL_ENDPOINT -> { requests++; jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted) }
                     else -> error("Unexpected request to ${request.url}")
                 }
@@ -1914,7 +1915,7 @@ class WalletIssuanceSessionServiceTest {
                 AS_METADATA -> jsonResponse(
                     authorizationServerMetadata(authorizationCode = authorizationServerMetadataCalls++ == 0)
                 )
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":5}""",
                     HttpStatusCode.Accepted,
@@ -1978,7 +1979,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false).replace("\"format\":\"jwt_vc_json\"", "\"format\":\"mso_mdoc\",\"doctype\":\"$MDOC_DOCTYPE\""))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":1}""",
                     HttpStatusCode.Accepted,
@@ -2102,7 +2103,7 @@ class WalletIssuanceSessionServiceTest {
                     jsonResponse(localizedMetadata)
                 }
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":1}""",
                     HttpStatusCode.Accepted,
@@ -2291,7 +2292,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = methods, formatFields = formatFields))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
                     val proofHeader = jwtPart(request.proofJwt(), 0)
@@ -2345,7 +2346,7 @@ class WalletIssuanceSessionServiceTest {
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
                 TOKEN_ENDPOINT -> {
                     tokenCalls++
-                    jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken())
                 }
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"test-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
@@ -2424,7 +2425,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = listOf("jwk", "did:jwk")))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
                     val proofHeader = jwtPart(request.proofJwt(), 0)
@@ -2459,7 +2460,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     buildJsonObject {
                         put(
@@ -2493,7 +2494,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadataWithNotification())
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(issuedCredentialBody(credential))
                 NOTIFICATION_ENDPOINT -> {
                     notifications += Json.parseToJsonElement(request.bodyText()).jsonObject
@@ -2540,7 +2541,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadataWithNotification())
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                     CREDENTIAL_ENDPOINT -> jsonResponse(
                         buildJsonObject {
                             posts++
@@ -2633,7 +2634,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false, configurationIds = targets))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken(configurations = targets))
                 CREDENTIAL_ENDPOINT -> if ("later" in request.bodyText()) {
                     jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                 } else jsonResponse(issued)
@@ -2675,7 +2676,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadataWithNotification())
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":1}""",
                     HttpStatusCode.Accepted,
@@ -2715,7 +2716,7 @@ class WalletIssuanceSessionServiceTest {
             when (val url = request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""").also { calls += url }
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken()).also { calls += url }
                 CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                 DEFERRED_ENDPOINT -> jsonResponse(issuedCredentialBody(credential)).also { calls += url }
                 else -> respondError(HttpStatusCode.NotFound)
@@ -2787,7 +2788,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                     CREDENTIAL_ENDPOINT -> {
                         credentialRequests++
                         if (stage == "deferred") jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
@@ -2837,7 +2838,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadataWithNotification())
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(issuedCredentialBody(credential))
                 NOTIFICATION_ENDPOINT -> {
                     notifications += Json.parseToJsonElement(request.bodyText()).jsonObject
@@ -2888,7 +2889,7 @@ class WalletIssuanceSessionServiceTest {
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true, authorizationCode = false))
                 TOKEN_ENDPOINT -> {
                     assertNotNull(request.headers["DPoP"])
-                    jsonResponse("""{"access_token":"access-token","token_type":"DPoP"}""")
+                    jsonResponse(grantedToken("access-token", type = "DPoP"))
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":1}""",
@@ -2975,7 +2976,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadataWithCredentialDisplay())
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     buildJsonObject {
                         put(
@@ -3045,9 +3046,9 @@ class WalletIssuanceSessionServiceTest {
                     put("credential_configurations_supported", JsonObject(configurationIds.zip(configurations.map { Json.parseToJsonElement(it) }).toMap()))
                 }.toString())
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken(configurations = configurationIds))
                 CREDENTIAL_ENDPOINT -> {
-                    val config = Json.parseToJsonElement(request.bodyText()).jsonObject["credential_configuration_id"]!!.jsonPrimitive.content
+                    val config = Json.parseToJsonElement(request.bodyText()).jsonObject.getValue("credential_identifier").jsonPrimitive.content.removeSuffix("-dataset")
                     credentialRequests++
                     jsonResponse(buildJsonObject {
                         put("credentials", buildJsonArray {
@@ -3085,7 +3086,7 @@ class WalletIssuanceSessionServiceTest {
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true, authorizationCode = false))
                 TOKEN_ENDPOINT -> {
                     assertNotNull(request.headers["DPoP"])
-                    jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken("access-token"))
                 }
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
@@ -3118,7 +3119,7 @@ class WalletIssuanceSessionServiceTest {
                     )
                 )
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken("access-token"))
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
                     credentialRequests++
@@ -3152,7 +3153,7 @@ class WalletIssuanceSessionServiceTest {
                 )
                 TOKEN_ENDPOINT -> {
                     assertNotNull(request.headers["DPoP"])
-                    jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken("access-token"))
                 }
                 CREDENTIAL_ENDPOINT -> {
                     assertEquals("Bearer access-token", request.headers[HttpHeaders.Authorization])
@@ -3186,7 +3187,7 @@ class WalletIssuanceSessionServiceTest {
                 )
                 TOKEN_ENDPOINT -> {
                     tokenDpop = request.headers["DPoP"]
-                    jsonResponse("""{"access_token":"access-token","token_type":"DPoP"}""")
+                    jsonResponse(grantedToken("access-token", type = "DPoP"))
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":7}""",
@@ -3235,7 +3236,7 @@ class WalletIssuanceSessionServiceTest {
                 )
                 TOKEN_ENDPOINT -> {
                     tokenDpop = request.headers["DPoP"]
-                    jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken("access-token"))
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":7}""",
@@ -3268,7 +3269,7 @@ class WalletIssuanceSessionServiceTest {
                     issuerMetadata(proofRequired = true, proofAlgorithms = listOf("EdDSA")),
                 )
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken("access-token"))
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
                     val proof = request.proofJwt()
@@ -3296,7 +3297,7 @@ class WalletIssuanceSessionServiceTest {
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true))
                 TOKEN_ENDPOINT -> {
                     tokenDpop = request.headers["DPoP"]
-                    jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken("access-token"))
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse(
                     """{"transaction_id":"transaction-1","interval":7}""",
@@ -3334,7 +3335,7 @@ class WalletIssuanceSessionServiceTest {
                 )
                 TOKEN_ENDPOINT -> {
                     assertNotNull(request.headers["DPoP"])
-                    jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
+                    jsonResponse(grantedToken("access-token"))
                 }
                 CREDENTIAL_ENDPOINT -> {
                     assertEquals("Bearer access-token", request.headers[HttpHeaders.Authorization])
@@ -3405,7 +3406,7 @@ class WalletIssuanceSessionServiceTest {
                     )
                     TOKEN_ENDPOINT -> {
                         tokenCalls += 1
-                        jsonResponse("{\"access_token\":\"access\",\"token_type\":\"DPoP\"}")
+                        jsonResponse(grantedToken(type = "DPoP"))
                     }
                     else -> respondError(HttpStatusCode.NotFound)
                 }
@@ -3472,7 +3473,7 @@ class WalletIssuanceSessionServiceTest {
                                 "DPoP-Nonce" to listOf("challenge"),
                             ))
                         }
-                        TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"private-token","token_type":"DPoP"}""")
+                        TOKEN_ENDPOINT -> jsonResponse(grantedToken("private-token", type = "DPoP"))
                         else -> error("Unexpected request")
                     }
                 }
@@ -3514,7 +3515,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
-                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    TOKEN_ENDPOINT -> jsonResponse(grantedToken(type = "DPoP"))
                     CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                     DEFERRED_ENDPOINT -> {
                         polls++
@@ -3583,7 +3584,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
-                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    TOKEN_ENDPOINT -> jsonResponse(grantedToken(type = "DPoP"))
                     CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                     DEFERRED_ENDPOINT -> {
                         polls++
@@ -3649,7 +3650,7 @@ class WalletIssuanceSessionServiceTest {
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
-                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                TOKEN_ENDPOINT -> jsonResponse(grantedToken(type = "DPoP"))
                 CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                 DEFERRED_ENDPOINT -> {
                     polls++
@@ -3745,7 +3746,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
-                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    TOKEN_ENDPOINT -> jsonResponse(grantedToken(type = "DPoP"))
                     CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
                     DEFERRED_ENDPOINT -> {
                         polls++
@@ -3810,7 +3811,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"private-token","token_type":"Bearer"}""")
+                    TOKEN_ENDPOINT -> jsonResponse(grantedToken("private-token"))
                     CREDENTIAL_ENDPOINT -> {
                         requests++
                         if (deferred) jsonResponse("""{"transaction_id":"private-transaction","interval":1}""", HttpStatusCode.Accepted)
@@ -3982,7 +3983,7 @@ class WalletIssuanceSessionServiceTest {
                         jsonResponse("""{"error":"invalid_grant"}""", HttpStatusCode.BadRequest)
                     } else {
                         assertTrue(request.bodyText().contains("tx_code=correct"))
-                        jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        jsonResponse(grantedToken())
                     }
                 }
                 CREDENTIAL_ENDPOINT -> jsonResponse(
@@ -4249,7 +4250,7 @@ class WalletIssuanceSessionServiceTest {
                     AS_METADATA -> jsonResponse(authorizationServerMetadata())
                     TOKEN_ENDPOINT -> {
                         tokenCalls += 1
-                        jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        jsonResponse(grantedToken())
                     }
                     else -> respondError(HttpStatusCode.NotFound)
                 }
@@ -4331,6 +4332,45 @@ class WalletIssuanceSessionServiceTest {
         status = status,
         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
     )
+
+    @Test fun reopeningAnOlderSigningRecordCannotInventAnUnidentifiedCredential() = runTest {
+        val attempt = dismissSigning()
+        val record = attempt.records.records.values.single { it.sessionId == attempt.id }
+        val session = json.decodeFromString<PersistedActiveSession>(record.payload)
+        val proof = requireNotNull(session.pendingProof)
+        // Before grant validation these sessions could contain a bare token and an unqualified target.
+        val legacy = PendingIssuanceProof(proof.token.copy(authorization_details = null), proof.anonymous,
+            proof.expiresAt, proof.target.copy(credentialIdentifier = null), proof.storedIds, proof.deferredIds)
+        attempt.records.put(record.copy(payload = json.encodeToString(session.copy(pendingProof = legacy))))
+        assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+        assertEquals(1, attempt.exchanges)
+        assertEquals(1, attempt.prompts)
+        assertEquals(0, attempt.requests)
+    }
+
+    @Test fun reopenedScopeGrantCannotSignADatasetExcludedByTheReturnedScope() = runTest {
+        val attempt = dismissSigning()
+        val record = attempt.records.records.values.single { it.sessionId == attempt.id }
+        val session = json.decodeFromString<PersistedActiveSession>(record.payload)
+        val proof = requireNotNull(session.pendingProof)
+        val saved = session.restoreOffer(json)
+        val issuer = saved.issuerMetadata.metadata
+        val scoped = issuer.copy(credentialConfigurationsSupported = issuer.credentialConfigurationsSupported.mapValues {
+            it.value.copy(scope = it.key)
+        })
+        // A pre-upgrade checkpoint can still list a dataset after its scope was removed.
+        val legacy = session.copy(
+            issuerMetadata = json.encodeToString<ResolvedCredentialIssuerMetadata>(ResolvedCredentialIssuerMetadata.Unsigned(scoped)),
+            authorizationServerMetadata = json.encodeToString(saved.authorizationServerMetadata.copy(authorizationDetailsTypesSupported = null)),
+            pendingProof = PendingIssuanceProof(proof.token.copy(scope = "openid"), proof.anonymous,
+                proof.expiresAt, proof.target, proof.storedIds, proof.deferredIds),
+        )
+        attempt.records.put(record.copy(payload = json.encodeToString(legacy)))
+        assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+        assertEquals(1, attempt.exchanges)
+        assertEquals(1, attempt.prompts)
+        assertEquals(0, attempt.requests)
+    }
 
     @Test fun resumedSigningKeepsTheAcceptedDidAfterAutomaticSelectionIsDisabled() = runTest {
         val attempt = dismissSigning(automaticDid = true)
@@ -4541,7 +4581,7 @@ class WalletIssuanceSessionServiceTest {
                 when (request.url.toString()) {
                     ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true))
                     AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
-                    TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                    TOKEN_ENDPOINT -> jsonResponse(grantedToken())
                     NONCE_ENDPOINT -> {
                         if (++nonces == 2 && offline) throw IOException("offline")
                         jsonResponse("""{"c_nonce":"nonce-$nonces"}""")
@@ -4595,6 +4635,7 @@ class WalletIssuanceSessionServiceTest {
         val credentials = RecordingCredentialStore()
         var now = Clock.System.now()
         var exchanges = 0
+        var prompts = 0
         var requests = 0
         var polls = 0
         var nonces = 0
@@ -4626,10 +4667,9 @@ class WalletIssuanceSessionServiceTest {
             firstHolderKeyId != null -> 1
             else -> targets.size
         }
-        var prompts = 0
         keys.addCrypto2Key(object : Crypto2Key by holder {
             override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
-                if (++prompts in dismissAt until (dismissAt + dismissals))
+                if (++attempt.prompts in dismissAt until (dismissAt + dismissals))
                     throw KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Signing dismissed")
                 requireNotNull(holder.capabilities.signer).sign(data, algorithm)
             })
@@ -4652,7 +4692,10 @@ class WalletIssuanceSessionServiceTest {
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = browser))
                 TOKEN_ENDPOINT -> {
                     check(++attempt.exchanges == 1) { "Single-use grant was redeemed twice" }
-                    jsonResponse("""{"access_token":"retained","token_type":"Bearer","expires_in":$tokenSeconds,"refresh_token":"unused-refresh"}""")
+                    jsonResponse(grantedToken("retained", configurations = targets) {
+                        put("expires_in", tokenSeconds)
+                        put("refresh_token", "unused-refresh")
+                    })
                 }
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"nonce-${++attempt.nonces}"}""")
                 CREDENTIAL_ENDPOINT -> {

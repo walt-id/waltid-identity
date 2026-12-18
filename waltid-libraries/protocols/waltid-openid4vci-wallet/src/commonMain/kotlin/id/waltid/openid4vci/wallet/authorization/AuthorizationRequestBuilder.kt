@@ -115,7 +115,8 @@ class AuthorizationRequestBuilder(
          * `authorization_servers`, `locations` MUST be present and equal the Credential Issuer
          * Identifier - it tells the authorization server which issuer the grant is for, since one
          * authorization server can front several. Omit it when only one authorization server is
-         * implied, where the parameter is optional.
+         * implied, where the parameter is optional. With credential scopes the same issuer
+         * identifier is sent as the resource indicator.
          */
         credentialIssuerLocations: List<String>? = null,
     ): AuthorizationRequest {
@@ -143,13 +144,8 @@ class AuthorizationRequestBuilder(
             log.debug { "PKCE disabled for this authorization request" }
         }
 
-        // Build authorization_details
-        val authzDetailsJson = json.encodeToString(
-            credentialConfigurationIds.distinct().map {
-                AuthorizationDetails(credential_configuration_id = it, locations = credentialIssuerLocations)
-            }
-        )
-        log.trace { "Authorization details JSON: ${authzDetailsJson.take(100)}${if (authzDetailsJson.length > 100) "..." else ""}" }
+        val selector = credentialSelector(credentialConfigurationIds, scope, credentialIssuerLocations)
+        if ("resource" in selector) requireNoResourceQuery(authorizationEndpoint)
 
         // Build URL with query parameters
         val urlBuilder = URLBuilder(authorizationEndpoint)
@@ -158,18 +154,13 @@ class AuthorizationRequestBuilder(
             append("client_id", clientConfig.clientId)
             append("redirect_uri", redirectUri ?: clientConfig.primaryRedirectUri)
             append("state", state)
-            // Wallet2 sends one selector for interoperability. Under OpenID4VCI §5.1.2, distinct requests
-            // are interpreted separately and details take precedence for the same credential type.
-            if (scope == null) append("authorization_details", authzDetailsJson)
+            selector.forEach { (name, value) -> append(name, value) }
 
             // Add issuer_state if present (from authorization code grant offer)
             issuerState?.let {
                 append("issuer_state", it)
                 log.trace { "Added issuer_state parameter to authorization request" }
             }
-
-            // Add scope if present
-            scope?.let { append("scope", it) }
 
             // Add PKCE parameters if enabled
             pkceData?.let {
@@ -255,7 +246,8 @@ class AuthorizationRequestBuilder(
          * `authorization_servers`, `locations` MUST be present and equal the Credential Issuer
          * Identifier - it tells the authorization server which issuer the grant is for, since one
          * authorization server can front several. Omit it when only one authorization server is
-         * implied, where the parameter is optional.
+         * implied, where the parameter is optional. With credential scopes the same issuer
+         * identifier is sent as the resource indicator.
          */
         credentialIssuerLocations: List<String>? = null,
     ): PushedAuthorizationRequest {
@@ -271,11 +263,11 @@ class AuthorizationRequestBuilder(
             pkceData = PKCEManager.generatePKCEData(method)
         }
 
-        val authzDetailsJson = json.encodeToString(
-            credentialConfigurationIds.distinct().map {
-                AuthorizationDetails(credential_configuration_id = it, locations = credentialIssuerLocations)
-            }
-        )
+        val selector = credentialSelector(credentialConfigurationIds, scope, credentialIssuerLocations)
+        if ("resource" in selector) {
+            metadata?.authorizationEndpoint?.let(::requireNoResourceQuery)
+            metadata?.pushedAuthorizationRequestEndpoint?.let(::requireNoResourceQuery)
+        }
 
         val parameters = mutableMapOf<String, String>()
         parameters["response_type"] = ResponseType.CODE.value
@@ -283,12 +275,8 @@ class AuthorizationRequestBuilder(
         parameters["redirect_uri"] = redirectUri ?: clientConfig.primaryRedirectUri
         parameters["state"] = state
         parameters["nonce"] = Uuid.random().toString()
-        // Wallet2 sends one selector for interoperability. Under OpenID4VCI §5.1.2, distinct requests
-        // are interpreted separately and details take precedence for the same credential type.
-        if (scope == null) parameters["authorization_details"] = authzDetailsJson
-
+        parameters.putAll(selector)
         issuerState?.let { parameters["issuer_state"] = it }
-        scope?.let { parameters["scope"] = it }
 
         pkceData?.let {
             parameters["code_challenge"] = it.codeChallenge
@@ -303,6 +291,23 @@ class AuthorizationRequestBuilder(
             state = state,
             pkceData = pkceData,
         )
+    }
+
+    // Wallet2 sends one selector for interoperability. Under OpenID4VCI §5.1.2 distinct
+    // requests are interpreted separately and details take precedence for the same credential type.
+    private fun credentialSelector(ids: List<String>, scope: String?, locations: List<String>?): Map<String, String> {
+        if (scope == null) return mapOf("authorization_details" to json.encodeToString(ids.distinct().map {
+            AuthorizationDetails(credential_configuration_id = it, locations = locations)
+        }))
+        // A declared authorization server can front several credential issuers.
+        return buildMap {
+            put("scope", scope)
+            locations?.singleOrNull()?.let { put("resource", it) }
+        }
+    }
+
+    private fun requireNoResourceQuery(endpoint: String) {
+        require("resource" !in Url(endpoint).parameters) { "Endpoint query already supplies a resource" }
     }
 
     private fun determinePKCEMethod(metadata: AuthorizationServerMetadata?): PKCEManager.CodeChallengeMethod {

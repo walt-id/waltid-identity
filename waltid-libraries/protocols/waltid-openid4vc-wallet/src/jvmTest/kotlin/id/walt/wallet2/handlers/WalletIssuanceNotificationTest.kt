@@ -357,7 +357,7 @@ class WalletIssuanceNotificationTest {
                     when (request.url.toString()) {
                         "$ISSUER/.well-known/openid-credential-issuer" -> respondJson(ISSUER_METADATA)
                         "$ISSUER/.well-known/oauth-authorization-server" -> respondJson(AUTHORIZATION_SERVER_METADATA)
-                        "$ISSUER/token" -> respondJson("""{"access_token":"access-token","token_type":"Bearer"}""")
+                        "$ISSUER/token" -> respondJson(grantedToken("access-token", configurations = listOf("pid")))
                         "$ISSUER/credential", "$ISSUER/deferred" -> respondJson(credentialResponse(credential, credentialCount))
                         "$ISSUER/notification" -> {
                             notifications += Json.parseToJsonElement(request.bodyText()).jsonObject

@@ -1,6 +1,7 @@
 package id.walt.wallet2.server
 
 import com.sun.net.httpserver.HttpServer
+import id.walt.errors.ClientRequestException
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.server.models.ResolveBatchOfferResponse
 import id.walt.wallet2.server.models.ResolveOfferDetailedResponse
@@ -17,6 +18,8 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.respond
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
@@ -162,7 +165,8 @@ class WalletTokenRoutesTest {
                 }
                 path == "/token" -> {
                     forms += parseQueryString(exchange.requestBody.use { it.readBytes().decodeToString() })
-                    """{"access_token":"access","token_type":"Bearer"}"""
+                    """{"access_token":"access","token_type":"Bearer","authorization_details":[
+                        {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":["dataset-a"]}]}"""
                 }
                 else -> { status = 404; "{}" }
             }.encodeToByteArray()
@@ -180,6 +184,9 @@ class WalletTokenRoutesTest {
             }
             application {
                 install(ContentNegotiation) { json() }
+                install(StatusPages) {
+                    exception<ClientRequestException> { call, error -> call.respond(HttpStatusCode.fromValue(error.status)) }
+                }
                 routing { registerWallet2Routes(resolver) }
             }
             val request = RequestTokenRequest(token, "grant", issuer, authorizationServerIssuer = selected)
@@ -198,16 +205,33 @@ class WalletTokenRoutesTest {
                 }
                 assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
                 assertEquals("identity", forms.last()["scope"])
+                assertEquals(listOf(issuer), forms.last().getAll("resource"))
             }
             assertEquals("access", WalletIssuanceHandler.requestToken(request.copy(scope = "manual")).accessToken)
             assertEquals("manual", forms.last()["scope"])
+            assertNull(forms.last()["resource"])
+            WalletIssuanceHandler.requestToken(request.copy(scope = "openid identity"))
+            assertEquals(listOf(issuer), forms.last().getAll("resource"))
+            WalletIssuanceHandler.requestToken(RequestTokenRequest(token, "grant", scope = "identity"))
+            assertNull(forms.last()["resource"])
             mode.set("shared")
             val details = listOf(AuthorizationDetail("openid_credential", "identity"))
             assertEquals("access", WalletIssuanceHandler.requestTokenDetailed(wallet, request.copy(authorizationDetails = details)).accessToken)
-            assertEquals("identity", Json.decodeFromString<List<AuthorizationDetail>>(
-                assertNotNull(forms.last()["authorization_details"])).single().credentialConfigurationId)
+            val located = details.single().copy(locations = listOf(issuer))
+            fun sentDetails() = Json.decodeFromString<List<AuthorizationDetail>>(assertNotNull(forms.last()["authorization_details"]))
+            assertEquals(listOf(located), sentDetails())
+            for (suffix in listOf("", "/batch")) {
+                suspend fun post(input: List<AuthorizationDetail>) = client.post("/wallet/selection/credentials/receive/request-token$suffix") {
+                    contentType(ContentType.Application.Json)
+                    setBody(defaults.encodeToString(request.copy(authorizationDetails = input)))
+                }
+                assertEquals(HttpStatusCode.OK, post(details).status)
+                assertEquals(listOf(located), sentDetails())
+                assertNull(forms.last()["resource"])
+                assertEquals(HttpStatusCode.BadRequest, post(details + located.copy(locations = listOf(selected))).status)
+            }
             assertTrue(forms.all { "authorizationServerIssuer" !in it && "authorization_server" !in it })
-            assertEquals(4, forms.size)
+            assertEquals(8, forms.size)
             assertEquals(0, unrelated.get())
             assertFailsWith<IllegalArgumentException> {
                 WalletIssuanceHandler.requestToken(wallet, request.copy(authorizationServerIssuer = "$issuer/unlisted"))
@@ -223,7 +247,7 @@ class WalletTokenRoutesTest {
             mode.set("unavailable-a")
             assertFails { WalletIssuanceHandler.requestToken(wallet, legacy) }
             assertTrue(unrelated.get() > 0)
-            assertEquals(4, forms.size)
+            assertEquals(8, forms.size)
         } finally {
             server.stop(0)
         }

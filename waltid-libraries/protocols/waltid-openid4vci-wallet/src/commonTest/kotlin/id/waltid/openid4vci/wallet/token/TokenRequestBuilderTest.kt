@@ -35,6 +35,19 @@ class TokenRequestBuilderTest {
     )
     private val tokenEndpoint = "https://auth.example.com/token"
 
+    @Test
+    fun tokenEndpointCannotAddASecondResourceToTheForm() = runTest {
+        var requests = 0
+        createMockClient { requests++; error("Conflicting endpoint must not receive the code") }.use { client ->
+            assertFailsWith<IllegalArgumentException> {
+                TokenRequestBuilder(clientConfig, client).exchangePreAuthorizedCode(
+                    "$tokenEndpoint?resource=other", "code", additionalParameters = mapOf(
+                        "scope" to "identity", "resource" to "https://issuer.example"))
+            }
+            assertEquals(0, requests)
+        }
+    }
+
     private fun createMockClient(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): HttpClient {
         return HttpClient(MockEngine) {
             engine { addHandler(handler) }

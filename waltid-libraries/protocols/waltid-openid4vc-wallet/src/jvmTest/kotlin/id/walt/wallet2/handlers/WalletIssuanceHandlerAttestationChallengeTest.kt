@@ -50,7 +50,7 @@ class WalletIssuanceHandlerAttestationChallengeTest {
                 }
                 TOKEN_ENDPOINT -> {
                     popJwts += requireNotNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION_POP])
-                    respondJson("""{"access_token":"access","token_type":"DPoP"}""")
+                    respondJson(grantedToken(type = "DPoP"))
                 }
                 else -> error("Unexpected request: ${request.method.value} ${request.url}")
             }

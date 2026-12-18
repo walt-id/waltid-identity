@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.walt.errors.ClientRequestException
 import io.ktor.http.Parameters
 import io.ktor.http.Url
 import kotlinx.coroutines.test.runTest
@@ -14,6 +15,90 @@ class ReleasedAuthorizationApiTest {
         val configs = metadata.getValue("credential_configurations_supported").jsonObject
         JsonObject(metadata + ("credential_configurations_supported" to JsonObject(configs +
                 ("other" to JsonObject(configs.getValue("identity").jsonObject + ("scope" to JsonPrimitive("other"))))))).toString()
+    }
+
+    @Test
+    fun publicLaunchAlwaysRequiresS256BeforeNavigationOrPar() = runTest {
+        val single = GenerateAuthorizationUrlRequest(offerJson = batchTestBrowserOffer(), usePkce = false)
+        val batch = GenerateBatchAuthorizationUrlRequest(offerJson = batchTestBrowserOffer(), usePkce = false)
+        assertFailsWith<ClientRequestException> { WalletIssuanceHandler.generateAuthorizationUrl(single) }
+        assertFailsWith<ClientRequestException> { WalletIssuanceHandler.generateBatchAuthorizationUrl(batch) }
+        val wallet = batchTestFixture(true).wallet
+        var pushes = 0
+        for (par in listOf(false, true)) {
+            batchTestClient(plainOnly = true, par = if (par) { _ -> pushes++ } else null,
+                credential = { error("No credential request") }).use { http ->
+                assertFailsWith<ClientRequestException> {
+                    WalletIssuanceHandler.generateBatchAuthorizationUrl(wallet, batch, httpClient = http)
+                }
+                assertFailsWith<ClientRequestException> {
+                    WalletIssuanceHandler.generateAuthorizationUrl(wallet, single.copy(usePkce = true), httpClient = http)
+                }
+            }
+        }
+        assertEquals(0, pushes)
+    }
+
+    @Test
+    fun exactNativeRedirectSurvivesJsonDirectParAndExchange() = runTest {
+        val raw = "com.example.app:/oauth/callback?tenant=one%2Btwo"
+        val wire = buildJsonObject {
+            put("offerJson", batchTestBrowserOffer())
+            put("redirectUri", raw)
+        }
+        val single = Json.decodeFromJsonElement<GenerateAuthorizationUrlRequest>(wire)
+        val batch = Json.decodeFromJsonElement<GenerateBatchAuthorizationUrlRequest>(wire)
+        assertEquals(raw, single.rawRedirectUri)
+        assertEquals(wire, Json.encodeToJsonElement(single))
+        assertEquals(wire, Json.encodeToJsonElement(batch))
+        val fixture = batchTestFixture(true)
+        for (pushed in listOf(false, true)) {
+            var exchanges = 0
+            var pushes = 0
+            batchTestClient(par = if (pushed) { parameters ->
+                assertEquals(raw, parameters["redirect_uri"])
+                pushes++
+            } else null, token = {
+                assertEquals(raw, it["redirect_uri"])
+                exchanges++
+                BATCH_TEST_TOKEN
+            }, credential = { error("No credential request") }).use { http ->
+                val launch = WalletIssuanceHandler.generateAuthorizationUrl(fixture.wallet, single, httpClient = http)
+                if (!pushed) assertEquals(raw, launch.authorizationUrl.parameters["redirect_uri"])
+                val request = ExchangeCodeRequest("code", BATCH_TEST_ISSUER, launch.codeVerifier, rawRedirectUri = raw)
+                val encoded = Json.encodeToJsonElement(request).jsonObject
+                assertEquals(raw, encoded["redirectUri"]?.jsonPrimitive?.content)
+                assertFalse("rawRedirectUri" in encoded)
+                assertFailsWith<ClientRequestException> {
+                    WalletIssuanceHandler.exchangeCode(fixture.wallet, request.copy(
+                        rawRedirectUri = "com.example.app://localhost/oauth/callback?tenant=one%2Btwo"), httpClient = http)
+                }
+                assertEquals(0, exchanges)
+                WalletIssuanceHandler.exchangeCode(fixture.wallet, Json.decodeFromJsonElement<ExchangeCodeRequest>(encoded),
+                    httpClient = http)
+                assertEquals(1, exchanges)
+                assertEquals(if (pushed) 1 else 0, pushes)
+            }
+        }
+    }
+
+    @Test
+    fun narrowedScopeAlsoLimitsReturnedDatasetsAndOmissionRetainsTheOriginalScope() = runTest {
+        val wallet = batchTestFixture(true).wallet
+        val ids = listOf("identity", "other")
+        for (narrowed in listOf(true, false)) {
+            batchTestClient(metadata = metadata, authorizationDetailsSupported = false, token = {
+                grantedToken(configurations = ids) { if (narrowed) put("scope", "other") }
+            }, credential = { error("No credential request") }).use { http ->
+                val launch = WalletIssuanceHandler.generateBatchAuthorizationUrl(wallet,
+                    GenerateBatchAuthorizationUrlRequest(offerJson = offer), httpClient = http)
+                assertEquals("identity other", launch.authorizationUrl.parameters["scope"])
+                val result = WalletIssuanceHandler.exchangeCodeDetailed(wallet,
+                    ExchangeCodeRequest("code", BATCH_TEST_ISSUER, launch.codeVerifier), httpClient = http)
+                assertEquals(if (narrowed) "other" else "identity other", result.scope)
+                assertEquals(if (narrowed) listOf("other") else ids, result.authorizationDetails?.map { it.credentialConfigurationId })
+            }
+        }
     }
 
     @Test

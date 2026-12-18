@@ -135,7 +135,10 @@ internal class KeyAttestationIssuer(
                     } else if (!anonymous && tokenAttestation == null) {
                         HttpStatusCode.Unauthorized to """{"error":"invalid_client"}"""
                     } else {
-                        HttpStatusCode.OK to """{"access_token":"access","token_type":"Bearer"}"""
+                        val selected = Json.parseToJsonElement(requireNotNull(form["authorization_details"])).jsonArray.map {
+                            it.jsonObject.getValue("credential_configuration_id").jsonPrimitive.content
+                        }
+                        HttpStatusCode.OK to issuanceToken(*selected.toTypedArray())
                     }
                 }
                 url == "$ISSUER/nonce" -> HttpStatusCode.OK to """{"c_nonce":"issuer-nonce"}"""

@@ -41,7 +41,8 @@ class WalletManualAttestationRoutesTest {
                     assertEquals(listOf("manual-wia"), exchange.requestHeaders["OAuth-Client-Attestation"])
                     assertEquals(listOf("manual-pop"), exchange.requestHeaders["OAuth-Client-Attestation-PoP"])
                     exchange.requestBody.use { it.readBytes() }
-                    """{"access_token":"access","token_type":"Bearer"}"""
+                    """{"access_token":"access","token_type":"Bearer","authorization_details":[
+                        {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":["dataset-a"]}]}"""
                 }
                 else -> error("Unexpected issuer request ${exchange.requestURI}")
             }.toByteArray()

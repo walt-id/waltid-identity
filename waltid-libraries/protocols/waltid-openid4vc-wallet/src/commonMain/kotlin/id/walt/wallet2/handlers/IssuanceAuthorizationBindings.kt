@@ -144,7 +144,7 @@ internal class IssuanceAuthorizationBindings(private val state: WalletIssuanceSe
         val stored = decode(snapshot)
         val launch = stored.binding as? IssuanceBinding.Browser ?: missingLaunch()
         if (stored.expiresAt <= now() || request.code.isBlank() || request.clientId != launch.clientId ||
-            request.redirectUri.toString() != launch.redirect || request.credentialIssuerBaseUrl != launch.issuer.credentialIssuer ||
+            request.redirectUri.registeredRedirect(request.rawRedirectUri) != launch.redirect || request.credentialIssuerBaseUrl != launch.issuer.credentialIssuer ||
             launch.server.issuer !in launch.issuer.authorizationServerIssuers()) missingLaunch()
         BrowserClaim(snapshot, launch, stored.expiresAt)
     }

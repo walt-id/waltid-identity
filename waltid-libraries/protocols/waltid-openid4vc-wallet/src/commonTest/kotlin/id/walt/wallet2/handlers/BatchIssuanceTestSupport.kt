@@ -61,7 +61,25 @@ internal suspend fun batchTestResponse(proofs: List<String>, vct: String = "iden
 }.toString()
 
 internal const val BATCH_TEST_ISSUER = "https://issuer.example"
-internal const val BATCH_TEST_TOKEN = """{"access_token":"access","token_type":"Bearer"}"""
+internal val BATCH_TEST_TOKEN = grantedToken(configurations = listOf("identity"))
+
+internal fun grantedToken(
+    access: String = "access",
+    type: String = "Bearer",
+    configurations: List<String> = listOf("test-credential"),
+    extra: JsonObjectBuilder.() -> Unit = {},
+): String = buildJsonObject {
+    put("access_token", access)
+    put("token_type", type)
+    putJsonArray("authorization_details") {
+        for (id in configurations) addJsonObject {
+            put("type", "openid_credential")
+            put("credential_configuration_id", id)
+            putJsonArray("credential_identifiers") { add("$id-dataset") }
+        }
+    }
+    extra()
+}.toString()
 
 // Software P-256 imports are supported across targets without creating iOS Keychain entries.
 internal suspend fun batchTestLegacyKey(): JWKKey {
@@ -121,6 +139,7 @@ internal fun batchTestMetadata(batchSize: Int = 5, notificationEndpoint: Boolean
 internal fun batchTestClient(
     metadata: String = batchTestMetadata(),
     authorizationDetailsSupported: Boolean = true,
+    plainOnly: Boolean = false,
     token: (Parameters) -> String = { BATCH_TEST_TOKEN },
     par: ((Parameters) -> Unit)? = null,
     credentialStatus: HttpStatusCode = HttpStatusCode.OK,
@@ -136,6 +155,7 @@ internal fun batchTestClient(
                 "$BATCH_TEST_ISSUER/.well-known/openid-credential-issuer" -> metadata
                 "$BATCH_TEST_ISSUER/.well-known/oauth-authorization-server" ->
                     """{"issuer":"$BATCH_TEST_ISSUER","token_endpoint":"$BATCH_TEST_ISSUER/token","authorization_endpoint":"$BATCH_TEST_ISSUER/authorize",
+                        ${if (plainOnly) "\"code_challenge_methods_supported\":[\"plain\"]," else ""}
                         ${if (authorizationDetailsSupported) "\"authorization_details_types_supported\":[\"openid_credential\"]," else ""}
                         ${if (par != null) "\"pushed_authorization_request_endpoint\":\"$BATCH_TEST_ISSUER/par\",\"require_pushed_authorization_requests\":true," else ""}
                         "response_types_supported":["code"]}"""

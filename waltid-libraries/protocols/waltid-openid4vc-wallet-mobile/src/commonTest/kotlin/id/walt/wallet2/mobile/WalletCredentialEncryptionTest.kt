@@ -72,7 +72,7 @@ class WalletCredentialEncryptionTest {
                         path.endsWith("/openid-credential-issuer") -> jsonResponse(metadata)
                         path.endsWith("/oauth-authorization-server") || path.endsWith("/openid-configuration") ->
                             jsonResponse(authorizationServerMetadata())
-                        path.endsWith("/token") -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        path.endsWith("/token") -> jsonResponse(issuanceToken(CONFIGURATION))
                         path.endsWith("/credential") -> {
                             val body = request.body
                             val type = body.contentType?.withoutParameters()?.toString()?.lowercase() ?: "missing"
@@ -133,7 +133,7 @@ class WalletCredentialEncryptionTest {
                         path.endsWith("/openid-credential-issuer") -> jsonResponse(metadata)
                         path.endsWith("/oauth-authorization-server") || path.endsWith("/openid-configuration") ->
                             jsonResponse(authorizationServerMetadata())
-                        path.endsWith("/token") -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        path.endsWith("/token") -> jsonResponse(issuanceToken(CONFIGURATION))
                         path.endsWith("/credential") -> {
                             val body = request.body
                             assertAcceptsJwtAndJson(request.headers[HttpHeaders.Accept])

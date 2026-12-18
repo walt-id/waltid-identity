@@ -995,6 +995,8 @@ object Wallet2RouteHandler {
                     summary = if (batch) "Batch: token and granted authorization details" else "Isolated: exchange pre-authorized code for access token"
                     description = "Supply credentialIssuer and credentialConfigurationIds to select authorization_details or scopes automatically from metadata. " +
                         "If known, supply authorizationServerIssuer with credentialIssuer to check only that declared server and its token endpoint. " +
+                        "Supply credentialIssuer to validate explicit locations and identify the resource for credential scopes. " +
+                        "Raw callers without issuer metadata must supply required locations themselves. " +
                         MANUAL_TOKEN_ATTESTATION_DESCRIPTION +
                         " Supply a fresh PoP for a new request with a valid pre-authorized code."
                     request { pathParameter<String>("walletId"); body<RequestTokenRequest> {
@@ -1034,9 +1036,13 @@ object Wallet2RouteHandler {
 
             post("/sign-proof", {
                 summary = "Isolated: sign proof-of-possession JWTs"
-                description = "Returns proofJwt for one proof, or proofs.jwt for multiple holder bindings."
+                description = "Returns proofJwt for one proof, or proofs.jwt for multiple holder bindings. " +
+                    "When issuer metadata lists nonce_endpoint, obtain a fresh issuer challenge with request-nonce and supply it as nonce."
                 request { pathParameter<String>("walletId"); body<SignProofsRequest>() }
-                response { HttpStatusCode.OK to { body<SignProofsResult>() } }
+                response {
+                    HttpStatusCode.OK to { body<SignProofsResult>() }
+                    HttpStatusCode.BadRequest to { description = "Missing required credential issuer nonce or invalid proof request" }
+                }
             }) {
                 val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@post
                 val req = call.receive<SignProofsRequest>()

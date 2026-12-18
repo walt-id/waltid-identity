@@ -59,7 +59,7 @@ class WalletIssuanceHandlerAttestationRetryTest {
                                     ),
                                 )
                             } else {
-                                respondJson("""{"access_token":"access","token_type":"DPoP"}""")
+                                respondJson(grantedToken(type = "DPoP"))
                             }
                         }
                         else -> error("Unexpected request: ${request.method.value} ${request.url}")

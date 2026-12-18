@@ -765,10 +765,15 @@ class Wallet2AdditionalUseCasesTest {
                         buildJsonObject { put("error", "server_error") })
                     val nonce = proofSupport.issueNonce()
                     call.respond(buildJsonObject {
-                        put("access_token", resp.response.accessToken); put(
-                        "token_type",
-                        "Bearer"
-                    )
+                        put("access_token", resp.response.accessToken)
+                        put("token_type", "Bearer")
+                        putJsonArray("authorization_details") {
+                            addJsonObject {
+                                put("type", "openid_credential")
+                                put("credential_configuration_id", credentialConfigId)
+                                putJsonArray("credential_identifiers") { add("pid-dataset") }
+                            }
+                        }
                     })
                 }
                 post("/credential") {

@@ -83,9 +83,9 @@ class WalletIssuanceStorageRecoveryTest {
                 "/token" -> {
                     exchange.requestBody.use { it.readBytes() }
                     tokens.incrementAndGet()
-                    val grant = if (datasets) """, "authorization_details":[{"type":"openid_credential",
-                      "credential_configuration_id":"identity","credential_identifiers":["dataset-a","dataset-b"]}]""" else ""
-                    """{"access_token":"test-token","token_type":"Bearer"$grant}"""
+                    val ids = if (datasets) """["dataset-a","dataset-b"]""" else """["dataset-a"]"""
+                    """{"access_token":"test-token","token_type":"Bearer","authorization_details":[
+                      {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":$ids}]}"""
                 }
                 "/credential", "/deferred" -> {
                     val index = fetches.getAndIncrement()
@@ -195,7 +195,7 @@ class WalletIssuanceStorageRecoveryTest {
             assertEquals(WalletIssuanceErrorCode.STORAGE, failed.error.code)
             assertEquals(if (full) 0 else 1, failed.storedCredentialIds.size)
             val handle = failed.deferredCredentials.single()
-            assertEquals(if (kind == RequestKind.FETCH) "dataset-a" else null, handle.credentialIdentifier)
+            assertEquals(if (poll) null else "dataset-a", handle.credentialIdentifier)
             assertEquals(if (poll) null else "identity", handle.credentialConfigurationId)
             val listed = client.get("$path/deferred")
             assertEquals(listOf(handle), Json.decodeFromString<List<WalletIssuanceContinuation>>(listed.bodyAsText()))

@@ -454,6 +454,9 @@ class TokenRequestBuilder private constructor(
         onResponseHeaders: TokenResponseHeadersHandler = {},
         attestationHeadersFactory: ClientAttestationHeadersFactory? = null,
     ): TokenResponse {
+        require("resource" !in parameters || "resource" !in Url(tokenEndpoint).parameters) {
+            "Token endpoint query already supplies a resource"
+        }
         require(dpopProofFactory == null || additionalHeaders.keys.none { it.equals(DPOP_HEADER, ignoreCase = true) }) {
             "DPoP must be configured with either dpopProofFactory or an additional header, not both"
         }
@@ -599,7 +602,8 @@ class TokenRequestBuilder private constructor(
             onResponseHeaders(initialResponse.headers)
             return initialResponse
         }
-        if (staticProof || !isSameOrigin(tokenEndpoint, location)) {
+        if (staticProof || !isSameOrigin(tokenEndpoint, location) ||
+            ("resource" in parameters && "resource" in Url(location).parameters)) {
             onResponseHeaders(initialResponse.headers)
             throw TokenRequestException(initialResponse.status.value, oauthError = "unsafe_redirect")
         }

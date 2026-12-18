@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.identity
 
+import id.walt.wallet2.mobile.issuanceToken
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.handlers.WalletSigningKeyUnavailableException
@@ -922,7 +923,7 @@ class SigningIdentityManagerTest {
                         "response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]}"""
                     "/token" -> {
                         requests += path
-                        """{"access_token":"access","token_type":"Bearer"}"""
+                        issuanceToken("identity")
                     }
                     "/credential" -> {
                         requests += path

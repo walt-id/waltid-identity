@@ -374,13 +374,13 @@ object WalletIssuanceHandler {
         // issuers now reject an unsolicited tx_code instead of ignoring it.
         val effectiveTxCode = request.txCode?.takeIf { preAuthGrant.txCode != null }
 
+        val configurations = selections.map { it.selection.credentialConfigurationId }
+        val parameters = CredentialRequestBuilder.preAuthorizedTokenParameters(issuerMetadata, configurations, asMetadata)
         val tokenResponse = tokenBuilder.exchangePreAuthorizedCode(
             tokenEndpoint = tokenEndpoint,
             preAuthorizedCode = preAuthGrant.preAuthorizedCode,
             txCode = effectiveTxCode,
-            additionalParameters = CredentialRequestBuilder.preAuthorizedTokenParameters(
-                issuerMetadata, selections.map { it.selection.credentialConfigurationId }, asMetadata,
-            ),
+            additionalParameters = parameters,
             additionalHeaders = request.tokenRequestHeaders,
             anonymous = anonymousPreAuthorizedCode,
             dpopProofFactory = dpopAlgorithms?.let { algorithms ->
@@ -391,7 +391,7 @@ object WalletIssuanceHandler {
             clientAssertionFactory = clientAssertionFactory,
             onResponseHeaders = tokenAttestation?.onResponseHeaders ?: {},
             attestationHeadersFactory = tokenAttestation?.factory,
-        )
+        ).checkedGrant(issuerMetadata, configurations, parameters)
         log.trace { "Token obtained" }
         onEvent.emitSafely(WalletSessionEvent.issuance_token_obtained)
 
@@ -648,13 +648,19 @@ object WalletIssuanceHandler {
     /** Exchanges a pre-authorized code using caller-provided authentication. Protect the token and its granted dataset IDs. */
     suspend fun requestTokenDetailed(request: RequestTokenRequest): RequestTokenDetailedResult {
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
+        val resolution = if (request.credentialConfigurationIds != null || request.authorizationServerIssuer != null) {
+            request.resolveTokenMetadata(httpClient)
+        } else null
+        // Explicit selectors need issuer metadata only. Do not select a server for a raw caller.
+        val issuer = resolution?.first ?: request.credentialIssuer?.takeIf {
+            request.authorizationDetails != null || request.scope != null
+        }?.let { IssuerMetadataResolver(httpClient).resolveCredentialIssuerMetadata(it).metadata }
         return requestTokenDetailed(
             request = request,
             tokenAttestation = null,
             anonymousPreAuthorizedCode = request.anonymousPreAuthorizedCode,
-            resolution = if (request.credentialConfigurationIds != null || request.authorizationServerIssuer != null) {
-                request.resolveTokenMetadata(httpClient)
-            } else null,
+            issuer = issuer,
+            authorizationParameters = request.authorizationParameters(issuer, resolution?.second?.metadata),
         )
     }
 
@@ -677,6 +683,7 @@ object WalletIssuanceHandler {
         val manualAttestation = parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         val asResolution = if (request.credentialIssuer.isNullOrBlank()) null else request.resolveTokenMetadata(httpClient)
         val asMetadata = asResolution?.second?.metadata
+        val parameters = request.authorizationParameters(asResolution?.first, asMetadata)
         val manualProofs = request.tokenRequestHeaders.filterKeys { it.equals("DPoP", ignoreCase = true) }.values
         if (manualProofs.size > 1) throw ClientRequestException("Use one DPoP proof")
         val binding = if (asMetadata != null && manualProofs.isNotEmpty()) {
@@ -710,7 +717,8 @@ object WalletIssuanceHandler {
             tokenAttestation = tokenAttestation,
             anonymousPreAuthorizedCode = anonymousPreAuthorizedCode,
             httpClient = httpClient,
-            resolution = asResolution,
+            issuer = asResolution?.first,
+            authorizationParameters = parameters,
         )
         if (binding != null && result.tokenType.equals("DPoP", ignoreCase = true)) {
             wallet.authorizationBindings().rememberSender(result, binding)
@@ -718,25 +726,45 @@ object WalletIssuanceHandler {
         return result
     }
 
+    private fun RequestTokenRequest.authorizationParameters(
+        issuer: CredentialIssuerMetadata?,
+        server: AuthorizationServerMetadata?,
+    ): Map<String, String> {
+        credentialConfigurationIds?.let { ids ->
+            return CredentialRequestBuilder.preAuthorizedTokenParameters(requireNotNull(issuer), ids, requireNotNull(server))
+        }
+        val details = authorizationDetails?.map { detail ->
+            if (issuer == null || detail.type != "openid_credential") return@map detail
+            val expected = listOf(issuer.credentialIssuer)
+            if (detail.locations != null && detail.locations != expected) {
+                throw ClientRequestException("Credential authorization details must identify the selected credential issuer")
+            }
+            if (detail.locations == null) detail.copy(locations = issuer.authorizationDetailLocations()) else detail
+        }
+        return buildMap {
+            details?.let { put("authorization_details", lenientJson.encodeToString(it)) }
+            scope?.let { value ->
+                put("scope", value)
+                if (issuer != null && !issuer.authorizationServers.isNullOrEmpty() &&
+                    issuer.configurationsForScope(value).isNotEmpty()) {
+                    put("resource", issuer.credentialIssuer)
+                }
+            }
+        }
+    }
+
     private suspend fun requestTokenDetailed(
         request: RequestTokenRequest,
         tokenAttestation: RequestClientAttestation?,
         anonymousPreAuthorizedCode: Boolean,
+        issuer: CredentialIssuerMetadata?,
+        authorizationParameters: Map<String, String>,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
-        resolution: Pair<CredentialIssuerMetadata, ResolvedAuthorizationServerMetadata>? = null,
     ): RequestTokenDetailedResult {
-        parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         val clientConfig = ClientConfiguration(
             clientId = request.clientId,
             redirectUris = listOf(request.redirectUri.toString())
         )
-        val authorizationParameters = request.credentialConfigurationIds?.let { configurationIds ->
-            val (issuer, server) = requireNotNull(resolution)
-            CredentialRequestBuilder.preAuthorizedTokenParameters(issuer, configurationIds, server.metadata)
-        } ?: buildMap {
-            request.authorizationDetails?.let { put("authorization_details", lenientJson.encodeToString(it)) }
-            request.scope?.let { put("scope", it) }
-        }
         val tokenResponse = TokenRequestBuilder(clientConfig, httpClient).exchangePreAuthorizedCode(
             tokenEndpoint = request.tokenEndpoint.toString(),
             preAuthorizedCode = request.preAuthorizedCode,
@@ -748,6 +776,12 @@ object WalletIssuanceHandler {
             clientAssertionFactory = null,
             onResponseHeaders = tokenAttestation?.onResponseHeaders ?: {},
             attestationHeadersFactory = tokenAttestation?.factory,
+        ).checkedGrant(
+            issuer,
+            if ("authorization_details" in authorizationParameters) request.credentialConfigurationIds
+                ?: request.authorizationDetails.orEmpty().filter { it.type == "openid_credential" }.map { it.credentialConfigurationId }
+            else emptyList(),
+            authorizationParameters["scope"],
         )
         return RequestTokenDetailedResult(
             accessToken = tokenResponse.access_token,
@@ -788,9 +822,6 @@ object WalletIssuanceHandler {
         request: SignProofsRequest,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
     ): SignProofsResult {
-        val keyMaterial = request.key?.key?.let { WalletKeyStoreEntry(it.getKeyId(), it, null) }
-            ?: wallet.resolveKeyMaterial(request.keyId, setOf(KeyUsage.SIGN))
-            ?: throw WalletSigningKeyUnavailableException("No key available for signing proof")
         val issuerMetadata = IssuerMetadataResolver(httpClient)
             .resolveCredentialIssuerMetadata(request.issuerUrl.toString()).metadata
         val configuration = issuerMetadata.credentialConfigurationsSupported[request.credentialConfigurationId]
@@ -798,6 +829,12 @@ object WalletIssuanceHandler {
                 "Unknown credential configuration '${request.credentialConfigurationId}' " +
                         "for issuer '${issuerMetadata.credentialIssuer}'"
             )
+        if (issuerMetadata.nonceEndpoint != null && request.nonce.isNullOrBlank()) {
+            throw ClientRequestException("Request a fresh credential issuer nonce before signing the proof")
+        }
+        val keyMaterial = request.key?.key?.let { WalletKeyStoreEntry(it.getKeyId(), it, null) }
+            ?: wallet.resolveKeyMaterial(request.keyId, setOf(KeyUsage.SIGN))
+            ?: throw WalletSigningKeyUnavailableException("No key available for signing proof")
         val bindings = wallet.resolveProofHolderBindings(request.holderBindings, issuerMetadata, configuration, keyMaterial, request.did)
         return SignProofsResult(buildProofCollection(wallet, bindings, configuration, issuerMetadata.credentialIssuer, request.nonce, request.clientId))
     }
@@ -1046,9 +1083,8 @@ object WalletIssuanceHandler {
         val pushed = authBuilder.buildPushedAuthorizationRequestStateForCredentialConfigurations(
             credentialConfigurationIds = credentialConfigurationIds,
             issuerState = offer?.grants?.authorizationCode?.issuerState,
-            usePKCE = request.usePkce,
+            usePKCE = true,
             metadata = asMetadata,
-            redirectUri = request.redirectUri.toString(),
             dpopJkt = dpopJkt,
             credentialIssuerLocations = issuerMetadata.authorizationDetailLocations(),
             scope = scope,
@@ -1103,8 +1139,8 @@ object WalletIssuanceHandler {
         )
     }
 
-    private fun clientConfig(clientId: String, redirectUri: Url) =
-        ClientConfiguration(clientId = clientId, redirectUris = listOf(redirectUri.toString()))
+    private fun clientConfig(clientId: String, redirectUri: String) =
+        ClientConfiguration(clientId = clientId, redirectUris = listOf(redirectUri))
 
     private data class CredentialStorageContext(
         val configuration: CredentialConfiguration?,
@@ -1305,7 +1341,8 @@ object WalletIssuanceHandler {
         val result = buildAuthorizationUrl(
             wallet = wallet,
             request = GenerateBatchAuthorizationUrlRequest(offerUrl = request.offerUrl, offerJson = request.offerJson,
-                clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce, useDpop = request.useDpop),
+                clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce,
+                useDpop = request.useDpop, rawRedirectUri = request.rawRedirectUri),
             attestationAssembler = attestationAssembler, httpClient = httpClient,
             selection = if (request.useScope) AuthorizationSelection.SCOPE else AuthorizationSelection.DETAILS,
         )
@@ -1320,8 +1357,9 @@ object WalletIssuanceHandler {
         selection: AuthorizationSelection = AuthorizationSelection.NEGOTIATED,
         wallet: Wallet? = null,
     ): GenerateBatchAuthorizationUrlResult {
-        if (wallet != null && !request.usePkce) throw ClientRequestException("Wallet authorization requires S256 PKCE")
-        AuthorizationResponseParser.validateRedirectUri(request.redirectUri.toString())
+        if (!request.usePkce) throw ClientRequestException("Wallet authorization requires S256 PKCE")
+        val redirect = request.redirectUri.registeredRedirect(request.rawRedirectUri)
+        AuthorizationResponseParser.validateRedirectUri(redirect)
         val offer = if (request.credentialIssuer == null) resolveOffer(request, httpClient) else null
         val resolver = IssuerMetadataResolver(httpClient)
         val issuerMetadata = resolver.resolveCredentialIssuerMetadata(request.credentialIssuer ?: requireNotNull(offer).credentialIssuer).metadata
@@ -1338,7 +1376,7 @@ object WalletIssuanceHandler {
 
         val asResolution = resolver.resolveIssuanceGrant(
             offer, issuerMetadata, required = WalletIssuanceGrant.AUTHORIZATION_CODE,
-            configurationIds = credentialConfigurationIds, selection = selection, usePkce = request.usePkce,
+            configurationIds = credentialConfigurationIds, selection = selection,
             requireUniqueServer = true,
         ).server
         val asMetadata = asResolution.metadata
@@ -1346,7 +1384,7 @@ object WalletIssuanceHandler {
         val authorizationEndpoint = asMetadata.authorizationEndpoint
             ?: error("Authorization server has no authorization_endpoint")
 
-        val clientConfig = clientConfig(request.clientId, request.redirectUri)
+        val clientConfig = clientConfig(request.clientId, redirect)
         val authBuilder = AuthorizationRequestBuilder(clientConfig)
         val scope = selection.scope(issuerMetadata, credentialConfigurationIds, asMetadata)
 
@@ -1389,7 +1427,7 @@ object WalletIssuanceHandler {
                 credentialConfigurationIds = credentialConfigurationIds,
                 issuerState = offer?.grants?.authorizationCode?.issuerState,
                 credentialIssuerLocations = issuerMetadata.authorizationDetailLocations(),
-                usePKCE = request.usePkce,
+                usePKCE = true,
                 metadata = asMetadata,
                 scope = scope,
             )
@@ -1404,7 +1442,7 @@ object WalletIssuanceHandler {
         }
         if (wallet != null) {
             wallet.authorizationBindings().remember(requireNotNull(result.codeVerifier), IssuanceBinding.Browser(
-                issuerMetadata, asMetadata, request.clientId, request.redirectUri.toString(), credentialConfigurationIds,
+                issuerMetadata, asMetadata, request.clientId, redirect, credentialConfigurationIds,
                 scope, sender, asResolution.headers[CLIENT_ATTESTATION_CHALLENGE], asResolution.headers[DPOP_NONCE_HEADER],
             ))
         }
@@ -1521,7 +1559,7 @@ object WalletIssuanceHandler {
             onAttestationObtained = onAttestationObtained,
             httpClient = httpClient,
         ) else null
-        val clientConfig = clientConfig(request.clientId, request.redirectUri)
+        val clientConfig = clientConfig(launch.clientId, launch.redirect)
         val assertion = if (manualAttestation == null && tokenAttestation == null && resolvedKeyMaterial != null) {
             clientAssertionFactory(asMetadata, request.clientId, resolvedKeyMaterial)
         } else null
@@ -1540,6 +1578,8 @@ object WalletIssuanceHandler {
                 clientAssertionFactory = assertion,
                 onResponseHeaders = tokenAttestation?.onResponseHeaders ?: {},
                 attestationHeadersFactory = tokenAttestation?.factory,
+            ).checkedGrant(
+                launch.issuer, if (launch.scope == null) launch.configurations else emptyList(), launch.scope,
             )
         val token = RequestTokenDetailedResult(response.access_token, response.expires_in, response.token_type,
             response.authorization_details, response.scope)
@@ -1746,6 +1786,8 @@ object WalletIssuanceHandler {
      *   3. [receiveCredentialAuthCodeFlow] - exchange code + issue credentials
      *
      * This function handles step 3 only, continuing from an authorization code.
+     * For a native registration whose spelling changes in a Ktor [Url], use [receiveCredentialsAuthCodeFlow]
+     * with [ReceiveAuthorizedCredentialsRequest.rawRedirectUri] and the same registration used at launch.
      *
      * Key selection: [key] (explicit override) else [keyReference] via
      * `wallet.resolveKeyMaterial(keyReference, SIGN)`, else the wallet default signing key.
@@ -1818,6 +1860,7 @@ object WalletIssuanceHandler {
             codeVerifier = request.codeVerifier,
             clientId = request.clientId,
             redirectUri = request.redirectUri,
+            rawRedirectUri = request.rawRedirectUri,
             credentialIssuerBaseUrl = request.credentialIssuer,
         )
         val claim = wallet.authorizationBindings().browser(exchangeRequest)
@@ -1871,7 +1914,8 @@ object WalletIssuanceHandler {
             credentials = listOf(WalletCredentialSelection(request.credentialConfigurationId)), code = request.code,
             codeVerifier = request.codeVerifier, credentialIssuer = request.credentialIssuer,
             credentialEndpoint = request.credentialEndpoint, nonceEndpoint = request.nonceEndpoint,
-            clientId = request.clientId, redirectUri = request.redirectUri, useDpop = request.useDpop,
+            clientId = request.clientId, redirectUri = request.redirectUri, rawRedirectUri = request.rawRedirectUri,
+            useDpop = request.useDpop,
             key = request.key, keyId = request.keyId, did = request.did, metadata = request.metadata, label = request.label,
         ),
         attestationAssembler = attestationAssembler, onEvent = onEvent, httpClient = httpClient,

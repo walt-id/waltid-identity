@@ -93,7 +93,7 @@ class WalletAttestationChallengeTest {
                                     headers.append("OAuth-Client-Attestation-Challenge", "after-par")
                                     headers.append("DPoP-Nonce", "separate-as-nonce")
                                     """{"request_uri":"urn:test:request","expires_in":60}"""
-                                } else """{"access_token":"access","token_type":"Bearer"}"""
+                                } else issuanceToken("identity")
                             }
                         }
                         "/credential" -> { status = HttpStatusCode.Accepted; """{"transaction_id":"deferred","interval":5}""" }

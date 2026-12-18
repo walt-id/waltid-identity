@@ -79,7 +79,7 @@ class BrowserGrantContinuityTest {
                         assertEquals(url, payload.getValue("htu").jsonPrimitive.content)
                         if (token) {
                             assertNull(payload["ath"])
-                            """{"access_token":"private-access","token_type":"DPoP","expires_in":60}"""
+                            grantedToken("private-access", "DPoP", listOf("identity")) { put("expires_in", 60) }
                         } else {
                             assertEquals("DPoP private-access", request.headers[HttpHeaders.Authorization])
                             assertEquals(sha256Base64Url("private-access".encodeToByteArray()), payload["ath"]?.jsonPrimitive?.content)

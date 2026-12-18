@@ -6,7 +6,10 @@ import id.waltid.openid4vci.wallet.metadata.MetadataSignerTrustType
 import io.ktor.http.Url
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 /** Grant selected for a resolved issuance session. */
@@ -196,7 +199,9 @@ data class WalletIssuanceBatchSession(
  *
  * @constructor Supply an offer URL, inline offer or issuer and configuration IDs for wallet-initiated issuance.
  */
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = WalletIssuanceSessionRequestSerializer::class)
 data class WalletIssuanceSessionRequest(
     /** Offer link. Leave absent for inline or wallet-initiated requests. Treat the link as sensitive. */
     override val offerUrl: Url? = null,
@@ -222,6 +227,10 @@ data class WalletIssuanceSessionRequest(
     val credentialIssuer: String? = null,
     /** Configuration identifiers requested from that issuer. */
     val credentialConfigurationIds: List<String>? = null,
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 ) : CredentialOfferSource {
     /** Retains the released constructor contract. */
     constructor(
@@ -251,6 +260,7 @@ data class WalletIssuanceSessionRequest(
     ): WalletIssuanceSessionRequest = WalletIssuanceSessionRequest(
         offerUrl, offerJson, key, keyId, did, clientId, redirectUri, tokenRequestHeaders,
         credentialIssuer = this.credentialIssuer, credentialConfigurationIds = this.credentialConfigurationIds,
+        rawRedirectUri = this.rawRedirectUri.takeIf { redirectUri == this.redirectUri },
     )
 
     init {
