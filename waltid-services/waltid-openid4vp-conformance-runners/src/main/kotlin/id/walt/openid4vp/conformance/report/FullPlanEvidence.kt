@@ -248,7 +248,9 @@ internal object FullPlanEvidence {
             val coverage = Path.of(reportRoot, "coverage", plan.id)
             val tests = instances.resolve(plan.id)
             val indexes = plan.modules.indices.map { "$it.json" }.toSet()
-            for (folder in listOf(coverage, tests)) {
+            val attempts = Path.of(reportRoot, "attempts", plan.id)
+            for (folder in listOf(coverage, tests, attempts)) {
+                check(Files.isDirectory(folder)) { "Missing module records for ${plan.id} in ${folder.parent.fileName}" }
                 check(Files.list(folder).use { it.map { file -> file.fileName.toString() }.toList().toSet() } == indexes) {
                     "Missing or unexpected module records for ${plan.id} in ${folder.parent.fileName}"
                 }
@@ -265,6 +267,7 @@ internal object FullPlanEvidence {
                     entry.suiteStatus == test.suiteStatus && entry.suiteResult == test.suiteResult) {
                     "Incomplete or inconsistent execution evidence for ${plan.id}/$index"
                 }
+                FullPlanAttempts.requireComplete(reportRoot, plan.id, index, test.testId, seen, test.terminalLogs.keys)
             }
         }
     }

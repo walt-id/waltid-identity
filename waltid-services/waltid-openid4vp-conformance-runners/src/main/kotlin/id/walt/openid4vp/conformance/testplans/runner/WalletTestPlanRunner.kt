@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
@@ -107,7 +109,7 @@ class WalletTestPlanRunner(
                         skipReason = "Not applicable to this variant: $inapplicable",
                     )
                 } else {
-                    runModuleRetryingTransport(testPlanId, module)
+                    runModuleRetryingTransport(testPlanId, index, module)
                 }
                 val qualified = if (testPlan.axisValues["response_mode"] == "dc_api.jwt") result.copy(
                     testName = "${testPlan.producerId}/${module.testModule}/${module.variant.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value.jsonPrimitive.content}" }}",
@@ -168,18 +170,19 @@ class WalletTestPlanRunner(
         return conformance.createTestPlan(createTestPlanUrl, testPlan.configuration, reportRoot)
     }
 
-    /**
-     * Run [module], and once more when the failure is a connection reset.
-     *
-     * The reset is raised by the call that opens the authorization request through the tunnel.
-     * The suite test is still running at that point, so it is cancelled before the retry or the
-     * next module. Creating another test under the same plan alias while this one is alive is
-     * what replaces the outcome with "Stopping test due to alias conflict".
-     */
-    private suspend fun runModuleRetryingTransport(
+    internal suspend fun runModuleRetryingTransport(
         testPlanId: String,
+        index: Int,
         module: CreateTestPlanResponse.Module,
+        mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
     ): TestPlanResult {
+        if (mode == ConformanceExecutionMode.FULL_PLAN) {
+            return FullPlanAttempts(testPlanId, index, reportRoot).run(conformance, "${testPlan.producerId}/${module.testModule}") {
+                runModule(testPlanId, module, it)
+            }
+        }
+
+        // Ordinary CI retains its existing tunnel retry policy.
         var attempt = 0
         while (true) {
             attempt++
@@ -230,7 +233,11 @@ class WalletTestPlanRunner(
      * Run a single test module.
      * Uses the same API pattern as verifier tests: buildCreateTestUrl + createTest.
      */
-    private suspend fun runModule(testPlanId: String, module: CreateTestPlanResponse.Module): TestPlanResult {
+    private suspend fun runModule(
+        testPlanId: String,
+        module: CreateTestPlanResponse.Module,
+        attempts: FullPlanAttempts? = null,
+    ): TestPlanResult {
         val moduleId = module.testModule
         // Held outside the try so a failure still reports the suite's test id: recording the module
         // name instead produced report rows whose log link pointed at a test that does not exist,
@@ -244,6 +251,7 @@ class WalletTestPlanRunner(
 
             val createTestResponse = conformance.createTest(createTestUrl)
             testId = createTestResponse.id
+            attempts?.created(testId)
             println("   Test ID: ${testId.consoleId()}")
 
             // Wait for test to be ready (WAITING state)
@@ -255,12 +263,14 @@ class WalletTestPlanRunner(
             // authorization_endpoint to read here - that only exists for verifier plans.
             val testRunResult = conformance.getTestRun(testId)
             if (testPlan.axisValues["response_mode"] == "dc_api.jwt") {
+                attempts?.dispatch()
                 observedWalletStatus = deliverDcApiRequest(testRunResult, module.variant.getValue("request_method").jsonPrimitive.content)
             } else {
                 val requestUrl = testRunResult.getBrowserUrls().firstOrNull()
                     ?: error("Conformance suite published no browser URL to hand to the wallet")
                 println("   Delivering authorization request to the wallet")
 
+                attempts?.dispatch()
                 val walletResponse = conformanceHttp.get(requestUrl)
                 println("   Wallet (via adapter) responded: HTTP ${walletResponse.status.value}")
                 val body = walletResponse.bodyAsText()

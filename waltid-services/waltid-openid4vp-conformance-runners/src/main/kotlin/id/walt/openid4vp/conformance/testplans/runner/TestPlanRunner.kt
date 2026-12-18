@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
@@ -79,29 +81,34 @@ class TestPlanRunner(
         return modules.mapIndexed { index, module ->
             println()
             println("-- Module ${index + 1}/${modules.size}: ${module.testModule.consoleId()}")
-            runCatching { runModuleRetryingTransport(testPlanId, module) }.getOrElse { error ->
+            runCatching { runModuleRetryingTransport(testPlanId, index, module) }.getOrElse { error ->
+                if (error is CancellationException) throw error
                 println("Module ${module.testModule.consoleId()} failed: ${error.safeConformanceFailure()}")
                 TestPlanResult(
                     testName = "$testPlanName / ${module.testModule}",
                     conformanceTestId = "N/A",
                     conformanceResult = "ERROR",
-                    errorMessage = error.message,
+                    errorMessage = error.safeConformanceFailure(),
                     expected = expectationFor(module.testModule),
                 )
             }.let { conformance.recordResult(index, it) }
         }
     }
 
-    /**
-     * Run [module] once, and once more when the only evidence is a dead tunnel or a reset socket.
-     *
-     * The second attempt is the result that is reported. A verifier that accepted or rejected the
-     * presentation is never run again.
-     */
-    private suspend fun runModuleRetryingTransport(
+    internal suspend fun runModuleRetryingTransport(
         testPlanId: String,
+        index: Int,
         module: CreateTestPlanResponse.Module,
+        mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
+        reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
     ): TestPlanResult {
+        if (mode == ConformanceExecutionMode.FULL_PLAN) {
+            return FullPlanAttempts(testPlanId, index, reportRoot).run(conformance, "$testPlanName / ${module.testModule}") {
+                runModule(testPlanId, module, it)
+            }
+        }
+
+        // Ordinary CI retains its existing tunnel retry policy.
         var attempt = 0
         while (true) {
             attempt++
@@ -196,11 +203,12 @@ class TestPlanRunner(
     private suspend fun runModule(
         testPlanId: String,
         module: CreateTestPlanResponse.Module,
+        attempts: FullPlanAttempts? = null,
     ): TestPlanResult {
         val expected = expectationFor(module.testModule)
         println("Expecting suite result in ${expected.acceptedConformanceResults}, verifier to ${expected.verifier}")
 
-        if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN) {
+        if (attempts != null) {
             ConformanceVerifierPolicies.unsupportedModuleReason(module.testModule)?.let { reason ->
                 return TestPlanResult(
                     testName = "$testPlanName / ${module.testModule}",
@@ -217,13 +225,15 @@ class TestPlanRunner(
         println()
 
         val testId = createTestResponse.id
+        attempts?.created(testId)
         println("Created test: ${testId.consoleId()}")
 
         try {
-            return completeCreatedModule(testId, module, expected)
+            return completeCreatedModule(testId, module, expected, attempts)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (attempts != null && e is SuiteReachedTerminalBeforeReady) throw e
             // A module left running still holds the plan alias. The next createTest would replace
             // its outcome with an alias conflict. Cancel before that, including before a retry.
             cancelQuietly(testId)
@@ -237,6 +247,7 @@ class TestPlanRunner(
                     expected = expected,
                 )
             }
+            if (attempts != null) throw e
             if (ConformanceTransportRetry.isConnectionReset(e)) {
                 return TestPlanResult(
                     testName = "$testPlanName / ${module.testModule}",
@@ -254,6 +265,7 @@ class TestPlanRunner(
         testId: String,
         module: CreateTestPlanResponse.Module,
         expected: ExpectedModuleOutcome,
+        attempts: FullPlanAttempts?,
     ): TestPlanResult {
         println("Checking if test is already ready for presentation")
         conformance.waitForTestStatus(testId, shouldBeWaiting = true)
@@ -264,6 +276,7 @@ class TestPlanRunner(
 
         println("-- Verifier 2 -- -> Creating verification session...")
 
+        attempts?.dispatch()
         val verificationSessionResponse = verifier2.createVerificationSession(authorizationEndpointToUse, config.verificationSessionSetup)
         val verificationSessionId = verificationSessionResponse.sessionId
         println("Created verification session")
@@ -290,10 +303,28 @@ class TestPlanRunner(
             e
         }
 
-        val verifier2Info = verifier2.getVerificationSessionInfo(verificationSessionId)
+        val terminal = if (attempts != null && evidenceRequired == null) conformance.getTestRunInfo(testId) else null
+        if (terminal != null) attempts?.observedSuite(terminal.status, terminal.result)
+        val verifier2Info = try {
+            verifier2.getVerificationSessionInfo(verificationSessionId, retryRead = attempts != null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (attempts == null) throw e
+            if (evidenceRequired != null) cancelQuietly(testId)
+            return TestPlanResult(
+                testName = "$testPlanName / ${module.testModule}",
+                conformanceTestId = testId,
+                conformanceStatus = terminal?.status ?: evidenceRequired?.suiteStatus,
+                conformanceResult = terminal?.result ?: evidenceRequired?.suiteResult,
+                errorMessage = e.safeConformanceFailure(),
+                blockerReason = evidenceRequired?.message,
+                expected = expected,
+            )
+        }
         println("Verifier2: status=${verifier2Info.status}")
 
-        val revocationFailure = if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN &&
+        val revocationFailure = if (attempts != null &&
             module.testModule == "oid4vp-1final-verifier-present-revoked-credential") {
             val policies = verifier2Info.policyResults
             ConformanceVerifierPolicies.revocationFailureReason(
@@ -314,7 +345,7 @@ class TestPlanRunner(
             )
         }
 
-        val testRunInfo = conformance.getTestRunInfo(testId)
+        val testRunInfo = terminal ?: conformance.getTestRunInfo(testId)
         println("Conformance: status=${testRunInfo.status.consoleOutcome()} result=${testRunInfo.result.consoleOutcome()}")
 
         return TestPlanResult(

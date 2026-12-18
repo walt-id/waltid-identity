@@ -156,6 +156,20 @@ Result-screen requirements need actual evidence: full-plan mode uploads no
 synthetic screenshots. Product defects and genuine UI evidence remain separate
 follow-ups; do not weaken validation or acceptance to make a gap run green.
 
+## Full-plan attempt history
+
+Each module that the runner tries has an ordered history at
+`attempts/<plan-id>/<zero-based-index>.json` under the run's report root.
+The runner saves a record before creation, adds the suite ID when known and
+marks dispatch before handing off to the verifier or wallet. Cancellation
+leaves the record in place. The role report still counts each case once.
+
+Suite state and verifier session reads can retry on the same IDs. Only an
+`INTERRUPTED` test with a gateway failure in its log before handoff permits a
+second attempt. A lost creation response or an ambiguous delivery stops that
+case. The role gate checks all attempt IDs for duplicates and requires the
+last attempt to match the accepted terminal result.
+
 ## Wallet driver and ordinary CI behavior
 
 VCI batch modules request two holder copies per selected configuration. The

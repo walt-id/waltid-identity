@@ -1,0 +1,296 @@
+package id.walt.openid4vp.conformance
+
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.report.FullPlanAttempts
+import id.walt.openid4vp.conformance.report.FullPlanAttempts.Attempt
+import id.walt.openid4vp.conformance.report.isAccepted
+import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
+import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
+import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
+import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletTestPlan
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletVariant
+import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner
+import id.walt.openid4vp.conformance.testplans.runner.VciWalletTestPlanRunner
+import id.walt.openid4vp.conformance.testplans.runner.WalletTestPlanRunner
+import id.walt.openid4vp.conformance.testplans.runner.req.TestPlanConfiguration
+import id.walt.verifier.openid.models.authorization.AuthorizationRequest
+import id.walt.verifier2.data.CrossDeviceFlowSetup
+import id.walt.verifier2.data.GeneralFlowConfig
+import id.walt.verifier2.data.Verification2Session
+import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.defaultRequest
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.jupiter.api.io.TempDir
+import java.net.SocketException
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.*
+
+class FullPlanAttemptsTest {
+    @TempDir lateinit var root: Path
+    private val full = ConformanceExecutionMode.FULL_PLAN
+    private val setup = CrossDeviceFlowSetup(GeneralFlowConfig())
+    private enum class Journey { VERIFIER, VP_WALLET, VP_DC_API, VCI_OFFER, VCI_SESSION }
+
+    private inner class Fixture(
+        private val journey: Journey,
+        private val preDispatchInterruptions: Int = 0,
+        private val gateway: Boolean = true,
+        private val failCreation: Boolean = false,
+        private val resetOnDelivery: Boolean = false,
+        private val cancelOnDelivery: Boolean = false,
+        private val interruptAfterDelivery: Boolean = false,
+        private val failedSessionReads: Int = 0,
+        private val cancelSessionRead: Boolean = false,
+        private val verifierStatus: Verification2Session.VerificationSessionStatus =
+            Verification2Session.VerificationSessionStatus.SUCCESSFUL,
+    ) {
+        val dir: Path = Files.createTempDirectory(root, "attempts-")
+        val file: Path = dir.resolve("attempts/plan/0.json")
+        val attempts: List<Attempt> get() {
+            val text = Files.readString(file)
+            assertFalse("CANARY" in text)
+            return Json.decodeFromString(text)
+        }
+        var created = 0
+        var delivered = 0
+        var sessionReads = 0
+        private val module = Module("test-module", variant = JsonObject(mapOf(
+            "request_method" to JsonPrimitive("request_uri_signed")
+        )))
+        private val id get() = "test-$created"
+
+        suspend fun run(mode: ConformanceExecutionMode = full): TestPlanResult {
+            val time = "2026-01-01T00:00:00Z"
+            val client = HttpClient(MockEngine { request ->
+                val body = when (request.url.encodedPath) {
+                    "/api/runner" -> {
+                        created++
+                        if (failCreation) throw SocketException("Connection reset CANARY")
+                        """{"id":"$id","name":"test-module","url":"https://suite.example/CANARY"}"""
+                    }
+                    "/api/info/$id" -> {
+                        val status = when {
+                            created <= preDispatchInterruptions -> "INTERRUPTED"
+                            delivered == 0 -> "WAITING"
+                            interruptAfterDelivery -> "INTERRUPTED"
+                            else -> "FINISHED"
+                        }
+                        val verdict = if (status == "FINISHED") "\"PASSED\"" else "null"
+                        """{"_id":"$id","testId":"$id","testName":"test-module","variant":{},"started":"$time",
+                            "config":{"private":"CANARY"},"owner":{"iss":"local","sub":"test"},"planId":"plan",
+                            "status":"$status","result":$verdict,"version":"test"}"""
+                    }
+                    "/api/runner/$id" -> if (request.method == HttpMethod.Delete) "{}" else
+                        """{"id":"$id","name":"test-module","created":"$time","updated":"$time",
+                            "owner":{"iss":"local","sub":"test"},"browser":{"show_qr_code":false,
+                            "urls":["https://wallet.example/present?credential_offer=CANARY"],
+                            "browserApiRequests":[{"request":{"digital":{"requests":[
+                            {"protocol":"openid4vp-v1-signed","data":{}}]}},"submitUrl":"https://suite.example/present"}]},
+                            "exposed":{"authorization_endpoint":"https://suite.example/authorize",
+                            "credential_issuer":"https://suite.example/issue"}}"""
+                    "/api/log/$id" -> """[{"testId":"$id","response_status_code":${if (gateway) 502 else 400},
+                        "src":"ExtractAuthorizationEndpointResponse","result":"SUCCESS","vp_token":"CANARY"}]"""
+                    "/api/runner/browser/$id/visit" -> "{}"
+                    "/verification-session/create" ->
+                        """{"sessionId":"session","bootstrapAuthorizationRequestUrl":"https://suite.example/present"}"""
+                    "/present", "/credential-offer", "/issuance-session" -> {
+                        delivered++
+                        if (mode == full) {
+                            assertEquals(id, attempts.last().testId)
+                            assertTrue(attempts.last().dispatchStarted)
+                        }
+                        if (cancelOnDelivery) throw CancellationException("CANARY")
+                        if (resetOnDelivery) throw SocketException("Connection reset CANARY")
+                        if (journey == Journey.VCI_SESSION) """{"status":"STORED"}""" else """{"transmission_success":true}"""
+                    }
+                    "/verification-session/session/info" -> {
+                        if (cancelSessionRead) throw CancellationException("CANARY")
+                        if (++sessionReads <= failedSessionReads) throw SocketException("Connection reset CANARY")
+                        Json.encodeToString(Verification2Session(
+                            setup = setup, status = verifierStatus,
+                            authorizationRequest = AuthorizationRequest(), authorizationRequestUrl = null,
+                            requestMode = Verification2Session.RequestMode.URL_ENCODED, statusReason = "CANARY",
+                        ))
+                    }
+                    else -> error("Unexpected fixture request")
+                }
+                respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+            }) {
+                install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+                defaultRequest { contentType(ContentType.Application.Json) }
+            }
+            return client.use {
+                val suite = ConformanceInterface("suite.example", 443, client)
+                val reportRoot = dir.toString()
+                when (journey) {
+                    Journey.VERIFIER -> TestPlanRunner(
+                        TestPlanConfiguration({}, JsonObject(emptyMap()), verificationSessionSetup = setup),
+                        client, "suite.example", 443, conformance = suite, conformanceHttp = client,
+                    ).runModuleRetryingTransport("plan", 0, module, mode, reportRoot)
+                    Journey.VP_WALLET, Journey.VP_DC_API -> WalletTestPlanRunner(
+                        Oid4vpWalletVariantPlan(
+                            WalletVariant("sd_jwt_vc", "x509_hash", "request_uri_signed",
+                                if (journey == Journey.VP_DC_API) "dc_api.jwt" else "direct_post.jwt", "haip"),
+                            "https://wallet.example", "suite.example", 443,
+                        ),
+                        client, "suite.example", 443,
+                        dcApiPresent = { protocol, _, _ -> DcApiCredentialResponse(protocol, JsonObject(emptyMap())) },
+                        conformance = suite, reportRoot = reportRoot,
+                    ).runModuleRetryingTransport("plan", 0, module, mode)
+                    Journey.VCI_OFFER, Journey.VCI_SESSION -> VciWalletTestPlanRunner(
+                        object : VciWalletTestPlan {
+                            override val description = "VCI"
+                            override val variant = mapOf("vci_authorization_code_flow_variant" to
+                                if (journey == Journey.VCI_OFFER) "issuer_initiated" else "wallet_initiated")
+                            override val configuration = JsonObject(emptyMap())
+                        }, "suite.example", 443, client, conformance = suite, reportRoot = reportRoot,
+                    ).runModule("plan", 0, module, mode)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun lostCreationResponseDoesNotCreateAnotherTest() = runTest {
+        for (journey in Journey.entries) {
+            val fixture = Fixture(journey, failCreation = true)
+            val result = fixture.run()
+            assertFalse(result.isAccepted(mode = full))
+            assertEquals(1, fixture.created)
+            assertEquals(0, fixture.delivered)
+            assertEquals(Attempt(1, outcome = "BLOCKED", walletStatus = result.walletStatus), fixture.attempts.single())
+        }
+    }
+
+    @Test
+    fun onlyAGatewayInterruptionBeforeDispatchCanStartOneMoreAttempt() = runTest {
+        for (journey in Journey.entries) {
+            val fixture = Fixture(journey, preDispatchInterruptions = 1)
+            val result = fixture.run()
+            assertTrue(result.isAccepted(mode = full), journey.name)
+            assertEquals(2, fixture.created)
+            assertEquals(1, fixture.delivered)
+            val rows = fixture.attempts
+            assertEquals(2, rows.size)
+            assertEquals(Attempt(1, "test-1", false, "GATEWAY_INTERRUPTION", "INTERRUPTED"), rows.first())
+            assertEquals("test-2", result.conformanceTestId)
+            val seen = mutableSetOf(result.conformanceTestId)
+            FullPlanAttempts.requireComplete(fixture.dir.toString(), "plan", 0, result.conformanceTestId, seen,
+                setOf("test-1", "test-2"))
+            assertEquals(setOf("test-1", "test-2"), seen)
+        }
+        for (gateway in listOf(false, true)) {
+            val fixture = Fixture(Journey.VERIFIER, preDispatchInterruptions = 2, gateway = gateway)
+            val result = fixture.run()
+            assertEquals(if (gateway) 2 else 1, fixture.created)
+            assertEquals(fixture.created, fixture.attempts.size)
+            assertEquals(0, fixture.delivered)
+            assertEquals("INTERRUPTED", result.conformanceStatus)
+            assertEquals(fixture.attempts.last().testId, result.conformanceTestId)
+            assertFalse(result.isAccepted(mode = full))
+        }
+    }
+
+    @Test
+    fun resetOrInterruptionAfterDeliveryPreservesTheKnownIdAndCannotReplay() = runTest {
+        for (journey in Journey.entries) {
+            for (reset in listOf(false, true)) {
+                val fixture = Fixture(journey, resetOnDelivery = reset, interruptAfterDelivery = !reset)
+                val result = fixture.run()
+                assertFalse(result.isAccepted(mode = full))
+                assertEquals(1, fixture.created)
+                assertEquals(1, fixture.delivered)
+                val attempt = fixture.attempts.single()
+                assertEquals("test-1", result.conformanceTestId)
+                assertEquals(result.conformanceTestId, attempt.testId)
+                assertTrue(attempt.dispatchStarted)
+                if (!reset) assertEquals("INTERRUPTED", attempt.suiteStatus)
+            }
+        }
+    }
+
+    @Test
+    fun retryFinalSessionReadOnTheOriginalJourneyAndKeepVerdictOnExhaustion() = runTest {
+        for (failures in listOf(1, 3)) {
+            val fixture = Fixture(Journey.VERIFIER, failedSessionReads = failures)
+            val result = fixture.run()
+            assertEquals(failures == 1, result.isAccepted(mode = full))
+            assertEquals(minOf(3, failures + 1), fixture.sessionReads)
+            assertEquals(1, fixture.delivered)
+            assertEquals(1, fixture.created)
+            val attempt = fixture.attempts.single()
+            assertEquals("test-1", attempt.testId)
+            assertEquals(attempt.testId, result.conformanceTestId)
+            assertEquals("PASSED", attempt.suiteResult)
+            assertEquals(if (failures == 1) "COMPLETED" else "ERROR", attempt.outcome)
+            assertFalse("CANARY" in result.errorMessage.orEmpty())
+        }
+    }
+
+    @Test
+    fun anUnusedSessionAndGatewayLogCannotProveNonDeliveryAfterDispatch() = runTest {
+        val fixture = Fixture(Journey.VERIFIER, verifierStatus = Verification2Session.VerificationSessionStatus.UNUSED)
+        assertFalse(fixture.run().isAccepted(mode = full))
+        assertEquals(1, fixture.created)
+        assertEquals(1, fixture.delivered)
+        assertEquals("UNUSED", fixture.attempts.single().verifierStatus)
+    }
+
+    @Test
+    fun cancellationIsDurableAndPropagates() = runTest {
+        for (journey in Journey.entries) {
+            val fixture = Fixture(journey, cancelOnDelivery = true)
+            assertFailsWith<CancellationException> { fixture.run() }
+            assertEquals(1, fixture.created)
+            assertEquals(1, fixture.delivered)
+            assertEquals(Attempt(1, "test-1", true, "CANCELLED"), fixture.attempts.single())
+        }
+    }
+
+    @Test
+    fun cancellationDuringSessionReadKeepsTheSuiteVerdict() = runTest {
+        val fixture = Fixture(Journey.VERIFIER, cancelSessionRead = true)
+        assertFailsWith<CancellationException> { fixture.run() }
+        assertEquals(Attempt(1, "test-1", true, "CANCELLED", "FINISHED", "PASSED"), fixture.attempts.single())
+    }
+
+    @Test
+    fun invalidAttemptsOrRepeatedIdsCannotHideBehindOneAcceptedCase() = runTest {
+        val fixture = Fixture(Journey.VERIFIER, preDispatchInterruptions = 1)
+        val finalId = fixture.run().conformanceTestId
+        val (first, last) = fixture.attempts
+        fun reject(rows: List<Attempt>, seen: MutableSet<String> = mutableSetOf(finalId)) {
+            Files.writeString(fixture.file, Json.encodeToString(rows))
+            assertFailsWith<IllegalStateException> {
+                FullPlanAttempts.requireComplete(fixture.dir.toString(), "plan", 0, finalId, seen, setOf("test-1", finalId))
+            }
+        }
+        reject(listOf(first.copy(testId = finalId), last))
+        reject(listOf(first, last), mutableSetOf(finalId, "test-1"))
+        reject(listOf(first.copy(dispatchStarted = true), last))
+        reject(listOf(first, last.copy(testId = "other")))
+        reject(listOf(first, first, last))
+        reject(listOf(last))
+        reject(emptyList())
+    }
+
+    @Test
+    fun ordinaryCiPreservesItsExistingRetryAndWritesNoAttemptFiles() = runTest {
+        val fixture = Fixture(Journey.VP_WALLET, resetOnDelivery = true)
+        fixture.run(ConformanceExecutionMode.CI)
+        assertEquals(2, fixture.created)
+        assertFalse(Files.exists(fixture.file))
+    }
+}

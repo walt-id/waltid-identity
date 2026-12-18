@@ -114,6 +114,9 @@ class HaipInventoryTest {
         val evidence = write()
         return plan.modules.mapIndexed { index, module ->
             val info = info(index)
+            val attempts = Files.createDirectories(root.resolve("attempts/${plan.id}"))
+            Files.writeString(attempts.resolve("$index.json"), kotlinx.serialization.json.Json.encodeToString(
+                listOf(FullPlanAttempts.Attempt(1, info.id, true, "COMPLETED", info.status, info.result))))
             evidence.created(plan.id, module.testModule, module.variant.toString(),
                 CreateTestResponse(info.id, info.testName, "https://suite.example"))
             evidence.observed(info.id, info)
