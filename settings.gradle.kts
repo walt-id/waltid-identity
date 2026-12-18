@@ -20,6 +20,7 @@ fun setting(name: String) =
 val enableAndroidBuild = setting("enableAndroidBuild")
 val enableIosBuild = setting("enableIosBuild")
 val enableWalletDemoComposeWeb = setting("enableWalletDemoComposeWeb")
+val enableWalletArchitectureTests = setting("enableWalletArchitectureTests")
 val enableWalletDemoCompose = enableAndroidBuild || enableIosBuild || enableWalletDemoComposeWeb
 
 infix fun String.whenEnabled(setting: Boolean) = if (setting) this else null
@@ -159,6 +160,7 @@ val modules = listOfNotNull(
     "$applications:waltid-wallet-demo-compose:webApp" whenEnabled enableWalletDemoComposeWeb,
 
     "$applications:waltid-wallet-demo-ios" whenEnabled enableIosBuild,
+    ":wallet-architecture-tests" whenEnabled enableWalletArchitectureTests,
 )
 
 include(*modules.distinct().toTypedArray())
