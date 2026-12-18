@@ -4,7 +4,6 @@ import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariant
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
-import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.ConformanceVerifierPolicies
 import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +19,7 @@ import kotlin.test.assertTrue
 class VerifierVariantMatrixTest {
 
     @Test
-    fun `full plan status policy retains signature checking and exposes unsupported identifier lists`() {
+    fun `full plan status policy retains signature checking`() {
         for (variant in VerifierVariantMatrix.all()) {
             val policies = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
                 executionMode = ConformanceExecutionMode.FULL_PLAN).config.verificationSessionSetup.core.policies
@@ -30,10 +29,6 @@ class VerifierVariantMatrixTest {
             assertEquals(expected, policies.vc_policies!!.policies.map { it.id }, variant.id)
             assertEquals(null, policies.vp_policies, "Full plans must inherit the service presentation policies")
         }
-        assertTrue(ConformanceVerifierPolicies.unsupportedModuleReason(
-            "oid4vp-1final-verifier-present-credential-on-identifier-list")!!.contains("not implemented"))
-        assertEquals(null, ConformanceVerifierPolicies.unsupportedModuleReason(
-            "oid4vp-1final-verifier-present-revoked-credential"))
     }
 
     @Test

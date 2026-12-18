@@ -7,7 +7,7 @@ import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
-import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.ConformanceVerifierPolicies
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.RevocationCheck
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
 import id.walt.openid4vp.conformance.testplans.http.Verifier2Interface
@@ -214,17 +214,6 @@ class TestPlanRunner(
         val expected = expectationFor(module.testModule)
         println("Expecting suite result in ${expected.acceptedConformanceResults}, verifier to ${expected.verifier}")
 
-        if (attempts != null) {
-            ConformanceVerifierPolicies.unsupportedModuleReason(module.testModule)?.let { reason ->
-                return TestPlanResult(
-                    testName = "$testPlanName / ${module.testModule}",
-                    conformanceTestId = "N/A",
-                    blockerReason = reason,
-                    expected = expected,
-                )
-            }
-        }
-
         // Create test - pass the variant from the module definition
         val createTestUrl = conformance.buildCreateTestUrl(testPlanId, module.testModule, module.variant)
         val createTestResponse = conformance.createTest(createTestUrl)
@@ -337,9 +326,8 @@ class TestPlanRunner(
         }
         println("Verifier2: status=${verifier2Info.status}")
 
-        val revocationFailure = if (attempts != null &&
-            module.testModule == "oid4vp-1final-verifier-present-revoked-credential") {
-            ConformanceVerifierPolicies.revocationFailureReason(
+        val revocationFailure = if (attempts != null) {
+            RevocationCheck.entries.singleOrNull { it.module == module.testModule }?.failureReason(
                 verifier2Info,
                 verificationSessionId,
                 config.verificationSessionSetup.core.dcqlQuery?.credentials?.singleOrNull()?.id,

@@ -204,11 +204,11 @@ class Oid4vpVerifierVariantPlan(
             // Negative modules: the verifier must reject the presentation.
             if (mode == ConformanceExecutionMode.FULL_PLAN) {
                 put("oid4vp-1final-verifier-present-credential-without-status", ExpectedVerifierOutcome.ACCEPT)
-                put("oid4vp-1final-verifier-present-revoked-credential", ExpectedVerifierOutcome.REJECT)
+                put(RevocationCheck.STATUS_LIST.module, ExpectedVerifierOutcome.REJECT)
             }
             if (variant.isMdoc) {
                 if (mode == ConformanceExecutionMode.FULL_PLAN) {
-                    put("oid4vp-1final-verifier-present-credential-on-identifier-list", ExpectedVerifierOutcome.REJECT)
+                    put(RevocationCheck.IDENTIFIER_LIST.module, ExpectedVerifierOutcome.REJECT)
                 }
                 put("oid4vp-1final-verifier-invalid-session-transcript", ExpectedVerifierOutcome.REJECT)
             } else {

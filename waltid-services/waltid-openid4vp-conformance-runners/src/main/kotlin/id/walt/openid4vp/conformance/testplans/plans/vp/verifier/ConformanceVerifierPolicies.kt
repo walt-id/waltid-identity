@@ -8,13 +8,11 @@ import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 
-/**
- * VP policy configuration for OpenID4VP verifier conformance runs.
- *
- * Full-plan mode adds credential status checks and inherits the verifier's presentation policies.
- */
-object ConformanceVerifierPolicies {
-    internal fun revocationFailureReason(
+internal enum class RevocationCheck(val module: String, private val requiredEvidence: String) {
+    STATUS_LIST("oid4vp-1final-verifier-present-revoked-credential", "authenticated status value 1"),
+    IDENTIFIER_LIST("oid4vp-1final-verifier-present-credential-on-identifier-list", "authenticated identifier-list membership");
+
+    fun failureReason(
         session: Verification2Session,
         expectedSessionId: String,
         expectedQueryId: String?,
@@ -32,15 +30,16 @@ object ConformanceVerifierPolicies {
 
         // Verifier2 redacts the cause before storing the session. Even StatusVerificationError covers
         // invalid signatures and claims. Only a typed decision from this evaluation could clear the gate.
-        return "Verifier rejected the credential under its status policy without evidence of authenticated status value 1"
+        return "Verifier rejected the credential under its status policy without evidence of $requiredEvidence"
     }
+}
 
-    fun unsupportedModuleReason(module: String): String? =
-        if (module == "oid4vp-1final-verifier-present-credential-on-identifier-list") {
-            "ISO identifier-list validation is not implemented by the configured status policy; " +
-                "a generic unsupported-status rejection cannot establish identifier-list checking"
-        } else null
-
+/**
+ * VP policy configuration for OpenID4VP verifier conformance runs.
+ *
+ * Full-plan mode adds credential status checks and inherits the verifier's presentation policies.
+ */
+object ConformanceVerifierPolicies {
     // TestKeysAndCerts.IACA_ROOT_CERT_PEM served at /mdoc-iaca-root.pem by the 5.3.4 suite.
     // Its mDL and status list carry separate leaf certificates issued by this same IACA.
     private val suiteMdlTrust by lazy {

@@ -5,7 +5,7 @@ import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
-import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.ConformanceVerifierPolicies.revocationFailureReason
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.RevocationCheck.STATUS_LIST
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
 import id.walt.verifier2.data.SessionFailure
@@ -52,7 +52,7 @@ class VerifierRevocationTest {
                 val violation = assertIs<SessionFailure.VcPolicyViolations>(session.failure).violations.single()
                 assertEquals("credential-status", violation.policy.id)
                 assertNull(violation.result)
-                assertContains(revocationFailureReason(session, session.id, "pid"), "without evidence")
+                assertContains(STATUS_LIST.failureReason(session, session.id, "pid"), "without evidence")
                 return Json.encodeToString(violation)
             }
 
@@ -72,15 +72,15 @@ class VerifierRevocationTest {
             val issuer = StatusTestIssuer.create(server.uri)
             server.body = issuer.list(value = 1u).encodeToByteArray()
             val session = verify(issuer)
-            assertContains(revocationFailureReason(session, "another-session", "pid"), "this session")
-            assertContains(revocationFailureReason(session, session.id, "another-query"), "requested credential")
+            assertContains(STATUS_LIST.failureReason(session, "another-session", "pid"), "this session")
+            assertContains(STATUS_LIST.failureReason(session, session.id, "another-query"), "requested credential")
             val failure = assertIs<SessionFailure.VcPolicyViolations>(session.failure)
             val other = failure.violations.single().copy(credentialIndex = 1)
             val mixed = session.copy(failure = failure.copy(violations = listOf(other)))
-            assertContains(revocationFailureReason(mixed, session.id, "pid"), "requested credential")
+            assertContains(STATUS_LIST.failureReason(mixed, session.id, "pid"), "requested credential")
             val denied = verify(issuer, wrongNonce = true)
             assertIs<SessionFailure.PresentationValidation>(denied.failure)
-            assertContains(revocationFailureReason(denied, denied.id, "pid"), "requested credential")
+            assertContains(STATUS_LIST.failureReason(denied, denied.id, "pid"), "requested credential")
             assertEquals(1, server.requests.get())
         }
     }

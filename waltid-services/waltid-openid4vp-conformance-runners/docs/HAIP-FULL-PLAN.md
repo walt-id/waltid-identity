@@ -147,15 +147,18 @@ Unknown names and severities count under `OTHER`. The report excludes raw log
 messages, images, request data and response contents.
 
 Full plans omit legacy VP exclusions. Verifier status checks retain signature
-validation. The revoked-credential modules run in both formats and retain their
-suite verdict and verifier session status.
-Verifier2 currently reports the same status policy violation for revocation, an
-invalid list signature and a failed fetch. Both modules therefore remain unqualified
-even if the suite observes a list fetch and passes the test. Qualification needs a
-verifier decision tied to the same session, presentation, query and credential index
-that confirms rejection after authenticating the list and evaluating the entry as 1.
-Keep exception text private. The ISO identifier-list module remains blocked before
-creation.
+validation. The verifier runs the revoked-credential modules in both formats and
+the ISO identifier-list module for mDL. Each retains the suite test ID, verdict
+and verifier session status.
+
+Verifier2 currently reports a generic status policy violation for revocation,
+an unauthorized signer, an invalid signature or a failed fetch. All three
+revocation tests remain unqualified even when the suite observes a fetch and
+passes the test.
+Qualification requires a verifier decision tied to the same session, presentation,
+query and credential index. It must confirm rejection after authenticating the
+list and finding status value 1 or, for the identifier list, finding the
+credential's exact MSO identifier. Keep exception text private.
 
 Result-screen requirements need actual evidence: full-plan mode uploads no
 synthetic screenshots. Product defects and genuine UI evidence remain separate
