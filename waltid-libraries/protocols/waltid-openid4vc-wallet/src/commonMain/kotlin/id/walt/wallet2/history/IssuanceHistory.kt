@@ -1,8 +1,8 @@
 package id.walt.wallet2.history
 
 import id.walt.credentials.display.CredentialTitles
-import id.walt.wallet2.handlers.*
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.handlers.*
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.kotlincrypto.hash.sha2.SHA256
@@ -24,17 +24,22 @@ internal suspend fun WalletHistoryStore.recordOffer(session: String, offer: Wall
             credentialNames = buildMap {
                 for (card in offer.credentials) {
                     if (card.configurationId.length > 256) continue
-                    val type = buildJsonObject {
-                        card.vct?.let { put("vct", it) }
-                        card.doctype?.let { put("doctype", it) }
-                    }
-                    val title = CredentialTitles.fromPayload(card.format, type.toString(), card.name, card.configurationId)
-                    if (title != card.configurationId) title.historyName()?.let { put(card.configurationId, it) }
+                    val title = card.name.historyName() ?: card.fallbackTitle().historyName()
+                    if (title != null && title != card.configurationId) put(card.configurationId, title)
                 }
             },
         )
         facts.copy(issuance = issuance) to local
     }
+}
+
+private fun WalletIssuanceCredentialPreview.fallbackTitle(): String {
+    if (vct == null && doctype == null) return format
+    val type = buildJsonObject {
+        vct?.let { put("vct", it) }
+        doctype?.let { put("docType", it) }
+    }
+    return CredentialTitles.fromPayload(format, type.toString())
 }
 
 internal fun HistoryIssuance.withSelections(selections: List<ResolvedWalletCredentialSelection>): HistoryIssuance {

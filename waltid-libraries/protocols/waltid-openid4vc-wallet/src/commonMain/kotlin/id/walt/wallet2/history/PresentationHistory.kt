@@ -1,13 +1,14 @@
 package id.walt.wallet2.history
 
 import id.walt.credentials.display.CredentialTitles
-import id.walt.credentials.display.DisplayLocales
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.models.CredentialFormat
 import id.walt.mdoc.parser.MdocParser
 import id.walt.sdjwt.SDJwt
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.credentialTypeMetadata
+import id.walt.wallet2.data.displayObjects
+import id.walt.wallet2.data.preferredDisplay
 import id.walt.wallet2.consent.PaymentConsent
 import id.walt.wallet2.consent.PaymentFieldPlacement
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
@@ -24,33 +25,36 @@ internal val paymentHistoryLabels = mapOf(
     "recurrence.mit_options.initial_amount" to "Initial amount", "recurrence.mit_options.amount_variable" to "Variable amount",
 )
 
-internal fun StoredCredential.historyType(): String? {
-    val hints = credential.credentialData.credentialTypeMetadata()
-    val type = if (credential.format == "mso_mdoc") hints["docType"] ?: hints["doctype"] ?: hints["doc_type"] else hints["vct"]
-    return (type as? JsonPrimitive)?.content?.takeIf { it.length in 1..256 }
-}
-
-internal fun StoredCredential.historyTitle(locales: List<String>): String? {
-    val displays = when (val value = metadata?.get("credentialDisplay")) {
-        is JsonArray -> value.filterIsInstance<JsonObject>()
-        is JsonObject -> listOf(value)
-        else -> emptyList()
+/** Pin the chosen copies and, for local stores, remember their review names. */
+fun WalletHistoryStore.presentationLinks(records: Collection<StoredCredential>): HistoryLinks {
+    val links = HistoryLinks().withCredentials(records)
+    val locales = displayLocales ?: return links
+    val names = mutableMapOf<String, String>()
+    val copies = mutableMapOf<String, MutableList<String>>()
+    for (record in records) {
+        val format = record.credential.format
+        val display = record.metadata.displayObjects("credentialDisplay").preferredDisplay(locales)
+        val name = (display?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content.historyName()
+        val hints = if (records.size > 1 || name == null) record.credential.credentialData.credentialTypeMetadata() else null
+        val title = CredentialTitles.fromPayload(format, hints?.toString(), name, record.label).historyName()
+        if (title != null) names[record.id] = title
+        // Never attribute a disclosure group to one of several cards of the same type.
+        if (hints == null || records.size < 2) continue
+        val type = if (format == "mso_mdoc") hints["docType"] ?: hints["doctype"] ?: hints["doc_type"] else hints["vct"]
+        val key = type?.jsonPrimitive?.content?.takeIf { it.length in 1..256 } ?: continue
+        copies.getOrPut(key) { mutableListOf() }.add(record.id)
     }
-    fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
-    DisplayLocales.select(displays, locales) { it.text("locale") }?.text("name").historyName()?.let { return it }
-    val type = credential.credentialData.credentialTypeMetadata()
-    return CredentialTitles.fromPayload(credential.format, type.toString(), fallback = label)
-        .takeUnless { it == credential.format }.historyName()
+    val unambiguous = copies.filterValues { it.size == 1 }.mapValues { it.value.single() }
+    return links.copy(credentialNames = names, cardByType = unambiguous)
 }
 
-internal fun WalletHistoryEvent.withReview(consent: PaymentConsent?, selected: Collection<StoredCredential>,
-    displayLocales: List<String>? = null): WalletHistoryEvent {
+internal fun WalletHistoryEvent.withReview(consent: PaymentConsent?, links: HistoryLinks): WalletHistoryEvent {
     val terms = consent?.fields.orEmpty().mapNotNull { field ->
         val name = field.path.joinToString(".")
         if (name in paymentHistoryLabels && field.placement != PaymentFieldPlacement.OMITTED &&
             field.value.length in 1..256 && field.value.none(Char::isISOControl)) name to field.value else null
     }.toMap()
-    return copy(facts = facts.copy(approvedPayment = terms), links = links.withCredentials(selected.toList(), displayLocales))
+    return copy(facts = facts.copy(approvedPayment = terms), links = links)
 }
 
 internal fun presentationAttempt(request: ResolvedAuthorizationRequest?) = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(

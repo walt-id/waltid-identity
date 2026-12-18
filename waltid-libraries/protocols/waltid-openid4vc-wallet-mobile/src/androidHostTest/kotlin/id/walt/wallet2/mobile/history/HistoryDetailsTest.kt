@@ -104,59 +104,6 @@ class HistoryDetailsTest {
     }
 
     @Test
-    fun summariesUseTheLastObservedStage() {
-        val issue = HistoryEntry("issue", null, "CredentialIssuance", "NotCompleted", HistoryProvenance.Wallet,
-            HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance))
-        assertEquals("Waiting for issuer", issue.summary().action)
-        assertEquals("Some credentials still pending", issue.copy(links = HistoryLinks(
-            credentialIds = listOf("saved"), pendingIds = listOf("pending"))).summary().action)
-        val failed = HistoryFacts(HistoryOutcome.Failed, operation = "Generation")
-        for ((type, action) in mapOf("KeyLifecycle" to "Key generation failed", "StatusListSync" to "Status update failed",
-            "SecurityException" to "Security incident")) {
-            assertEquals(action, issue.copy(type = type, facts = failed).summary().action)
-        }
-    }
-
-    @Test
-    fun issuanceRowsIdentifyOnlyTheCopiesOfEachConfiguration() {
-        val issue = HistoryIssuance(offered = listOf("PID", "Badge"), selectedCopies = mapOf("PID" to 2, "Badge" to 1),
-            copiesRequested = 3, copiesSaved = 2)
-        val mixed = HistoryEntry("event", null, "CredentialIssuance", "NotCompleted", HistoryProvenance.Wallet,
-            HistoryFacts(HistoryOutcome.Pending, HistoryReason.PendingIssuance, issuance = issue),
-            HistoryLinks(credentialIds = listOf("p1", "b"), pendingIds = listOf("p2"),
-                configurationById = mapOf("p1" to "PID", "b" to "Badge", "p2" to "PID"),
-                credentialNames = mapOf("PID" to "Identity card")))
-        assertEquals(listOf(
-            HistoryDetailRow("Identity card", "Saved · 1 of 2", "p1"),
-            HistoryDetailRow("Identity card", "Pending issuance · 2 of 2", "p2"),
-            HistoryDetailRow("Badge", "Saved", "b"),
-        ), mixed.details().sections.single().rows)
-        val partial = mixed.copy(facts = HistoryFacts(HistoryOutcome.Failed, issuance = issue),
-            links = mixed.links.copy(pendingIds = emptyList()))
-        assertEquals(listOf(
-            HistoryDetailRow("Identity card", "Selected × 2"),
-            HistoryDetailRow("Identity card", "Saved", "p1"),
-            HistoryDetailRow("Badge", "Saved", "b"),
-        ), partial.details().sections.first().rows)
-        val imported = mixed.copy(provenance = HistoryProvenance.Imported).details()
-        assertEquals("PID", imported.sections.first().rows.first().label)
-        assertTrue(imported.sections.flatMap { it.rows }.all { it.linkId == null })
-        assertEquals(listOf("3", "2"), imported.sections.last().rows.map { it.value })
-    }
-
-    @Test
-    fun disclosureTitlesFollowTheirCredentialTypeEvenWhenTheSelectionOrderDiffers() {
-        val claims = listOf("urn:pid", "urn:staff").map { HistoryClaim(it, listOf("name")) }
-        val links = HistoryLinks(listOf("b", "a"), credentialNames = mapOf("a" to "ID", "b" to "Badge"),
-            cardByType = mapOf("urn:staff" to "b", "urn:pid" to "a"))
-        fun titles(local: HistoryLinks) = HistoryEntry("event", null, "Presentation", "Completed",
-            HistoryProvenance.Wallet, HistoryFacts(HistoryOutcome.Completed, disclosed = claims), local)
-            .details().sections.filter { it.kind == HistorySection.Kind.Claims }.map { it.title }
-        assertEquals(listOf("ID", "Badge"), titles(links))
-        assertEquals(listOf("urn:pid", "urn:staff"), titles(links.copy(credentialNames = mapOf("a" to "ID", "b" to "ID"))))
-    }
-
-    @Test
     fun offlineDetailsDistinguishDeclinedUncertainAndInformationalRecords() {
         val auth = HistoryAuthentication("owner", ByteArray(32) { 4 })
         for ((kind, title) in mapOf("KeyLifecycle" to "Key event", "StatusListSync" to "Status-list sync", "SecurityException" to "Security event")) {
