@@ -5,12 +5,12 @@
     "identity": {"role":"Relying party","name":"Cedar Bank","assurance":"Verified at the time","rows":[
       {"label":"Registered identifier","value":"CB-01"},{"label":"Member State","value":"AT"},{"label":"Certificate SHA-256","value":"00"}]},
     "sections": [
-      {"kind":"Credentials","title":"Credentials","rows":[{"label":"Credential","value":"Selected for sharing","linkId":"saved"}]},
+      {"kind":"Credentials","title":"Credentials","rows":[{"label":"Identity card","value":"Selected for sharing","linkId":"saved"}]},
       {"kind":"Claims","title":"Identity card","rows":[{"label":"Age over 18","value":"Shared"},{"label":"Birth date","value":"Not shared"}]}]
   },
   "history.issuance": {
     "title": "Issuance details", "time": "2026-11-20T12:00:00Z", "outcome": "Issuance pending", "source": "Recorded by this wallet", "reportable": false,
-    "identity": {"role":"Issuer","name":"city.example","assurance":"Signed issuer metadata","rows":[{"label":"Issuer address","value":"https://city.example"}]},
+    "identity": {"role":"Issuer","name":"City of Linden","assurance":"Signed issuer metadata","rows":[{"label":"Issuer address","value":"https://city.example"}]},
     "sections": [
       {"kind":"Credentials","title":"Credentials","rows":[{"label":"Identity card","value":"Saved","linkId":"saved"},{"label":"Staff badge","value":"Pending issuance","linkId":"pending"}]}]
   },

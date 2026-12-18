@@ -21,7 +21,7 @@ class WalletReceiptTest {
             HistoryProvenance.Wallet, HistoryFacts(HistoryOutcome.Declined, HistoryReason.UserDeclined,
                 requested = listOf(HistoryClaim("urn:example:pid", listOf("age_over_18"))),
                 approvedPayment = mapOf("payee.name" to "private-merchant")),
-            HistoryLinks(listOf("private-card-id")))
+            HistoryLinks(listOf("private-card-id"), credentialNames = mapOf("private-card-id" to "Private title")))
         val receipt = WalletReceiptSigner.sign(record, signer)
         val payload = WalletReceiptSigner.verify(receipt.jws, signer)
         val review = receipt.review()
@@ -31,6 +31,7 @@ class WalletReceiptTest {
         assertTrue(review.detail.sections.flatMap { it.rows }.none { it.value.contains("private-merchant") || it.value.contains("private-card-id") })
         assertEquals(record.id, payload["transactionIdentifier"]?.jsonPrimitive?.content)
         assertFalse("private-card-id" in payload.toString())
+        assertFalse("Private title" in payload.toString())
         assertFalse("private-merchant" in payload.toString())
         assertFalse("private-merchant" in HistoryPage(listOf(record), null).toString())
         assertFalse("private-merchant" in record.facts.toString())

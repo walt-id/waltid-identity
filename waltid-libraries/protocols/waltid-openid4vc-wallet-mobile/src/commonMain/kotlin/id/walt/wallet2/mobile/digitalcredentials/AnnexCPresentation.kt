@@ -360,7 +360,7 @@ internal class AnnexCPresentationEngine(
             retained.requiresFreshConsent = true
             MdocPresenter.buildAnnexCDocument(stored.credential, elements, transcript, key)
         }
-        return documents to HistoryLinks().withCredentials(selected.map { it.first })
+        return documents to HistoryLinks().withCredentials(selected.map { it.first }, wallet.history?.displayLocales)
     }
 
     private fun decodeAndValidateDeviceRequest(base64Url: String): DeviceRequest =
