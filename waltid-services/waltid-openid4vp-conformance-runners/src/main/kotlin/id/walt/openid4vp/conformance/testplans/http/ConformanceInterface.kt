@@ -3,7 +3,9 @@ package id.walt.openid4vp.conformance.testplans.http
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.report.FullPlanEvidence
+import id.walt.openid4vp.conformance.report.TerminalLog
 import id.walt.openid4vp.conformance.testplans.httpdata.*
+import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner.Companion.baseUrlBuilderSetup
 import id.walt.openid4vp.conformance.utils.JsonUtils.fromJson
 import id.walt.openid4vp.conformance.utils.JsonUtils.lenientJson
@@ -17,6 +19,7 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -53,6 +56,9 @@ class ConformanceInterface(
 ) : AutoCloseable {
 
     private var haipPlan: FullPlanEvidence.HaipPlan? = null
+    // The response and gateway checks consume the same log as the evidence writer. Only the
+    // current attempt needs the decoded entries, and only its summary belongs in the report.
+    private var terminalEntries: Pair<String, List<TestLogEntry>>? = null
 
     companion object {
         /**
@@ -143,9 +149,18 @@ class ConformanceInterface(
         createTestPlanUrl: Url,
         testPlanCreationConfiguration: JsonObject,
         evidenceRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
+    ): CreateTestPlanResponse = createTestPlan(createTestPlanUrl, testPlanCreationConfiguration, evidenceRoot,
+        ConformanceExecutionMode.current)
+
+    internal suspend fun createTestPlan(
+        createTestPlanUrl: Url,
+        testPlanCreationConfiguration: JsonObject,
+        evidenceRoot: String,
+        mode: ConformanceExecutionMode,
     ): CreateTestPlanResponse {
         haipPlan = null
-        val fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
+        terminalEntries = null
+        val fullPlan = mode == ConformanceExecutionMode.FULL_PLAN
         val server = if (fullPlan) conformanceHttp.get("/api/server").body<JsonObject>().also {
             FullPlanEvidence.requirePinnedSuite(it)
         } else null
@@ -190,6 +205,7 @@ class ConformanceInterface(
      * Create a test with configuration URL created with [buildCreateTestUrl] supplied in [createTestUrl]
      */
     suspend fun createTest(createTestUrl: Url): CreateTestResponse {
+        terminalEntries = null
         val response = conformanceHttp.post(createTestUrl).bodyAsText()
 
         if (response.contains("\"error\"")) {
@@ -236,11 +252,45 @@ class ConformanceInterface(
     /** Get [TestRunInfo] for a test referenced by [testId] */
     suspend fun getTestRunInfo(testId: String): TestRunInfo {
         val response = conformanceHttp.getConformanceState("/api/info/$testId", "Read test status")
-        return response.body<TestRunInfo>().also { haipPlan?.observed(testId, it) }
+        val info = response.body<TestRunInfo>()
+        val plan = haipPlan ?: return info
+        if (plan.observed(testId, info)) {
+            val entries = try {
+                readTestLog(testId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A failed read or JSON decoder may include the raw response in its exception.
+                null
+            }
+            val log = TerminalLog.summarize(testId, entries)
+            plan.collected(log)
+            terminalEntries = testId to if (log.error == null) entries.orEmpty() else emptyList()
+        }
+        return info
+    }
+
+    internal suspend fun recordResult(index: Int, result: TestPlanResult): TestPlanResult {
+        val plan = haipPlan ?: return result
+        if (plan.needsTerminalInfo(result.conformanceTestId)) {
+            // A cancellation (e.g. unsupported request) can occur before a terminal poll.
+            try {
+                getTestRunInfo(result.conformanceTestId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // No validated terminal instance. Keep the original blocker or fail closed.
+            }
+        }
+        terminalEntries = null
+        return plan.recordResult(index, result)
     }
 
     /** Get the full test log for a test referenced by [testId] */
     suspend fun getTestLog(testId: String): List<TestLogEntry> =
+        terminalEntries?.takeIf { it.first == testId }?.second ?: readTestLog(testId)
+
+    private suspend fun readTestLog(testId: String): List<TestLogEntry> =
         conformanceHttp.getConformanceState("/api/log/$testId", "Read test log").body<List<TestLogEntry>>()
 
     /**

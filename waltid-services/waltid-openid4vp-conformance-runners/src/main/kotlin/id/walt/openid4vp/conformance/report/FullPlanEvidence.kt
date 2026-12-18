@@ -113,7 +113,7 @@ internal object FullPlanEvidence {
         val profile = HaipInventory.requirePlan(requestedPlan, variant, plan)
         val instances = ConformanceReportWriter.reportDir(profile.role, reportRoot).resolve("instances")
         Files.createDirectories(instances)
-        return HaipPlan(profile, plan, Files.createDirectory(instances.resolve(plan.id)))
+        return HaipPlan(profile, plan, Files.createDirectory(instances.resolve(plan.id)), reportRoot)
     }
 
     @Serializable
@@ -121,15 +121,26 @@ internal object FullPlanEvidence {
         val testId: String,
         val suiteStatus: String? = null,
         val suiteResult: String? = null,
-    )
+        val terminalLogs: Map<String, TerminalLog> = emptyMap(),
+    ) {
+        fun logError(): String? {
+            if (testId !in terminalLogs) return "Missing terminal suite log"
+            for ((id, log) in terminalLogs) {
+                if (!log.matches(id)) return log.error ?: "Invalid terminal suite log"
+            }
+            return null
+        }
+    }
 
     /** One client owns one active plan. Never retain the suite configuration returned by /api/info. */
     class HaipPlan(
         private val profile: HaipInventory.Profile,
         private val plan: CreateTestPlanResponse,
         private val directory: Path,
+        private val reportRoot: String,
     ) {
         private val indexByTestId = mutableMapOf<String, Int>()
+        private val instances = mutableMapOf<Int, Instance>()
 
         fun created(planId: String?, name: String?, variant: String?, response: CreateTestResponse) {
             check(planId == plan.id && name == response.name) { "Created test does not match the requested plan and module" }
@@ -139,7 +150,8 @@ internal object FullPlanEvidence {
             check(response.id.matches(Regex("[A-Za-z0-9_-]+")) && indexByTestId.putIfAbsent(response.id, index) == null) {
                 "Missing, invalid or repeated suite test ID"
             }
-            Files.writeString(directory.resolve("$index.json"), json.encodeToString(Instance(response.id)))
+            // A transport retry can replace the active ID, but never its predecessor's log.
+            save(index, Instance(response.id, terminalLogs = instances[index]?.terminalLogs.orEmpty()))
         }
 
         fun requireCreated(testId: String, receivedId: String, name: String): Int {
@@ -150,15 +162,60 @@ internal object FullPlanEvidence {
             return index
         }
 
-        fun observed(testId: String, info: TestRunInfo) {
+        /** Validate identity before fetching the log. Repeated terminal polls share one read. */
+        fun observed(testId: String, info: TestRunInfo): Boolean {
             val index = requireCreated(testId, info.id, info.testName)
             check(info.testId == testId && info.planId == plan.id && info.variant == profile.effective(plan.modules[index])) {
                 "Suite test information differs from the created ID, plan or variant at ${plan.id}/$index"
             }
-            if (info.status == "FINISHED" || info.status == "INTERRUPTED") {
-                Files.writeString(directory.resolve("$index.json"),
-                    json.encodeToString(Instance(testId, info.status, info.result)))
+            val previous = instances.getValue(index)
+            check(previous.testId == testId) { "Suite returned an earlier attempt at ${plan.id}/$index" }
+            if (previous.suiteStatus != null) {
+                check(previous.suiteStatus == info.status && previous.suiteResult == info.result) {
+                    "Terminal suite verdict changed at ${plan.id}/$index"
+                }
+                return testId !in previous.terminalLogs
             }
+            if (info.status != "FINISHED" && info.status != "INTERRUPTED") return false
+            save(index, previous.copy(suiteStatus = info.status, suiteResult = info.result))
+            return true
+        }
+
+        fun collected(log: TerminalLog) {
+            val index = indexByTestId.getValue(log.testId)
+            val instance = instances.getValue(index)
+            check(log.testId == instance.testId && instance.suiteStatus != null && log.testId !in instance.terminalLogs)
+            save(index, instance.copy(terminalLogs = instance.terminalLogs + (log.testId to log)))
+        }
+
+        private fun save(index: Int, instance: Instance) {
+            Files.writeString(directory.resolve("$index.json"), json.encodeToString(instance))
+            instances[index] = instance
+        }
+
+        fun needsTerminalInfo(testId: String): Boolean {
+            val index = indexByTestId[testId] ?: return false
+            return instances.getValue(index).suiteStatus == null
+        }
+
+        /** Apply the evidence gate before the runner counts, reports or returns the result. */
+        fun recordResult(index: Int, result: TestPlanResult): TestPlanResult {
+            val id = result.conformanceTestId
+            val terminal = instances[index]?.takeIf { it.testId == id && it.suiteStatus != null }
+            val qualified = when {
+                id == "N/A" || result.skipReason != null -> result
+                terminal == null -> result.copy(blockerReason = result.blockerReason ?: "Missing terminal suite information")
+                result.blockerReason != null -> result.copy(
+                    conformanceStatus = terminal.suiteStatus, conformanceResult = terminal.suiteResult)
+                indexByTestId.any { (attempt, position) -> position == index && attempt !in terminal.terminalLogs } ->
+                    result.copy(blockerReason = "Missing terminal suite log")
+                result.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN) &&
+                    (terminal.suiteStatus != result.conformanceStatus || terminal.suiteResult != result.conformanceResult) ->
+                    result.copy(blockerReason = "Result differs from terminal suite information")
+                else -> result.copy(blockerReason = terminal.logError())
+            }
+            record(plan.id, index, plan.modules[index], qualified, ConformanceExecutionMode.FULL_PLAN, reportRoot)
+            return qualified
         }
     }
 
@@ -200,7 +257,8 @@ internal object FullPlanEvidence {
                 val row = json.decodeFromString<Coverage>(Files.readString(coverage.resolve("$index.json")))
                 val test = json.decodeFromString<Instance>(Files.readString(tests.resolve("$index.json")))
                 val entry = byId[test.testId]
-                check(seen.add(test.testId) && row.testId == test.testId && row.module == module &&
+                check(test.logError() == null && seen.add(test.testId) &&
+                    row.testId == test.testId && row.module == module &&
                     row.status == "executed" && test.suiteStatus == "FINISHED" && test.suiteResult == "PASSED" &&
                     row.suiteStatus == test.suiteStatus && row.suiteResult == test.suiteResult &&
                     entry != null && entry.name == row.resultName && entry.status == "passed" && entry.accepted &&

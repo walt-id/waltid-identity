@@ -3,14 +3,28 @@ package id.walt.openid4vp.conformance.report
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter.Entry
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter.Role
+import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestResponse
+import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
+import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -18,6 +32,8 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -101,8 +117,9 @@ class HaipInventoryTest {
             evidence.created(plan.id, module.testModule, module.variant.toString(),
                 CreateTestResponse(info.id, info.testName, "https://suite.example"))
             evidence.observed(info.id, info)
+            evidence.collected(TerminalLog.summarize(info.id, listOf(TestLogEntry(testId = info.id))))
             val result = TestPlanResult(info.testName, info.id, info.status, info.result)
-            FullPlanEvidence.record(plan.id, index, module, result, full, root.toString())
+            assertEquals(result, evidence.recordResult(index, result))
             Entry(info.testName, "passed", info.result, info.status, info.id, accepted = true, executionMode = full.value)
         }
     }
@@ -225,5 +242,178 @@ class HaipInventoryTest {
         assertNull(FullPlanEvidence.write(server, CreateTestPlanResponse("issuer", "oid4vci-1_0-issuer-haip-test-plan",
             listOf(Module("issuer-case"))), null, empty, root.toString()))
         assertFailsWith<IllegalStateException> { FullPlanEvidence.requireCompleteRole(Role.VP_WALLET, full, root.toString()) }
+    }
+
+    @Test
+    fun missingOrReplacedTerminalLogCannotHideBehindAnAcceptedReport() {
+        val entries = verifier.flatMap { it.run() }
+        val planId = verifier.first().plan.id
+        val path = root.resolve("vp-verifier/instances/$planId/0.json")
+        val row = Json.parseToJsonElement(Files.readString(path)).jsonObject
+        val (id, value) = row.getValue("terminalLogs").jsonObject.entries.single()
+        val log = value.jsonObject
+        for (replacement in listOf(null, JsonObject(log + ("testId" to JsonPrimitive("other"))),
+            JsonObject(log + ("entries" to JsonPrimitive(0))), JsonObject(log + ("conditions" to empty)))) {
+            val changed = if (replacement == null) row - "terminalLogs"
+                else row + ("terminalLogs" to JsonObject(mapOf(id to replacement)))
+            Files.writeString(path, JsonObject(changed).toString())
+            assertFailsWith<IllegalStateException> { finish(Role.VP_VERIFIER, entries) }
+        }
+    }
+
+    private suspend fun Fixture.exercise(
+        status: String = "FINISHED",
+        verdict: String? = "PASSED",
+        logStatus: HttpStatusCode = HttpStatusCode.OK,
+        blocker: String? = null,
+        logBody: (String) -> String,
+    ): Pair<TestPlanResult, TerminalLog> {
+        val dir = Files.createTempDirectory(root, "evidence-")
+        val info = info(0).copy(status = status, result = verdict)
+        val id = info.testId
+        val module = plan.modules.first()
+        val headers = headersOf(HttpHeaders.ContentType, "application/json")
+        var logReads = 0
+        var polls = 0
+        val client = HttpClient(MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/server" -> respond(server.toString(), headers = headers)
+                "/api/plan" -> respond(Json.encodeToString(plan), headers = headers)
+                "/api/runner" -> respond(Json.encodeToString(CreateTestResponse(id, info.testName, "https://suite.example")), headers = headers)
+                "/api/info/$id" -> {
+                    val observed = if (polls++ == 0) info.copy(status = "WAITING", result = null) else info
+                    respond(Json.encodeToString(observed), headers = headers)
+                }
+                "/api/log/$id" -> {
+                    logReads++
+                    respond(logBody(id), logStatus, headers)
+                }
+                else -> error("Unexpected request")
+            }
+        }) { install(ContentNegotiation) { json() } }
+        val result = ConformanceInterface("suite.example", 443, client).use { suite ->
+            val url = suite.createTestPlanUrlWithConfig {
+                append("planName", plan.name)
+                append("variant", selectors.toString())
+            }
+            suite.createTestPlan(url, empty, dir.toString(), full)
+            suite.createTest(suite.buildCreateTestUrl(plan.id, module.testModule, module.variant))
+            val waiting = suite.getTestRunInfo(id)
+            assertEquals(0, logReads)
+            val observed = if (blocker != null) waiting else {
+                suite.waitForTestStatus(id, shouldBeWaiting = false)
+                suite.getTestRunInfo(id).also {
+                    // The wallet response and transport retry checks must never see another test's log.
+                    assertTrue(suite.getTestLog(id).all { entry -> entry.testId == id })
+                }
+            }
+            val result = TestPlanResult(info.testName, id, observed.status, observed.result, blockerReason = blocker)
+            suite.recordResult(0, when (role) {
+                Role.VP_VERIFIER -> result.copy(verifierStatus = VerificationSessionStatus.SUCCESSFUL)
+                Role.VP_WALLET -> result.copy(walletStatus = "PRESENTED", expectedWalletStatus = "PRESENTED")
+                Role.VCI_WALLET -> result.copy(walletStatus = "PASSED")
+                Role.VCI_ISSUER -> error("Issuer has its own evidence policy")
+            })
+        }
+        assertEquals(1, logReads)
+        val instance = Json.parseToJsonElement(Files.readString(dir.resolve("${role.directoryName}/instances/${plan.id}/0.json"))).jsonObject
+        assertEquals(JsonPrimitive(status), instance["suiteStatus"])
+        assertEquals(JsonPrimitive(verdict), instance["suiteResult"])
+        val terminalLog = Json.decodeFromString<TerminalLog>(instance.getValue("terminalLogs").jsonObject.getValue(id).toString())
+        val coverage = Json.parseToJsonElement(Files.readString(dir.resolve("coverage/${plan.id}/0.json"))).jsonObject
+        assertEquals(JsonPrimitive(if (result.blockerReason == null) "executed" else "blocked"), coverage["status"])
+        Files.walk(dir).use { paths ->
+            assertTrue(paths.filter { Files.isRegularFile(it) }.noneMatch { "canary" in Files.readString(it) })
+        }
+        return result to terminalLog
+    }
+
+    @Test
+    fun allRolesRequireTheTerminalLogAndPreserveIntermediateFindingsSeparately() = runTest {
+        for (fixture in fixtures.distinctBy { it.role }) {
+            val (result, log) = fixture.exercise { id -> """[
+                {"testId":"$id","src":"ExpectRedirectUriErrorPage","result":"REVIEW","msg":"canary","upload":"canary"},
+                {"testId":"$id","src":"ExpectRedirectUriErrorPage","result":"REVIEW","img":"canary"},
+                {"testId":"$id","src":"net.openid.conformance.condition.client.DecryptResponse","result":"SUCCESS","claims":{"vp_token":"canary"}},
+                {"testId":"$id","src":"canary","result":"WARNING","_id":"canary"},
+                {"testId":"$id","src":"EnsureHttpStatusCodeIs200","result":"FAILURE","actual":"canary"},
+                {"testId":"$id","src":"canary","result":"canary","requirements":["canary"]}
+            ]""" }
+            assertTrue(result.isAccepted(mode = full))
+            assertTrue(log.matches(result.conformanceTestId))
+            assertEquals(6, log.entries)
+            assertEquals(mapOf("REVIEW" to 2), log.conditions["ExpectRedirectUriErrorPage"])
+            assertEquals(mapOf("SUCCESS" to 1), log.conditions["DecryptResponse"])
+            assertEquals(mapOf("FAILURE" to 1), log.conditions["EnsureHttpStatusCodeIs200"])
+            assertEquals(mapOf("WARNING" to 1, "OTHER" to 1), log.conditions["OTHER"])
+        }
+    }
+
+    @Test
+    fun missingEmptyMixedAndUnreadableLogsBlockTheResultBeforeReporting() = runTest {
+        for (body in listOf("[]", "[{}]", "null", "canary", """[{"testId":"canary"}]""",
+            """[{"testId":"ID"},{"testId":"canary"}]""", """[{"testId":"ID"},{}]""")) {
+            val (result, log) = verifier.first().exercise { id -> body.replace("ID", id) }
+            assertNotNull(log.error)
+            assertEquals(log.error, result.blockerReason)
+            assertFalse(result.isAccepted(mode = full))
+            assertFalse(result.passed)
+            assertEquals("PASSED", result.conformanceResult)
+            assertEquals(VerificationSessionStatus.SUCCESSFUL, result.verifierStatus)
+            assertFailsWith<IllegalStateException> {
+                ConformanceReportWriter.failIfNeededFromTestPlanResults(Role.VP_VERIFIER, listOf(result), mode = full)
+            }
+        }
+        for (fixture in fixtures.distinctBy { it.role }) {
+            val (result, log) = fixture.exercise(logStatus = HttpStatusCode.NotFound) { "canary" }
+            assertEquals("Terminal suite log unavailable", log.error)
+            if (fixture.role == Role.VP_WALLET) assertEquals("PRESENTED", result.walletStatus)
+            if (fixture.role == Role.VCI_WALLET) assertEquals("PASSED", result.walletStatus)
+            assertFalse(result.isAccepted(mode = full))
+        }
+    }
+
+    @Test
+    fun terminalReviewsInterruptionsAndExistingBlockersRemainUnaccepted() = runTest {
+        val fixture = verifier.first()
+        val (review, reviewLog) = fixture.exercise(verdict = "REVIEW") { id -> """[{"testId":"$id","result":"REVIEW"}]""" }
+        assertFalse(review.isAccepted(mode = full))
+        assertNull(review.blockerReason)
+        assertEquals("REVIEW", review.conformanceResult)
+        assertEquals(1, reviewLog.entries)
+        val (failed, _) = fixture.exercise(verdict = "FAILED") { "[]" }
+        assertEquals("FAILED", failed.conformanceResult)
+        assertNotNull(failed.blockerReason)
+        val (interrupted, log) = fixture.exercise("INTERRUPTED", null) { "[]" }
+        assertEquals("INTERRUPTED", interrupted.conformanceStatus)
+        assertNull(interrupted.conformanceResult)
+        assertEquals("Empty terminal suite log", log.error)
+        assertFalse(interrupted.isAccepted(mode = full))
+        val (cancelled, _) = fixture.exercise("INTERRUPTED", null, blocker = "Real evidence required") { "[]" }
+        assertEquals("Real evidence required", cancelled.blockerReason)
+        assertEquals("INTERRUPTED", cancelled.conformanceStatus)
+        assertFalse(cancelled.isAccepted(mode = full))
+    }
+
+    @Test
+    fun aRetryCannotOverwriteAnEarlierTerminalLogOrEraseItsFailure() {
+        val fixture = verifier.first()
+        val info = fixture.info(0)
+        val module = fixture.plan.modules.first()
+        val evidence = fixture.write()
+        val interrupted = info.copy(status = "INTERRUPTED", result = null)
+        val retry = info.copy(testId = "retry", id = "retry")
+        for (attempt in listOf(interrupted, retry)) {
+            evidence.created(info.planId, info.testName, module.variant.toString(),
+                CreateTestResponse(attempt.id, info.testName, "https://suite.example"))
+            assertTrue(evidence.observed(attempt.id, attempt))
+            val entries = if (attempt == retry) listOf(TestLogEntry(testId = retry.id)) else emptyList()
+            evidence.collected(TerminalLog.summarize(attempt.id, entries))
+        }
+        val result = evidence.recordResult(0, TestPlanResult(info.testName, retry.id, "FINISHED", "PASSED"))
+        assertFalse(result.isAccepted(mode = full))
+        val file = root.resolve("vp-verifier/instances/${info.planId}/0.json")
+        val row = Json.parseToJsonElement(Files.readString(file)).jsonObject
+        assertEquals(setOf(info.id, retry.id), row.getValue("terminalLogs").jsonObject.keys)
     }
 }

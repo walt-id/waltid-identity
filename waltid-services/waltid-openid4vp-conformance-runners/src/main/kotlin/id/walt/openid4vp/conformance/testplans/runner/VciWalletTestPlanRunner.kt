@@ -2,9 +2,9 @@ package id.walt.openid4vp.conformance.testplans.runner
 
 import id.walt.openid4vp.conformance.adapter.observedSdkIssuanceOutcome
 import id.walt.openid4vp.conformance.config.ConformanceConfig
-import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.consoleProfileValue
@@ -100,8 +100,7 @@ class VciWalletTestPlanRunner(
                 val result = (if (skip != null) TestPlanResult(
                     conformanceTestId = "N/A", conformanceResult = "SKIPPED", walletStatus = "SKIPPED", skipReason = skip,
                 ) else runModule(testPlanId, module)).copy(testName = "${testPlan.producerId}/${module.testModule}")
-                FullPlanEvidence.record(testPlanId, index, module, result, reportRoot = reportRoot)
-                results.add(result)
+                results.add(conformance.recordResult(index, result))
                 println("   Status: ${result.conformanceResult.consoleOutcome()}")
                 println()
             }
@@ -155,7 +154,7 @@ class VciWalletTestPlanRunner(
             append("variant", variantJson)
         }
 
-        return conformance.createTestPlan(url, testPlan.configuration)
+        return conformance.createTestPlan(url, testPlan.configuration, reportRoot)
     }
 
     private suspend fun runModule(
@@ -366,20 +365,22 @@ class VciWalletTestPlanRunner(
         println(" Results")
         println("═".repeat(80))
 
-        val passed = results.count { it.conformanceResult == "PASSED" }
+        val full = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
+        val passed = results.count { if (full) it.isAccepted() else it.conformanceResult == "PASSED" }
         val failed = results.count { it.conformanceResult == "FAILED" }
         val errors = results.count { it.conformanceResult == "ERROR" }
         val timeouts = results.count { it.conformanceResult == "TIMEOUT" }
 
         println("  Total: ${results.size}")
         println("  Passed: $passed")
+        if (full) println("  Blocked: ${results.count { it.blockerReason != null }}")
         if (failed > 0) println("  Failed: $failed")
         if (errors > 0) println("  Errors: $errors")
         if (timeouts > 0) println("  Timeouts: $timeouts")
         println()
 
         results.forEachIndexed { i, result ->
-            val icon = when (result.conformanceResult) {
+            val icon = if (full && !result.isAccepted()) "✗" else when (result.conformanceResult) {
                 "PASSED" -> "✓"
                 "FAILED" -> "✗"
                 "ERROR" -> "!"

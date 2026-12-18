@@ -139,6 +139,13 @@ The summary counts final module verdicts. Individual test logs
 can contain warning or review entries even when the summary has zero final
 `WARNING` or `REVIEW` verdicts.
 
+Each terminal instance requires a nonempty `/api/log/<test-id>` response.
+Every entry must identify that same test. Missing, unreadable or mixed logs
+block qualification even when the suite reports `PASSED`. The instance record
+keeps `terminalLogs` by attempt ID with counts by condition and severity.
+Unknown names and severities count under `OTHER`. The report excludes raw log
+messages, images, request data and response contents.
+
 Old hardcoded VP exclusions are not inherited. Verifier status checks retain
 signature validation; revoked-credential rejection counts as revocation coverage
 only when the status policy evaluates the revoked value. Unrelated signer or parsing

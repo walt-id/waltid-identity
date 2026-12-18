@@ -6,7 +6,6 @@ import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.ConformanceVerifierPolicies
-import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
 import id.walt.openid4vp.conformance.testplans.http.Verifier2Interface
@@ -89,7 +88,7 @@ class TestPlanRunner(
                     errorMessage = error.message,
                     expected = expectationFor(module.testModule),
                 )
-            }.also { FullPlanEvidence.record(testPlanId, index, module, it) }
+            }.let { conformance.recordResult(index, it) }
         }
     }
 

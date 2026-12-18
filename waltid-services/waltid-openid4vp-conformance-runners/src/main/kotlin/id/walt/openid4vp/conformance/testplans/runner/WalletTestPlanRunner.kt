@@ -3,7 +3,6 @@ package id.walt.openid4vp.conformance.testplans.runner
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
-import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
@@ -113,8 +112,7 @@ class WalletTestPlanRunner(
                 val qualified = if (testPlan.axisValues["response_mode"] == "dc_api.jwt") result.copy(
                     testName = "${testPlan.producerId}/${module.testModule}/${module.variant.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value.jsonPrimitive.content}" }}",
                 ) else result
-                FullPlanEvidence.record(testPlanId, index, module, qualified, reportRoot = reportRoot)
-                results.add(qualified)
+                results.add(conformance.recordResult(index, qualified))
 
                 println("   Result: ${result.walletStatus.consoleOutcome()}")
                 println()
@@ -167,7 +165,7 @@ class WalletTestPlanRunner(
         // POST /api/plan takes the test configuration as the raw request body (TestPlanApi
         // .createTestPlan(@RequestBody JsonObject config)). Wrapping it in another object makes the
         // suite store an empty configuration and every module then fails on missing config fields.
-        return conformance.createTestPlan(createTestPlanUrl, testPlan.configuration)
+        return conformance.createTestPlan(createTestPlanUrl, testPlan.configuration, reportRoot)
     }
 
     /**
