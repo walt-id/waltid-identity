@@ -82,6 +82,7 @@ dependencies {
     testImplementation(identityLibs.kotlinx.coroutines.test)
     testImplementation(identityLibs.ktor.client.mock)
     testImplementation(identityLibs.bouncycastle.pkix)
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     implementation(project(":waltid-libraries:protocols:waltid-openid4vp-wallet"))
     implementation(project(":waltid-libraries:credentials:waltid-holder-policies"))
 
@@ -107,6 +108,11 @@ dependencies {
     api(project(":waltid-libraries:protocols:waltid-openid4vci"))
     api(project(":waltid-libraries:protocols:waltid-openid4vp-verifier-openapi"))
     implementation(project(":waltid-libraries:web:waltid-ktor-notifications"))
+}
+
+// Reuse the verifier's ephemeral mDL issuer and loopback status-list fixtures.
+sourceSets.test {
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
 }
 
 application {

@@ -34,11 +34,15 @@ class VerifierVariantMatrixTest {
 
     @Test
     fun `full plan status policy retains signature checking and exposes unsupported identifier lists`() {
-        assertEquals(listOf("signature", "credential-status"),
-            ConformanceVerifierPolicies.fullPlan()
-                .vc_policies!!.policies.map { it.id })
-        assertEquals(null, ConformanceVerifierPolicies.fullPlan().vp_policies,
-            "Full plans must inherit the service presentation policies")
+        for (variant in VerifierVariantMatrix.all()) {
+            val policies = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
+                executionMode = ConformanceExecutionMode.FULL_PLAN).config.verificationSessionSetup.core.policies
+            val expected = if (variant.isHaip && variant.isMdoc) {
+                listOf("signature", "x509-trust", "credential-status")
+            } else listOf("signature", "credential-status")
+            assertEquals(expected, policies.vc_policies!!.policies.map { it.id }, variant.id)
+            assertEquals(null, policies.vp_policies, "Full plans must inherit the service presentation policies")
+        }
         assertTrue(ConformanceVerifierPolicies.unsupportedModuleReason(
             "oid4vp-1final-verifier-present-credential-on-identifier-list")!!.contains("not implemented"))
         assertEquals(null, ConformanceVerifierPolicies.unsupportedModuleReason(

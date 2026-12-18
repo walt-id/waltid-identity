@@ -118,8 +118,9 @@ class Oid4vpVerifierVariantPlan(
         verificationSessionSetup = CrossDeviceFlowSetup(
             core = GeneralFlowConfig(
                 dcqlQuery = Json.decodeFromString(dcqlQuery),
-                policies = if (executionMode == ConformanceExecutionMode.FULL_PLAN) ConformanceVerifierPolicies.fullPlan()
-                else DefinedVerificationPolicies(),
+                policies = if (executionMode == ConformanceExecutionMode.FULL_PLAN) {
+                    ConformanceVerifierPolicies.fullPlan(variant)
+                } else DefinedVerificationPolicies(),
 
                 signedRequest = variant.signedRequest,
                 encryptedResponse = variant.encryptedResponse,

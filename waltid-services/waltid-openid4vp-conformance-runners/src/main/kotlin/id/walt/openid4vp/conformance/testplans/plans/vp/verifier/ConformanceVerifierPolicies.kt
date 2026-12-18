@@ -1,11 +1,12 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.verifier
 
 import id.walt.policies2.vc.CredentialPolicyResult
-import id.walt.verifier2.data.Verification2Session
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.verifier2.data.Verification2Session
 
 /**
  * VP policy configuration for OpenID4VP verifier conformance runs.
@@ -29,12 +30,20 @@ object ConformanceVerifierPolicies {
                 "a generic unsupported-status rejection cannot establish identifier-list checking"
         } else null
 
-    fun fullPlan(): Verification2Session.DefinedVerificationPolicies =
+    // TestKeysAndCerts.IACA_ROOT_CERT_PEM served at /mdoc-iaca-root.pem by the 5.3.4 suite.
+    // Its mDL and status list carry separate leaf certificates issued by this same IACA.
+    private val suiteMdlTrust by lazy {
+        val pem = checkNotNull(javaClass.getResource("/haip/mdoc-iaca-root-5.3.4.pem")).readText()
+        X509TrustPolicy(trustRoots = listOf(pem))
+    }
+
+    fun fullPlan(variant: VerifierVariant): Verification2Session.DefinedVerificationPolicies =
         Verification2Session.DefinedVerificationPolicies(
             // Explicit VC policies replace the verifier's signature-only default, so retain it.
-            vc_policies = VCPolicyList(listOf(
-                CredentialSignaturePolicy(),
-                StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
-            )),
+            vc_policies = VCPolicyList(buildList {
+                add(CredentialSignaturePolicy())
+                if (variant.isHaip && variant.isMdoc) add(suiteMdlTrust)
+                add(StatusPolicy(IETFStatusPolicyAttribute(value = 0u)))
+            }),
         )
 }
