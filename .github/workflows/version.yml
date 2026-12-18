@@ -49,4 +49,8 @@ jobs:
             echo "::error::Use the dedicated mobile-wallet-release.yml workflow for numbered mobile alphas."
             exit 1
           fi
+          if [[ "$VERSION" == stable || "$VERSION" == latest ]]; then
+            echo "::error::Use a release version instead of an image alias."
+            exit 1
+          fi
           echo "release_version=$VERSION" >> "$GITHUB_OUTPUT"

@@ -2,7 +2,11 @@
 
 Use the [dedicated manual workflow](../../.github/workflows/mobile-wallet-release.yml) on the default branch. The workflow revision and the full reviewed Identity source SHA are separate inputs to the release record. Choose a new numbered alpha. [Alpha01](https://github.com/walt-id/waltid-identity/tree/mobile-wallet/1.4.0-alpha01) is already public.
 
-Stack Stage and Promote share the [version check](../../.github/workflows/version.yml). Both reject numbered alphas, including a leading `v`. Before enabling mobile releases, backport the check to each supported maintenance line and verify that its release entry points reject `1.4.0-alpha02` and accept a normal patch from the correct branch. A branch with a pinned external version workflow needs the guarded revision too.
+Stack Stage and Promote share the [version check](../../.github/workflows/version.yml). After stripping an optional leading `v`, both reject numbered mobile alphas and the image aliases `stable` and `latest`. Stage tags images with the supplied version, so accepting an alias could replace a public image before Promote verifies it.
+
+Before enabling mobile releases, link the [merged 1.3.x backport](https://github.com/walt-id/waltid-identity/pull/2699) in the cutover record and note that the 1.1.x and 1.2.x backports are deferred.
+
+If either older line needs a patch, backport the version check and [SDK docs safeguards](#preserve-published-api-references) before running Stage or Promote on that line. Update any pinned version workflow too. Verify that both entry points reject reserved versions and accept a normal patch from the correct branch.
 
 ## Configure release access once
 

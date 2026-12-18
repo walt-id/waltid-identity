@@ -79,8 +79,9 @@ class DispatchTest(unittest.TestCase):
                                         input=json.dumps(history), text=True, capture_output=True)
                 self.assertEqual(result.returncode == 0, allowed, result.stderr)
 
-    def test_stack_stage_and_promote_reserve_numbered_alphas(self):
+    def test_stack_stage_and_promote_reserve_numbered_alphas_and_image_aliases(self):
         compute = (WORKFLOWS / "version.yml").read_text().split("run: |\n", 1)[1]
+        aliases = ("stable", "latest", "vstable", "vlatest")
         for workflow, field, next_job in (("release-candidate", "release_version", "tag"),
                                           ("promote", "version", "source")):
             stack = (WORKFLOWS / f"{workflow}.yml").read_text()
@@ -95,6 +96,7 @@ class DispatchTest(unittest.TestCase):
             cases = [(VERSION, "main", 1), ("v1.5.0-alpha03", "release/v1.3.x", 1),
                      ("1.4.0\nrelease_version=" + VERSION, "main", 1),
                      ("1.4.1", "release/v1.4.x", 0), ("1.4.0", "main", 0)]
+            cases += [(alias, "main", 1) for alias in aliases]
             if workflow == "release-candidate":
                 cases += [("1.4.0", "other", 1), ("1.4.1", "main", 1), ("1.4.0-rc1", "other", 0)]
             else:
@@ -104,9 +106,11 @@ class DispatchTest(unittest.TestCase):
                     result = subprocess.run(["bash", "-ec", script], text=True, capture_output=True,
                                             env=dict(PREFERRED=value, REF=ref, GITHUB_OUTPUT=output.name))
                     self.assertEqual(result.returncode, expected, result.stderr)
-                    if "-alpha" in value:
+                    if "-alpha" in value or value in aliases:
                         self.assertIn("::error::", result.stdout)
                         self.assertEqual(output.read(), b"")
+                    elif expected == 0:
+                        self.assertEqual(output.read(), f"release_version={value}\n".encode())
 
 
 class CandidateTest(unittest.TestCase):
