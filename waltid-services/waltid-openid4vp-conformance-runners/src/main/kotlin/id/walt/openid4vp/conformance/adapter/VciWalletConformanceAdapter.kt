@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.adapter
 
 import id.walt.openid4vp.conformance.config.ConformanceConfig
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.keys.ClientAttestationTestAuthority
 import io.ktor.client.*
 import io.ktor.client.request.*
@@ -21,6 +22,7 @@ import id.walt.wallet2.handlers.WalletIssuanceAuthorizationCallback
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletCredentialSelection
 import id.walt.wallet2.handlers.CredentialHolderBinding
+import id.waltid.openid4vci.wallet.authorization.AuthorizationResponseParser
 import id.waltid.openid4vci.wallet.metadata.AuthorizationServerIssuerMismatchException
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
@@ -40,7 +42,7 @@ import kotlinx.coroutines.CancellationException
  * 3. For pre-auth: directly calls wallet-api2 `/receive` endpoint
  * 4. For auth code: initiates OAuth flow via `/receive/authorization-url`
  * 5. The runner follows the suite's authorization redirects
- * 6. Callback at `/callback` completes token exchange and credential fetch
+ * 6. Validate the complete redirect to `/callback` before wallet token exchange and credential fetch
  *
  * ## Endpoints
  *
@@ -95,16 +97,6 @@ class VciWalletConformanceAdapter(
     private var server: EmbeddedServer<*, *>? = null
     private var controlServer: EmbeddedServer<*, *>? = null
     private var httpClient: HttpClient? = null
-
-    /**
-     * Authorization codes captured at [getRedirectUri], keyed by the `state` that produced them.
-     *
-     * The authorization leg is driven by simply GETting the authorization URL with a redirect-following
-     * client: the authorization server's redirect lands back on this adapter's own callback, which
-     * records the code here. That is the real redirect path a browser would take, and it avoids
-     * needing a second HTTP client configured without redirect following.
-     */
-    private val authorizationCodesByState = mutableMapOf<String, String>()
 
     /** Get the credential offer endpoint URL for conformance suite configuration */
     fun getCredentialOfferEndpoint(): String = "http://127.0.0.1:$adapterPort/credential-offer"
@@ -167,7 +159,6 @@ class VciWalletConformanceAdapter(
             controlServer = null
         }
         httpClient = null
-        authorizationCodesByState.clear()
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -300,7 +291,7 @@ class VciWalletConformanceAdapter(
                 stage = "follow authorization"
                 val callback = followAuthorizationRedirect(client, authorization.url)
                 stage = "continue authorization"
-                val initial = service.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback))
+                val initial = service.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback.toString()))
                 stage = "finish issuance"
                 val outcome = completeSessionIssuance(initial, deferredTimeoutMillis) { id -> service.resumeDeferred(id) }
                 val requestedCount = if (batch) batchHolderKeyIds.size * session.offer.credentials.size else 1
@@ -321,50 +312,38 @@ class VciWalletConformanceAdapter(
         }
     }
 
-    private suspend fun followAuthorizationRedirect(client: HttpClient, authorizationUrl: String): String {
-        var current = authorizationUrl
-        repeat(MAX_AUTHORIZATION_REDIRECTS) {
-            val response = client.get(current)
-            val location = response.headers[HttpHeaders.Location]
-                ?: error("Authorization endpoint answered ${response.status} without a redirect")
-            val target = resolveAuthorizationRedirect(current, location)
-            if ("${target.protocol.name}://${target.host}:${target.port}${target.encodedPath}" == getRedirectUri()) {
-                // Preserve the entire callback, including state and iss, for SDK validation.
-                return target.toString()
+    /** Keep the raw callback intact and never follow a code to another server or path. */
+    private suspend fun followAuthorizationRedirect(client: HttpClient, authorizationUrl: String): URI {
+        val start = URI(authorizationUrl)
+        var current = start
+        client.config { followRedirects = false }.use { browser ->
+            repeat(MAX_AUTHORIZATION_REDIRECTS) {
+                val response = browser.get(current.toString())
+                require(response.status.value in setOf(301, 302, 303, 307, 308))
+                val location = response.headers.getAll(HttpHeaders.Location)?.singleOrNull()
+                    ?: error("Expected one authorization redirect")
+                val target = resolveAuthorizationRedirect(current.toString(), location)
+                if (target.toString().substringBefore('?') == getRedirectUri()) return target
+
+                // Only same-origin browser steps may precede the registered callback.
+                require(target.scheme == start.scheme && target.rawAuthority == start.rawAuthority)
+                require(target.rawFragment == null && Url(target.toString()).parameters.names().none {
+                    it in setOf("code", "iss", "error", "error_description", "error_uri")
+                })
+                current = target
             }
-            current = target.toString()
         }
         error("Authorization exceeded redirect budget")
     }
 
-    /**
-     * Redirect target of the authorization request.
-     *
-     * Only records the code against its `state`; the exchange itself is Wallet2's job via
-     * `POST /credentials/receive/authorized`. Nothing renders a page here because no human is
-     * involved - the caller that GET the authorization URL is the one following this redirect.
-     */
+    /** A public browser visit acknowledges delivery only. The driver validates its own redirect. */
     private suspend fun handleAuthCallback(call: ApplicationCall) {
-        val code = call.request.queryParameters["code"]
-        val state = call.request.queryParameters["state"]
-        val error = call.request.queryParameters["error"]
-
-        println("[VCI Adapter] Auth callback received, error=${error != null}")
-
-        when {
-            error != null -> {
-                val description = call.request.queryParameters["error_description"]
-                call.respondText("Authorization error: $error - $description", status = HttpStatusCode.BadRequest)
-            }
-
-            code == null || state == null ->
-                call.respondText("Missing code or state", status = HttpStatusCode.BadRequest)
-
-            else -> {
-                authorizationCodesByState[state] = code
-                call.respondText("Authorization code received")
-            }
+        println("[VCI Adapter] Auth callback received")
+        val parameters = call.request.queryParameters
+        if ("error" in parameters || listOf("code", "state").any { parameters.getAll(it)?.singleOrNull().isNullOrBlank() }) {
+            return call.respondText("Invalid authorization callback", status = HttpStatusCode.BadRequest)
         }
+        call.respondText("Authorization code received")
     }
 
     /**
@@ -403,17 +382,8 @@ class VciWalletConformanceAdapter(
     // ─────────────────────────────────────────────────────────────────────────────
 
     /**
-     * Completes the authorization-code grant by delegating every protocol step to Wallet2.
-     *
-     * The adapter drives only the browser leg the suite expects a user to perform: it asks the wallet
-     * for an authorization URL, GETs it so the authorization server's redirect lands on
-     * [handleAuthCallback], then hands the captured code back. Discovery, PKCE, the token exchange,
-     * proof of possession and credential storage all happen inside the wallet - mirroring how the
-     * pre-authorized grant delegates to `POST /credentials/receive`.
-     *
-     * This replaces per-field orchestration in the adapter that had drifted out of sync with the
-     * wallet's DTOs (it read `tokenEndpoint`/`cNonce` fields that no longer exist and omitted
-     * required ones), and which therefore never completed a single flow.
+     * The stateless REST endpoints accept a code alone. Bind the browser response to this
+     * invocation's authorization request using the same parser as WalletIssuanceSessionService.
      */
     private suspend fun claimCredentialAuthCode(client: HttpClient, offer: String, requestBatch: Boolean = batchHolderKeyIds.isNotEmpty()): ClaimResult {
         if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult(false, "Batch requires two configured holder keys")
@@ -429,11 +399,26 @@ class VciWalletConformanceAdapter(
             return ClaimResult(false, "resolve-offer ${resolveResponse.status}: ${resolveResponse.bodyAsText()}")
         }
         val resolved = Json.parseToJsonElement(resolveResponse.bodyAsText()).jsonObject
-        val credentialIssuer = resolved["credentialIssuer"]?.jsonPrimitive?.content
+        val credentialIssuer = resolved.nonBlankString("credentialIssuer")
             ?: return ClaimResult(false, "resolve-offer returned no credentialIssuer")
-        val credentialEndpoint = resolved["credentialEndpoint"]?.jsonPrimitive?.content
+        val credentialEndpoint = resolved.nonBlankString("credentialEndpoint")
             ?: return ClaimResult(false, "resolve-offer returned no credentialEndpoint")
         val nonceEndpoint = resolved["nonceEndpoint"]?.jsonPrimitive?.contentOrNull
+
+        // The REST summary omits the AS issuer and its iss policy. Use Wallet2's discovery
+        // and server selection before PAR, including when a separate AS is declared.
+        val server = try {
+            val resolver = IssuerMetadataResolver(client)
+            val issuer = resolver.resolveCredentialIssuerMetadata(credentialIssuer).metadata
+            require(issuer.credentialEndpoint == credentialEndpoint)
+            resolver.resolveAuthorizationServerMetadataWithFallback(issuer).also {
+                require(it.tokenEndpoint != null && it.tokenEndpoint == resolved.nonBlankString("tokenEndpoint"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return ClaimResult(false, "Cannot verify authorization server metadata")
+        }
 
         // 2. Authorization URL, PKCE verifier and state.
         val batchSuffix = if (batchHolderKeyIds.isEmpty()) "" else "/batch"
@@ -456,21 +441,38 @@ class VciWalletConformanceAdapter(
             return ClaimResult(false, "authorization-url ${authUrlResponse.status}: ${authUrlResponse.bodyAsText()}")
         }
         val authorization = Json.parseToJsonElement(authUrlResponse.bodyAsText()).jsonObject
-        val authorizationUrl = authorization["authorizationUrl"]?.jsonPrimitive?.content
+        val authorizationUrl = authorization.nonBlankString("authorizationUrl")
             ?: return ClaimResult(false, "authorization-url returned no authorizationUrl")
-        val state = authorization["state"]?.jsonPrimitive?.content
+        val state = authorization.nonBlankString("state")
             ?: return ClaimResult(false, "authorization-url returned no state")
+        if (authorization.nonBlankString("credentialIssuerBaseUrl") != credentialIssuer ||
+            authorizationUrl.substringBefore('?') != server.authorizationEndpoint?.substringBefore('?')) {
+            return ClaimResult(false, "Authorization request does not match the resolved issuer")
+        }
         val codeVerifier = authorization["codeVerifier"]?.jsonPrimitive?.contentOrNull
         val configurationIds = if (batchHolderKeyIds.isEmpty() || useScope) {
             listOf(authorization["credentialConfigurationId"]?.jsonPrimitive?.content
                 ?: return ClaimResult(false, "authorization-url returned no credentialConfigurationId"))
         } else authorization.getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content }
 
-        // 3. The browser leg, followed by hand. Ktor's HttpRedirect refuses to follow an HTTPS ->
-        // HTTP downgrade, and the authorization server is HTTPS while this adapter's redirect URI is
-        // plain HTTP on loopback, so an automatic follow silently stops at the 303.
+        // 3. Validate before any redemption or polling, including the batch path.
         println("[VCI Adapter] Following authorization request")
-        val code = followAuthorization(client, authorizationUrl).getOrElse { return ClaimResult(false, it.message ?: "authorization failed") }
+        val code = try {
+            val callback = followAuthorizationRedirect(client, authorizationUrl)
+            val parsed = AuthorizationResponseParser.parseAuthorizationResponse(
+                redirectUri = callback.authorizationResponseUri(),
+                expectedState = state,
+                expectedRedirectUri = getRedirectUri(),
+                expectedIssuer = server.issuer,
+                requireIssuer = server.authorizationResponseIssParameterSupported == true,
+            )
+            require(parsed.code.isNotBlank() && parsed.code.all { it in ' '..'~' })
+            parsed.code
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return ClaimResult(false, "Invalid authorization callback")
+        }
 
         // 4. Everything after the redirect is the wallet's job.
         val url = "$walletApiUrl/wallet/$walletId/credentials/receive/authorized$batchSuffix"
@@ -502,53 +504,30 @@ class VciWalletConformanceAdapter(
             if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
     }
 
+    private fun JsonObject.nonBlankString(field: String): String? =
+        (get(field) as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+
     /**
-     * Walks the authorization server's redirect chain until it lands on [getRedirectUri], returning
-     * the authorization code from that final query.
-     *
-     * Done by hand rather than by letting the HTTP client follow: the authorization server is HTTPS
-     * and this adapter's redirect URI is plain HTTP on loopback, and Ktor's `HttpRedirect` refuses
-     * HTTPS -> HTTP downgrades, so an automatic follow stops at the redirect without reporting why.
-     *
-     * A chain longer than [MAX_AUTHORIZATION_REDIRECTS] means the server wants interaction this
-     * adapter cannot supply, which is reported rather than looped on.
+     * The SDK parser treats extensions as registered redirect parameters. After matching
+     * the exact raw target, ignore unrelated CI extensions only. Check the original fields
+     * before URL parsing can drop a valueless parameter or merge duplicate encoded names.
      */
-    private suspend fun followAuthorization(client: HttpClient, authorizationUrl: String): Result<String> {
-        var current = authorizationUrl
-
-        repeat(MAX_AUTHORIZATION_REDIRECTS) {
-            val response = client.get(current)
-            val location = response.headers[HttpHeaders.Location]
-                ?: return Result.failure(
-                    IllegalStateException(
-                        "authorization endpoint answered ${response.status} without a Location: " +
-                                response.bodyAsText().take(300),
-                    )
-                )
-
-            val target = resolveAuthorizationRedirect(current, location)
-            if ("${target.protocol.name}://${target.host}:${target.port}${target.encodedPath}" == getRedirectUri()) {
-                target.parameters["error"]?.let { error ->
-                    return Result.failure(
-                        IllegalStateException(
-                            "authorization failed: $error ${target.parameters["error_description"].orEmpty()}",
-                        )
-                    )
-                }
-                return target.parameters["code"]
-                    ?.let { Result.success(it) }
-                    ?: Result.failure(IllegalStateException("redirect to $location carried no code"))
+    private fun URI.authorizationResponseUri(): String {
+        require(rawFragment == null)
+        val seen = mutableSetOf<String>()
+        val fields = requireNotNull(rawQuery).split('&')
+        val response = fields.filter { field ->
+            require(field.indexOf('=') > 0)
+            val name = field.substringBefore('=').decodeURLQueryComponent()
+            require(seen.add(name))
+            when (name) {
+                "code", "state", "iss", "error" -> true
+                "error_description", "error_uri" -> error("Authorization error")
+                else -> ConformanceExecutionMode.current != ConformanceExecutionMode.CI
             }
-
-            println("[VCI Adapter] Following authorization redirect")
-            current = target.toString()
         }
-
-        return Result.failure(
-            IllegalStateException(
-                "authorization did not reach ${getRedirectUri()} within $MAX_AUTHORIZATION_REDIRECTS redirects",
-            )
-        )
+        return if (response.size == fields.size) toString()
+        else toString().substringBefore('?') + "?" + response.joinToString("&")
     }
 
     private suspend fun claimCredentialPreAuth(client: HttpClient, offer: String, requestBatch: Boolean = batchHolderKeyIds.isNotEmpty()): ClaimResult {
@@ -845,8 +824,8 @@ class VciWalletConformanceAdapter(
 }
 
 /** Resolve one browser redirect without carrying parameters from the preceding request. */
-internal fun resolveAuthorizationRedirect(current: String, location: String): Url =
-    Url(URI(current).resolve(location).toString())
+internal fun resolveAuthorizationRedirect(current: String, location: String): URI =
+    URI(current).resolve(location)
 
 /** Finish only this SDK transition's deferred handles, respecting each returned interval. */
 internal suspend fun completeSessionIssuance(

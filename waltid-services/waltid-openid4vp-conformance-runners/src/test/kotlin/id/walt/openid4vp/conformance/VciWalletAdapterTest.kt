@@ -249,7 +249,7 @@ class VciWalletAdapterTest {
         val callback = "http://127.0.0.1:7007/callback?code=test-code&state=expected&iss=https%3A%2F%2Fissuer.example"
         val resolved = resolveAuthorizationRedirect(
             "https://issuer.example/authorize?client_id=wallet&request_uri=urn%3Atest", callback)
-        assertEquals(setOf("code", "state", "iss"), resolved.parameters.names())
+        assertEquals(setOf("code", "state", "iss"), Url(resolved.toString()).parameters.names())
         assertEquals("https://issuer.example/callback?code=x", resolveAuthorizationRedirect(
             "https://issuer.example/authorize?request_uri=old", "/callback?code=x").toString())
         assertEquals("test-code", AuthorizationResponseParser.parseAuthorizationResponse(
