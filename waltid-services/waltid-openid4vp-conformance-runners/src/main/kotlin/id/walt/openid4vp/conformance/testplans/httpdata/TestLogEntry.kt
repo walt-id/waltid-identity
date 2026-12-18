@@ -23,6 +23,9 @@ data class TestLogEntry(
     val upload: String? = null,
     /** The uploaded image, once a placeholder has been filled. */
     val img: String? = null,
+    /** The suite retires unused prompts when a protocol response completes the test. */
+    @SerialName("image_no_longer_required")
+    val imageNoLongerRequired: Boolean = false,
     /**
      * Value the suite compared, when this entry is a check.
      *
@@ -47,5 +50,5 @@ data class TestLogEntry(
     val claims: JsonElement? = null,
 ) {
     /** An image placeholder that is still waiting to be filled. */
-    val isPendingUpload: Boolean get() = upload != null && img == null
+    val isPendingUpload: Boolean get() = upload != null && img == null && !imageNoLongerRequired
 }

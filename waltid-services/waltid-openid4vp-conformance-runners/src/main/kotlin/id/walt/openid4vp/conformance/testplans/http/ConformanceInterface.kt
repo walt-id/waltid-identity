@@ -267,23 +267,42 @@ class ConformanceInterface(
      * whether the VP Token was accepted. Supplying the evidence is what lets the test finish (with
      * result `REVIEW`); without it an otherwise perfect run just times out.
      *
-     * The evidence is necessarily synthetic in an automated run - there is no verifier UI to
+     * The evidence is synthetic in ordinary CI - there is no verifier UI to
      * capture. The conformance suite's own CI automation does the same thing: it screenshots the
      * suite-served `verification-evidence` page, which is itself labelled "Automated stand-in for
-     * the verifier's verification-result screenshot". Certification runs still require a human to
-     * upload a real screenshot.
+     * the verifier's verification-result screenshot". Full-plan runs never upload images here.
+     * A persistent request for real evidence blocks the run.
      */
     suspend fun fulfillPendingImagePlaceholders(testId: String): Int {
-        val pending = getTestLog(testId).filter { it.isPendingUpload }
-        if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN && pending.isNotEmpty()) {
-            val observed = getTestRunInfo(testId)
-            throw ConformanceEvidenceRequired(testId, observed.status, observed.result)
+        if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN) {
+            checkPendingImagePlaceholders(testId)
+            return 0
         }
+        val pending = getTestLog(testId).filter { it.isPendingUpload }
         return pending.onEach { entry ->
                 println("Filling image placeholder for test ${testId.consoleId()}")
                 uploadImagePlaceholder(testId, entry.upload!!, AUTOMATED_EVIDENCE_IMAGE)
             }
             .size
+    }
+
+    private suspend fun checkPendingImagePlaceholders(testId: String): TestRunInfo? {
+        val pending = getTestLog(testId).filter { it.isPendingUpload }.map { it.upload }.toSet()
+        if (pending.isEmpty()) return null
+
+        // A wallet error can complete the test while a screenshot is still offered as an
+        // alternative. Give the suite one polling interval to process that response.
+        delay(1.seconds)
+        val observed = getTestRunInfo(testId)
+        if (observed.status != "WAITING") return observed
+
+        // Only the same outstanding prompt can block. Completion can race the log read too.
+        val stillPending = getTestLog(testId).any { it.isPendingUpload && it.upload in pending }
+        val latest = getTestRunInfo(testId)
+        if (stillPending && latest.status == "WAITING") {
+            throw ConformanceEvidenceRequired(testId, latest.status, latest.result)
+        }
+        return latest
     }
 
     /**
@@ -312,8 +331,8 @@ class ConformanceInterface(
      * - [shouldBeWaiting] = true: wait until test is in "waiting" state
      * - [shouldBeWaiting] = false: wait until test reaches FINISHED or INTERRUPTED
      *
-     * With [fulfillImagePlaceholders] set, any outstanding screenshot placeholder is filled while
-     * waiting - otherwise a module that ends in manual review would never leave "waiting".
+     * With [fulfillImagePlaceholders] set, CI fills outstanding placeholders while full-plan
+     * runs check whether the suite still requires real evidence.
      * See [fulfillPendingImagePlaceholders].
      */
     suspend fun waitForTestStatus(
@@ -321,6 +340,14 @@ class ConformanceInterface(
         shouldBeWaiting: Boolean,
         fulfillImagePlaceholders: Boolean = false,
         maxAttempts: Int = DEFAULT_WAIT_ATTEMPTS,
+    ) = waitForTestStatus(testId, shouldBeWaiting, fulfillImagePlaceholders, maxAttempts, ConformanceExecutionMode.current)
+
+    internal suspend fun waitForTestStatus(
+        testId: String,
+        shouldBeWaiting: Boolean,
+        fulfillImagePlaceholders: Boolean,
+        maxAttempts: Int,
+        mode: ConformanceExecutionMode,
     ) {
         var counter = 0
         // Give conformance suite time to initialize the test
@@ -349,12 +376,18 @@ class ConformanceInterface(
                     break
                 }
                 if (fulfillImagePlaceholders && testRunInfo.status == "WAITING") {
-                    fulfillPendingImagePlaceholders(testId)
+                    if (mode == ConformanceExecutionMode.FULL_PLAN) {
+                        if (checkPendingImagePlaceholders(testId)?.status in TERMINAL_STATUSES) break
+                    } else {
+                        fulfillPendingImagePlaceholders(testId)
+                    }
                 }
             }
 
 
             if (counter > maxAttempts) {
+                val latest = getTestRunInfo(testId)
+                if (!shouldBeWaiting && latest.status in TERMINAL_STATUSES) break
                 // Name the transition that did not happen. Reporting "not ready for presentation" for
                 // both directions blamed the wrong half of the flow for every module that had already
                 // been presented to and was only waiting for the suite to reach a verdict.
@@ -365,7 +398,7 @@ class ConformanceInterface(
                 }
                 throw IllegalStateException(
                     "Waited for ${counter - 1} tries, but test $testId did not $awaited " +
-                            "(last status: ${getTestRunInfo(testId).status})"
+                            "(last status: ${latest.status})"
                 )
             }
 
