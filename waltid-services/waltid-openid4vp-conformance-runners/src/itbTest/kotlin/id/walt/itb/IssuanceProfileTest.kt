@@ -2,14 +2,15 @@ package id.walt.itb
 
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
+import id.walt.wallet2.handlers.GenerateAuthorizationUrlRequest
 import id.walt.wallet2.handlers.WalletIssuanceHandler
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.*
-import io.ktor.http.content.TextContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -45,7 +46,7 @@ class IssuanceProfileTest {
                     "/token" -> """{"access_token":"synthetic-token","token_type":"Bearer"}"""
                     "/nonce" -> """{"c_nonce":"itb-proof-nonce"}"""
                     "/credential" -> {
-                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                         val proof = body.getValue("proofs").jsonObject.getValue("jwt").jsonArray.single().jsonPrimitive.content
                         proofPayload = Json.parseToJsonElement(
                             CompactJws.verify(proof, holderKey, JwsAlgorithm.ES256).payload.decodeToString()
@@ -59,8 +60,17 @@ class IssuanceProfileTest {
                 respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
             } }
         }.use { client ->
+            val wallet = fixture.wallet()
+            val offer = buildJsonObject {
+                put("credential_issuer", issuer)
+                put("credential_configuration_ids", buildJsonArray { add("identity") })
+                put("grants", buildJsonObject { put("authorization_code", buildJsonObject {}) })
+            }
+            val launch = WalletIssuanceHandler.generateAuthorizationUrl(
+                wallet, GenerateAuthorizationUrlRequest(offerJson = offer, clientId = clientId), httpClient = client,
+            )
             val received = WalletIssuanceHandler.receiveCredentialAuthCodeFlow(
-                wallet = fixture.wallet(), code = "synthetic-code", codeVerifier = "synthetic-pkce-verifier",
+                wallet = wallet, code = "synthetic-code", codeVerifier = assertNotNull(launch.codeVerifier),
                 credentialIssuerBaseUrl = issuer, credentialEndpoint = Url("$issuer/credential"),
                 credentialConfigurationId = "identity", clientId = clientId, httpClient = client,
             ).toList()
