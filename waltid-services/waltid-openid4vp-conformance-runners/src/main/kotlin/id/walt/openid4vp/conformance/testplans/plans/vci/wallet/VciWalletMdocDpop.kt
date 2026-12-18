@@ -48,11 +48,7 @@ class VciWalletMdocDpop(
         "client_auth_type" to "private_key_jwt",
         "vci_grant_type" to "authorization_code",
         "vci_authorization_code_flow_variant" to "issuer_initiated",
-        // Wallet2 authorizes with `authorization_details` carrying the credential_configuration_id
-        // (OID4VCI 1.0 Section 5.1.2), i.e. it is a Rich Authorization Requests client. With "simple"
-        // - which is also the suite's default when the axis is unset - AbstractVCIWalletTest runs
-        // ExtractRequestedScopes ("only check scopes if we expect scopes") and fails the module with
-        // "Missing scope parameter".
+        // Default to authorization_details. The scope-only module switches both the suite and wallet to scope.
         "authorization_request_type" to "rar",
         "fapi_request_method" to "unsigned",
         "vci_credential_encryption" to "plain",

@@ -1029,20 +1029,34 @@ class WalletDemoController(
      *
      * Needed after a CREATE_CREDENTIAL provider activity (or another process-local wallet handle)
      * writes credentials while this controller's in-memory list is still stale.
+     * Keep only the latest notification until the same unlocked wallet is idle.
      */
     fun refreshCredentialsFromStore() {
+        val owner = _state.value
+        if (owner.auth != WalletAuthState.Unlocked || owner.session !is WalletSessionState.Ready) return
+
+        fun sameWallet(state: WalletDemoUiState) =
+            state.auth == WalletAuthState.Unlocked && state.credentialStatusContext == owner.credentialStatusContext &&
+                state.session is WalletSessionState.Ready && state.session.keyId == owner.session.keyId &&
+                state.session.did == owner.session.did
+
         storeRefreshJob?.cancel()
         storeRefreshJob = scope.launch(dispatcher) {
-            val current = _state.value
-            if (current.auth != WalletAuthState.Unlocked || current.session !is WalletSessionState.Ready || current.isBusy) return@launch
             try {
-                val refreshed = readLocalIssuance(current)
-                currentCoroutineContext().ensureActive()
-                _state.update { state ->
-                    if (state.auth != current.auth || state.session !== current.session || state.isBusy ||
-                        state.receiveNavigationResetKey != current.receiveNavigationResetKey ||
-                        state.issuanceReceipt !== current.issuanceReceipt || state.offerPreview !== current.offerPreview) state
-                    else state.withLocalIssuance(refreshed)
+                while (true) {
+                    val current = _state.first { !it.isBusy || !sameWallet(it) }
+                    if (!sameWallet(current)) return@launch
+                    val refreshed = readLocalIssuance(current)
+                    currentCoroutineContext().ensureActive()
+
+                    // A concurrent operation may have changed the receipt or preview during the read.
+                    // Re-read against the new state instead of applying stale evidence.
+                    fun canApply(state: WalletDemoUiState) = sameWallet(state) && !state.isBusy &&
+                        state.session === current.session && state.receiveNavigationResetKey == current.receiveNavigationResetKey &&
+                        state.issuanceReceipt === current.issuanceReceipt && state.offerPreview === current.offerPreview
+
+                    val previous = getAndUpdateState { if (canApply(it)) it.withLocalIssuance(refreshed) else it }
+                    if (canApply(previous)) return@launch
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2297,10 +2311,11 @@ class WalletDemoController(
         _state.update { it.copy(credentialStatusContext = loadingGeneration.value,
             credentialStatuses = it.credentialStatuses.copy(readState = it.credentialStatuses.readState.awaitingRead), checkingCredentialStatuses = false,
             presentationStatusRefresh = null) }
-        val work = listOfNotNull(bootstrapJob, registrationJob, credentialStatusRefreshJob)
+        val work = listOfNotNull(bootstrapJob, registrationJob, credentialStatusRefreshJob, storeRefreshJob)
         val previous = loadingCancellationJob
         bootstrapJob = null
         registrationJob = null
+        storeRefreshJob = null
         // Socket cancellation belongs on the worker dispatcher, and deletion must await cleanup.
         return scope.launch(dispatcher, start = CoroutineStart.ATOMIC) {
             previous?.join()

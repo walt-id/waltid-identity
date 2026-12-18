@@ -33,7 +33,7 @@ import kotlinx.serialization.json.JsonObject
  *
  * - `oid4vci-1_0-wallet-test-credential-issuance` - Basic credential issuance
  * - `oid4vci-1_0-wallet-test-credential-issuance-notification` - With notification
- * - `oid4vci-1_0-wallet-happy-path-with-scopes-...` - Scopes-based authorization
+ * - `oid4vci-1_0-wallet-happy-path-with-scopes-...` - Run separately with the simple variant
  *
  * @param walletApiUrl Base URL of wallet-api2
  * @param credentialOfferEndpoint Endpoint where conformance suite sends offers
@@ -59,10 +59,7 @@ class VciWalletSdJwtDpop(
         "client_auth_type" to "private_key_jwt",
         "vci_grant_type" to "authorization_code",
         "vci_authorization_code_flow_variant" to "issuer_initiated",
-        // Wallet2 authorizes with `authorization_details` carrying the credential_configuration_id
-        // (OID4VCI 1.0 Section 5.1.2), i.e. it is a Rich Authorization Requests client. Declaring
-        // "simple" made AbstractVCIWalletTest run ExtractRequestedScopes - "only check scopes if we
-        // expect scopes" - which fails with "Missing scope parameter" for a RAR client.
+        // Default to authorization_details. The scope-only module switches both the suite and wallet to scope.
         "authorization_request_type" to "rar",
         "fapi_request_method" to "unsigned",
         "vci_credential_encryption" to "plain",

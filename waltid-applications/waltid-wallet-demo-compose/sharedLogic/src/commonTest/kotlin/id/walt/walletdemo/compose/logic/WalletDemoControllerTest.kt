@@ -3535,6 +3535,87 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun storeRefreshCoalescesNotificationsUntilOfferPreviewIsReady() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val wallet = FakeDemoWallet(startIssuanceGate = gate)
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updateOfferUrl("openid-credential-offer://example")
+        controller.previewOffer()
+        runCurrent()
+        assertEquals(WalletOperationState.ResolvingOffer, controller.state.value.operation)
+
+        val reads = wallet.listDeferredCalls
+        repeat(2) {
+            controller.refreshCredentialsFromStore()
+            runCurrent()
+        }
+        assertEquals(reads, wallet.listDeferredCalls)
+        wallet.credentials = listOf(sampleCredential)
+        wallet.pendingCredentials = listOf(WalletDemoDeferredCredential("pending", "pid", 0,
+            status = WalletDemoContinuationStatus.AwaitingIssuer))
+        gate.complete(Unit)
+        runCurrent()
+
+        val state = controller.state.value
+        assertEquals(reads + 1, wallet.listDeferredCalls)
+        assertEquals(wallet.credentials, (state.session as WalletSessionState.Ready).credentials)
+        assertEquals(wallet.pendingCredentials, state.deferredCredentials)
+        assertNotNull(state.offerPreview)
+        assertEquals(WalletOperationState.OfferPreview, state.operation)
+        assertEquals(1, wallet.startIssuanceCalls)
+        assertEquals(0, wallet.receiveCalls)
+        assertTrue(wallet.resumedDeferredCredentialIds.isEmpty())
+    }
+
+    @Test
+    fun storeRefreshReadsAgainIfWalletBecameBusyDuringTheRead() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val wallet = FakeDemoWallet(startIssuanceGate = gate)
+        val controller = unlockedControllerWith(wallet, this)
+        val read = CompletableDeferred<Unit>()
+        wallet.listDeferredGate = read
+        controller.refreshCredentialsFromStore()
+        runCurrent()
+        controller.updateOfferUrl("openid-credential-offer://example")
+        controller.previewOffer()
+        runCurrent()
+        val reads = wallet.listDeferredCalls
+        wallet.credentials = listOf(sampleCredential)
+        read.complete(Unit)
+        runCurrent()
+        assertTrue((controller.state.value.session as WalletSessionState.Ready).credentials.isEmpty())
+
+        wallet.credentials = listOf(sampleCredential.copy(id = "newer"))
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(reads + 1, wallet.listDeferredCalls)
+        assertEquals(wallet.credentials, (controller.state.value.session as WalletSessionState.Ready).credentials)
+        assertNotNull(controller.state.value.offerPreview)
+    }
+
+    @Test
+    fun storeRefreshDoesNotFollowTheWalletAcrossLockAndUnlock() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val wallet = FakeDemoWallet(startIssuanceGate = gate)
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updateOfferUrl("openid-credential-offer://example")
+        controller.previewOffer()
+        runCurrent()
+        val reads = wallet.listDeferredCalls
+        controller.refreshCredentialsFromStore()
+        runCurrent()
+        controller.lock()
+        controller.updatePin("1234")
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(WalletAuthState.Unlocked, controller.state.value.auth)
+        assertEquals(reads, wallet.listDeferredCalls)
+        controller.refreshCredentialsFromStore()
+        runCurrent()
+        assertEquals(reads + 1, wallet.listDeferredCalls)
+    }
+
+    @Test
     fun failedDeliveryLookupSurvivesFailedListingAndLocalRefresh() = runTest {
         val pending = WalletDemoDeferredCredential("live", "pid", 0, status = WalletDemoContinuationStatus.AwaitingIssuer, sessionId = "issuance-session", persisted = false)
         val wallet = FakeDemoWallet(pendingCredentials = listOf(pending), deferredOutcome =
@@ -5494,6 +5575,8 @@ private class FakeDemoWallet(
     var listDeferredGate: CompletableDeferred<Unit>? = null
     var deliveryResults = emptyList<WalletDemoDeliveryResult>()
     override suspend fun deliveryResults(sessionId: String) = if (sessionId == "issuance-session") deliveryResults else emptyList()
+    var listDeferredCalls = 0
+        private set
     var listDeferredError: Throwable? = null
     var bootstrapCalls = 0
     var bootstrapError: Throwable? = null
@@ -5651,6 +5734,7 @@ private class FakeDemoWallet(
 
 
     override suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential> {
+        listDeferredCalls++
         listDeferredGate?.await()
         listDeferredError?.let { throw it }
         return pendingCredentials
