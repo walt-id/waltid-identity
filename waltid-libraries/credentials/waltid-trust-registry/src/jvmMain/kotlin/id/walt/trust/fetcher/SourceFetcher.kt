@@ -120,7 +120,7 @@ actual object SourceFetcher {
 
     /**
      * Logs and errors name [url] only as [SourceUrlRedaction.describe] does, since a signed query or user information
-     * in it is a credential. The full exception of an unexpected failure is logged at DEBUG.
+     * in it is a credential.
      */
     actual suspend fun fetch(url: String, config: FetcherSecurityConfig): FetchResult {
         val destination = SourceUrlRedaction.describe(url)
@@ -151,13 +151,20 @@ actual object SourceFetcher {
             log.warn { "SSRF protection blocked request to $destination: $error" }
             FetchResult(success = false, error = "Blocked by security policy: $error")
         } catch (e: Exception) {
-            val error = SourceFetcherCommon.errorText(e)
-            log.warn { "Failed to fetch trust source from $destination: ${e::class.simpleName}: $error" }
-            log.debug(e) { "Failed to fetch trust source from $destination" }
-            FetchResult(success = false, error = error)
+            unexpectedFailure(destination, e)
         } finally {
             client.close()
         }
+    }
+
+    /**
+     * Logs [e] by its type and [SourceFetcherCommon.errorText] only, never the throwable: its message and those of its
+     * causes can quote the URL with its signed query, as Ktor's timeouts do.
+     */
+    internal fun unexpectedFailure(destination: String, e: Exception): FetchResult {
+        val error = SourceFetcherCommon.errorText(e)
+        log.warn { "Failed to fetch trust source from $destination: ${e::class.simpleName}: $error" }
+        return FetchResult(success = false, error = error)
     }
 
     actual fun detectFormat(contentType: String?, content: String): SourceFormat {
