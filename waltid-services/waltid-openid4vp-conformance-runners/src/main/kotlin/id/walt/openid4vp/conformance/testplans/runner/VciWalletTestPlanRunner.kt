@@ -13,6 +13,9 @@ import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.consoleProfileValue
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
+import id.walt.openid4vp.conformance.testplans.http.asConformanceFailure
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
+import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletTestPlan
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
@@ -107,17 +110,9 @@ class VciWalletTestPlanRunner(
                 println("   Status: ${result.conformanceResult.consoleOutcome()}")
                 println()
             }
-        } catch (e: Throwable) {
-            failure = e
-            if (results.isEmpty()) {
-                results += TestPlanResult(
-                    testName = testPlan.producerId,
-                    conformanceTestId = "N/A",
-                    conformanceResult = "ERROR",
-                    walletStatus = "ERROR",
-                    errorMessage = e.message ?: e.toString(),
-                )
-            }
+        } catch (e: Exception) {
+            failure = e.asConformanceFailure("Run test plan")
+            results += failure.failedPlan(testPlan.producerId)
         }
 
         val namedResults = results.mapIndexed { index, result ->
@@ -202,7 +197,7 @@ class VciWalletTestPlanRunner(
                 blockerReason = if (testId == null) "Suite did not create a test instance" else null,
                 conformanceResult = "ERROR",
                 walletStatus = "ERROR",
-                errorMessage = e.message ?: e.toString(),
+                errorMessage = e.safeConformanceFailure(if (testId == null) "Create test" else "Run test"),
             )
         }
     }

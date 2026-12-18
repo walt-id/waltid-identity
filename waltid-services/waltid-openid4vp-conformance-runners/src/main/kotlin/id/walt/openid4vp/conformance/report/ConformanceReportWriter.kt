@@ -176,7 +176,7 @@ object ConformanceReportWriter {
                     else result.walletStatus ?: result.verifierStatus?.name,
                 testId = result.conformanceTestId.takeIf { it != "N/A" },
                 logUrl = logUrl(conformanceHost, conformancePort, result.conformanceTestId),
-                error = result.blockerReason ?: result.skipReason ?:
+                error = result.blockerMessage ?: result.skipReason ?:
                     (result.errorMessage ?: walletMismatch ?: result.message).takeUnless { accepted },
                 accepted = accepted,
                 executionMode = mode.value.takeIf { mode == ConformanceExecutionMode.FULL_PLAN },

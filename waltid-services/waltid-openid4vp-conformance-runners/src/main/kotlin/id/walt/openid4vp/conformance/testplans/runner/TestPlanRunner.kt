@@ -83,12 +83,18 @@ class TestPlanRunner(
             println("-- Module ${index + 1}/${modules.size}: ${module.testModule.consoleId()}")
             runCatching { runModuleRetryingTransport(testPlanId, index, module) }.getOrElse { error ->
                 if (error is CancellationException) throw error
-                println("Module ${module.testModule.consoleId()} failed: ${error.safeConformanceFailure()}")
+                val stopped = error as? SuiteReachedTerminalBeforeReady
+                val diagnostic = error.safeConformanceFailure(
+                    if (stopped == null) "Create test" else "Wait for test readiness"
+                )
+                println("Module ${module.testModule.consoleId()} failed: $diagnostic")
                 TestPlanResult(
                     testName = "$testPlanName / ${module.testModule}",
-                    conformanceTestId = "N/A",
-                    conformanceResult = "ERROR",
-                    errorMessage = error.safeConformanceFailure(),
+                    conformanceTestId = stopped?.testId ?: "N/A",
+                    conformanceStatus = stopped?.status,
+                    conformanceResult = stopped?.result ?: "ERROR",
+                    blockerReason = "Suite did not create a test instance".takeIf { stopped == null },
+                    errorMessage = diagnostic,
                     expected = expectationFor(module.testModule),
                 )
             }.let { conformance.recordResult(index, it) }
@@ -257,7 +263,14 @@ class TestPlanRunner(
                     expected = expected,
                 )
             }
-            throw e
+            if (e is SuiteReachedTerminalBeforeReady) throw e
+            return TestPlanResult(
+                testName = "$testPlanName / ${module.testModule}",
+                conformanceTestId = testId,
+                conformanceResult = "ERROR",
+                errorMessage = e.safeConformanceFailure("Run test"),
+                expected = expected,
+            )
         }
     }
 
@@ -317,7 +330,7 @@ class TestPlanRunner(
                 conformanceTestId = testId,
                 conformanceStatus = terminal?.status ?: evidenceRequired?.suiteStatus,
                 conformanceResult = terminal?.result ?: evidenceRequired?.suiteResult,
-                errorMessage = e.safeConformanceFailure(),
+                errorMessage = e.safeConformanceFailure("Read verifier session"),
                 blockerReason = evidenceRequired?.message,
                 expected = expected,
             )

@@ -7,7 +7,6 @@ import id.walt.openid4vp.conformance.report.TerminalLog
 import id.walt.openid4vp.conformance.testplans.httpdata.*
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner.Companion.baseUrlBuilderSetup
-import id.walt.openid4vp.conformance.utils.JsonUtils.fromJson
 import id.walt.openid4vp.conformance.utils.JsonUtils.lenientJson
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
@@ -59,6 +58,7 @@ class ConformanceInterface(
     // The response and gateway checks consume the same log as the evidence writer. Only the
     // current attempt needs the decoded entries, and only its summary belongs in the report.
     private var terminalEntries: Pair<String, List<TestLogEntry>>? = null
+    private var issuerPlanId: String? = null
 
     companion object {
         /**
@@ -124,7 +124,7 @@ class ConformanceInterface(
      */
     suspend fun getAvailableTestModules(): Map<String, AvailableTestModule> =
         conformanceHttp.get("/api/runner/available")
-            .body<List<AvailableTestModule>>()
+            .conformanceBody<List<AvailableTestModule>>("Read available test modules")
             .mapNotNull { module -> module.testName?.let { it to module } }
             .toMap()
 
@@ -160,26 +160,32 @@ class ConformanceInterface(
     ): CreateTestPlanResponse {
         haipPlan = null
         terminalEntries = null
+        issuerPlanId = null
         val fullPlan = mode == ConformanceExecutionMode.FULL_PLAN
-        val server = if (fullPlan) conformanceHttp.get("/api/server").body<JsonObject>().also {
-            FullPlanEvidence.requirePinnedSuite(it)
-        } else null
+        val server = if (fullPlan) conformanceObject(
+            "Check suite version",
+            request = { conformanceHttp.get("/api/server") { expectSuccess = false } },
+            validate = FullPlanEvidence::requirePinnedSuite,
+        ) else null
         val configuration = testPlanCreationConfiguration.withCiOrigin(System.getenv())
-        val response = conformanceHttp.post(createTestPlanUrl) {
-            contentType(ContentType.Application.Json)
-            setBody(configuration)
-        }.bodyAsText()
-
-        // Check if response is an error
-        if (response.contains("\"error\"")) {
-            throw IllegalStateException("Conformance suite error: $response")
-        }
-
-        return response.fromJson<CreateTestPlanResponse>().also { plan ->
+        val requestedPlan = createTestPlanUrl.parameters["planName"].orEmpty()
+        val issuer = requestedPlan.startsWith("oid4vci-1_0-issuer-")
+        return conformanceObject<CreateTestPlanResponse>(
+            "Create test plan",
+            issuerCreation = IssuerCreation.PLAN.takeIf { issuer },
+            request = {
+                conformanceHttp.post(createTestPlanUrl) {
+                    expectSuccess = false
+                    contentType(ContentType.Application.Json)
+                    setBody(configuration)
+                }
+            },
+        ) { plan ->
             if (server != null) {
                 haipPlan = FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration,
-                    reportRoot = evidenceRoot, requestedPlan = createTestPlanUrl.parameters["planName"].orEmpty())
+                    reportRoot = evidenceRoot, requestedPlan = requestedPlan)
             }
+            if (issuer) issuerPlanId = plan.id
         }
     }
 
@@ -206,21 +212,19 @@ class ConformanceInterface(
      */
     suspend fun createTest(createTestUrl: Url): CreateTestResponse {
         terminalEntries = null
-        val response = conformanceHttp.post(createTestUrl).bodyAsText()
-
-        if (response.contains("\"error\"")) {
-            throw IllegalStateException("Conformance suite error: $response")
-        }
-
-        return response.fromJson<CreateTestResponse>().also { created ->
-            val params = createTestUrl.parameters
+        val params = createTestUrl.parameters
+        return conformanceObject<CreateTestResponse>(
+            "Create test",
+            issuerCreation = IssuerCreation.TEST.takeIf { issuerPlanId != null && params["plan"] == issuerPlanId },
+            request = { conformanceHttp.post(createTestUrl) { expectSuccess = false } },
+        ) { created ->
             haipPlan?.created(params["plan"], params["test"], params["variant"], created)
         }
     }
 
     /** Get [TestRunResult] for a test referenced by [testId] */
     suspend fun getTestRun(testId: String): TestRunResult =
-        conformanceHttp.getConformanceState("/api/runner/$testId", "Read test runner state").body<TestRunResult>()
+        conformanceHttp.readConformanceState<TestRunResult>("/api/runner/$testId", "Read test runner state")
             .also { haipPlan?.requireCreated(testId, it.id, it.name) }
 
     /** Mark a front-channel browser URL as visited, matching the conformance-suite UI behavior. */
@@ -228,8 +232,8 @@ class ConformanceInterface(
         val response = conformanceHttp.post("/api/runner/browser/$testId/visit") {
             parameter("url", url)
         }
-        check(!(response.status.value !in 200..299)) {
-            "Conformance suite returned ${response.status} while marking browser URL as visited"
+        if (!response.status.isSuccess()) {
+            throw ConformanceOperationException("Mark browser URL visited", "HTTP failure", response.status.value)
         }
     }
 
@@ -251,8 +255,7 @@ class ConformanceInterface(
 
     /** Get [TestRunInfo] for a test referenced by [testId] */
     suspend fun getTestRunInfo(testId: String): TestRunInfo {
-        val response = conformanceHttp.getConformanceState("/api/info/$testId", "Read test status")
-        val info = response.body<TestRunInfo>()
+        val info = conformanceHttp.readConformanceState<TestRunInfo>("/api/info/$testId", "Read test status")
         val plan = haipPlan ?: return info
         if (plan.observed(testId, info)) {
             val entries = try {
@@ -291,7 +294,7 @@ class ConformanceInterface(
         terminalEntries?.takeIf { it.first == testId }?.second ?: readTestLog(testId)
 
     private suspend fun readTestLog(testId: String): List<TestLogEntry> =
-        conformanceHttp.getConformanceState("/api/log/$testId", "Read test log").body<List<TestLogEntry>>()
+        conformanceHttp.readConformanceState("/api/log/$testId", "Read test log")
 
     /**
      * Fill the image placeholder [placeholder] of test [testId] with [imageDataUri].

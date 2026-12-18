@@ -55,8 +55,14 @@ data class TestPlanResult(
                 (verifierStatus == null || verifierStatus == Verification2Session.VerificationSessionStatus.SUCCESSFUL)
         })
 
+    // A missing instance or unavailable evidence must not hide the request that failed.
+    internal val blockerMessage: String?
+        get() = blockerReason?.let { reason ->
+            if (errorMessage == null || errorMessage == reason) reason else "$reason ($errorMessage)"
+        }
+
     val message: String?
-        get() = blockerReason ?: errorMessage ?: when {
+        get() = blockerMessage ?: errorMessage ?: when {
             passed -> null
             expected == null && conformanceResult != "PASSED" -> "Conformance: $conformanceResult"
             expected != null && !expected.acceptsConformanceResult(conformanceResult) ->

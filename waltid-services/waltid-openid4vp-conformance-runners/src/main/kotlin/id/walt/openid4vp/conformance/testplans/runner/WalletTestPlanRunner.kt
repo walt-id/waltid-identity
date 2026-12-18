@@ -5,6 +5,9 @@ import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
+import id.walt.openid4vp.conformance.testplans.http.asConformanceFailure
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
+import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
@@ -119,16 +122,9 @@ class WalletTestPlanRunner(
                 println("   Result: ${result.walletStatus.consoleOutcome()}")
                 println()
             }
-        } catch (e: Throwable) {
-            failure = e
-            if (results.isEmpty()) {
-                results += TestPlanResult(
-                    testName = testPlan.producerId,
-                    conformanceTestId = "N/A",
-                    conformanceResult = "ERROR",
-                    errorMessage = e.message ?: e.toString(),
-                )
-            }
+        } catch (e: Exception) {
+            failure = e.asConformanceFailure("Run test plan")
+            results += failure.failedPlan(testPlan.producerId)
         }
 
         val namedResults = results.mapIndexed { index, result ->
@@ -211,7 +207,7 @@ class WalletTestPlanRunner(
                     conformanceStatus = e.status,
                     conformanceResult = e.result,
                     expectedWalletStatus = expectedWalletStatus(module.testModule),
-                    errorMessage = e.message,
+                    errorMessage = e.safeConformanceFailure("Wait for test readiness"),
                 )
             }
         }
@@ -343,14 +339,10 @@ class WalletTestPlanRunner(
                 expectedWalletStatus = expectedWalletStatus(moduleId),
                 blockerReason = if (id == null) "Suite did not create a test instance" else when (e) {
                     is ConformanceEvidenceRequired -> e.message
-                    is UnsupportedDcApiProtocolException -> "Wallet SDK capability gap: ${e.message}; this module did not test its intended condition"
+                    is UnsupportedDcApiProtocolException -> "Wallet SDK does not support this DC API protocol"
                     else -> null
                 },
-                errorMessage = if (ConformanceTransportRetry.isConnectionReset(e)) {
-                    "Connection reset"
-                } else {
-                    e.message ?: "Unknown error"
-                },
+                errorMessage = e.safeConformanceFailure(if (id == null) "Create test" else "Run test"),
             )
         }
     }

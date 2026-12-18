@@ -66,7 +66,7 @@ internal object FullPlanEvidence {
             result.conformanceTestId == "N/A" -> "blocked"
             else -> "executed"
         }, result.conformanceTestId.takeUnless { it.isBlank() || it == "N/A" }, result.conformanceStatus, result.conformanceResult,
-            result.blockerReason ?: result.skipReason ?: result.errorMessage, mode = mode, reportRoot = reportRoot,
+            result.blockerMessage ?: result.skipReason ?: result.errorMessage, mode = mode, reportRoot = reportRoot,
             resultName = result.testName)
     }
 

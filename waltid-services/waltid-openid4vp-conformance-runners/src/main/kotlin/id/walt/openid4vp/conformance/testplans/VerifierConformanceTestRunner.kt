@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.testplans
 
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
@@ -87,14 +88,7 @@ class VerifierConformanceTestRunner(
                 TestPlanRunner(plan.config, http, conformanceHost, conformancePort, planName).test()
             } catch (e: Exception) {
                 println("❌ Test plan $planName failed with exception: ${e.safeConformanceFailure()}")
-                listOf(
-                    TestPlanResult(
-                        testName = planName,
-                        conformanceTestId = "N/A",
-                        conformanceResult = "ERROR",
-                        errorMessage = e.message
-                    )
-                )
+                listOf(e.failedPlan(planName))
             }
         }
     }

@@ -18,6 +18,7 @@ import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.conformanceHttpClient
 import id.walt.openid4vp.conformance.testplans.conformanceStep
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.keys.TestKeyMaterial
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
@@ -203,15 +204,7 @@ class VpWalletConformanceTests {
                     }.getOrElse { error ->
                         if (error is CancellationException) throw error
                         println("Plan ${plan.name} failed: ${error.safeConformanceFailure()}")
-                        listOf(
-                            TestPlanResult(
-                                testName = plan.name,
-                                conformanceTestId = "N/A",
-                                conformanceResult = "ERROR",
-                                walletStatus = "ERROR",
-                                errorMessage = error.message,
-                            )
-                        )
+                        listOf(error.failedPlan(plan.name))
                     }
                     results += planResults
                 }

@@ -83,7 +83,7 @@ internal class FullPlanAttempts(planId: String, index: Int, reportRoot: String) 
                     TestPlanResult(name, e.testId, e.status, e.result, errorMessage = "Suite stopped before handoff")
                 } catch (e: Exception) {
                     val id = current.testId
-                    val failure = e.safeConformanceFailure()
+                    val failure = e.safeConformanceFailure(if (id == null) "Create test" else "Run test")
                     TestPlanResult(name, id ?: "N/A", conformanceResult = "ERROR",
                         blockerReason = failure.takeIf { id == null }, errorMessage = failure.takeIf { id != null })
                 }

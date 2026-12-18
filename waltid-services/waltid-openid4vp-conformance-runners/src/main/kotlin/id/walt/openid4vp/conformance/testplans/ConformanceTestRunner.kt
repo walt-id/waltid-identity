@@ -8,6 +8,7 @@ import id.walt.commons.testing.E2ETest
 import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
@@ -89,14 +90,7 @@ class ConformanceTestRunner(
                     TestPlanRunner(plan.config, http, conformanceHost, conformancePort, planName).test()
                 }.getOrElse { error ->
                     println("Plan $planName failed: ${error.safeConformanceFailure()}")
-                    listOf(
-                        TestPlanResult(
-                            testName = planName,
-                            conformanceTestId = "N/A",
-                            conformanceResult = "ERROR",
-                            errorMessage = error.message,
-                        )
-                    )
+                    listOf(error.failedPlan(planName))
                 }
                 println("Plan $planName completed: ${planResults.count { it.passed }}/${planResults.size} module(s) passed")
                 planResults.forEach {
