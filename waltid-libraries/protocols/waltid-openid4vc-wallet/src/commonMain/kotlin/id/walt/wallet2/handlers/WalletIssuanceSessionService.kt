@@ -957,11 +957,17 @@ class WalletIssuanceSessionService(
         val addedTrust = policy != null && !record.requiresReceiptTrust
         if (addedTrust) record = record.copy(requiresReceiptTrust = true, checkpointed = false)
         val progress = grant ?: resultStore?.let {
-            IssuanceProgress(it, record.sessionId, id, ::nowEpochMilliseconds, pending = listOf(id))
+            IssuanceProgress(runtime, record.sessionId, id, ::nowEpochMilliseconds, pending = listOf(id))
         }
         val storedIds = mutableListOf<String>()
         var stage = WalletIssuanceErrorCode.NETWORK
         var terminalDenial = false
+        var collectionReceipt: WalletIssuanceSessionRecord? = null
+        suspend fun releasePoll(result: IssuanceReceiptStatus) {
+            // Another runtime can claim the durable successor immediately. Only replace our own receipt.
+            retainDeferred(record)
+            progress?.releaseCollection(requireNotNull(collectionReceipt), result)
+        }
         suspend fun rejectIssuer(error: IssuerNotTrustedException, notification: IssuerNotificationTarget? = null): WalletIssuanceOutcome.Failed {
             // Only the owner of the consumed delivery may record a refusal or notify the issuer.
             stage = WalletIssuanceErrorCode.STORAGE
@@ -1012,8 +1018,7 @@ class WalletIssuanceSessionService(
                         content = DeferredContent.Remote(request.copy(dpopNonce = nonce)),
                         claimed = false,
                     )
-                    retainDeferred(record)
-                    progress?.finish(IssuanceReceiptStatus.PENDING)
+                    releasePoll(IssuanceReceiptStatus.PENDING)
                 }) {
                     // A dismissed DPoP prompt can still be retried. Once dispatch is possible,
                     // persist only the local claim so a crash cannot expose secrets or allow replay.
@@ -1029,7 +1034,7 @@ class WalletIssuanceSessionService(
                     retainDeferred(claim, preserveOnFailure = false)
                     // A failed checkpoint before dispatch can restore only the claim we just acquired.
                     record = record.copy(persistedSnapshot = claim.persistedSnapshot, checkpointed = false)
-                    progress?.begin(IssuanceReceiptStage.COLLECTION)
+                    collectionReceipt = progress?.beginCollection(claim.persistedSnapshot)
                     currentCoroutineContext().ensureActive()
                     record = record.copy(claimed = true)
                 }
@@ -1048,8 +1053,7 @@ class WalletIssuanceSessionService(
                             nextPollAtEpochMilliseconds = nextDeferredPoll(requireNotNull(pending.interval), nowEpochMilliseconds()))),
                         claimed = false,
                     )
-                    retainDeferred(record)
-                    progress?.finish(IssuanceReceiptStatus.PENDING)
+                    releasePoll(IssuanceReceiptStatus.PENDING)
                     return WalletIssuanceOutcome.Deferred(record.sessionId, emptyList(), listOf(WalletDeferredCredential(record.public)))
                 }
                 if (response.status != HttpStatusCode.OK) {
@@ -1064,11 +1068,11 @@ class WalletIssuanceSessionService(
                         // Keep the claim through retirement. A later receipt failure cannot reopen the transaction.
                         removeDeferred(record)
                         progress?.reconcilePending(emptyList())
+                        progress?.finish(IssuanceReceiptStatus.FAILED)
                     } else {
                         record = record.copy(claimed = false)
-                        retainDeferred(record)
+                        releasePoll(IssuanceReceiptStatus.FAILED)
                     }
-                    progress?.finish(IssuanceReceiptStatus.FAILED)
                     return failed(record.sessionId, WalletIssuanceErrorCode.ISSUER_RESPONSE,
                         deferredCredentials = if (terminalDenial) emptyList() else listOf(record.public))
                 }
@@ -1244,7 +1248,7 @@ class WalletIssuanceSessionService(
         val storedTargets = pending?.storedTargets.orEmpty().toMutableMap()
         val deferredResults = mutableListOf<WalletIssuanceContinuation>()
         val progress = resultStore?.let {
-            IssuanceProgress(it, active.public.id, null, ::nowEpochMilliseconds, storedIds, pending?.deferredIds.orEmpty())
+            IssuanceProgress(runtime, active.public.id, null, ::nowEpochMilliseconds, storedIds, pending?.deferredIds.orEmpty())
         }
         // A retained signing continuation has already redeemed the grant. Never reopen it as an offer.
         var tokenSubmitted = pending != null

@@ -100,6 +100,8 @@ final class BrowserIssuanceTests: XCTestCase {
         let issuer = peer.server
         peer.server = "https://another.example"
         let second = try await authorize(wallet)
+        let identified = try await authorize(wallet, dedicated: peer.server)
+        peer.advertisesIssuer = false
         let dedicated = try await authorize(wallet, dedicated: peer.server)
         try await wallet.close()
         let resumed = try await open(peer)
@@ -119,6 +121,13 @@ final class BrowserIssuanceTests: XCTestCase {
             XCTAssertEqual(error.code, .invalidCallback)
         }
         XCTAssertEqual(peer.exchanges, 0)
+        guard case .failed(_, let missingIssuer, _, _) = try await resumed.completeAuthorization(
+            identified.id, callback: callback(identified, "error=access_denied")
+        ) else { return XCTFail("The advertised issuer is required even on a dedicated redirect") }
+        XCTAssertEqual(missingIssuer.code, .invalidCallback)
+        guard case .cancelled = try await resumed.completeAuthorization(
+            identified.id, callback: callback(identified, "error=access_denied&iss=\(peer.server)")
+        ) else { return XCTFail("The corrected denial must still be accepted") }
         guard case .cancelled = try await resumed.completeAuthorization(dedicated.id, callback: callback(dedicated, "error=access_denied")) else {
             return XCTFail("Expected the dedicated redirect to accept the denial without iss")
         }

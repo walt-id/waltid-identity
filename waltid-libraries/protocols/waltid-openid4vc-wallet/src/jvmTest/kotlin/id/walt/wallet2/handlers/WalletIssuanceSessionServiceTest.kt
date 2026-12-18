@@ -129,6 +129,105 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(WalletIssuanceIntegrationApi::class)
 class WalletIssuanceSessionServiceTest {
+    @Test
+    fun releasedPollCannotReplaceASuccessorReceipt() = runTest {
+        for (response in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Accepted, HttpStatusCode.BadRequest)) {
+            for (inFlight in listOf(true, false)) checkReleasedPoll(response, inFlight)
+        }
+    }
+
+    private suspend fun kotlinx.coroutines.CoroutineScope.checkReleasedPoll(response: HttpStatusCode, inFlight: Boolean) {
+        val keys = InMemoryKeyStore()
+        keys.addCrypto2Key(crypto2SigningKey("holder"))
+        val saved = RecordingCredentialStore()
+        val wallet = Wallet("receipt", keyStores = listOf(keys), credentialStores = listOf(saved))
+        val credential = signedTestCredential(JWKKey.generate(KeyType.secp256r1))
+        val records = RecordingSessionStore()
+        var pause = false
+        val pending = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        val store = object : AtomicWalletIssuanceSessionStore by records {
+            private suspend fun pauseResult(record: WalletIssuanceSessionRecord) {
+                if (pause && record.kind == WalletIssuanceSessionRecordKind.RESULT && ("PENDING" in record.payload || "FAILED" in record.payload)) {
+                    pause = false
+                    pending.complete(Unit)
+                    proceed.await()
+                }
+            }
+
+            override suspend fun put(record: WalletIssuanceSessionRecord) {
+                pauseResult(record)
+                records.put(record)
+            }
+
+            override suspend fun compareAndSet(
+                expected: WalletIssuanceSessionRecord,
+                replacement: WalletIssuanceSessionRecord?,
+            ): Boolean {
+                replacement?.let { pauseResult(it) }
+                return records.compareAndSet(expected, replacement)
+            }
+        }
+        val dispatched = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        var polls = 0
+        var now = Clock.System.now()
+        val transport = client { request ->
+            when (request.url.toString()) {
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false, dpop = true))
+                TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                CREDENTIAL_ENDPOINT -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
+                DEFERRED_ENDPOINT -> {
+                    polls++
+                    when {
+                        polls > 1 -> {
+                            dispatched.complete(Unit)
+                            answer.await()
+                            jsonResponse(issuedCredentialBody(credential))
+                        }
+                        response == HttpStatusCode.BadRequest -> jsonResponse("""{"error":"invalid_proof"}""", response)
+                        response == HttpStatusCode.Unauthorized -> respond("""{"error":"use_dpop_nonce"}""", HttpStatusCode.Unauthorized, headersOf("DPoP-Nonce", "fresh-nonce"))
+                        else -> jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
+                    }
+                }
+                else -> error("Unexpected request")
+            }
+        }
+        fun open() = WalletIssuanceSessionService(wallet, httpClient = transport, now = { now },
+            runtimeState = WalletIssuanceSessionState(wallet.id, store, retainResults = true))
+        val service = open()
+        val id = service.start(preAuthorizedRequest().copy(keyId = "holder")).id
+        val delivery = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(id)).credentials.single().id
+        now += 1.seconds
+        pause = true
+        val original = async { open().resumeDeferred(delivery) }
+        pending.await()
+        if (response == HttpStatusCode.Accepted) now += 1.seconds
+        val successor = async { open().resumeDeferred(delivery) }
+        dispatched.await()
+        suspend fun receipt() = open().recentResults(id).single { it.deliveryId == delivery }
+        if (!inFlight) {
+            answer.complete(Unit)
+            successor.await()
+        }
+        val before = receipt()
+        assertEquals(if (inFlight) IssuanceReceiptStatus.UNCONFIRMED else IssuanceReceiptStatus.STORED, before.status)
+        proceed.complete(Unit)
+        val stale = assertIs<WalletIssuanceOutcome.Failed>(original.await())
+        assertEquals(WalletIssuanceErrorCode.INVALID_SESSION, stale.error.code)
+        assertTrue(stale.deferredCredentials.isEmpty())
+        assertEquals(before, receipt())
+        answer.complete(Unit)
+        val winner = assertIs<WalletIssuanceOutcome.Stored>(successor.await())
+        assertEquals(winner.credentialIds, receipt().storedCredentialIds)
+        assertTrue(receipt().pendingDeliveryIds.isEmpty())
+        assertTrue(open().listIssuanceContinuations().isEmpty())
+        assertEquals(2, polls)
+        assertEquals(1, saved.credentials.size)
+        transport.close()
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test

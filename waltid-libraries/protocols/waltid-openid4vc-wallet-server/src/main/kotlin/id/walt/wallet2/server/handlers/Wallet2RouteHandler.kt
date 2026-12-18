@@ -61,9 +61,9 @@ private val log = KotlinLogging.logger {}
 private const val MANUAL_TOKEN_ATTESTATION_DESCRIPTION =
     "Supply both OAuth-Client-Attestation and OAuth-Client-Attestation-PoP in tokenRequestHeaders " +
         "to use manual client authentication instead of automatic client authentication. " +
-        "Header names are case-insensitive; incomplete, blank or duplicate pairs return HTTP 400. " +
+        "Header names are case-insensitive. Incomplete, blank or duplicate pairs return HTTP 400. " +
         "Issuer rejections do not switch authentication methods. Static manual proofs cannot be " +
-        "regenerated for challenge or DPoP nonce retries; supply a fresh PoP in a new request. " +
+        "regenerated for challenge or DPoP nonce retries. " +
         "Token headers do not authenticate PAR."
 
 internal fun WalletInstanceAttestationRequiredException.toStatusException(): StatusException =
@@ -995,7 +995,8 @@ object Wallet2RouteHandler {
                     summary = if (batch) "Batch: token and granted authorization details" else "Isolated: exchange pre-authorized code for access token"
                     description = "Supply credentialIssuer and credentialConfigurationIds to select authorization_details or scopes automatically from metadata. " +
                         "If known, supply authorizationServerIssuer with credentialIssuer to check only that declared server and its token endpoint. " +
-                        MANUAL_TOKEN_ATTESTATION_DESCRIPTION
+                        MANUAL_TOKEN_ATTESTATION_DESCRIPTION +
+                        " Supply a fresh PoP for a new request with a valid pre-authorized code."
                     request { pathParameter<String>("walletId"); body<RequestTokenRequest> {
                         example("Automatic authorization for selected configurations") { value = Wallet2RequestExamples.REQUEST_TOKEN_AUTOMATIC }
                     } }
@@ -1181,7 +1182,8 @@ object Wallet2RouteHandler {
                     summary = if (batch) "Batch: token and granted authorization details" else "Auth-code grant: exchange authorization code for access token"
                     description =
                         "Exchanges the authorization code for an access token. " +
-                                "Use the verifier, credential issuer and registration from this wallet’s authorization-url launch. " +
+                                "Use the required PKCE verifier, credential issuer, effective client ID and redirect URI from this wallet’s authorization-url launch. " +
+                                "Once submitted, the launch is spent. After a static proof challenge, authorize again and use the new code, verifier and fresh proof. " +
                                 "If attestation is configured and supported by the issuer, the wallet key is used " +
                                 "to create token endpoint client authentication headers. " + MANUAL_TOKEN_ATTESTATION_DESCRIPTION +
                                 " For a DPoP-bound code, send a fresh proof for the issuer's token endpoint in tokenRequestHeaders.DPoP, signed with the original wallet PAR key. Manual proofs require a matching wallet signing key. " +

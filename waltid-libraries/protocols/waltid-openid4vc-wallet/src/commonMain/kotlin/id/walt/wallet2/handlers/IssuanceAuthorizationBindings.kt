@@ -77,6 +77,8 @@ private class StoredBinding(
 internal class IssuanceAuthorizationBindings(private val state: WalletIssuanceSessionState) {
     private val transient = mutableMapOf<String, WalletIssuanceSessionRecord>()
     private var lastSweep: Long? = null
+    // Keep a digest-only rejection for one fallback token lifetime. Sweeping must not change eligibility.
+    private fun StoredBinding.forgottenAt(now: Long) = expiresAt <= now - 1.hours.inWholeMilliseconds
     private fun now() = state.challengeNow()
 
     private fun id(purpose: String, secret: String) = "issuance-$purpose:" +
@@ -114,8 +116,13 @@ internal class IssuanceAuthorizationBindings(private val state: WalletIssuanceSe
             val records = state.store?.list() ?: transient.values.toList()
             for (item in records) {
                 if (item.kind != WalletIssuanceSessionRecordKind.AUTHORIZATION_BINDING) continue
-                val expiry = runCatching { decode(item).expiresAt }.getOrNull() ?: continue
-                if (expiry <= now) replace(item, null)
+                val stored = runCatching { decode(item) }.getOrNull() ?: continue
+                if (stored.expiresAt > now) continue
+                if (!item.id.startsWith("issuance-sender:") || stored.forgottenAt(now)) {
+                    replace(item, null)
+                } else if (stored.binding is IssuanceBinding.Sender) {
+                    replace(item, record(item.id, stored.expiresAt, IssuanceBinding.Spent))
+                }
             }
             lastSweep = now
         }
@@ -178,7 +185,9 @@ internal class IssuanceAuthorizationBindings(private val state: WalletIssuanceSe
 
     suspend fun sender(token: String): IssuanceBinding.Sender? = state.mutex.withLock {
         val stored = decode(read(id("sender", token)) ?: return@withLock null)
-        if (stored.expiresAt <= now()) throw ClientStateConflictException("The DPoP token binding expired")
+        val now = now()
+        if (stored.forgottenAt(now)) return@withLock null
+        if (stored.expiresAt <= now || stored.binding == IssuanceBinding.Spent) throw ClientStateConflictException("The DPoP token binding expired")
         stored.binding as IssuanceBinding.Sender
     }
 }

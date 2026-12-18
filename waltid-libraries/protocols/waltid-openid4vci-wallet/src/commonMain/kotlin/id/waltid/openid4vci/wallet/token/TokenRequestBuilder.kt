@@ -563,7 +563,9 @@ class TokenRequestBuilder private constructor(
         suspend fun send(endpoint: String): HttpResponse {
             val requestAttestationHeaders = attestationHeadersFactory?.invoke() ?: attestationHeaders
             val dpopProof = dpopProofFactory?.invoke(endpoint, dpopNonce)
-            suspend fun HttpClient.submit() = post(endpoint) {
+            val request = HttpRequestBuilder().apply {
+                url(endpoint)
+                method = HttpMethod.Post
                 expectSuccess = false
                 retry { noRetry() }
                 // Only an explicit protocol retry may send another form. OkHttp treats channels as one-shot.
@@ -578,8 +580,8 @@ class TokenRequestBuilder private constructor(
             beforeSubmission()
             return try {
                 // Only this builder may choose a new destination and regenerate the proofs.
-                if (httpClient.pluginOrNull(HttpRedirect) == null) httpClient.submit()
-                else httpClient.config { install(HttpRedirect) { checkHttpMethod = true } }.use { it.submit() }
+                if (httpClient.pluginOrNull(HttpRedirect) == null) httpClient.request(request)
+                else httpClient.config { install(HttpRedirect) { checkHttpMethod = true } }.use { it.request(request) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

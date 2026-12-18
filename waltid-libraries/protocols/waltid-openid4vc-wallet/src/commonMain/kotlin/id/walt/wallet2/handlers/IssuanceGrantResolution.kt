@@ -26,7 +26,13 @@ internal enum class AuthorizationSelection {
         when (this) {
             NEGOTIATED -> CredentialRequestBuilder.authorizationScope(issuer, ids, server)
             SCOPE -> issuer.requireCredentialScope(ids.single())
-            DETAILS -> null
+            DETAILS -> {
+                val advertised = server.authorizationDetailsTypesSupported
+                // Older scoped offers allow an explicit details request without discovery of supported types.
+                if (advertised == null) issuer.requireCredentialScope(ids.single())
+                else require("openid_credential" in advertised) { "Server does not support openid_credential details" }
+                null
+            }
         }
 }
 

@@ -416,9 +416,10 @@ decode `AUTHORIZATION_BINDING`. Upgrade all readers of a shared store before ena
 For a DPoP token, keep the same wallet, issuer and `dpopKeyId` through fetch and polling.
 Changing the default key does not move the binding. A manual proof must be signed by a
 recoverable wallet key and match any PAR binding. The wallet retains a digest and sender
-reference until token expiry, or for one hour when the issuer omits the lifetime. If all
-evidence of a managed exchange disappears, an existing token looks like an independent
-token. The independent contract requires exactly one declared server and the original key.
+reference until token expiry, or for one hour when the issuer omits the lifetime.
+For one more hour the wallet rejects the expired token even after cleanup, which keeps
+only a digest and expiry marker. Reads do not extend that window. After the cutoff, or
+if all evidence of the exchange is lost, the wallet treats the token as independent. The independent contract requires exactly one declared server and the original key.
 It cannot prove the token’s origin.
 
 `WalletIssuanceSessionService.start` retains the released `WalletIssuanceSession` and four-field offer preview. `startBatch` returns `WalletIssuanceBatchSession` with the same ID/offer and an additional `batchSize`. Both use one retained-session implementation. Batch acceptance after recreation reads the limit from the persisted issuer-metadata snapshot. The mobile SDK uses the batch result; its Swift facade continues exposing `offer.batchSize`.

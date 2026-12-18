@@ -36,6 +36,9 @@ class BrowserGrantContinuityTest {
         var both = false
         var par = false
         var lost = false
+        var reject = false
+        var scoped = true
+        var detailsA: String? = "openid_credential"
         var discovery = 0
         val posts = mutableListOf<String>()
         val client = HttpClient(MockEngine) {
@@ -44,16 +47,19 @@ class BrowserGrantContinuityTest {
                 var status = HttpStatusCode.OK
                 if (request.method == HttpMethod.Post) posts += url
                 val body = when (url) {
-                    "$issuer/.well-known/openid-credential-issuer" -> batchTestMetadata().replace(
+                    "$issuer/.well-known/openid-credential-issuer" -> batchTestMetadata()
+                        .let { if (scoped) it else it.replace("\"scope\":\"identity\",", "") }.replace(
                         "\"credential_endpoint\":", "\"authorization_servers\":${Json.encodeToString(servers)},\"credential_endpoint\":")
                     "$a/.well-known/oauth-authorization-server", "$b/.well-known/oauth-authorization-server" -> {
                         discovery++
                         val server = url.substringBefore("/.well-known/")
+                        val details = if (server == a) detailsA else "openid_credential"
                         val grant = if (server == b || both) "authorization_code" else "client_credentials"
                         """{"issuer":"$server","authorization_endpoint":"$server/authorize","token_endpoint":"$server/token",
                            "grant_types_supported":["$grant"],"response_types_supported":["code"],
                            ${if (par) """"pushed_authorization_request_endpoint":"$server/par","require_pushed_authorization_requests":true,""" else ""}
-                           "dpop_signing_alg_values_supported":["ES256"],"authorization_details_types_supported":["openid_credential"]}"""
+                           "dpop_signing_alg_values_supported":["ES256"]""" +
+                            (details?.let { ""","authorization_details_types_supported":["$it"]""" } ?: "") + "}"
                     }
                     "$b/par" -> {
                         val form = parseQueryString(request.body.toByteArray().decodeToString())
@@ -64,6 +70,7 @@ class BrowserGrantContinuityTest {
                     "$b/token", "$issuer/credential", "$issuer/deferred" -> {
                         if (lost) error("Lost reply")
                         val token = url.endsWith("/token")
+                        if (token && reject) return@addHandler respond("""{"error":"invalid_client"}""", HttpStatusCode.BadRequest, jsonHeaders)
                         val proof = request.headers["DPoP"]
                         if (token && proof == null) return@addHandler respond(BATCH_TEST_TOKEN, headers = jsonHeaders)
                         val verified = CompactJws.verify(assertNotNull(proof), requireNotNull(fixture.keys[0].crypto2Key), JwsAlgorithm.ES256)
@@ -116,12 +123,61 @@ class BrowserGrantContinuityTest {
                 start.copy(credentialIssuerBaseUrl = a), start.copy(redirectUri = Url("openid://other")))) {
                 assertFailsWith<ClientRequestException> { exchange(invalid) }
             }
+            assertFailsWith<IllegalArgumentException> {
+                exchange(start.copy(tokenRequestHeaders = mapOf(HttpHeaders.ContentLength to "0")))
+            }
             assertFailsWith<ClientRequestException> { exchange(start, fixture.reopen(InMemoryIssuanceSessionStore())) }
             assertFailsWith<IllegalStateException> { exchange(start, fixture.reopen(owner = "other")) }
             assertTrue(peer.posts.isEmpty())
             assertEquals("access", exchange(start).accessToken)
             assertFailsWith<ClientRequestException> { exchange(start) }
             assertEquals(2, peer.discovery)
+            assertEquals(listOf("$b/token"), peer.posts)
+        }
+    }
+
+    @Test fun singleDetailsSelectionFiltersBeforeCountingOrSubmittingPar() = runTest {
+        val fixture = batchTestFixture(true)
+        val peer = Peer(fixture).apply {
+            both = true
+            servers = listOf(a)
+            scoped = false
+            detailsA = "payment_initiation"
+            par = true
+        }
+        peer.client.use { http ->
+            suspend fun launch(offer: JsonObject = batchTestBrowserOffer()) = handler.generateAuthorizationUrl(
+                fixture.reopen(), GenerateAuthorizationUrlRequest(offerJson = offer), httpClient = http).authorizationUrl
+            assertFailsWith<ClientRequestException> { launch() }
+            peer.servers = listOf(a, b)
+            val hinted = JsonObject(batchTestBrowserOffer() + ("grants" to
+                Json.parseToJsonElement("""{"authorization_code":{"authorization_server":"$a"}}""")))
+            assertFailsWith<ClientRequestException> { launch(hinted) }
+            peer.detailsA = null
+            assertFailsWith<ClientRequestException> { launch(hinted) }
+            assertTrue(peer.posts.isEmpty())
+            peer.par = false
+            peer.detailsA = "payment_initiation"
+            assertEquals("b.example", launch().host)
+            peer.scoped = true
+            assertFailsWith<ClientRequestException> { launch(hinted) }
+            peer.detailsA = null
+            val legacy = launch(hinted)
+            assertEquals("a.example", legacy.host)
+            assertNotNull(legacy.parameters["authorization_details"])
+            assertNull(legacy.parameters["scope"])
+        }
+    }
+
+    @Test fun issuerRejectionSpendsTheWalletLaunch() = runTest {
+        val fixture = batchTestFixture(true)
+        val peer = Peer(fixture)
+        peer.client.use { http ->
+            val start = peer.launch(fixture.reopen())
+            peer.reject = true
+            assertFails { handler.exchangeCode(fixture.reopen(), start, httpClient = http) }
+            peer.reject = false
+            assertFailsWith<ClientRequestException> { handler.exchangeCode(fixture.reopen(), start, httpClient = http) }
             assertEquals(listOf("$b/token"), peer.posts)
         }
     }
@@ -148,6 +204,33 @@ class BrowserGrantContinuityTest {
             time += 600_000
             assertFailsWith<ClientRequestException> { exchange(expired) }
             assertEquals(listOf("$b/par", "$b/token", "$b/par"), peer.posts)
+        }
+    }
+
+    @Test fun expiredSenderHasTheSameCutoffBeforeAndAfterCleanup() = runTest {
+        val fixture = batchTestFixture(true)
+        val peer = Peer(fixture)
+        peer.client.use { http ->
+            peer.servers = listOf(b)
+            val start = peer.launch(fixture.reopen())
+            val token = handler.exchangeCodeDetailed(fixture.reopen(), start, httpClient = http, useDpop = true)
+            val fetch = FetchCredentialRequest(Url("$issuer/credential"), token.accessToken, "identity",
+                credentialIssuerBaseUrl = issuer, tokenType = "DPoP", dpopKeyId = fixture.keys[0].keyId)
+            suspend fun collect() = handler.fetchCredentials(fixture.reopen(), fetch, http)
+            time += 60_001
+            assertFailsWith<ClientStateConflictException> { collect() }
+            peer.launch(fixture.reopen())
+            val marker = records.list().single { it.id.startsWith("issuance-sender:") }
+            assertTrue("spent" in marker.payload)
+            assertFalse("private-access" in marker.payload || fixture.keys[0].keyId in marker.payload)
+            time += 3_599_998
+            assertFailsWith<ClientStateConflictException> { collect() }
+            assertEquals(listOf("$b/token"), peer.posts)
+            time++
+            collect()
+            assertEquals(listOf("$b/token", "$issuer/credential"), peer.posts)
+            peer.launch(fixture.reopen())
+            assertNull(records.get(marker.id))
         }
     }
 
