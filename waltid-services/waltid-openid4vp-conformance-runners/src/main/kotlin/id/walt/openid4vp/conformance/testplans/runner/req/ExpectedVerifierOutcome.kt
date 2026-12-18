@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner.req
 
+import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
+
 /**
  * Expected outcome for verifier conformance tests.
  * 
@@ -27,5 +29,12 @@ enum class ExpectedVerifierOutcome {
      * Test may be skipped if the verifier doesn't support the feature,
      * otherwise should reject
      */
-    REJECT_OR_SKIP
+    REJECT_OR_SKIP;
+
+    // Full plans require execution even for optional features. Expiration is never a rejection.
+    internal val fullPlanStatus: VerificationSessionStatus
+        get() = when (this) {
+            ACCEPT, ACCEPT_OR_SKIP -> VerificationSessionStatus.SUCCESSFUL
+            REJECT, REJECT_OR_SKIP -> VerificationSessionStatus.FAILED
+        }
 }

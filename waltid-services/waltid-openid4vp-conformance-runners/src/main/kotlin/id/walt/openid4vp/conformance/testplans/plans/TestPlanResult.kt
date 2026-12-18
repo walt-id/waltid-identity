@@ -40,6 +40,8 @@ data class TestPlanResult(
     val blockerReason: String? = null,
     /** Required wallet action, separate from the observed [walletStatus] and suite verdict. */
     val expectedWalletStatus: String? = null,
+    /** The rejection check that matched this verifier session, never its raw reason. */
+    val confirmedVerifierRejection: String? = null,
 ) {
     val passed: Boolean
         get() = when {

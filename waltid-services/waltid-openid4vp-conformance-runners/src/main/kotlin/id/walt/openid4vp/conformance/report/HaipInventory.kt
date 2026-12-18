@@ -1,7 +1,15 @@
 package id.walt.openid4vp.conformance.report
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter.Role
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
+import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.RevocationCheck
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierRejection
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletModuleApplicability
+import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -32,7 +40,33 @@ internal object HaipInventory {
             selectors.forEach { (key, value) -> put(key, value) }
             module.variant.forEach { (key, value) -> put(key, value) }
         }
+
+        private val verifierOutcomes by lazy {
+            val variant = VerifierVariantMatrix.haip().single { it.testPlanCreationVariant() == selectors }
+            Oid4vpVerifierVariantPlan.moduleOutcomes(variant, ConformanceExecutionMode.FULL_PLAN)
+        }
+
+        /** Use the declared plan policy independently of the observed product and suite verdicts. */
+        fun requiredOutcome(module: String): RequiredOutcome = when (role) {
+            Role.VCI_WALLET -> RequiredOutcome(walletStatus = VciWalletModuleApplicability.expectedWalletStatus(module))
+            Role.VP_WALLET -> RequiredOutcome(walletStatus = WalletModuleApplicability.expectedWalletStatus(module))
+            Role.VP_VERIFIER -> {
+                val status = verifierOutcomes.getValue(module).fullPlanStatus
+                val rejection = if (status == VerificationSessionStatus.FAILED) {
+                    VerifierRejection.entries.singleOrNull { it.module == module }?.name
+                        ?: RevocationCheck.entries.single { it.module == module }.name
+                } else null
+                RequiredOutcome(verifierStatus = status.name, verifierRejection = rejection)
+            }
+            Role.VCI_ISSUER -> error("Issuer has its own evidence policy")
+        }
     }
+
+    data class RequiredOutcome(
+        val walletStatus: String? = null,
+        val verifierStatus: String? = null,
+        val verifierRejection: String? = null,
+    )
 
     data class Case(val module: String, val variant: JsonObject)
 

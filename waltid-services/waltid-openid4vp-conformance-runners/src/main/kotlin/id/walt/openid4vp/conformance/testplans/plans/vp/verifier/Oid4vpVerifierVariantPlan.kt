@@ -193,7 +193,7 @@ class Oid4vpVerifierVariantPlan(
          * output instead of silently defaulting to a pass. Modules the suite does not include for a
          * given variant are simply never looked up.
          */
-        private fun moduleOutcomes(variant: VerifierVariant, mode: ConformanceExecutionMode): Map<String, ExpectedVerifierOutcome> = buildMap {
+        internal fun moduleOutcomes(variant: VerifierVariant, mode: ConformanceExecutionMode): Map<String, ExpectedVerifierOutcome> = buildMap {
             // Positive modules: a valid presentation must be accepted.
             put("oid4vp-1final-verifier-happy-flow", ExpectedVerifierOutcome.ACCEPT)
             put("oid4vp-1final-verifier-minimal-cnf-jwk", ExpectedVerifierOutcome.ACCEPT)

@@ -10,10 +10,11 @@ import id.walt.dcql.RawDcqlCredential
 import id.walt.dcql.models.CredentialQuery
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode.FULL_PLAN
 import id.walt.openid4vp.conformance.fixtures.IssuerTestPki
+import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
-import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.verifierSessionFailure
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.checkVerifierSession
 import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome.REJECT
 import id.walt.openid4vp.conformance.wallet.WalletCredentialIssuer
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
@@ -27,6 +28,7 @@ import id.waltid.openid4vp.wallet.presentation.MdocPresenter
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.*
 import kotlin.time.Clock
@@ -48,7 +50,7 @@ class VerifierRejectionTest {
         module: String = wrongType,
         expectedId: String = session.id,
         expectedQuery: CredentialQuery = query,
-    ) = verifierSessionFailure(module, session, expectedId, expectedQuery, REJECT)
+    ) = checkVerifierSession(module, session, expectedId, expectedQuery, REJECT).error
 
     @Test
     fun `a suite pass cannot turn expiration or nonce rejection into a wrong vct pass`() = runTest {
@@ -58,6 +60,12 @@ class VerifierRejectionTest {
         for ((index, session) in listOf(wrong, expired, unrelated).withIndex()) {
             val result = sd.runWithPassingSuite(root.resolve(index.toString()), wrongType, session)
             assertEquals(session.status, result.verifierStatus)
+            assertEquals("WRONG_VCT".takeIf { session === wrong }, result.confirmedVerifierRejection)
+            val history = Files.readString(root.resolve("$index/attempts/plan/0.json"))
+            val attempt = Json.decodeFromString<List<FullPlanAttempts.Attempt>>(history).single()
+            assertEquals(session.status.name, attempt.verifierStatus)
+            assertEquals(result.confirmedVerifierRejection, attempt.confirmedVerifierRejection)
+            assertFalse(result.copy(confirmedVerifierRejection = null).isAccepted(mode = FULL_PLAN))
             assertEquals(session === wrong, result.isAccepted(mode = FULL_PLAN))
         }
     }

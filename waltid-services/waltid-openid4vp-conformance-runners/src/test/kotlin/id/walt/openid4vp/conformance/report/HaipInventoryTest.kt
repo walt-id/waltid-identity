@@ -11,6 +11,11 @@ import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.RevocationCheck
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierRejection
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletModuleApplicability
+import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedModuleOutcome
+import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -22,9 +27,11 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.io.TempDir
@@ -113,23 +120,42 @@ class HaipInventoryTest {
 
     private fun Fixture.run(): List<Entry> {
         val evidence = write()
-        return plan.modules.mapIndexed { index, module ->
+        val results = plan.modules.mapIndexed { index, module ->
             val info = info(index)
-            val action = if (role == Role.VCI_WALLET) VciWalletModuleApplicability.expectedWalletStatus(module.testModule) else null
+            val action = when (role) {
+                Role.VCI_WALLET -> VciWalletModuleApplicability.expectedWalletStatus(module.testModule)
+                Role.VP_WALLET -> WalletModuleApplicability.expectedWalletStatus(module.testModule)
+                else -> null
+            }
+            // Model a complete archive. Actual revocation sessions still lack this confirmation.
+            val rejection = VerifierRejection.entries.singleOrNull { it.module == module.testModule }?.name
+                ?: RevocationCheck.entries.singleOrNull { it.module == module.testModule }?.name
+            val status = when {
+                role != Role.VP_VERIFIER -> null
+                rejection != null -> VerificationSessionStatus.FAILED
+                else -> VerificationSessionStatus.SUCCESSFUL
+            }
+            val expected = status?.let {
+                ExpectedModuleOutcome.forOutcome(if (rejection == null) ExpectedVerifierOutcome.ACCEPT else ExpectedVerifierOutcome.REJECT)
+            }
             val attempts = Files.createDirectories(root.resolve("attempts/${plan.id}"))
             Files.writeString(attempts.resolve("$index.json"), kotlinx.serialization.json.Json.encodeToString(
                 listOf(FullPlanAttempts.Attempt(1, info.id, true, "COMPLETED", info.status, info.result,
-                    walletStatus = action, expectedWalletStatus = action))))
+                    walletStatus = action, expectedWalletStatus = action, verifierStatus = status?.name,
+                    confirmedVerifierRejection = rejection))))
             evidence.created(plan.id, module.testModule, module.variant.toString(),
                 CreateTestResponse(info.id, info.testName, "https://suite.example"))
             evidence.observed(info.id, info)
             evidence.collected(TerminalLog.summarize(info.id, listOf(TestLogEntry(testId = info.id))))
             val result = TestPlanResult(info.testName, info.id, info.status, info.result,
-                walletStatus = action, expectedWalletStatus = action)
+                walletStatus = action, expectedWalletStatus = action, verifierStatus = status, expected = expected,
+                confirmedVerifierRejection = rejection)
             assertEquals(result, evidence.recordResult(index, result))
-            Entry(info.testName, "passed", info.result, info.status, info.id, accepted = true, executionMode = full.value,
-                walletStatus = action, expectedWalletStatus = action)
+            result
         }
+        ConformanceReportWriter.writeTestPlanResults(role, results, producer = plan.id, mode = full, reportRoot = root.toString())
+        val report = root.resolve("${role.directoryName}/results.json")
+        return Json.decodeFromString<List<Entry>>(Files.readString(report)).filter { it.producer == plan.id }
     }
 
     private fun finish(role: Role, entries: List<Entry>) {
@@ -166,6 +192,73 @@ class HaipInventoryTest {
             Files.writeString(path, original)
         }
         finish(role, entries)
+    }
+
+    // Keep the accepted flag, suite pass and test IDs intact. Exercise each record alone and
+    // all three together so matching but inverted observations cannot validate each other.
+    private fun rejectChanges(role: Role, entry: Entry, vararg fields: Pair<String, String?>) {
+        val index = checkNotNull(entry.testId).substringAfterLast('-')
+        val paths = listOf("attempts/${entry.producer}/$index.json", "coverage/${entry.producer}/$index.json",
+            "${role.directoryName}/results.json").map { root.resolve(it) }
+        fun change(row: JsonObject): JsonObject {
+            if (row["testId"] != JsonPrimitive(entry.testId)) return row
+            val updated = row.toMutableMap()
+            fields.forEach { (key, value) ->
+                if (value == null) updated.remove(key) else updated[key] = JsonPrimitive(value)
+            }
+            return JsonObject(updated)
+        }
+        val originals = paths.associateWith { Files.readString(it) }
+        for (targets in paths.map { listOf(it) } + listOf(paths)) {
+            for (file in targets) {
+                val json = Json.parseToJsonElement(originals.getValue(file))
+                val changed = if (json is JsonObject) change(json) else JsonArray(json.jsonArray.map { change(it.jsonObject) })
+                Files.writeString(file, changed.toString())
+            }
+            assertFailsWith<IllegalStateException>("Changes to $targets") {
+                FullPlanEvidence.requireCompleteRole(role, full, root.toString())
+            }
+            targets.forEach { Files.writeString(it, originals.getValue(it)) }
+        }
+    }
+
+    @Test
+    fun vpWalletChecksBothActionsForEachOfferedVariant() {
+        val role = Role.VP_WALLET
+        val entries = fixtures.filter { it.role == role }.flatMap { it.run() }
+        val presented = entries.last { it.name.endsWith("-wallet-happy-flow") }
+        val rejected = entries.last { it.name.endsWith("-negative-test-missing-nonce") }
+        assertEquals("PRESENTED", presented.walletStatus)
+        assertEquals("REJECTED", rejected.walletStatus)
+        for ((entry, opposite) in listOf(presented to "REJECTED", rejected to "PRESENTED")) {
+            rejectChanges(role, entry, "expectedWalletStatus" to null)
+            rejectChanges(role, entry, "walletStatus" to null)
+            rejectChanges(role, entry, "walletStatus" to opposite)
+            rejectChanges(role, entry, "expectedWalletStatus" to opposite, "walletStatus" to opposite)
+        }
+        FullPlanEvidence.requireCompleteRole(role, full, root.toString())
+    }
+
+    @Test
+    fun vpVerifierRequiresTheDeclaredDecisionAndTheSpecificRejection() {
+        val role = Role.VP_VERIFIER
+        val entries = verifier.flatMap { it.run() }
+        val accepted = entries.first { it.name.endsWith("-request-uri-method-post") }
+        val rejected = entries.single { it.name.endsWith("-wrong-vct") }
+        assertEquals("SUCCESSFUL", accepted.verifierStatus)
+        assertEquals("FAILED", rejected.verifierStatus)
+        for (entry in listOf(accepted, rejected)) {
+            rejectChanges(role, entry, "verifierStatus" to null)
+            rejectChanges(role, entry, "verifierStatus" to "UNUSED")
+            rejectChanges(role, entry, "verifierStatus" to "EXPIRED")
+        }
+        rejectChanges(role, accepted, "verifierStatus" to "FAILED", "confirmedVerifierRejection" to "NONCE")
+        rejectChanges(role, rejected, "verifierStatus" to "SUCCESSFUL", "confirmedVerifierRejection" to null)
+        rejectChanges(role, rejected, "confirmedVerifierRejection" to "NONCE")
+        for (entry in entries.filter { it.verifierStatus == "FAILED" }) {
+            rejectChanges(role, entry, "confirmedVerifierRejection" to null)
+        }
+        FullPlanEvidence.requireCompleteRole(role, full, root.toString())
     }
 
     @Test
@@ -250,7 +343,9 @@ class HaipInventoryTest {
         val fixture = verifier.first()
         val plan = fixture.plan
         val module = plan.modules.first()
-        val pass = TestPlanResult(first.name, checkNotNull(first.testId), "FINISHED", "PASSED")
+        val pass = TestPlanResult(first.name, checkNotNull(first.testId), "FINISHED", "PASSED",
+            verifierStatus = VerificationSessionStatus.valueOf(checkNotNull(first.verifierStatus)),
+            confirmedVerifierRejection = first.confirmedVerifierRejection)
         for (row in listOf(pass.copy(conformanceTestId = checkNotNull(second.testId)),
             pass.copy(skipReason = "Not applicable to this variant: excluded"), pass.copy(conformanceResult = "SKIPPED"),
             pass.copy(conformanceTestId = "N/A", blockerReason = "not started"))) {

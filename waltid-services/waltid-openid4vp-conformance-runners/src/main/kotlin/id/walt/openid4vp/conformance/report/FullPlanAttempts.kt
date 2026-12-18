@@ -33,6 +33,7 @@ internal class FullPlanAttempts(
         val walletStatus: String? = null,
         val verifierStatus: String? = null,
         val expectedWalletStatus: String? = null,
+        val confirmedVerifierRejection: String? = null,
     )
 
     private val file = path(reportRoot, planId, index)
@@ -111,6 +112,7 @@ internal class FullPlanAttempts(
                     suiteResult = if (result.conformanceStatus == null) current.suiteResult else result.conformanceResult?.consoleOutcome(),
                     walletStatus = current.walletStatus ?: result.walletStatus?.consoleOutcome(),
                     verifierStatus = result.verifierStatus?.name,
+                    confirmedVerifierRejection = result.confirmedVerifierRejection,
                 ))
                 return result
             } catch (e: CancellationException) {
@@ -140,7 +142,7 @@ internal class FullPlanAttempts(
         /** The final ID was already reconciled with coverage. Earlier IDs must be unique too. */
         fun requireComplete(
             root: String, planId: String, index: Int, finalId: String, seen: MutableSet<String>,
-            terminalIds: Set<String>, expectedWalletStatus: String? = null,
+            terminalIds: Set<String>, expected: HaipInventory.RequiredOutcome,
         ) {
             val file = path(root, planId, index)
             check(Files.isRegularFile(file)) { "Missing attempt history for $planId/$index" }
@@ -149,14 +151,14 @@ internal class FullPlanAttempts(
             check(terminalIds == attempts.mapNotNull { it.testId }.toSet()) { "Attempt IDs differ from terminal evidence for $planId/$index" }
             for (row in attempts.dropLast(1)) {
                 check(!row.dispatchStarted && row.outcome == "GATEWAY_INTERRUPTION" && row.suiteStatus == "INTERRUPTED" &&
+                    row.walletStatus == null && row.verifierStatus == null && row.confirmedVerifierRejection == null &&
                     row.testId != null && seen.add(row.testId)) { "Invalid earlier attempt for $planId/$index" }
             }
             val last = attempts.last()
-            if (expectedWalletStatus != null) {
-                check(attempts.all { it.expectedWalletStatus == expectedWalletStatus } &&
-                    attempts.dropLast(1).all { it.walletStatus == null } && last.walletStatus == expectedWalletStatus) {
-                    "Missing or inconsistent wallet action for $planId/$index"
-                }
+            check(attempts.all { it.expectedWalletStatus == expected.walletStatus } &&
+                last.walletStatus == expected.walletStatus && last.verifierStatus == expected.verifierStatus &&
+                last.confirmedVerifierRejection == expected.verifierRejection) {
+                "Missing or inconsistent product observation for $planId/$index"
             }
             check(last.testId == finalId && last.dispatchStarted && last.outcome == "COMPLETED" &&
                 last.suiteStatus == "FINISHED" && last.suiteResult == "PASSED") {

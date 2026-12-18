@@ -32,30 +32,33 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+internal data class VerifierSessionCheck(val error: String? = null, val confirmedRejection: VerifierRejection? = null)
+
 /** Match only the decision for the one credential requested in this HAIP session. */
-internal suspend fun verifierSessionFailure(
+internal suspend fun checkVerifierSession(
     module: String,
     session: Verification2Session,
     expectedSessionId: String,
     query: CredentialQuery?,
     expected: ExpectedVerifierOutcome,
-): String? {
+): VerifierSessionCheck {
     if (expectedSessionId.isBlank() || session.id != expectedSessionId) {
-        return "Verifier returned a different session"
+        return VerifierSessionCheck("Verifier returned a different session")
     }
     RevocationCheck.entries.singleOrNull { it.module == module }?.let {
-        return it.failureReason(session, expectedSessionId, query?.id)
+        return VerifierSessionCheck(it.failureReason(session, expectedSessionId, query?.id))
     }
-    if (expected != ExpectedVerifierOutcome.REJECT && expected != ExpectedVerifierOutcome.REJECT_OR_SKIP) return null
+    if (expected.fullPlanStatus != FAILED) return VerifierSessionCheck()
     if (session.status != FAILED) {
-        return "Verifier did not report a rejection for this session"
+        return VerifierSessionCheck("Verifier did not report a rejection for this session")
     }
     if (query == null || query != session.authorizationRequest.dcqlQuery?.credentials?.singleOrNull()) {
-        return "Verifier did not use the requested credential query"
+        return VerifierSessionCheck("Verifier did not use the requested credential query")
     }
     val check = VerifierRejection.entries.singleOrNull { it.module == module }
-        ?: return "No verifier rejection check is defined for this module"
-    return if (check.matches(session, query)) null else "Verifier rejection did not establish the expected ${check.name} failure"
+        ?: return VerifierSessionCheck("No verifier rejection check is defined for this module")
+    return if (check.matches(session, query)) VerifierSessionCheck(confirmedRejection = check)
+        else VerifierSessionCheck("Verifier rejection did not establish the expected ${check.name} failure")
 }
 
 internal enum class VerifierRejection(suffix: String) {

@@ -178,9 +178,11 @@ class WalletTestPlanRunner(
         mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
     ): TestPlanResult {
         if (mode == ConformanceExecutionMode.FULL_PLAN) {
-            return FullPlanAttempts(testPlanId, index, reportRoot).run(conformance, "${testPlan.producerId}/${module.testModule}") {
+            val expected = expectedWalletStatus(module.testModule)
+            val history = FullPlanAttempts(testPlanId, index, reportRoot, expected)
+            return history.run(conformance, "${testPlan.producerId}/${module.testModule}") {
                 runModule(testPlanId, module, it)
-            }
+            }.copy(expectedWalletStatus = expected)
         }
 
         // Ordinary CI retains its existing tunnel retry policy.
@@ -419,8 +421,7 @@ class WalletTestPlanRunner(
     }
 
     private fun expectedWalletStatus(moduleId: String): String =
-        if (testPlan.expectRejection || moduleId.startsWith("oid4vp-1final-wallet-negative-test-")) "REJECTED"
-        else "PRESENTED"
+        WalletModuleApplicability.expectedWalletStatus(moduleId, testPlan.expectRejection)
 
     /** Relay suite data to the real SDK; emulate only the browser/platform transport boundary. */
     internal suspend fun deliverDcApiRequest(

@@ -7,7 +7,7 @@ import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
-import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.verifierSessionFailure
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.checkVerifierSession
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
 import id.walt.openid4vp.conformance.testplans.http.Verifier2Interface
@@ -326,8 +326,8 @@ class TestPlanRunner(
         }
         println("Verifier2: status=${verifier2Info.status}")
 
-        val verifierFailure = if (attempts != null) {
-            verifierSessionFailure(
+        val verifierCheck = if (attempts != null) {
+            checkVerifierSession(
                 module.testModule,
                 verifier2Info,
                 verificationSessionId,
@@ -345,7 +345,8 @@ class TestPlanRunner(
                 conformanceStatus = evidenceRequired.suiteStatus,
                 conformanceResult = evidenceRequired.suiteResult,
                 verifierStatus = verifier2Info.status,
-                errorMessage = verifierFailure,
+                confirmedVerifierRejection = verifierCheck?.confirmedRejection?.name,
+                errorMessage = verifierCheck?.error,
                 blockerReason = evidenceRequired.message,
                 expected = expected,
             )
@@ -361,7 +362,8 @@ class TestPlanRunner(
             conformanceResult = testRunInfo.result,
             verifierStatus = verifier2Info.status,
             expected = expected,
-            errorMessage = verifierFailure,
+            confirmedVerifierRejection = verifierCheck?.confirmedRejection?.name,
+            errorMessage = verifierCheck?.error,
         )
     }
 

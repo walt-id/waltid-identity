@@ -2,6 +2,7 @@ package id.walt.openid4vp.conformance.report
 
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
+import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -48,6 +49,7 @@ object ConformanceReportWriter {
         val verifierStatus: String? = null,
         val walletStatus: String? = null,
         val expectedWalletStatus: String? = null,
+        val confirmedVerifierRejection: String? = null,
     )
 
     fun reportDir(role: Role, reportRoot: String = DEFAULT_REPORT_ROOT): Path =
@@ -184,6 +186,7 @@ object ConformanceReportWriter {
                 verifierStatus = result.verifierStatus?.name,
                 walletStatus = result.walletStatus,
                 expectedWalletStatus = result.expectedWalletStatus,
+                confirmedVerifierRejection = result.confirmedVerifierRejection,
             )
         }
         val reported = if (mode == ConformanceExecutionMode.FULL_PLAN && entries.isEmpty()) {
@@ -291,6 +294,10 @@ fun TestPlanResult.isAccepted(
         return passed && (mode == ConformanceExecutionMode.CI || conformanceResult == "PASSED")
     }
     if (mode == ConformanceExecutionMode.FULL_PLAN) {
+        if (expected != null) {
+            if (verifierStatus != expected.verifier.fullPlanStatus) return false
+            if ((verifierStatus == VerificationSessionStatus.FAILED) != (confirmedVerifierRejection != null)) return false
+        }
         return conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
             errorMessage == null && conformanceStatus == "FINISHED" && conformanceResult == "PASSED" &&
             isAccepted(expectRejection, ConformanceExecutionMode.CI)

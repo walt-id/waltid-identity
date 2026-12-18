@@ -5,6 +5,7 @@ import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.report.FullPlanAttempts.Attempt
+import id.walt.openid4vp.conformance.report.HaipInventory.RequiredOutcome
 import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
@@ -49,7 +50,11 @@ class FullPlanAttemptsTest {
     private val full = ConformanceExecutionMode.FULL_PLAN
     private val setup = CrossDeviceFlowSetup(GeneralFlowConfig())
     private enum class Journey { VERIFIER, VP_WALLET, VP_DC_API, VCI_OFFER, VCI_SESSION }
-    private val Journey.expectedIssuance get() = "STORED".takeIf { this == Journey.VCI_OFFER || this == Journey.VCI_SESSION }
+    private val Journey.expected get() = when (this) {
+        Journey.VERIFIER -> RequiredOutcome(verifierStatus = "SUCCESSFUL")
+        Journey.VP_WALLET, Journey.VP_DC_API -> RequiredOutcome(walletStatus = "PRESENTED")
+        Journey.VCI_OFFER, Journey.VCI_SESSION -> RequiredOutcome(walletStatus = "STORED")
+    }
 
     private inner class Fixture(
         private val journey: Journey,
@@ -216,6 +221,8 @@ class FullPlanAttemptsTest {
             val result = fixture.run()
             assertEquals(1, fixture.delivered)
             assertEquals(if (stale) "DELIVERED" else "REJECTED", result.walletStatus)
+            assertEquals("REJECTED", fixture.attempts.single().expectedWalletStatus)
+            assertEquals(result.walletStatus, fixture.attempts.single().walletStatus)
             assertEquals("PASSED", result.conformanceResult)
             assertEquals(!stale, result.isAccepted(mode = full))
         }
@@ -264,7 +271,7 @@ class FullPlanAttemptsTest {
             assertEquals(1, fixture.created)
             assertEquals(0, fixture.delivered)
             assertEquals(Attempt(1, outcome = "BLOCKED", walletStatus = result.walletStatus,
-                expectedWalletStatus = journey.expectedIssuance), fixture.attempts.single())
+                expectedWalletStatus = journey.expected.walletStatus), fixture.attempts.single())
         }
     }
 
@@ -279,11 +286,11 @@ class FullPlanAttemptsTest {
             val rows = fixture.attempts
             assertEquals(2, rows.size)
             assertEquals(Attempt(1, "test-1", false, "GATEWAY_INTERRUPTION", "INTERRUPTED",
-                expectedWalletStatus = journey.expectedIssuance), rows.first())
+                expectedWalletStatus = journey.expected.walletStatus), rows.first())
             assertEquals("test-2", result.conformanceTestId)
             val seen = mutableSetOf(result.conformanceTestId)
             FullPlanAttempts.requireComplete(fixture.dir.toString(), "plan", 0, result.conformanceTestId, seen,
-                setOf("test-1", "test-2"))
+                setOf("test-1", "test-2"), journey.expected)
             assertEquals(setOf("test-1", "test-2"), seen)
         }
         for (gateway in listOf(false, true)) {
@@ -351,7 +358,7 @@ class FullPlanAttemptsTest {
             assertEquals(1, fixture.created)
             assertEquals(1, fixture.delivered)
             assertEquals(Attempt(1, "test-1", true, "CANCELLED",
-                expectedWalletStatus = journey.expectedIssuance), fixture.attempts.single())
+                expectedWalletStatus = journey.expected.walletStatus), fixture.attempts.single())
         }
     }
 
@@ -370,12 +377,15 @@ class FullPlanAttemptsTest {
         fun reject(rows: List<Attempt>, seen: MutableSet<String> = mutableSetOf(finalId)) {
             Files.writeString(fixture.file, Json.encodeToString(rows))
             assertFailsWith<IllegalStateException> {
-                FullPlanAttempts.requireComplete(fixture.dir.toString(), "plan", 0, finalId, seen, setOf("test-1", finalId))
+                FullPlanAttempts.requireComplete(fixture.dir.toString(), "plan", 0, finalId, seen, setOf("test-1", finalId),
+                    Journey.VERIFIER.expected)
             }
         }
         reject(listOf(first.copy(testId = finalId), last))
         reject(listOf(first, last), mutableSetOf(finalId, "test-1"))
         reject(listOf(first.copy(dispatchStarted = true), last))
+        reject(listOf(first.copy(verifierStatus = "SUCCESSFUL"), last))
+        reject(listOf(first.copy(confirmedVerifierRejection = "WRONG_VCT"), last))
         reject(listOf(first, last.copy(testId = "other")))
         reject(listOf(first, first, last))
         reject(listOf(last))

@@ -48,6 +48,10 @@ import id.walt.openid4vp.conformance.testplans.httpdata.AvailableTestModule
  * automatically instead of silently disagreeing with a transcription kept here.
  */
 object WalletModuleApplicability {
+    /** The planned action only. The runner obtains the observed action from the wallet and suite. */
+    internal fun expectedWalletStatus(testModule: String, expectRejection: Boolean = false): String =
+        if (expectRejection || testModule.startsWith("oid4vp-1final-wallet-negative-test-")) "REJECTED"
+        else "PRESENTED"
 
     /**
      * Modules that only ever finish once the wallet's error screen has been evidenced, and that ask

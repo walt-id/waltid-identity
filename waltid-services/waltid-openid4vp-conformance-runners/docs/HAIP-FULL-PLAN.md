@@ -126,6 +126,13 @@ Look under `build/reports/openid-conformance-full-plan/run-<role>-<id>/`.
   mismatch requires `ISSUER_METADATA`. The four invalid issuer and state cases
   require `INVALID_CALLBACK`. A missing observation cannot qualify.
 
+For each offered variant, the final attempt, coverage and role report must
+agree with the plan. VP wallet cases require both the expected and observed
+action (`PRESENTED` or `REJECTED`). VP verifier cases require `verifierStatus`
+to be `SUCCESSFUL` for acceptance or `FAILED` with the matching
+`confirmedVerifierRejection` for rejection. The latter records only the name
+of a check that matched the verifier session.
+
 Only completed suite `PASSED` results with the expected observed product outcome
 qualify as executed passes. Warnings, review requirements and blockers are counted
 separately from failures, remain unaccepted, and prevent successful qualification.
