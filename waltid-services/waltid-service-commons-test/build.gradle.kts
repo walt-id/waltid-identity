@@ -13,6 +13,7 @@ kotlin {
 
 
 dependencies {
+    implementation(identityLibs.nimbus.jose.jwt)
 
     configurations.all {
         exclude(group = "io.ktor", module = "ktor-client-cio")

@@ -959,6 +959,44 @@ The wallet can reopen a valid URI before completing login. Each visit has its ow
 The first approval or explicit denial consumes the reference across all visits.
 Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
 
+By default, if a wallet skips required PAR, presents an expired or consumed `request_uri`,
+or uses another client's reference, `/authorize` returns a local HTTP 400 OAuth error.
+
+An operator can opt into error redirects by provisioning callbacks in `issuer-service.conf`.
+
+```hocon
+enforcePushedAuthorizationRequests = true
+registeredParErrorCallbacks {
+  "example-wallet" = "https://wallet.example/callback"
+}
+```
+
+For these redirects, set the external provider's exact issuer and public signing keys in
+`authentication-service.conf` alongside the existing OAuth client settings.
+
+```hocon
+idTokenTrust {
+  issuer = "https://idp.example/realms/issuer"
+  jwks = ${EXTERNAL_ID_TOKEN_PUBLIC_JWKS}
+}
+```
+
+Supply the provider's public JWK Set as a JSON string from a trusted source. Use RS256
+signing keys of at least 2048 bits. Include both public keys with distinct key IDs during
+rotation and reload the configuration. The token must identify the configured client as
+its sole audience. Missing trust settings or invalid tokens keep the error local.
+
+An exact match for the presented client ID and callback starts external login. The issuer
+stores only a terminal error for up to five minutes. It cannot issue credentials or an
+authorization code from that login. After successful authentication the issuer checks
+the current registration again and returns the original error with HTTP 303.
+
+A direct request rejected for missing PAR retains its single original `state` if supplied.
+A rejected PAR reference never supplies wallet state. A wrong-client visit leaves the
+original PAR pending and can use only the visiting client's own registration. Missing
+authentication configuration, ambiguous parameters or failed verification keep the
+error local. Use absolute HTTPS URIs without user info, queries or fragments.
+
 When upgrading replicas that share Redis, stop the old replicas from writing PARs and
 drain them from authorization, callback, and session traffic. Before accepting browser
 visits on upgraded replicas, wait the longest configured old `expires_in` after the
