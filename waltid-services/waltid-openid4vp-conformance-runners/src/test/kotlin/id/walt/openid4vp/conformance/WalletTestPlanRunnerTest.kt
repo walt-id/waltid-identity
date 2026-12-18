@@ -124,7 +124,9 @@ class WalletTestPlanRunnerTest {
                     results.map { it.conformanceResult })
                 assertEquals(listOf("FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "FINISHED", "INTERRUPTED", "FINISHED", null),
                     results.map { it.conformanceStatus })
-                assertEquals(listOf(true, true, true, true, true, false, false, false, false, true),
+                // The CI applicability filter can exclude this case. Full-plan mode still needs a real execution.
+                assertEquals(true, results.last().isAccepted(mode = ConformanceExecutionMode.CI))
+                assertEquals(listOf(true, true, true, true, true, false, false, false, false, false),
                     results.map { it.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN) })
                 val report = Files.readString(reportRoot.resolve("vp-wallet/results.json"))
                 val rows = Json.decodeFromString<List<ConformanceReportWriter.Entry>>(report)
