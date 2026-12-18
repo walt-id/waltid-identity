@@ -181,7 +181,10 @@ jobs:
         if: ${{ !inputs.cacheless }}
         run: |
           set -o pipefail
-          ./gradlew build allTests -PskipLiveConformance=true --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
+          coverage=()
+          # Kover runs once the unified-build root applies waltid.coverage (WAL-1940); until then the build runs without it.
+          grep -q 'id("waltid.coverage")' build.gradle.kts && coverage=(:koverXmlReport -Pwaltid.coverage=true)
+          ./gradlew build allTests "${coverage[@]}" -PskipLiveConformance=true --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
         env:
           CI: "true"
           SKIP_LIVE_CONFORMANCE: "true"
@@ -195,7 +198,10 @@ jobs:
         if: ${{ inputs.cacheless }}
         run: |
           set -o pipefail
-          ./gradlew clean cleanAllTests build allTests -PskipLiveConformance=true --rerun-tasks --no-daemon --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
+          coverage=()
+          # Kover runs once the unified-build root applies waltid.coverage (WAL-1940); until then the build runs without it.
+          grep -q 'id("waltid.coverage")' build.gradle.kts && coverage=(:koverXmlReport -Pwaltid.coverage=true)
+          ./gradlew clean cleanAllTests build allTests "${coverage[@]}" -PskipLiveConformance=true --rerun-tasks --no-daemon --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
         env:
           CI: "true"
           SKIP_LIVE_CONFORMANCE: "true"
@@ -237,6 +243,15 @@ jobs:
             swapon --show || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Kover instruments the JVM tests of the build above (waltid.coverage in build-logic).
+      # The summary warns about low coverage but does not fail the job.
+      - name: Summarize code coverage
+        if: ${{ !cancelled() && hashFiles('build/reports/kover/report.xml') != '' }}
+        uses: ./waltid-identity/.github/actions/coverage-report
+        with:
+          changed-repo: identity
+          github-token: ${{ github.token }}
 
       - name: Require JVM, JS and issuer2 Redis test results
         if: always()

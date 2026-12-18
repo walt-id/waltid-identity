@@ -100,3 +100,32 @@ points. Any necessary suppression should be local and explain the compatibility
 contract it preserves.
 
 Compiler options are described in the [Kotlin warning documentation](https://kotlinlang.org/docs/compiler-reference.html#warning-management).
+
+## Code coverage
+
+The Identity and Unified Build roots apply `waltid.coverage`. It does nothing unless the build
+sets `-Pwaltid.coverage=true`, because Kover instruments every JVM test it touches, which slows the
+tests and changes their cache keys. With the property set, the root applies
+[Kover](https://github.com/Kotlin/kotlinx-kover) to every subproject and merges their coverage.
+A test in one module therefore counts towards the classes of another. For example, the Enterprise
+integration tests start the API in-process and count towards the API.
+
+```shell
+./gradlew build :koverXmlReport :koverHtmlReport -Pwaltid.coverage=true
+# Only some projects; the report runs the tests of every project it merges:
+./gradlew :koverXmlReport -Pwaltid.coverage=true -Pwaltid.coverage.projects=:waltid-libraries:sdjwt:waltid-sdjwt
+```
+
+The merged reports are written to `build/reports/kover/` of the root build. The convention:
+
+- measures the `main` source set (for multiplatform modules, the JVM target) and instruments only
+  `test`, `jvmTest` and the `Test` tasks that `check` depends on, so on-demand suites (live payment
+  demo, browsers, conformance, other databases) neither run nor count;
+- leaves examples, demo apps, OpenAPI example modules and test harnesses out of the reports, as well
+  as generated BuildConfig, SQLDelight and `$$serializer` classes;
+- does not add `koverVerify` to `check`: coverage is reported, not enforced.
+
+In CI, the `coverage-report` action (`.github/actions/coverage-report`) summarizes the merged
+report in the job summary. It shows coverage of the lines a pull request adds or changes against a
+70% target, total coverage per repository compared with the latest summary from `main`, and coverage
+per module. It adds a warning when coverage is low but does not fail the job.
