@@ -38,6 +38,14 @@ class CredentialRequestBuilderTest {
         assertTrue(details.all { it.jsonObject.getValue("type").jsonPrimitive.content == "openid_credential" })
     }
 
+    @Test fun declaredServerGetsOneIssuerResourceOnlyWithCredentialScopes() {
+        val issuer = metadata().copy(authorizationServers = listOf("https://as.example"))
+        val ids = listOf("identity", "badge")
+        assertEquals(mapOf("scope" to "identity_scope badge_scope", "resource" to issuer.credentialIssuer),
+            CredentialRequestBuilder.preAuthorizedTokenParameters(issuer, ids, authorizationServer(null)))
+        assertNull(CredentialRequestBuilder.preAuthorizedTokenParameters(issuer, ids, authorizationServer())["resource"])
+    }
+
     @Test fun automaticallyUsesAdvertisedScopesWhenCredentialAuthorizationDetailsAreNotAdvertised() {
         val parameters = CredentialRequestBuilder.preAuthorizedTokenParameters(metadata(), listOf("identity", "badge"), authorizationServer(null))
         assertEquals(mapOf("scope" to "identity_scope badge_scope"), parameters)
@@ -134,6 +142,22 @@ class CredentialRequestBuilderTest {
                 CredentialRequestBuilder.resolveTargets(metadata(), listOf("identity"), listOf(excluded), "identity_scope")
             }
         }
+    }
+
+    @Test fun datasetIdsBelongToOneConfigurationAcrossTheWholeIssuerGrant() {
+        val identity = AuthorizationDetail("openid_credential", "identity", listOf("dataset", "dataset"))
+        val badge = identity.copy(credentialConfigurationId = "badge")
+        for (details in listOf(listOf(identity, badge), listOf(badge, identity))) {
+            // A retry can select a subset. Its dataset must still be unambiguous in the full grant.
+            assertFailsWith<IllegalArgumentException> {
+                CredentialRequestBuilder.resolveTargets(metadata(), listOf("identity"), details)
+            }
+        }
+        assertEquals(listOf(CredentialIssuanceTarget("identity", "dataset")),
+            CredentialRequestBuilder.resolveTargets(metadata(), listOf("identity"),
+                listOf(identity, identity, badge.copy(locations = listOf("https://elsewhere.example")))))
+        assertEquals(listOf(CredentialIssuanceTarget("badge", "dataset")),
+            CredentialRequestBuilder.resolveTargets(metadata(), listOf("badge"), listOf(badge)))
     }
 
     @Test fun tokenIdentifiersAreMandatoryInsideCredentialAuthorizationDetails() {

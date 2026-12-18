@@ -404,8 +404,9 @@ public class Wallet internal constructor(
     }
 
     /**
-     * Resumes retained issuance work. An early poll returns the remaining wait without contacting the issuer.
-     * A pending local save skips collection but can still send an authenticated issuer notification.
+     * Your app schedules collection with the wallet-local delivery ID and the latest `intervalSeconds`.
+     * Opening the wallet and listing deliveries never poll. An early poll returns the remaining wait.
+     * A pending local save skips collection and can notify the issuer only without interactive signing.
      * After a migration save, the wallet can request the remaining datasets under the original approval.
      * Supplying receipt verification on resume makes it required for later attempts, even on an early poll.
      * See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
@@ -413,7 +414,7 @@ public class Wallet internal constructor(
     public suspend fun resumeDeferredIssuance(
         id: DeferredIssuanceId,
     ): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.resumeDeferred(id.value).alsoRefreshDigitalCredentialRegistration()
+        localSessions.resumeDeferred(id.value).alsoRefreshDigitalCredentialRegistration()
     }
 
     /**
@@ -1126,6 +1127,7 @@ public class Wallet internal constructor(
             checkKeyPolicy = issuanceKeys::checkPolicy,
             developmentHttpOrigins = developmentHttpOrigins,
             canDelegateKeyAttestation = { issuanceProviders.canDelegateKeys },
+            canSignNotification = { keyStore.keyUseAuthorizationPolicy(it) == KeyUseAuthorizationPolicy.None },
         )
     }
     private val localSessions by issuanceService

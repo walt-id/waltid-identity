@@ -2,7 +2,6 @@ package id.walt.wallet2.mobile
 
 import id.walt.wallet2.handlers.WalletIssuanceReviewState
 import io.ktor.http.parseQueryString
-import io.ktor.http.content.OutgoingContent
 import kotlinx.serialization.json.*
 import kotlin.test.assertContains
 import kotlin.test.assertNotNull
@@ -89,6 +88,41 @@ class WalletIssuanceOwnershipTest {
             }
             assertEquals(0, fixture.tokenCalls)
             assertEquals(holder.did, fixture.dids.listDids().toList().single().did)
+        }
+    }
+
+    @Test fun bindingFailuresLocateTheSubmittedChoiceBeforeEitherGrant() = runTest {
+        for (authorization in listOf(false, true)) {
+            val fixture = fixture(otherBinding = "did:key", retryPar = true)
+            val session = fixture.wallet.startIssuance(request(authorization))
+            suspend fun reject(choices: List<IssuanceCredentialSelection>): IssuanceBindingFailure = when (session) {
+                is IssuanceSession.AuthorizationCode -> assertFailsWith<IssuanceBindingException> {
+                    session.beginAuthorization(IssuanceClientRegistration("eudiw-abca", "openid://"), choices)
+                }.bindingFailure
+                is IssuanceSession.PreAuthorized -> assertNotNull(assertIs<WalletIssuanceOutcome.Failed>(
+                    session.accept("123", choices, clientId = "eudiw-abca")
+                ).error.bindingFailure)
+            }
+            val generated = reject(listOf(selection(1), IssuanceCredentialSelection("other", IssuanceHolders.NewKeys(2))))
+            assertEquals(IssuanceBindingFailureReason.MISSING_DID, generated.reason)
+            assertEquals(1, generated.selectionIndex)
+            assertNull(generated.holderIndex)
+            assertEquals(0, fixture.created)
+
+            val holders = fixture.wallet.createIssuanceHolderKeys(3, didMethod = "key")
+            // Submit in reverse offer order. Only the second copy of the first selection is wrong.
+            val failure = reject(listOf(
+                IssuanceCredentialSelection("other", IssuanceHolders.Existing(listOf(
+                    holders[0], holders[1].copy(did = holders[0].did),
+                ))),
+                IssuanceCredentialSelection("identity", IssuanceHolders.Existing(listOf(holders[2]))),
+            ))
+            assertEquals(IssuanceBindingFailureReason.INCOMPATIBLE_HOLDER, failure.reason)
+            assertEquals(0, failure.selectionIndex)
+            assertEquals(1, failure.holderIndex)
+            assertEquals(0, fixture.parCalls)
+            assertEquals(0, fixture.tokenCalls)
+            assertEquals(WalletIssuanceReviewState.EDITABLE, fixture.wallet.issuanceReviewState(session.id))
         }
     }
 
@@ -347,32 +381,38 @@ class WalletIssuanceOwnershipTest {
         val generatedPolicies = mutableListOf<KeyUseAuthorizationPolicy>()
     }
 
-    private suspend fun fixture(records: WalletIssuanceSessionStore? = null, binding: String = "jwk", retryPar: Boolean = false, afterGenerate: suspend (Int) -> Unit = {}): Fixture {
+    private suspend fun fixture(
+        records: WalletIssuanceSessionStore? = null,
+        binding: String = "jwk",
+        otherBinding: String = binding,
+        retryPar: Boolean = false,
+        afterGenerate: suspend (Int) -> Unit = {},
+    ): Fixture {
         val fixture = Fixture(InMemoryPolicyAwareWalletKeyStore(), InMemoryDidStore())
         suspend fun key(id: String) = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
             GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
         ).also { fixture.keys.addCrypto2Key(it) }
         key("default")
         val par = if (retryPar) ""","pushed_authorization_request_endpoint":"https://issuer.example/par"""" else ""
-        val configuration = """{"format":"dc+sd-jwt","vct":"identity","cryptographic_binding_methods_supported":["$binding"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}}"""
+        fun configuration(method: String) = """{"format":"dc+sd-jwt","vct":"identity","cryptographic_binding_methods_supported":["$method"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}}"""
         val client = HttpClient(MockEngine) {
             engine { addHandler { request ->
                 val (body, status) = when (request.url.encodedPath) {
-                    "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example","credential_endpoint":"https://issuer.example/credential","deferred_credential_endpoint":"https://issuer.example/deferred","batch_credential_issuance":{"batch_size":2},"credential_configurations_supported":{"identity":$configuration,"other":$configuration}}""" to HttpStatusCode.OK
+                    "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example","credential_endpoint":"https://issuer.example/credential","deferred_credential_endpoint":"https://issuer.example/deferred","batch_credential_issuance":{"batch_size":2},"credential_configurations_supported":{"identity":${configuration(binding)},"other":${configuration(otherBinding)}}}""" to HttpStatusCode.OK
                     "/.well-known/oauth-authorization-server" -> """{"issuer":"https://issuer.example","token_endpoint":"https://issuer.example/token","authorization_endpoint":"https://issuer.example/authorize","response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]$par}""" to HttpStatusCode.OK
                     "/par" -> if (++fixture.parCalls == 1) """{"error":"temporarily_unavailable"}""" to HttpStatusCode.ServiceUnavailable
                         else """{"request_uri":"urn:example:retry","expires_in":60}""" to HttpStatusCode.Created
                     "/token" -> {
                         fixture.tokenCalls++
-                        val parameters = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+                        val parameters = parseQueryString(request.body.toByteArray().decodeToString())
                         if (parameters["grant_type"] == "authorization_code" || parameters["tx_code"] == "456") {
-                            """{"access_token":"access","token_type":"Bearer"}""" to HttpStatusCode.OK
+                            issuanceToken("identity", "other") to HttpStatusCode.OK
                         } else {
                             """{"error":"invalid_grant"}""" to HttpStatusCode.BadRequest
                         }
                     }
                     "/credential" -> {
-                        val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+                        val payload = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                         fixture.proofs += payload.getValue("proofs").jsonObject.getValue("jwt").jsonArray.map { it.jsonPrimitive.content }
                         """{"transaction_id":"batch","interval":5}""" to HttpStatusCode.Accepted
                     }

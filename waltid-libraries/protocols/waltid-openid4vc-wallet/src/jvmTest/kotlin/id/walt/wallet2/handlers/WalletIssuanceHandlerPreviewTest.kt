@@ -70,7 +70,7 @@ class WalletIssuanceHandlerPreviewTest {
                         "$ISSUER/.well-known/openid-credential-issuer" -> respondJson(ISSUER_METADATA.replace("\"credential_endpoint\"", "\"batch_credential_issuance\":{\"batch_size\":2},\"credential_endpoint\"")
                             .replace("\"format\": \"jwt_vc_json\"", "\"format\": \"dc+sd-jwt\", \"vct\":\"identity\", \"cryptographic_binding_methods_supported\":[\"jwk\"], \"proof_types_supported\":{\"jwt\":{\"proof_signing_alg_values_supported\":[\"ES256\"]}}"))
                         "$ISSUER/.well-known/oauth-authorization-server" -> respondJson(AUTHORIZATION_SERVER_METADATA)
-                        "$ISSUER/token" -> respondJson("""{"access_token":"token","token_type":"bearer"}""")
+                        "$ISSUER/token" -> respondJson(grantedToken("token", type = "bearer", configurations = listOf("pid")))
                         "$ISSUER/credential" -> respondJson(
                             """{"credentials":[{"credential":${Json.encodeToString(credentials[0])}},{"credential":${Json.encodeToString(credentials[1])}}]}"""
                         )
@@ -400,7 +400,7 @@ class WalletIssuanceHandlerPreviewTest {
                         OFFER_URL -> respondJson(CREDENTIAL_OFFER)
                         "$ISSUER/.well-known/openid-credential-issuer" -> respondJson(ISSUER_METADATA)
                         "$ISSUER/.well-known/oauth-authorization-server" -> respondJson(AUTHORIZATION_SERVER_METADATA)
-                        "$ISSUER/token" -> respondJson("""{"access_token":"token","token_type":"Bearer"}""")
+                        "$ISSUER/token" -> respondJson(grantedToken("token", configurations = listOf("pid")))
                         "$ISSUER/credential" -> respondJson("""{"transaction_id":"deferred-1","interval":5}""", HttpStatusCode.Accepted)
                         else -> error("Unexpected request: ${request.method.value} ${request.url}")
                     }

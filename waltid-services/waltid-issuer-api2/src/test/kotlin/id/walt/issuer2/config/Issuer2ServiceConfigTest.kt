@@ -59,11 +59,54 @@ class Issuer2ServiceConfigTest {
         assertNull(config.clientAuthenticationConfig)
         assertFalse(config.requirePkce)
         assertFalse(config.requireDpop)
+        assertTrue(config.registeredParErrorCallbacks.isEmpty())
         assertEquals(300L, config.authorizationCodeLifetimeSeconds)
         assertNull(config.signedMetadata)
         assertNull(config.clientAttestationConfig())
         assertEquals(false, config.supportsPreAuthAnonymous())
         assertEquals("http://localhost:7002/openid4vci", config.openId4VciBaseUrl())
+    }
+
+    @Test
+    fun `service config opts into issuer-managed PAR error callbacks`() {
+        val config = loadServiceConfig(
+            """
+                baseUrl = "https://issuer.example"
+                enforcePushedAuthorizationRequests = true
+                registeredParErrorCallbacks {
+                    "wallet.example" = "https://wallet.example/callback"
+                    "another-wallet" = "https://another-wallet.example:8443/return"
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            mapOf("wallet.example" to "https://wallet.example/callback", "another-wallet" to "https://another-wallet.example:8443/return"),
+            config.registeredParErrorCallbacks,
+        )
+    }
+
+    @Test
+    fun `service config rejects invalid PAR callback registrations`() {
+        val config = Issuer2ServiceConfig(baseUrl = "https://issuer.example")
+        val registrations = mapOf("wallet" to "https://wallet.example/callback")
+        assertFails { config.copy(registeredParErrorCallbacks = registrations) }
+        val requiredPar = config.copy(enforcePushedAuthorizationRequests = true)
+        assertFails { requiredPar.copy(registeredParErrorCallbacks = mapOf(" " to registrations.getValue("wallet"))) }
+        for (invalid in listOf(
+            "/callback",
+            "http://wallet.example/callback",
+            "https:/callback",
+            "https://user@wallet.example/callback",
+            "https://wallet.example/callback?state=already-set",
+            "https://wallet.example/callback#fragment",
+            "https://[fe80::1%25eth0]/callback",
+            "https://wallet.example:65536/callback",
+        )) {
+            assertFails("Expected rejection of $invalid") {
+                requiredPar.copy(registeredParErrorCallbacks = mapOf("wallet" to invalid))
+            }
+        }
     }
 
     @Test

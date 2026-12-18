@@ -192,13 +192,28 @@ data class WalletIssuanceError(
     val message: String,
     /** Whether the caller may submit the same reviewed offer again after this transition. */
     val canRetryOffer: Boolean = false,
+    /** Specific holder recovery for an invalid credential choice, absent for other input errors. */
+    val bindingFailure: IssuanceBindingFailure? = null,
 ) {
+    init { require(bindingFailure == null || code == WalletIssuanceErrorCode.INVALID_INPUT) }
+
+    /** Retains the released constructor for ordinary failures. */
+    constructor(code: WalletIssuanceErrorCode, message: String, canRetryOffer: Boolean = false) :
+        this(code, message, canRetryOffer, null)
+
     /** Describes a failure that does not allow resubmitting the offer. */
     constructor(code: WalletIssuanceErrorCode, message: String) : this(code, message, false)
 
     /** Preserves the released copy signature and the retry decision. */
     fun copy(code: WalletIssuanceErrorCode = this.code, message: String = this.message): WalletIssuanceError =
-        WalletIssuanceError(code, message, canRetryOffer)
+        copy(code, message, canRetryOffer)
+
+    /** Preserve binding details while copying an input failure under the released signature. */
+    fun copy(
+        code: WalletIssuanceErrorCode = this.code,
+        message: String = this.message,
+        canRetryOffer: Boolean = this.canRetryOffer,
+    ): WalletIssuanceError = WalletIssuanceError(code, message, canRetryOffer, bindingFailure?.takeIf { code == this.code })
 }
 
 /** The only transition the wallet can retry after an issuance failure. */

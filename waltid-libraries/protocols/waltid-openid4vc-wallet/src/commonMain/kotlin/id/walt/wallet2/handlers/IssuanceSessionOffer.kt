@@ -65,14 +65,17 @@ internal suspend fun WalletIssuanceOfferRequest.resolveSessionOffer(
         "Credential issuer metadata identifier does not match the offer"
     }
     endpoints?.check(issuerMetadata.metadata)
-    val (grant, asResolution) = discover("Could not resolve the issuance grant and authorization server") {
-        resolver.resolveIssuanceGrant(offer, issuerMetadata.metadata, endpoints = endpoints)
-    }
     val offered = discover("Unsupported credential configuration") {
         issuerMetadata.metadata.resolveSessionCredentials(offer, credentialConfigurationIds)
     }
     currentCoroutineContext().ensureActive()
     require(offered.isNotEmpty()) { "Credential offer resolved no supported credentials" }
+    val (grant, asResolution) = discover("Could not resolve the issuance grant and authorization server") {
+        resolver.resolveIssuanceGrant(
+            offer, issuerMetadata.metadata, endpoints = endpoints,
+            configurationIds = offered.map { it.credentialConfigurationId }, allowSubset = offer != null,
+        )
+    }
     return ResolvedSessionOffer(offer, issuerMetadata, asResolution.metadata, offered, grant, asResolution.headers)
 }
 
@@ -149,7 +152,11 @@ internal fun ActiveSession.requiresKeyAttestation(id: String): Boolean =
     resolved.issuerMetadata.metadata.credentialConfigurationsSupported.getValue(id)
         .proofTypesSupported?.get("jwt")?.keyAttestationsRequired != null
 
-internal fun ActiveSession.toOfferReview(hasAttestation: Boolean, providerRequiresClientId: Boolean): WalletIssuanceOfferReview {
+internal fun ActiveSession.toOfferReview(
+    hasAttestation: Boolean,
+    providerRequiresClientId: Boolean,
+    optInHolderDids: Boolean,
+): WalletIssuanceOfferReview {
     val accepted = acceptedCredentials()
     val targets = accepted?.map { it.selection.credentialConfigurationId }
         ?: resolved.offeredCredentials.map { it.credentialConfigurationId }
@@ -162,6 +169,9 @@ internal fun ActiveSession.toOfferReview(hasAttestation: Boolean, providerRequir
     return WalletIssuanceOfferReview(
         toBatchSession(), resolved.authorizationServerMetadata.issuer, needsClientId, accepted,
         requiredHolderKeyId = keyMaterial.keyId.takeIf { request.requiredKeyPolicy != null },
+        holderBindingRequirements = resolved.offeredCredentials.associate {
+            it.credentialConfigurationId to it.configuration.bindingRequirement(optInHolderDids)
+        },
     )
 }
 

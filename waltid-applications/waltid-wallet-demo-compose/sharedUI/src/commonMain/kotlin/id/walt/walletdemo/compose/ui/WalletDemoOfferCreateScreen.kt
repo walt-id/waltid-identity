@@ -132,7 +132,7 @@ fun WalletDemoOfferCreateScreen(
                     actions = {
                         WalletActions(
                             WalletAction("Done", onDone, enabled = !state.busy, testTag = "wallet.provider.done"),
-                            if (state.pending.isNotEmpty() || state.missingSavedCount > 0 || state.refreshError != null) {
+                            if (state.receipt.pendingIds.isNotEmpty() || state.missingSavedCount > 0 || state.refreshError != null) {
                                 WalletAction(stringResource(Res.string.issuance_refresh_status), onRefresh, enabled = !state.busy, testTag = "issuance-refresh")
                             } else null,
                         )

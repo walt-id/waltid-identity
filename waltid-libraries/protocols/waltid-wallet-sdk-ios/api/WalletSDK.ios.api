@@ -435,6 +435,7 @@ final public class IOSNfcHostBridge : @unchecked Sendable {
     public convenience init(onPresentment: @escaping @Sendable (WalletSDK.IOSNfcPresentmentEvent) -> Void = { _ in })
     public func capability() async -> WalletSDK.IOSNfcHostBridgeAvailability
     public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void) async -> WalletSDK.IOSNfcHostBridgePreparation
+    public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void, tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool) async -> WalletSDK.IOSNfcHostBridgePreparation
 }
 public enum IOSNfcHostBridgeAvailability : Sendable, Equatable {
     case available
@@ -519,6 +520,22 @@ public struct IssuanceAuthorizationID : RawRepresentable, Hashable, Codable, Sen
     public let rawValue: String
     public init?(rawValue: String)
 }
+public struct IssuanceBindingFailure : Equatable, Sendable {
+    public let reason: WalletSDK.IssuanceBindingFailureReason
+    public let selectionIndex: Int
+    public let holderIndex: Int?
+}
+public enum IssuanceBindingFailureReason : Equatable, Sendable {
+    case missingDID
+    case incompatibleHolder
+    case unsupportedBinding
+}
+public enum IssuanceBindingRequirement : Equatable, Sendable {
+    case noProof
+    case directKey
+    case did(methods: Set<String>)
+    case unsupported
+}
 public struct IssuanceClientRegistration : Equatable, Sendable {
     public let clientID: String
     public let redirectURI: URL
@@ -575,6 +592,7 @@ public enum IssuanceErrorCode : Equatable, Sendable {
 }
 public struct IssuanceFailure : Equatable, Sendable {
     public let code: WalletSDK.IssuanceErrorCode
+    public let bindingFailure: WalletSDK.IssuanceBindingFailure?
     public let message: String
     public let targetFailure: WalletSDK.IssuanceTargetFailure?
     public let retry: WalletSDK.IssuanceRetry?
@@ -665,6 +683,7 @@ public enum IssuanceReviewState : Sendable, Equatable {
 public struct IssuanceSession : Sendable {
     public let id: WalletSDK.IssuanceSessionID
     public let offer: WalletSDK.IssuanceOfferPreview
+    public func bindingRequirement(for credential: WalletSDK.IssuanceCredentialPreview) -> WalletSDK.IssuanceBindingRequirement?
     public let acceptedCredentials: [WalletSDK.IssuanceCredentialSelection]?
     public let grant: WalletSDK.IssuanceGrantSession
 }
@@ -2076,6 +2095,7 @@ public enum WalletError : Error, Equatable, Sendable {
     case credentialStatusReviewChanged
     case presentationReviewChanged
     case invalidInput(String)
+    case issuanceBinding(WalletSDK.IssuanceBindingFailure)
     case presentationValidation(code: WalletSDK.PresentationErrorCode, message: String, responseSafetyFailure: String)
     case databaseKeyMissing(String)
     case unsupportedDatabaseVersion(String)

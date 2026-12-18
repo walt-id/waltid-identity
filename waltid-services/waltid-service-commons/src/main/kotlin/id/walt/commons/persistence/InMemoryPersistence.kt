@@ -1,6 +1,9 @@
 package id.walt.commons.persistence
 
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -8,13 +11,16 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     discriminator: String,
     defaultExpiration: Duration,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val clock: Clock = Clock.System,
 ) : Persistence<V>(discriminator, defaultExpiration) {
     private val lock = Any()
     private val store = mutableMapOf<String, Entry<V>>()
     private val listStore = mutableMapOf<String, Entry<ArrayList<V>>>()
 
+    private var nextCleanup = timeSource.markNow() + 1.minutes
+
     override fun listAdd(id: String, value: V, ttl: Duration?) = synchronized(lock) {
-        pruneExpired(listStore)
+        pruneExpiredOnWrite()
         val values = listStore.valid(id)?.value ?: arrayListOf()
         values += value
         listStore[id] = entry(values, ttl)
@@ -33,7 +39,7 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     }
 
     override fun set(id: String, value: V, ttl: Duration?) = synchronized(lock) {
-        pruneExpired(store)
+        pruneExpiredOnWrite()
         store[id] = entry(value, ttl)
     }
 
@@ -49,18 +55,26 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     }
 
     override fun compareAndSet(id: String, expected: V?, replacement: V, ttl: Duration?): Boolean = synchronized(lock) {
-        if (expected == null) pruneExpired(store)
         if (store.valid(id)?.value != expected) false
         else {
-            if (expected == null) pruneExpired(store)
+            if (expected == null) pruneExpiredOnWrite()
             store[id] = entry(replacement, ttl)
             true
         }
     }
 
+    override fun compareAndSetUntil(id: String, expected: V?, replacement: V, expectedUntil: Instant?, expiresAt: Instant): Boolean =
+        synchronized(lock) {
+            if (expected == null) pruneExpiredOnWrite()
+            if (store.valid(id)?.value != expected) return@synchronized false
+            if (expectedUntil != null && clock.now() >= expectedUntil) return@synchronized false
+            store[id] = Entry(replacement, null, timeSource.markNow(), expiresAt)
+            true
+        }
+
     override fun retainForAtLeast(id: String, ttl: Duration): Boolean = synchronized(lock) {
         val current = store.valid(id) ?: return@synchronized false
-        if (current.ttl != null && current.ttl - current.writtenAt.elapsedNow() < ttl) {
+        if (current.remaining() < ttl) {
             store[id] = entry(current.value, ttl)
         }
         true
@@ -96,7 +110,17 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
         }
     }
 
-    private fun Entry<*>.isExpired(): Boolean = ttl?.let { it <= Duration.ZERO || writtenAt.elapsedNow() >= it } == true
+    private fun Entry<*>.remaining(): Duration =
+        expiresAt?.let { it - clock.now() } ?: ttl?.let { it - writtenAt.elapsedNow() } ?: Duration.INFINITE
+
+    private fun Entry<*>.isExpired(): Boolean = remaining() <= Duration.ZERO
+
+    private fun pruneExpiredOnWrite() {
+        if (nextCleanup.hasNotPassedNow()) return
+        pruneExpired(store)
+        pruneExpired(listStore)
+        nextCleanup = timeSource.markNow() + 1.minutes
+    }
 
     private fun <T : Any> pruneExpired(entries: MutableMap<String, Entry<T>>) {
         entries.entries.removeIf { it.value.isExpired() }
@@ -106,5 +130,6 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
         val value: T,
         val ttl: Duration?,
         val writtenAt: TimeMark,
+        val expiresAt: Instant? = null,
     )
 }

@@ -20,6 +20,7 @@ import kotlinx.serialization.encoding.Encoder
  *
  * @constructor Supply the server endpoint and grant from the same offer. Preserve a separately entered transaction code as text.
  */
+@OptIn(ExperimentalVersionOverloading::class)
 @Serializable
 data class RequestTokenRequest(
     /** Authorization server endpoint for redeeming the grant. */
@@ -40,10 +41,21 @@ data class RequestTokenRequest(
     val anonymousPreAuthorizedCode: Boolean = false,
     /** Select configurations and let metadata determine the authorization parameters. */
     val credentialConfigurationIds: List<String>? = null,
-    /** Explicit authorization details for the token request. Use only one selection mechanism. */
+    /**
+     * Explicit details, mutually exclusive with scope or automatic selection. Supply [credentialIssuer]
+     * for discovery and issuer location checks. Raw callers without issuer context must supply all
+     * required locations themselves. The token endpoint does not identify a credential issuer.
+     */
     val authorizationDetails: List<AuthorizationDetail>? = null,
     /** Explicit OAuth scope for the token request. Use only one selection mechanism. */
     val scope: String? = null,
+    /**
+     * Exact authorization server issuer selected by the caller. Requires `credentialIssuer`.
+     * This narrows discovery and never serves as evidence of a previous wallet review.
+     */
+    @IntroducedAt("2")
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val authorizationServerIssuer: String? = null,
 ) {
     /** Retains the released constructor contract. */
     constructor(
@@ -74,9 +86,13 @@ data class RequestTokenRequest(
         tokenEndpoint, preAuthorizedCode, credentialIssuer, txCode, clientId, redirectUri, tokenRequestHeaders,
         anonymousPreAuthorizedCode, credentialConfigurationIds = this.credentialConfigurationIds,
         authorizationDetails = this.authorizationDetails, scope = this.scope,
+        authorizationServerIssuer = this.authorizationServerIssuer,
     )
 
     init {
+        if (authorizationServerIssuer != null && (authorizationServerIssuer.isBlank() || credentialIssuer.isNullOrBlank())) {
+            throw id.walt.errors.ClientRequestException("Supply both credentialIssuer and authorizationServerIssuer for a selected server")
+        }
         require(authorizationDetails == null || scope == null) { "Use authorizationDetails or scope, not both" }
         if (credentialConfigurationIds != null) {
             require(credentialConfigurationIds.isNotEmpty() && !credentialIssuer.isNullOrBlank()) {
@@ -123,7 +139,7 @@ data class RequestTokenDetailedResult(
     val tokenType: String? = null,
     /** Granted authorization details, including any issuer dataset IDs. */
     val authorizationDetails: List<AuthorizationDetail>? = null,
-    /** Granted OAuth scope, when supplied. */
+    /** Granted OAuth scope, including the requested scope when the server omits an unchanged value. */
     val scope: String? = null,
 ) {
     internal fun toReleasedResult(): RequestTokenResult = RequestTokenResult(accessToken, expiresIn, tokenType)
@@ -172,7 +188,7 @@ data class SignProofRequest(
      * Resolved against the issuer metadata at [issuerUrl][SignProofRequest.issuerUrl].
      */
     val credentialConfigurationId: String,
-    /** Fresh issuer challenge for this proof, when required. */
+    /** Supply a fresh issuer challenge from [RequestNonceResult] when the issuer advertises a nonce endpoint. */
     val nonce: String? = null,
     /** Inline key to sign the proof with; takes precedence over [keyId][SignProofRequest.keyId]. */
     val key: DirectSerializedKey? = null,
@@ -221,7 +237,7 @@ data class SignProofsRequest(
      * Resolved against the issuer metadata at [issuerUrl][SignProofsRequest.issuerUrl].
      */
     val credentialConfigurationId: String,
-    /** Fresh issuer challenge for this proof, when required. */
+    /** Supply a fresh issuer challenge from [RequestNonceResult] when the issuer advertises a nonce endpoint. */
     val nonce: String? = null,
     /** Inline key to sign the proof with; takes precedence over [keyId][SignProofsRequest.keyId]. */
     val key: DirectSerializedKey? = null,

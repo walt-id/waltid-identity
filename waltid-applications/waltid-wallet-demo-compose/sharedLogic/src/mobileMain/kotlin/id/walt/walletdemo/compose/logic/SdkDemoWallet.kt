@@ -323,7 +323,7 @@ internal class SdkDemoWallet(
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
         wallet.reviewedOffer<IssuanceSession.AuthorizationCode>(sessionId)
             .beginAuthorization(IssuanceClientRegistration("eudiw-abca", redirectUri), credentials.toIssuanceSelections())
-            .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url) }
+            .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url, pending.request.state) }
 
     override suspend fun pendingReview(retry: WalletDemoIssuanceRetry): WalletDemoIssuanceReview? {
         val id = IssuanceSessionId(retry.sessionId)
@@ -354,6 +354,8 @@ internal class SdkDemoWallet(
     override suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome =
         wallet.declineIssuanceSigning(IssuanceSessionId(sessionId)).toDemoIssuanceOutcome()
 
+    override suspend fun deliveryResults(sessionId: String) = wallet.deliveryResults(sessionId)
+
     override suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential> =
         wallet.listDeferredIssuance().map { it.toDemoDeferredCredential() }
 
@@ -373,6 +375,9 @@ internal class SdkDemoWallet(
 
     override suspend fun cancelIssuance(sessionId: String): WalletDemoIssuanceOutcome =
         wallet.cancelIssuance(IssuanceSessionId(sessionId)).toDemoIssuanceOutcome()
+
+    override suspend fun discardDeferredIssuance(deferredCredentialId: String) =
+        wallet.discardDeferredIssuance(DeferredIssuanceId(deferredCredentialId))
 
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletDemoIssuanceOutcome =
         wallet.resumeDeferredIssuance(DeferredIssuanceId(deferredCredentialId)).toDemoIssuanceOutcome()

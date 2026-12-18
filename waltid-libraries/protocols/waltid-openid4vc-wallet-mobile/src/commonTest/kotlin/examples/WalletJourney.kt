@@ -1,6 +1,7 @@
 package examples
 
 // doc-snippet:start kotlin-receive-imports
+import id.walt.wallet2.handlers.IssuanceBindingRequirement
 import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceMetadataProvenance
@@ -39,7 +40,6 @@ import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.consent.PaymentCredentialIssuer
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.handlers.PresentationReviewChangedException
-import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.identity.SigningIdentityManager
@@ -72,7 +72,7 @@ private interface Screen {
     suspend fun chooseIdentity(manager: SigningIdentityManager, state: SigningIdentityState): SigningIdentityOperationResult?
     fun setup(result: SigningIdentityOperationResult)
     fun permits(session: IssuanceSession): Boolean
-    suspend fun accept(offer: WalletIssuanceOfferPreview): Boolean
+    suspend fun accept(session: IssuanceSession): Boolean
     suspend fun code(requirement: WalletIssuanceTransactionCode): String?
     suspend fun saveSession(session: IssuanceSession)
     suspend fun saveAuthorization(state: String, session: IssuanceSessionId, id: IssuanceAuthorizationId)
@@ -193,7 +193,7 @@ private suspend fun receiveOffer(
     // doc-snippet:start kotlin-receive-offer
     val session = wallet.startIssuance(IssuanceRequest(CredentialOfferInput.Uri(offerUrl)))
     ui.saveSession(session)
-    if (!ui.permits(session) || !ui.accept(session.offer)) {
+    if (!ui.permits(session) || !ui.accept(session)) {
         ui.received(wallet.cancelIssuance(session.id))
         return
     }
@@ -235,7 +235,8 @@ private fun permitsStaffOffer(session: IssuanceSession): Boolean {
         session.authorizationServer == "https://login.example" &&
         signer.trustType == MetadataSignerTrustType.TRUSTED_ISSUER &&
         offer.credentials.isNotEmpty() && offer.credentials.all {
-            it.format == "dc+sd-jwt" && it.vct == "https://issuer.example/staff"
+            it.format == "dc+sd-jwt" && it.vct == "https://issuer.example/staff" &&
+                session.bindingRequirement(it) == IssuanceBindingRequirement.DirectKey
         }
 }
 // doc-snippet:end kotlin-issuer-policy

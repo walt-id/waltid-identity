@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.identity
 
+import id.walt.wallet2.mobile.issuanceToken
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.handlers.WalletSigningKeyUnavailableException
@@ -12,9 +13,9 @@ import id.walt.wallet2.mobile.issuance.*
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.*
 import id.walt.crypto2.keys.*
@@ -922,11 +923,11 @@ class SigningIdentityManagerTest {
                         "response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]}"""
                     "/token" -> {
                         requests += path
-                        """{"access_token":"access","token_type":"Bearer"}"""
+                        issuanceToken("identity")
                     }
                     "/credential" -> {
                         requests += path
-                        val content = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                        val content = request.body.toByteArray().decodeToString()
                         val proofs = Json.parseToJsonElement(content).jsonObject.getValue("proofs").jsonObject
                         val jwt = proofs.getValue("jwt").jsonArray.single().jsonPrimitive.content
                         proofKey = CompactJws.decodeUnverified(jwt).protectedHeader.getValue("jwk").jsonObject

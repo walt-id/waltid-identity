@@ -23,9 +23,14 @@ interface MobileDemoWallet : DemoWallet, ProximityPresentationBackend {
     suspend fun migrationWallet(): Wallet
 }
 
-/** The platform stores this wallet's opaque IDs before the browser can leave the app. */
+/** Keep correlation for this wallet before opening the browser. Do not retain the callback or code. */
 @Serializable
-internal data class BrowserIssuance(val sessionId: String, val authorizationId: String)
+internal data class BrowserIssuance(
+    val sessionId: String,
+    val authorizationId: String,
+    val redirectUri: String? = null,
+    val state: String? = null,
+)
 
 internal class LazyMobileDemoWallet(
     private val readAuthorization: () -> String?,
@@ -38,12 +43,14 @@ internal class LazyMobileDemoWallet(
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>) =
         super.beginAuthorizationIssuance(sessionId, redirectUri, credentials).also {
-            writeAuthorization(Json.encodeToString(BrowserIssuance(sessionId, it.id)))
+            writeAuthorization(Json.encodeToString(BrowserIssuance(sessionId, it.id, redirectUri, it.state)))
         }
 
     override suspend fun completeAuthorization(authorizationId: String, callbackUri: String) =
-        super.completeAuthorization(authorizationId, callbackUri).also {
-            if (!it.retainsBrowserAuthorization && pendingAuthorizationId() == authorizationId) writeAuthorization(null)
+        super.completeAuthorization(authorizationId, callbackUri).let { result ->
+            val owner = pending()?.takeIf { it.authorizationId == authorizationId } ?: return@let result
+            if (!result.retainsBrowserAuthorization) writeAuthorization(null)
+            result.withBrowserRegistration(owner.redirectUri)
         }
 
     override suspend fun cancelIssuance(sessionId: String) = super.cancelIssuance(sessionId).also {

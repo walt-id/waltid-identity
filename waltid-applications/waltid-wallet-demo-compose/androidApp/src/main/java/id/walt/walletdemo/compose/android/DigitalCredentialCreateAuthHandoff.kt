@@ -26,9 +26,9 @@ internal object DigitalCredentialCreateAuthHandoff {
     private val claimed = mutableSetOf<String>()
 
     @Synchronized
-    fun register(context: Context, authorizationId: String, state: String, redirectUri: String, onCallback: (String) -> Unit) {
+    fun register(context: Context, authorizationId: String, state: String, redirectUri: String, walletId: String = "default", onCallback: (String) -> Unit) {
         require(authorizationId.isNotBlank() && state.isNotBlank()) { "Authorization correlation is missing" }
-        val entry = JSONObject().put("state", state).put("redirect", redirectUri).toString()
+        val entry = JSONObject().put("state", state).put("redirect", redirectUri).put("wallet", walletId).toString()
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(PREFIX + authorizationId, entry).apply()
         live[authorizationId] = onCallback
@@ -46,6 +46,10 @@ internal object DigitalCredentialCreateAuthHandoff {
     /** The SDK rejected this reply before consuming the pending authorization. */
     @Synchronized
     fun release(authorizationId: String) { claimed.remove(authorizationId) }
+
+    /** The browser can still return after the provider host disappears. */
+    @Synchronized
+    fun detach(authorizationId: String) { live.remove(authorizationId) }
 
     /** Test-only process-loss simulation: persisted correlation remains available. */
     @Synchronized
@@ -76,7 +80,8 @@ internal object DigitalCredentialCreateAuthHandoff {
             continuation(uri.toString())
             Delivery.Live
         } else {
-            OrphanAuthorizationCallback.queue(authorizationId, uri.toString())
+            val entry = JSONObject(matches.values.single() as String)
+            OrphanAuthorizationCallback.queue(authorizationId, uri.toString(), entry.optString("wallet", "default"))
             Delivery.Orphan
         }
     }
@@ -96,13 +101,15 @@ internal object DigitalCredentialCreateAuthHandoff {
  * credential is still stored even when the CREATE_CREDENTIAL result can no longer be returned.
  */
 internal object OrphanAuthorizationCallback {
-    private val pending = java.util.concurrent.ConcurrentLinkedQueue<Pair<String, String>>()
+    private val pending = mutableMapOf<String, ArrayDeque<Pair<String, String>>>()
 
-    fun queue(authorizationId: String, callbackUri: String) {
-        pending.add(authorizationId to callbackUri)
+    @Synchronized
+    fun queue(authorizationId: String, callbackUri: String, walletId: String = "default") {
+        pending.getOrPut(walletId) { ArrayDeque() }.addLast(authorizationId to callbackUri)
     }
 
-    fun take(): Pair<String, String>? = pending.poll()
+    @Synchronized
+    fun take(walletId: String = "default"): Pair<String, String>? = pending[walletId]?.removeFirstOrNull()
 }
 
 /**

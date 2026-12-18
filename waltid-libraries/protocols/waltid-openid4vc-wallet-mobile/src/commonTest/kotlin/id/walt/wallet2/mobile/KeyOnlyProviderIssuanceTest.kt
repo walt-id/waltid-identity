@@ -10,13 +10,13 @@ import id.walt.wallet2.mobile.issuance.IssuanceHolderBinding
 import id.walt.wallet2.mobile.issuance.IssuanceHolders
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
+import id.walt.wallet2.mobile.issuance.deferredId
 import id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -101,6 +101,35 @@ class KeyOnlyProviderIssuanceTest {
         assertIs<WalletIssuanceOutcome.Stored>(grant.accept())
         assertEquals(1, resolutions)
         assertTrue(trace.providerBodies.isEmpty())
+    }
+
+    @Test
+    fun aReceivedResponseCanBeSavedAfterReopenWhileProviderSetupIsUnavailable() = runTest {
+        val cards = id.walt.wallet2.stores.inmemory.InMemoryCredentialStore()
+        var writable = false
+        val trace = KeyAttestationIssuer(credentials = object : id.walt.wallet2.data.WalletCredentialStore by cards {
+            override suspend fun addCredential(entry: id.walt.wallet2.data.StoredCredential) {
+                check(writable)
+                cards.addCredential(entry)
+            }
+        })
+        val issuing = trace.open()
+        val offer = assertIs<IssuanceSession.PreAuthorized>(issuing.startIssuance(request))
+        val failed = assertIs<WalletIssuanceOutcome.Failed>(offer.accept(clientId = "wallet-client"))
+        val delivery = failed.deferredCredentials.single().deferredId
+        issuing.close()
+        writable = true
+        var choices = 0
+        val reopened = trace.open(config = { choices++; error("Provider unavailable") })
+        assertEquals(delivery.value, reopened.listDeferredIssuance().single().id)
+        assertTrue(reopened.recentIssuanceResults(offer.id).isNotEmpty())
+        val result = assertIs<WalletIssuanceOutcome.Stored>(reopened.resumeDeferredIssuance(delivery))
+        assertEquals(result.credentialIds.single(), reopened.credentials().single().id)
+        assertTrue(reopened.listDeferredIssuance().isEmpty())
+        assertEquals(1, trace.tokenCalls)
+        assertEquals(1, trace.proofs.size)
+        assertEquals(0, choices)
+        reopened.close()
     }
 
     @Test

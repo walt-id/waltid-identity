@@ -77,6 +77,8 @@ func storedCards() async throws -> [CredentialSummary] {
 
 For signing, [configure the wallet and its identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk). Follow the [issuance](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presentation](https://docs.walt.id/community-stack/mobile-wallet/present-credentials) guides alongside the [compiled Swift example](Tests/WalletSDKTests/WalletJourney.swift). It covers browser callbacks, consent and cleanup.
 
+See [NFC handover and delivery](../waltid-openid4vc-wallet-mobile/docs/proximity.md#nfc-handover-and-delivery) for CardSession eligibility and field loss during a reader tap.
+
 ## Contributing
 
 [Build, test and qualify the SDK](../../../docs/mobile-wallet-development.md). The [native iOS demo](../../../waltid-applications/waltid-wallet-demo-ios/README.md) shows the Swift API in an app.

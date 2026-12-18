@@ -135,17 +135,18 @@ class DigitalCredentialCreateModelTest {
         assertEquals(0, client.signingApprovals)
         assertEquals(listOf(earlier), review.preview.signingReview?.deferredCredentials)
         client.pending = emptyList()
+        client.results = listOf(WalletDemoDeliveryResult(earlier.id, listOf("collected"), true))
         client.outcome = WalletDemoIssuanceOutcome.Failed("Could not read session", retry = WalletDemoIssuanceRetry.Signing("issuance-session"))
         model.accept(null, emptyMap()); runCurrent()
         val stillReviewing = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
         assertEquals(listOf("mdl"), stillReviewing.preview.signingReview?.remainingSigningTargets)
-        assertEquals(listOf("first"), stillReviewing.preview.signingReview?.storedCredentialIds)
+        assertEquals(listOf("first", "collected"), stillReviewing.preview.signingReview?.storedCredentialIds)
         assertEquals(emptyList(), stillReviewing.preview.signingReview?.deferredCredentials)
         client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("first", "second"))
         model.accept(null, emptyMap()); runCurrent()
         assertEquals(1, client.completedAuthorizationIds.size)
         assertEquals(2, client.signingApprovals)
-        assertEquals(listOf("first", "second"), assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state).receivedIds.toList())
+        assertEquals(listOf("first", "collected", "second"), assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state).receivedIds.toList())
         val resume = assertNotNull(shadowOf(host.get()).nextStartedActivity)
         assertEquals(DigitalCredentialCreateActivity::class.java.name, resume.component?.className)
         assertEquals(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP, resume.flags)
@@ -176,6 +177,31 @@ class DigitalCredentialCreateModelTest {
         assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
         assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Unmatched, deliver("correct"))
         store.clear(); runCurrent()
+        host.pause().stop().destroy()
+    }
+
+    @Test fun browserOfferRetryRequiresAnotherExplicitDecision() = runTest(dispatcher) {
+        val client = Client(WalletDemoIssuanceGrant.AuthorizationCode)
+        val model = model(client)
+        val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        model.attach(host.get())
+        model.start(false); runCurrent()
+        model.accept(null, mapOf("pid" to 2, "mdl" to 0)); runCurrent()
+        val previous = client.selections
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed",
+            retry = WalletDemoIssuanceRetry.Offer(client.session.id))
+        val callback = Uri.parse("openid://?code=once&state=expected")
+        assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Live, DigitalCredentialCreateAuthHandoff.deliver(context, callback))
+        runCurrent()
+        val review = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
+        assertTrue(review.preview.selectionLocked)
+        assertEquals(previous, client.selections)
+        assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Unmatched, DigitalCredentialCreateAuthHandoff.deliver(context, callback))
+        assertEquals(1, client.completedAuthorizationIds.size)
+        model.accept(null, mapOf("pid" to 2, "mdl" to 0)); runCurrent()
+        assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
+        assertEquals(1, client.completedAuthorizationIds.size)
+        model.cancel(); store.clear(); runCurrent()
         host.pause().stop().destroy()
     }
 
@@ -224,6 +250,23 @@ class DigitalCredentialCreateModelTest {
         assertEquals(0, client.cancels)
     }
 
+    @Test fun aReportedDeliveryNeedsLiveConfirmationFromItsOwnSession() = runTest(dispatcher) {
+        val client = Client()
+        val reported = WalletDemoDeferredCredential("pending", "mdl", 5, status = WalletDemoContinuationStatus.AwaitingIssuer,
+            sessionId = "issuance-session")
+        client.outcome = WalletDemoIssuanceOutcome.Deferred(emptyList(), listOf(reported))
+        client.pending = listOf(reported.copy(sessionId = "another"))
+        val model = model(client)
+        model.start(false); runCurrent()
+        model.accept(null, emptyMap()); runCurrent()
+        model.resume(reported.id); runCurrent()
+        val receipt = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
+        assertEquals(setOf(reported.id), receipt.receipt.pendingIds)
+        assertFalse(receipt.pending.single().status.canResume)
+        assertEquals(0, client.resumes)
+        model.done(); store.clear(); runCurrent()
+    }
+
     @Test fun refreshDoesNotRepeatIssuanceAndUncertainWorkCannotBeResumed() = runTest(dispatcher) {
         val client = Client()
         val pending = WalletDemoDeferredCredential("pending", "mdl", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)
@@ -234,6 +277,11 @@ class DigitalCredentialCreateModelTest {
         model.accept(null, emptyMap()); runCurrent()
         model.refresh(); runCurrent()
         assertEquals(1, client.accepts); assertEquals(0, client.resumes)
+        client.pending = emptyList()
+        model.refresh(); runCurrent()
+        val unresolved = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
+        assertTrue(unresolved.pending.isEmpty())
+        assertEquals(setOf(pending.id), unresolved.receipt.pendingIds)
         client.pending = listOf(pending.copy(status = WalletDemoContinuationStatus.RemoteOutcomeUncertain))
         model.refresh(); runCurrent()
         model.resume("pending"); runCurrent()
@@ -357,6 +405,8 @@ class DigitalCredentialCreateModelTest {
         var outcome: WalletDemoIssuanceOutcome = WalletDemoIssuanceOutcome.Stored(listOf("saved"))
         var saved = listOf(savedCredential("saved"))
         var pending = emptyList<WalletDemoDeferredCredential>()
+        var results = emptyList<WalletDemoDeliveryResult>()
+        override suspend fun deliveryResults(sessionId: String) = if (sessionId == session.id) results else emptyList()
         var unreadableID: String? = null
         var credentialsFail = false
         var preparationFailure: Exception? = null

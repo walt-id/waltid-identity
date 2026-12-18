@@ -26,12 +26,11 @@ import id.walt.wallet2.stores.inmemory.InMemoryIssuanceSessionStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.content.OutgoingContent
-import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
 import io.ktor.serialization.kotlinx.json.json
@@ -52,10 +51,10 @@ import kotlinx.serialization.json.put
 internal class KeyAttestationIssuer(
     private val anonymous: Boolean = true,
     private val keyAttestation: Boolean = true,
+    private val credentials: id.walt.wallet2.data.WalletCredentialStore = InMemoryCredentialStore(),
 ) {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
     private val records = InMemoryIssuanceSessionStore()
-    private val credentials = InMemoryCredentialStore()
     private var savedHolder: Key? = null
     var mintRejection: HttpStatusCode? = null
     val providerBodies = mutableListOf<String>()
@@ -136,7 +135,10 @@ internal class KeyAttestationIssuer(
                     } else if (!anonymous && tokenAttestation == null) {
                         HttpStatusCode.Unauthorized to """{"error":"invalid_client"}"""
                     } else {
-                        HttpStatusCode.OK to """{"access_token":"access","token_type":"Bearer"}"""
+                        val selected = Json.parseToJsonElement(requireNotNull(form["authorization_details"])).jsonArray.map {
+                            it.jsonObject.getValue("credential_configuration_id").jsonPrimitive.content
+                        }
+                        HttpStatusCode.OK to issuanceToken(*selected.toTypedArray())
                     }
                 }
                 url == "$ISSUER/nonce" -> HttpStatusCode.OK to """{"c_nonce":"issuer-nonce"}"""
@@ -258,8 +260,4 @@ internal class KeyAttestationIssuer(
     }
 }
 
-private fun HttpRequestData.bodyText(): String = when (val content = body) {
-    is TextContent -> content.text
-    is OutgoingContent.ByteArrayContent -> content.bytes().decodeToString()
-    else -> ""
-}
+private suspend fun HttpRequestData.bodyText(): String = body.toByteArray().decodeToString()

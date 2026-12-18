@@ -1835,6 +1835,7 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceRequest {
 }
 
 public abstract class id/walt/wallet2/mobile/issuance/IssuanceSession {
+	public final fun bindingRequirement (Lid/walt/wallet2/handlers/WalletIssuanceCredentialPreview;)Lid/walt/wallet2/handlers/IssuanceBindingRequirement;
 	public final fun getAcceptedCredentials ()Ljava/util/List;
 	public final fun getAuthorizationServer ()Ljava/lang/String;
 	public final fun getBatchSize ()Ljava/lang/Integer;

@@ -37,7 +37,8 @@ internal data class PersistedRequest(
     val tokenRequestHeaders: Map<String, String>,
     val requiredKeyPolicy: String? = null,
     val requiresKeyAttestationResolver: Boolean = false,
-    val sharedRedirect: Boolean = false,
+    // Older sharedRedirect=false also meant "unknown". Only a positive binding permits omission of iss.
+    val dedicatedAuthorizationServer: String? = null,
 )
 
 @Serializable

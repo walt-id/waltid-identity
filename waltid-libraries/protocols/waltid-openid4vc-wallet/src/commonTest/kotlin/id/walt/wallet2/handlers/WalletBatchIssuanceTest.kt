@@ -16,7 +16,6 @@ import io.ktor.client.request.get
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -352,7 +351,7 @@ class WalletBatchIssuanceTest {
                     tokenCalls++
                     assertNull(it["scope"])
                     assertNull(it["authorization_details"])
-                    BATCH_TEST_TOKEN
+                    """{"access_token":"access","token_type":"Bearer"}"""
                 }, credential = { batchTestResponse(it.batchProofs()) })
             val ids = if (retained) {
                 val service = newSessionService(fixture.wallet, http)
@@ -366,6 +365,72 @@ class WalletBatchIssuanceTest {
                 WalletIssuanceHandler.generateBatchAuthorizationUrl(fixture.wallet,
                     GenerateBatchAuthorizationUrlRequest(offerJson = batchTestBrowserOffer()), httpClient = http)
             }
+        }
+    }
+
+    @Test fun invalidGrantsAreConsumedBeforeAnyCredentialRequestEvenAfterParAndReopening() = runTest {
+        val fixture = batchTestFixture(true)
+        for (browser in listOf(false, true)) {
+            var exchanges = 0
+            var requests = 0
+            val records = InMemoryIssuanceSessionStore()
+            val http = batchTestClient(par = { assertAutomaticParameters(it, true) }, token = {
+                exchanges++
+                if (browser) negotiatedToken(false) else """{"access_token":"access","token_type":"Bearer","authorization_details":[
+                    {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":["one"]},
+                    {"type":"openid_credential","credential_configuration_id":"other","credential_identifiers":["one"]}]}"""
+            }, credential = { requests++; error("Unusable grant") })
+            fun reopen() = newSessionService(fixture.wallet, httpClient = http, sessionStore = records)
+            val service = reopen()
+            val preview = service.start(if (browser) WalletIssuanceSessionRequest(
+                offerJson = batchTestBrowserOffer(), redirectUri = Url("openid://callback"))
+                else WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
+            val callback = if (browser) {
+                val launch = service.beginAuthorization(preview.id)
+                assertTrue(launch.pushedAuthorizationRequestUsed)
+                WalletIssuanceAuthorizationCallback(preview.id, "openid://callback?code=code&state=${launch.state}&iss=$BATCH_TEST_ISSUER")
+            } else null
+            repeat(2) {
+                val result = if (callback != null) reopen().continueAuthorization(callback)
+                    else reopen().continuePreAuthorized(preview.id)
+                assertIs<WalletIssuanceOutcome.Failed>(result)
+            }
+            assertEquals(1, exchanges)
+            assertEquals(0, requests)
+            http.close()
+        }
+    }
+
+    @Test fun registeredSingleSlashRedirectSurvivesBrowserReopenAndRejectsAnAddedHostOrChangedQuery() = runTest {
+        val raw = "com.example.app:/oauth/callback?tenant=one%2Btwo"
+        for (pushed in listOf(false, true)) {
+            val fixture = batchTestFixture(true)
+            val records = InMemoryIssuanceSessionStore()
+            var exchanges = 0
+            val http = batchTestClient(par = if (pushed) { parameters ->
+                assertEquals(raw, parameters["redirect_uri"])
+            } else null, token = {
+                assertEquals(raw, it["redirect_uri"])
+                exchanges++
+                BATCH_TEST_TOKEN
+            }, credential = { batchTestResponse(it.batchProofs()) })
+            fun reopen() = newSessionService(fixture.wallet, httpClient = http, sessionStore = records)
+            val service = reopen()
+            val request = WalletIssuanceSessionRequest(offerJson = batchTestBrowserOffer(), rawRedirectUri = raw)
+            val preview = service.start(Json.decodeFromString<WalletIssuanceSessionRequest>(Json.encodeToString(request)))
+            val launch = service.beginAuthorization(preview.id)
+            assertEquals(raw, launch.redirectUri)
+            assertEquals(pushed, launch.pushedAuthorizationRequestUsed)
+            if (!pushed) assertEquals(raw, Url(launch.url).parameters["redirect_uri"])
+            suspend fun complete(target: String) = reopen().continueAuthorization(WalletIssuanceAuthorizationCallback(
+                preview.id, "$target&code=code&state=${launch.state}&iss=$BATCH_TEST_ISSUER"))
+            for (wrong in listOf(raw.replace(":/", "://localhost/"), raw.replace("one", "two"))) {
+                assertEquals(WalletIssuanceErrorCode.INVALID_CALLBACK, assertIs<WalletIssuanceOutcome.Failed>(complete(wrong)).error.code)
+            }
+            assertEquals(0, exchanges)
+            assertIs<WalletIssuanceOutcome.Stored>(complete(raw))
+            assertEquals(1, exchanges)
+            http.close()
         }
     }
 
@@ -388,7 +453,7 @@ class WalletBatchIssuanceTest {
                 assertAutomaticParameters(Url(authorization.url).parameters, detailsSupported)
                 val restored = newSessionService(fixture.wallet, httpClient = http, sessionStore = records)
                 restored.continueAuthorization(WalletIssuanceAuthorizationCallback(preview.id,
-                    "openid://callback?code=code&state=${authorization.state}"))
+                    "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER"))
             } else {
                 service.continuePreAuthorized(preview.id, credentials = listOf(fixture.selection(2)))
             }
@@ -554,7 +619,7 @@ class WalletBatchIssuanceTest {
             }
             assertFailsWith<IllegalArgumentException> {
                 WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                    ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                    ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = fixture.wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                         credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), key = inline,
                         credentials = listOf(WalletCredentialSelection("identity"))), httpClient = http)
             }
@@ -576,7 +641,7 @@ class WalletBatchIssuanceTest {
             for (perHolder in listOf(false, true)) {
                 val proof = WalletIssuanceHandler.signProofs(fixture.wallet,
                     SignProofsRequest(issuerUrl = Url(BATCH_TEST_ISSUER), credentialConfigurationId = "identity",
-                        key = inline.takeUnless { perHolder }, holderBindings = listOf(binding).takeIf { perHolder }
+                        nonce = "nonce", key = inline.takeUnless { perHolder }, holderBindings = listOf(binding).takeIf { perHolder }
                             ?: listOf(CredentialHolderBinding())), httpClient = http)
                 assertEquals(1, proof.proofs.jwt!!.size)
             }
@@ -603,7 +668,7 @@ class WalletBatchIssuanceTest {
                         result.failure
                     }
                     "authorized" -> WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                        ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                        ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = fixture.wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                             credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = selection),
                         httpClient = http).failure
                     else -> WalletIssuanceHandler.receiveCredentials(fixture.wallet,
@@ -665,7 +730,7 @@ class WalletBatchIssuanceTest {
                     else batchTestResponse(body.batchProofs())
                 })
             val result = if (authorized) WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = fixture.wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                     credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = listOf(fixture.selection(2))),
                 httpClient = http)
             else WalletIssuanceHandler.receiveCredentials(fixture.wallet,
@@ -724,7 +789,7 @@ class WalletBatchIssuanceTest {
                 val outcome = if (authorized) {
                     val authorization = service.beginAuthorization(preview.id, listOf(fixture.selection(2)))
                     service.continueAuthorization(WalletIssuanceAuthorizationCallback(preview.id,
-                        "openid://callback?code=code&state=${authorization.state}"))
+                        "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER"))
                 } else service.continuePreAuthorized(preview.id, credentials = listOf(fixture.selection(2)))
                 val failed = assertIs<WalletIssuanceOutcome.Failed>(outcome)
                 assertEquals(preview.id, failed.sessionId)
@@ -734,7 +799,7 @@ class WalletBatchIssuanceTest {
                 failure = assertNotNull(failed.failure)
             } else {
                 val outcome = if (authorized) WalletIssuanceHandler.receiveCredentialsAuthCode(wallet,
-                    ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                    ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                         credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = listOf(fixture.selection(2))),
                     httpClient = http, onEvent = { events += it })
                 else WalletIssuanceHandler.receiveCredentials(wallet,
@@ -755,7 +820,7 @@ class WalletBatchIssuanceTest {
             assertEquals(listOf("c"), failure.notAttempted.map { it.credentialIdentifier })
             assertEquals("b", handle.credentialIdentifier)
             assertNull(handle.intervalSeconds)
-            val storedRecord = records.list().single()
+            val storedRecord = records.list().single { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
             retainedSessionId?.let { assertEquals(it, storedRecord.sessionId) }
             val payload = Json.parseToJsonElement(storedRecord.payload).jsonObject
             assertFalse("request" in payload)
@@ -840,17 +905,19 @@ class WalletBatchIssuanceTest {
     @Test fun authorizedReceiveUsesTokenIdentifiersAndBatchProofs() = runTest {
         val fixture = batchTestFixture(true)
         val targets = mutableListOf<String>()
-        val result = WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-            ReceiveAuthorizedCredentialsRequest(
-                code = "code", credentialIssuer = BATCH_TEST_ISSUER, credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"),
-                credentials = listOf(fixture.selection(2))),
-            httpClient = batchTestClient(token = {
+        val http = batchTestClient(token = {
                 """{"access_token":"access","token_type":"Bearer","authorization_details":[
                     {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":["a","b"]}]}"""
             }, credential = { body ->
                 targets += body["credential_identifier"]!!.jsonPrimitive.content
                 batchTestResponse(body.batchProofs())
-            }))
+            })
+        val result = WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
+            ReceiveAuthorizedCredentialsRequest(
+                code = "code", codeVerifier = fixture.wallet.launchVerifier(http),
+                credentialIssuer = BATCH_TEST_ISSUER, credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"),
+                credentials = listOf(fixture.selection(2))),
+            httpClient = http)
         assertEquals(listOf("a", "b"), targets)
         assertEquals(4, result.credentialIds.size)
     }
@@ -994,6 +1061,37 @@ class WalletBatchIssuanceTest {
         assertEquals(2, assertIs<WalletIssuanceOutcome.Stored>(restored.resumeWhenDue(pending.id)).credentialIds.size)
         assertTrue(restored.listIssuanceContinuations().isEmpty())
         assertTrue(records.list().isEmpty())
+    }
+
+    @Test fun proofBoundRequestsDoNotFollowRedirectsOrReplayOnTransportFailure() = runTest {
+        val key = batchTestFixture(true).keys[1]
+        val body = id.waltid.openid4vci.wallet.credential.CredentialEncryption.prepare(buildJsonObject {}, null)
+        for (poll in listOf(false, true)) {
+            val path = if (poll) "/deferred" else "/credential"
+            for (status in listOf(null, HttpStatusCode.ServiceUnavailable, HttpStatusCode.TemporaryRedirect,
+                HttpStatusCode.PermanentRedirect, HttpStatusCode.Found)) {
+                val destinations = mutableListOf<String>()
+                val target = if (status == HttpStatusCode.Found) "https://other.example/target" else "$BATCH_TEST_ISSUER/new-path"
+                HttpClient(MockEngine) {
+                    expectSuccess = true
+                    install(io.ktor.client.plugins.HttpRequestRetry) { retryOnExceptionOrServerErrors(maxRetries = 2) }
+                    install(io.ktor.client.plugins.HttpRedirect) { checkHttpMethod = false }
+                    engine { addHandler { request ->
+                        destinations += request.url.toString()
+                        assertNotNull(request.headers["DPoP"])
+                        if (status == null) error("Lost reply")
+                        respond("""{"error":"use_dpop_nonce"}""", status, headersOf(HttpHeaders.Location, target))
+                    } }
+                }.use { client ->
+                    val failure = kotlin.test.assertFails {
+                        client.requestCredentialResponse("$BATCH_TEST_ISSUER$path", "access", body,
+                            DpopRequestContext(setOf("ES256"), key), "pending".takeIf { poll })
+                    }
+                    if (status != null) assertEquals(status.value, kotlin.test.assertIs<CredentialEndpointException>(failure).statusCode)
+                    assertEquals(listOf("$BATCH_TEST_ISSUER$path"), destinations)
+                }
+            }
+        }
     }
 
     @Test fun isolatedDeferredPollingReturnsIntervalAndUsesTheTokenKeyForDpopNonceRetry() = runTest {
@@ -1143,7 +1241,7 @@ class WalletBatchIssuanceTest {
                 """{"transaction_id":"full-flow-retry","interval":1}"""
             }, deferred = { polls++; batchTestResponse(proofs.reversed()) })
             val result = if (authorized) WalletIssuanceHandler.receiveCredentialsAuthCode(wallet,
-                ReceiveAuthorizedCredentialsRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                ReceiveAuthorizedCredentialsRequest(code = "code", codeVerifier = wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                     credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentials = listOf(fixture.selection(2))),
                 httpClient = http)
             else WalletIssuanceHandler.receiveCredentials(wallet,
@@ -1169,7 +1267,8 @@ class WalletBatchIssuanceTest {
             assertEquals(3, writes)
             assertEquals(1, polls)
             assertTrue(restarted.listIssuanceContinuations().isEmpty())
-            assertTrue(records.list().isEmpty())
+            assertEquals(if (authorized) listOf(WalletIssuanceSessionRecordKind.AUTHORIZATION_BINDING) else emptyList(),
+                records.list().map { it.kind })
             assertIs<WalletIssuanceOutcome.Failed>(restarted.resumeWhenDue(handle))
             assertEquals(1, polls)
         }
@@ -1333,7 +1432,7 @@ class WalletBatchIssuanceTest {
             val http = batchTestClient(credential = { fetches++; batchTestResponse(it.batchProofs().reversed()) })
             val bindings = fixture.selection(2).holderBindings
             val proofs = WalletIssuanceHandler.signProofs(wallet,
-                SignProofsRequest(bindings, Url(BATCH_TEST_ISSUER), "identity"), http).proofs
+                SignProofsRequest(bindings, Url(BATCH_TEST_ISSUER), "identity", nonce = "nonce"), http).proofs
             val reported = mutableListOf<String>()
             val result = WalletIssuanceHandler.fetchCredentials(wallet,
                 FetchCredentialRequest(Url("$BATCH_TEST_ISSUER/credential"), "access", "identity", proofs = proofs,
@@ -1385,7 +1484,7 @@ class WalletBatchIssuanceTest {
         var fetches = 0
         val http = batchTestClient(credential = { fetches++; batchTestResponse(it.batchProofs()) })
         val proofs = WalletIssuanceHandler.signProofs(wallet,
-            SignProofsRequest(fixture.selection(1).holderBindings, Url(BATCH_TEST_ISSUER), "identity"), http).proofs
+            SignProofsRequest(fixture.selection(1).holderBindings, Url(BATCH_TEST_ISSUER), "identity", nonce = "nonce"), http).proofs
         val result = WalletIssuanceHandler.fetchCredentials(wallet,
             FetchCredentialRequest(Url("$BATCH_TEST_ISSUER/credential"), "access", "identity", proofs = proofs,
                 holderBindings = fixture.selection(1).holderBindings, storeInWallet = true, credentialIssuerBaseUrl = BATCH_TEST_ISSUER), http,
@@ -1417,7 +1516,7 @@ class WalletBatchIssuanceTest {
         var fetches = 0
         val http = batchTestClient(credential = { fetches++; batchTestResponse(it.batchProofs()) })
         val bindings = fixture.selection(1).holderBindings
-        val proofs = WalletIssuanceHandler.signProofs(wallet, SignProofsRequest(bindings, Url(BATCH_TEST_ISSUER), "identity"), http).proofs
+        val proofs = WalletIssuanceHandler.signProofs(wallet, SignProofsRequest(bindings, Url(BATCH_TEST_ISSUER), "identity", nonce = "nonce"), http).proofs
         val receiving = async {
             WalletIssuanceHandler.fetchCredentials(wallet,
                 FetchCredentialRequest(Url("$BATCH_TEST_ISSUER/credential"), "access", "identity", proofs = proofs,
@@ -2032,7 +2131,7 @@ class WalletBatchIssuanceTest {
         val restricted = fixture.wallet.copy(keyStores = listOf(restrictedKeys))
             .attachIssuanceSessionState(state).issuanceSessions(http)
         assertIs<WalletIssuanceOutcome.Failed>(restricted.continueAuthorization(WalletIssuanceAuthorizationCallback(
-            review.id, "openid://callback?code=code&state=${authorization.state}")))
+            review.id, "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER")))
         assertEquals(0, exchanges)
     }
 
@@ -2049,7 +2148,7 @@ class WalletBatchIssuanceTest {
         assertEquals("identity", Json.parseToJsonElement(details).jsonArray.single().jsonObject["credential_configuration_id"]!!.jsonPrimitive.content)
         val restored = newSessionService(fixture.wallet, httpClient = http, sessionStore = records)
         val result = restored.continueAuthorization(WalletIssuanceAuthorizationCallback(preview.id,
-            "openid://callback?code=code&state=${authorization.state}"))
+            "openid://callback?code=code&state=${authorization.state}&iss=$BATCH_TEST_ISSUER"))
         assertEquals(2, assertIs<WalletIssuanceOutcome.Stored>(result).credentialIds.size)
     }
 
@@ -2064,7 +2163,7 @@ class WalletBatchIssuanceTest {
                     "/nonce" -> respond("""{"c_nonce":"nonce-${++nonceRequests}"}""",
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
                     "/credential" -> {
-                        val body = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+                        val body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
                         collections += body.batchProofs()
                         respond(if (collections.size == 1) """{"error":"invalid_nonce"}""" else batchTestResponse(body.batchProofs()),
                             if (collections.size == 1) HttpStatusCode.BadRequest else HttpStatusCode.OK,

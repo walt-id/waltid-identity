@@ -49,7 +49,8 @@ final class IOSNfcHostPlatformAdapter:
             },
             deactivate: { reason in
                 await routerBridge.deactivate(reason)
-            }
+            },
+            tryResetAfterFieldLoss: { await routerBridge.tryResetAfterFieldLoss() }
         ) {
         case let .ready(session):
             return Waltid_mdoc_proximity_mobileNfcHostPreparationReady(
@@ -113,6 +114,10 @@ private actor WalletCoreNfcHostRouter {
         let response = reply.bytes
         let bytes = response.toByteArray(startIndex: 0, endIndex: response.size).nfcData()
         return IOSNfcHostReply(bytes) { reply.delivered() }
+    }
+
+    func tryResetAfterFieldLoss() -> Bool {
+        router.tryResetAfterFieldLoss()
     }
 
     func deactivate(_ reason: IOSNfcHostBridgeCloseReason) async {

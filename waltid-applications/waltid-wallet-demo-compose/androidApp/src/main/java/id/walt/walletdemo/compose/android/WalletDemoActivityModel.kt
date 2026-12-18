@@ -19,6 +19,10 @@ import id.walt.walletdemo.compose.logic.sessionScope
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import id.walt.walletdemo.compose.logic.WalletAuthState
+import id.walt.walletdemo.compose.logic.WalletSessionState
+import id.walt.walletdemo.compose.logic.isBusy
 
 /** Retains the wallet session across configuration changes without retaining its Activity. */
 internal class WalletDemoActivityModel(
@@ -28,7 +32,8 @@ internal class WalletDemoActivityModel(
 ) : ViewModel() {
     private val applicationContext = context.applicationContext
     private var activityReference = WeakReference(activity)
-    val wallet = createAndroidDemoWallet(context.applicationContext, config) { activityReference.get() }
+    val wallet = createAndroidDemoWallet(applicationContext, config,
+        (applicationContext as WalletDemoApplication).issuanceRecovery) { activityReference.get() }
     private val walletScope = wallet.sessionScope(viewModelScope)
     private val sharingSettings = createAndroidDemoSharingSettingsStore(context.applicationContext)
 
@@ -67,22 +72,36 @@ internal class WalletDemoActivityModel(
         }
     }
 
-    /** A browser callback after process loss continues once, even if MainActivity then rotates. */
+    /** Keep callbacks queued until this account is unlocked. A rotation keeps the same model. */
+    private var draining = false
+
     fun drainOrphanCreateAuthorization() {
-        while (true) {
-            val (authorizationId, callbackUri) = OrphanAuthorizationCallback.take() ?: return
-            walletScope.launch {
-                try {
-                    wallet.bootstrap(config.selectedSigningProtection(applicationContext))
-                    val outcome = wallet.completeAuthorization(authorizationId, callbackUri)
-                    if (outcome.retainsBrowserAuthorization) return@launch
-                    DigitalCredentialCreateAuthHandoff.clear(applicationContext, authorizationId)
-                    WalletDemoCredentialStoreNotifier.notifyChanged()
-                    Log.i("WaltDigitalCredentials", "Recovered provider authorization: ${outcome::class.simpleName}")
-                } catch (cause: CancellationException) { throw cause
-                } catch (cause: Exception) {
-                    Log.e("WaltDigitalCredentials", "Could not recover provider authorization", cause)
-                } finally { DigitalCredentialCreateAuthHandoff.release(authorizationId) }
+        if (draining) return
+        draining = true
+        walletScope.launch {
+            try {
+                while (true) {
+                    controller.state.first {
+                        it.auth == WalletAuthState.Unlocked && it.session is WalletSessionState.Ready &&
+                            !it.isBusy && it.offerPreview == null && it.presentationReview == null
+                    }
+                    val (id, uri) = OrphanAuthorizationCallback.take(config.walletId) ?: return@launch
+                    try {
+                        val outcome = wallet.completeAuthorization(id, uri)
+                        if (outcome.retainsBrowserAuthorization) continue
+                        DigitalCredentialCreateAuthHandoff.clear(applicationContext, id)
+                        controller.showRecoveredIssuance(outcome, DigitalCredentialCreateAuthHandoff.REDIRECT_URI)
+                        WalletDemoCredentialStoreNotifier.notifyChanged()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        Log.e("WaltDigitalCredentials", "Could not recover provider authorization")
+                    } finally {
+                        DigitalCredentialCreateAuthHandoff.release(id)
+                    }
+                }
+            } finally {
+                draining = false
             }
         }
     }

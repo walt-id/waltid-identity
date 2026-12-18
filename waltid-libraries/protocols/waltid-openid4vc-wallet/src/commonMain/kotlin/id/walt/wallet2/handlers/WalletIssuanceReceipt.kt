@@ -68,7 +68,7 @@ internal data class StoredIssuanceResult(val receipt: WalletIssuanceReceipt, val
 // A single active session or claimed delivery owns each row. Independent deliveries never overwrite
 // one another. Only local IDs and the last step survive. Write before effects and before releasing ownership.
 internal class IssuanceProgress(
-    private val store: WalletIssuanceSessionStore,
+    private val runtime: WalletIssuanceSessionState,
     private val sessionId: String,
     private val deliveryId: String?,
     private val now: () -> Long,
@@ -120,7 +120,12 @@ internal class IssuanceProgress(
         write(if (deliveryId == null) IssuanceReceiptStatus.UNCONFIRMED else IssuanceReceiptStatus.STORED)
     }
 
-    suspend fun finish(result: IssuanceReceiptStatus) = write(result)
+    fun reconcilePending(pending: List<WalletIssuanceContinuation>) {
+        deliveries.clear()
+        pending.mapTo(deliveries) { it.id }
+    }
+
+    suspend fun finish(result: IssuanceReceiptStatus) { write(result) }
 
     suspend fun failure(code: WalletIssuanceErrorCode): WalletIssuanceErrorCode {
         if (awaitingReply) return WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN
@@ -134,17 +139,40 @@ internal class IssuanceProgress(
         }
     }
 
-    private suspend fun write(result: IssuanceReceiptStatus) {
+    suspend fun beginCollection(claim: WalletIssuanceSessionRecord?): WalletIssuanceSessionRecord {
+        stage = IssuanceReceiptStage.COLLECTION
+        // The persisted claim advances even for two polls in the same clock tick.
+        val receipt = write(IssuanceReceiptStatus.UNCONFIRMED, timestamp = claim?.updatedAtEpochMilliseconds ?: now())
+        awaitingReply = true
+        return receipt
+    }
+
+    suspend fun releaseCollection(expected: WalletIssuanceSessionRecord, result: IssuanceReceiptStatus) {
+        write(result, expected)
+    }
+
+    private suspend fun write(
+        result: IssuanceReceiptStatus,
+        expected: WalletIssuanceSessionRecord? = null,
+        timestamp: Long = now(),
+    ): WalletIssuanceSessionRecord {
         val receipt = WalletIssuanceReceipt(deliveryId, stage, result, saved.toList(), deliveries.toList())
         val record = WalletIssuanceSessionRecord(resultRecordId(sessionId, deliveryId), sessionId,
-            WalletIssuanceSessionRecordKind.RESULT, Json.encodeToString(StoredIssuanceResult(receipt, writing)), now())
-        try {
-            withContext(NonCancellable) { store.put(record) }
+            WalletIssuanceSessionRecordKind.RESULT, Json.encodeToString(StoredIssuanceResult(receipt, writing)), timestamp)
+        val written = try {
+            withContext(NonCancellable) {
+                if (expected == null) {
+                    requireNotNull(runtime.store).put(record)
+                    true
+                } else runtime.compareAndSet(expected, record)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             throw IssuanceStageException(WalletIssuanceErrorCode.STORAGE, error)
         }
         currentCoroutineContext().ensureActive()
+        if (!written) throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_SESSION)
+        return record
     }
 }

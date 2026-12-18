@@ -43,7 +43,7 @@ class WalletAttestationFreshnessTest {
             when (request.url.encodedPath) {
                 "/.well-known/openid-credential-issuer" -> jsonResponse(issuerMetadata)
                 "/.well-known/oauth-authorization-server" -> jsonResponse(metadata, challenge = "metadata-challenge")
-                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse("""{"access_token":"access","token_type":"Bearer"}""") }
+                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse(grantedToken(configurations = listOf("identity"))) }
                 "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                 else -> error("Unexpected request ${request.url}")
             }
@@ -82,7 +82,7 @@ class WalletAttestationFreshnessTest {
                         val dpop = Json.parseToJsonElement(CompactJws.decodeUnverified(
                             requireNotNull(request.headers["DPoP"])).payload.decodeToString()).jsonObject
                         assertEquals("fallback-nonce", dpop["nonce"]?.jsonPrimitive?.content)
-                        jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                        jsonResponse(grantedToken(type = "DPoP", configurations = listOf("identity")))
                     }
                     "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                     else -> error("Unexpected request ${request.url}")
@@ -94,7 +94,7 @@ class WalletAttestationFreshnessTest {
                 val outcome = if (authorized) {
                     val authorization = engine.beginAuthorization(session.id)
                     engine.continueAuthorization(WalletIssuanceAuthorizationCallback(
-                        session.id, "openid://callback?code=code&state=${authorization.state}"))
+                        session.id, "openid://callback?code=code&state=${authorization.state}&iss=$issuer"))
                 } else engine.continuePreAuthorized(session.id)
                 assertIs<WalletIssuanceOutcome.Deferred>(outcome)
                 assertEquals(1, tokenRequests)
@@ -114,7 +114,7 @@ class WalletAttestationFreshnessTest {
                     parChallenges += claims(request)["challenge"]?.jsonPrimitive?.content
                     jsonResponse("""{"request_uri":"urn:par:${parChallenges.size}","expires_in":60}""", HttpStatusCode.Created, "challenge-${parChallenges.size}")
                 }
-                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse("""{"access_token":"access","token_type":"Bearer"}""") }
+                "/token" -> { tokenChallenge = claims(request)["challenge"]?.jsonPrimitive?.content; jsonResponse(grantedToken(configurations = listOf("identity"))) }
                 "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                 else -> error("Unexpected request ${request.url}")
             }
@@ -128,7 +128,7 @@ class WalletAttestationFreshnessTest {
             val second = engine.start(request(true))
             engine.beginAuthorization(second.id)
             assertIs<WalletIssuanceOutcome.Deferred>(service(http, wallet, store).continueAuthorization(WalletIssuanceAuthorizationCallback(
-                first.id, "openid://callback?code=code&state=${auth.state}")))
+                first.id, "openid://callback?code=code&state=${auth.state}&iss=$issuer")))
             assertEquals(listOf(null, null, "challenge-1"), parChallenges + tokenChallenge)
         } finally { http.close() }
     }
@@ -151,7 +151,7 @@ class WalletAttestationFreshnessTest {
                     val dpop = Json.parseToJsonElement(CompactJws.decodeUnverified(
                         requireNotNull(request.headers["DPoP"])).payload.decodeToString()).jsonObject
                     assertEquals("nonce-only", dpop["nonce"]?.jsonPrimitive?.content)
-                    jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+                    jsonResponse(grantedToken(type = "DPoP", configurations = listOf("identity")))
                 }
                 "/credential" -> jsonResponse("""{"transaction_id":"tx","interval":5}""", HttpStatusCode.Accepted)
                 else -> error("Unexpected request ${request.url}")
@@ -185,7 +185,7 @@ class WalletAttestationFreshnessTest {
                         tokenRequests++
                         assertEquals(if (authorized && par) "par-$fetches" else "endpoint-$fetches",
                             claims(request)["challenge"]?.jsonPrimitive?.content)
-                        jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                        jsonResponse(grantedToken(configurations = listOf("identity")))
                     }
                     "/credential" -> jsonResponse("""{"transaction_id":"tx-$tokenRequests","interval":5}""", HttpStatusCode.Accepted)
                     else -> error("Unexpected request ${request.url}")
@@ -201,7 +201,7 @@ class WalletAttestationFreshnessTest {
                     val outcome = if (authorized) {
                         val authorization = engine.beginAuthorization(session.id)
                         service(http, wallet, store).continueAuthorization(WalletIssuanceAuthorizationCallback(
-                            session.id, "openid://callback?code=code-$iteration&state=${authorization.state}"))
+                            session.id, "openid://callback?code=code-$iteration&state=${authorization.state}&iss=$issuer"))
                     } else engine.continuePreAuthorized(session.id)
                     assertIs<WalletIssuanceOutcome.Deferred>(outcome)
                     assertEquals(iteration + 1, fetches)

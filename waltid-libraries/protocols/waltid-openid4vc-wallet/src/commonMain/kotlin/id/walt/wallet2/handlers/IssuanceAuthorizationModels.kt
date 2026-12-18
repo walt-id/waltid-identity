@@ -4,7 +4,10 @@ import id.walt.errors.ClientFacingError
 import id.walt.errors.ClientRequestException
 import id.walt.errors.HttpStatusError
 import io.ktor.http.Url
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -12,7 +15,9 @@ import kotlinx.serialization.json.JsonObject
  *
  * @constructor Supply one offer source and the registered client settings.
  */
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = GenerateAuthorizationUrlRequestSerializer::class)
 data class GenerateAuthorizationUrlRequest(
     /** Credential offer URL, possibly containing a redeemable code. Leave absent for inline input. */
     override val offerUrl: Url? = null,
@@ -22,18 +27,23 @@ data class GenerateAuthorizationUrlRequest(
     val clientId: String = Wallet2DefaultClientId,
     /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
-    /** Generate a verifier and send its challenge. Keep enabled for native applications. */
+    /** Wallet2 requires S256 PKCE on every browser launch. Passing false fails before discovery. */
     val usePkce: Boolean = true,
     /**
      * Request the credential by OAuth `scope` instead of `authorization_details`.
      *
-     * OID4VCI 1.0 Section 5.1.2 defines both, as alternatives. `authorization_details` is the default
-     * because it names the credential configuration directly; scope-based authorization needs the
-     * issuer to publish a `scope` on the configuration, and some profiles (HAIP among them) require it.
+     * Wallet2 sends a single selector for interoperability. The default names the configuration
+     * directly. Scope requires a published configuration scope. Under OpenID4VCI §5.1.2 distinct
+     * requests are interpreted separately and details take precedence for the same credential type.
      */
     val useScope: Boolean = false,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    @IntroducedAt("2")
     val useDpop: Boolean = false,
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -51,7 +61,7 @@ data class GenerateAuthorizationUrlResult(
     val authorizationUrl: Url,
     /** Opaque correlation value. Require an exact match on the original registered redirect. */
     val state: String,
-    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
+    /** Private PKCE verifier from launch. Required to complete through the same wallet. */
     val codeVerifier: String? = null,
     /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
@@ -66,7 +76,9 @@ data class GenerateAuthorizationUrlResult(
  *
  * @constructor Supply one offer source, or an issuer and distinct configuration IDs.
  */
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = GenerateBatchAuthorizationUrlRequestSerializer::class)
 data class GenerateBatchAuthorizationUrlRequest(
     /** Wallet-initiated issuance without an offer. Mutually exclusive with offerUrl/offerJson. */
     val credentialIssuer: String? = null,
@@ -80,10 +92,15 @@ data class GenerateBatchAuthorizationUrlRequest(
     val clientId: String = Wallet2DefaultClientId,
     /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
-    /** Generate a verifier and send its challenge. Keep enabled for native applications. */
+    /** Wallet2 requires S256 PKCE on every browser launch. Passing false fails before discovery. */
     val usePkce: Boolean = true,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    @IntroducedAt("2")
     val useDpop: Boolean = false,
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 ) : CredentialOfferSource {
     init {
         require(credentialConfigurationIds == null || (credentialConfigurationIds.isNotEmpty() &&
@@ -109,7 +126,7 @@ data class GenerateBatchAuthorizationUrlResult(
     val authorizationUrl: Url,
     /** Opaque correlation value. Require an exact match on the original registered redirect. */
     val state: String,
-    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
+    /** Private PKCE verifier from launch. Required to complete through the same wallet. */
     val codeVerifier: String? = null,
     /** Configuration IDs from the issuer metadata, before any narrowing by the token grant. */
     val credentialConfigurationIds: List<String>,
@@ -129,13 +146,15 @@ data class GenerateBatchAuthorizationUrlResult(
  *
  * @constructor Use the one-time code, original verifier and the same client registration as the browser request.
  */
-@Serializable
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = ExchangeCodeRequestSerializer::class)
 data class ExchangeCodeRequest(
     /** One-time code from the checked authorization response. Never log or blindly replay it. */
     val code: String,
-    /** Used to resolve AS metadata, including token endpoint, issuer, and token auth methods. */
+    /** Original credential issuer. The wallet uses the server and token endpoint saved at launch. */
     val credentialIssuerBaseUrl: String,
-    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
+    /** Private PKCE verifier from launch. Required to complete through the same wallet. */
     val codeVerifier: String? = null,
     /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
@@ -143,6 +162,10 @@ data class ExchangeCodeRequest(
     val redirectUri: Url = Url("openid://"),
     /** Manual client authentication; see [ReceiveCredentialRequest.tokenRequestHeaders]. */
     val tokenRequestHeaders: Map<String, String> = emptyMap(),
+    /** Original registration string for native redirects that [Url] rewrites. JSON callers use the existing redirectUri field. */
+    @Transient
+    @IntroducedAt("3")
+    val rawRedirectUri: String? = null,
 )
 
 /**

@@ -110,13 +110,16 @@ struct ReceiveView: View {
     }
 
     private var pendingCredentials: [DeferredCredential] {
-        viewModel.deferredCredentials.filter { viewModel.issuanceReceipt?.pendingIDs.contains($0.id) ?? true }
+        viewModel.deferredCredentials.filter { viewModel.issuanceReceipt?.contains($0) ?? true }
     }
 
     private var resultContent: some View {
         WalletReviewScaffold {
             if viewModel.statusIsError(for: .receive) {
                 WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
+            }
+            if let receipt = viewModel.issuanceReceipt, !receipt.pendingIDs.isSubset(of: Set(pendingCredentials.map(\.id))) {
+                Text("Save unconfirmed. Refresh status before starting another request.")
             }
             IssuanceResultContent(receipt: viewModel.issuanceReceipt, summaries: viewModel.receivedCredentials,
                 credentialRevision: viewModel.credentialRevision, pending: pendingCredentials,
@@ -128,7 +131,7 @@ struct ReceiveView: View {
         } actions: {
             WalletActions(primary: WalletAction("Done", enabled: !viewModel.isLoading, identifier: "issuance-done") {
                 finishReceiving()
-            }, secondary: pendingCredentials.isEmpty && !viewModel.receivedDetailsUnavailable ? nil : WalletAction("Refresh status",
+            }, secondary: pendingCredentials.isEmpty && viewModel.issuanceReceipt?.pendingIDs.isEmpty != false && !viewModel.receivedDetailsUnavailable ? nil : WalletAction("Refresh status",
                 enabled: !viewModel.isLoading, identifier: "issuance-refresh", perform: viewModel.refreshIssuanceStatus))
         }
         .walletSuccessDismissal(key: viewModel.receiveNavigationResetKey,

@@ -278,6 +278,7 @@ actor IOSCardSessionCore {
                         await respondIgnoringFailure(Self.conditionsNotSatisfied, to: apdu)
                     }
                 case .readerDeselected:
+                    if await resumeAfterIdleFieldLoss(cardSession) { continue }
                     let completed = waitingForReaderDeselection && !apduInFlight && !responseContinuationExpected
                     await finish(reason: completed ? .completed : .peerDisconnected,
                                  emulationStatus: completed ? .success : .failure, invalidate: true)
@@ -297,6 +298,15 @@ actor IOSCardSessionCore {
         } catch {
             await finish(reason: .platformUnavailable, emulationStatus: .failure, invalidate: true)
         }
+    }
+
+    /// A reader can briefly drop the field after probing NDEF. The shared router decides
+    /// whether the exchange can restart from application selection. Close may race either await.
+    private func resumeAfterIdleFieldLoss(_ session: any IOSNfcCardSession) async -> Bool {
+        guard !closed, !successfulCloseRequested, !apduInFlight, !responseContinuationExpected,
+              await session.isEmulationInProgress(), !closed, !successfulCloseRequested,
+              await router.tryResetAfterFieldLoss() else { return false }
+        return !closed && !successfulCloseRequested
     }
 
     private func startProcessing(apdu: any IOSNfcCardSessionAPDU) -> Bool {

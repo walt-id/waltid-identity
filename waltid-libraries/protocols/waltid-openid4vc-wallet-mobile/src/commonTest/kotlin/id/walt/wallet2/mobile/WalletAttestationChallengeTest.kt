@@ -17,7 +17,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.*
 import kotlinx.coroutines.test.runTest
@@ -73,7 +72,7 @@ class WalletAttestationChallengeTest {
                         }.toString()
                         "/challenge" -> { discoveries++; """{"attestation_challenge":"endpoint-challenge"}""" }
                         "/par", "/token" -> {
-                            forms.getOrPut(path) { mutableListOf() } += (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                            forms.getOrPut(path) { mutableListOf() } += request.body.toByteArray().decodeToString()
                             val claims = Json.parseToJsonElement(CompactJws.decodeUnverified(
                                 assertNotNull(request.headers["OAuth-Client-Attestation-PoP"])).payload.decodeToString()).jsonObject
                             pops.getOrPut(path) { mutableListOf() } += claims
@@ -94,7 +93,7 @@ class WalletAttestationChallengeTest {
                                     headers.append("OAuth-Client-Attestation-Challenge", "after-par")
                                     headers.append("DPoP-Nonce", "separate-as-nonce")
                                     """{"request_uri":"urn:test:request","expires_in":60}"""
-                                } else """{"access_token":"access","token_type":"Bearer"}"""
+                                } else issuanceToken("identity")
                             }
                         }
                         "/credential" -> { status = HttpStatusCode.Accepted; """{"transaction_id":"deferred","interval":5}""" }

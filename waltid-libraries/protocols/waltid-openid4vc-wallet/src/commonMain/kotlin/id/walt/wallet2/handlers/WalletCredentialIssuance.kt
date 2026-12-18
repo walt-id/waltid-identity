@@ -7,7 +7,6 @@ import id.walt.credentials.IssuerCertificateChainException
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.did.dids.DidService
-import id.walt.openid4vci.CryptographicBindingMethod
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto.keys.DirectSerializedKey
@@ -17,8 +16,6 @@ import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.wallet2.data.*
 import id.walt.wallet2.trust.IssuerNotTrustedException
-import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
-import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry.SupportedFormat
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
 import kotlinx.serialization.Serializable
@@ -97,11 +94,12 @@ internal suspend fun Wallet.resolveCredentialSelections(
     require(selected.groupBy { it.credentialConfigurationId }.values.none { group ->
         group.size > 1 && group.any { it.credentialIdentifier == null }
     }) { "Do not combine a whole configuration selection with its individual dataset identifiers" }
-    return selected.map { selection ->
+    return selected.mapIndexed { selectionIndex, selection ->
         require(selection.credentialConfigurationId in offeredConfigurationIds) { "Selected credential is not offered" }
         val configuration = requireNotNull(metadata.credentialConfigurationsSupported[selection.credentialConfigurationId])
-        val bindings = resolveProofHolderBindings(selection.holderBindings, metadata, configuration, defaultKey, defaultDid)
-            .also { it.requireStoredHolderKeys() }
+        val bindings = resolveProofHolderBindings(
+            selection.holderBindings, metadata, configuration, defaultKey, defaultDid, selectionIndex,
+        ).also { it.requireStoredHolderKeys() }
         ResolvedWalletCredentialSelection(selection, bindings)
     }
 }
@@ -113,26 +111,43 @@ internal suspend fun Wallet.resolveProofHolderBindings(
     configuration: CredentialConfiguration,
     defaultKey: WalletKeyStoreEntry,
     defaultDid: String?,
+    selectionIndex: Int = 0,
 ): List<ResolvedCredentialHolderBinding> {
     CredentialRequestBuilder.validateBatchSize(metadata, holders.size)
-    require(holders.size == 1 || supportedJwtProofAlgorithms(configuration.proofTypesSupported, hasKeyAttestationProvider()) != null) {
-        "Multiple instances require an advertised JWT proof type"
-    }
-    val bindings = holders.map { binding ->
+    val optIn = holderDidPolicy is HolderDidPolicy.OptIn
+    val requirement = configuration.bindingRequirement(optIn)
+    val didMethods = configuration.proofDidMethods(requirement, optIn, selectionIndex)
+    val algorithms = supportedJwtProofAlgorithms(configuration.proofTypesSupported, hasKeyAttestationProvider())
+    require(holders.size == 1 || algorithms != null) { "Multiple instances require an advertised JWT proof type" }
+    val bindings = holders.mapIndexed { holderIndex, binding ->
         val material = binding.key?.key?.let { WalletKeyStoreEntry(it.getKeyId(), it, null) }
             ?: binding.keyId?.let { requireNotNull(resolveKeyMaterial(it, setOf(KeyUsage.SIGN))) { "Holder key '$it' is unavailable" } }
             ?: defaultKey
         require(configuration.proofTypesSupported?.get("jwt")?.keyAttestationsRequired == null || material.crypto2Key != null) {
             "Key attestation requires a Crypto2 holder key"
         }
-        supportedJwtProofAlgorithms(configuration.proofTypesSupported, hasKeyAttestationProvider())?.let { algorithms ->
-            if (material.crypto2Key != null) material.crypto2Key.selectJwsAlgorithm(algorithms)
-            else require(requireNotNull(material.legacyKey).keyType.jwsAlg in algorithms) {
-                "Issuer does not support the selected holder key's proof algorithm"
+        if (algorithms != null) {
+            try {
+                if (material.crypto2Key != null) material.crypto2Key.selectJwsAlgorithm(algorithms)
+                else require(requireNotNull(material.legacyKey).keyType.jwsAlg in algorithms)
+            } catch (_: IllegalArgumentException) {
+                throw IssuanceBindingException(
+                    IssuanceBindingFailure(IssuanceBindingFailureReason.INCOMPATIBLE_HOLDER, selectionIndex, holderIndex),
+                    "Issuer does not support the selected holder key's proof algorithm",
+                )
             }
         }
-        ResolvedCredentialHolderBinding(material, resolveProofDid(
-            binding.did ?: defaultDid.takeIf { material.keyId == defaultKey.keyId }, material, configuration))
+        val did = binding.did ?: defaultDid.takeIf { material.keyId == defaultKey.keyId }
+        val proofDid = did?.takeIf { it.didMethod() in didMethods }?.let { matchingDidMethod(it, material) }
+        if (requirement is IssuanceBindingRequirement.Did && proofDid == null) {
+            val reason = if (did == null) IssuanceBindingFailureReason.MISSING_DID
+                else IssuanceBindingFailureReason.INCOMPATIBLE_HOLDER
+            val message = if (configuration.format.value in jwtSecuredW3cCredentialFormats)
+                "W3C JWT credentials require a supported DID bound to the selected holder key."
+            else "The issuer requires a supported DID bound to the selected holder key."
+            throw IssuanceBindingException(IssuanceBindingFailure(reason, selectionIndex, holderIndex), message)
+        }
+        ResolvedCredentialHolderBinding(material, proofDid)
     }
     bindings.requireDistinctHolderKeys()
     return bindings
@@ -276,26 +291,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
 
 internal class InvalidIssuanceHolder(message: String) : IllegalArgumentException(message)
 
-/** Choose a DID only when its verification method belongs to the selected key. */
-private suspend fun Wallet.resolveProofDid(did: String?, material: WalletKeyStoreEntry, configuration: CredentialConfiguration): String? {
-    if (supportedJwtProofAlgorithms(configuration.proofTypesSupported, hasKeyAttestationProvider()) == null) return null
-    val methods = configuration.cryptographicBindingMethodsSupported.orEmpty()
-    val permitsJwk = methods.isEmpty() || methods.any { it is CryptographicBindingMethod.Jwk || it is CryptographicBindingMethod.CoseKey }
-    val optIn = holderDidPolicy is HolderDidPolicy.OptIn
-    val needsW3cDid = optIn && configuration.format.value in jwtSecuredW3cCredentialFormats
-    val format = WalletPresentationFormatRegistry.resolve(configuration.format.value)
-    if (optIn && permitsJwk && (format == SupportedFormat.DC_SD_JWT || format == SupportedFormat.MSO_MDOC)) return null
-    val method = did?.removePrefix("did:")?.substringBefore(':')
-    val permitsDid = method != null && methods.any { it is CryptographicBindingMethod.Did && it.method == method }
-    if (did != null && permitsDid) matchingDidMethod(did, material)?.let { return it }
-    if (needsW3cDid) throw InvalidIssuanceHolder(
-        "W3C JWT credentials require the issuer to support a DID bound to the selected holder key. Select a matching holder DID or a different credential."
-    )
-    if (!permitsJwk) throw InvalidIssuanceHolder(
-        "The issuer requires a supported DID bound to the selected holder key. Select a matching holder DID or a different credential."
-    )
-    return null
-}
+private fun String.didMethod(): String? = takeIf { it.startsWith("did:") }?.removePrefix("did:")?.substringBefore(':')
 
 internal suspend fun Wallet.matchingDidMethod(did: String, material: WalletKeyStoreEntry): String? {
     val baseDid = did.substringBefore('#')
@@ -338,7 +334,7 @@ internal fun issuedCredentialFormatMatches(issuedFormat: String, requestedFormat
     return issuedFormat in jwtSecuredW3cCredentialFormats && requestedFormat in jwtSecuredW3cCredentialFormats
 }
 
-private val jwtSecuredW3cCredentialFormats = setOf("jwt_vc_json", "jwt_vc_json-ld", "jwt_vc")
+internal val jwtSecuredW3cCredentialFormats = setOf("jwt_vc_json", "jwt_vc_json-ld", "jwt_vc")
 private val w3cCredentialFormatsWithTypes = jwtSecuredW3cCredentialFormats + "ldp_vc"
 
 /** Check the requested credential kind independently of its holder-key association. */
