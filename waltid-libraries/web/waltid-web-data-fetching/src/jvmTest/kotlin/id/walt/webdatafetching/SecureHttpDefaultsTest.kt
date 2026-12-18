@@ -2,6 +2,7 @@ package id.walt.webdatafetching
 
 import com.sun.net.httpserver.HttpServer
 import id.walt.webdatafetching.config.LoggingConfiguration
+import id.walt.webdatafetching.config.RequestConfiguration
 import id.walt.webdatafetching.config.RequestEngineConfiguration
 import id.walt.webdatafetching.config.TimeoutConfiguration
 import id.walt.webdatafetching.config.headerIsSanitized
