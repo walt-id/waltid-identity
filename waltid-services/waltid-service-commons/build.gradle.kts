@@ -14,6 +14,7 @@ kotlin {
 
 
 dependencies {
+    implementation(identityLibs.nimbus.jose.jwt)
     api(project(":waltid-libraries:waltid-library-commons"))
 
     api(project(":waltid-libraries:web:waltid-web-data-fetching"))
@@ -25,6 +26,7 @@ dependencies {
     api(identityLibs.ktor.server.cors)
     api(identityLibs.ktor.server.cio)
     api(identityLibs.ktor.server.status.pages)
+    implementation(identityLibs.ktor.server.sse)
     api(identityLibs.ktor.server.content.negotiation)
     api(identityLibs.ktor.serialization.kotlinx.json)
     implementation(identityLibs.ktor.server.auth)

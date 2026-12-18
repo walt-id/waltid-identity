@@ -33,7 +33,16 @@ import id.walt.mdoc.objects.engagement.DeviceEngagement
 import id.walt.mdoc.objects.engagement.DeviceEngagementSecurity
 import id.walt.mdoc.proximity.MdocSessionHandover
 import id.walt.policies2.vc.VCPolicyList
+import id.walt.policies2.vc.policies.WebhookPolicy
 import id.walt.policies2.vc.policies.RegexPolicy
+import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusListTestServer
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.policies2.vp.policies.DeviceAuthMdocVpPolicy
 import id.walt.policies2.vp.policies.VPPolicyList
 import id.walt.verifier2.InMemoryVerificationSessionRepository
@@ -98,6 +107,8 @@ import kotlin.io.encoding.Base64
 import kotlin.io.path.deleteIfExists
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import io.ktor.client.statement.bodyAsText
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -163,7 +174,7 @@ class ExternalReaderVerificationTest {
         application { installRoutes(repository, secure) }
     }
 
-    private suspend fun fixture(nfc: Boolean = false, familyName: String = "Doe", docType: String = "org.iso.18013.5.1.mDL", staticHandover: Boolean = false): ExternalReaderDeviceResponse {
+    private suspend fun fixture(nfc: Boolean = false, familyName: String = "Doe", docType: String = "org.iso.18013.5.1.mDL", staticHandover: Boolean = false, status: Status? = null): ExternalReaderDeviceResponse {
         val holder = restoreMdlHolderCrypto2Key("external-reader-holder")
         val readerKey = (holder.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey()
         val engagement = DeviceEngagement("1.0", DeviceEngagementSecurity(1u, ByteStringWrapper(readerKey, coseCompliantCbor.encodeToByteArray(readerKey))))
@@ -176,7 +187,7 @@ class ExternalReaderVerificationTest {
         val credential = mdlFixtureCredential(buildJsonObject {
             put("docType", docType)
             put("org.iso.18013.5.1", buildJsonObject { put("family_name", familyName) })
-        }.toString())
+        }.toString(), status = status)
         val namespaces = ByteStringWrapper(DeviceNameSpaces(emptyMap()))
         val signature = CoseSign1.createAndSignDetached(
             protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256),
@@ -196,6 +207,47 @@ class ExternalReaderVerificationTest {
                 if (!staticHandover) put("handoverRequest", Base64.encode(request))
             } else JsonPrimitive("qr"),
         )
+    }
+
+    @Test
+    fun `identifier list decisions are returned and stored by the OSS HTTP flow`() = testApplication {
+        startup()
+        routes()
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            StatusListTestServer("application/identifierlist+cwt").use { list ->
+                val issuer = MsoStatusTestIssuer.create()
+                val identifier = byteArrayOf(1, 2, 3)
+                val status = Status(identifierList = Status.IdentifierListInfo(identifier,
+                    UniformResourceIdentifier(list.uri), issuer.ca.encodedDer.toByteArray()))
+                val explicitPolicies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
+                    CredentialSignaturePolicy(), StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                )))
+                for (policies in listOf(explicitPolicies, Verification2Session.DefinedVerificationPolicies())) {
+                    val request = fixture(status = status).copy(core = GeneralFlowConfig(policies = policies))
+                    val http = createClient { install(ClientContentNegotiation) { json() } }
+                    for (revoked in listOf(false, true)) {
+                        list.body = issuer.identifierList(list.uri, if (revoked) listOf(identifier) else emptyList())
+                        val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(request) }
+                        assertEquals(HttpStatusCode.OK, response.status)
+                        val session = response.body<Verification2Session>()
+                        assertEquals(if (revoked) VerificationSessionStatus.FAILED else VerificationSessionStatus.SUCCESSFUL,
+                            session.status, session.failure.toString())
+                        assertNotNull(session.presentedCredentials)
+                        val results = assertNotNull(session.policyResults).vcPolicies
+                        assertTrue(results.single { it.policy is CredentialSignaturePolicy }.success)
+                        assertEquals(!revoked, results.single { it.policy is StatusPolicy }.success)
+                        assertEquals(session.status, http.get("/verification-session/${session.id}/info").body<Verification2Session>().status)
+                    }
+                }
+                assertEquals(4, list.requests.get())
+            }
+        } finally {
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
     }
 
     @Test
@@ -284,17 +336,41 @@ class ExternalReaderVerificationTest {
                 }.status)
                 webhook.assertReceivedInOrder(session.id, listOf(SessionEvent.presentation_validation_failed))
             }
-            val policyRequest = request.copy(core = GeneralFlowConfig(
-                policies = Verification2Session.DefinedVerificationPolicies(
-                    vc_policies = VCPolicyList(listOf(RegexPolicy(path = "$['org.iso.18013.5.1'].family_name", regex = "Smith"))),
-                ), notifications = webhook.notifications(),
-            ))
-            val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(policyRequest) }
-            assertEquals(HttpStatusCode.OK, response.status)
-            val session = response.body<Verification2Session>()
-            assertEquals(VerificationSessionStatus.FAILED, session.status)
-            assertTrue(!assertNotNull(session.policyResults).overallSuccess)
-            webhook.assertReceivedInOrder(session.id, listOf(SessionEvent.credential_policy_results_available))
+            val policyUrl = webhook.policyEndpoint { call ->
+                call.use {
+                    val id = requireNotNull(it.requestHeaders.getFirst("X-Verification-Session-Id"))
+                    val denial = buildJsonObject {
+                        put("reason", "review_required")
+                        put("reference", id)
+                        if (it.requestURI.rawQuery == "expanded") repeat(80) { index -> put("note_$index", "x".repeat(900)) }
+                    }.toString().encodeToByteArray()
+                    it.responseHeaders.set("Content-Type", "application/json")
+                    it.sendResponseHeaders(403, denial.size.toLong())
+                    it.responseBody.write(denial)
+                }
+            }
+            for (expanded in listOf(false, true)) {
+                val policyRequest = request.copy(core = GeneralFlowConfig(
+                    policies = Verification2Session.DefinedVerificationPolicies(
+                        vc_policies = VCPolicyList(listOf(WebhookPolicy(if (expanded) "$policyUrl?expanded" else policyUrl))),
+                    ), notifications = webhook.notifications(),
+                ))
+                val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(policyRequest) }
+                assertEquals(HttpStatusCode.OK, response.status)
+                val session = response.body<Verification2Session>()
+                assertEquals(VerificationSessionStatus.FAILED, session.status)
+                assertTrue(!assertNotNull(session.policyResults).overallSuccess)
+                webhook.assertReceivedInOrder(session.id, listOf(SessionEvent.credential_policy_results_available))
+                val callback = Json.decodeFromJsonElement(Verification2Session.serializer(), webhook.awaitEvents(session.id).single().session)
+                val denial = callback.policyResults!!.vcPolicies.single { it.policy is WebhookPolicy }
+                assertEquals("review_required", denial.error)
+                assertEquals(expanded, denial.resultTruncated)
+                if (expanded) assertNull(denial.result)
+                else assertEquals(buildJsonObject { put("reason", "review_required"); put("reference", session.id) }, denial.result)
+                val publicEntry = session.policyResults!!.vcPolicies.single { it.policy is WebhookPolicy }
+                assertFalse(publicEntry.resultTruncated)
+                assertNull(publicEntry.result)
+            }
         }
     }
 
@@ -338,6 +414,18 @@ class ExternalReaderVerificationTest {
     }
 
     @Test
+    fun `events for an unknown verification session are a readable 404, not an empty stream`() = testApplication {
+        startup()
+        routes()
+
+        val response = client.get("/verification-session/missing-session/events")
+
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertTrue(response.contentType()?.match(ContentType.Text.EventStream) != true, "${response.contentType()}")
+        assertTrue("Verification session 'missing-session' was not found" in response.bodyAsText(), response.bodyAsText())
+    }
+
+    @Test
     fun `malformed responses private reader keys and encrypted SessionData return 400 without sessions`() = testApplication {
         startup()
         val repository = InMemoryVerificationSessionRepository()
@@ -350,18 +438,30 @@ class ExternalReaderVerificationTest {
             request.copy(deviceResponse = Base64.encode(byteArrayOf(0xbf.toByte()) + encoded.copyOfRange(1, end) +
                 key.hexToByteArray() + byteArrayOf(0xff.toByte())))
         }
+        val privateKeyRequest = request.copy(eReaderKey = Base64.encode(coseCompliantCbor.encodeToByteArray(
+            coseCompliantCbor.decodeFromByteArray<CoseKey>(Base64.decode(request.eReaderKey)).copy(d = byteArrayOf(1)),
+        )))
         val invalid = duplicateVersions + listOf(
             request.copy(deviceResponse = "not base64"),
             request.copy(deviceResponse = Base64.encode(coseCompliantCbor.encodeToByteArray(mapOf("data" to "encrypted", "status" to "0")))),
             request.copy(deviceResponse = Base64.encode(byteArrayOf(0xff.toByte()))),
-            request.copy(eReaderKey = Base64.encode(coseCompliantCbor.encodeToByteArray(
-                coseCompliantCbor.decodeFromByteArray<CoseKey>(Base64.decode(request.eReaderKey)).copy(d = byteArrayOf(1)),
-            ))),
             request.copy(core = GeneralFlowConfig(sessionId = "must-not-exist")),
         )
         for (body in invalid) {
             assertEquals(HttpStatusCode.BadRequest, http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(body) }.status)
         }
+        // A rejection of the submission itself keeps the verifier's reason, so the reader can fix it.
+        val privateKeyRejection = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(privateKeyRequest) }
+        assertEquals(HttpStatusCode.BadRequest, privateKeyRejection.status)
+        assertTrue("eReaderKey must contain public key material only" in privateKeyRejection.bodyAsText(), privateKeyRejection.bodyAsText())
+        val malformed = http.post(ENDPOINT) {
+            contentType(ContentType.Application.Json)
+            setBody(request.copy(handover = JsonPrimitive("private-reader-input")))
+        }
+        assertEquals(HttpStatusCode.BadRequest, malformed.status)
+        val errorBody = malformed.bodyAsText()
+        assertTrue("Malformed reader submission" in errorBody, errorBody)
+        assertFalse("private-reader-input" in errorBody)
         assertNull(repository.get("must-not-exist"))
         assertEquals(0, repository.size)
     }

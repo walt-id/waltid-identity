@@ -1,11 +1,13 @@
 
 package id.walt.verifier2
 
+import id.walt.commons.web.respondEventStream
 import id.walt.commons.featureflag.CommonsFeatureCatalog
 import id.walt.commons.featureflag.FeatureManager
 import id.walt.verifier2.data.externalReaderOutcomeUpdate
 import id.walt.verifier2.data.ExternalReaderDeviceResponse
 import id.walt.verifier2.handlers.ExternalReaderVerification
+import id.walt.errors.ClientRequestException
 import io.ktor.server.plugins.BadRequestException
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.commons.config.ConfigManager
@@ -152,15 +154,12 @@ object Verifier2Service {
         }
 
         try {
-            // publicView() keeps the ephemeral decryption keys and internal policy detail out of
-            // the notification payload.
-            val publicSession = updated.publicView()
-            Verifier2SessionUpdate(publicSession.id, event, publicSession)
-                .toKtorSessionUpdate()
-                .notifySessionUpdate(
-                    publicSession.id, notificationConfig, sessionOwner = publicSession.id,
-                    sessionGeneration = webhookGeneration,
-                )
+            val update = Verifier2SessionUpdate(updated.id, event, updated)
+            val publicUpdate = update.toPublicUpdate()
+            publicUpdate.notifySessionUpdate(
+                updated.id, notificationConfig, sessionOwner = updated.id,
+                sessionGeneration = webhookGeneration,
+            ) { update.toWebhookUpdate(publicUpdate) }
         } catch (exception: WebhookDestinationNotAllowedException) {
             log.warn { "Could not deliver verification session notification for ${updated.id}: ${exception.message}" }
         } catch (exception: Exception) {
@@ -209,8 +208,8 @@ object Verifier2Service {
                     post<ExternalReaderDeviceResponse>("proximity/device-response", ExternalReaderDeviceResponseOpenApi.docs) { request ->
                         val submission = try {
                             request.parse()
-                        } catch (cause: Exception) {
-                            throw BadRequestException("Invalid external-reader submission: ${cause.message}", cause)
+                        } catch (cause: ClientRequestException) {
+                            throw ClientRequestException("Invalid external-reader submission: ${cause.message}", cause)
                         }
                         val outcome = ExternalReaderVerification.verify(
                             request, submission, ConfigManager.getConfig<OSSVerifier2ServiceConfig>().sessionRetention,
@@ -312,23 +311,25 @@ object Verifier2Service {
                         summary = "Receive update events via SSE about the verification session"
                         request { pathParameter<String>(VERIFICATION_SESSION) }
                     }) {
-                        sse("events", serialize = { typeInfo, it ->
-                            val serializer = httpJson.serializersModule.serializer(typeInfo.kotlinType!!)
-                            httpJson.encodeToString(serializer, it)
-                        }) {
+                        // Not `sse(...)`: look the session up before the stream starts, so an unknown one is a readable 404.
+                        get("events") {
                             val verifierSession =
                                 repository.get(call.parameters.getOrFail(VERIFICATION_SESSION))?.session
                                     ?: throw VerificationSessionNotFoundException(call.parameters.getOrFail(VERIFICATION_SESSION))
+                            call.respondEventStream(serialize = { typeInfo, it ->
+                                val serializer = httpJson.serializersModule.serializer(typeInfo.kotlinType!!)
+                                httpJson.encodeToString(serializer, it)
+                            }) {
+                                // Get the flow for this specific target.
+                                val sseFlow = SseNotifier.getSseFlow(verifierSession.id)
 
-                            // Get the flow for this specific target.
-                            val sseFlow = SseNotifier.getSseFlow(verifierSession.id)
-
-                            // This will suspend until the client disconnects.
-                            send(JsonObject(emptyMap()))
-                            if (sseFlow.replayCache.isEmpty()) {
-                                verifierSession.externalReaderOutcomeUpdate()?.let { send(it.toKtorSessionUpdate()) }
+                                // This will suspend until the client disconnects.
+                                send(JsonObject(emptyMap()))
+                                if (sseFlow.replayCache.isEmpty()) {
+                                    verifierSession.externalReaderOutcomeUpdate()?.let { send(it.toKtorSessionUpdate()) }
+                                }
+                                sseFlow.collect { event -> send(event) }
                             }
-                            sseFlow.collect { event -> send(event) }
                         }
                     }
                 }

@@ -98,7 +98,7 @@ jobs:
   ios-simulator-tests:
     if: ${{ inputs.run-ios-simulator || inputs.run-visual-compose }}
     runs-on: xcode-27
-    timeout-minutes: 115
+    timeout-minutes: 155
     permissions:
       contents: read
       checks: write
@@ -124,7 +124,7 @@ jobs:
 
       - name: Compile iOS targets and run Kotlin iOS simulator tests
         if: ${{ inputs.run-ios-simulator }}
-        timeout-minutes: 75
+        timeout-minutes: 90
         uses: ./waltid-identity/.github/actions/gradle-ios
         with:
           waltid-directory: 'waltid-identity'
@@ -353,6 +353,27 @@ jobs:
           run-compose-identity-document-provider-checks: 'false'
           collect-test-reports: 'false'
           test-result-artifact-name: wallet-core-${{ matrix.consumer }}-test-results
+
+      - name: Report XCTest startup retry
+        if: always()
+        id: startup-retry
+        shell: bash
+        run: |
+          if [[ -d "$RUNNER_TEMP/ios-startup/${{ matrix.consumer }}/First.xcresult" ]]; then
+            echo "retried=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::XCTest stalled loading Accessibility before UI tests started. See both attempts in the startup retry artifact."
+          fi
+
+      - name: Retain both XCTest attempts
+        if: always() && steps.startup-retry.outputs.retried == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wallet-core-${{ matrix.consumer }}-startup-retry-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-startup/${{ matrix.consumer }}/First.xcresult
+            waltid-identity/waltid-applications/waltid-wallet-demo-*/iosApp/TestResults.xcresult
+          if-no-files-found: error
+          retention-days: 7
 
       # Reporting survives the consumer deadline and finishes before visual comparison.
       - name: Collect and publish WalletCore consumer test reports
@@ -586,6 +607,7 @@ jobs:
           path: |
             waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/**
             waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*.xcresult/**
+            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*-fixture.log
           retention-days: 7
 
       - name: Retain Enterprise iOS phase logs

@@ -1,9 +1,9 @@
 package id.walt.webdatafetching
 
 import id.walt.webdatafetching.config.RequestConfiguration
+import id.walt.webdatafetching.ssrf.directHttpClient
 import id.walt.webdatafetching.ssrf.installPrivateNetworkGuard
 import id.walt.webdatafetching.utils.UrlUtils
-import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -13,12 +13,21 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.util.AttributeKey
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CancellationException
+
+private val UrlPolicyRevision = AttributeKey<() -> String>("WebDataFetcherUrlPolicyRevision")
+
+/** Identifies the URL rules that apply to managed requests, for consumers that cache their responses. */
+val HttpClient.webDataUrlPolicyRevision: String?
+    get() = attributes.getOrNull(UrlPolicyRevision)?.invoke()
 
 class WebDataFetcher private constructor(
     private val id: String,
-    defaultConfiguration: WebDataFetchingConfiguration?,
+    private val defaultConfiguration: WebDataFetchingConfiguration?,
     clientOverride: HttpClient?,
+    private val directConnection: Boolean = WebDataFetcherId.entries.any { it.name == id && it.directConnection },
 ) : AutoCloseable {
 
     constructor(id: String, defaultConfiguration: WebDataFetchingConfiguration? = null) : this(
@@ -32,23 +41,47 @@ class WebDataFetcher private constructor(
         defaultConfiguration = defaultConfiguration
     )
 
-    private val log = KotlinLogging.logger("WebDataFetcher[$id]")
     val dataFetcherConfiguration = WebDataFetcherManager.getConfigurationForId(id, defaultConfiguration)
 
-    val httpClient = clientOverride ?: dataFetcherConfiguration.http.engineCreator().getHttpClient {
-        dataFetcherConfiguration.applyConfigurationToHttpClient(this)
+    val httpClient = clientOverride ?: buildHttpClient()
 
-        // Every caller-supplied URL this client fetches is a potential SSRF target (issuer metadata,
-        // request_uri, token/credential endpoints, ...). Guard unconditionally, not just when a `url`
-        // allowlist happens to be configured for this fetcher id.
-        installPrivateNetworkGuard()
-
-        install(ContentNegotiation) {
-            json()
+    private fun buildHttpClient(): HttpClient {
+        val configure: HttpClientConfig<*>.() -> Unit = {
+            // Ktor wire logging includes the entire URL and redirect Location, even at HEADERS.
+            val configuration = if (directConnection) {
+                dataFetcherConfiguration.copy(logging = dataFetcherConfiguration.logging.copy(enable = false))
+            } else {
+                dataFetcherConfiguration
+            }
+            configuration.applyConfigurationToHttpClient(this)
+            install(UrlPolicyRevision.name) {
+                attributes.put(UrlPolicyRevision) { urlPolicyRevision }
+            }
+            installPrivateNetworkGuard(directConnection, ::currentUrlPolicy)
+            install(ContentNegotiation) { json() }
+        }
+        return if (directConnection) {
+            dataFetcherConfiguration.directHttpClient(id, configure)
+        } else {
+            dataFetcherConfiguration.http.engineCreator().getHttpClient(configure)
         }
     }
 
+    @PublishedApi
+    internal val urlPolicyRevision: String get() = WebDataFetcherManager.urlPolicyRevision(id)
+
+    private fun currentUrlPolicy() = WebDataFetcherManager.getConfigurationForId(id, defaultConfiguration).url
+
+    @PublishedApi
+    internal fun requireUrlAllowed(url: Url) {
+        currentUrlPolicy()?.requireUrlAllowed(url)
+    }
+
     companion object {
+        /** Opt a custom fetcher ID into the same transport policy as status and issuer-key retrieval. */
+        fun direct(id: String, defaultConfiguration: WebDataFetchingConfiguration? = null): WebDataFetcher =
+            WebDataFetcher(id, defaultConfiguration, clientOverride = null, directConnection = true)
+
         /**
          * Build a [WebDataFetcher] backed by a caller-provided [HttpClient] instead of one created
          * from the configured engine. Use this only when you need engine-specific configuration the
@@ -80,9 +113,13 @@ class WebDataFetcher private constructor(
         customRequestConfig: RequestConfiguration? = null,
         customRequest: HttpRequestBuilder.() -> Unit = {}
     ): WebDataFetchingResult<Res> {
-        val cacheId = if (useCache) "${customRequestConfig?.getCacheId()}#${url}#${Res::class.simpleName}" else ""
+        // Redirect destinations can have separate URL rules. Only reuse a response obtained
+        // under the same URL policy revision, even when the original URL is still allowed.
+        val cacheId = if (useCache && cache != null) {
+            "$urlPolicyRevision#${customRequestConfig?.getCacheId()}#$url#${Res::class.simpleName}"
+        } else ""
 
-        dataFetcherConfiguration.url?.requireUrlAllowed(url.toString())
+        requireUrlAllowed(url)
 
         val cachedValue = if (useCache) cache?.get(cacheId) else null
 
@@ -102,14 +139,12 @@ class WebDataFetcher private constructor(
         }
 
         val httpResponse = httpResponseResult.getOrElse { ex ->
+            if (ex is CancellationException) throw ex
             throw DataFetchingException("Could not send request to: $url (${ex.message ?: "unknown error"})", ex)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true) {
-            if (!httpResponse.status.isSuccess()) {
-                // TODO: More detailed error message
-                throw DataFetchingException("Response to http request was not successful, but success was expected", null)
-            }
+        if (defaultRequestConfig?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+            throw DataFetchingException("Response to http request was not successful, but success was expected", null)
         }
 
         val parsedResponse: Res = if (httpResponse.contentType()?.match(ContentType.Text.Plain) == true) {
@@ -121,6 +156,7 @@ class WebDataFetcher private constructor(
                 runCatching {
                     dataFetcherConfiguration.decoding.json.decodeFromString<Res>(body)
                 }.getOrElse { ex ->
+                    if (ex is CancellationException) throw ex
                     throw DataFetchingException(
                         // The body is not included: the URL is often caller-supplied, and this message can reach
                         // client-facing errors and logs.
@@ -132,7 +168,10 @@ class WebDataFetcher private constructor(
         } else {
             runCatching {
                 httpResponse.body<Res>()
-            }.getOrElse { ex -> throw DataFetchingException("Failed to deserialize response from: $url", ex) }
+            }.getOrElse { ex ->
+                if (ex is CancellationException) throw ex
+                throw DataFetchingException("Failed to deserialize response from: $url", ex)
+            }
         }
 
         val result = WebDataFetchingResult(
@@ -155,7 +194,7 @@ class WebDataFetcher private constructor(
      * - Response deserialization
      */
     suspend inline fun rawFetch(url: Url, customRequest: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
-        dataFetcherConfiguration.url?.requireUrlAllowed(url.toString())
+        requireUrlAllowed(url)
         val requestConfig = dataFetcherConfiguration.request
 
         val httpResponse = httpClient.request(url) {
@@ -199,7 +238,7 @@ class WebDataFetcher private constructor(
         send<Req, Res>(UrlUtils.parseUrl(urlString), req, customRequestConfig)
 
     suspend fun sendForm(url: String, parameters: Parameters, customRequest: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
-        dataFetcherConfiguration.url?.requireUrlAllowed(url)
+        requireUrlAllowed(UrlUtils.parseUrl(url))
         val requestConfig = dataFetcherConfiguration.request
 
         val httpResponse = httpClient.request(url) {

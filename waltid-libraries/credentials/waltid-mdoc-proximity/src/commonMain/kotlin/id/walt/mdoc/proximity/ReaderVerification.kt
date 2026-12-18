@@ -134,6 +134,7 @@ private suspend fun authenticate(
 ): Proof {
     val chain = checked("issuer_authentication") {
         val supplied = verifyIssuerAuthentication(document).certificateChain
+        verifyMdocCertificateProfile(document, MdocCertificateProfile.ISO_18013_5)
         // Verify links within the supplied chain even when the issuer is unknown.
         // Only the independent anchor check below can establish trust.
         if (supplied.size > 1) {

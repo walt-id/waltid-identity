@@ -95,6 +95,7 @@ kotlin {
             // Trust Registry library for inline trust list resolution
             implementation(project(":waltid-libraries:credentials:waltid-trust-registry"))
         }
+        jvmTest.get().kotlin.srcDir("../waltid-credential-status/src/jvmTestFixtures/kotlin")
         jvmTest.dependencies {
             implementation(identityLibs.slf4j.simple)
             implementation(identityLibs.kotlinx.serialization.json)

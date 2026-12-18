@@ -130,6 +130,7 @@ class ProviderCredentialAuthenticationTest {
                 initialRequest.request.withIssuer(ISSUER).withAuthenticatedClient(originalClient),
             ))
             val initialClaims = credentialClaims(signedClaims.last())
+            assertEquals(if (anonymous) null else wia, initial.clientAttestation)
             val refreshParameters = mapOf("grant_type" to listOf(GrantType.RefreshToken.value),
                 "refresh_token" to listOf(assertNotNull(initial.response.refreshToken))) +
                 if (anonymous) emptyMap() else mapOf("client_id" to listOf(CLIENT))
@@ -137,9 +138,11 @@ class ProviderCredentialAuthenticationTest {
             val freshClient = originalClient?.copy(
                 attestation = wia.copy(lifetime = wia.lifetime.copy(expiresAt = Clock.System.now().epochSeconds + 600)),
             )
-            assertIs<AccessTokenResponseResult.Success>(tokenProvider.createAccessTokenResponse(
+            val refreshed = assertIs<AccessTokenResponseResult.Success>(tokenProvider.createAccessTokenResponse(
                 refreshRequest.request.withIssuer(ISSUER).withAuthenticatedClient(freshClient),
             ))
+            // The result names the WIA the refreshed token carries, the original one, not the renewed one just presented.
+            assertEquals(if (anonymous) null else wia, refreshed.clientAttestation)
             val refreshedClaims = credentialClaims(signedClaims.last())
             assertEquals(initialClaims.verifiedClientAuthentication(), refreshedClaims.verifiedClientAuthentication())
             assertEquals(if (anonymous) null else wia, refreshedClaims.verifiedClientAttestation())

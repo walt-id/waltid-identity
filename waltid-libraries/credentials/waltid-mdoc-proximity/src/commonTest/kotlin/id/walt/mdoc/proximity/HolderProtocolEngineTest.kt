@@ -6,6 +6,8 @@
 package id.walt.mdoc.proximity
 
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.certificate.x509.profile.IsoIaCaRootX509CertificateProfile.profileIaCaRootCertificate
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
 import id.walt.cose.Cose
@@ -198,6 +200,10 @@ class HolderProtocolEngineTest {
         readerExchange(mac = true, fault = Fault.EXPIRED_ROOT, expected = ReaderVerdict.INVALID)
 
     @Test
+    fun trustedMdlWithNoncriticalSignerEkuReleasesNoClaims() =
+        readerExchange(mac = false, fault = Fault.SIGNER_EKU, expected = ReaderVerdict.INVALID)
+
+    @Test
     fun missingMandatoryFieldPreventsAcceptance() = readerExchange(mac = true, requireFamilyName = true, expected = ReaderVerdict.INCOMPLETE)
 
     @Test
@@ -246,9 +252,10 @@ class HolderProtocolEngineTest {
         readerExchange(true, ReaderVerdict.INVALID, requireSecondDocument = true, fault = Fault.SECOND_DOCUMENT)
 
     private enum class Fault(val check: String) {
+        SIGNER_EKU("issuer_authentication"),
         CA_COUNTRY("issuer_jurisdiction"), CA_STATE("issuer_jurisdiction"),
         SIGNED_COUNTRY("issuer_jurisdiction"), SIGNED_STATE("issuer_jurisdiction"),
-        DEVICE_AGE("age_attestation"), AGE_TYPE("age_attestation"), AGE_CONFLICT("age_attestation"), SECOND_DOCUMENT("issuer_digests"),
+        DEVICE_AGE("age_attestation"), AGE_TYPE("age_attestation"), AGE_CONFLICT("age_attestation"), SECOND_DOCUMENT("issuer_authentication"),
         TRANSCRIPT("device_authentication"), MAC_HEADERS("device_authentication"), SIGNATURE("issuer_authentication"),
         CLAIM("issuer_digests"), VALIDITY("mso_validity"), EXPIRED_ROOT("issuer_authentication")
     }
@@ -290,6 +297,12 @@ class HolderProtocolEngineTest {
                 subjectDnCommonName = "Document signer",
                 subjectDnStateOrProvinceName = if (fault == Fault.SIGNED_STATE) "AT-7" else null,
             )
+            if (fault == Fault.SIGNER_EKU) {
+                extensionExtendedKeyUsage {
+                    critical = false
+                    addKeyUsage(ExtendedKeyUsageExtension.KeyUsage.mdlDS)
+                }
+            }
         }
         val holderKey = runtime.generateMdocTestKey("holder", if (mac) setOf(KeyUsage.KEY_AGREEMENT) else signing)
         val issued = MdocIssuer.issueUniversal(

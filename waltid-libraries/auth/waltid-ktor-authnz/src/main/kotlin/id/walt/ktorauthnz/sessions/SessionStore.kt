@@ -1,6 +1,7 @@
 package id.walt.ktorauthnz.sessions
 
 import id.walt.errors.StatusException
+import id.walt.ktorauthnz.exceptions.AuthSessionNotFoundException
 
 interface SessionStore {
 
@@ -14,7 +15,11 @@ interface SessionStore {
 
     /** The AuthSession with this id, or null if there is none (never created, expired, dropped) */
     suspend fun findSessionById(sessionId: String): AuthSession? =
-        runCatching { resolveSessionById(sessionId) }.getOrNull()
+        try {
+            resolveSessionById(sessionId)
+        } catch (_: AuthSessionNotFoundException) {
+            null
+        }
 
     /** Delete an AuthSession by its id */
     suspend fun dropSession(id: String)

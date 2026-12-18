@@ -1,5 +1,6 @@
 package id.walt.verifier2.data
 
+import id.walt.sdjwt.SDJwtVerificationException
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.presentations.formats.VerifiablePresentation
 import id.walt.crypto.keys.DirectSerializedKey
@@ -24,7 +25,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -238,23 +238,21 @@ data class Verification2Session(
         presentedPresentations = null
         presentedCredentials = null
 
-        fun redactPolicyResult(policyResult: CredentialPolicyResult) {
-            policyResult.result?.let { resultElement ->
-                policyResult.result = redactCredentialSubject(resultElement)
-            }
+        fun redactPolicyResult(policyResult: CredentialPolicyResult): CredentialPolicyResult {
+            if (!policyResult.success && policyResult.policy is WebhookPolicy) return policyResult.publicPolicyResult()
+            return policyResult.copy(result = policyResult.result?.let(::redactCredentialSubject))
         }
 
-        policyResults?.vpPolicies?.values?.forEach { innerMap ->
-            innerMap.values.forEach { policyResult ->
-                policyResult.results = emptyMap()
-            }
+        policyResults = policyResults?.let { results ->
+            results.vpPolicies.values.forEach { policies -> policies.values.forEach { it.results = emptyMap() } }
+            results.copy(
+                vcPolicies = results.vcPolicies.map(::redactPolicyResult),
+                specificVcPolicies = results.specificVcPolicies.mapValues { (_, policies) -> policies.map(::redactPolicyResult) },
+            )
         }
-
-        buildList {
-            policyResults?.vcPolicies?.let(::addAll)
-            policyResults?.specificVcPolicies?.values?.flatten()?.let(::addAll)
-            (failure as? SessionFailure.VcPolicyViolations)?.violations?.let(::addAll)
-        }.forEach(::redactPolicyResult)
+        (failure as? SessionFailure.VcPolicyViolations)?.let {
+            failure = it.copy(violations = it.violations.map(::redactPolicyResult))
+        }
 
         (failure as? SessionFailure.PresentationValidation)?.failedPolicies?.values
             ?.flatMap { it.values }
@@ -262,6 +260,9 @@ data class Verification2Session(
     }
 
     fun publicView(): Verification2Session = publicView(includeSameDeviceResult = false)
+
+    /** Session view for the configured callback or an authorized relying party reading a failed session. */
+    fun relyingPartyView(): Verification2Session = publicView(includeSameDeviceResult = false, includeWebhookDenials = true)
 
     /** Release a same-device outcome only to the browser carrying the wallet redirect code. */
     fun completionView(responseCode: String?): Verification2Session = completionView(responseCode, Clock.System.now())
@@ -275,22 +276,44 @@ data class Verification2Session(
         return publicView()
     }
 
-    private fun publicView(includeSameDeviceResult: Boolean): Verification2Session = copy(
+    private fun publicView(includeSameDeviceResult: Boolean, includeWebhookDenials: Boolean = false): Verification2Session = copy(
         setup = setup.publicView(),
         notifications = notifications?.withoutCredentials(),
         policies = policies.publicView(),
+        presentationValidationResults = presentationValidationResults?.publicPolicyResults(),
         policyResults = policyResults?.let { results ->
             results.copy(
-                vcPolicies = results.vcPolicies.map { it.copy(policy = it.policy.publicView()) },
+                vpPolicies = results.vpPolicies.publicPolicyResults(),
+                vcPolicies = results.vcPolicies.map { it.publicPolicyResult(includeWebhookDenials) },
                 specificVcPolicies = results.specificVcPolicies.mapValues { (_, policies) ->
-                    policies.map { it.copy(policy = it.policy.publicView()) }
+                    policies.map { it.publicPolicyResult(includeWebhookDenials) }
                 },
             )
         },
         failure = when (val failure = failure) {
             is SessionFailure.VcPolicyViolations -> failure.copy(
-                violations = failure.violations.map { it.copy(policy = it.policy.publicView()) },
+                reason = if (setup is ExternalReaderFlowSetup) "Configured credential policies failed"
+                    else "${failure.violations.size} credential policy violation(s)",
+                violations = failure.violations.map { it.publicPolicyResult(includeWebhookDenials) },
             )
+            is SessionFailure.PresentationValidation -> if (failure.failedPolicies.isEmpty()) {
+                when {
+                    setup is ExternalReaderFlowSetup -> failure.copy(reason = "Mdoc verification failed")
+                    // These historical writers appended the underlying exception message verbatim.
+                    failure.reason.startsWith("Internal verification error:") -> failure.copy(reason = "Internal verification error")
+                    failure.reason.startsWith("Self-Issued ID Token validation failed:") -> failure.copy(reason = "Self-Issued ID Token validation failed")
+                    failure.reason.startsWith("Presentation could not be parsed: ") &&
+                        SDJwtVerificationException.Reason.entries.none { failure.reason == "Presentation could not be parsed: ${it.description}" } ->
+                        failure.copy(reason = "Presentation could not be parsed")
+                    else -> failure
+                }
+            } else {
+                val policies = failure.failedPolicies.publicPolicyResults()
+                val firstError = policies.values.firstNotNullOfOrNull { results ->
+                    results.values.firstNotNullOfOrNull { it.errors.firstOrNull()?.message }
+                }
+                failure.copy(reason = firstError ?: "Presentation policy validation failed", failedPolicies = policies)
+            }
             else -> failure
         },
         ephemeralDecryptionKey = null,
@@ -298,14 +321,18 @@ data class Verification2Session(
         responseCode = null,
         responseCodeExpiresAt = null,
     ).let { view ->
-        if (setup !is SameDeviceFlowSetup || includeSameDeviceResult) view else {
+        if (setup !is SameDeviceFlowSetup || includeSameDeviceResult) {
+            if (view.statusReason != null && (failure is SessionFailure.VcPolicyViolations || failure is SessionFailure.PresentationValidation)) {
+                view.copy(statusReason = view.failure?.reason)
+            } else view
+        } else {
             val failed = status == VerificationSessionStatus.FAILED
-            val diagnostics = failure?.takeIf { failed }?.diagnosticView()
+            val diagnostics = failure?.takeIf { failed }?.diagnosticView(includeWebhookDenials)
             view.copy(
                 presentedRawData = null,
                 presentedPresentations = null,
                 presentedCredentials = null,
-                policyResults = policyResults?.takeIf { failed }?.diagnosticView(),
+                policyResults = policyResults?.takeIf { failed }?.diagnosticView(includeWebhookDenials),
                 presentationValidationResults = presentationValidationResults?.takeIf { failed }
                     ?.mapValues { (_, results) -> results.mapValues { (_, result) -> result.diagnosticView() } },
                 failure = diagnostics,
@@ -315,15 +342,15 @@ data class Verification2Session(
     }
 
     private fun redactCredentialSubject(resultElement: JsonElement): JsonElement {
-        val resultObj = resultElement.jsonObject
+        val resultObj = resultElement as? JsonObject ?: return resultElement
 
         val resultBlacklist = setOf("signed_credential")
         val vcBlacklist = setOf("credentialSubject")
 
         var redactedObj = JsonObject(resultObj.filterKeys { it !in resultBlacklist })
 
-        val verifiedData = redactedObj["verified_data"]?.jsonObject ?: return redactedObj
-        val vc = verifiedData["vc"]?.jsonObject ?: return redactedObj
+        val verifiedData = redactedObj["verified_data"] as? JsonObject ?: return redactedObj
+        val vc = verifiedData["vc"] as? JsonObject ?: return redactedObj
 
         val redactedVc = JsonObject(vc.filterKeys { it !in vcBlacklist })
         val redactedVerifiedData = JsonObject(verifiedData + ("vc" to redactedVc))

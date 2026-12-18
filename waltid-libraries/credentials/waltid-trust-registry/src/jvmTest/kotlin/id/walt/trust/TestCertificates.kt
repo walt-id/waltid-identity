@@ -81,7 +81,7 @@ internal object TestCertificates {
     }
 
     fun createChain(
-        commonName: String = "WAL-1186",
+        commonName: String = "Test",
         leafNotAfter: Instant = Instant.now().plusSeconds(86_400)
     ): Chain {
         val rootKeyPair = keyPair()
@@ -145,7 +145,7 @@ internal object TestCertificates {
     }
 
     /** A root → intermediate → leaf chain; the leaf is issued by the intermediate. */
-    fun createChainWithIntermediate(commonName: String = "WAL-1186"): IntermediateChain {
+    fun createChainWithIntermediate(commonName: String = "Test"): IntermediateChain {
         val chain = createChain(commonName)
         val intermediateKeyPair = keyPair()
         val intermediateName = X500Name("CN=$commonName Intermediate,O=walt.id,C=AT")
