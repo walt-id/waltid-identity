@@ -5,6 +5,7 @@ import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.TseKeyMeta
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.keys.signatureDigestName
 import id.walt.crypto.utils.Base64Utils.base64toBase64Url
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
@@ -33,6 +34,35 @@ import kotlin.random.Random
 private val logger = KotlinLogging.logger { }
 private const val TSE_PROVIDER = "HashiCorp Vault Transit"
 
+// Vault Transit signatures are "vault:v{N}:<base64>", N being the signing key version.
+internal fun stripVaultSignaturePrefix(signature: String): String = signature.substringAfterLast(':')
+
+// Vault's sign defaults (sha2-256, RSA-PSS) do not match the key's JWS alg (SHA-384/512 for
+// P-384/P-521 and RSA-3072/4096, PKCS#1 v1.5 for RS*). Ed25519 takes no hash parameter.
+internal fun vaultSignParameters(keyType: KeyType): Map<String, String> =
+    if (keyType == KeyType.Ed25519) emptyMap()
+    else buildMap {
+        put("hash_algorithm", "sha2-" + keyType.signatureDigestName.removePrefix("SHA-"))
+        if (keyType.jwkKty == "RSA") put("signature_algorithm", "pkcs1v15")
+    }
+
+// Vault signs with the latest key version, so the public key must come from `keys[latest_version]`.
+internal fun latestVaultPublicKey(keyData: JsonObject): String? = vaultPublicKey(keyData, keyVersion = null)
+
+// The public key Vault signs with: the pinned version when there is one, else the latest.
+// Vault keys the `keys` map by the version as a string ("1", "2"), hence toString().
+internal fun vaultPublicKey(keyData: JsonObject, keyVersion: Int?): String? {
+    val version = keyVersion?.toString() ?: keyData["latest_version"]?.jsonPrimitive?.content ?: "1"
+    return keyData["keys"]?.jsonObject?.get(version)?.jsonObject?.get("public_key")?.jsonPrimitive?.content
+}
+
+// Without key_version Vault signs with the latest version, which moves on every rotation.
+internal fun vaultSignBody(plaintext: ByteArray, keyType: KeyType, keyVersion: Int?): JsonObject = buildJsonObject {
+    put("input", plaintext.encodeToBase64())
+    vaultSignParameters(keyType).forEach { (name, value) -> put(name, value) }
+    keyVersion?.let { put("key_version", it) }
+}
+
 @OptIn(ExperimentalJsExport::class)
 @JsExport
 @Suppress("TRANSIENT_IS_REDUNDANT")
@@ -47,7 +77,17 @@ class TSEKey(
     val id: String,
     private var _publicKey: ByteArray? = null,
     private var _keyType: KeyType? = null,
+    // Pins signing and the published public key to one Vault key version. Null follows the latest.
+    val keyVersion: Int? = null,
 ) : Key() {
+
+    init {
+        // Vault signs key_version 0 with the latest version and refuses only negatives,
+        // so 0 would silently undo the pin (measured on Vault v2.1.1, 2026-10-02).
+        require(keyVersion == null || keyVersion > 0) { "keyVersion must be positive, got $keyVersion" }
+        // A cached public key may belong to another version; signRaw can skip init(), so drop it here.
+        if (keyVersion != null) _publicKey = null
+    }
 
     @Suppress("DEPRECATION")
     @Transient
@@ -58,7 +98,7 @@ class TSEKey(
     private suspend fun httpRequest(
         method: HttpMethod = HttpMethod.Get,
         url: String = "keys/$id",
-        body: Any? = null
+        body: JsonObject? = null
     ): HttpResponse {
         return http.request {
             this.url("$server/$url")
@@ -84,6 +124,7 @@ class TSEKey(
     @JsExport.Ignore
     override suspend fun init() {
         if (_keyType == null) _keyType = retrieveKeyType()
+        _publicKey = retrievePublicKey() // a deserialized key may predate a Vault key rotation
     }
 
     private suspend fun getBackingPublicKey(): ByteArray = _publicKey ?: retrievePublicKey().also { _publicKey = it }
@@ -94,11 +135,8 @@ class TSEKey(
     private suspend fun retrievePublicKey(): ByteArray {
         logger.debug { "Retrieving public key: ${this.id}" }
 
-        val keyData = httpRequest(HttpMethod.Get, "keys/$id")
-            .tseJsonDataBody().jsonObject["keys"]?.jsonObject ?: throw KeyNotFoundException(id = id)
-
-        val keyStr = keyData["1"]?.jsonObject?.get("public_key")?.jsonPrimitive?.content
-            ?: throw KeyNotFoundException(id = id)
+        val keyStr = vaultPublicKey(httpRequest(HttpMethod.Get, "keys/$id").tseJsonDataBody(), keyVersion)
+            ?: throw KeyNotFoundException(id = id, message = "Vault key '$id' has no public key for version ${keyVersion ?: "latest"}")
 
         return decodeVaultPublicKey(keyStr)
     }
@@ -149,14 +187,14 @@ class TSEKey(
     @JsPromise
     @JsExport.Ignore
     override suspend fun signRaw(plaintext: ByteArray, customSignatureAlgorithm: String?): ByteArray {
-        val body = mapOf("input" to plaintext.encodeToBase64())
-        val signatureBase64 = httpRequest(HttpMethod.Post, "sign/$id", body)
-            .tseJsonDataBody().jsonObject["signature"]?.jsonPrimitive?.content?.removePrefix("vault:v1:")
+        if (_keyType == null) init() // sign parameters depend on the key type
+        val signature = httpRequest(HttpMethod.Post, "sign/$id", vaultSignBody(plaintext, keyType, keyVersion))
+            .tseJsonDataBody().jsonObject["signature"]?.jsonPrimitive?.content
             ?: throw MissingSignatureException(
                 "No signature returned from TSE server"
             )
 
-        return Base64.decode(signatureBase64)
+        return Base64.decode(stripVaultSignaturePrefix(signature))
     }
 
     @JvmBlocking
@@ -187,17 +225,8 @@ class TSEKey(
     override suspend fun verifyRaw(signed: ByteArray, detachedPlaintext: ByteArray?, customSignatureAlgorithm: String?): Result<ByteArray> {
         check(detachedPlaintext != null) { "An detached plaintext is needed." }
 
-        val body = mapOf(
-            "input" to detachedPlaintext.encodeToBase64(), "signature" to "vault:v1:${signed.encodeToBase64()}"
-        )
-        val valid = httpRequest(HttpMethod.Post, "verify/$id", body)
-            .tseJsonDataBody().jsonObject["valid"]?.jsonPrimitive?.boolean
-            ?: throw MissingSignatureException(
-                "No signature returned from TSE server"
-            )
-
-        return if (valid) Result.success(detachedPlaintext)
-        else Result.failure(VerificationException("Signature verification failed"))
+        // Vault's verify endpoint needs the "vault:v{N}:" prefix, which raw signature bytes do not carry.
+        return getPublicKey().verifyRaw(signed, detachedPlaintext, customSignatureAlgorithm)
     }
 
     @JvmBlocking
@@ -232,9 +261,8 @@ class TSEKey(
     @JsExport.Ignore
     suspend fun getEncodedPublicKey(): String = // TODO add to base Key
         lazyOf(
-            httpRequest()
-                .tseJsonDataBody().jsonObject["keys"]?.jsonObject?.get("1")?.jsonObject?.get("public_key")?.jsonPrimitive?.content
-                ?: throw KeyNotFoundException(message = "No keys/1/public_key in data response")
+            vaultPublicKey(httpRequest().tseJsonDataBody(), keyVersion)
+                ?: throw KeyNotFoundException(message = "No keys/<${keyVersion ?: "latest_version"}>/public_key in data response")
         ).value
 
     @JvmBlocking
@@ -278,7 +306,7 @@ class TSEKey(
     @JsPromise
     @JsExport.Ignore
     suspend fun delete() {
-        httpRequest(HttpMethod.Post, "keys/$id/config", mapOf("deletion_allowed" to true))
+        httpRequest(HttpMethod.Post, "keys/$id/config", buildJsonObject { put("deletion_allowed", true) })
         httpRequest(HttpMethod.Delete)
     }
 
@@ -377,7 +405,7 @@ class TSEKey(
                 val keyName = keyData["name"]?.jsonPrimitive?.content
                     ?: throw TSEError.MissingKeyNameException()
 
-                val publicKeyStr = keyData["keys"]?.jsonObject?.get("1")?.jsonObject?.get("public_key")?.jsonPrimitive?.content
+                val publicKeyStr = latestVaultPublicKey(keyData)
                     ?: throw TSEError.MissingKeyDataException()
 
                 TSEKey(
@@ -387,7 +415,7 @@ class TSEKey(
                     id = keyName,
                     _publicKey = decodeVaultPublicKey(publicKeyStr),
                     _keyType = type
-                ).apply { init() }
+                ) // both fields come from the creation response; init() would refetch them
             }.getOrElse {
                 ExternalKmsError.generationFailed(TSE_PROVIDER, type.name, it)
             }
