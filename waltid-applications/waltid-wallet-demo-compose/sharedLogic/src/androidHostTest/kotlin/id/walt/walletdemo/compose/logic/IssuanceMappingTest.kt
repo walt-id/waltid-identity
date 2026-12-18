@@ -47,7 +47,10 @@ class IssuanceMappingTest {
         ).toDemoIssuanceOutcome()
         val failed = assertIs<WalletDemoIssuanceOutcome.Failed>(result)
         assertEquals(listOf("stored"), failed.storedCredentialIds)
-        assertEquals(listOf(WalletDemoDeferredCredential("pending", "pid", 7, "dataset-2")), failed.deferredCredentials)
+        assertEquals(
+            WalletDemoDeferredCredential("pending", "pid", 7, "dataset-2", sessionId = "issuance"),
+            failed.deferredCredentials.single(),
+        )
         assertTrue(failed.offerConsumed)
         assertEquals(1, failed.failedTargetCount)
         assertEquals(2, failed.notAttemptedTargetCount)
