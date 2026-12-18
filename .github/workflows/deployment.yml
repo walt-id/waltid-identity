@@ -110,7 +110,10 @@ jobs:
         uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
 
       - name: Continuous deployment - ${{ matrix.services.name }}
-        if: ${{ hashFiles(format('{0}/deployment_mod.yaml', matrix.services.k8s)) != '' }}
+        # Only staging can use the 1.3.x docs image. Production serves versioned Kotlin and Swift references.
+        if: >-
+          (matrix.services.name != 'sdk-docs' || inputs.deployment == 'dev') &&
+          hashFiles(format('{0}/deployment_mod.yaml', matrix.services.k8s)) != ''
         env:
           KUBE_CONFIG: ${{ secrets[inputs.kubeconfig_secret] }}
           NAMESPACE: ${{ matrix.services.namespace }}
