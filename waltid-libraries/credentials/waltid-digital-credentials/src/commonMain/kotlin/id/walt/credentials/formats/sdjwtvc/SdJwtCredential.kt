@@ -21,33 +21,48 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/**
+ * A credential with a `vct` type and optional [SD-JWT disclosures](https://www.rfc-editor.org/rfc/rfc9901.html#section-4.2).
+ * Protect both the original wire representation and the expanded claims.
+ *
+ * @constructor Keep the signed token, parsed claims and disclosures from the same credential together.
+ * Supplied disclosures require the original payload and digest map.
+ */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("vc-sd_jwt")
 data class SdJwtCredential(
+    /** Model label supplied at construction. Inspect the payload itself when presence of `@context` affects policy. */
     val dmtype: CredentialDetectorTypes.SDJWTVCSubType,
 
-    // Selective disclosure
+    /** Disclosure digest sets grouped by claim path, when available. Some digests can be decoys. */
     override val disclosables: Map<String, Set<String>>? = null,
+    /** Available private disclosures. Select only those approved for a specific request. */
     override val disclosures: List<SdJwtSelectiveDisclosure>? = null,
+    /** Original combined SD-JWT when retained. Sharing it can reveal every supplied disclosure. */
     override val signedWithDisclosures: String? = null,
 
-    // Data
+    /** Parsed claim view, which can include values from supplied disclosures. */
     override val credentialData: JsonObject,
+    /** Original payload before disclosure expansion, when retained. */
     override val originalCredentialData: JsonObject? = null,
 
+    /** Claimed issuer identifier, if available. Authenticate the signer before relying on it. */
     @EncodeDefault
     override var issuer: String? = null,
+    /** Claimed subject identifier, if available. It can differ from the presenter. */
     @EncodeDefault
     override var subject: String? = null,
 
-    // Signature
+    /** Parsed signature information, if present. Its presence alone gives no verification result. */
     override val signature: CredentialSignature?,
+    /** Compact issuer JWT without disclosures, when available. */
     override val signed: String?,
 ) : DigitalCredential(), SelectivelyDisclosableVerifiableCredential {
+    /** OpenID format `dc+sd-jwt` for the SD-JWT VC family. */
     override val format: String = "dc+sd-jwt"
 
-    // TODO: issuer should move into signature, just use credential.signerKey from superclass
+    /** Resolves a candidate signer through the older key API. Unsigned credentials return null. */
     @Deprecated("Use getSignerCrypto2Key()")
     override suspend fun getSignerKey(): Key? =
         when (signature) {
@@ -56,6 +71,7 @@ data class SdJwtCredential(
             else -> throw NotImplementedError("Not yet implemented: Retrieve issuer key from SdJwtCredential with ${signature::class.simpleName} signature")
         }
 
+    /** Resolves a candidate JWT issuer key. Missing signatures return null. Lookup can contact remote services and throw. */
     override suspend fun getSignerCrypto2Key(): Crypto2Key? = when (signature) {
         null -> null
         is JwtBasedSignature -> JwsSignatureScheme().getIssuerCrypto2KeyInfo(
@@ -64,6 +80,7 @@ data class SdJwtCredential(
         else -> throw UnsupportedOperationException("Crypto2 signer-key resolution is not implemented for ${signature::class.simpleName}")
     }
 
+    /** Reads an embedded JWK or resolves a holder DID through the older key API. */
     override suspend fun getHolderKey(): Key? {
         val cnf = credentialData["cnf"]?.jsonObject
             ?: return null
@@ -94,12 +111,14 @@ data class SdJwtCredential(
         return key
     }
 
+    /** Resolves `cnf.jwk` or `cnf.kid`. Returns null without a supported binding. Invalid keys can throw. */
     override suspend fun getHolderCrypto2Key(): Crypto2Key? = credentialData.resolveHolderCrypto2Key()
 
     init {
         selfCheck()
     }
 
+    /** Checks a JWT signature using the older key API. Use [verifyCrypto2] to restrict algorithms. */
     @Deprecated("Use verifyCrypto2(publicKey, allowedAlgorithms)")
     override suspend fun verify(publicKey: Key) =
         when (signature) {
@@ -113,6 +132,11 @@ data class SdJwtCredential(
             null -> throw IllegalArgumentException("Credential contains no signature, cannot verify")
         }
 
+    /**
+     * Verify the issuer JWT with the supplied key and allowed JWS algorithms. Returns its payload on success.
+     * Missing signed input or an empty JWS set throws for JWT signatures. Verify the disclosure digests and
+     * any key-binding JWT separately before relying on expanded claims.
+     */
     override suspend fun verifyCrypto2(
         publicKey: Crypto2Key,
         allowedAlgorithms: Crypto2VerificationAlgorithms,

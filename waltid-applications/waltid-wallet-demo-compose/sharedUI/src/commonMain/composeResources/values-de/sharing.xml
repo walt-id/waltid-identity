@@ -1,0 +1,33 @@
+<resources>
+    <string name="share_reply_different">Die Antwortadresse hat einen anderen Ursprung als die Website der prüfenden Stelle.</string>
+    <string name="share_reply_check">Prüfen Sie vor der Freigabe die vollständige Antwortadresse.</string>
+    <string name="share_reply_unknown">Die Antwortadresse ist nicht verfügbar.</string>
+    <string name="share_reply_address">Vollständige Antwortadresse</string>
+    <string name="share_reply_http">Die Antwort wird ohne HTTPS gesendet.</string>
+    <string name="share_signature_verified">Signatur der Anfrage geprüft</string>
+    <string name="share_unsigned">Anfrage nicht authentifiziert</string>
+    <string name="share_authentication">Authentifizierung der Anfrage</string>
+    <string name="share_unknown">Unbekannt</string>
+    <string name="share_close">Ohne Antwort schließen</string>
+    <string name="share_details_source">Quelle der Angaben zur prüfenden Stelle</string>
+    <string name="share_registered">Registrierung in der Wallet</string>
+    <string name="share_supplied">Von der anfragenden Stelle angegeben</string>
+    <string name="share_refusal">Ablehnen</string>
+    <string name="share_refusal_notice">Beim Ablehnen wird der prüfenden Stelle eine Absage gesendet. Beim Schließen wird keine Antwort gesendet.</string>
+    <string name="share_notify">Prüfende Stelle benachrichtigen</string>
+    <string name="share_dismiss">Schließen</string>
+    <string name="share_notify_notice">Sie können die prüfende Stelle benachrichtigen oder die Anfrage ohne Antwort schließen.</string>
+    <string name="share_retention_unknown">Keine Angabe zur Speicherung</string>
+    <string name="share_keep">Speicherung beabsichtigt</string>
+    <string name="share_no_keep">keine Speicherung beabsichtigt</string>
+    <string name="share_unspecified">keine Angabe zur Speicherung</string>
+    <string name="share_namespace">Namensraum des Dokuments</string>
+    <string name="share_error_link">Die prüfende Stelle kann den gemeldeten Fehler dieser Anfrage zuordnen.</string>
+    <string name="reader_keep_fields">Das Lesegerät beabsichtigt, diese Angaben zu speichern.</string>
+    <string name="reader_no_keep_fields">Das Lesegerät beabsichtigt nicht, diese Angaben zu speichern.</string>
+    <string name="verifier_keep_fields">Die prüfende Stelle beabsichtigt, diese Angaben zu speichern.</string>
+    <string name="verifier_no_keep_fields">Die prüfende Stelle beabsichtigt nicht, diese Angaben zu speichern.</string>
+    <string name="reader_mixed_retention">Die Speicherabsicht des Lesegeräts unterscheidet sich je nach Feld.</string>
+    <string name="verifier_mixed_retention">Die Speicherabsicht der prüfenden Stelle unterscheidet sich je nach Feld.</string>
+    <string name="share_mdoc_retention">Felder mobiler Dokumente: %1$s</string>
+</resources>

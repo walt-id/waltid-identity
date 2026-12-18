@@ -16,8 +16,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import id.walt.walletdemo.compose.logic.ClaimGroup
+import id.walt.walletdemo.compose.logic.confirmationAmount
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentReview
 import id.walt.walletdemo.compose.logic.consent
+import id.walt.walletdemo.compose.logic.unsigned
 import id.walt.walletdemo.compose.ui.exportTestTagsForPlatformAutomation
 import id.walt.walletdemo.compose.ui.resources.Res
 import id.walt.walletdemo.compose.ui.resources.credential_status_share_anyway
@@ -29,6 +32,7 @@ import id.walt.walletdemo.compose.ui.resources.credential_status_warning_title
 import id.walt.walletdemo.compose.ui.resources.payment_return_to_review
 import id.walt.walletdemo.compose.ui.resources.payment_unsigned_confirmation
 import id.walt.walletdemo.compose.ui.resources.payment_unsigned_title
+import id.walt.walletdemo.compose.ui.resources.payment_pay_amount
 import org.jetbrains.compose.resources.stringResource
 
 private data class SubmissionBinding(
@@ -57,6 +61,7 @@ internal fun rememberReviewedSubmission(
     reviewKey: Any,
     credentials: List<ReviewCredentialStatus>,
     payment: WalletDemoPaymentReview,
+    transactions: List<ClaimGroup>,
     enabled: Boolean,
     revisions: Map<String, String>?,
     affirmativeLabel: String,
@@ -80,7 +85,7 @@ internal fun rememberReviewedSubmission(
         }
     }
     val adverse = credentials.filter { it.status?.adverse == true }.distinctBy { it.status?.storeIndex to it.credentialId }
-    val unsigned = payment.consent?.requiresUnsignedRequestWarning == true
+    val unsigned = payment.unsigned
     val affected = adverse.singleOrNull()
     val name = affected?.let { credential ->
         credential.issuer?.takeIf { it.isNotBlank() }?.let { "${credential.title} ($it)" } ?: credential.title
@@ -113,7 +118,12 @@ internal fun rememberReviewedSubmission(
                         attempt.submit(attempt.revisions)
                     }
                 }, modifier = Modifier.testTag(if (unsigned) "payment-unsigned-confirm" else "credential-status-confirm")) {
-                    Text(if (ordinarySharing) stringResource(Res.string.credential_status_share_anyway) else affirmativeLabel)
+                    val amount = if (unsigned && adverse.isNotEmpty()) payment.confirmationAmount(transactions) else null
+                    Text(when {
+                        amount != null -> stringResource(Res.string.payment_pay_amount, amount)
+                        ordinarySharing -> stringResource(Res.string.credential_status_share_anyway)
+                        else -> affirmativeLabel
+                    })
                 }
             },
             dismissButton = {

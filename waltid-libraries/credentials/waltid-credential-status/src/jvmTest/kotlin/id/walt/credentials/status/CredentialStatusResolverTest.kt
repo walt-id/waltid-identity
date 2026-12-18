@@ -5,10 +5,18 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.utils.JwtUtils
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.formats.W3C11
+import id.walt.webdatafetching.WebDataFetcher
+import id.walt.webdatafetching.WebDataFetcherManager
+import id.walt.webdatafetching.WebDataFetchingConfiguration
+import id.walt.webdatafetching.config.AllowList
+import id.walt.webdatafetching.config.url.UrlConfiguration
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.api.Send
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.client.request.get
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -24,6 +32,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -36,6 +45,54 @@ import kotlin.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
 class CredentialStatusResolverTest {
+    @Test
+    fun changedUrlPolicyStopsReuseOfCachedAndBatchedStatusLists() = runBlocking {
+        val issuer = StatusTestIssuer.create("https://127.0.0.1/list")
+        val credential = issuer.credential()
+        val body = issuer.list()
+        val id = "wallet-status-policy-test"
+        val validators = mutableListOf<String?>()
+        val mock = HttpClient(MockEngine {
+            respond(body, headers = Headers.build {
+                append(HttpHeaders.ContentType, "application/statuslist+jwt")
+                append(HttpHeaders.CacheControl, "max-age=300")
+                append(HttpHeaders.ETag, "\"first\"")
+            })
+        })
+        val fetcher = WebDataFetcher.direct(id)
+        // Keep the real URL checks and replace only the network response.
+        val client = fetcher.httpClient.config {
+            install(createClientPlugin("StatusListFixture") {
+                on(Send) { request ->
+                    validators += request.headers[HttpHeaders.IfNoneMatch]
+                    mock.get(issuer.uri).call
+                }
+            })
+        }
+        val resolver = CredentialStatusResolver(client, this, { Instant.fromEpochSeconds(1_800_000_000) })
+        val batch = resolver.newRefreshSession()
+        try {
+            assertEquals(StatusMeaning.CLEAR, resolver.resolve(credential, session = batch).metadata.entries.single().meaning)
+            WebDataFetcherManager.appendConfiguration(id, WebDataFetchingConfiguration(
+                url = UrlConfiguration(hosts = AllowList(blacklist = listOf("127.0.0.1"))),
+            ))
+            for (session in listOf(batch, null)) {
+                val entry = resolver.resolve(credential, session = session).metadata.entries.single()
+                assertEquals(CheckFailure.Reason.TRANSPORT, entry.failure)
+            }
+            WebDataFetcherManager.appendConfiguration(id, WebDataFetchingConfiguration.Default)
+            assertEquals(StatusMeaning.CLEAR, resolver.resolve(credential, session = batch).metadata.entries.single().meaning)
+            assertEquals(listOf<String?>(null, null), validators)
+        } finally {
+            WebDataFetcherManager.appendConfiguration(id, WebDataFetchingConfiguration.Default)
+            batch.close()
+            resolver.close()
+            client.close()
+            fetcher.close()
+            mock.close()
+        }
+    }
+
     @Test
     fun malformedLegacyEntryDoesNotHideAHealthyBitstringSibling() = runTest {
         val issuer = StatusTestIssuer.create()

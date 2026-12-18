@@ -11,7 +11,7 @@ import androidx.test.uiautomator.waitForStable
 import id.walt.mobile.test.backend.DemoPayment
 import id.walt.mobile.test.backend.DemoTestBackend
 import id.walt.mobile.test.backend.EudiTestBackend
-import id.walt.wallet2.mobile.MobileWallet
+import id.walt.wallet2.mobile.Wallet
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.VERIFIER_POLLING_TIMEOUT
@@ -27,7 +27,7 @@ import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.setTextByTag
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForResource
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForResourceAfterScrolling
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForStatus
-import id.walt.walletdemo.compose.logic.createAndroidDemoMobileWallet
+import id.walt.walletdemo.compose.logic.openAndroidDemoWallet
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
@@ -80,7 +80,7 @@ class PublicDemoBackendE2ETest {
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
         launchAndUnlock(context, device)
-        val wallet = createAndroidDemoMobileWallet(context, demoWalletConfig()).wallet
+        val wallet = openAndroidDemoWallet(context, demoWalletConfig()).wallet
         try {
             verifyEudiIssuanceBeforeAndAfterRelaunch(context, device, wallet)
         } finally {
@@ -88,7 +88,7 @@ class PublicDemoBackendE2ETest {
         }
     }
 
-    private suspend fun verifyEudiIssuanceBeforeAndAfterRelaunch(context: Context, device: UiDevice, wallet: MobileWallet) {
+    private suspend fun verifyEudiIssuanceBeforeAndAfterRelaunch(context: Context, device: UiDevice, wallet: Wallet) {
         var previousIds = wallet.credentialSummaries().map { it.id }.toSet()
         repeat(2) { index ->
             if (index == 1) {
@@ -211,6 +211,7 @@ class PublicDemoBackendE2ETest {
         WalletGalleryEvidence.request("presentation", session.authorizationRequestUri)
         sendDeepLink(context, session.authorizationRequestUri)
         assertReview(device, "wallet.presentationSubmitButton")
+        WalletGalleryEvidence.capture(device, "initial-review")
         assertTextVisibleAfterScrolling(device, listOf("Information to share"), "Shared information section missing")
         captureHost(device, "requested-information")
         assertTextVisibleAfterScrolling(device, listOf("Given name", "Family name"), "Requested fields missing from consent")

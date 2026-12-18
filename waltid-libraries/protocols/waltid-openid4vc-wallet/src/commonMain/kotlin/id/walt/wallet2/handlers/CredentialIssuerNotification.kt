@@ -11,9 +11,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
 private val notificationLog = KotlinLogging.logger {}
@@ -25,6 +24,7 @@ internal data class IssuerNotificationTarget(
     val accessToken: String,
     val tokenType: String,
     val dpopProofFactory: DPoPProofFactory? = null,
+    val canSign: suspend () -> Boolean = { true },
 )
 
 internal suspend fun deliverCredentialNotification(
@@ -42,6 +42,7 @@ internal suspend fun deliverCredentialNotification(
         event = event,
         eventDescription = eventDescription,
         dpopProofFactory = target.dpopProofFactory,
+        canSign = target.canSign,
     )
 }
 
@@ -59,6 +60,7 @@ internal suspend fun deliverCredentialNotification(
     event: NotificationEvent,
     eventDescription: String? = null,
     dpopProofFactory: DPoPProofFactory? = null,
+    canSign: suspend () -> Boolean = { true },
 ) {
     val endpoint = notificationEndpoint ?: return
     val id = notificationId ?: return
@@ -76,7 +78,9 @@ internal suspend fun deliverCredentialNotification(
         // virtual-time scheduler expires before an HTTP engine parked on another
         // dispatcher can complete.
         val result = withContext(Dispatchers.Default) {
-            withTimeout(NOTIFICATION_DELIVERY_TIMEOUT) {
+            withTimeoutOrNull(NOTIFICATION_DELIVERY_TIMEOUT) {
+                // Optional delivery must never open authentication UI after the holder's operation.
+                if (accessTokenType == AccessTokenAuthorizationScheme.DPOP && !canSign()) return@withTimeoutOrNull null
                 NotificationRequestBuilder(httpClient).send(
                     notificationEndpoint = endpoint,
                     accessToken = accessToken,
@@ -91,6 +95,7 @@ internal suspend fun deliverCredentialNotification(
             }
         }
         when (result) {
+            null -> Unit
             is NotificationDeliveryResult.Success -> Unit
             is NotificationDeliveryResult.Failure -> notificationLog.warn {
                 "Issuer notification was rejected: status=${result.statusCode}, error=${result.error?.error}, event=$event"
@@ -102,8 +107,6 @@ internal suspend fun deliverCredentialNotification(
                 "Issuer notification transport failed: error=${result.error}, status=${result.statusCode}, event=$event"
             }
         }
-    } catch (error: TimeoutCancellationException) {
-        notificationLog.warn { "Issuer notification timed out, event=$event" }
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {

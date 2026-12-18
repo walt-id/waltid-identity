@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WalletProviderHttpClientTest {
@@ -28,6 +29,7 @@ class WalletProviderHttpClientTest {
     fun `a rejected session can be replaced or removed on the same connection`() = runTest {
         val headers = mutableListOf<String?>()
         var session: String? = "expired"
+        var readable = false
         val client = HttpClient(MockEngine) {
             engine {
                 addHandler { request ->
@@ -40,11 +42,21 @@ class WalletProviderHttpClientTest {
         val provider = WalletProviderHttpClient(
             baseUrl = "https://provider.example",
             servicePath = "org.demo.wallet-provider",
-            bearerToken = { session },
+            bearerToken = {
+                check(readable) { "private storage detail" }
+                session
+            },
             httpClient = client,
             verificationKeyFromJwt = { softwareKey("provider") },
         )
         val holder = publicKey("holder")
+        val unavailable = assertFailsWith<WalletProviderAuthenticationException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        assertTrue("Refresh the provider session" in unavailable.message.orEmpty())
+        assertFalse("private storage detail" in unavailable.message.orEmpty())
+        assertTrue(headers.isEmpty())
+        readable = true
         val error = assertFailsWith<WalletProviderAuthenticationException> {
             provider.getAttestationJwt(holder, "wallet-client")
         }
@@ -146,15 +158,76 @@ class WalletProviderHttpClientTest {
     }
 
     @Test
-    fun `reports the provider status without exposing the response body when activation fails`() = runTest {
-        val provider = provider(
-            HttpClient(MockEngine) { engine { addHandler { respond("missing", HttpStatusCode.NotFound) } } },
-            softwareKey("provider"),
-        )
-        val failure = assertFailsWith<IllegalStateException> {
-            provider.getAttestationJwt(publicKey("holder-1"), "wallet-client")
+    fun providerFailuresOmitUnitReferencesAndResponseDetails() = runTest {
+        val client = HttpClient(MockEngine) {
+            expectSuccess = true
+            engine {
+                addHandler { respond("""{"unit_id":"private-unit","wia":"fixture-wia"}""") }
+                addHandler { respond("private-rejection", HttpStatusCode.NotFound) }
+                addHandler { respond("""{"private-body":""") }
+                addHandler { request -> error("private-transport ${request.url}") }
+            }
         }
-        assertEquals("Wallet Provider returned HTTP 404", failure.message)
+        try {
+            val provider = provider(client, softwareKey("provider"))
+            val holder = publicKey("holder")
+            assertEquals("fixture-wia", provider.getAttestationJwt(holder, "wallet-client"))
+            for (expected in listOf("HTTP 404", "Invalid wallet provider response", "Could not contact wallet provider")) {
+                val failure = assertFailsWith<IllegalStateException> { provider.getAttestationJwt(holder, "wallet-client") }
+                assertTrue(expected in failure.message.orEmpty(), expected)
+                assertFalse("private-" in failure.stackTraceToString())
+            }
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun `only mint and refresh conflicts identify a revoked unit`() = runTest {
+        val holder = publicKey("holder")
+        val replacement = publicKey("replacement")
+        val paths = mutableListOf<String>()
+        var status = HttpStatusCode.Conflict
+        val provider = provider(HttpClient(MockEngine) {
+            expectSuccess = true
+            engine { addHandler { request ->
+                paths += request.url.encodedPath
+                if (status == HttpStatusCode.OK) {
+                    respond("""{"unit_id":"private-unit-id","wia":"fixture-wia"}""")
+                } else {
+                    respond("private-unit-id private provider diagnostic", status)
+                }
+            } }
+        }, softwareKey("provider"))
+
+        val activation = assertFailsWith<IllegalStateException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        assertEquals("Wallet provider returned HTTP 409", activation.message)
+
+        status = HttpStatusCode.OK
+        assertEquals("fixture-wia", provider.getAttestationJwt(holder, "wallet-client"))
+        status = HttpStatusCode.Conflict
+        val mint = assertFailsWith<WalletUnitRevokedException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        val refresh = assertFailsWith<WalletUnitRevokedException> {
+            provider.getAttestationJwt(replacement, "wallet-client")
+        }
+        for (error in listOf(mint, refresh)) {
+            assertFalse(error.message.orEmpty().contains("private"))
+        }
+
+        for (denied in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)) {
+            status = denied
+            val error = assertFailsWith<WalletProviderAuthenticationException> {
+                provider.getAttestationJwt(holder, "wallet-client")
+            }
+            assertTrue("Refresh the provider session" in error.message.orEmpty())
+        }
+        val root = "/v2/org.demo.wallet-provider/wallet-provider-api/units"
+        assertEquals(listOf(root, root, "$root/private-unit-id/wua", "$root/private-unit-id/refresh",
+            "$root/private-unit-id/wua", "$root/private-unit-id/wua"), paths)
     }
 
     private suspend fun softwareKey(id: String): Key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(

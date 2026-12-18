@@ -54,7 +54,7 @@ def inventory(root, sha):
             raise ValueError("Catalogue IDs must be unique semantic identifiers")
         ids.add(state["id"])
         for name, renderer in catalogue["renderers"].items():
-            test = state.get("swiftTest" if name == "swiftui" else "browserTest" if name == "browser" else "composeTest")
+            test = report.test_for_renderer(state, name)
             if not test:
                 continue
             directory = PurePosixPath(renderer["baselineDirectory"])

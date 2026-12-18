@@ -37,6 +37,8 @@ public enum class BlockStoreRecoveryMode {
  * Block Store accepts at most 16 entries per app and 4096 bytes per entry. Submission and deletion
  * report local acceptance; neither operation proves that a cloud copy has been delivered or deleted.
  * Use one writable instance per namespace and mode. Android's service supplies no compare-and-set primitive.
+ *
+ * @constructor Supply an app context, a stable account namespace and the intended recovery mode.
  */
 public class BlockStoreIdentityRecovery(
     context: Context,
@@ -48,31 +50,42 @@ public class BlockStoreIdentityRecovery(
     private val client = Blockstore.getClient(context.applicationContext)
     private val mutex = Mutex()
     init { require(namespace.matches(Regex("[A-Za-z0-9._-]{1,64}"))) { "Invalid recovery namespace" } }
+    /** Persisted destination identifier. Keep the namespace and backup mode stable across reinstalls. */
     override val id: String = "blockstore:$namespace:${mode.name}"
+    /** Human-readable label for the selected backup mode. Use [id] to match saved records. */
     override val displayName: String = when (mode) {
         BlockStoreRecoveryMode.EncryptedCloud -> "Android encrypted cloud backup"
         BlockStoreRecoveryMode.DeviceTransfer -> "Android device transfer"
     }
     private val prefix = "$id/"
 
+    /** Checks Play services. Cloud backup also requires the device to report end-to-end protection. Availability cannot confirm a transfer. */
     override suspend fun availability(): RecoveryAvailability = try {
         // The service call also checks whether Play Services currently exposes Block Store.
         val endToEnd = client.isEndToEndEncryptionAvailable.awaitResult()
         when (mode) {
             BlockStoreRecoveryMode.EncryptedCloud -> if (endToEnd)
                 RecoveryAvailability.Available(RecoveryProtection.OperatingSystemEndToEnd, RecoveryScope.Cloud)
-            else RecoveryAvailability.Unavailable("Google reports that end-to-end encrypted backup is unavailable. Check Google backup and screen-lock settings, then try again.")
+            else RecoveryAvailability.Unavailable(IdentityProviderFailure.InteractionRequired)
             BlockStoreRecoveryMode.DeviceTransfer ->
                 RecoveryAvailability.Available(RecoveryProtection.OperatingSystemProtected, RecoveryScope.DeviceTransfer)
         }
     } catch (cause: CancellationException) { throw cause }
-    catch (_: Exception) { RecoveryAvailability.Unavailable("Could not check Google backup availability. Check your connection and Google Play services, then try again.") }
+    catch (_: Exception) { RecoveryAvailability.Unavailable(IdentityProviderFailure.TemporarilyUnavailable) }
 
+    /**
+     * Reads all Block Store data for this app and returns only IDs in this namespace and mode.
+     * Authorize the app-wide read before discovery. Refresh after a device transfer.
+     */
     override suspend fun list(): List<String> = mutex.withLock {
         client.retrieveBytes(RetrieveBytesRequest.Builder().setRetrieveAll(true).build()).awaitResult()
             .blockstoreDataMap.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
     }
 
+    /**
+     * Stores [record] under [recordId]. The prefixed key and value must fit one Block Store entry.
+     * A different existing value is a conflict. Acceptance confirms a local write only.
+     */
     override suspend fun store(recordId: String, record: IdentityRecoveryData): RecoveryReceipt = mutex.withLock {
         val key = key(recordId)
         val bytes = record.copyBytes()
@@ -92,11 +105,13 @@ public class BlockStoreIdentityRecovery(
         } finally { bytes.fill(0) }
     }
 
+    /** Reads the local secret for [recordId], returning null when absent. Keep the result out of logs. */
     override suspend fun retrieve(recordId: String): IdentityRecoveryData? = mutex.withLock {
         val bytes = retrieveUnlocked(recordId) ?: return@withLock null
         try { IdentityRecoveryData(bytes) } finally { bytes.fill(0) }
     }
 
+    /** Requests removal of [recordId] from Block Store. Local acceptance gives no confirmation about other devices. */
     override suspend fun delete(recordId: String): RecoveryReceipt = mutex.withLock {
         client.deleteBytes(DeleteBytesRequest.Builder().setKeys(listOf(key(recordId))).build()).awaitResult()
         RecoveryReceipt.AcceptedLocally

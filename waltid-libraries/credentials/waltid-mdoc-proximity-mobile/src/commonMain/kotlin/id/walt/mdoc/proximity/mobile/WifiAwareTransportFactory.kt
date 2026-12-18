@@ -11,7 +11,11 @@ public sealed interface WifiAwareProximityAvailability {
      */
     public data object Available : WifiAwareProximityAvailability
 
-    /** The selected policy cannot currently be prepared. */
+    /**
+     * The selected policy cannot currently be prepared.
+     *
+     * @constructor Distinguish missing platform support from a failed runtime prerequisite.
+     */
     public data class Unavailable(
         /** Whether this wallet build contains an implementation for the current platform. */
         public val implemented: Boolean,
@@ -27,7 +31,11 @@ public sealed interface WifiAwareProximityAvailability {
     }
 }
 
-/** Immutable transaction inputs for one holder Wi-Fi Aware publisher. */
+/**
+ * Immutable transaction inputs for one holder Wi-Fi Aware publisher.
+ *
+ * @constructor Supply the exact nonempty tagged device key encoding for this transaction.
+ */
 public data class WifiAwareProximityTransportConfiguration(
     /** Exact tagged EDeviceKeyBytes used for the transaction-derived service and passphrase. */
     public val eDeviceKeyBytes: ByteString,

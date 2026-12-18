@@ -21,7 +21,7 @@ struct WalletRequestStatus: View {
         WalletReviewScaffold(showsActions: failed && viewModel.presentationError == nil && canRetry) {
             if tab == .present, let error = viewModel.presentationError {
                 PresentationErrorView(error: error, isEnabled: viewModel.presentationReviewEnabled,
-                    onNotifyVerifier: viewModel.rejectPresentation, onDismiss: onClose)
+                    onNotifyVerifier: { viewModel.rejectPresentation(error.previewHandle) }, onDismiss: onClose)
             } else {
                 if !failed { ProgressView() }
                 Text(failed || viewModel.statusIsLoading(for: tab)

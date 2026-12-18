@@ -11,11 +11,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 /**
- * Represents an OpenID4VP Authorization Request.
- * Compliant with OpenID for Verifiable Presentations - draft 28.
- * See: Section 5 of the specification.
+ * [OpenID4VP Authorization Request](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-5).
+ * Keep Request Object time claims with the verified request through selection and response delivery.
  */
-@OptIn(ExperimentalSerializationApi::class)
+@OptIn(ExperimentalSerializationApi::class, ExperimentalVersionOverloading::class)
 @Serializable
 @JsonIgnoreUnknownKeys
 data class AuthorizationRequest(
@@ -167,6 +166,14 @@ data class AuthorizationRequest(
      */
     @SerialName("iss")
     val issuer: String? = null,
+
+    /** Exclusive Request Object expiry (`exp`), in seconds since the Unix epoch. */
+    @IntroducedAt("2") @SerialName("exp")
+    val expiresAt: Long? = null,
+
+    /** Earliest Request Object use (`nbf`), in seconds since the Unix epoch. */
+    @IntroducedAt("2") @SerialName("nbf")
+    val notBefore: Long? = null,
 ) {
 
     fun toHttpUrl(url: URLBuilder = URLBuilder("openid4vp://authorize")): Url {

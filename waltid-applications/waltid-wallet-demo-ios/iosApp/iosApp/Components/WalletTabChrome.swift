@@ -41,14 +41,15 @@ struct WalletTabStatusBanner: View {
 }
 
 extension View {
-    func walletFlowToolbar(onBack: (() -> Void)?, backEnabled: Bool, external: Bool = false, closing: Bool = false) -> some View {
+    func walletFlowToolbar(onBack: (() -> Void)?, backEnabled: Bool, external: Bool = false, closing: Bool = false,
+                           closeLabel: LocalizedStringKey = "Close request") -> some View {
         toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if let onBack {
                     Button(action: onBack) {
                         WalletToolbarIcon("xmark", isBusy: closing)
                     }
-                        .accessibilityLabel(closing ? "Closing the secure connection…" : "Close request")
+                        .accessibilityLabel(closing ? "Closing the secure connection…" : closeLabel)
                         .disabled(!backEnabled)
                         .accessibilityIdentifier(external ? "wallet.external.close" : "wallet.flowBack")
                 }

@@ -1,7 +1,19 @@
 <resources>
+    <string name="payment_sd_jwt_notice">Für die Unterschrift erneut biometrisch bestätigen.</string>
+    <string name="payment_mdoc_notice">Erneut biometrisch bestätigen. Die Signatur weist diese Prüfung nicht nach.</string>
+    <string name="transaction_authorizer">Autorisiert diese Zahlung</string>
     <string name="payment_payee_details">Empfängerdetails</string>
     <string name="payment_timing_title">Zahlungszeitpunkt</string>
     <string name="payment_provider_title">Zahlungsauslösedienstleister</string>
     <string name="payment_load_logo">Empfängerlogo laden</string>
     <string name="payment_terms_title">Zahlungsbedingungen</string>
+    <string name="payment_sd_jwt_details">Der Aussteller benennt die Angaben. Der Empfänger kann die signierten Bedingungen prüfen. Die Wallet meldet Besitz und ein persönliches Merkmal, aber kein konkretes biometrisches Verfahren.</string>
+    <string name="payment_mdoc_details">Die Wallet benennt die Angaben. Der Empfänger kann die Gerätesignatur und die damit signierten Zahlungsdaten prüfen.</string>
+    <string name="payment_unsigned_warning">Diese Zahlungsanfrage ist nicht signiert. Bestätigen Sie nur, wenn Sie die anfragende Stelle kennen und der folgenden Zahlung zustimmen.</string>
+    <string name="payment_unsigned_confirmation">Diese Anfrage hat keine Signatur, mit der Sie den Absender prüfen können. Möchten Sie die geprüfte Zahlung durchführen?</string>
+    <string name="payment_unsigned_title">Unsignierte Zahlungsanfrage</string>
+    <string name="payment_return_to_review">Zurück zur Prüfung</string>
+    <string name="payment_confirm">Zahlung bestätigen</string>
+    <string name="payment_decline">Zahlung ablehnen</string>
+    <string name="payment_pay_amount">%1$s bezahlen</string>
 </resources>

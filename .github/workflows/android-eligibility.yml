@@ -91,6 +91,5 @@ jobs:
           "waltid-libraries/*/build.gradle.kts",
           "waltid-libraries/*/*/build.gradle.kts",
           "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/*",
-          "waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/*",
           "waltid-libraries/web/waltid-web-data-fetching/*"
         ]
