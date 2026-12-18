@@ -45,8 +45,10 @@ data class RequestTokenRequest(
     val authorizationDetails: List<AuthorizationDetail>? = null,
     /** Explicit OAuth scope for the token request. Use only one selection mechanism. */
     val scope: String? = null,
-    /** Exact authorization server issuer selected by the caller. Requires [credentialIssuer].
-     * This narrows discovery and never serves as evidence of a previous wallet review. */
+    /**
+     * Exact authorization server issuer selected by the caller. Requires `credentialIssuer`.
+     * This narrows discovery and never serves as evidence of a previous wallet review.
+     */
     @IntroducedAt("2")
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val authorizationServerIssuer: String? = null,
