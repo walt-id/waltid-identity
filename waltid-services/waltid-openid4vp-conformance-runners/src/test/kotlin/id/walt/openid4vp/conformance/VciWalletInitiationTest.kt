@@ -17,6 +17,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
@@ -130,6 +131,18 @@ class VciWalletInitiationTest {
         assertEquals("pre_authorization_code", request.parameters["grant_type"])
     }
 
+    @Test
+    fun explicitDeferredRestModulesRequestWalletContinuations() = runTest {
+        val link = endpoint + valueQuery
+        for (requestMode in listOf("immediate", "deferred")) {
+            val request = assertNotNull(exercise(
+                "sd_jwt_vc", issuance, "by_value", listOf(link), issuanceMode = requestMode,
+            ))
+            assertEquals("/credential-offer", request.encodedPath)
+            assertEquals("true".takeIf { requestMode == "deferred" }, request.parameters["deferred"])
+        }
+    }
+
     private suspend fun exercise(
         format: String,
         module: String,
@@ -142,7 +155,11 @@ class VciWalletInitiationTest {
         mirror: String? = null,
         reject: Boolean = false,
         invalidReceipt: String? = null,
+        issuanceMode: String? = null,
     ): Url? {
+        val variant = JsonObject(issuanceMode?.let {
+            mapOf("vci_credential_issuance_mode" to JsonPrimitive(it))
+        }.orEmpty())
         val plan = object : VciWalletTestPlan {
             override val description = "VCI"
             override val configuration = JsonObject(emptyMap())
@@ -153,7 +170,7 @@ class VciWalletInitiationTest {
                 "vci_grant_type" to if (preAuth) "pre_authorization_code" else "authorization_code",
             )
         }
-        val mode = if (preAuth) ConformanceExecutionMode.CI else ConformanceExecutionMode.FULL_PLAN
+        val mode = if (preAuth || issuanceMode != null) ConformanceExecutionMode.CI else ConformanceExecutionMode.FULL_PLAN
         val dir = Files.createTempDirectory(root, "handoff-")
         val dispatched = mutableListOf<Url>()
         var reads = 0
@@ -203,7 +220,7 @@ class VciWalletInitiationTest {
         val result = HttpClient(engine) { install(ContentNegotiation) { json() } }.use { client ->
             VciWalletTestPlanRunner(plan, "suite.example", 443, client,
                 conformance = ConformanceInterface("suite.example", 443, client), reportRoot = dir.toString(),
-            ).runModule("plan", 0, Module(module), mode)
+            ).runModule("plan", 0, Module(module, variant = variant), mode)
         }
         assertEquals(!reject && invalidReceipt == null, result.isAccepted(mode = mode), "$format / $module / $delivery")
         assertFalse("CANARY" in result.errorMessage.orEmpty())

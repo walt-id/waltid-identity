@@ -9,6 +9,7 @@ import id.walt.openid4vp.conformance.report.isAccepted
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
+import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
 import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.consoleOutcome
@@ -106,8 +107,7 @@ class VciWalletTestPlanRunner(
                 val skip = VciWalletModuleApplicability.skipReason(module.testModule,
                     fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN,
                     explicitlySelected = requiredModules.isNotEmpty(),
-                    deferred = (module.variant["vci_credential_issuance_mode"]?.jsonPrimitive?.content
-                        ?: testPlan.variant["vci_credential_issuance_mode"]) == "deferred")
+                    deferred = isDeferred(module))
                 val result = (if (skip != null) TestPlanResult(
                     conformanceTestId = "N/A", conformanceResult = "SKIPPED", walletStatus = "SKIPPED", skipReason = skip,
                 ) else runModule(testPlanId, index, module)).copy(testName = "${testPlan.producerId}/${module.testModule}")
@@ -273,6 +273,8 @@ class VciWalletTestPlanRunner(
                 header(INVOCATION_HEADER, invocationId)
                 parameter(initiation.parameter, initiation.value)
                 parameter("grant_type", testPlan.grantType)
+                // Explicit deferred CI modules also need wallet-scoped continuation IDs.
+                if (isDeferred(module)) parameter("deferred", true)
                 parameter("batch", batch)
             }
         }
@@ -419,6 +421,10 @@ class VciWalletTestPlanRunner(
             throw SuiteReachedTerminalBeforeReady(testId, status, result)
         }
     }
+
+    private fun isDeferred(module: CreateTestPlanResponse.Module): Boolean =
+        (module.variant["vci_credential_issuance_mode"]?.jsonPrimitive?.content
+            ?: testPlan.variant["vci_credential_issuance_mode"]) == "deferred"
 
     private sealed interface Initiation {
         class Wallet(val issuer: String) : Initiation
