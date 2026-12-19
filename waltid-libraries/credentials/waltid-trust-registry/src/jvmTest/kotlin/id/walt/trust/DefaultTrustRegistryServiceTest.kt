@@ -2,16 +2,20 @@ package id.walt.trust
 
 import id.walt.trust.model.*
 import id.walt.trust.service.DefaultTrustRegistryService
+import id.walt.trust.service.withTrustListServer
 import id.walt.trust.store.InMemoryTrustStore
 import id.walt.trust.utils.HashUtils
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.Signature
@@ -23,7 +27,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 
-class Wal1186TrustRegistryTest {
+class DefaultTrustRegistryServiceTest {
 
     @Test
     fun `resolves leaf to registry root when root is omitted from presented chain`() = runTest {
@@ -199,6 +203,64 @@ class Wal1186TrustRegistryTest {
     }
 
     @Test
+    fun `routes signed LoTE JSON that mentions TSL element names to the JSON parser`() = runTest {
+        val signer = TestCertificates.createChain("LoTE Publisher")
+        val json = lote(signer.root, operatorName = "TrustServiceStatusList Publisher")
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+
+        val result = service.loadSourceFromContent(
+            sourceId = "signed-lote",
+            content = compactJws(json, signer.root, signer.rootKeyPair.private),
+            options = SourceLoadOptions(SourceAcceptancePolicy.REQUIRE_VALID_SIGNATURE)
+        )
+
+        assertTrue(result.success, result.error)
+        assertEquals(TrustListFormat.ETSI_TS_119_602_JSON, service.listSources().first().format)
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
+    fun `loads and refreshes a compact JWS LoTE from a URL with a pinned signer`() = runBlocking {
+        val signer = TestCertificates.createChain("URL Source Signer")
+        val body = compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private)
+        withTrustListServer("\uFEFF$body\r\n", "application/jwt") { url ->
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            val strict = SourceLoadOptions(acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED)
+
+            val options = strict.copy(trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root)))
+            val loaded = service.loadSourceFromUrl("pid", url, options)
+            assertTrue(loaded.success, loaded.error)
+            assertEquals(1, loaded.entitiesLoaded)
+            assertEquals(AuthenticityState.AUTHENTICATED, loaded.assurance?.authenticityState)
+            assertEquals(TrustListFormat.ETSI_TS_119_602_JSON, service.listSources().first().format)
+
+            val rejected = service.loadSourceFromUrl("pid", "$url?replacement", strict)
+            assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, rejected.errorCode)
+
+            val refreshed = service.refreshSource("pid")
+            assertTrue(refreshed.success, refreshed.error)
+            assertEquals(AuthenticityState.AUTHENTICATED, refreshed.assurance?.authenticityState)
+            assertEquals(url, service.listSources().first().sourceUrl)
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
+    fun `allow unsigned never falls back to the payload of a tampered JWS`() = runBlocking {
+        val signer = TestCertificates.createChain("URL Source Signer")
+        val signed = compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private)
+        val changed = compactJws(lote(signer.root, operatorName = "Changed"), signer.root, signer.rootKeyPair.private)
+        val tampered = changed.substringBeforeLast('.') + "." + signed.substringAfterLast('.')
+        withTrustListServer(tampered, "application/json") { url ->
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            val options = SourceLoadOptions(acceptancePolicy = SourceAcceptancePolicy.ALLOW_UNSIGNED)
+            val result = service.loadSourceFromUrl("pid", url, options)
+            assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, result.errorCode)
+            assertEquals(null, service.listSources().firstOrNull())
+        }
+    }
+
+    @Test
     fun `rejects compact JWS LoTE without configured signer trust`() = runTest {
         val signer = TestCertificates.createChain("Untrusted Source Signer")
         val service = DefaultTrustRegistryService(InMemoryTrustStore())
@@ -249,6 +311,24 @@ class Wal1186TrustRegistryTest {
     }
 
     @Test
+    fun `rejects XML inside a compact JWS LoTE envelope`() = runTest {
+        val signer = TestCertificates.createChain("XML Source Signer")
+        val xml = requireNotNull(javaClass.getResource("/sample-tl.xml")).readText()
+        val signedXml = compactJws(xml, signer.root, signer.rootKeyPair.private)
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+        val policies = listOf(
+            SourceLoadOptions(trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root))),
+            SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNVERIFIED)
+        )
+
+        for (options in policies) {
+            val result = service.loadSourceFromContent("signed-xml", signedXml, options = options)
+            assertEquals(SourceLoadErrorCode.UNKNOWN_FORMAT, result.errorCode, options.acceptancePolicy.name)
+        }
+        assertEquals(null, service.listSources().firstOrNull())
+    }
+
+    @Test
     fun `fail closed policy rejects unsigned source without activating it`() = runTest {
         val chain = TestCertificates.createChain("Unsigned")
         val service = DefaultTrustRegistryService(InMemoryTrustStore())
@@ -276,7 +356,7 @@ class Wal1186TrustRegistryTest {
             content = lote(chain.root),
             options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED)
         )
-        val decision = service.resolveByProviderId("https://example.org/ListOfTrustedEntities/wal-1186-root", Clock.System.now())
+        val decision = service.resolveByProviderId("https://example.org/ListOfTrustedEntities/test-root", Clock.System.now())
 
         assertTrue(result.success, result.error)
         assertEquals(AuthenticityState.UNVERIFIED, result.assurance?.authenticityState)
@@ -419,9 +499,10 @@ class Wal1186TrustRegistryTest {
 
     private fun lote(
         root: X509Certificate,
-        providers: Map<String, String?> = mapOf("WAL-1186 Root" to null),
+        providers: Map<String, String?> = mapOf("Test Root" to null),
         serviceTypes: List<String> = listOf("http://uri.etsi.org/TrstSvc/Svctype/CA/QC"),
         annexD: Boolean = false,
+        operatorName: String = "Test Operator",
     ): String = buildJsonObject {
         put("LoTE", buildJsonObject {
             put("ListAndSchemeInformation", buildJsonObject {
@@ -429,7 +510,7 @@ class Wal1186TrustRegistryTest {
                 put("LoTESequenceNumber", JsonPrimitive(1))
                 put("LoTEType", JsonPrimitive("http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"))
                 if (annexD) put("StatusDeterminationApproach", JsonPrimitive("http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU"))
-                put("SchemeOperatorName", buildJsonArray { add(multilingual("WAL-1186 Test Operator")) })
+                put("SchemeOperatorName", buildJsonArray { add(multilingual(operatorName)) })
                 put("SchemeTerritory", JsonPrimitive("AT"))
                 put("ListIssueDateTime", JsonPrimitive("2026-01-01T00:00:00Z"))
                 put("NextUpdate", JsonPrimitive("2099-01-01T00:00:00Z"))
@@ -458,7 +539,7 @@ class Wal1186TrustRegistryTest {
                         put("TEInformationURI", buildJsonArray {
                             add(buildJsonObject {
                                 put("lang", JsonPrimitive("en"))
-                                put("uriValue", JsonPrimitive("https://example.org/ListOfTrustedEntities/wal-1186-root"))
+                                put("uriValue", JsonPrimitive("https://example.org/ListOfTrustedEntities/test-root"))
                             })
                         })
                     })
