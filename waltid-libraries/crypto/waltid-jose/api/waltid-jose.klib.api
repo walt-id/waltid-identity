@@ -179,6 +179,8 @@ final object id.walt.crypto2.jose/CompactJwe { // id.walt.crypto2.jose/CompactJw
 
 final object id.walt.crypto2.jose/CompactJws { // id.walt.crypto2.jose/CompactJws|null[0]
     final fun decodeUnverified(kotlin/String): id.walt.crypto2.jose/UnverifiedJws // id.walt.crypto2.jose/CompactJws.decodeUnverified|decodeUnverified(kotlin.String){}[0]
+    final fun decodeUnverifiedClaims(kotlin/String): kotlinx.serialization.json/JsonObject // id.walt.crypto2.jose/CompactJws.decodeUnverifiedClaims|decodeUnverifiedClaims(kotlin.String){}[0]
+    final fun decodeUnverifiedHeader(kotlin/String): kotlinx.serialization.json/JsonObject // id.walt.crypto2.jose/CompactJws.decodeUnverifiedHeader|decodeUnverifiedHeader(kotlin.String){}[0]
     final suspend fun sign(kotlin/ByteArray, id.walt.crypto2.keys/Key, id.walt.crypto2.jose/JwsAlgorithm, kotlinx.serialization.json/JsonObject = ...): kotlin/String // id.walt.crypto2.jose/CompactJws.sign|sign(kotlin.ByteArray;id.walt.crypto2.keys.Key;id.walt.crypto2.jose.JwsAlgorithm;kotlinx.serialization.json.JsonObject){}[0]
     final suspend fun verify(kotlin/String, id.walt.crypto2.keys/Key, id.walt.crypto2.jose/JwsAlgorithm): id.walt.crypto2.jose/VerifiedJws // id.walt.crypto2.jose/CompactJws.verify|verify(kotlin.String;id.walt.crypto2.keys.Key;id.walt.crypto2.jose.JwsAlgorithm){}[0]
     final suspend fun verify(kotlin/String, id.walt.crypto2.keys/Key, kotlin.collections/Set<id.walt.crypto2.jose/JwsAlgorithm>): id.walt.crypto2.jose/VerifiedJws // id.walt.crypto2.jose/CompactJws.verify|verify(kotlin.String;id.walt.crypto2.keys.Key;kotlin.collections.Set<id.walt.crypto2.jose.JwsAlgorithm>){}[0]
