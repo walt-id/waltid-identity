@@ -208,6 +208,8 @@ class GalleryTests(unittest.TestCase):
         result = self.build(before)
         body = gallery.markdown(result, limit=0)
         self.assertNotIn("<img", body)
+        self.assertIn("Compose Android (changed)", body)
+        self.assertIn("Compose Android (removed)", body)
         for cell in result["changes"]:
             for side in ("before", "after"):
                 if cell[side]:
@@ -221,6 +223,7 @@ class GalleryTests(unittest.TestCase):
         result = self.build()
         body = gallery.markdown(result)
         self.assertLess(len(body.encode()), 60_000)
+        self.assertEqual(body.count("Compose Android (added)"), 1)
         self.assertNotIn("inventoryPages", result)
         for i in range(90):
             self.assertEqual(body.count(f"| wallet.state_{i} |"), 1)
