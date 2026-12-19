@@ -75,7 +75,7 @@ python3 waltid-applications/waltid-wallet-demo-test-fixtures/visual/gallery.py -
 
 Use the actual PR target, including the parent branch for a stack. The generator resolves its merge-base, handles additions/removals/renames, and compares decoded pixels so encoding-only updates do not crowd the previews. Catalogue and configuration changes remain visible. For forks, set `--head-repository` to the owning fork. The collapsed description shows up to eight primary scenarios in Compose Android / Compose iOS / Native iOS columns. Default text size comes first; accessibility/layout variants and browser states have separate labelled sections. Use `galleryPreview`, `galleryVariants` and optional state `title` values to curate product-relevant examples instead of relying on filename order. `gallery.json` retains direct full-size before/after links and content digests.
 
-The complete changed-reference inventory stays in the description. Its before/after links open each scenario in the versioned [visual catalogue](catalogue.md), where every available platform image is rendered with its capture configuration. This avoids duplicate image bytes and comment overflow. GitHub's description budget is enforced; oversized output fails with a useful error instead of publishing comments.
+The description links the [visual catalogue](catalogue.md) once per revision and lists every changed scenario by platform and change. Search either catalogue for a listed heading to see all its images. When a snapshot moves and its pixels change, the generator pairs it by scenario and renderer if Git misses the rename.
 
 Regenerate the catalogue after changing states, titles or preview choices, and commit the Markdown with the existing references:
 
@@ -85,7 +85,9 @@ python3 waltid-applications/waltid-wallet-demo-test-fixtures/visual/gallery.py -
 
 CI runs `--check-index`. The publisher validates the index's Git digest and each referenced scenario/image before updating the description. Existing PRs whose older comparison side predates the index retain direct links for that side.
 
-`--body path/to/body.md` replaces only the marked generated portion of a local PR body and preserves authored prose. Generation has no publishing permission. Before publishing, confirm the PR's current base/head, verify image access for the intended readers, assess selected E2E evidence, and use the shared mobile-evidence/PR-description workflow. Baselines show expected appearance; fresh comparison reports and observed app journeys have separate provenance. A superseded run must not overwrite a newer gallery.
+Pass `--body path/to/body.md` to replace only the marked gallery in a local copy of the PR description. The generator trims previews to fit 60,000 bytes for the gallery and 65,000 bytes for the full description. If the inventory alone cannot fit, generation fails without changing the description or creating comments.
+
+Generation has no publishing permission. Before publishing, confirm the PR's current base/head, verify image access for the intended readers, assess selected E2E evidence, and use the shared mobile-evidence/PR-description workflow. Baselines show expected appearance. Fresh comparison reports and observed app journeys have separate provenance. A superseded run must not overwrite a newer gallery.
 
 The gallery also consumes the existing browser catalogue; it does not merge its synthetic HTTP evidence into the mobile comparison results.
 
