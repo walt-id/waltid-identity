@@ -38,10 +38,14 @@ def blob(root, sha, path):
 
 
 def read_catalogue(root, sha, path):
+    def read_file(name):
+        return blob(root, sha, name).decode() if sha else (root / name).read_text()
+
     try:
-        return json.loads(blob(root, sha, path) if sha else (root / path).read_bytes())
+        text = read_file(path)
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
+    return report.parse_catalogue(text, read_file)
 
 
 def inventory(root, sha):
@@ -225,10 +229,8 @@ def build(root, base_ref, head_ref, repository, head_repository=None):
     return result
 
 
-def inventory_rows(gallery):
-    rows = defaultdict(list)
-    for cell in gallery["changes"]:
-        rows[cell["id"]].append(cell)
+def inventory_rows(gallery, rows):
+    by_change = defaultdict(list)
     for identifier, cells in rows.items():
         links = []
         for side in ("before", "after"):
@@ -241,8 +243,15 @@ def inventory_rows(gallery):
                     links.append(f"[{side}]({index['url']}#{anchor(source_id)})")
             else:
                 links.extend(f"[{LABELS[cell['renderer']]} {side}]({cell[side + 'Url']})" for cell in available)
-        platforms = "; ".join(f"{LABELS[cell['renderer']]}: {cell['status']}" for cell in cells)
-        yield f"| {identifier} | {platforms} | {' / '.join(links)} |"
+        platforms = ", ".join(f"{LABELS[cell['renderer']]} ({cell['status']})" for cell in cells)
+        by_change[platforms].append(f"| {identifier} |{' '.join(links)}|")
+    for platforms, scenarios in by_change.items():
+        yield f"**{platforms}**"
+        yield ""
+        yield "| Scenario | References |"
+        yield "| --- | --- |"
+        yield from scenarios
+        yield ""
 
 
 def preview_table(gallery, rows, identifiers, renderers):
@@ -311,9 +320,8 @@ def markdown(gallery, limit=8, check_budget=True):
                   "Production Wasm UI with synthetic HTTP responses.", "",
                   *preview_table(gallery, rows, browser[:2], ("browser",)), "</details>", ""]
     lines += ["<details>", "<summary>Every changed reference</summary>", "",
-              "Each catalogue link opens that scenario with all its platform images. The status column identifies which platforms changed; before and after remain pinned to this comparison.", "",
-              "| Scenario | Changed platforms | References |", "| --- | --- | --- |",
-              *inventory_rows(gallery), "", "</details>", ""]
+              "Scenarios are grouped by platform and change. Each link opens all images for that scenario at the corresponding commit.", "",
+              *inventory_rows(gallery, rows), "</details>", ""]
     if gallery["encodingOnly"]:
         lines.append(f"{len(gallery['encodingOnly'])} encoding-only updates have identical decoded pixels and are excluded.")
     lines += ["", "</details>", END]
