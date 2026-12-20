@@ -5,6 +5,8 @@ out=${1:?Swift candidate directory}
 package=${2:?distribution checkout}
 repo=${3:?distribution repository}
 mode=${4:-candidate}
+simulator_version=$(<.github/ci/ios-simulator-version)
+[[ $simulator_version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid iOS simulator version" >&2; exit 1; }
 record="$out/package.json"
 jq -e --arg repo "$repo" '.repository == $repo' "$record" >/dev/null
 commit=$(jq -er .commit "$record")
@@ -38,7 +40,7 @@ args=(-project "$project" -scheme iosApp -derivedDataPath "$work/consumer" -disa
 xcodebuild "${args[@]}" -configuration Release -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build
 python3 scripts/mobile-wallet/qualification/swift_linkage.py \
     "$work/consumer/Build/Products/Release-iphoneos/iosApp.app" > "$out/$mode-linkage.json"
-xcodebuild "${args[@]}" -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.0' \
+xcodebuild "${args[@]}" -configuration Debug -destination "platform=iOS Simulator,name=iPhone 17,OS=$simulator_version" \
     -resultBundlePath "$work/wallet.xcresult" -parallel-testing-enabled NO \
     -only-testing:iosAppTests/WalletIntegrationTests/testManagedEncryptedWalletBootstrapsAcrossRecreation \
     -only-testing:iosAppTests/WalletIntegrationTests/testReceiveAndPresentEudiPidSdJwtAgainstDemoIssuer2AndVerifier2 \
