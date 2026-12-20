@@ -5,7 +5,7 @@ package id.walt.wallet2.issuance
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension
 import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.CredentialParser
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.mdoc.issuance.MdlAge
 import id.walt.mdoc.objects.document.Document
