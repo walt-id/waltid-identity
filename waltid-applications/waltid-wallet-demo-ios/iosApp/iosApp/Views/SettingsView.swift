@@ -7,7 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var destination: Destination?
-    private enum Destination { case walletAccess, signingKey, walletProvider, credentialStatus, technicalDetails, nearby, digitalCredentials }
+    private enum Destination { case walletAccess, signingKey, walletProvider, credentialStatus, technicalDetails, nearby }
 
     var body: some View {
         List {
@@ -39,11 +39,6 @@ struct SettingsView: View {
                 SettingsDestinationRow("Nearby sharing", systemImage: "antenna.radiowaves.left.and.right", summary: viewModel.proximityTransportProfile.title,
                     identifier: WalletAccessibilityID.settingsProximityPresentation) {
                     destination = .nearby
-                }
-                SettingsDestinationRow("Digital Credentials API", systemImage: "person.text.rectangle",
-                    summary: viewModel.showDcApiPresentationPreview ? String(localized: "Review and status checks on") : String(localized: "Status checks off"),
-                    identifier: "wallet.settingsDigitalCredentialsApi") {
-                    destination = .digitalCredentials
                 }
             } header: {
                 Text("Sharing").accessibilityIdentifier(WalletAccessibilityID.settingsCredentialSharing)
@@ -82,7 +77,6 @@ struct SettingsView: View {
             case .credentialStatus: CredentialStatusSettingsView(viewModel: viewModel)
             case .technicalDetails: TechnicalDetailsView(viewModel: viewModel)
             case .nearby: NearbySettingsView(viewModel: viewModel)
-            case .digitalCredentials: DigitalCredentialsSettingsView(showWalletReview: $viewModel.showDcApiPresentationPreview)
             case nil: EmptyView()
             }
         }

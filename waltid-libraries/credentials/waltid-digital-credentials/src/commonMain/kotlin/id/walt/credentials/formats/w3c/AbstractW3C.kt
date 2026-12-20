@@ -19,11 +19,17 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
+/**
+ * Shared operations for W3C credentials with optional selective disclosure.
+ * See the [W3C JOSE and COSE profiles](https://www.w3.org/TR/vc-jose-cose/).
+ *
+ * @constructor Common base for the supported W3C data model versions.
+ */
 @Serializable
 sealed class AbstractW3C(
 ) : DigitalCredential(), SelectivelyDisclosableVerifiableCredential {
 
-    // TODO: issuer should move into signature, just use credential.signerKey from superclass
+    /** Resolves a candidate signer through the older key API. Unsigned credentials return null. */
     @Deprecated("Use getSignerCrypto2Key()")
     override suspend fun getSignerKey(): Key? =
         when (signature) {
@@ -33,6 +39,11 @@ sealed class AbstractW3C(
             else -> throw NotImplementedError("Not yet implemented: Retrieve issuer key from SdJwtCredential with ${signature!!::class.simpleName} signature")
         }
 
+    /**
+     * Resolves a candidate JWT or COSE signer. Discovery can use unverified issuer data and contact remote
+     * services. Missing signatures or key information can return null. Unsupported signatures and failed
+     * lookups can throw. Establish the signer’s authority separately.
+     */
     override suspend fun getSignerCrypto2Key(): Crypto2Key? = when (signature) {
         null -> null
         is JwtBasedSignature -> JwsSignatureScheme().getIssuerCrypto2KeyInfo(
@@ -52,12 +63,14 @@ sealed class AbstractW3C(
         return JWKKey.importJWK(jwk.toString()).getOrNull()
     }
 
+    /** Resolves a supported `cnf` binding when present. Malformed or unresolvable bindings can throw. */
     override suspend fun getHolderCrypto2Key(): Crypto2Key? = credentialData.resolveHolderCrypto2Key()
 
     init {
         selfCheck()
     }
 
+    /** Checks a supported signature using the older key API. Use [verifyCrypto2] to restrict algorithms. */
     @Deprecated("Use verifyCrypto2(publicKey, allowedAlgorithms)")
     override suspend fun verify(publicKey: Key) =
         when (signature) {
@@ -81,6 +94,12 @@ sealed class AbstractW3C(
             null -> throw IllegalArgumentException("Credential contains no signature, cannot verify")
         }
 
+    /**
+     * Checks the JWT or COSE signature using the supplied key and the corresponding algorithm set.
+     * JWT success returns the verified payload. COSE success returns the existing JSON projection, which
+     * callers must bind to the signed bytes. Unsigned input and Data Integrity proofs produce failure.
+     * A missing signed JWT or an empty JWS set can throw. Check any selective disclosures separately.
+     */
     override suspend fun verifyCrypto2(
         publicKey: Crypto2Key,
         allowedAlgorithms: Crypto2VerificationAlgorithms,

@@ -43,6 +43,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
 
     <queries>
+        <package android:name="com.google.android.gms" />
         <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA" /></intent>
     </queries>
 

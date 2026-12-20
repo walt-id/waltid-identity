@@ -47,7 +47,10 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.waltid.openid4vp.wallet.presentation.MdocPresenter
 import id.waltid.openid4vp.wallet.presentation.PresentationClaimsProjection
+import id.waltid.openid4vp.wallet.presentation.PresentationReviewGuard
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -249,6 +252,54 @@ class WalletCrypto2PresentationSigningTest {
         assertEquals(listOf(entry), request.transactionData)
     }
 
+
+    @Test
+    fun requestObjectLimitsSurviveCopiesAndNeverEnterThePlatformEnvelope() = runTest {
+        val clock = object : Clock {
+            var current = Instant.fromEpochSeconds(100)
+            override fun now() = current
+        }
+        val request = Json.decodeFromString<AuthorizationRequest>("""{"exp":101,"nbf":100}""")
+            .copy(responseMode = OpenID4VPResponseMode.QUERY, redirectUri = "https://verifier.example/return")
+        suspend fun prepare() = WalletPresentFunctionality2.sendAuthorizationResponse(request, "{}", null, null, clock)
+        assertEquals(Instant.fromEpochSeconds(101), prepare().getOrThrow().deliverBefore)
+        val dc = ResolvedDcApiRequest(DcApiRequestProtocol.OPENID4VP_V1_SIGNED, "https://verifier.example",
+            request.copy(responseMode = OpenID4VPResponseMode.DC_API, redirectUri = null))
+        val response = DcApiWallet.buildResponse(dc, "{}", null, clock)
+        assertEquals(Instant.fromEpochSeconds(101), response.deliverBefore)
+        assertEquals(setOf("protocol", "data"), Json.parseToJsonElement(DcApiWallet.encodeResponse(response)).jsonObject.keys)
+        val expired = withContext(PresentationReviewGuard { clock.current = Instant.fromEpochSeconds(101) }) { prepare() }
+        assertIs<IllegalArgumentException>(expired.exceptionOrNull())
+        assertFailsWith<IllegalArgumentException> { DcApiWallet.buildResponse(dc, "{}", null, clock) }
+        assertIs<IllegalArgumentException>(WalletPresentFunctionality2.walletRejectHandling(request).exceptionOrNull())
+        clock.current = Instant.fromEpochSeconds(39)
+        assertIs<IllegalArgumentException>(prepare().exceptionOrNull())
+    }
+
+    @Test
+    fun expirationDuringFinalReviewStopsBothPostAndPreparedHandoff() = runTest {
+        val deadline = Instant.parse("2099-01-01T00:00:00Z")
+        val payment = """{"type":"urn:eudi:sca:payment:1","credential_ids":["payment"],"payload":{"transaction_id":"final-review","payee":{"name":"Shop","id":"merchant"},"currency":"EUR","amount":1,"execution_date":"$deadline"}}"""
+            .encodeToByteArray().encodeToBase64Url()
+        val local = "http://127.0.0.1:1/receive"
+        for (mode in listOf(OpenID4VPResponseMode.DIRECT_POST, OpenID4VPResponseMode.FORM_POST)) {
+            val clock = object : Clock {
+                var current = deadline - 1.seconds
+                override fun now() = current
+            }
+            val request = AuthorizationRequest(responseMode = mode, transactionData = listOf(payment),
+                responseUri = local.takeIf { mode == OpenID4VPResponseMode.DIRECT_POST },
+                redirectUri = local.takeIf { mode == OpenID4VPResponseMode.FORM_POST })
+            val guard = PresentationReviewGuard {
+                yield()
+                clock.current = deadline + 1.seconds
+            }
+            val result = withContext(guard) {
+                WalletPresentFunctionality2.sendAuthorizationResponse(request, "{}", null, null, clock)
+            }
+            assertIs<Ts12PaymentValidationException>(result.exceptionOrNull(), mode.name)
+        }
+    }
 
     @Test
     fun paymentDeadlineIsCheckedAfterResponseEncryptionBeforeHandoff() = runTest {

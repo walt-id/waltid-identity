@@ -18,6 +18,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -156,44 +157,31 @@ internal class NfcV2HybridProximityConnection(
             sentMessages++
         }
 
-        val nfcResult = try {
+        val nfcDelivery = try {
             nfc.sendOrQueueHybridResponse(snapshot)
-            Result.success(Unit)
-        } catch (cancelled: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            endBearer(Bearer.NFC, cancelled)
-            Result.failure(cancelled)
         } catch (failure: Throwable) {
+            currentCoroutineContext().ensureActive()
             endBearer(Bearer.NFC, failure)
-            Result.failure(failure)
+            CompletableDeferred(Result.failure<Unit>(failure))
         }
 
-        val alternateCompletion = CompletableDeferred<Result<Unit>>()
-        val alternateQueued = try {
-            alternateSends.send(AlternateSend(snapshot, alternateCompletion))
-            Result.success(Unit)
-        } catch (cancelled: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            Result.failure(cancelled)
+        val alternateDelivery = CompletableDeferred<Result<Unit>>()
+        try {
+            alternateSends.send(AlternateSend(snapshot, alternateDelivery))
         } catch (failure: Throwable) {
-            Result.failure(failure)
-        }
-        if (alternateQueued.isFailure) {
-            if (nfcResult.isSuccess) return@withLock
-            throw hybridTransportFailure(
-                "nfc_v2_hybrid_send_failed",
-                "Neither NFCv2 hybrid bearer accepted the outgoing message",
-                nfcResult.exceptionOrNull() ?: alternateQueued.exceptionOrNull(),
-            )
+            currentCoroutineContext().ensureActive()
+            alternateDelivery.complete(Result.failure(failure))
         }
 
-        if (nfcResult.isSuccess) return@withLock
-
-        val alternateResult = alternateCompletion.await()
-        if (alternateResult.isFailure) throw hybridTransportFailure(
+        // A queued copy on either bearer is insufficient. One confirmed handoff is enough.
+        val delivered = select {
+            nfcDelivery.onAwait { it.isSuccess || alternateDelivery.await().isSuccess }
+            alternateDelivery.onAwait { it.isSuccess || nfcDelivery.await().isSuccess }
+        }
+        if (!delivered) throw hybridTransportFailure(
             "nfc_v2_hybrid_send_failed",
-            "Both NFCv2 hybrid bearers failed to send the outgoing message",
-            alternateResult.exceptionOrNull() ?: nfcResult.exceptionOrNull(),
+            "Neither NFCv2 bearer completed the outgoing message. Check the reader before sharing again.",
+            alternateDelivery.await().exceptionOrNull() ?: nfcDelivery.await().exceptionOrNull(),
         )
     }
 

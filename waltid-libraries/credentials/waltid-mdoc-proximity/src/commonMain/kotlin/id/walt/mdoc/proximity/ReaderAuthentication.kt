@@ -23,34 +23,88 @@ import id.walt.mdoc.readertrust.ReaderTrustState
 
 /** Only cryptographically valid statements can carry evidence and an application trust decision. */
 sealed interface ReaderAuthenticationResult {
+    /** No statement was supplied for this scope. */
     data object Absent : ReaderAuthenticationResult
-    data class Malformed(val reason: String) : ReaderAuthenticationResult
-    data class Invalid(val reason: String) : ReaderAuthenticationResult
+
+    /**
+     * The statement structure or certificate limits prevented verification. Reject disclosure.
+     *
+     * @constructor Explain why the statement could not be processed without exposing raw input.
+     */
+    data class Malformed(
+        /** Diagnostic for this statement. Do not expose raw messages in support logs. */
+        val reason: String,
+    ) : ReaderAuthenticationResult
+    /**
+     * The signature or its verification material failed cryptographic verification. Reject disclosure.
+     *
+     * @constructor Supply a diagnostic for a failed signature check.
+     */
+    data class Invalid(
+        /** Diagnostic for this statement. Do not expose raw messages in support logs. */
+        val reason: String,
+    ) : ReaderAuthenticationResult
+    /**
+     * The request signature verified for this scope. Check the independent policy decision before consent.
+     *
+     * @constructor Pair the exact verified evidence with the decision for that statement.
+     */
     data class Valid(
+        /** The original certificate chain and the scope bound to the verified signature. */
         val evidence: ReaderAuthenticationEvidence,
+        /** Policy decision for this verified statement, including the possibility of no trust. */
         val trust: ReaderTrustDecision,
     ) : ReaderAuthenticationResult
 }
 
+/**
+ * Signature and trust results for the original scopes of one request.
+ *
+ * @constructor Copies both lists. Supply one result per requested document in original order.
+ */
 class DeviceRequestReaderAuthentication(
     documents: List<ReaderAuthenticationResult>,
     wholeRequest: List<ReaderAuthenticationResult>,
 ) {
     private val documentResults = documents.toList()
     private val wholeRequestResults = wholeRequest.toList()
+
+    /** Detached entries in document request order, including absent signatures. */
     val documents: List<ReaderAuthenticationResult> get() = documentResults.toList()
+    /** Detached whole-request entries in statement order. Empty if no such statement was supplied. */
     val wholeRequest: List<ReaderAuthenticationResult> get() = wholeRequestResults.toList()
 }
 
-enum class ReaderAuthenticationDisplayValidity { ABSENT, MALFORMED, INVALID, VALID }
+/** Signature verification alone, independent of certificate trust. */
+enum class ReaderAuthenticationDisplayValidity {
+    /** No statement in this scope. */
+    ABSENT,
+    /** Unusable structure or limit exceeded. */
+    MALFORMED,
+    /** Cryptographic verification failed. */
+    INVALID,
+    /** Signature verified. Inspect trust separately. */
+    VALID,
+}
 
-/** Display-safe projection; it intentionally contains no signatures, certificates, or raw evidence. */
+/**
+ * Scoped display facts without raw evidence. Sanitize any custom labels and reasons before display.
+ *
+ * @constructor Use a nonnegative statement index. Supply trust only for a valid signature and omit blank
+ * labels or reasons.
+ */
 data class ReaderAuthenticationDisplayEntry(
+    /** Part of the request covered by this statement. */
     val scope: ReaderAuthenticationScope,
+    /** Nonnegative, zero-based statement position within this scope. */
     val authenticationIndex: Int,
+    /** Signature result for this scope. */
     val validity: ReaderAuthenticationDisplayValidity,
+    /** Policy outcome. Must be unevaluated unless the signature verified. */
     val trust: ReaderTrustState,
+    /** Optional nonblank reader label. Use it as identity only for trusted evidence. */
     val displayName: String? = null,
+    /** Diagnostic for this statement. Do not expose raw messages in support logs. */
     val reason: String? = null,
 ) {
     init {
@@ -61,16 +115,28 @@ data class ReaderAuthenticationDisplayEntry(
     }
 }
 
+/**
+ * Copies display entries for one request. Preserve scopes and distinct signers when presenting consent.
+ *
+ * @constructor Preserve the original scopes and ordering when supplying these two lists.
+ */
 class DeviceRequestReaderAuthenticationDisplay(
     documents: List<ReaderAuthenticationDisplayEntry>,
     wholeRequest: List<ReaderAuthenticationDisplayEntry>,
 ) {
     private val documentEntries = documents.toList()
     private val wholeRequestEntries = wholeRequest.toList()
+
+    /** Detached entries in document request order, including absent signatures. */
     val documents: List<ReaderAuthenticationDisplayEntry> get() = documentEntries.toList()
+    /** Detached whole-request entries in statement order. Empty if no such statement was supplied. */
     val wholeRequest: List<ReaderAuthenticationDisplayEntry> get() = wholeRequestEntries.toList()
 }
 
+/**
+ * Drops raw certificates and signatures. Retain original evidence privately if distinct signing keys must be
+ * compared.
+ */
 fun DeviceRequestReaderAuthentication.toDisplaySafe(): DeviceRequestReaderAuthenticationDisplay =
     DeviceRequestReaderAuthenticationDisplay(
         documents = documents.mapIndexed { index, result ->
@@ -103,6 +169,12 @@ private fun ReaderAuthenticationResult.toDisplayEntry(
     },
 )
 
+/**
+ * Verifies detached document and whole-request signatures with the exact session transcript.
+ *
+ * @constructor Supply the host trust evaluator, a nonempty set of permitted COSE algorithms and per-statement
+ * certificate limits. The host owns consent and disclosure policy.
+ */
 class ReaderAuthenticationVerifier(
     private val trustEvaluator: ReaderTrustEvaluator,
     allowedAlgorithms: Set<Int>,
@@ -115,6 +187,12 @@ class ReaderAuthenticationVerifier(
         require(this.allowedAlgorithms.isNotEmpty()) { "At least one reader-authentication algorithm is required" }
     }
 
+    /**
+     * Checks each supplied statement against `request` and `transcript`. Only verified statements reach
+     * policy callbacks, which may perform I/O before consent. Ordinary policy exceptions produce untrusted
+     * decisions. Cancellation propagates. Reject malformed, invalid or revoked results before considering
+     * trusted coverage.
+     */
     suspend fun verify(
         request: DeviceRequest,
         transcript: SessionTranscript,

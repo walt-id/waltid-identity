@@ -12,42 +12,32 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.ValueTags
 
 /**
- * Represents the `DeviceSigned` structure within a `Document`. It contains data elements that are
- * attested to by the mdoc holder's device at the time of presentation, along with the cryptographic
- * proof of that attestation.
+ * Device-authenticated portion of a response under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) §8.3.2.1.2.3.
  *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3 (Device retrieval mdoc response)
- *
- * @property namespaces A CBOR-tagged bytestring (`#6.24`) that, when decoded, contains a map of namespaces
- * to their respective device-signed data elements. This structure can be empty if no data elements
- * are returned, but the parent `DeviceSigned` structure must still be present.
- * @property deviceAuth The mandatory cryptographic proof (either a `COSE_Sign1` signature or a `COSE_Mac0` MAC)
- * that authenticates the mdoc and binds the entire transaction to the device's private key.
+ * @constructor Pair the exact namespaces covered by the proof with a signature or MAC. Construction
+ *   performs no verification.
  */
 @OptIn(ExperimentalUnsignedTypes::class, ExperimentalSerializationApi::class)
 @Serializable
 data class DeviceSigned(
+    /**
+     * Tag-24 byte string containing the device namespace map. The map may be empty even when a session
+     * proof is required.
+     */
     @SerialName("nameSpaces")
     @ValueTags(24U)
     val namespaces: ByteStringWrapper<DeviceNameSpaces>,
 
+    /** Signature or MAC binding the encoded namespaces and document type to the session. */
     @SerialName("deviceAuth")
     val deviceAuth: DeviceAuth
 ) {
 
+    /** Builds the signature form from grouped device items. */
     companion object {
         /**
-         * A factory method to create a [DeviceSigned] instance from a structured map of items
-         * and a [DeviceAuth] object.
-         *
-         * This is the preferred way to construct this object, as it correctly handles the nesting and
-         * wrapping of the namespaces data.
-         *
-         * @param namespacedItems A map where the key is the namespace and the value is a list of
-         * `DeviceSignedItem`s to be included.
-         * @param deviceAuth The complete `DeviceAuth` object, which can be either a
-         * `DeviceAuth.deviceSignature` or `DeviceAuth.deviceMac`.
-         * @return A new, correctly structured [DeviceSigned] instance.
+         * Wraps the supplied items with an existing COSE_Sign1 proof. Ensure the signature covers this
+         * namespace encoding. Use the constructor directly for a MAC.
          */
         fun fromDeviceSignedItems(
             namespacedItems: Map<String, List<DeviceSignedItem>>,

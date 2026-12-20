@@ -4,16 +4,20 @@ import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.profile.IsoMdocRicalSignerX509CertificateProfile
 import id.walt.certificate.x509.validation.ValidationContext
+import id.walt.certificate.x509.validation.validator.X509CertificateChainInOrderValidator
 import id.walt.certificate.x509.validation.validator.X509CertificateValidator
 import id.walt.certificate.x509.validation.validator.X509CertificateValidityValidator
 import kotlin.time.Clock
 
+/** Certificate validation for signed reader authority lists. */
 object MdocX509CertificateUtil {
 
     /**
-     * creates a X509CertificateUtil for validation of a certificate chain with
-     * RICAL (Reader Identity Certificate Authority List) Signer Certificate as leaf.
-     * Trust needs to be provided.
+     * Checks issuer signatures, validity at `clock`, and the RICAL signer profile with
+     * `acceptedCertificatePolicyOids`. Supply independent provider roots during validation.
+     * The first protected certificate must be the profiled signer. Each subsequent certificate
+     * must be its predecessor's issuer, without duplicates ([RFC 9360 §2](https://www.rfc-editor.org/rfc/rfc9360.html#section-2)).
+     * Check the COSE signature and any required signer status separately.
      */
     fun mdocRicalSignerCertificateUtil(
         acceptedCertificatePolicyOids: Collection<String>,
@@ -21,6 +25,7 @@ object MdocX509CertificateUtil {
     ): X509CertificateUtil =
         X509CertificateUtil {
             addValidators(
+                X509CertificateChainInOrderValidator(),
                 X509CertificateValidityValidator(allowValidityInFuture = false, clock = clock),
                 object : X509CertificateValidator {
                     override val id: String = IsoMdocRicalSignerX509CertificateProfile.ID

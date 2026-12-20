@@ -5,4 +5,4 @@ Optional integration for the mobile wallet identity lifecycle. The base SDK does
 Register `BlockStoreIdentityRecovery(context, namespace)` in `SigningIdentityConfiguration.recoveryProviders`. The default mode requires OS end-to-end encryption availability before cloud submission; `DeviceTransfer` disables cloud backup.
 
 Local OS acceptance does not prove cloud delivery or availability on another device.
-See the [identity recovery guide](../waltid-openid4vc-wallet-mobile/docs/identity-recovery.md) for configuration, security boundaries and the replaceable provider contract.
+See [Backup and Recovery](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery) for registration, protection, receipts and retry decisions.

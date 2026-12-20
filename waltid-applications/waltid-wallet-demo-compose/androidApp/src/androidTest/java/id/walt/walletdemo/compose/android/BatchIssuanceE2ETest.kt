@@ -27,12 +27,16 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 @EnterpriseMobileTest
 class BatchIssuanceE2ETest {
+    @org.junit.After
+    fun clearTestIssuer() { testIssuerOrigin = null }
+
     @Test
     fun explicitCopiesSurviveActivityRelaunch() = runBlocking {
         val fixtureUrl = requireNotNull(InstrumentationRegistry.getArguments()
             .getString("enterprise_fixture_base_url")?.takeIf { it.isNotBlank() }) {
             "Run enterpriseAndroidMobileIntegrationTest or supply enterprise_fixture_base_url"
         }
+        useEnterpriseTestIssuer()
         val fixture = EnterpriseMobileFixtureClient(fixtureUrl)
         val scenario = fixture.scenarios().first { it.id == "enterprise-mdl" }
         val offer = fixture.createOffer(scenario, EnterpriseMobilePlatform.ANDROID)
@@ -71,4 +75,9 @@ class BatchIssuanceE2ETest {
         check(directory.isDirectory || directory.mkdirs())
         assertTrue("Screenshot capture failed", device.takeScreenshot(File(directory, "$name.png")))
     }
+}
+
+internal fun useEnterpriseTestIssuer() {
+    val port = InstrumentationRegistry.getArguments().getString("enterprise_issuance_ports")?.toInt() ?: 33334
+    testIssuerOrigin = "http://127.0.0.1:$port"
 }
