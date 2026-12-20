@@ -2,12 +2,12 @@ package id.walt.wallet2.mobile.test
 
 import id.walt.wallet2.mobile.identity.SigningIdentityKeyStorage
 import id.walt.wallet2.mobile.identity.SigningIdentity
-import id.walt.wallet2.persistence.encryption.IosDatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.keys.IosPlatformKeyProvider
 import id.walt.wallet2.persistence.stores.DriverFactory
 import id.walt.wallet2.recovery.keychain.KeychainIdentityRecovery
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import platform.Foundation.NSBundle
 import platform.Foundation.NSProcessInfo
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -18,10 +18,11 @@ import id.walt.wallet2.mobile.identity.RecoveryReceipt
 
 /** Requires an entitled application host; never treats unavailable Keychain service as a pass. */
 class KeychainRecoveryWorkflowTest {
+    private val accessGroup = requireNotNull(NSBundle.mainBundle.bundleIdentifier) // Simulator host entitlement.
     @Test fun exchangesRecordsWithTheSwiftAdapter() = runTest {
         val args = NSProcessInfo.processInfo.arguments.filterIsInstance<String>()
         fun argument(name: String) = args.single { it.startsWith("--$name=") }.substringAfter('=')
-        val provider = KeychainIdentityRecovery(argument("interopNamespace"))
+        val provider = KeychainIdentityRecovery(argument("interopNamespace"), accessGroup)
         val fromKotlin = "synthetic-parity-fixture:kotlin".encodeToByteArray()
         val fromSwift = "synthetic-parity-fixture:swift".encodeToByteArray()
         if (argument("interopPhase") == "write") {
@@ -44,10 +45,10 @@ class KeychainRecoveryWorkflowTest {
         fun argument(name: String) = args.single { it.startsWith("--$name=") }.substringAfter('=')
         val runId = argument("recoveryRun")
         require(runId.matches(Regex("[a-f0-9-]{36}")))
-        val provider = KeychainIdentityRecovery("wal749-$runId")
+        val provider = KeychainIdentityRecovery("wal749-$runId", accessGroup)
         val drivers = DriverFactory()
         val workflow = RecoveryWorkflow(provider) {
-            RecoveryTestWallet.open(runId, provider, IosDatabaseEncryptionKeyProvider(), IosPlatformKeyProvider(),
+            RecoveryTestWallet.open(runId, provider, drivers.managedKeyProvider(), IosPlatformKeyProvider(),
                 drivers::createEncryptedDriver, drivers::deleteDatabase)
         }
         fun expected() = Json.decodeFromString<SigningIdentity>(Base64.decode(argument("recoveryExpected")).decodeToString())

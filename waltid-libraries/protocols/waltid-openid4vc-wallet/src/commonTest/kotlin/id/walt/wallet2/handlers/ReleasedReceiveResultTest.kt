@@ -68,7 +68,7 @@ class ReleasedReceiveResultTest {
                 WalletIssuanceHandler.receiveCredential(wallet, ReceiveCredentialFromPreviewRequest(preview.previewHandle), httpClient = http)
             }
             AUTHORIZED -> WalletIssuanceHandler.receiveCredentialAuthCode(wallet,
-                ReceiveAuthorizedCredentialRequest(code = "code", credentialIssuer = BATCH_TEST_ISSUER,
+                ReceiveAuthorizedCredentialRequest(code = "code", codeVerifier = wallet.launchVerifier(http), credentialIssuer = BATCH_TEST_ISSUER,
                     credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential"), credentialConfigurationId = "identity"), httpClient = http)
         }
     }

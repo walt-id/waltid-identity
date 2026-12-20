@@ -16,6 +16,7 @@ import id.walt.openid4vci.proofs.CredentialProofVerifier
 import id.walt.openid4vci.proofs.DefaultCredentialProofVerifier
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.PARRepository
+import id.walt.openid4vci.resolvers.RegisteredRedirectUriResolver
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
 import id.walt.openid4vci.requests.credential.encryption.CredentialRequestDecryptor
@@ -96,7 +97,25 @@ data class PushedAuthorizationConfig(
     val lifetimeSeconds: Int = 90,
     /** Evaluated for each authorization request, including providers shared by multiple issuers. */
     val enforcePushedAuthorizationRequests: suspend () -> Boolean = { false },
+    /** Optional issuer-managed callbacks for PAR errors. Unregistered callbacks always fail locally. */
+    val registeredRedirectUriResolver: RegisteredRedirectUriResolver?,
 ) {
+    // Keep the published signatures and trailing lambdas bound to the enforcement policy.
+    constructor(
+        repository: PARRepository,
+        requestUriPrefix: String = PushedAuthorizationResponse.DEFAULT_REQUEST_URI_PREFIX,
+        lifetimeSeconds: Int = 90,
+        enforcePushedAuthorizationRequests: suspend () -> Boolean = { false },
+    ) : this(repository, requestUriPrefix, lifetimeSeconds, enforcePushedAuthorizationRequests, null)
+
+    fun copy(
+        repository: PARRepository = this.repository,
+        requestUriPrefix: String = this.requestUriPrefix,
+        lifetimeSeconds: Int = this.lifetimeSeconds,
+        enforcePushedAuthorizationRequests: suspend () -> Boolean = this.enforcePushedAuthorizationRequests,
+    ): PushedAuthorizationConfig =
+        copy(repository, requestUriPrefix, lifetimeSeconds, enforcePushedAuthorizationRequests, registeredRedirectUriResolver)
+
     init {
         require(requestUriPrefix.isNotBlank()) { "PAR requestUriPrefix must not be blank" }
         require(lifetimeSeconds > 0) { "PAR lifetimeSeconds must be positive" }

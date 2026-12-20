@@ -22,10 +22,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
 
-/** Independently configured issuer key, never learned from a credential header or its type metadata. */
+/**
+ * Independently configured payment issuer. Obtain its public key through a trusted channel.
+ *
+ * @constructor Pin the issuer identifier, verification key and allowed signature algorithm.
+ */
 class PaymentCredentialIssuer(
+    /** Expected credential issuer identifier. */
     val issuer: String,
+    /** Trusted public verification JWK encoded as JSON. Never supply private material. */
     val publicJwkJson: String,
+    /** Permitted credential signature algorithm for this key. */
     val algorithm: JwsAlgorithm = JwsAlgorithm.ES256,
 ) {
     init {
@@ -45,6 +52,7 @@ class PaymentConsentResolver internal constructor(
     trustedIssuers: List<PaymentCredentialIssuer>,
     private val metadataFetcher: WebDataFetcher,
 ) {
+    /** Configure trusted issuers before resolving payments. An optional HTTP client remains caller-owned. Restrict its destinations and disable logging and persistent response caching. */
     constructor(trustedIssuers: List<PaymentCredentialIssuer>, httpClient: HttpClient? = null) : this(
         trustedIssuers,
         httpClient?.let { WebDataFetcher.wrapping(it, WebDataFetcherId.WALLET2_PAYMENT_METADATA.name) }
@@ -53,6 +61,11 @@ class PaymentConsentResolver internal constructor(
     private val trustedIssuers = trustedIssuers.toList()
     private val runtime = CryptoRuntime(listOf(CryptographySoftwareKeyProvider()))
 
+    /**
+     * Authenticate the selected SD-JWT, validate the payment payload and resolve one localized display. This can contact issuer metadata endpoints. Render the result for an explicit holder decision.
+     *
+     * @throws PaymentConsentException when trust, payment validation, metadata or translation fails.
+     */
     suspend fun resolve(
         credential: SdJwtCredential,
         payload: JsonObject,

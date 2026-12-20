@@ -44,7 +44,7 @@ public struct IdentityDocumentNamespace: Sendable {
 
     /// Wallet configuration for a process that must share state with its counterpart.
     ///
-    /// - Parameter walletID: Wallet identifier. Has no default: it decides which `wallet_<id>`
+    /// - Parameter walletID: Wallet identifier. Has no default: it decides which `wallet-<id>`
     ///   database is opened, so a default would let the extension silently open a different one than
     ///   the host.
     public func walletConfiguration(walletID: String) throws -> WalletConfiguration {
@@ -56,7 +56,8 @@ public struct IdentityDocumentNamespace: Sendable {
             crossProcessAccess: WalletCrossProcessAccess(
                 appGroupIdentifier: appGroupIdentifier,
                 keychainAccessGroup: keychainAccessGroup
-            )
+            ),
+            annexCReaderPolicy: .allowUntrusted()
         )
     }
 
@@ -111,13 +112,11 @@ public enum IdentityDocumentSupportFailure: LocalizedError, Equatable {
     case missingDesiredRegistrations(String)
     /// Desired registrations exist but could not be decoded, so nothing may be concluded from them.
     case unreadableDesiredRegistrations(String)
-    /// Apple offered alternative document request sets, which this demo does not choose between.
-    case alternativeRequestSetsUnsupported
-    /// Apple's parsed request contained no documents.
-    case emptyRequest
+    /// No eligible documents remain in this provider, or its active projection changed.
+    case documentsChanged
     /// The encrypted Annex C response was not encoded as this provider expects.
     case invalidResponseEncoding
-    /// The user has not chosen a credential for every requested document.
+    /// The user has not chosen a credential for each required document.
     case missingCredentialSelection
     /// IdentityDocumentServices did not assert a requesting website origin.
     case missingVerifiedOrigin
@@ -130,14 +129,12 @@ public enum IdentityDocumentSupportFailure: LocalizedError, Equatable {
             return "No wallet has published its documents into \(group) yet; open the app first"
         case .unreadableDesiredRegistrations(let reason):
             return "The shared document registration state could not be read: \(reason)"
-        case .alternativeRequestSetsUnsupported:
-            return "Alternative document request sets are not supported"
-        case .emptyRequest:
-            return "The request does not contain any documents"
+        case .documentsChanged:
+            return "The active wallet or available documents changed. Open the wallet and start a new request."
         case .invalidResponseEncoding:
             return "The encrypted response could not be encoded"
         case .missingCredentialSelection:
-            return "Choose one credential for every requested document"
+            return "Choose one credential for each required document"
         case .missingVerifiedOrigin:
             return "IdentityDocumentServices did not assert a website origin"
         }

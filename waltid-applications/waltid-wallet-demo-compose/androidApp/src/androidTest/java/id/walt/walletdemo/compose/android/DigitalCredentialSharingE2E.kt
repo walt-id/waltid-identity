@@ -16,8 +16,19 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import id.walt.cose.toCoseKey
+import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.EcCurve
+import id.walt.crypto2.keys.Key
+import id.walt.crypto2.keys.KeyId
+import id.walt.crypto2.keys.KeySpec
+import id.walt.crypto2.keys.KeyUsage
+import id.walt.crypto2.keys.toPublicJwk
+import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
+import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.iso18013.annexc.AnnexCRequest
 import id.walt.mobile.test.backend.DemoTestBackend
-import id.walt.wallet2.mobile.MobileWallet
+import id.walt.wallet2.mobile.Wallet
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.clickByTag
@@ -34,9 +45,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,7 +62,7 @@ import org.junit.Before
 /** Shared Credential Manager transport, diagnostics and proof assertions for device E2Es. */
 @OptIn(ExperimentalDigitalCredentialApi::class)
 internal abstract class DigitalCredentialSharingE2E {
-    protected abstract val wallet: MobileWallet
+    protected abstract val wallet: Wallet
     protected abstract val issuedCredentialIds: Set<String>
 
     private val activeRequests = mutableListOf<DigitalCredentialRequestHandle>()
@@ -83,6 +97,32 @@ internal abstract class DigitalCredentialSharingE2E {
 
     /** A device fixture; the wallet itself is provisioned once for the whole test class. */
     protected class Fixture(val context: Context, val device: UiDevice)
+
+    /** The reader's recipient key. Annex C fixes the suite at DHKEM(P-256)/HKDF-SHA256/AES-128-GCM. */
+    protected suspend fun annexCReaderKey(): Key =
+        CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(
+                id = KeyId("annex-c-e2e-reader"),
+                spec = KeySpec.Ec(EcCurve.P256),
+                usages = setOf(KeyUsage.KEY_AGREEMENT),
+            )
+        )
+
+    protected suspend fun Key.publicCoseKey() =
+        requireNotNull(capabilities.publicKeyExporter) { "Reader recipient key does not export its public key" }
+            .exportPublicKey().toPublicJwk(spec).toCoseKey()
+
+    /** One `requests[]` entry as Credential Manager routes it, by `protocol`. */
+    protected fun annexCRequestEntry(request: AnnexCRequest): JsonObject = buildJsonObject {
+        put("protocol", JsonPrimitive("org-iso-mdoc"))
+        put(
+            "data",
+            buildJsonObject {
+                put("deviceRequest", JsonPrimitive(request.deviceRequestB64))
+                put("encryptionInfo", JsonPrimitive(request.encryptionInfoB64))
+            },
+        )
+    }
 
     protected fun fixture(): Fixture {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -121,54 +161,6 @@ internal abstract class DigitalCredentialSharingE2E {
         }
     }
 
-    /** Selects a Credential Manager candidate and requires completion without a wallet review. */
-    protected suspend fun Fixture.shareWithoutWalletReview(
-        request: DigitalCredentialRequestHandle,
-        candidateText: String,
-    ): DigitalCredential {
-        val response = completeWithoutWalletReview(request, candidateText).getOrThrow()
-        return requireNotNull(response.credential as? DigitalCredential) {
-            "Caller did not receive a digital credential: ${response.credential}"
-        }
-    }
-
-    /** Also returns submission failures so native authorization can be checked without an app review. */
-    protected suspend fun Fixture.completeWithoutWalletReview(
-        request: DigitalCredentialRequestHandle,
-        candidateText: String,
-        expectedProviderFailure: String? = null,
-        onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
-    ): Result<GetCredentialResponse> {
-        val deadline = System.currentTimeMillis() + CREDENTIAL_OPERATION_TIMEOUT
-        val picker = Picker(device, candidateText, onCredentialManagerPrompt)
-        var failureDismissed = false
-
-        while (!request.isComplete && System.currentTimeMillis() < deadline) {
-            assertFalse("Wallet review appeared while preview was disabled", walletReviewVisible())
-            if (expectedProviderFailure != null && !failureDismissed &&
-                device.hasObject(By.pkg(context.packageName).text("Unable to share"))
-            ) {
-                dismissProviderFailure(request, expectedProviderFailure)
-                failureDismissed = true
-            } else {
-                picker.advance()
-            }
-            delay(CLEANUP_POLL_MILLIS)
-        }
-
-        if (!request.isComplete) {
-            fail(
-                "Credential Manager did not complete without a wallet review.\n" +
-                    pickerDiagnostic(request, candidateText, picker.candidateSelected),
-            )
-        }
-        assertFalse("Wallet review appeared while preview was disabled", walletReviewVisible())
-        assertEquals("Provider failure must remain visible until dismissed", expectedProviderFailure != null, failureDismissed)
-
-        picker.assertPromptChecked()
-        return request.await()
-    }
-
     protected fun Fixture.dismissProviderFailure(request: DigitalCredentialRequestHandle, expectedMessage: String) {
         assertTrue("Provider failure was not displayed",
             device.wait(Until.hasObject(By.pkg(context.packageName).text("Unable to share")), UI_ELEMENT_TIMEOUT))
@@ -186,34 +178,43 @@ internal abstract class DigitalCredentialSharingE2E {
         candidateText: String,
         onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
     ) {
+        chooseFromPicker(request, candidateText, onCredentialManagerPrompt) { walletReviewVisible() }
+    }
+
+    protected fun Fixture.chooseFromPicker(
+        request: DigitalCredentialRequestHandle,
+        candidateText: String,
+        onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
+        finished: () -> Boolean,
+    ) {
         val deadline = SystemClock.elapsedRealtime() + UI_ELEMENT_TIMEOUT
         val picker = Picker(device, candidateText, onCredentialManagerPrompt)
 
-        while (true) {
-            if (walletReviewVisible()) {
-                picker.assertPromptChecked()
-                return
-            }
-            if (SystemClock.elapsedRealtime() >= deadline) break
-            if (providerFailureVisible()) {
-                fail("Wallet provider rejected the request before review.\n" +
-                    pickerDiagnostic(request, candidateText, picker.candidateSelected))
-            }
-            if (request.isComplete) {
+        // The last picker interaction can span the deadline. Check the resulting screen first.
+        while (!finished()) {
+            val rejected = providerFailureVisible()
+            if (rejected || request.isComplete) {
+                // Both rejection and direct completion can be the expected outcome without a review.
+                if (finished()) break
+                if (rejected) {
+                    fail("Wallet provider rejected the request before the expected outcome.\n" +
+                        pickerDiagnostic(request, candidateText, picker.candidateSelected))
+                }
                 fail(
-                    "Credential Manager completed the request before wallet provider review opened: " +
+                    "Credential Manager completed the request before the expected outcome: " +
                         request.completedResultDescription(),
                 )
             }
-
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                fail(
+                    "Credential Manager did not reach the expected outcome.\n" +
+                        pickerDiagnostic(request, candidateText, picker.candidateSelected),
+                )
+            }
             picker.advance()
             Thread.sleep(CLEANUP_POLL_MILLIS)
         }
-
-        fail(
-            "Credential Manager did not open wallet provider review.\n" +
-                pickerDiagnostic(request, candidateText, picker.candidateSelected),
-        )
+        picker.assertPromptChecked()
     }
 
     protected suspend fun Fixture.awaitCancellationOutcome(

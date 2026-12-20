@@ -3,6 +3,7 @@ package id.walt.trust.service
 import id.walt.trust.fetcher.SourceFetcher
 import id.walt.trust.fetcher.SourceFormat
 import id.walt.trust.model.*
+import id.walt.trust.parser.TrustListXml
 import id.walt.trust.parser.lote.LoteJsonParser
 import id.walt.trust.parser.lote.LoteXmlParseConfig
 import id.walt.trust.parser.lote.LoteXmlParser
@@ -364,7 +365,7 @@ class DefaultTrustRegistryService(
         content: String,
         sourceUrl: String?,
         options: SourceLoadOptions
-    ): RefreshResult = loadSourceFromContentInternal(sourceId, content, sourceUrl, options)
+    ): RefreshResult = loadSourceFromContentInternal(sourceId, content, options, sourceUrl = sourceUrl)
 
     override suspend fun loadSourceFromUrl(
         sourceId: String,
@@ -382,16 +383,7 @@ class DefaultTrustRegistryService(
             )
         }
 
-        val sourceFamily = runCatching { detectSourceFamily(fetchResult.content) }.getOrElse { error ->
-            return RefreshResult(
-                sourceId = sourceId,
-                success = false,
-                error = error.message ?: "Unknown source format",
-                errorCode = SourceLoadErrorCode.UNKNOWN_FORMAT
-            )
-        }
-        registerSource(sourceId, url, sourceFamily, options)
-        return loadSourceFromContentInternal(sourceId, fetchResult.content, url, options)
+        return loadSourceFromContentInternal(sourceId, fetchResult.content, options, refreshUrl = url)
     }
 
     @Deprecated("Use the SourceLoadOptions overload with an explicit acceptance policy")
@@ -402,7 +394,7 @@ class DefaultTrustRegistryService(
         validateSignature: Boolean,
         trustedSignerCertificates: List<String>
     ): RefreshResult {
-        return loadSourceFromContentInternal(
+        return loadSourceFromContent(
             sourceId,
             content,
             sourceUrl,
@@ -427,15 +419,17 @@ class DefaultTrustRegistryService(
     private suspend fun loadSourceFromContentInternal(
         sourceId: String,
         content: String,
-        sourceUrl: String?,
-        options: SourceLoadOptions
+        options: SourceLoadOptions,
+        refreshUrl: String? = null,
+        sourceUrl: String? = refreshUrl
     ): RefreshResult {
-        val signedEnvelope = CompactJwsValidator.isCompactJws(content)
+        val document = content.removePrefix("\uFEFF")
+        val signedEnvelope = CompactJwsValidator.isCompactJws(document)
         val verifySignatures = options.acceptancePolicy != SourceAcceptancePolicy.ALLOW_UNVERIFIED
         val envelope = try {
             when {
                 !signedEnvelope -> SourceEnvelope(
-                    content,
+                    document,
                     SourceAssurance(
                         signatureStatus = SignatureStatus.NOT_PRESENT,
                         signerTrust = SignerTrust.NOT_APPLICABLE,
@@ -447,7 +441,7 @@ class DefaultTrustRegistryService(
                     val requireTrustedSigner =
                         options.acceptancePolicy == SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                     val validation = CompactJwsValidator.validate(
-                        content,
+                        document,
                         options.trustedSignerCertificates,
                         requireTrustedSigner = requireTrustedSigner
                     )
@@ -471,7 +465,7 @@ class DefaultTrustRegistryService(
                     )
                 }
                 else -> SourceEnvelope(
-                    content = CompactJwsValidator.decodePayloadWithoutValidation(content),
+                    content = CompactJwsValidator.decodePayloadWithoutValidation(document),
                     assurance = SourceAssurance(
                         signatureStatus = SignatureStatus.NOT_CHECKED,
                         signerTrust = SignerTrust.NOT_EVALUATED,
@@ -502,10 +496,10 @@ class DefaultTrustRegistryService(
         return try {
             val sourceContent = envelope.content
             val format = SourceFetcher.detectFormat(null, sourceContent)
+            val xml = if (!signedEnvelope && format == SourceFormat.XML) TrustListXml(sourceContent) else null
 
             val parsed = when {
-                // Detect if it's TSL (TrustServiceStatusList) or LoTE
-                sourceContent.contains("TrustServiceStatusList") || sourceContent.contains("TrustServiceProviderList") -> {
+                xml?.root?.localName == "TrustServiceStatusList" -> {
                     log.info { "Parsing TSL XML for source: $sourceId (policy=${options.acceptancePolicy})" }
                     val requireTrustedSigner = options.acceptancePolicy == SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                     val config = id.walt.trust.parser.tsl.TslParseConfig(
@@ -520,18 +514,15 @@ class DefaultTrustRegistryService(
                             SourceAcceptancePolicy.REQUIRE_VALID_SIGNATURE
                         )
                     )
-                    val result = TslXmlParser.parse(sourceContent, sourceId, sourceUrl, config)
+                    val result = TslXmlParser.parse(xml, sourceId, sourceUrl, config)
                     ParsedContent(result.source, result.entities, result.services, result.identities)
                 }
 
-                (sourceContent.contains("ListOfTrustedEntities") || sourceContent.contains("TrustedEntity")) && format == SourceFormat.XML -> {
+                xml?.root?.localName == "ListOfTrustedEntities" -> {
                     log.info { "Parsing LoTE XML for source: $sourceId" }
-                    require(LoteXmlParser.isNormative(sourceContent)) {
-                        "Expected the ETSI TS 119 602 Annex A.2.1 XML binding"
-                    }
                     val requireTrustedSigner = options.acceptancePolicy == SourceAcceptancePolicy.REQUIRE_AUTHENTICATED
                     val result = LoteXmlParser.parse(
-                        sourceContent, sourceId, sourceUrl,
+                        xml, sourceId, sourceUrl,
                         LoteXmlParseConfig(
                             validateSignature = verifySignatures,
                             signatureConfig = SignatureValidationConfig(
@@ -563,7 +554,7 @@ class DefaultTrustRegistryService(
                     return RefreshResult(
                         sourceId,
                         success = false,
-                        error = "Unknown source format",
+                        error = "Unknown trust-list format; expected ETSI TS 119 612 XML, ETSI TS 119 602 JSON/XML, or compact JWS LoTE JSON",
                         errorCode = SourceLoadErrorCode.UNKNOWN_FORMAT
                     )
                 }
@@ -606,6 +597,10 @@ class DefaultTrustRegistryService(
                     )
                 }
             )
+
+            if (refreshUrl != null) {
+                registerSource(sourceId, refreshUrl, parsed.source.sourceFamily, options)
+            }
 
             log.info { "Loaded source $sourceId: ${parsed.entities.size} entities, ${parsed.services.size} services, ${parsed.identities.size} identities" }
 
@@ -902,17 +897,6 @@ class DefaultTrustRegistryService(
         )
 
         private fun now(): Instant = Clock.System.now()
-    }
-
-    private fun detectSourceFamily(content: String): SourceFamily {
-        return when {
-            content.contains("TrustServiceStatusList") || content.contains("TrustServiceProviderList") -> SourceFamily.TSL
-            content.contains("ListOfTrustedEntities") || content.contains("TrustedEntity") -> SourceFamily.LOTE
-            content.trimStart().startsWith("{") || content.trimStart().startsWith("[") -> SourceFamily.LOTE
-            else -> throw IllegalArgumentException(
-                "Unknown trust-list format; expected ETSI TS 119 612 XML or ETSI TS 119 602 JSON/XML"
-            )
-        }
     }
 
     private fun parseCertificate(

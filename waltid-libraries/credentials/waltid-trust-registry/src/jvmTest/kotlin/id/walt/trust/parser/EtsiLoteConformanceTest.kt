@@ -1,6 +1,8 @@
 package id.walt.trust.parser
 
 import id.walt.trust.model.TrustedEntityType
+import id.walt.trust.parser.LoteFixtures.normativeJson
+import id.walt.trust.parser.LoteFixtures.normativeXml
 import id.walt.trust.parser.lote.LoteJsonParser
 import id.walt.trust.parser.lote.LoteXmlParseConfig
 import id.walt.trust.parser.lote.LoteXmlParser
@@ -57,8 +59,10 @@ class EtsiLoteConformanceTest {
         }
         assertTrue(failure.message.orEmpty().contains("validation failed"))
     }
+}
 
-    private fun normativeJson(): String = """
+internal object LoteFixtures {
+    fun normativeJson(): String = """
         {
           "LoTE": {
             "ListAndSchemeInformation": {
@@ -101,7 +105,7 @@ class EtsiLoteConformanceTest {
         }
     """.trimIndent()
 
-    private fun normativeXml(): String = """
+    fun normativeXml(): String = """
         <?xml version="1.0" encoding="UTF-8"?>
         <ListOfTrustedEntities xmlns="http://uri.etsi.org/019602/v1#"
           xmlns:ds="http://www.w3.org/2000/09/xmldsig#" LOTETag="urn:example:lote">

@@ -36,7 +36,7 @@ runs:
         "$RUNNER_TEMP/wallet-visual-python/bin/pip" install -r waltid-identity/waltid-applications/waltid-wallet-demo-test-fixtures/visual/requirements.txt
         echo "$RUNNER_TEMP/wallet-visual-python/bin" >> "$GITHUB_PATH"
         if [[ "$RENDERER" != android ]]; then
-          simulator=$(xcrun simctl create 'Wallet visual comparison' com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+          simulator=$(xcrun simctl create 'Wallet visual comparison' com.apple.CoreSimulator.SimDeviceType.iPhone-17 "${IOS_SIMULATOR_RUNTIME:?Missing pinned iOS runtime}")
           echo "simulator=$simulator" >> "$GITHUB_OUTPUT"
         fi
         if [[ "$RENDERER" == swiftui ]]; then
