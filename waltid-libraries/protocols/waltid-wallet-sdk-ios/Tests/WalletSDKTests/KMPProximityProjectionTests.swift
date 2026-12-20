@@ -5,6 +5,22 @@ import XCTest
 
 #if WALLET_SDK_BRIDGE_FIXTURES
 final class KMPProximitySessionBridgeTests: XCTestCase {
+    func testSwiftRejectionSurvivesKotlinCallbackAndRetainsValidReasons() async throws {
+        struct Reject: WalletSDK.ProximityApplicationProfile {
+            let id = "test-v1"
+            let reason: String
+            func evaluate(_ input: WalletSDK.ProximityApplicationProfileInput) async throws -> WalletSDK.ProximityApplicationProfileResult {
+                .rejected(reason: reason)
+            }
+        }
+        let core = WalletCore.ProximityBridgeTestSession()
+        for reason in ["", "  \n", "\u{1c}", "Outside this profile"] {
+            let configuration = try WalletSDK.ProximityConfiguration(applicationProfiles: [Reject(reason: reason)])
+            let rejection = try await core.rejection(configuration: configuration.toKMPConfiguration())
+            XCTAssertEqual(rejection, reason == "Outside this profile" ? reason : "The application profile rejected this request.")
+        }
+    }
+
     func testRealBridgeStreamsReviewAndForwardsEverySelectedField() async throws {
         let fields = ["given_name", "family_name"]
         let core = WalletCore.ProximityBridgeTestSession()
@@ -37,6 +53,8 @@ final class KMPProximitySessionBridgeTests: XCTestCase {
         XCTAssertEqual(exchanges, 1)
         XCTAssertFalse(declined)
         let actualReceipt = try XCTUnwrap(receipt)
+        XCTAssertEqual(try session.delivery.receipts, [actualReceipt])
+        XCTAssertNil(try session.delivery.unconfirmedExchange)
         XCTAssertEqual(actualReceipt.review, projected)
         XCTAssertEqual(actualReceipt.submission.documents[0].disclosedElements, selected)
         XCTAssertEqual(actualReceipt.approvalTiming, .duringConnection)
@@ -75,6 +93,28 @@ final class KMPProximitySessionBridgeTests: XCTestCase {
 #endif
 
 final class KMPProximityProjectionTests: XCTestCase {
+    func testReaderProjectionKeepsScopeAndAuthoritySeparateFromIdentity() throws {
+        func statement(_ index: Int32, trusted: Bool) throws -> WalletSDK.ProximityReaderAuthentication {
+            let trust = WalletCore.ProximityReaderTrustDecision(
+                state: trusted ? .trusted : .validButUntrusted, certificatePath: .valid,
+                revocation: .notChecked, rical: .matched, displayName: "Same name",
+                reason: nil, authorityName: "Shared authority"
+            )
+            return try WalletCore.ProximityReaderAuthentication(
+                scope: WalletCore.ProximityReaderAuthenticationScopeWholeRequest.shared,
+                outcome: WalletCore.ProximityReaderAuthenticationOutcomeValid(trust: trust),
+                authenticationIndex: index, readerIndex: KotlinInt(int: index)
+            ).toSwiftAuthentication()
+        }
+        let trusted = try statement(0, trusted: true)
+        let untrusted = try statement(1, trusted: false)
+        XCTAssertEqual(trusted.scope, .wholeRequest)
+        XCTAssertEqual(trusted.displayName, "Same name")
+        XCTAssertNil(untrusted.displayName)
+        XCTAssertEqual([trusted.authorityName, untrusted.authorityName], ["Shared authority", "Shared authority"])
+        XCTAssertEqual([trusted.readerIndex, untrusted.readerIndex], [0, 1])
+    }
+
     func testUnsatisfiedRequestProjectionPreservesDocumentIndicesNamespacesAndRetention() throws {
         let summary = WalletCore.ProximityUnsatisfiedRequest(documents: [
             WalletCore.ProximityUnsatisfiedDocument(requestIndex: 0, docType: "photo.id", requestedElements: [

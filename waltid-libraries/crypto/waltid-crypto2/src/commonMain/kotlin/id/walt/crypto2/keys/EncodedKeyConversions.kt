@@ -14,6 +14,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
+/**
+ * Returns a public JWK. For an existing JWK, review the retained fields described by
+ * [EncodedKey.Jwk.publicOnly] before sharing it. Supply the matching [spec]. Conversions that need
+ * cryptographic operations use [provider] and can fail for unsupported formats or key types. An existing
+ * encoding can be reused without full key validation.
+ */
 suspend fun EncodedKey.toPublicJwk(
     spec: KeySpec,
     provider: CryptographyProvider = CryptographyProvider.Default,
@@ -30,6 +36,12 @@ suspend fun EncodedKey.toPublicJwk(
     return EncodedKey.Jwk(BinaryData(normalizeJwk(encoded)), privateMaterial = false)
 }
 
+/**
+ * Returns secret JWK material. Requires a private JWK or supported PKCS #8 private key. A public key
+ * cannot recover a private key. Supply the matching [spec]. Conversions that need cryptographic
+ * operations use [provider] and can fail for unsupported formats or key types. An existing encoding can
+ * be reused without full key validation.
+ */
 suspend fun EncodedKey.toPrivateJwk(
     spec: KeySpec,
     provider: CryptographyProvider = CryptographyProvider.Default,
@@ -50,6 +62,11 @@ suspend fun EncodedKey.toPrivateJwk(
     return EncodedKey.Jwk(BinaryData(normalizeJwk(encoded)), privateMaterial = true)
 }
 
+/**
+ * Returns the public key in DER SubjectPublicKeyInfo format. Supply the matching [spec]. Conversions
+ * that need cryptographic operations use [provider] and can fail for unsupported formats or key types.
+ * An existing encoding can be reused without full key validation.
+ */
 suspend fun EncodedKey.toSpkiDer(
     spec: KeySpec,
     provider: CryptographyProvider = CryptographyProvider.Default,
@@ -66,6 +83,11 @@ suspend fun EncodedKey.toSpkiDer(
     return EncodedKey.SpkiDer(BinaryData(encoded))
 }
 
+/**
+ * Returns private key material in DER PKCS #8 format. Protect the result as a secret. Supply the
+ * matching [spec]. Conversions that need cryptographic operations use [provider] and can fail for
+ * unsupported formats or key types. An existing encoding can be reused without full key validation.
+ */
 suspend fun EncodedKey.toPkcs8Der(
     spec: KeySpec,
     provider: CryptographyProvider = CryptographyProvider.Default,
@@ -83,6 +105,11 @@ suspend fun EncodedKey.toPkcs8Der(
     return EncodedKey.Pkcs8Der(BinaryData(encoded))
 }
 
+/**
+ * Removes recognized private and symmetric JWK parameters and marks the result public. Other members can
+ * still contain identifying or sensitive values. Check them before sharing. This operation does not
+ * establish that the remaining object is a usable public key.
+ */
 fun EncodedKey.Jwk.publicOnly(): EncodedKey.Jwk {
     val privateNames = setOf("d", "p", "q", "dp", "dq", "qi", "oth", "k")
     val public = Json.parseToJsonElement(data.toByteArray().decodeToString()).jsonObject - privateNames

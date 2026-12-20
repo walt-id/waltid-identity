@@ -11,6 +11,7 @@ sealed interface WalletDemoOfferCreateUiState {
         val title: String = "Accept digital credential?",
         val submitting: Boolean = false,
         val errorMessage: String? = null,
+        val requestingOrigin: String? = null,
     ) : WalletDemoOfferCreateUiState
 
     /**

@@ -24,7 +24,11 @@ sealed interface ResolvedCredentialIssuerMetadata {
     ) : ResolvedCredentialIssuerMetadata
 }
 
-/** Stable provenance of the signer trusted by the embedding wallet. */
+/**
+ * Signer the embedding wallet trusts for the expected credential issuer.
+ *
+ * @constructor Report the verified algorithm, key identifier when available and independently established authority.
+ */
 @Serializable
 data class MetadataSigner(
     /** Identifier of the trusted verification key, as reported by the trust resolver. */

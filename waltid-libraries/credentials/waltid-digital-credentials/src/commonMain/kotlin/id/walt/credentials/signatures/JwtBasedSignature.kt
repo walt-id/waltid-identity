@@ -7,7 +7,9 @@ import id.walt.credentials.keyresolver.ResolvedJwtVerificationKey
 import id.walt.crypto.keys.Key
 import kotlinx.serialization.json.JsonObject
 
+/** Header and candidate key lookup shared by compact JWT and SD-JWT credential signatures. */
 interface JwtBasedSignature {
+    /** Decoded protected header, when available. Treat its algorithm, identifiers and keys as unverified input. */
     val jwtHeader: JsonObject?
 
     /**
@@ -17,6 +19,11 @@ interface JwtBasedSignature {
     suspend fun getJwtBasedIssuer(credentialData: JsonObject): Key? =
         JwtKeyResolver.resolveFromJwt(jwtHeader, credentialData)
 
+    /**
+     * Resolve a candidate key from [credentialData] and [jwtHeader]. By default DID lookup requires
+     * an assertion method. Resolution may contact remote services and can return null or throw.
+     * Check the selected source and issuer authority independently, then verify the signed bytes.
+     */
     suspend fun getCrypto2JwtBasedIssuer(
         credentialData: JsonObject,
         resolver: Crypto2JwtKeyResolver = Crypto2JwtKeyResolver(

@@ -1,10 +1,37 @@
+/* Remote presentation consent */
+"Intends to keep" = "Intends to keep";
+"Does not intend to keep" = "Does not intend to keep";
+"Not specified" = "Not specified";
+"Retention details" = "Retention details";
+"Retention not specified" = "Retention not specified";
+"Verifier retention: %@" = "Verifier retention: %@";
+"Includes fields the verifier intends to keep" = "Includes fields the verifier intends to keep";
+"Reply destination" = "Reply destination";
+"Reply to %@" = "Reply to %@";
+"Verified website: %@" = "Verified website: %@";
+"Different reply destination" = "Different reply destination";
+"Check reply destination" = "Check reply destination";
+"Reply does not use HTTPS" = "Reply does not use HTTPS";
+"No message-level encryption" = "No message-level encryption";
+"Message encryption unknown" = "Message encryption unknown";
+"Unknown" = "Unknown";
+"Send refusal" = "Send refusal";
+"The verifier may link a refusal to this request. Closing sends no reply." = "The verifier may link a refusal to this request. Closing sends no reply.";
+"The verifier may link the error to this request. Dismissing sends no reply." = "The verifier may link the error to this request. Dismissing sends no reply.";
+"Self-Issued ID Token" = "Self-Issued ID Token";
+"Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations." = "Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations.";
+"Holder DID" = "Holder DID";
+"Signing key ID" = "Signing key ID";
+"Key thumbprint URI" = "Key thumbprint URI";
+"Public signing key (JWK)" = "Public signing key (JWK)";
+
 "Share" = "Share";
-"Reject" = "Reject";
 "Decline" = "Decline";
 "Cancel" = "Cancel";
 "Cancel review" = "Cancel review";
 
 "Technical details" = "Technical details";
+"Namespace" = "Namespace";
 
 "Empty text" = "Empty text";
 
@@ -44,15 +71,11 @@
 "Saved · %d" = "Saved · %d";
 "Pending · %d" = "Pending · %d";
 "Original request" = "Original request";
-"Failed targets: %d" = "Failed targets: %d";
-"Not attempted: %d" = "Not attempted: %d";
-"Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed." = "Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed.";
+"Receiving incomplete" = "Receiving incomplete";
 "Pending credential" = "Pending credential";
 "Allow %lld seconds between checks." = "Allow %lld seconds between checks.";
 "The issuer is preparing your credential." = "The issuer is preparing your credential.";
 "Received. Finish saving it to this wallet." = "Received. Finish saving it to this wallet.";
-"The request is still running or its response was lost. It cannot safely be repeated." = "The request is still running or its response was lost. It cannot safely be repeated.";
-"Saving is in progress or was interrupted. Another operation cannot safely take over." = "Saving is in progress or was interrupted. Another operation cannot safely take over.";
 "Receiving was paused. The wallet will check how to continue." = "Receiving was paused. The wallet will check how to continue.";
 "Check with issuer" = "Check with issuer";
 "Finish saving" = "Finish saving";
@@ -80,7 +103,6 @@
 "Expanded" = "Expanded";
 "Receive" = "Receive";
 "Collapsed" = "Collapsed";
-"Some saved credential details could not be loaded. Refresh status to check your wallet before starting another request." = "Some saved credential details could not be loaded. Refresh status to check your wallet before starting another request.";
 
 "Payee details" = "Payee details";
 "Payment timing" = "Payment timing";
@@ -190,3 +212,36 @@
 "This result is out of date." = "This result is out of date.";
 "This wallet cannot check this status proof." = "This wallet cannot check this status proof.";
 "Loading status…" = "Loading status…";
+"Authorizing credential · %@" = "Authorizing credential · %@";
+"Selected credential" = "Selected credential";
+"%@, card %lld" = "%@, card %lld";
+"Card %lld" = "Card %lld";
+"Query ID" = "Query ID";
+"Wallet credential ID" = "Wallet credential ID";
+"Sign with a fresh biometric check." = "Sign with a fresh biometric check.";
+"Approve with a fresh biometric check. The signature does not report the biometric check." = "Approve with a fresh biometric check. The signature does not report the biometric check.";
+"Signature details" = "Signature details";
+"The wallet labels these terms. The recipient can verify the device signature and the payment details it covers." = "The wallet labels these terms. The recipient can verify the device signature and the payment details it covers.";
+"The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method." = "The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.";
+
+/* Annex C consent */
+"Required document" = "Required document";
+"Optional document" = "Optional document";
+"Reader retention: %@" = "Reader retention: %@";
+"Reader not verified yet" = "Reader not verified yet";
+"The wallet checks any reader signature before sharing." = "The wallet checks any reader signature before sharing.";
+"Request signature verified" = "Request signature verified";
+"Request not authenticated" = "Request not authenticated";
+"Verifier details come from the wallet’s registration." = "Verifier details come from the wallet’s registration.";
+"The requester supplied the verifier details." = "The requester supplied the verifier details.";
+"Failed · %d" = "Failed · %d";
+"Not attempted · %d" = "Not attempted · %d";
+"Ask the issuer for a new offer for the remaining items." = "Ask the issuer for a new offer for the remaining items.";
+"Ask the issuer for a new offer for the failed and unattempted items." = "Ask the issuer for a new offer for the failed and unattempted items.";
+"Details for %d saved credential couldn’t be loaded." = "Details for %d saved credential couldn’t be loaded.";
+"Details for %d saved credentials couldn’t be loaded." = "Details for %d saved credentials couldn’t be loaded.";
+"No confirmed reply. Check with the issuer before requesting again." = "No confirmed reply. Check with the issuer before requesting again.";
+"Saving is unconfirmed. Refresh status." = "Saving is unconfirmed. Refresh status.";
+
+"Pay %@ %@" = "Pay %@ %@";
+"Pay €%@" = "Pay €%@";

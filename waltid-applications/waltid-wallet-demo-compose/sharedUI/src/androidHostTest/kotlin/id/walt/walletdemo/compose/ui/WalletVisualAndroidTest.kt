@@ -90,10 +90,21 @@ class WalletVisualAndroidTest {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h568dp-notnight-mdpi")
     fun nearbyReview() = scenario(fontScale = 1.5f) { nearbyState("review") }
+    @Test fun readerMixed() = scenario { nearbyState("reader.mixed") }
+    @Test fun readerUntrusted() = scenario { nearbyState("reader.untrusted") }
+    @Test fun readerUnsigned() = scenario { nearbyState("reader.unsigned") }
+    @Test fun deliveryPrevious() = scenario { nearbyState("delivery.previous") }
+    @Test fun deliveryUncertain() = scenario { nearbyState("delivery.uncertain") }
+    @Test fun deliveryBoth() = scenario { nearbyState("delivery.both") }
+    @Test fun consentDisclosure() = scenario(sheetHost = true) { consentDisclosure() }
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h568dp-night-mdpi")
+    fun compactVerifierWarning() = scenario(fontScale = 1.5f, sheetHost = true) { consentDisclosure(compact = true) }
     @Test fun nearbyExpired() = scenario { nearbyState("expired") }
     @Test fun nearbyReceipt() = scenario { nearbyState("receipt") }
     @Test fun externalReceiving() = scenario(sheetHost = true) { externalReceiving() }
     @Test fun externalUnavailableCallback() = scenario(sheetHost = true) { externalReceiving(unavailable = true) }
+    @Test fun remoteSharingReview() = scenario(sheetHost = true) { remoteSharingReview() }
     @Test fun providerSharingReview() = scenario(sheetHost = true) { providerSharingReview() }
     @Test fun sharingInformationSelected() = scenario(sheetHost = true) { sharingInformation() }
     @Test fun sharingInformationDates() = scenario(sheetHost = true) { sharingInformation(dates = true) }
@@ -226,7 +237,7 @@ class WalletVisualAndroidTest {
                     android.content.res.Configuration.UI_MODE_NIGHT_YES) "dark" else "light",
                 "locale" to configuration.locales[0].toLanguageTag(), "timezone" to java.util.TimeZone.getDefault().id,
                 "layoutDirection" to direction)
-            root.captureRoboImage("$directory/android-api35-phone-en-light/$id.png",
+            root.captureRoboImage("$directory/android/$id.png",
                 roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(contextData = metadata))
         }, platformTheme = { content ->
             // Android RenderThread ripples do not follow the Compose test clock.
