@@ -10,7 +10,7 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
 import id.walt.crypto.keys.Key
 import id.walt.commons.util.UuidUtils
-import id.walt.crypto.utils.jsonHasDuplicateMembers
+import id.walt.commons.util.jsonHasDuplicateMembers
 import id.walt.commons.util.ShaUtils.calculateSha256Base64Url
 import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.EncodedKey
