@@ -213,7 +213,7 @@ class WalletVisualIosTest {
                     "viewportWidth" to size.width.toDouble(), "viewportHeight" to size.height.toDouble(),
                     "scale" to 1.0, "fontScale" to fontScale.toDouble(), "theme" to if (dark) "dark" else "light",
                     "locale" to "en-US", "timezone" to environment("TZ"), "layoutDirection" to direction)
-                root.captureRoboImage(this, filePath = "compose-ios-phone-en-light/$id.png",
+                root.captureRoboImage(this, filePath = "compose-ios/$id.png",
                     roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(contextData = metadata))
             },
             // Headless Skia tests have no UIKit window from which to read the display theme.

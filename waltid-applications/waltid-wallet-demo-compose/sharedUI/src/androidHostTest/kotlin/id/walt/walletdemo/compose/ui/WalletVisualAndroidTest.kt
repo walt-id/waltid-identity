@@ -238,7 +238,7 @@ class WalletVisualAndroidTest {
                     android.content.res.Configuration.UI_MODE_NIGHT_YES) "dark" else "light",
                 "locale" to configuration.locales[0].toLanguageTag(), "timezone" to java.util.TimeZone.getDefault().id,
                 "layoutDirection" to direction)
-            root.captureRoboImage("$directory/android-api35-phone-en-light/$id.png",
+            root.captureRoboImage("$directory/android/$id.png",
                 roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(contextData = metadata))
         }, platformTheme = { content ->
             // Android RenderThread ripples do not follow the Compose test clock.

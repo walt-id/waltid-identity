@@ -13,11 +13,11 @@ transaction-code retention, stale-consent rejection, correlated callbacks and no
 
 ## Compare
 
-Run from the identity repository. Android uses Robolectric API 35 at mdpi; Compose iOS uses a 393×852 headless Skia surface. SwiftUI uses a hosted iPhone 13 layout at scale 3 on an iPhone 17 simulator running iOS 27.0. CI uses Xcode 27.2 (27B52); local comparisons accept Xcode 27.x minor, patch and build updates. The snapshot viewport does not replace the host hardware's safe areas, so the runner rejects other simulator models for SwiftUI. Choose a test-owned simulator. Do not reuse baselines on another runtime or native simulator model without an explicit environment review.
+Run from the identity repository. Android uses Robolectric API 35 at mdpi; Compose iOS uses a 393×852 headless Skia surface. Both Apple renderers use the [pinned iOS simulator runtime](../../../.github/ci/ios-simulator-version). SwiftUI uses a hosted iPhone 13 layout at scale 3 on an iPhone 17 simulator. CI uses Xcode 27.2 (27B52); local comparisons accept Xcode 27.x minor, patch and build updates. The snapshot viewport does not replace the host hardware's safe areas, so the runner rejects other simulator models for SwiftUI. Choose a test-owned simulator. Do not reuse baselines on another runtime or native simulator model without an explicit environment review.
 
 The existing build workflow runs reporting contracts on Linux and selects complete renderer comparisons through its platform eligibility rules. Android comparisons run on Linux. Compose iOS comparisons share the Kotlin simulator job's compilation cache; SwiftUI comparisons reuse the consumer job's verified release WalletCore artifact and native build directory. Native comparisons run serially on one test-owned simulator. Functional suites keep their own selection. Drafts can use `ci:visual` for comparisons alone; `ci:mobile` and `ci:macos` retain their wider gates. Forks require maintainer dispatch. Path selection chooses renderers, never a subset of their catalogue cells.
 
-Those paths describe the default environment. Variant IDs and catalogue notes override its viewport/theme/text scale: `batch.offer.compact_dark_large_text` and `sharing.provider.compact_dark_large_text` use 320×568, dark mode, Compose font scale 1.5 and SwiftUI accessibilityMedium. The Compose final-target variant scrolls to the selection summary and asserts that copy controls and confirmation remain visible. It replaces redundant second-target captures from the previous full-width-card layout. The native sharing final-row variant applies its scroll request while preparing the bounded viewport, then verifies overflow before capture. Readiness describes the rendered scrolled frame; the complete credential row stays above the pinned actions.
+The catalogue defines each renderer’s default environment and per-scenario overrides. For example, `batch.offer.compact_dark_large_text` and `sharing.provider.compact_dark_large_text` use 320×568, dark mode, Compose font scale 1.5 and SwiftUI accessibilityMedium. The Compose final-target variant scrolls to the selection summary and asserts that copy controls and confirmation remain visible. It replaces redundant second-target captures from the previous full-width-card layout. The native sharing final-row variant applies its scroll request while preparing the bounded viewport, then verifies overflow before capture. Readiness describes the rendered scrolled frame. The complete credential row stays above the pinned actions.
 
 Install the small Python reporting dependency in a virtual environment with `python3 -m pip install -r waltid-applications/waltid-wallet-demo-test-fixtures/visual/requirements.txt`. Then run the existing renderer tasks through the comparison entry point:
 
@@ -40,12 +40,11 @@ unified checkout. Its `waltid-identity` directory must resolve to this exact Ide
 the runner rejects another source tree. Record the companion revisions with the local evidence.
 
 The existing platform jobs retain the gallery, JUnit results, timings and differences as job
-artifacts. CI Apple comparisons require **Xcode 27.2 (27B52) and iOS 27.0**; SwiftUI also uses
-**XcodeBuildMCP 2.7.0**. Android and browser comparisons run on Linux;
+artifacts. CI Apple comparisons require **Xcode 27.2 (27B52)** and the pinned runtime.
+SwiftUI also uses **XcodeBuildMCP 2.7.0**. Android and browser comparisons run on Linux;
 all fixture clocks use UTC, and the native nearby receipt pins its locale's 24-hour cycle independently
-of the simulator's user preference. Its [official `xcode-27` runner](https://github.com/actions/runner-images/issues/14404)
-is currently a public preview. The [image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
-provides the pinned Xcode and iOS 27 runtime. Each comparison creates its own simulator.
+of the simulator's user preference. The [runner image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+lists the available Xcode versions and runtimes. Each comparison creates its own simulator.
 An unavailable runtime or a different CI Xcode version/build fails explicitly; the workflow never
 falls back to another OS or records replacement references. This pipeline requires hosted
 verification before it can establish CI portability; local success alone is insufficient.
@@ -59,6 +58,8 @@ The wallet module defaults ordinary Gradle tests to verification from both Ident
 The test-owned iOS simulator must use English (US) and a 12-hour clock to match the catalogue metadata. For a newly created simulator, set `AppleLocale` to `en_US`, `AppleLanguages` to `[en-US]` and `AppleICUForce24HourTime` to `false` in its global defaults before running comparisons or recording. Run Gradle with `TZ=UTC`; explicit localized/RTL date scenarios retain their own formatter overrides.
 
 ## Deliberate baseline updates
+
+Compose stores `<scenario>.png` under `androidHostTest/android/` or `iosSimulatorArm64/compose-ios/`. SwiftUI uses `<scenario>.native-ios.png`. These paths stay stable across runtime upgrades. The catalogue resolves `{iosVersion}` from each revision's simulator pin.
 
 Use the same destinations and fixture configuration. For Compose, invoke `sharedUI:testAndroidHostTest --tests '*WalletVisualAndroidTest'` or `sharedUI:iosSimulatorArm64Test --device "$WALLET_VISUAL_SIMULATOR_ID" --tests '*WalletVisualIosTest'` with `-Proborazzi.test.record=true -Proborazzi.test.verify=false`. The task paths use the full `:waltid-applications:waltid-wallet-demo-compose:` prefix. The outer `recordRoborazziIosSimulatorArm64` task does not accept the native test's `--device` argument. The comparison runner intentionally has no recording option. For native tests, add `"WALLET_VISUAL_RECORD":"1"` to `testRunnerEnv`. Point-Free deliberately reports record-mode assertions as failures; this is not a successful verification run.
 
@@ -74,7 +75,7 @@ python3 waltid-applications/waltid-wallet-demo-test-fixtures/visual/gallery.py -
 
 Use the actual PR target, including the parent branch for a stack. The generator resolves its merge-base, handles additions/removals/renames, and compares decoded pixels so encoding-only updates do not crowd the previews. Catalogue and configuration changes remain visible. For forks, set `--head-repository` to the owning fork. The collapsed description shows up to eight primary scenarios in Compose Android / Compose iOS / Native iOS columns. Default text size comes first; accessibility/layout variants and browser states have separate labelled sections. Use `galleryPreview`, `galleryVariants` and optional state `title` values to curate product-relevant examples instead of relying on filename order. `gallery.json` retains direct full-size before/after links and content digests.
 
-The complete changed-reference inventory stays in the description. Its before/after links open each scenario in the versioned [visual catalogue](catalogue.md), where every available platform image is rendered with its capture configuration. This avoids duplicate image bytes and comment overflow. GitHub's description budget is enforced; oversized output fails with a useful error instead of publishing comments.
+The description links the [visual catalogue](catalogue.md) once per revision and lists every changed scenario by platform and change. Search either catalogue for a listed heading to see all its images. When a snapshot moves and its pixels change, the generator pairs it by scenario and renderer if Git misses the rename.
 
 Regenerate the catalogue after changing states, titles or preview choices, and commit the Markdown with the existing references:
 
@@ -84,7 +85,9 @@ python3 waltid-applications/waltid-wallet-demo-test-fixtures/visual/gallery.py -
 
 CI runs `--check-index`. The publisher validates the index's Git digest and each referenced scenario/image before updating the description. Existing PRs whose older comparison side predates the index retain direct links for that side.
 
-`--body path/to/body.md` replaces only the marked generated portion of a local PR body and preserves authored prose. Generation has no publishing permission. Before publishing, confirm the PR's current base/head, verify image access for the intended readers, assess selected E2E evidence, and use the shared mobile-evidence/PR-description workflow. Baselines show expected appearance; fresh comparison reports and observed app journeys have separate provenance. A superseded run must not overwrite a newer gallery.
+Pass `--body path/to/body.md` to replace only the marked gallery in a local copy of the PR description. The generator trims previews to fit 60,000 bytes for the gallery and 65,000 bytes for the full description. If the inventory alone cannot fit, generation fails without changing the description or creating comments.
+
+Generation has no publishing permission. Before publishing, confirm the PR's current base/head, verify image access for the intended readers, assess selected E2E evidence, and use the shared mobile-evidence/PR-description workflow. Baselines show expected appearance. Fresh comparison reports and observed app journeys have separate provenance. A superseded run must not overwrite a newer gallery.
 
 The gallery also consumes the existing browser catalogue; it does not merge its synthetic HTTP evidence into the mobile comparison results.
 

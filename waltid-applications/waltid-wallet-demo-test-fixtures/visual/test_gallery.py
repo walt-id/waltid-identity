@@ -101,13 +101,22 @@ class GalleryTests(unittest.TestCase):
 
     def test_configuration_change_survives_identical_pixels(self):
         self.add("wallet.empty")
+        self.data["renderers"] = {"compose-ios": {"baselineDirectory": self.baselines,
+                                                  "configuration": {"runtime": "{iosVersion}"}}}
+        pin = self.root / ".github/ci/ios-simulator-version"
+        pin.parent.mkdir(parents=True)
+        pin.write_text("99.1")
         before = self.checkpoint()
-        self.data["renderers"]["android"]["configuration"]["theme"] = "dark"
+        pin.write_text("99.2")
         self.checkpoint()
         result = self.build(before)
         self.assertEqual(result["counts"], {"metadata": 1})
+        change = result["changes"][0]
+        self.assertEqual(change["before"]["configuration"]["runtime"], "99.1")
+        self.assertEqual(change["after"]["configuration"]["runtime"], "99.2")
         body = gallery.markdown(result)
-        self.assertIn(f"[after]({result['referenceIndexes']['after']['url']}#wallet-empty)", body)
+        self.assertIn("Compose iOS (metadata)", body)
+        self.assertIn("`wallet-empty`", body)
         self.assertNotIn("#diff-", body)
 
     def test_rename_retains_both_reference_paths(self):
@@ -120,6 +129,21 @@ class GalleryTests(unittest.TestCase):
         self.assertEqual(result["counts"], {"renamed": 1})
         self.assertTrue(result["changes"][0]["beforeUrl"].endswith("wallet.empty.png"))
         self.assertTrue(result["changes"][0]["afterUrl"].endswith("wallet.new.png"))
+        self.assertIn("`wallet-empty` → `wallet-new`", gallery.markdown(result))
+
+    def test_moved_and_rerendered_state_is_one_comparison_even_if_git_misses_it(self):
+        path = self.add("wallet.empty")
+        before = self.checkpoint()
+        path.unlink()
+        Image.new("RGB", (2, 3), "blue").save(path.with_name("new.png"))
+        self.data["states"][0]["baseline"] = {"android": "new.png"}
+        self.checkpoint()
+        with mock.patch.object(gallery, "renames", return_value={}):
+            result = self.build(before)
+        self.assertEqual(result["counts"], {"renamed": 1})
+        body = gallery.markdown(result)
+        self.assertIn("Compose Android (renamed and changed)", body)
+        self.assertIn('/new.png"', body)
 
     def test_stacked_target_excludes_its_existing_reference(self):
         self.add("wallet.parent")
@@ -176,19 +200,6 @@ class GalleryTests(unittest.TestCase):
         self.assertIn("Browser states", gallery.markdown(result))
         self.assertNotIn("Accessibility and layout variants", gallery.markdown(result))
 
-    def test_gallery_contains_every_changed_platform_cell(self):
-        for i in range(9):
-            self.add(f"wallet.state_{i}")
-        self.checkpoint()
-        result = self.build()
-        body = gallery.markdown(result, limit=6)
-        self.assertIn("9 platform references", body)
-        self.assertEqual(body.count('<img src='), 6)
-        for i in range(9):
-            self.assertIn(f"| wallet.state_{i} |", body)
-            self.assertIn(f"#wallet-state_{i}", body)
-        self.assertNotIn("/main/", body)
-
     def test_inventory_links_both_committed_catalogues_including_removed_states(self):
         path = self.add("wallet.changed")
         removed = self.add("wallet.removed")
@@ -200,28 +211,48 @@ class GalleryTests(unittest.TestCase):
         result = self.build(before)
         body = gallery.markdown(result, limit=0)
         self.assertNotIn("<img", body)
+        self.assertIn("Compose Android (changed)", body)
+        self.assertIn("Compose Android (removed)", body)
+        self.assertIn("`wallet-removed`", body)
+        for side, index in result["referenceIndexes"].items():
+            self.assertIn(f"[{side.title()} catalogue]({index['url']})", body)
+            self.assertEqual(body.count(index["url"]), 1)
+        result["referenceIndexes"]["before"] = None
+        body = gallery.markdown(result, limit=0)
         for cell in result["changes"]:
-            for side in ("before", "after"):
-                if cell[side]:
-                    self.assertIn(result["referenceIndexes"][side]["url"] + "#" + gallery.anchor(cell[side]["id"]), body)
-        self.assertNotIn("inventoryPages", result)
+            self.assertIn(cell["beforeUrl"], body)
+        self.assertNotIn(result["changes"][0]["afterUrl"], body)
 
     def test_large_gallery_keeps_all_references_in_the_description(self):
         for i in range(90):
             self.add(f"wallet.state_{i}")
         self.checkpoint()
         result = self.build()
-        body = gallery.markdown(result)
+        body = gallery.markdown(result, limit=6)
         self.assertLess(len(body.encode()), 60_000)
+        self.assertIn("90 platform references", body)
+        self.assertEqual(body.count('<img src='), 6)
+        self.assertEqual(body.count("Compose Android (added)"), 1)
+        self.assertEqual(body.count(result["referenceIndexes"]["after"]["url"]), 1)
+        self.assertNotIn("/main/", body)
         self.assertNotIn("inventoryPages", result)
         for i in range(90):
-            self.assertEqual(body.count(f"| wallet.state_{i} |"), 1)
-            self.assertIn(f"#wallet-state_{i}", body)
+            self.assertEqual(body.count(f"`wallet-state_{i}`"), 1)
+
+    def test_body_budget_drops_only_previews_and_reuses_space_from_the_old_gallery(self):
+        self.add("wallet.empty")
+        self.checkpoint()
+        result = self.build()
+        inventory = gallery.markdown(result, limit=0)
+        body = gallery.replace_generated("é" * 1000, gallery.markdown(result))
+        budget = len(gallery.replace_generated(body, inventory).encode())
+        with mock.patch.object(gallery, "BODY_BUDGET", budget):
+            self.assertEqual(gallery.markdown(result, body=body), inventory)
 
     def test_budget_failure_never_spills_into_comments(self):
         self.add("wallet.empty")
         self.checkpoint()
-        with mock.patch.object(gallery, "BODY_BUDGET", 100):
+        with mock.patch.object(gallery, "GALLERY_BUDGET", 100):
             with self.assertRaisesRegex(ValueError, "No comments"):
                 gallery.markdown(self.build())
 
@@ -254,16 +285,6 @@ class GalleryTests(unittest.TestCase):
         self.command("commit", "-m", "stale index")
         with self.assertRaisesRegex(ValueError, "catalogue is stale"):
             self.build()
-
-    def test_renamed_reference_keeps_the_old_index_anchor(self):
-        path = self.add("wallet.old")
-        before = self.checkpoint()
-        path.rename(path.with_name("wallet.new.png"))
-        self.data["states"][0]["id"] = "wallet.new"
-        self.checkpoint()
-        body = gallery.markdown(self.build(before), limit=0)
-        self.assertIn(f"/{before}/{gallery.INDEX_PATH}#wallet-old", body)
-        self.assertIn(f"/{self.head()}/{gallery.INDEX_PATH}#wallet-new", body)
 
     def test_preview_prioritizes_different_screen_families(self):
         for identifier in ("wallet.empty", "wallet.populated", "credential.details"):

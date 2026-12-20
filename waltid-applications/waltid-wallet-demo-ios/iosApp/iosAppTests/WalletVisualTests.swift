@@ -1129,9 +1129,10 @@ final class WalletVisualTests: XCTestCase {
         guard !(record && isCI) else { return }
         var strategy = strategy
         let diffing = strategy.diffing
+        let snapshotName = "native-ios"
         let baseline = URL(fileURLWithPath: "\(file)").deletingLastPathComponent()
             .appendingPathComponent("__Snapshots__/WalletVisualTests")
-            .appendingPathComponent("\(id.replacingOccurrences(of: ".", with: "-")).native-ios27_0-phone-en-light.png")
+            .appendingPathComponent("\(id.replacingOccurrences(of: ".", with: "-")).\(snapshotName).png")
         let baselineData = try? Data(contentsOf: baseline)
         var actualData: Data?
         var actualSize: CGSize?
@@ -1156,7 +1157,7 @@ final class WalletVisualTests: XCTestCase {
             return diffing.diffV2(reference, decoded)
         }
         let failure = verifySnapshot(of: value, as: strategy,
-            named: "native-ios27_0-phone-en-light", record: record ? .all : .never,
+            named: snapshotName, record: record ? .all : .never,
             file: file, testName: id, line: line)
         if let actualData {
             let attachment = XCTAttachment(data: actualData, uniformTypeIdentifier: "public.png")
