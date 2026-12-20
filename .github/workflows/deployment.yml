@@ -7,6 +7,9 @@ on:
         description: "release version"
         required: true
         type: string
+      sdk-docs-digest:
+        description: "Verified multi-platform SDK docs image digest, required in production"
+        type: string
       checkout-refs:
         description: "Exact commits to check out, as a JSON object of unified, identity, enterprise and enterprise_license SHAs (defaults to the branch with main fallback)"
         required: false
@@ -81,7 +84,13 @@ jobs:
 
       - name: Prepare CD - ${{ matrix.services.name }}
         if: matrix.services.name != 'waltid-enterprise' && matrix.services.name != 'waltid-enterprise-sandbox' && matrix.services.name != 'waltid-enterprise-postgres'
+        env:
+          SDK_DOCS_DIGEST: ${{ inputs.sdk-docs-digest }}
         run: |
+          if [[ "${{ matrix.services.name }}" == sdk-docs && "${{ inputs.deployment }}" == prod ]]; then
+            [[ "$SDK_DOCS_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+            IMAGE_TAG="$IMAGE_TAG@$SDK_DOCS_DIGEST"
+          fi
           sed "s/_DEFAULT_DEPLOYMENT_/$GITHUB_SHA/g" ${{ matrix.services.k8s }}/deployment-${{ inputs.deployment }}.yaml | \
             sed "s/__DEFAULT_IMAGE_TAG__/$IMAGE_TAG/g" > ${{ matrix.services.k8s }}/deployment_mod.yaml
       - name: Prepare CD

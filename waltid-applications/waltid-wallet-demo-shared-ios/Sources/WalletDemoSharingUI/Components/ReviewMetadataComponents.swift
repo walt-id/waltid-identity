@@ -1,10 +1,22 @@
 import SwiftUI
 import WalletSDK
 
+private struct ReviewVerifierInitiallyExpandedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    var reviewVerifierInitiallyExpanded: Bool {
+        get { self[ReviewVerifierInitiallyExpandedKey.self] }
+        set { self[ReviewVerifierInitiallyExpandedKey.self] = newValue }
+    }
+}
+
 public struct ExpandableMetadataCard<Summary: View, Details: View>: View {
     public let title: String
     public let titleAccessibilityIdentifier: String?
     public let toggleAccessibilityIdentifier: String?
+    private let hasWarning: Bool
     @Binding public var isExpanded: Bool
     public let summary: Summary
     public let details: Details
@@ -14,6 +26,7 @@ public struct ExpandableMetadataCard<Summary: View, Details: View>: View {
         title: String,
         titleAccessibilityIdentifier: String? = nil,
         toggleAccessibilityIdentifier: String? = nil,
+        hasWarning: Bool = false,
         isExpanded: Binding<Bool>,
         @ViewBuilder summary: () -> Summary,
         @ViewBuilder details: () -> Details
@@ -21,6 +34,7 @@ public struct ExpandableMetadataCard<Summary: View, Details: View>: View {
         self.title = title
         self.titleAccessibilityIdentifier = titleAccessibilityIdentifier
         self.toggleAccessibilityIdentifier = toggleAccessibilityIdentifier
+        self.hasWarning = hasWarning
         _isExpanded = isExpanded
         self.summary = summary()
         self.details = details()
@@ -37,7 +51,13 @@ public struct ExpandableMetadataCard<Summary: View, Details: View>: View {
                 HStack(alignment: .center, spacing: 8) {
                     summary
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if hasWarning {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel(String(localized: "Warning", bundle: .module))
+                    }
                     Image(systemName: "chevron.down")
+                        .accessibilityHidden(true)
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                         .foregroundStyle(.tint)
                 }
@@ -45,6 +65,7 @@ public struct ExpandableMetadataCard<Summary: View, Details: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
             .accessibilityValue(isExpanded ? String(localized: "Expanded", bundle: .module) : String(localized: "Collapsed", bundle: .module))
             .accessibilityIdentifier(toggleAccessibilityIdentifier ?? "")
 

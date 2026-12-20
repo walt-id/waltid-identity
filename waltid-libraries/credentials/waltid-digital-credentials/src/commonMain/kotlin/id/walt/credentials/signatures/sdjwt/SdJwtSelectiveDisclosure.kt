@@ -23,22 +23,19 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.kotlincrypto.hash.sha2.SHA256
 
 /**
- * Serializer for the disclosure [SdJwtSelectiveDisclosure.location] Claim Path that is
- * backward-compatible with the legacy representation.
- *
- * - **Writes** the SD-JWT VC §4.6.1 Claim Path as a JSON array of components.
- * - **Reads** either that array, OR a legacy JSONPath string (e.g. `"$.birthdate"`,
- *   `"$.credentialSubject.degree.name"`, `"$.nationalities[0]"`) which is parsed into the
- *   equivalent Claim Path component list. This keeps already-persisted credentials and stored
- *   sessions deserializable after the migration from a string `location` to a Claim Path array.
+ * Stores [SdJwtSelectiveDisclosure.location] as an array of claim path components.
+ * Reads previously stored paths such as `$.birthdate` and `$.nationalities[0]` as well.
  */
 object ClaimPathSerializer : KSerializer<List<JsonElement>> {
     private val delegate = ListSerializer(JsonElement.serializer())
+    /** List descriptor for the ordered path components written by this serializer. */
     override val descriptor: SerialDescriptor = delegate.descriptor
 
+    /** Writes components in order, preserving string keys, integer indices and null wildcards. */
     override fun serialize(encoder: Encoder, value: List<JsonElement>) =
         delegate.serialize(encoder, value)
 
+    /** Reads a component list. JSON input also accepts previously stored path strings such as `$.names[0]`. */
     override fun deserialize(decoder: Decoder): List<JsonElement> {
         val jsonDecoder = decoder as? JsonDecoder
             ?: return delegate.deserialize(decoder)
@@ -77,39 +74,37 @@ object ClaimPathSerializer : KSerializer<List<JsonElement>> {
     }
 }
 
+/**
+ * One [SD-JWT disclosure](https://www.rfc-editor.org/rfc/rfc9901.html#section-4.2).
+ * Both its encoded form and its decoded fields can reveal private claims.
+ *
+ * @constructor Supply a fresh random salt for a new disclosure. For an existing disclosure, preserve
+ * the exact encoded text so that the issuer’s digest still matches.
+ */
 @Serializable
 data class SdJwtSelectiveDisclosure(
+    /** Per-disclosure secret random value chosen by the issuer to prevent guessing hidden claims. */
     val salt: String,
-    /** claim name */
+    /** Object property name. Null identifies an array element. */
     val name: String?,
-    /** claim value */
+    /** Disclosed JSON value. It can contain further disclosure digests. */
     val value: JsonElement,
 
     /**
-     * Claim Path locating this disclosure's claim within the credential, per
-     * SD-JWT VC (draft-ietf-oauth-sd-jwt-vc) §4.6.1.
-     *
-     * A non-empty array of path components, each being:
-     *  - a [JsonPrimitive] string: selects the object key,
-     *  - a [JsonPrimitive] non-negative integer: selects the array index,
-     *  - [kotlinx.serialization.json.JsonNull]: selects all elements of the array (wildcard).
-     *
-     * The path is resolved against the credential root (the top-level claims object; for
-     * W3C credentials embedded under a `vc` claim, relative to the `vc` content). It points
-     * to the claim as if all selectively disclosable claims were disclosed (§4.6.1.2).
-     *
-     * `null` when the location has not (yet) been resolved. Deserialization is
-     * backward-compatible with the legacy JSONPath *string* representation (see
-     * [ClaimPathSerializer]).
+     * [Claim path](https://www.ietf.org/archive/id/draft-ietf-oauth-sd-jwt-vc-28.html#section-5.6.1)
+     * in the fully disclosed credential, or null until resolved. For W3C credentials under a `vc`
+     * claim, start at its content. A string selects an object property, a non-negative integer selects
+     * an array element and a JSON null selects all array elements. See [ClaimPathSerializer] for storage.
      */
     @Serializable(ClaimPathSerializer::class)
     val location: List<JsonElement>? = null,
+    /** Base64url disclosure text. Preserve the exact received string for presentation and digest checks. */
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     var encoded: String = makeEncoded(salt, name, value)
 ) {
+    /** Builds the JSON disclosure arrays and encodings used by the instance helpers. */
     companion object {
-        // If name is null, creates [salt, value] (size 2).
-        // If name is present, creates [salt, name, value] (size 3).
+        /** Builds `[salt, value]` for an array element or `[salt, name, value]` for an object property. */
         fun makeJsonArray(salt: String, name: String?, value: JsonElement): JsonArray {
             val content = mutableListOf<JsonElement>(JsonPrimitive(salt))
             if (name != null) {
@@ -119,30 +114,42 @@ data class SdJwtSelectiveDisclosure(
             return JsonArray(content)
         }
 
+        /** Encodes the array’s UTF-8 JSON as base64url for a new disclosure. */
         fun encodeJsonArray(jsonArray: JsonArray) = jsonArray.toString().encodeToByteArray().encodeToBase64Url()
+        /** Builds and base64url-encodes a new disclosure. Omit the name by passing null for an array element. */
         fun makeEncoded(salt: String, name: String?, value: JsonElement) = encodeJsonArray(makeJsonArray(salt, name, value))
 
+        /** Encodes the array’s UTF-8 JSON with standard Base64. Use [encodeJsonArray] for SD-JWT. */
         fun encodeJsonArray2(jsonArray: JsonArray) = jsonArray.toString().encodeToByteArray().encodeToBase64()
+        /** Builds a standard Base64 representation. Use [makeEncoded] for an SD-JWT disclosure. */
         fun makeEncoded2(salt: String, name: String?, value: JsonElement) = encodeJsonArray2(makeJsonArray(salt, name, value))
     }
 
+    /** Reconstructs the disclosure array from the decoded fields. Its JSON bytes can differ from the original. */
     fun asJsonArray() = makeJsonArray(salt, name, value)
+    /** Re-encodes the fields as base64url. Use [encoded] to reproduce a received disclosure. */
     fun asEncoded() = makeEncoded(salt, name, value)
+    /** Re-encodes the fields using standard Base64. Preserve [encoded] for SD-JWT presentation. */
     fun asEncoded2() = makeEncoded2(salt, name, value)
+    /** Returns the base64url SHA-256 digest of [asEncoded]. For received SHA-256 disclosures use [asHashedFromEncoded]. */
     fun asHashed() = SHA256().digest(asEncoded().encodeToByteArray()).encodeToBase64Url()
+    /** Returns the base64url SHA-256 digest of the standard Base64 form. For SD-JWT with SHA-256 use [asHashedFromEncoded]. */
     fun asHashed2() = SHA256().digest(asEncoded2().encodeToByteArray()).encodeToBase64Url()
+    /**
+     * Applies base64url again to [encoded], hashes that text with SHA-256 and returns a base64url digest.
+     * For SD-JWT with SHA-256 use [asHashedFromEncoded].
+     */
     fun asHashed3() = SHA256().digest(encoded.encodeToByteArray().encodeToBase64Url().encodeToByteArray()).encodeToBase64Url()
 
     /**
-     * RFC 9901 §4.2 digest computed over the disclosure's preserved original wire encoding
-     * (`SHA-256(encoded)`, base64url). This matches the digest the issuer placed in `_sd` when
-     * [encoded] is the exact base64url string received on the wire, regardless of any byte-level
-     * re-serialization differences in [asEncoded].
+     * Returns the [RFC 9901 disclosure digest](https://www.rfc-editor.org/rfc/rfc9901.html#section-4.2.3)
+     * for SHA-256. The input is the exact [encoded] text and the digest is base64url. Check the issuer’s
+     * selected hash algorithm before comparing. Re-creating the input with [asEncoded] can change the digest.
      */
     fun asHashedFromEncoded() = calculateSha256Base64Url(encoded)
 
     /**
-     * Renders this disclosure's [location] Claim Path (SD-JWT VC §4.6.1) as a DIF Presentation
+     * Renders this disclosure's [location] as a DIF Presentation
      * Exchange JSONPath string (e.g. `$.credentialSubject.degree.name`, `$.nationalities[0]`).
      *
      * Provided for interoperability with legacy components that select claims using DIF PE
@@ -166,7 +173,7 @@ data class SdJwtSelectiveDisclosure(
         }
     }
 
-    // Secondary constructor used by parser
+    /** Reads the fields from a decoded disclosure array. Supply its exact original text in `encoded`. */
     constructor(jsonArray: JsonArray, encoded: String) : this(
         salt = jsonArray[0].jsonPrimitive.content,
         name = if (jsonArray.size == 3) jsonArray[1].jsonPrimitive.content else null,

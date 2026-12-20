@@ -392,20 +392,26 @@ class WalletPresentFunctionality2Test {
     }
 
     @Test
-    fun explicitPresentationDefinitionUsesLegacyFallback() = runTest {
+    fun explicitPresentationDefinitionUsesLegacyFallbackOnlyWithUnambiguousDestinations() = runTest {
         var fallbackInvocations = 0
         val requestUrl = URLBuilder("openid4vp://authorize").apply {
             parameters.append("presentation_definition", "{}")
         }.build()
 
+        val fallback: suspend (Url) -> Result<JsonElement> = {
+            fallbackInvocations++
+            Result.success(JsonPrimitive("legacy"))
+        }
         assertFailsWith<WalletPresentFunctionality2.LegacyFallbackException> {
-            WalletPresentFunctionality2.resolveAuthorizationRequest(
-                presentationRequestUrl = requestUrl,
-                legacyFallbackCallback = {
-                    fallbackInvocations++
-                    Result.success(JsonPrimitive("legacy"))
-                },
-            )
+            WalletPresentFunctionality2.resolveAuthorizationRequest(requestUrl, legacyFallbackCallback = fallback)
+        }
+        val ambiguous = URLBuilder(requestUrl).apply {
+            parameters.append("response_mode", "direct_post")
+            parameters.append("response_uri", "https://verifier.example/response")
+            parameters.append("redirect_uri", "https://verifier.example/callback")
+        }.build()
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentFunctionality2.resolveAuthorizationRequest(ambiguous, legacyFallbackCallback = fallback)
         }
         assertEquals(1, fallbackInvocations)
     }

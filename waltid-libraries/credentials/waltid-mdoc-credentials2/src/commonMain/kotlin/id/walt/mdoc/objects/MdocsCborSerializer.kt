@@ -84,7 +84,7 @@ object MdocsCborSerializer {
         } catch (cause: CancellationException) {
             throw cause
         } catch (_: Exception) {
-            log.trace { "Unable to encode $namespace/$elementIdentifier with its registered JSON serializer" }
+            log.trace { "Falling back to generic JSON conversion" }
             value.toSerializedJsonElement()
         }
     }
@@ -114,14 +114,13 @@ object MdocsCborSerializer {
         isoNamespace: String,
     ): Any? =
         decoderMap[isoNamespace]?.get(elementIdentifier)?.runCatching {
-            log.trace { "Custom decoder for: $isoNamespace - $elementIdentifier" }
             invoke(descriptor, index, compositeDecoder)
         }?.recoverCatching {
             val fallbackDecoder = fallbackDecoderMap[isoNamespace]?.get(elementIdentifier) ?: throw it
             log.trace { "Error with main decoder, trying fallback decoder" }
             fallbackDecoder.invoke(descriptor, index, compositeDecoder)
         }?.getOrElse {
-            log.trace { "Error in custom decoder: ${it.stackTraceToString()}" }
+            log.trace { "Custom decoding failed" }
             null
         }
 }

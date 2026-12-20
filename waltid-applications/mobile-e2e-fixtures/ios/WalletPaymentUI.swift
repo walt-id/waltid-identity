@@ -7,15 +7,19 @@ import TestHelpers
 @MainActor
 extension XCTestCase {
     func reviewPublicPayment(_ app: XCUIApplication, payment: DemoPayment, capturePrefix: String) {
-        let consent = app.descendants(matching: .any).matching(identifier: "payment-consent").firstMatch
-        guard consent.waitForExistence(timeout: 60) else {
-            let blocked = app.descendants(matching: .any).matching(identifier: "payment-consent-blocked").firstMatch
-            XCTFail(blocked.exists ? "Payment consent is blocked" : "Payment consent is missing")
-            return
-        }
         func text(_ value: String) -> XCUIElement {
             // Compose exposes section headings as accessibility elements other than static text.
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+        }
+        let consent = app.descendants(matching: .any).matching(identifier: "payment-consent").firstMatch
+        let blocked = app.descendants(matching: .any).matching(identifier: "payment-consent-blocked").firstMatch
+        // Compose can omit off-screen nodes until the review scrolls past the reply destination.
+        if !consent.exists && !blocked.exists {
+            revealPaymentElement(text("Confirm this payment"), in: app)
+        }
+        guard consent.waitForExistence(timeout: 60) else {
+            XCTFail(blocked.exists ? "Payment consent is blocked" : "Payment consent is missing")
+            return
         }
         for value in ["Confirm this payment", "Super Store", "merchant-001", "Payee ID", "Amount", "11.56", "EUR",
                       "Check the payee, amounts, timing and recurring terms before confirming."] {

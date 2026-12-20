@@ -11,22 +11,46 @@ import id.walt.crypto2.keys.KeySpec
 import id.walt.crypto2.keys.StorableKey
 import id.walt.crypto2.keys.StoredKey
 
-enum class JwsAlgorithm(val identifier: String) {
+/** JOSE signature algorithms understood by this mapping. Check the key, provider and protocol before use. */
+enum class JwsAlgorithm(
+    /** Exact case-sensitive value of the JWS `alg` header. */
+    val identifier: String,
+) {
+    /** ECDSA on P-256 with SHA-256. */
     ES256("ES256"),
+    /** ECDSA on P-384 with SHA-384. */
     ES384("ES384"),
+    /** ECDSA on P-521 with SHA-512. */
     ES512("ES512"),
+    /** ECDSA on secp256k1 with SHA-256. */
     ES256K("ES256K"),
+    /** EdDSA with Ed25519. */
     ED25519("Ed25519"),
+    /** EdDSA with Ed448. */
     ED448("Ed448"),
+    /**
+     * Legacy EdDSA identifier. The key determines the curve. See [RFC
+     * 9864](https://www.rfc-editor.org/rfc/rfc9864.html).
+     */
     EDDSA("EdDSA"),
+    /** RSASSA-PKCS1-v1_5 with SHA-256. */
     RS256("RS256"),
+    /** RSASSA-PKCS1-v1_5 with SHA-384. */
     RS384("RS384"),
+    /** RSASSA-PKCS1-v1_5 with SHA-512. */
     RS512("RS512"),
+    /** RSASSA-PSS with SHA-256 and a 32-byte salt. */
     PS256("PS256"),
+    /** RSASSA-PSS with SHA-384 and a 48-byte salt. */
     PS384("PS384"),
+    /** RSASSA-PSS with SHA-512 and a 64-byte salt. */
     PS512("PS512"),
     ;
 
+    /**
+     * Maps the JOSE name to cryptographic parameters. ECDSA uses fixed-width components. Check the key curve
+     * separately because different JOSE names can map to the same primitive.
+     */
     fun toSignatureAlgorithm(): SignatureAlgorithm = when (this) {
         ES256, ES256K -> SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.IEEE_P1363)
         ES384 -> SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_384, EcdsaSignatureEncoding.IEEE_P1363)
@@ -40,7 +64,12 @@ enum class JwsAlgorithm(val identifier: String) {
         PS512 -> SignatureAlgorithm.RsaPss(DigestAlgorithm.SHA_512, saltLengthBytes = 64)
     }
 
+    /** JOSE identifier lookup and the subset that specifies the complete scheme. */
     companion object {
+        /**
+         * Algorithms in this enum that specify the scheme without relying on the key to distinguish Edwards curves.
+         * Provider support varies.
+         */
         val fullySpecified: Set<JwsAlgorithm> = entries.filterTo(mutableSetOf()) { it != EDDSA }
 
         /**
@@ -62,6 +91,7 @@ enum class JwsAlgorithm(val identifier: String) {
             }
         }
 
+        /** Matches the exact JOSE identifier. Throws `IllegalArgumentException` for unknown names. */
         fun parse(identifier: String): JwsAlgorithm = entries.firstOrNull { it.identifier == identifier }
             ?: throw IllegalArgumentException("Unsupported JWS algorithm: $identifier")
     }

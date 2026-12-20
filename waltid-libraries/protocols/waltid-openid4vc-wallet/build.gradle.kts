@@ -9,6 +9,7 @@ group = "id.walt.protocols"
 kotlin {
     sourceSets {
         commonTest.get().kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
+        commonTest.get().kotlin.srcDir("../../credentials/waltid-mdoc-credentials2/src/commonTestFixtures/kotlin")
         commonTest.get().kotlin.srcDir("src/consentTestFixtures/kotlin")
         commonMain.dependencies {
             implementation(project(":waltid-libraries:waltid-library-commons"))
@@ -86,6 +87,7 @@ kotlin {
 
         jvmTest { kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin") }
         jvmTest.dependencies {
+            implementation(identityLibs.ktor.client.okhttp)
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
             implementation(kotlin("test-junit5"))
             implementation(identityLibs.slf4j.simple)

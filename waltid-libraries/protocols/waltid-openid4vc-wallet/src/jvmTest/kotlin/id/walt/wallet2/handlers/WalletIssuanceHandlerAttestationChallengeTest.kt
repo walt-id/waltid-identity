@@ -42,7 +42,7 @@ class WalletIssuanceHandlerAttestationChallengeTest {
         val client = httpClient { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA -> respondJson(issuerMetadata())
-                AS_METADATA -> respondJson(authorizationServerMetadata())
+                AS_METADATA -> respondJson(authorizationServerMetadata().replace("\"require_pushed_authorization_requests\":true", "\"require_pushed_authorization_requests\":false"))
                 CHALLENGE_ENDPOINT -> {
                     assertEquals(HttpMethod.Post, request.method)
                     challengeCalls += 1
@@ -50,16 +50,18 @@ class WalletIssuanceHandlerAttestationChallengeTest {
                 }
                 TOKEN_ENDPOINT -> {
                     popJwts += requireNotNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION_POP])
-                    respondJson("""{"access_token":"access","token_type":"DPoP"}""")
+                    respondJson(grantedToken(type = "DPoP"))
                 }
                 else -> error("Unexpected request: ${request.method.value} ${request.url}")
             }
         }
 
+        val wallet = Wallet(id = "attestation-challenge", staticKey = JWKKey.generate(KeyType.secp256r1))
         val result = WalletIssuanceHandler.exchangeCode(
-            wallet = Wallet(id = "attestation-challenge", staticKey = JWKKey.generate(KeyType.secp256r1)),
+            wallet = wallet,
             request = ExchangeCodeRequest(
                 code = "auth-code",
+                codeVerifier = wallet.launchVerifier(client, ISSUER, "test-credential"),
                 credentialIssuerBaseUrl = ISSUER,
             ),
             attestationAssembler = ClientAttestationAssembler(StaticAttestationProvider()),

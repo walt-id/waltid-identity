@@ -73,9 +73,16 @@ fun parseMdocTDate(text: String, mode: MdocTDateMode = MdocTDateMode.STRICT): In
  */
 @OptIn(ExperimentalSerializationApi::class)
 object MdocTDateInstantSerializer : KSerializer<Instant> {
+    /**
+     * Describes a timestamp as text. CBOR adds [tag 0](https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.1).
+     */
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("MdocTDateInstant", PrimitiveKind.STRING)
 
+    /**
+     * Writes UTC text at whole-second precision, dropping fractions. CBOR also carries tag 0. A year
+     * outside the four-digit range fails.
+     */
     override fun serialize(encoder: Encoder, value: Instant) {
         val text = value.toMdocTDateString()
         if (encoder is CborEncoder) {
@@ -85,6 +92,10 @@ object MdocTDateInstantSerializer : KSerializer<Instant> {
         }
     }
 
+    /**
+     * Requires a whole-second UTC timestamp ending in Z. In CBOR the decoder must report only tag 0.
+     * Invalid values throw.
+     */
     override fun deserialize(decoder: Decoder): Instant {
         if (decoder is CborDecoder) {
             val element = decoder.decodeSerializableValue(CborElement.serializer())

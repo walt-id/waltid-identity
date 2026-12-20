@@ -12,51 +12,50 @@ import kotlinx.serialization.builtins.serializer
 import kotlin.jvm.JvmInline
 
 /**
- * Represents the Mobile Security Object (MSO), the cryptographic root of trust for an mdoc.
+ * The issuer signs this Mobile Security Object (MSO) to bind the document type, element digests, device key
+ * and validity under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) §9.1.2.4. Verify the
+ * issuer signature and trust path before relying on those bindings.
  *
- * The MSO is a CBOR object that is digitally signed by the Issuing Authority. It contains the essential
- * security information for an mdoc, including:
- * - Digests (hashes) of all issuer-signed data elements to ensure their integrity.
- * - The public key of the mdoc's device for holder proof-of-possession.
- * - Authorizations for what the device key is allowed to sign.
- * - Validity information (issuance and expiration dates).
- * - Optional revocation status information.
- *
- * An mdoc reader must successfully verify the signature on the MSO to trust any of the credential data.
- *
- * @see ISO/IEC 18013-5:xxxx(E), 9.1.2.4 (Signing method and structure for MSO)
- *
- * @property version The version of the MSO structure (e.g., "1.0").
- * @property digestAlgorithm The algorithm used to create the digests in `valueDigests` (e.g., "SHA-256").
- * @property valueDigests A map of namespaces to a list of digests. This is the core of data integrity verification.
- * @property deviceKeyInfo Contains the device's public key and its authorizations.
- * @property docType The document type identifier this MSO is valid for (e.g., "org.iso.18013.5.1.mDL").
- * @property validityInfo Timestamps defining the MSO's validity period.
- * @property status Optional information for checking the revocation status of the mdoc.
+ * @constructor Supply the digests of the actual encoded issuer items and the intended device public key.
+ *   Call precheck separately for structural checks.
  */
 @Serializable
 data class MobileSecurityObject(
+    /** MSO format version. The structural check accepts major version 1 with a numeric minor version. */
     @SerialName("version")
     val version: String,
 
+    /**
+     * Hash algorithm for every namespace, for example SHA-256. Use the same algorithm when checking
+     * disclosed items.
+     */
     @SerialName("digestAlgorithm")
     val digestAlgorithm: String,
 
+    /** Expected hashes by namespace and digest ID. Verify against the original tagged issuer item bytes. */
     @SerialName("valueDigests")
     val valueDigests: Map<String, @Contextual ValueDigestList>,
 
+    /** Public key for device authentication and any permissions to attest device data. */
     @SerialName("deviceKeyInfo")
     val deviceKeyInfo: DeviceKeyInfo,
 
+    /** Document type covered by the issuer signature. Match it to the presented document. */
     @SerialName("docType")
     val docType: String,
 
+    /** Signing time, validity window and optional planned refresh. */
     @SerialName("validityInfo")
     val validityInfo: ValidityInfo,
 
+    /** Optional references for a separate status check. Absence provides no current status verdict. */
     @SerialName("status")
     val status: Status? = null
 ) {
+    /**
+     * Rejects unsupported version syntax, repeated digest IDs within a namespace and invalid timestamp
+     * ordering. Check the current time, signatures, item digests and status separately.
+     */
     fun precheck() {
         requireSupportedMdocVersion(version)
         valueDigests.forEach { (namespace, digests) ->
@@ -69,34 +68,44 @@ data class MobileSecurityObject(
 }
 
 /**
- * A container for credential status information.
+ * Status references carried in an MSO. The nested ISO list references and flat ETSI TS 119 472-1 §5.2.10.1
+ * fields describe different profiles. See [wallet status coverage](https://docs.walt.id/concepts/credential-lifecycle/credential-status-and-revocation) before
+ * choosing a resolver.
  *
- * Supports two shapes:
- * - **ISO/IEC 18013-5 §9.1.2.6**: `identifier_list` and/or `status_list`.
- * - **ETSI TS 119 472-1 §5.2.10.1 (EAA-5.2.10.1-03..11)**: a flat object with `type`, `purpose`,
- *   `index`, `uri` members, used by ETSI ISO-mdoc QEAA/PuB-EAA. All four are optional here so the
- *   same type can express both shapes; ETSI EAA-5.2.10.1-12 permits additional members.
+ * @constructor Populate the fields required by the selected profile. The constructor permits partial
+ *   combinations and performs no lookup.
  */
 @Serializable
 data class Status(
+    /** Optional ISO reference for looking up an issuer-assigned byte identifier. */
     @SerialName("identifier_list")
     val identifierList: IdentifierListInfo? = null,
+    /** Optional ISO reference for looking up an indexed value in a status list token. */
     @SerialName("status_list")
     val statusList: StatusListInfo? = null,
     // ETSI TS 119 472-1 §5.2.10.1 flat status members (for ETSI ISO-mdoc QEAA/PuB-EAA).
+    /** Mechanism identifier in the flat ETSI status representation. */
     @SerialName("type")
     val type: String? = null,
+    /** Meaning assigned to the flat ETSI status value by the issuer profile. */
     @SerialName("purpose")
     val purpose: String? = null,
+    /** Position in the flat ETSI list. Validate the range before lookup. */
     @SerialName("index")
     val index: Int? = null,
+    /**
+     * List location for the flat ETSI representation. Check the issuer and fetch policy before following
+     * it.
+     */
     @SerialName("uri")
     val uri: UniformResourceIdentifier? = null
 ) {
     /**
-     * Identifier list revocation mechanism per ISO 18013-5 §9.1.2.6.
-     * IdentifierListInfo = { "id": Identifier, "uri": URI, ? "certificate": Certificate }
-     * where `Identifier = bstr` and `Certificate = bstr` (a DER-encoded X.509 certificate).
+     * An identifier-list reference under ISO/IEC 18013-5 §9.1.2.6. Match the identifier bytes using the
+     * issuer’s authenticated list.
+     *
+     * @constructor Keep the binary identifier and optional certificate unchanged. The instance retains both
+     *   arrays.
      */
     @Serializable
     data class IdentifierListInfo(
@@ -118,6 +127,7 @@ data class Status(
         @SerialName("certificate")
         val certificate: ByteArray? = null,
     ) {
+        /** Compares the URI and the contents of the identifier and certificate arrays. */
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is IdentifierListInfo) return false
@@ -130,6 +140,7 @@ data class Status(
             return true
         }
 
+        /** Uses the URI and both arrays by content. Mutating either array can change the hash. */
         override fun hashCode(): Int {
             var result = id.contentHashCode()
             result = 31 * result + uri.hashCode()
@@ -139,47 +150,28 @@ data class Status(
     }
 
     /**
-     * Specifies the location of a Status List Token and the specific index within that list.
+     * A position in a list identified by URI. See [Token Status List draft 21](https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-21.html) for the referenced token
+     * model.
+     *
+     * @constructor Supply the zero-based position and list URI together. Authenticate the list and check
+     *   its bounds before reading a value.
      */
     @Serializable
     data class StatusListInfo(
-        /**
-         * JOSE:
-         * idx: REQUIRED. The idx (index) claim MUST specify an Integer that represents the index to
-         * check for status information in the Status List for the current Referenced Token. The value
-         * of idx MUST be a non-negative number, containing a value of zero or greater.
-         *
-         * COSE:
-         * idx: REQUIRED.
-         * Unsigned integer (Major Type 0) The idx (index) claim MUST specify an Integer that represents
-         * the index to check for status information in the Status List for the current Referenced
-         * Token. The value of idx MUST be a non-negative number, containing a value of zero or greater.
-         */
+        /** Unsigned zero-based entry index in the referenced list. */
         @SerialName("idx")
         val index: ULong,
-        /**
-         * JOSE:
-         * uri: REQUIRED. The uri (URI) claim MUST specify a String value that identifies the Status
-         * List or Status List Token containing the status information for the Referenced Token. The
-         * value of uri MUST be a URI conforming to RFC3986.
-         *
-         * COSE:
-         * uri: REQUIRED. Text string (Major Type 3). The uri (URI) claim MUST specify a String value
-         * that identifies the Status List or Status List Token containing the status information for
-         * the Referenced Token. The value of uri MUST be a URI conforming to RFC3986.
-         */
+        /** URI identifying the list or its status token. Apply local fetch and trust policy before use. */
         @SerialName("uri")
         val uri: UniformResourceIdentifier,
     )
 }
 
 /**
- * A type-safe wrapper for a Uniform Resource Identifier (URI), ensuring compliance with RFC 3986.
- * It uses a `JvmInline` value class for performance, avoiding runtime object allocation.
+ * A URI represented by a Ktor URL. Parsing can normalize the supplied text. Check allowed schemes and
+ * destinations before network use.
  *
- * @see RFC 3986 (Uniform Resource Identifier (URI): Generic Syntax)
- *
- * @property url The underlying Ktor `Url` object.
+ * @constructor Wraps an existing Ktor URL. Preserve original signed bytes separately.
  */
 @Serializable
 @JvmInline
@@ -187,15 +179,14 @@ value class UniformResourceIdentifier(
     @Serializable(with = KtorUrlSerializer::class)
     private val url: Url
 ) {
+    /** Parses text through Ktor. Malformed input can throw. */
     constructor(string: String) : this(Url(string))
 
+    /** Text produced by Ktor for this URL, which can differ from the original input. */
     val string: String
         get() = url.toString()
 
-    /**
-     * A custom serializer to convert Ktor's `Url` object to and from a plain `String` for serialization,
-     * while preserving the original custom serializer pattern.
-     */
+    /** Writes a Ktor URL as text and parses that text when decoding. */
     object KtorUrlSerializer : KSerializer<Url> by TransformingSerializerTemplate(
         parent = String.serializer(),
         encodeAs = {

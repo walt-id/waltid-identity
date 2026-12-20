@@ -13,10 +13,10 @@ fun interface ReaderTrustEvaluator {
     /**
      * Evaluates one verified reader authentication statement.
      *
-     * Called once per statement, so a request with several statements is evaluated several times.
-     * Callers treat a thrown exception, other than cancellation, as
-     * [ReaderTrustState.VALID_BUT_UNTRUSTED]; an implementation should still report an outcome it
-     * cannot establish as an untrusted decision with a [ReaderTrustDecision.reason] instead of throwing.
+     * A request can carry several statements and be checked again before disclosure.
+     * Bound any I/O, minimize exposed metadata and propagate cancellation. Return
+     * [ReaderTrustState.VALID_BUT_UNTRUSTED] with a safe reason when trust cannot be established.
+     * A direct caller must handle exceptions. No exception grants trust.
      */
     suspend fun evaluate(evidence: ReaderAuthenticationEvidence): ReaderTrustDecision
 }

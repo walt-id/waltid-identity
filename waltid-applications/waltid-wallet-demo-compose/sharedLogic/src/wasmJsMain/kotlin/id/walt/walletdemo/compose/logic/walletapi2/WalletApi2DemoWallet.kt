@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.logic.walletapi2
 
+import id.walt.walletdemo.compose.logic.IssuanceReviewState
 import id.walt.walletdemo.compose.logic.WalletDemoCredentialStatuses
 import id.walt.walletdemo.compose.logic.WalletDemoStatusRefreshSummary
 import id.walt.walletdemo.compose.logic.WalletDemoStatusReviewChanged
@@ -9,7 +10,6 @@ import id.walt.walletdemo.compose.logic.WalletDemoCredentialSelection
 import id.walt.walletdemo.compose.logic.WalletDemoHolderBinding
 import id.walt.walletdemo.compose.logic.WalletDemoDeferredCredential
 import id.walt.walletdemo.compose.logic.DemoWallet
-import id.walt.walletdemo.compose.logic.IssuanceReviewState
 import id.walt.walletdemo.compose.logic.WalletDemoBootstrapResult
 import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceAuthorization
@@ -101,7 +101,13 @@ internal class WalletApi2DemoWallet(
         statuses.refresh(ids, force)
     }
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> = useWallet {
+    override suspend fun credential(id: String): WalletDemoCredential? = useWallet {
+        client.listCredentialMetadata(walletId).firstOrNull { it.id == id }?.let { metadata ->
+            client.getCredential(walletId, id).toDemoCredential(metadata)
+        }
+    }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> = useWallet {
         client.listCredentialMetadata(walletId).map { metadata ->
             runCatching { client.getCredential(walletId, metadata.id).toDemoCredential(metadata) }
                 .getOrDefault(metadata.toDemoCredential())
@@ -111,6 +117,7 @@ internal class WalletApi2DemoWallet(
     override suspend fun startIssuance(
         offerUrl: String,
         redirectUri: String,
+        did: String?,
     ): WalletDemoIssuanceSession = useWallet {
         val batchOffer = client.resolveOffer(walletId, offerUrl)
         val resolved = batchOffer.offer
@@ -118,7 +125,7 @@ internal class WalletApi2DemoWallet(
             id = newSessionId(),
             offerUrl = offerUrl,
             redirectUri = redirectUri.ifBlank { this.redirectUri },
-            did = did,
+            did = did ?: this.did,
             grant = resolved.toDemoGrant(),
             preview = issuancePreview(resolved, batchOffer.batchSize),
             credentialIssuer = resolved.credentialIssuer,
@@ -142,14 +149,17 @@ internal class WalletApi2DemoWallet(
 
     override suspend fun beginAuthorizationIssuance(
         sessionId: String,
+        redirectUri: String,
         credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceAuthorization = withIssuance(sessionId) { session ->
         val selections = prepareSelections(sessionId, credentials)
         val configurationIds = selections.map { it.credentialConfigurationId }
-        val result = client.authorizationUrl(walletId, session.offerUrl, session.redirectUri, configurationIds)
+        val registeredRedirectUri = redirectUri.ifBlank { session.redirectUri }
+        val result = client.authorizationUrl(walletId, session.offerUrl, registeredRedirectUri, configurationIds)
         check(result.credentialConfigurationIds.toSet() == configurationIds.toSet()) { "Authorization changed the selected configurations" }
         checkIssuanceActive(sessionId)
         val updated = session.copy(
+            redirectUri = registeredRedirectUri,
             codeVerifier = result.codeVerifier,
             authorizationState = result.state,
             credentials = selections,
@@ -158,7 +168,7 @@ internal class WalletApi2DemoWallet(
         )
         issuanceSessions[sessionId] = updated
         WalletApi2BrowserSessionStore.savePendingIssuance(updated.toPersisted(walletId))
-        WalletDemoIssuanceAuthorization(url = result.authorizationUrl)
+        WalletDemoIssuanceAuthorization(id = sessionId, url = result.authorizationUrl)
     }
 
     override suspend fun continuePreAuthorizedIssuance(
@@ -180,10 +190,10 @@ internal class WalletApi2DemoWallet(
         result.toOutcome()
     }
 
-    override suspend fun continueAuthorizationIssuance(
-        sessionId: String,
+    override suspend fun completeAuthorization(
+        authorizationId: String,
         callbackUri: String,
-    ): WalletDemoIssuanceOutcome = withIssuance(sessionId) { session ->
+    ): WalletDemoIssuanceOutcome = withIssuance(authorizationId) { session ->
         val parsed = parseWalletApi2AuthorizationCallback(
             callbackUri = callbackUri,
             expectedState = session.authorizationState,
@@ -191,8 +201,8 @@ internal class WalletApi2DemoWallet(
         )
         val code = when (parsed) {
             WalletApi2AuthorizationCallback.Denied -> {
-                issuanceSessions.remove(sessionId)
-                WalletApi2BrowserSessionStore.clearPendingIssuance(sessionId)
+                issuanceSessions.remove(authorizationId)
+                WalletApi2BrowserSessionStore.clearPendingIssuance(authorizationId)
                 return@withIssuance WalletDemoIssuanceOutcome.Cancelled
             }
             is WalletApi2AuthorizationCallback.Invalid -> {
@@ -216,7 +226,7 @@ internal class WalletApi2DemoWallet(
                 keyId = keyId,
             ),
         )
-        finishIssuance(sessionId)
+        finishIssuance(authorizationId)
         result.toOutcome()
     }
 
@@ -234,25 +244,6 @@ internal class WalletApi2DemoWallet(
         } finally {
             processingIssuanceSessions.remove(sessionId)
         }
-    }
-
-    override suspend fun rejectIssuedCredential(
-        notificationId: String,
-        accessToken: String,
-        credentialIssuerBaseUrl: String?,
-        notificationEndpoint: String?,
-        eventDescription: String?,
-    ) {
-        client.rejectIssuedCredential(
-            walletId,
-            RejectIssuedCredentialRequestDto(
-                notificationId = notificationId,
-                accessToken = accessToken,
-                credentialIssuerBaseUrl = credentialIssuerBaseUrl,
-                notificationEndpoint = notificationEndpoint,
-                eventDescription = eventDescription,
-            ),
-        )
     }
 
     private suspend fun checkIssuanceActive(sessionId: String) {
@@ -352,6 +343,7 @@ internal class WalletApi2DemoWallet(
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
         reviewedStatus: Map<String, String>,
+        did: String?,
         paymentConsentRevision: String?,
         statusReviewEpoch: Long?,
     ): WalletDemoOperationResult = useWallet {
@@ -369,7 +361,7 @@ internal class WalletApi2DemoWallet(
                 },
                 selectedDisclosureOptions = selectedDisclosureOptions.toDisclosureSelectionDtos(),
                 keyId = session?.keyId ?: keyId,
-                did = did,
+                did = did ?: this.did,
             ),
             reviewedStatus = review,
             statusContext = statusSnapshot?.statusContext?.id,
@@ -383,6 +375,41 @@ internal class WalletApi2DemoWallet(
             ),
             reviewedStatus = review, selectedIds = selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId },
             statusContext = statusSnapshot?.statusContext?.id,
+        )
+        presentationSessions.remove(previewHandle.value)
+        result.toDemoOperationResult(
+            successMessage = WalletDisplayText.PresentationSent,
+            failureMessage = WalletDisplayText.PresentationFinishedWithoutVerifierConfirmation,
+        )
+    }
+
+    override suspend fun submitPresentation(
+        previewHandle: WalletDemoPresentationPreviewHandle,
+        selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
+        selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
+        did: String?,
+        paymentConsentRevision: String?,
+    ): WalletDemoOperationResult = useWallet {
+        val session = presentationSessions[previewHandle.value]
+        val built = client.buildVpToken(
+            walletId,
+            BuildVpTokenRequestDto(
+                requestUrl = previewHandle.value,
+                selectedCredentialOptions = selectedCredentialOptions.map {
+                    CredentialSelectionDto(queryId = it.queryId, credentialId = it.credentialId)
+                },
+                selectedDisclosureOptions = selectedDisclosureOptions.toDisclosureSelectionDtos(),
+                keyId = session?.keyId ?: keyId,
+                did = did ?: this.did,
+            ),
+        )
+        val result = client.sendPresentationResponse(
+            walletId,
+            SendAuthorizationResponseRequestDto(
+                requestUrl = previewHandle.value,
+                vpToken = built.vpToken,
+                idToken = built.idToken,
+            ),
         )
         presentationSessions.remove(previewHandle.value)
         result.toDemoOperationResult(
@@ -451,15 +478,10 @@ internal class WalletApi2DemoWallet(
         }
     }
 
-    override fun pendingAuthorizationIssuance(): WalletDemoIssuanceSession? {
+    override fun pendingAuthorizationId(): String? {
         if (resetStage != null) return null
         val persisted = WalletApi2BrowserSessionStore.loadPendingIssuance()?.takeIf { it.matchesWallet(walletId) } ?: return null
-        val session = issuanceSessions.getOrPut(persisted.id) { persisted.toApi2Session() }
-        return WalletDemoIssuanceSession(
-            id = session.id,
-            grant = WalletDemoIssuanceGrant.AuthorizationCode,
-            preview = emptyOfferPreview(session.credentialIssuer),
-        )
+        return issuanceSessions.getOrPut(persisted.id) { persisted.toApi2Session() }.id
     }
 
     private suspend fun ensureIdentity(): WalletIdentity {

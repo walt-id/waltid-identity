@@ -442,6 +442,29 @@ class PresentationRequestValidatorTest {
     }
 
     @Test
+    fun httpModesRejectAmbiguousDestinationsLocally() {
+        val callback = "https://verifier.example/callback"
+        val modes = listOf(null, OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FORM_POST)
+        for (mode in modes + OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+            val ambiguous = request(redirectUri = callback).copy(responseMode = mode)
+            assertFailsWith<IllegalArgumentException>("mode=$mode") { validate(ambiguous) }
+        }
+    }
+
+    @Test
+    fun copiedRequestMustStillUseTheBoundDestinationForApprovalAndRefusal() {
+        val original = request()
+        val client = AuthenticatedClientFacts.registered(
+            ClientMetadata(redirectUris = listOf(requireNotNull(original.responseUri))),
+            original,
+        )
+        val changed = original.copy(responseUri = "https://verifier.example/other")
+        val resolved = ResolvedAuthorizationRequest.Plain(changed, client)
+        assertFailsWith<IllegalArgumentException> { validate(changed, resolvedRequest = resolved) }
+        assertFailsWith<IllegalArgumentException> { PresentationRequestValidator.requireErrorResponseCanBeSent(resolved) }
+    }
+
+    @Test
     fun boundPlainRedirectRequestCanReturnAnErrorSafely() {
         val request = request(
             clientId = "redirect_uri:https://verifier.example/callback",

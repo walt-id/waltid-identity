@@ -9,6 +9,7 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.wallet2.handlers.KeyAttestationProvider
 import id.walt.wallet2.handlers.KeyAttestationRequest
+import id.walt.wallet2.mobile.issuance.KeyAttestationDecision
 
 /**
  * Public proof key and issuer requirements supplied to a Swift wallet provider.
@@ -37,15 +38,30 @@ public interface WalletBridgeKeyAttestationProvider {
 
 /** Selects an immutable provider and its verification key for the issuer requiring attestation. */
 public interface WalletBridgeKeyAttestationProviderResolver {
-    /** Returns null when no trusted provider is configured for this issuer. */
-    public suspend fun resolve(credentialIssuer: String): WalletBridgeKeyAttestationProvider?
+    /** Distinguishes an explicit refusal from delegation to the wallet's configured provider. */
+    public suspend fun resolve(credentialIssuer: String): WalletBridgeKeyAttestation
 }
 
-internal fun WalletBridgeKeyAttestationProviderResolver.toKeyAttestationProviderResolver():
-    id.walt.wallet2.handlers.KeyAttestationProviderResolver =
-    id.walt.wallet2.handlers.KeyAttestationProviderResolver { issuer ->
-        resolve(issuer)?.toKeyAttestationProvider()
-    }
+/** Swift proof-key decision, converted only when the selected credential needs attestation. */
+public sealed class WalletBridgeKeyAttestation {
+    /** Use the native attester. */
+    public class Custom(
+        /** Trusted native provider for this issuer. */
+        public val provider: WalletBridgeKeyAttestationProvider,
+    ) : WalletBridgeKeyAttestation()
+
+    /** Use the wallet's key-capable service. */
+    public data object WalletProvider : WalletBridgeKeyAttestation()
+
+    /** Reject this issuer's attestation request. */
+    public data object Reject : WalletBridgeKeyAttestation()
+}
+
+internal suspend fun WalletBridgeKeyAttestation.toKeyAttestation(): KeyAttestationDecision = when (this) {
+    is WalletBridgeKeyAttestation.Custom -> KeyAttestationDecision.Custom(provider.toKeyAttestationProvider())
+    WalletBridgeKeyAttestation.WalletProvider -> KeyAttestationDecision.WalletProvider
+    WalletBridgeKeyAttestation.Reject -> KeyAttestationDecision.Reject
+}
 
 internal suspend fun WalletBridgeKeyAttestationProvider.toKeyAttestationProvider(): KeyAttestationProvider {
     val provider = this

@@ -13,26 +13,21 @@ data class CredentialCardDisplayData(
 )
 
 /** Card art does not require normalized claim groups or decoded claim images. */
-fun CredentialSummary.toCardDisplayData(
+expect fun CredentialSummary.toCardDisplayData(
     preferredLocales: List<String> = platformPreferredLocales(),
-): CredentialCardDisplayData {
-    return cardDisplayData(
-        summary = this,
-        issuerDisplay = StoredCredentialMetadataParser.issuerDisplay(metadataJson, preferredLocales),
-        credentialDisplay = StoredCredentialMetadataParser.credentialDisplay(metadataJson, preferredLocales),
-    )
-}
+): CredentialCardDisplayData
 
 fun CredentialDetails.toCardDisplayData(): CredentialCardDisplayData =
     cardDisplayData(summary, issuerDisplay, credentialDisplay)
 
-private fun cardDisplayData(
+internal fun cardDisplayData(
     summary: CredentialSummary,
     issuerDisplay: WalletDemoMetadataDisplay?,
     credentialDisplay: WalletDemoMetadataDisplay?,
+    title: String = resolveCardTitle(summary.format, summary.content.json, credentialDisplay?.name, summary.label),
 ): CredentialCardDisplayData = CredentialCardDisplayData(
     id = summary.id,
-    title = resolveCardTitle(summary.format, summary.content.json, credentialDisplay?.name, summary.label),
+    title = title,
     issuer = issuerDisplay?.name?.takeIf { it.isNotBlank() }
         ?: summary.issuer?.takeIf { it.isNotBlank() }
         ?: CredentialDisplayText.Unknown,
