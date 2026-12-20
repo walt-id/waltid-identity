@@ -1,7 +1,7 @@
 package id.walt.verifier.openid.transactiondata
 
 import id.walt.commons.util.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.jsonHasDuplicateMembers
+import id.walt.commons.util.jsonHasDuplicateMembers
 import id.walt.verifier.openid.models.authorization.TransactionDataItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
