@@ -1,6 +1,6 @@
 package id.walt.wallet2.mobile
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
@@ -14,7 +14,6 @@ import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.persistence.keys.*
 import id.walt.wallet2.consent.PaymentConsentException
-import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import io.ktor.http.URLBuilder
 import kotlin.test.*
 import kotlinx.coroutines.CancellationException

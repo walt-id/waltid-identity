@@ -1,6 +1,6 @@
 package id.walt.wallet2.handlers
 
-import id.walt.crypto.utils.ShaUtils.sha256Base64Url
+import id.walt.commons.util.ShaUtils.sha256Base64Url
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.errors.ClientRequestException

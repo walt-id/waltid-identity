@@ -5,7 +5,7 @@ package id.walt.wallet2.mobile.digitalcredentials
 import id.walt.cose.CoseKey
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toEncodedJwk
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.hpke.Hpke
 import id.walt.crypto2.keys.HpkeCiphertext
 import id.walt.mdoc.objects.SessionTranscript
