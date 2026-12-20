@@ -126,18 +126,12 @@ open class DeviceSignedItemListSerializer(private val namespace: String) :
     }
 
     private fun CompositeDecoder.decodeAnything(index: Int, elementIdentifier: String?): Any {
-        if (namespace.isBlank())
-            println("This decoder is not namespace-aware! Unspeakable things may happen…")
-
         // Tags are not read out here but skipped because `decodeElementIndex` is never called, so we cannot
         // discriminate technically, this should be a good thing though, because otherwise we'd consume more from the
         // input
         elementIdentifier?.let {
             MdocsCborSerializer.decode(descriptor, index, this, elementIdentifier, namespace)
                 ?.let { return it }
-                ?: println(
-                    "Falling back to defaults for namespace $namespace and elementIdentifier $elementIdentifier"
-                )
         }
 
         // These are the ones that map to different CBOR data types, the rest don't, so if it is not registered, we'll

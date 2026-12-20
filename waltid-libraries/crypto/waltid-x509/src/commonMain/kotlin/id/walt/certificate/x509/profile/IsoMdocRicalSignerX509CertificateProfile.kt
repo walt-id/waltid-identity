@@ -24,7 +24,7 @@ import kotlin.time.Duration.Companion.days
  * Profile for ISO/IEC 18013-5 RICAL signer certificates - certificates whose corresponding private
  * key signs a Reader Identity Certificate Authority List (RICAL).
  *
- * Certificate-path validation and the COSE signature remain separate checks. [acceptedCertificatePolicyOids]
+ * Certificate-path validation and the COSE signature remain separate checks. `acceptedCertificatePolicyOids`
  * is this application's set of accepted RICAL governance policy OIDs.
  */
 class IsoMdocRicalSignerX509CertificateProfile(

@@ -3,6 +3,11 @@ import WalletSDK
 
 struct SharingInformationField: Identifiable {
     let item: ClaimItem
+    let retention: ClaimRetentionIntent?
+    var namespace: String? {
+        guard retention != nil, case .key(let namespace)? = path.first else { return nil }
+        return namespace
+    }
     let included: Bool
     let alwaysIncluded: Bool
     let optionalSelections: Set<PresentationDisclosureSelection>
@@ -14,18 +19,28 @@ struct SharingInformationGroup: Identifiable {
     let options: [PresentationCredentialOption]
     let details: CredentialDetails
     let fields: [SharingInformationField]
-    var id: String { options[0].credentialID }
+    var id: String { options[0].selection.id }
+    var namespaces: [String?] {
+        fields.reduce(into: []) { if !$0.contains($1.namespace) { $0.append($1.namespace) } }
+    }
 }
 
 extension SharingReviewModel {
     /// A display union only. SDK validation and submission retain each query's selection.
     func informationToShare(selection: SharingSelection, details: [CredentialDetails]) -> [SharingInformationGroup] {
         let options = credentialOptions.filter { selection.credentials.contains($0.selection) }
+        if request.readerTrust != nil {
+            return options.compactMap { option in
+                guard let detail = details.first(where: { $0.id == option.selection.id }) else { return nil }
+                return SharingInformationGroup(options: [option], details: detail,
+                    fields: informationFields(option: option, details: detail, disclosures: selection.disclosures))
+            }
+        }
         var order: [String] = []
         var grouped: [String: [PresentationCredentialOption]] = [:]
         for option in options {
-            if grouped[option.credentialID] == nil { order.append(option.credentialID) }
-            grouped[option.credentialID, default: []].append(option)
+            if grouped[option.credential.id] == nil { order.append(option.credential.id) }
+            grouped[option.credential.id, default: []].append(option)
         }
         return order.compactMap { id in
             guard let options = grouped[id], let first = options.first,
@@ -43,7 +58,7 @@ extension SharingReviewModel {
             let merged = paths.compactMap { path -> SharingInformationField? in
                 guard let fields = byPath[path], let first = fields.first else { return nil }
                 let fixed = fields.contains { $0.alwaysIncluded || ($0.included && $0.optionalSelections.isEmpty) }
-                return SharingInformationField(item: first.item, included: fields.contains { $0.included },
+                return SharingInformationField(item: first.item, retention: nil, included: fields.contains { $0.included },
                     alwaysIncluded: fields.contains { $0.alwaysIncluded },
                     optionalSelections: fixed ? [] : Set(fields.flatMap { $0.optionalSelections }), path: first.path)
             }.sorted { ($0.item.displayOrder ?? .max) < ($1.item.displayOrder ?? .max) }
@@ -58,10 +73,10 @@ func informationFields(option: PresentationCredentialOption, details: Credential
     return option.disclosures.enumerated().compactMap { index, disclosure in
         guard items.indices.contains(index) else { return nil }
         let item = items[index]
-        let path = disclosurePathExpression(disclosure.path, format: option.format).segments
-        if !disclosure.requested && isCredentialSummaryClaim(path, format: option.format) { return nil }
-        let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credentialID, path: disclosure.path)
-        return SharingInformationField(item: item,
+        let path = disclosurePathExpression(disclosure.path, format: option.credential.format).segments
+        if !disclosure.requested && isCredentialSummaryClaim(path, format: option.credential.format) { return nil }
+        let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credential.id, path: disclosure.path)
+        return SharingInformationField(item: item, retention: option.credential.format == "mso_mdoc" ? ClaimRetentionIntent(disclosure.intentToRetain) : nil,
             included: !disclosure.selectivelyDisclosable || disclosure.required || disclosures.contains(key),
             alwaysIncluded: !disclosure.requested,
             optionalSelections: disclosure.selectable ? [key] : [],

@@ -12,11 +12,11 @@ import androidx.compose.ui.unit.dp
 /** Shared information chrome for online and nearby consent; transport-specific rows stay in slots. */
 @Composable
 internal fun ReviewInformationGroup(
-    title: String,
+    title: String?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Text(title, style = MaterialTheme.typography.titleSmall,
+        if (title != null) Text(title, style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(horizontal = 16.dp, vertical = 12.dp).semantics { heading() })
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

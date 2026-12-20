@@ -18,7 +18,8 @@ BROWSER_CATALOGUE_PATH = "waltid-applications/waltid-wallet-demo-compose/webApp/
 START = "<!-- wallet-visual-gallery:start -->"
 END = "<!-- wallet-visual-gallery:end -->"
 INDEX_PATH = "waltid-applications/waltid-wallet-demo-test-fixtures/visual/catalogue.md"
-BODY_BUDGET = 60_000
+GALLERY_BUDGET = 60_000
+BODY_BUDGET = 65_000
 LABELS = {"android": "Compose Android", "compose-ios": "Compose iOS", "swiftui": "Native iOS", "browser": "Browser"}
 MOBILE = ("android", "compose-ios", "swiftui")
 
@@ -38,10 +39,14 @@ def blob(root, sha, path):
 
 
 def read_catalogue(root, sha, path):
+    def read_file(name):
+        return blob(root, sha, name).decode() if sha else (root / name).read_text()
+
     try:
-        return json.loads(blob(root, sha, path) if sha else (root / path).read_bytes())
+        text = read_file(path)
     except (subprocess.CalledProcessError, FileNotFoundError):
         return None
+    return report.parse_catalogue(text, read_file)
 
 
 def inventory(root, sha):
@@ -54,7 +59,7 @@ def inventory(root, sha):
             raise ValueError("Catalogue IDs must be unique semantic identifiers")
         ids.add(state["id"])
         for name, renderer in catalogue["renderers"].items():
-            test = state.get("swiftTest" if name == "swiftui" else "browserTest" if name == "browser" else "composeTest")
+            test = report.test_for_renderer(state, name)
             if not test:
                 continue
             directory = PurePosixPath(renderer["baselineDirectory"])
@@ -182,11 +187,14 @@ def build(root, base_ref, head_ref, repository, head_repository=None):
     old, old_catalogue = inventory(root, base)
     new, new_catalogue = inventory(root, head)
     moved, consumed, changes, encoding = renames(root, base, head), set(), [], []
-    for path in sorted(set(old) | set(new)):
-        if path not in new:
-            continue
+    # A moved and re-rendered image can fall below Git's rename threshold.
+    unmatched = old.keys() - new.keys() - set(moved.values())
+    old_paths = {(old[path]["renderer"], old[path]["id"]): path for path in unmatched}
+    for path, after in sorted(new.items()):
         previous = moved.get(path, path)
-        before, after = old.get(previous), new[path]
+        if previous not in old:
+            previous = old_paths.get((after["renderer"], after["id"]), path)
+        before = old.get(previous)
         if before:
             consumed.add(previous)
         left = report.image_info(blob(root, base, previous)) if before else None
@@ -225,24 +233,26 @@ def build(root, base_ref, head_ref, repository, head_repository=None):
     return result
 
 
-def inventory_rows(gallery):
-    rows = defaultdict(list)
-    for cell in gallery["changes"]:
-        rows[cell["id"]].append(cell)
-    for identifier, cells in rows.items():
-        links = []
-        for side in ("before", "after"):
-            available = [cell for cell in cells if cell.get(side)]
-            if not available:
-                continue
-            index = gallery.get("referenceIndexes", {}).get(side)
-            if index:
-                for source_id in dict.fromkeys(cell[side]["id"] for cell in available):
-                    links.append(f"[{side}]({index['url']}#{anchor(source_id)})")
-            else:
-                links.extend(f"[{LABELS[cell['renderer']]} {side}]({cell[side + 'Url']})" for cell in available)
-        platforms = "; ".join(f"{LABELS[cell['renderer']]}: {cell['status']}" for cell in cells)
-        yield f"| {identifier} | {platforms} | {' / '.join(links)} |"
+def inventory_rows(indexes, rows):
+    by_change = defaultdict(list)
+    for cells in rows.values():
+        ids = dict.fromkeys(cell[side]["id"] for side in ("before", "after") for cell in cells if cell[side])
+        scenario = " → ".join(f"`{anchor(name)}`" for name in ids)
+        platforms = []
+        for cell in cells:
+            label, status = LABELS[cell["renderer"]], cell["status"]
+            if status == "renamed" and cell["pixelsChanged"]:
+                status = "renamed and changed"
+            platforms.append(f"{label} ({status})")
+            for side, index in indexes.items():
+                if not index and cell[side]:
+                    scenario += f" [{label} {side}]({cell[side + 'Url']})"
+        by_change[", ".join(platforms)].append(scenario)
+    for platforms, scenarios in by_change.items():
+        yield f"**{platforms}**"
+        yield ""
+        yield ", ".join(scenarios)
+        yield ""
 
 
 def preview_table(gallery, rows, identifiers, renderers):
@@ -267,14 +277,12 @@ def preview_table(gallery, rows, identifiers, renderers):
                 picture += "<br>" + html.escape(label)
             if side == "before":
                 picture += "<br>Removed reference"
-            elif cell.get("beforeUrl"):
-                picture += f"<br>[Before]({cell['beforeUrl']})"
             pictures.append(picture)
         lines.append("| " + " | ".join(pictures) + " |")
     return lines + [""]
 
 
-def markdown(gallery, limit=8, check_budget=True):
+def markdown(gallery, limit=8, body=""):
     rows = defaultdict(list)
     for cell in gallery["changes"]:
         rows[cell["id"]].append(cell)
@@ -297,9 +305,12 @@ def markdown(gallery, limit=8, check_budget=True):
     selected += [identifier for identifier in normal if identifier not in selected][:max(0, limit - len(selected))]
     variants = ([identifier for identifier in gallery.get("variants", []) if identifier in variants]
                 or variants)[:min(2, limit)]
-    repository, base, head = gallery["repository"], gallery["base"], gallery["head"]
+    indexes = gallery["referenceIndexes"]
+    links = [f"[{side.title()} catalogue]({index['url']})" for side, index in indexes.items() if index]
     lines = [START, "<details>", f"<summary>Visual changes — {len(rows)} scenarios across {len(gallery['changes'])} platform references</summary>", "",
-        f"Committed expected appearance: [{base[:12]}](https://github.com/{repository}/commit/{base}) → [{head[:12]}](https://github.com/{gallery['headRepository']}/commit/{head}). These are committed visual references, not app-journey captures.", ""]
+        "These committed references show the expected appearance with synthetic data.", ""]
+    if links:
+        lines += [" · ".join(links), "", "Search the catalogues for the scenario names listed below.", ""]
     if selected:
         lines += ["**Main flows — default text size**", "", *preview_table(gallery, rows, selected, MOBILE)]
     if variants:
@@ -311,17 +322,15 @@ def markdown(gallery, limit=8, check_budget=True):
                   "Production Wasm UI with synthetic HTTP responses.", "",
                   *preview_table(gallery, rows, browser[:2], ("browser",)), "</details>", ""]
     lines += ["<details>", "<summary>Every changed reference</summary>", "",
-              "Each catalogue link opens that scenario with all its platform images. The status column identifies which platforms changed; before and after remain pinned to this comparison.", "",
-              "| Scenario | Changed platforms | References |", "| --- | --- | --- |",
-              *inventory_rows(gallery), "", "</details>", ""]
+              *inventory_rows(indexes, rows), "</details>", ""]
     if gallery["encodingOnly"]:
         lines.append(f"{len(gallery['encodingOnly'])} encoding-only updates have identical decoded pixels and are excluded.")
     lines += ["", "</details>", END]
     value = "\n".join(lines) + "\n"
-    if check_budget and len(value.encode()) > BODY_BUDGET:
+    if len(value.encode()) > GALLERY_BUDGET or len(replace_generated(body, value).encode()) > BODY_BUDGET:
         if limit:
-            return markdown(gallery, limit - 1)
-        raise ValueError("Changed-reference inventory exceeds the description budget; keep the committed catalogue current and narrow the PR. No comments were created.")
+            return markdown(gallery, limit - 1, body)
+        raise ValueError("Changed-reference inventory exceeds the description budget. No comments were created.")
     return value
 
 
@@ -360,12 +369,13 @@ def main():
     if not args.base or not args.repository or not args.output:
         parser.error("Gallery generation requires --base, --repository and --output")
     gallery = build(args.root, args.base, args.head, args.repository, args.head_repository)
-    generated = markdown(gallery, args.inline_scenarios)
+    body = args.body.read_text() if args.body else ""
+    generated = markdown(gallery, args.inline_scenarios, body)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "gallery.json").write_text(json.dumps(gallery, indent=2) + "\n")
     (args.output / "gallery.md").write_text(generated)
     if args.body:
-        args.body.write_text(replace_generated(args.body.read_text(), generated))
+        args.body.write_text(replace_generated(body, generated))
     print(json.dumps({"counts": gallery["counts"], "encodingOnly": len(gallery["encodingOnly"]), "gallery": str(args.output / "gallery.md")}, indent=2))
 
 

@@ -1,5 +1,6 @@
 package id.waltid.openid4vci.wallet.metadata
 
+import id.waltid.openid4vci.wallet.DiscoveryException
 import io.ktor.client.*
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.HttpRequestRetry
@@ -432,7 +433,7 @@ class IssuerMetadataResolverTest {
     }
 
     @Test
-    fun `parse failure surfaces the underlying exception message and cause`() = runTest {
+    fun `invalid metadata omits the endpoint and parser diagnostics`() = runTest {
         val issuerUrl = "https://issuer.example.org"
         val metadataUrl = "https://issuer.example.org/.well-known/openid-credential-issuer"
         // Emit an OID4VCI 1.0 metadata document whose only defect is a spec-violating
@@ -461,54 +462,34 @@ class IssuerMetadataResolverTest {
             }
         }
 
-        val failure = assertFailsWith<Exception> {
+        val failure = assertFailsWith<IllegalArgumentException> {
             IssuerMetadataResolver(client).resolveCredentialIssuerMetadata(issuerUrl)
         }
-
-        assertContains(failure.message ?: "", metadataUrl, message = "Attempted URL must appear in error")
-        assertContains(failure.message ?: "", "parse error", message = "Failure kind must be surfaced")
-        assertContains(failure.message ?: "", "batch_size", message = "Underlying validation message must reach the caller")
-        assertNotNull(failure.cause, "First underlying failure must be chained as cause")
+        assertFalse(metadataUrl in failure.stackTraceToString())
+        assertFalse("batch_size" in failure.stackTraceToString())
     }
 
     @Test
-    fun `HTTP status failure surfaces status code but not the response body`() = runTest {
-        val issuerUrl = "https://issuer.example.org"
-        val client = createMockClient {
-            respond("issuer temporarily unavailable", HttpStatusCode.ServiceUnavailable)
+    fun missingEndpointDoesNotMaskTheNextHttpFailure() = runTest {
+        val client = createMockClient { request ->
+            if ("oauth-authorization-server" in request.url.encodedPath) respondError(HttpStatusCode.NotFound)
+            else respond("private-body", HttpStatusCode(503, "private-reason"))
         }
-
-        val failure = assertFailsWith<Exception> {
-            IssuerMetadataResolver(client).resolveCredentialIssuerMetadata(issuerUrl)
+        val failure = assertFailsWith<DiscoveryException.Http> {
+            IssuerMetadataResolver(client).resolveAuthorizationServerMetadata("https://issuer.example.org/private-path")
         }
-
-        val message = failure.message ?: ""
-        assertContains(message, "HTTP 503", message = "Status code must be surfaced")
-        assertTrue(
-            "issuer temporarily unavailable" !in message,
-            "issuerUrl is caller-controlled input, so its response body must not be echoed into a message " +
-                "that reaches a client-facing exception - see ResolveFailure.HttpStatus.describe()",
-        )
+        assertEquals(503, failure.statusCode)
+        assertFalse("private-" in failure.stackTraceToString())
     }
 
     @Test
-    fun `network failure surfaces the underlying exception message`() = runTest {
-        val client = createMockClient { throw RuntimeException("connect refused: target down") }
-
-        val failure = assertFailsWith<Exception> {
+    fun networkFailureOmitsTheOriginalException() = runTest {
+        val client = createMockClient { throw RuntimeException("private transport detail") }
+        val failure = assertFailsWith<DiscoveryException.Network> {
             IssuerMetadataResolver(client).resolveCredentialIssuerMetadata("https://issuer.example.org")
         }
-
-        val message = failure.message ?: ""
-        assertContains(message, "network error", message = "Failure kind must be surfaced")
-        assertContains(message, "connect refused: target down", message = "Transport error message must reach the caller")
-        assertNotNull(failure.cause, "Network error must be chained as cause")
-        assertTrue(
-            failure.cause!!.message?.contains("connect refused") == true,
-            "Cause must expose the original transport exception",
-        )
+        assertFalse("private transport detail" in failure.stackTraceToString())
     }
-
 
     @Test fun `issuer mismatches are terminal for legacy and detailed discovery`() = runTest {
         for (method in 0..3) for (returnedIssuer in listOf("https://other.example", "https://issuer.example.org/")) {

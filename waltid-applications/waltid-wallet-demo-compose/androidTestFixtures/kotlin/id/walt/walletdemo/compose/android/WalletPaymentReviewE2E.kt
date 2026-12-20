@@ -35,8 +35,18 @@ internal object WalletPaymentReviewE2E {
             device.findObject(By.text("https://example.com ↗")).click()
             val packageName = InstrumentationRegistry.getInstrumentation().targetContext.packageName
             assertTrue("Website must open outside the wallet", device.wait(Until.gone(By.pkg(packageName)), 15_000))
+            // The wallet disappears while the browser is still dispatching the link.
+            device.waitForIdle()
+            val browser = device.currentPackageName
             device.pressBack()
-            assertTrue("Browser return must retain payment review", device.wait(Until.hasObject(By.pkg(packageName)), 15_000))
+            val walletVisible = Until.hasObject(By.pkg(packageName))
+            if (!device.wait(walletVisible, 3_000) && device.currentPackageName == browser) {
+                // Back can dismiss browser chrome before it returns to the calling wallet.
+                device.pressBack()
+            }
+            if (!device.wait(walletVisible, 15_000)) {
+                fail("Browser return must retain payment review.\n${foregroundWindowSnapshot(device)}")
+            }
             text("https://example.com")
             clickByTag(device, "payment-payee-details-toggle")
             assertTrue(

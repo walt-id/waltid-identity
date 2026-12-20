@@ -12,49 +12,55 @@ import kotlinx.serialization.cbor.CborTag.CBOR_ENCODED_DATA
 import kotlinx.serialization.cbor.ValueTags
 
 /**
- * Represents the `SessionTranscript`, a critical data structure for ensuring the cryptographic
- * binding between the engagement phase and the data retrieval phase in an mdoc transaction.
+ * Binds device authentication to the engagement and handover. Use the factory for the actual exchange. The
+ * wire array has three positions for device engagement, reader key and handover. A route can require an
+ * explicit null in one or more positions.
  *
- * It is always serialized as a **three-element CBOR array**:
- * 1. `DeviceEngagementBytes` (or null)
- * 2. `EReaderKeyBytes` (or null)
- * 3. `Handover` (which can be one of several structures, or null for QR handover)
- *
- * To handle the multiple valid structures for the `Handover`, this class uses several nullable
- * properties and a private constructor. Instances **must be created** using the provided companion
- * object factory methods (`forNfc`, `forQr`, `forOpenId`, etc.) to ensure a valid state.
- *
- * @see ISO/IEC 18013-5, SessionTranscript CDDL
- * @see ISO/IEC TS 18013-7:2024(en), Annex B.4.4 & C.5
+ * See [nearby sharing](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing),
+ * [OpenID4VP 1.0, Appendix B.2.6.1](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.6.1) and
+ * [OpenID4VP 1.0, Appendix B.2.6.2](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.6.2).
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @CborObjectAsArray
 @ConsistentCopyVisibility
 data class SessionTranscript private constructor(
-    // WORKAROUND: These nullable Int properties are a hack to correctly serialize null
-    // for the ByteArray properties above in OID4VP/DCAPI flows when using `encodeDefaults = false`.
-    // The factory methods correctly set them to null when the corresponding ByteArray should be omitted.
+    /**
+     * Exact device engagement bytes for nearby retrieval. OpenID and Digital Credentials API handovers use
+     * a null first slot.
+     */
     @ByteString
     @ValueTags(CBOR_ENCODED_DATA)
     val deviceEngagementBytes: ByteArray? = null,
 
+    /**
+     * Exact reader key bytes for nearby retrieval, or encryption parameters after document encryption is
+     * selected. Absent in remote handovers.
+     */
     @ByteString
     @ValueTags(CBOR_ENCODED_DATA)
     val eReaderKeyBytes: ByteArray? = null,
 
-    /** null -> for OID4VP with ISO/IEC 18013-7 or for QR Handover */
+    /**
+     * Encoding helper. Null emits an explicit null slot for remote engagement or the trailing QR handover.
+     * The numeric default is omitted on the wire.
+     */
     val deviceEngagementBytesOid: Int? = 42,
 
-    /** null -> for OID4VP with ISO/IEC 18013-7 */
+    /**
+     * Encoding helper. Null emits the absent reader key for remote handovers. The numeric default is
+     * omitted on the wire.
+     */
     val eReaderKeyBytesOid: Int? = 42,
 
-    /** null this or [nfcHandover] or deviceEngagementBytesOid -> for QR engagement */
+    /** Legacy ISO OpenID handover with separate client and response URI hashes, or null on other routes. */
     val isooid4VPHandover: IsoOID4VPHandover? = null,
+    /** OpenID4VP handover carrying the request binding hash, or null when another layout applies. */
     val oid4VPHandover: OpenID4VPHandover? = null,
 
-    /** null this or [oid4VPHandover] or deviceEngagementBytesOid -> for QR engagement */
+    /** Exact NFC handover messages, or null for QR and remote routes. */
     val nfcHandover: NFCHandover? = null,
+    /** Digital Credentials API handover when this transcript uses that representation, otherwise null. */
     val dcapiHandover: DCAPIHandover? = null,
 ) {
     init {
@@ -72,6 +78,10 @@ data class SessionTranscript private constructor(
         }
     }
 
+    /**
+     * Choose a factory that matches the handover. Keep all supplied message bytes unchanged until
+     * authentication finishes.
+     */
     companion object {
 
         /** Creates a SessionTranscript for an NFC Handover flow. */
@@ -137,6 +147,7 @@ data class SessionTranscript private constructor(
         } ?: forQr(engagement.copyOf(), encryptionParametersBytes.copyOf())
     }
 
+    /** Compares the handover, encoding markers and contents of both byte arrays. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is SessionTranscript) return false
@@ -153,6 +164,7 @@ data class SessionTranscript private constructor(
         return true
     }
 
+    /** Includes the retained byte contents. Keep the arrays unchanged when using a transcript as a map key. */
     override fun hashCode(): Int {
         var result = deviceEngagementBytesOid ?: 0
         result = 31 * result + (eReaderKeyBytesOid ?: 0)

@@ -21,21 +21,24 @@ struct ProximityProgressContent: View {
 
 struct ProximityTerminalContent: View {
     let title: String
-    let message: String
+    let message: String?
     var receipt: ProximitySharingReceipt? = nil
     var credentialDetailsByID: [String: CredentialDetails] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text(message).foregroundStyle(.secondary)
+            if let message { Text(message).foregroundStyle(.secondary) }
             if let receipt {
-                ReviewMetadataSection(title: "What was shared") {
-                    WalletInstantText(receipt.completedAt)
-                    if receipt.approvalTiming == .beforeConnection {
-                        Text("Shared using your one-use prepared approval.")
+                WalletSection("What was shared") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        WalletInstantText(receipt.completedAt)
+                        if receipt.approvalTiming == .beforeConnection {
+                            Text("Used one-time approval")
+                        }
+                        ProximityDisclosureSummary(review: receipt.review, submission: receipt.submission, credentialDetailsByID: credentialDetailsByID, initiallyExpanded: true)
                     }
-                    ProximityDisclosureSummary(review: receipt.review, submission: receipt.submission, credentialDetailsByID: credentialDetailsByID, initiallyExpanded: true)
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
@@ -101,7 +104,10 @@ struct ProximityOutcomeActions: View {
     @ObservedObject var viewModel: ProximityPresentationViewModel
 
     var body: some View {
-        if let remediation {
+        if viewModel.deliveryUncertain {
+            WalletActions(primary: done, secondary: WalletAction(String(localized: "Try again"),
+                identifier: WalletAccessibilityID.proximityRetryButton, perform: viewModel.restart))
+        } else if let remediation {
             WalletActions(primary: WalletAction(remediation.label, enabled: viewModel.hostActionInProgress == nil) {
                 viewModel.remediate(remediation)
             }, secondary: done)

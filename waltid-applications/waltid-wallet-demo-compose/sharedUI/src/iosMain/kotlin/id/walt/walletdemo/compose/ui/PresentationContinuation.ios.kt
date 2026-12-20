@@ -23,6 +23,7 @@ import platform.darwin.NSObject
 @Composable
 internal actual fun PlatformFormPostEffect(
     html: String,
+    deliverBefore: kotlin.time.Instant?,
     onCompleted: () -> Unit,
     onFailed: (String) -> Unit,
 ) {
@@ -38,7 +39,7 @@ internal actual fun PlatformFormPostEffect(
         factory = {
             WKWebView().apply {
                 this.navigationDelegate = navigationDelegate
-                loadHTMLString(html, baseURL = null)
+                if (!deliveryExpired(deliverBefore, currentOnFailed)) loadHTMLString(html, baseURL = null)
             }
         },
         modifier = Modifier.size(1.dp).alpha(0f),

@@ -144,7 +144,7 @@ class WebDataFetcher private constructor(
         }
 
         if (defaultRequestConfig?.expectSuccess == true && !httpResponse.status.isSuccess()) {
-            throw DataFetchingException("Response to http request was not successful, but success was expected", null)
+            throw DataFetchingException(httpResponse.status.value)
         }
 
         val parsedResponse: Res = if (httpResponse.contentType()?.match(ContentType.Text.Plain) == true) {
@@ -202,11 +202,8 @@ class WebDataFetcher private constructor(
             customRequest(this)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true) {
-            if (!httpResponse.status.isSuccess()) {
-                // TODO: More detailed error message
-                throw DataFetchingException("Response to http request was not successful, but success was expected", null)
-            }
+        if (dataFetcherConfiguration.request?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+            throw DataFetchingException(httpResponse.status.value)
         }
 
         return httpResponse
@@ -249,11 +246,8 @@ class WebDataFetcher private constructor(
             customRequest(this)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true) {
-            if (!httpResponse.status.isSuccess()) {
-                // TODO: More detailed error message
-                throw DataFetchingException("Response to http request was not successful, but success was expected", null)
-            }
+        if (dataFetcherConfiguration.request?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+            throw DataFetchingException(httpResponse.status.value)
         }
 
         return httpResponse

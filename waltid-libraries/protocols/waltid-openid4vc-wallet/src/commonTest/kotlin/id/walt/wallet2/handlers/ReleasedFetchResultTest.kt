@@ -55,7 +55,7 @@ class ReleasedFetchResultTest {
         try {
             val bindings = fixture.selection(1).holderBindings
             val proofs = WalletIssuanceHandler.signProofs(fixture.wallet,
-                SignProofsRequest(bindings, Url(BATCH_TEST_ISSUER), "identity"), http).proofs
+                SignProofsRequest(bindings, Url(BATCH_TEST_ISSUER), "identity", nonce = "nonce"), http).proofs
             val error = assertFailsWith<CredentialFetchException> {
                 WalletIssuanceHandler.fetchCredential(fixture.wallet,
                     FetchCredentialRequest(Url("$BATCH_TEST_ISSUER/credential"), "access", "identity",

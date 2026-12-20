@@ -382,7 +382,7 @@ class CredentialDisplayNormalizerTest {
                       "iss": "https://issuer.example",
                       "iat": 1736899200,
                       "exp": 1894699800,
-                      "vct": "eu.europa.ec.eudi.pid.1",
+                      "vct": "urn:eudi:pid:1",
                       "vct#integrity": "sha256-test",
                       "_sd_alg": "sha-256",
                       "cnf": {
@@ -395,11 +395,16 @@ class CredentialDisplayNormalizerTest {
                       },
                       "given_name": "Alice",
                       "family_name": "Tester",
+                      "birth_given_name": "Alex",
+                      "birth_family_name": "Meyer",
                       "birthdate": "1990-01-01",
                       "place_of_birth": {
                         "locality": "Berlin",
                         "country": "DE"
                       },
+                      "address": {"country": "AT", "locality": "Vienna"},
+                      "date_of_issuance": "2025-01-15",
+                      "date_of_expiry": "2030-01-15",
                       "resident_country": "AT",
                       "resident_state": "Vienna",
                       "document_number": "A01234567"
@@ -410,14 +415,19 @@ class CredentialDisplayNormalizerTest {
 
         val personal = assertNotNull(details.groups.firstOrNull { it.title == "Personal details" })
         assertEquals("Alice", (personal.items.first { it.path.id == "given_name" }.value as DisplayValue.Text).value)
+        assertEquals("Given name at birth", personal.items.first { it.path.id == "birth_given_name" }.label)
+        assertEquals("Family name at birth", personal.items.first { it.path.id == "birth_family_name" }.label)
         assertEquals("Date of birth", personal.items.first { it.path.id == "birthdate" }.label)
         assertEquals("Locality", allHierarchyItems(personal.items).first { it.path.id == "place_of_birth.locality" }.label)
 
         val address = assertNotNull(details.groups.firstOrNull { it.title == "Address" })
+        assertEquals("Country", allHierarchyItems(address.items).first { it.path.id == "address.country" }.label)
         assertEquals("Resident country", address.items.first { it.path.id == "resident_country" }.label)
         assertEquals("Vienna", (address.items.first { it.path.id == "resident_state" }.value as DisplayValue.Text).value)
 
         val credentialData = assertNotNull(details.groups.firstOrNull { it.title == "Credential data" })
+        assertEquals(DisplayValue.Text("2025-01-15"), credentialData.items.first { it.path.id == "date_of_issuance" }.value)
+        assertEquals(DisplayValue.Text("2030-01-15"), credentialData.items.first { it.path.id == "date_of_expiry" }.value)
         assertEquals("Document number", credentialData.items.first { it.path.id == "document_number" }.label)
 
         val technical = assertNotNull(details.groups.firstOrNull { it.title == "Credential metadata" })
@@ -1112,18 +1122,8 @@ class CredentialDisplayNormalizerTest {
                     type = "org.waltid.transaction-data.payment-authorization",
                     displayName = "Payment Authorization",
                     credentialQueryIds = listOf("pid", "payment"),
-                    supportedFields = listOf("merchant_name", "amount", "currency"),
                     detailsJson = """
                         {
-                          "merchant_name": "ACME Corp",
-                          "amount": "42.00",
-                          "currency": "EUR"
-                        }
-                    """.trimIndent(),
-                    rawJson = """
-                        {
-                          "type": "org.waltid.transaction-data.payment-authorization",
-                          "credential_ids": ["pid", "payment"],
                           "merchant_name": "ACME Corp",
                           "amount": "42.00",
                           "currency": "EUR"
@@ -1161,24 +1161,8 @@ class CredentialDisplayNormalizerTest {
                     type = "urn:eudi:sca:payment:1",
                     displayName = "SCA Payment",
                     credentialQueryIds = listOf("sca_payment_card"),
-                    supportedFields = listOf("payload"),
                     detailsJson = """
                         {
-                          "payload": {
-                            "transaction_id": "8D8AC610-566D-4EF0-9C22-186B2A5ED793",
-                            "payee": {
-                              "name": "Super Store",
-                              "id": "merchant-001"
-                            },
-                            "currency": "EUR",
-                            "amount": 11.56
-                          }
-                        }
-                    """.trimIndent(),
-                    rawJson = """
-                        {
-                          "type": "urn:eudi:sca:payment:1",
-                          "credential_ids": ["sca_payment_card"],
                           "payload": {
                             "transaction_id": "8D8AC610-566D-4EF0-9C22-186B2A5ED793",
                             "payee": {

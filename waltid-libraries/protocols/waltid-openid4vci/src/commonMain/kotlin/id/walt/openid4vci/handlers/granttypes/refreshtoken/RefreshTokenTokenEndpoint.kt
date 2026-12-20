@@ -36,7 +36,7 @@ import kotlin.time.Instant
 private const val REFRESH_TOKEN_ATTESTATION_KEY_THUMBPRINT = "walt_refresh_token_attestation_key_thumbprint"
 
 /**
- * [ensureGrantActive] checks current grant activity on every call. When a deadline is supplied,
+ * Every refresh checks that the grant is still active. When a deadline is supplied,
  * it also retains the active grant through that deadline. Return false for a missing, expired
  * or revoked grant, and propagate storage failures.
  */
