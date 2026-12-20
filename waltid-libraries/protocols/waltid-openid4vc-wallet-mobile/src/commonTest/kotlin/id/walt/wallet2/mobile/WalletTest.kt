@@ -68,7 +68,7 @@ import id.walt.mdoc.readertrust.MdocReaderAuthenticationTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderAuthenticationEvidence
 import id.walt.mdoc.readertrust.ReaderAuthenticationScope
 import id.walt.mdoc.readertrust.ReaderTrustDecision
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCReaderPolicy
 import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
 import id.walt.wallet2.mobile.proximity.ProximityReaderCertificatePathState
