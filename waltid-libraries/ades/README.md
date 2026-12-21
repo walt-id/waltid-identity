@@ -28,11 +28,15 @@ B-B, B-T, B-LT and B-LTA. Validation follows the ETSI EN 319 102-1 processes.
   Time-stamps require a certificate whose critical EKU extension contains only `id-kp-timeStamping`.
 - **B-LT material** is gathered by `ValidationDataCollector`. It covers the signing certificate chain,
   TSA certificates, OCSP responders, counter-signers and anything needed for earlier archive time-stamps,
-  and it avoids duplicating data that is already embedded.
+  and it avoids duplicating data that is already embedded. Long-term writers fail if the required material
+  cannot be collected. CB-AdES resolves each detached URI once per operation, including digests and timestamps;
+  a later renewal starts a new resolution.
 - **Validation** returns a `DocumentValidationResult` with one `SignatureValidationResult` per signature
   (signers and counter signatures). Each result holds the EN 319 102-1 indication and sub-indication,
   the detected level, the best-signature-time, time-stamp results and every check performed, with
   clause references.
+  CB-AdES reports the validated level separately from `structuralLevel`: external validation evidence does
+  not establish B-LT, and B-LTA requires the relevant archive timestamp to cover the required embedded material.
 
 ## CB-AdES example
 
