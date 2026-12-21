@@ -405,7 +405,15 @@ class CbAdesValidator(
         // spURI qualifier, else the policy identifier itself when it is a URL
         val uri = sigPId[4]?.asArray?.firstNotNullOfOrNull { it.asMap?.get(1)?.asUri }
             ?: id.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-        val document = stored ?: if (fetchSignaturePolicies && uri != null) runCatching { policy.transport!!.get(uri) }.getOrNull() else null
+        val document = stored ?: if (fetchSignaturePolicies && uri != null) {
+            try {
+                policy.transport!!.get(uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        } else null
         if (document == null) {
             checks += ValidationCheck("policy:sigPId", CheckStatus.WARNING, "signature policy $id document not available; digest not checked", "EN 319 102-1 5.2.4")
             return null
