@@ -114,6 +114,12 @@ class DcApiWalletRelayTest {
     private val signed = DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value
     private val multisigned = DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED.value
 
+    private fun SignedDcApiFixture.requests(data: JsonObject) = listOf(
+        Triple(unsigned, "request_uri_unsigned", data),
+        Triple(signed, "request_uri_signed", signedRequest(data)),
+        Triple(multisigned, "request_uri_multisigned", multisignedRequest(data)),
+    )
+
     private fun interaction(
         submit: String = endpoint, protocol: String = unsigned, data: JsonElement = buildJsonObject { put("nonce", "example") },
     ): TestRunResult {
@@ -217,9 +223,7 @@ class DcApiWalletRelayTest {
             val relay = runner(client, present = driver::present)
             suspend fun requiresInteraction(query: JsonObject) {
                 val data = JsonObject(fixture.data + ("dcql_query" to query))
-                for (protocol in listOf(unsigned, signed)) {
-                    val payload = if (protocol == signed) signing.signedRequest(data) else data
-                    val method = if (protocol == signed) "request_uri_signed" else "request_uri_unsigned"
+                for ((protocol, method, payload) in signing.requests(data)) {
                     val result = relay.deliverDcApiRequest(created, interaction(protocol = protocol, data = payload), method)
                     assertEquals(DcApiWalletOutcome.HolderInteractionRequired, result)
                 }
@@ -286,9 +290,7 @@ class DcApiWalletRelayTest {
             respond("ok")
         }).use { client ->
             val relay = runner(client, holder, driver::present)
-            for (protocol in listOf(signed, unsigned)) {
-                val method = if (protocol == signed) "request_uri_signed" else "request_uri_unsigned"
-                val payload = if (protocol == signed) signing.signedRequest(fixture.data) else fixture.data
+            for ((protocol, method, payload) in signing.requests(fixture.data)) {
                 val run = interaction(protocol = protocol, data = payload)
                 val test = created.copy(name = "oid4vp-1final-wallet-negative-test-claim-not-in-credential")
                 val current = run.copy(name = test.name)
@@ -339,9 +341,7 @@ class DcApiWalletRelayTest {
                     JsonObject(data - "nonce") to "invalid_request",
                     transaction to "invalid_transaction_data",
                 )) {
-                    for (protocol in listOf(unsigned, signed)) {
-                        val payload = if (protocol == signed) signing.signedRequest(invalid) else invalid
-                        val method = if (protocol == signed) "request_uri_signed" else "request_uri_unsigned"
+                    for ((protocol, method, payload) in signing.requests(invalid)) {
                         val outcome = relay.deliverDcApiRequest(created, interaction(protocol = protocol, data = payload), method)
                         val response = assertIs<Fulfilled>(outcome).response
                         assertEquals(protocol, response.protocol)
