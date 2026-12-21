@@ -71,11 +71,31 @@ class CbAdesValidator(
 
     private suspend fun validateEvidence(evidence: SignatureEvidence, headers: CoseHeaders): SignatureValidationResult {
         val result = engine.validate(evidence)
+        val structuralLevel = evidence.level
+        // A successful policy may use network or caller-supplied evidence. Neither establishes that the
+        // document contains the long-term material, or that an archive timestamp protects that material.
+        val embeddedEngine = AdesSignatureValidator(AdesValidationPolicy(
+            trustAnchors = policy.trustAnchors, validationTime = result.validationTime,
+            revocationFreshness = policy.revocationFreshness, forbiddenDigests = policy.forbiddenDigests,
+        ))
+        suspend fun validatesEmbedded(data: ValidationData, archives: List<TimestampEvidence> = emptyList()): Boolean {
+            if (evidence.signingCertificate !in data.certificates) return false
+            val embedded = embeddedEngine.validate(evidence.copy(certificates = data.certificates, crls = data.crls,
+                ocsps = data.ocsps, archiveTimestamps = archives))
+            return embedded.isValid && embedded.timestamps.any { it.type == TimestampType.SIGNATURE && it.passed } &&
+                (archives.isEmpty() || embedded.timestamps.any { it.type == TimestampType.ARCHIVE && it.passed })
+        }
         val level = when {
-            !result.isValid || evidence.level == null -> null
+            !result.isValid || structuralLevel == null -> null
             result.timestamps.none { it.type == TimestampType.SIGNATURE && it.passed } -> AdesLevel.B_B
-            evidence.level == AdesLevel.B_LTA && result.timestamps.any { it.type == TimestampType.ARCHIVE && it.passed } -> AdesLevel.B_LTA
-            headers.uHeaders.any { it.label == CbAdesLabels.VAL_DATA } -> AdesLevel.B_LT
+            structuralLevel >= AdesLevel.B_LT && validatesEmbedded(CbAdesExtraction.embeddedValidationData(headers)) -> {
+                val archived = headers.uHeaders.indices.any { index ->
+                    val archives = evidence.archiveTimestamps.filter { it.description == "arcTst[$index]" }
+                    archives.isNotEmpty() && validatesEmbedded(
+                        CbAdesExtraction.embeddedValidationData(headers.withUHeaders(headers.uHeaders.take(index))), archives)
+                }
+                if (archived) AdesLevel.B_LTA else AdesLevel.B_LT
+            }
             else -> AdesLevel.B_T
         }
         return result.copy(level = level, structuralLevel = evidence.level)
@@ -231,8 +251,10 @@ class CbAdesValidator(
         layer: LayerView,
         payload: ResolvedPayload,
         targetFieldsOverride: List<ByteArray>? = null,
+        inheritedValidationData: ValidationData = ValidationData(),
     ): List<SignatureValidationResult> {
         val out = mutableListOf<SignatureValidationResult>()
+        val enclosingData = CbAdesExtraction.embeddedValidationData(parentHeaders).also { it.addAll(inheritedValidationData) }
         var n = 0
         val targetFields = targetFieldsOverride ?: when (message) {
             is CoseMessage.Sign1 -> listOf(layer.bodyProtected, payload.forTimestamps ?: ByteArray(0), layer.signature)
@@ -250,7 +272,7 @@ class CbAdesValidator(
                 val id = "$parentId/countersignature-${++n}"
                 val checks = mutableListOf<ValidationCheck>()
                 formatChecks(cs.headers, checks, isCounterSignature = true, attached = true)
-                val embedded = CbAdesExtraction.embeddedValidationData(cs.headers).also { it.addAll(CbAdesExtraction.embeddedValidationData(parentHeaders)) }
+                val embedded = CbAdesExtraction.embeddedValidationData(cs.headers).also { it.addAll(enclosingData) }
                 val cert = identifySigningCertificate(cs.headers, embedded, checks)
                 val alg = algorithm(cs.headers.protectedMap, checks)
                 val tbs = CoseStructures.counterSignatureToBeSigned(targetFields, cs.headers.protectedBytes, externalAad)
@@ -270,7 +292,7 @@ class CbAdesValidator(
                     ),
                     cs.headers,
                 )
-                out += counterSignatureResults(id, cs.headers, message, layer, payload, listOf(cs.headers.protectedBytes, cs.signature))
+                out += counterSignatureResults(id, cs.headers, message, layer, payload, listOf(cs.headers.protectedBytes, cs.signature), enclosingData)
             }
         }
         return out
