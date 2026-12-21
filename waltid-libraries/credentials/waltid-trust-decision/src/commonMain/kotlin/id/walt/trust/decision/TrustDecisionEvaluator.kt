@@ -31,8 +31,15 @@ enum class TrustPurpose {
 /** What is being judged. */
 sealed interface TrustSubject {
 
-    /** An X.509 chain, leaf first. Each entry is PEM or Base64 DER. */
-    data class CertificateChain(val pemOrDer: List<String>) : TrustSubject {
+    /**
+     * A certificate presented for a trust decision, followed by its issuers.
+     *
+     * @constructor Requires at least one entry. The evaluator parses the certificates and applies its own anchors.
+     */
+    data class CertificateChain(
+        /** Leaf first. Encode each certificate as PEM or Base64 DER. */
+        val pemOrDer: List<String>,
+    ) : TrustSubject {
         init {
             require(pemOrDer.isNotEmpty()) { "Certificate chain must not be empty" }
         }
@@ -40,16 +47,21 @@ sealed interface TrustSubject {
 }
 
 /**
- * @property expectedEntityTypes the registry roles that satisfy this request; any one is enough.
- *   These come from the caller's own configuration or profile, never from the counterparty's
- *   message (an offer, a request object, a credential).
- * @property at the reference time for freshness and validity.
+ * A purpose and subject together with the roles and time the caller wants the evaluator to check.
+ *
+ * @constructor Choose the expected roles and service from local policy. Never take them from an
+ * offer, request object or credential supplied by the party being evaluated.
  */
 data class TrustDecisionRequest(
+    /** Operation that selects the relevant anchors or registry policy. */
     val purpose: TrustPurpose,
+    /** Identity evidence to evaluate. Presentation of a chain alone grants no trust. */
     val subject: TrustSubject,
+    /** Any one of these registry roles suffices. An empty set cannot satisfy [TrustRequirement.RegistryFresh]. */
     val expectedEntityTypes: Set<TrustedEntityType> = emptySet(),
+    /** Optional service type to ask a registry to match. Static anchors carry no service roles. */
     val expectedServiceType: String? = null,
+    /** Requested evaluation time. The static anchor evaluator checks validity against the current clock. */
     val at: Instant = Clock.System.now(),
 )
 
@@ -68,5 +80,10 @@ data class TrustDecisionRequest(
  * from one evaluator must never fall through to another, more permissive one.
  */
 fun interface TrustDecisionEvaluator {
+    /**
+     * Reports the evidence for this request. Apply the caller's [TrustRequirement] with [check]
+     * before accepting it. An unavailable remote source yields [TrustDecisionCode.UNKNOWN].
+     * Propagate cancellation and local infrastructure failures.
+     */
     suspend fun evaluate(request: TrustDecisionRequest): TrustDecision
 }

@@ -2,6 +2,7 @@ package id.walt.credentials
 
 import kotlinx.serialization.Serializable
 
+/** Format and signature labels inferred while parsing. Detection alone establishes no issuer trust. */
 object CredentialDetectorTypes {
 
     /** Primary type of credential. For specific subtypes check interface [CredentialSubDataType]. */
@@ -16,18 +17,23 @@ object CredentialDetectorTypes {
 
     /** Specific types of a W3C credential */
     enum class W3CSubType : CredentialSubDataType {
+        /** W3C Verifiable Credentials Data Model 1.1. */
         W3C_1_1,
+        /** W3C Verifiable Credentials Data Model 2.0. */
         W3C_2,
     }
 
-    /** Specific types of a SD-JWT VC credential */
+    /** SD-JWT VC payload shapes reported by detection. */
     enum class SDJWTVCSubType : CredentialSubDataType {
+        /** Label for the model with both `vct` and `@context`. Inspect the payload when enforcing a type policy. */
         sdjwtvcdm,
+        /** Label for the model with `vct` and no `@context`. */
         sdjwtvc
     }
 
-    /** Specific types of a Mdocs credential */
+    /** Recognized mobile document representations. */
     enum class MdocsSubType : CredentialSubDataType {
+        /** Mobile document. Its `docType` identifies the document schema. */
         mdocs
     }
 

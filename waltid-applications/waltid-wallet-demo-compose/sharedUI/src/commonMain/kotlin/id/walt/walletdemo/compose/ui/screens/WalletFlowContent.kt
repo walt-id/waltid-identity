@@ -48,7 +48,7 @@ internal fun WalletFlowContent(
                 onPreview = controller::previewPresentation,
                 onRetryClaimReview = controller::retryPresentationClaimReview,
                 onToggleCredential = controller::togglePresentationCredential,
-                onToggleDisclosure = controller::togglePresentationDisclosure,
+                onToggleDisclosures = controller::togglePresentationDisclosures,
                 onSubmit = { submission ->
                     val current = controller.state.value
                     if (current.presentationReview == state.presentationReview &&

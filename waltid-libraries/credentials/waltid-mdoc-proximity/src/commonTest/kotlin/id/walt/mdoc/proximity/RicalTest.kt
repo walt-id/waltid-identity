@@ -89,7 +89,9 @@ class RicalTest {
         ).evaluate(evidence)
 
         assertEquals(ReaderTrustState.VALID_BUT_UNTRUSTED, evaluate(false).state)
-        assertEquals(ReaderTrustState.TRUSTED, evaluate(true).state)
+        val trusted = evaluate(true)
+        assertEquals(ReaderTrustState.TRUSTED, trusted.state)
+        assertEquals(null, trusted.displayName, "The matched authority cannot identify the signing reader")
     }
 
     @Test

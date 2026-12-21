@@ -209,11 +209,13 @@ private fun PresentationContinuationEffect(
     when (continuation) {
         is WalletDemoPresentationContinuation.Url -> OpenPresentationContinuationUrlEffect(
             url = continuation.value,
+            deliverBefore = continuation.deliverBefore,
             onCompleted = onCompleted,
             onFailed = onFailed,
         )
         is WalletDemoPresentationContinuation.FormPostHtml -> PlatformFormPostEffect(
             html = continuation.value,
+            deliverBefore = continuation.deliverBefore,
             onCompleted = onCompleted,
             onFailed = onFailed,
         )

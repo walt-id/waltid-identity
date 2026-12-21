@@ -21,19 +21,36 @@ import id.walt.mdoc.readertrust.ReaderTrustDecision
 import id.walt.mdoc.readertrust.ReaderTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderTrustState
 
-/** Informative edition-2 RICAL data retained behind an explicit provider and profile policy. */
+/**
+ * Reader Identity Certificate Authority List (RICAL) payload from the informative edition-2 draft.
+ * Authenticate the original [SignedRical] before using entries. Treat input collections as immutable.
+ *
+ * @constructor Requires a nonblank provider and type, ordered validity dates and at least one anchor.
+ * Each entry must have a unique key identifier and reach an included anchor without a cycle.
+ */
 @Serializable(with = RicalSerializer::class)
 data class Rical(
+    /** List format version. Only major version 1 is supported. */
     val version: String,
+    /** Provider identifier matched exactly against independent policy. */
     val provider: String,
+    /** Issue time. A future issue time prevents current use. */
     val date: Instant,
+    /** Optional expected refresh time after issue. Enforce refresh policy in the provider. */
     val nextUpdate: Instant? = null,
+    /** Optional exclusive list expiry, later than issue. */
     val notAfter: Instant? = null,
+    /** Reader authorities used to construct paths and select constraints. */
     val certificateInfos: List<RicalCertificateInfo>,
+    /** Optional monotonically increasing update identifier within a provider and type. */
     val id: ULong? = null,
+    /** Optional HTTPS refresh hint. Authenticate the source and restrict destinations before following it. */
     val latestRicalUrl: String? = null,
+    /** List type permitted by the host profile. */
     val type: String,
+    /** Additional extension values retained as CBOR. Apply profile-specific rules before relying on them. */
     val extensions: Map<String, CborElement> = emptyMap(),
+    /** Other preserved fields. Names must not collide with defined fields. */
     val reserved: Map<String, CborElement> = emptyMap(),
 ) {
     init {
@@ -53,6 +70,7 @@ data class Rical(
         require(reserved.keys.none { it in RICAL_FIELD_NAMES })
     }
 
+    /** Companion for the generated list serializer. */
     companion object {
         private val RICAL_FIELD_NAMES = setOf(
             "version", "provider", "date", "nextUpdate", "notAfter", "certificateInfos", "id",
@@ -61,22 +79,45 @@ data class Rical(
     }
 }
 
+/**
+ * One listed reader CA. Verify the certificate and its actual path independently of descriptive fields. Treat
+ * nested collections as immutable.
+ *
+ * @constructor Supply nonempty certificate bytes, serial number and subject key identifier. A subordinate
+ * CA needs an issuer key identifier. If supplied, expiry must follow the start of validity.
+ */
 data class RicalCertificateInfo(
+    /** Nonempty DER certificate for this authority. */
     val certificateDer: ByteString,
+    /** Nonempty serial number bytes from the list. */
     val serialNumber: ByteString,
+    /** Nonempty key identifier, unique within this list. */
     val subjectKeyIdentifier: ByteString,
+    /** Whether this entry can terminate a path under an authenticated provider policy. */
     val isTrustAnchor: Boolean,
+    /** Issuer key identifier. Required for a subordinate CA. */
     val authorityKeyIdentifier: ByteString? = null,
+    /** Optional authority type asserted by the provider. */
     val type: String? = null,
+    /** Profile restrictions for the matched authority. Reject unsupported constraints. */
     val trustConstraints: List<RicalTrustConstraint> = emptyList(),
+    /** Optional authority label. It never names the signing reader. */
     val name: String? = null,
+    /** Optional issuing country reported by the provider. */
     val issuingCountry: String? = null,
+    /** Optional issuing state or province. */
     val stateOrProvinceName: String? = null,
+    /** Optional DER issuer name supplied alongside the certificate. */
     val issuerDer: ByteString? = null,
+    /** Optional DER subject name supplied alongside the certificate. */
     val subjectDer: ByteString? = null,
+    /** Optional reported start of certificate validity. Validate the certificate itself. */
     val notBefore: Instant? = null,
+    /** Optional reported certificate expiry. Must follow the start when both are supplied. */
     val notAfter: Instant? = null,
+    /** Additional extension values retained as CBOR. Apply profile-specific rules before relying on them. */
     val extensions: Map<String, CborElement> = emptyMap(),
+    /** Other preserved fields. Names must not collide with defined fields. */
     val reserved: Map<String, CborElement> = emptyMap(),
 ) {
     init {
@@ -109,7 +150,13 @@ private fun RicalCertificateInfo.reachesTrustAnchor(all: List<RicalCertificateIn
     return false
 }
 
+/**
+ * A provider restriction interpreted by the application profile.
+ *
+ * @constructor Supply a nonempty map with nonblank keys. Keep its values stable during evaluation.
+ */
 data class RicalTrustConstraint(
+    /** Nonempty CBOR field map with nonblank keys. Reject unrecognized required restrictions. */
     val values: Map<String, CborElement>,
 ) {
     init {
@@ -118,7 +165,7 @@ data class RicalTrustConstraint(
     }
 }
 
-/** A COSE_Sign1 whose attached payload is decoded and retained as the exact RICAL bytes it authenticates. */
+/** Parsed COSE_Sign1 with the original payload bytes. Parsing alone does not authenticate a list. */
 class SignedRical private constructor(
     encodedMessage: ByteArray,
     payload: ExactCbor<Rical>,
@@ -127,18 +174,29 @@ class SignedRical private constructor(
     private val messageBytes = ByteString(encodedMessage)
     private val payloadBytes = payload.encodedCopy()
     private val signerChain = signerChainDer.toList()
+
+    /** Detached protected chain as supplied. Require the verified signing leaf first before using it. */
     val signerChainDer: List<ByteString> get() = signerChain.toList()
+    /** A newly decoded payload with its original signed bytes. */
     val payload: ExactCbor<Rical>
         get() = ExactCbor.of(coseCompliantCbor.decodeFromByteArray(payloadBytes), payloadBytes)
+    /** Freshly decoded list. The caller must still verify the provider and signature. */
     val rical: Rical get() = payload.value
+    /** Reparsed signed message for verification against the profiled signer. */
     val coseSign1: CoseSign1 get() = CoseSign1.fromTagged(messageBytes.toByteArray())
+    /** Original untagged message bytes, suitable for storage after authentication. */
     val exactMessage: ByteString get() = messageBytes
 
     init {
         require(this.signerChainDer.isNotEmpty()) { "Signed RICAL must contain a provider certificate chain" }
     }
 
+    /** Parsers for signed list messages. */
     companion object {
+        /**
+         * Parses an untagged four-item COSE_Sign1. Rejects missing payload, unsupported protected algorithm,
+         * missing protected chain and malformed CBOR. Verify the signature separately.
+         */
         fun decode(encodedMessage: ByteArray): SignedRical {
             require(encodedMessage.firstOrNull() == 0x84.toByte()) {
                 "RICAL must use an untagged COSE_Sign1 message"
@@ -146,6 +204,10 @@ class SignedRical private constructor(
             return create(CoseSign1.fromTagged(encodedMessage), encodedMessage)
         }
 
+        /**
+         * Serializes an existing message and applies the structural checks of [decode]. Use [decode] directly
+         * to preserve incoming wire bytes.
+         */
         fun fromCoseSign1(message: CoseSign1): SignedRical = create(message, message.serialize())
 
         private fun create(message: CoseSign1, encodedMessage: ByteArray): SignedRical {
@@ -176,64 +238,133 @@ class SignedRical private constructor(
     }
 }
 
+/** Availability of a single active list for one provider. */
 sealed interface RicalProviderResult {
-    data class Available(val signed: SignedRical) : RicalProviderResult
-    data class Unavailable(val reason: String) : RicalProviderResult {
+    /**
+     * One candidate is available for verification.
+     *
+     * @constructor Return the exact signed candidate selected under the provider’s update policy.
+     */
+    data class Available(
+        /** Exact signed candidate. Its signature and freshness still require validation. */
+        val signed: SignedRical,
+    ) : RicalProviderResult
+    /**
+     * No usable candidate is available. Retry under the host refresh policy.
+     *
+     * @constructor Supply a nonblank explanation of why there is no current candidate.
+     */
+    data class Unavailable(
+        /** Diagnostic detail for the host. Sanitize before display or logging. */
+        val reason: String,
+    ) : RicalProviderResult {
         init {
             require(reason.isNotBlank())
         }
     }
 
-    data class Conflict(val reason: String) : RicalProviderResult {
+    /**
+     * The provider cannot select one current candidate. Resolve the conflict before relying on it.
+     *
+     * @constructor Supply a nonblank explanation of the conflicting provider state.
+     */
+    data class Conflict(
+        /** Diagnostic detail for the host. Sanitize before display or logging. */
+        val reason: String,
+    ) : RicalProviderResult {
         init {
             require(reason.isNotBlank())
         }
     }
 }
 
-/** Supplies the provider's latest validated candidate without hiding unavailable or conflicting state. */
+/** Supplies the provider's active candidate. The host owns refresh, rollback protection and conflict resolution. */
 fun interface RicalProvider {
+    /**
+     * Return the active candidate, absence or conflict. Calls can repeat before consent. Bound any I/O and
+     * propagate cancellation.
+     */
     suspend fun current(): RicalProviderResult
 }
 
+/** Provider authentication boundary. Add any required signer status policy here. */
 fun interface RicalSignatureValidator {
+    /**
+     * Require the exact signed payload, signing leaf profile and path to independently provisioned provider
+     * roots. Return false for unverified candidates.
+     */
     suspend fun validate(signed: SignedRical, trustedProviderRootsDer: List<ByteString>): Boolean
 }
 
+/** Host interpretation of the selected authority’s ecosystem rules. */
 fun interface RicalConstraintEvaluator {
+    /** Apply the profile to the supplied alternatives. Require a fully understood and satisfied alternative when restrictions exist. */
     suspend fun accepts(constraints: List<RicalTrustConstraint>, reader: ReaderAuthenticationEvidence): Boolean
 }
 
+/** Path outcome before applying the selected authority’s constraints. */
 sealed interface RicalReaderPathResult {
+    /** No acceptable path to a listed authority was found. */
     data object NoMatch : RicalReaderPathResult
+
+    /** The supplied evidence is invalid. Discard this path. */
     data object Invalid : RicalReaderPathResult
+
+    /** Verified revocation on the reader path. Reject the request regardless of other coverage. */
     data object Revoked : RicalReaderPathResult
+
+    /**
+     * Valid path to an applicable authority. Apply constraints and explicit trust policy next.
+     *
+     * @constructor Identify the lowest applicable authority and include the validated path if later
+     * checks require it.
+     */
     data class Valid(
+        /** Lowest matching listed authority above the reader leaf. Its constraints govern this path. */
         val authority: RicalCertificateInfo,
+        /**
+         * Verified leaf-first path including its anchor. An empty list means the adapter supplied no path for
+         * further checks.
+         */
         val validatedPath: List<X509Certificate> = emptyList(),
     ) : RicalReaderPathResult
 }
 
 /**
- * Profile-owned RFC 5280/path/revocation validation against the complete active RICAL.
- * A valid result contains only the bottom-most matching authority whose constraints apply.
+ * Profile-owned path validation against the complete active RICAL. The lowest matching authority
+ * supplies the applicable constraints. Configure any required revocation policy independently.
  */
 fun interface RicalReaderPathValidator {
+    /**
+     * Validate the original signing leaf against the authenticated list, including any status checks required
+     * by the host.
+     */
     suspend fun validate(
         reader: ReaderAuthenticationEvidence,
         rical: Rical,
     ): RicalReaderPathResult
 }
 
+/**
+ * Acceptance policy for one independent provider.
+ *
+ * @constructor Copies nonempty accepted types and provider roots. Obtain both through an authenticated
+ * channel.
+ */
 class RicalPolicy(
+    /** Nonblank provider identifier required on each list. */
     val providerId: String,
     acceptedTypes: Set<String>,
     trustedProviderRootsDer: List<ByteString>,
+    /** Allow a matching reader to be trusted after validation. Defaults to recording evidence only. */
     val establishReaderTrust: Boolean = false,
 ) {
     private val types = acceptedTypes.toSet()
     private val providerRoots = trustedProviderRootsDer.toList()
+
+    /** Detached set of permitted list types. */
     val acceptedTypes: Set<String> get() = types.toSet()
+    /** Detached DER roots for the list signer, independent of the reader authorities in the payload. */
     val trustedProviderRootsDer: List<ByteString> get() = providerRoots.toList()
 
     init {
@@ -242,15 +373,42 @@ class RicalPolicy(
     }
 }
 
+/** Ordering result only. No decision authenticates or stores the candidate. */
 sealed interface RicalUpdateDecision {
+    /** No accepted predecessor exists. Authenticate before first use. */
     data object Initial : RicalUpdateDecision
+
+    /** Candidate advances the current sequence consistently. */
     data object Accepted : RicalUpdateDecision
+
+    /** Same sequence position and exact payload. The surrounding signature may differ. */
     data object Unchanged : RicalUpdateDecision
-    data class Stale(val reason: String) : RicalUpdateDecision
-    data class Conflict(val reason: String) : RicalUpdateDecision
+
+    /**
+     * Candidate moves backwards. Keep the accepted list and enforce its expiry.
+     *
+     * @constructor Identify which version, sequence or date moved backwards.
+     */
+    data class Stale(
+        /** Diagnostic detail for the host. Sanitize before display or logging. */
+        val reason: String,
+    ) : RicalUpdateDecision
+    /**
+     * The update conflicts with the accepted history. Resolve independently before replacement.
+     *
+     * @constructor Explain why this candidate cannot consistently extend the accepted history.
+     */
+    data class Conflict(
+        /** Diagnostic detail for the host. Sanitize before display or logging. */
+        val reason: String,
+    ) : RicalUpdateDecision
 }
 
-/** Applies the DIS version/id/date ordering rules without treating `nextUpdate` as an expiry. */
+/**
+ * Compares one candidate with the last accepted list by provider, type, version, identifier and date.
+ * A repeated identifier (or date without identifiers) must retain the exact payload. The caller must
+ * verify signatures, paths and freshness separately before replacing the stored value atomically.
+ */
 fun validateRicalUpdate(previous: SignedRical?, candidate: SignedRical): RicalUpdateDecision {
     previous ?: return RicalUpdateDecision.Initial
     val old = previous.rical
@@ -285,6 +443,13 @@ fun validateRicalUpdate(previous: SignedRical?, candidate: SignedRical): RicalUp
     }
 }
 
+/**
+ * Evaluates one provider for an already verified reader statement. A matched authority name cannot identify
+ * the reader.
+ *
+ * @constructor Supply a current-list source, independent policy, signature and path validators, constraint
+ * rules and a clock. Enforce any required status checks in those callbacks.
+ */
 class RicalReaderTrustEvaluator(
     private val provider: RicalProvider,
     private val policy: RicalPolicy,
@@ -293,9 +458,15 @@ class RicalReaderTrustEvaluator(
     private val clock: Clock,
     private val pathValidator: RicalReaderPathValidator,
 ) : ReaderTrustEvaluator {
+    /** Returns only the policy decision. Use [evaluateDetailed] to distinguish list failures. */
     override suspend fun evaluate(evidence: ReaderAuthenticationEvidence): ReaderTrustDecision =
         evaluateDetailed(evidence).decision
 
+    /**
+     * Loads the active list on each call. Checks provider, type, issue and expiry, signature, reader path and
+     * constraints. The provider owns refresh and update history. Callback exceptions and cancellation
+     * propagate to direct callers.
+     */
     suspend fun evaluateDetailed(evidence: ReaderAuthenticationEvidence): RicalReaderTrustResult {
         val signed = when (val result = provider.current()) {
             is RicalProviderResult.Available -> result.signed
@@ -348,12 +519,11 @@ class RicalReaderTrustEvaluator(
             return noMatchingAuthority()
         }
         val decision = if (policy.establishReaderTrust) {
-            ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = authority.name)
+            ReaderTrustDecision(ReaderTrustState.TRUSTED)
         } else {
             ReaderTrustDecision(
                 ReaderTrustState.VALID_BUT_UNTRUSTED,
                 "RICAL evidence is valid but the active policy does not establish reader trust",
-                authority.name,
             )
         }
         return RicalReaderTrustResult(
@@ -376,9 +546,26 @@ class RicalReaderTrustEvaluator(
     )
 }
 
-enum class RicalEvaluationState { UNAVAILABLE, INVALID, NO_MATCHING_AUTHORITY, MATCHED }
+/** List outcome independent of the final reader trust decision. */
+enum class RicalEvaluationState {
+    /** Provider had no active candidate. */
+    UNAVAILABLE,
+    /** Conflicting, unacceptable or unverifiable data prevented evaluation. */
+    INVALID,
+    /** No applicable path satisfied the authority and constraint checks. */
+    NO_MATCHING_AUTHORITY,
+    /** A path matched. Inspect the decision for evidence-only, trusted or revoked status. */
+    MATCHED,
+}
 
+/**
+ * One list evaluation for the supplied reader statement.
+ *
+ * @constructor Keep the list outcome alongside the decision for the same reader evidence.
+ */
 data class RicalReaderTrustResult(
+    /** Outcome of selecting and checking the list. */
     val state: RicalEvaluationState,
+    /** Result to use for request policy. A list match alone cannot authorize disclosure. */
     val decision: ReaderTrustDecision,
 )

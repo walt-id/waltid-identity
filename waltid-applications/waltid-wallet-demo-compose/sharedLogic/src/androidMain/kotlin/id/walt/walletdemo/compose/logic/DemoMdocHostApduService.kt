@@ -47,7 +47,7 @@ class DemoNfcTap internal constructor(private val now: () -> Long) {
             !wallet.isBusy && wallet.access.pinChange == null && wallet.externalFlow == null &&
             wallet.presentationReview == null && wallet.pendingPresentationContinuation == null &&
             wallet.offerPreview == null && wallet.authorizationRequestUrl == null &&
-            wallet.requestDrafts.presentationRequestUrl.isBlank() && trust.error == null &&
+            wallet.requestDrafts.presentationRequestUrl.isBlank() && !trust.needsRecovery && trust.error == null &&
             !trust.importInProgress && trust.pendingImport == null
     }
 }

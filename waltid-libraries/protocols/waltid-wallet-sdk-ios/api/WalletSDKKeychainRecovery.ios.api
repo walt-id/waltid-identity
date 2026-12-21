@@ -1,0 +1,17 @@
+import Foundation
+import Security
+import WalletSDK
+public actor KeychainIdentityRecovery : WalletSDK.IdentityRecoveryProvider {
+    nonisolated public let id: String
+    nonisolated public let displayName: String
+    public init(namespace: String, accessGroup: String, accessibility: WalletSDKKeychainRecovery.SynchronizableKeychainAccessibility = .whenUnlocked) throws
+    public func availability() async throws -> WalletSDK.WalletRecoveryAvailability
+    public func list() async throws -> [String]
+    public func store(recordID: String, data: Data) async throws -> WalletSDK.WalletRecoveryReceipt
+    public func retrieve(recordID: String) async throws -> Data?
+    public func delete(recordID: String) async throws -> WalletSDK.WalletRecoveryReceipt
+}
+public enum SynchronizableKeychainAccessibility : Sendable {
+    case whenUnlocked
+    case afterFirstUnlock
+}

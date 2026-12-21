@@ -68,7 +68,7 @@ class IsolatedCredentialHolderTest {
                     if (deferred) """{"transaction_id":"transaction","interval":1}""" else response
                 }, deferred = { polls++; response }).use { http ->
                 val result = if (authorized) WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
-                    ReceiveAuthorizedCredentialsRequest(listOf(fixture.selection(1)), "code",
+                    ReceiveAuthorizedCredentialsRequest(listOf(fixture.selection(1)), "code", codeVerifier = fixture.wallet.launchVerifier(http),
                         credentialIssuer = BATCH_TEST_ISSUER, credentialEndpoint = Url("$BATCH_TEST_ISSUER/credential")),
                     httpClient = http, beforeCredentialsStored = { quotas += it }, onCredentialStored = { reported += it.id })
                 else WalletIssuanceHandler.receiveCredentials(fixture.wallet, ReceiveCredentialRequest(offerJson = batchTestOffer()),
