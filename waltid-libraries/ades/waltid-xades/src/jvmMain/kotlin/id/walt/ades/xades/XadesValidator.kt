@@ -257,15 +257,7 @@ class XadesValidator(
             } catch (_: Exception) {
             }
         }
-        val transport = policy.transport ?: return null
-        if (!uri.startsWith("http://") && !uri.startsWith("https://")) return null
-        return try {
-            transport.get(uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+        return null
     }
 
     private fun checkDataObjectFormats(sig: XadesSignatureElement, warn: (String, String, String) -> Unit) {
