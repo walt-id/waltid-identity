@@ -3,8 +3,10 @@
 package id.waltid.openid4vp.wallet.request
 
 import id.walt.credentials.utils.JwtUtils.isJwt
+import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.UuidUtils
 import id.walt.crypto.utils.JwsUtils.decodeJws
+import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.errors.HttpStatusError
 import id.walt.openid4vp.clientidprefix.ClientIdError
@@ -639,18 +641,95 @@ object AuthorizationRequestResolver {
             )
         }
 
+        return resolveSignedRequestObject(requestObject, authReqJws.header, authReqJws.payload, trustConfiguration)
+    }
+
+    /**
+     * OpenID4VP A.3.2.2. Each signature independently authenticates the same encoded payload.
+     * Only the selected protected header contributes a client identity and verifier information.
+     */
+    internal suspend fun resolveMultisignedRequestObject(
+        request: JsonObject,
+        trustConfiguration: ClientIdTrustConfiguration,
+    ): ResolvedAuthorizationRequest.AuthenticatedRequestObject {
+        fun JsonObject.string(name: String): String =
+            requireNotNull((this[name] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content) {
+                "Missing or invalid JWS $name"
+            }
+
+        val encodedPayload = request.string("payload")
+        val signatures = request["signatures"] as? JsonArray
+        require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
+        val payload = try {
+            Json.parseToJsonElement(
+                encodedPayload.decodeFromBase64Url().decodeToString(throwOnInvalidSequence = true),
+            ) as? JsonObject ?: throw IllegalArgumentException("Expected a JWS payload object")
+        } catch (e: CharacterCodingException) {
+            throw IllegalArgumentException("Invalid UTF-8 in the JWS payload", e)
+        }
+        require(payload.keys.none { it in signerParameters || it == "request" || it == "request_uri" }) {
+            "Invalid multisigned request payload"
+        }
+        validateCommonRequestObjectClaims(payload, DEFAULT_REQUEST_OBJECT_AUDIENCE)
+
+        var failure: IllegalArgumentException? = null
+        for (entry in signatures) {
+            try {
+                require(entry is JsonObject) { "Expected a JWS signature object" }
+                val unprotected = entry["header"]
+                require(unprotected == null || (unprotected is JsonObject && unprotected.isEmpty())) {
+                    "Unprotected JWS headers are not supported"
+                }
+                // Do not reserialize anything before verification, including the protected header.
+                val compact = "${entry.string("protected")}.$encodedPayload.${entry.string("signature")}"
+                val header = try {
+                    CompactJws.decodeUnverified(compact).protectedHeader
+                } catch (e: CharacterCodingException) {
+                    throw IllegalArgumentException("Invalid UTF-8 in the JWS header", e)
+                }
+                requireRequestObjectType((header["typ"] as? JsonPrimitive)?.contentOrNull, isUnsigned = false)
+                if ("kid" in header) header.string("kid")
+                require(header.keys.none { it in sharedParameters }) { "Shared parameters must be in the JWS payload" }
+                val claims = buildJsonObject {
+                    payload.forEach { (name, value) -> put(name, value) }
+                    put("client_id", header.string("client_id"))
+                    header["verifier_info"]?.let { put("verifier_info", it) }
+                }
+                return resolveSignedRequestObject(compact, header, claims, trustConfiguration)
+            } catch (e: IllegalArgumentException) {
+                // A failed signature cannot prevent an independently trusted signer from succeeding.
+                if ((failure as? SignedAuthorizationRequestValidationException)?.clientIdError !=
+                    ClientIdError.X509TrustSourceUnavailable
+                ) failure = e
+            }
+        }
+        throw requireNotNull(failure)
+    }
+
+    private val signerParameters = setOf("client_id", "verifier_info", "trust_chain", "x5c", "jwt")
+    private val sharedParameters = setOf(
+        "response_type", "response_mode", "client_metadata", "nonce", "dcql_query", "expected_origins",
+        "transaction_data", "request", "request_uri", "aud", "exp", "nbf",
+    )
+
+    private suspend fun resolveSignedRequestObject(
+        requestObject: String,
+        header: JsonObject,
+        payload: JsonObject,
+        trustConfiguration: ClientIdTrustConfiguration,
+    ): ResolvedAuthorizationRequest.AuthenticatedRequestObject {
         log.trace { "Authenticating signed AuthorizationRequest object" }
         val authentication = authenticateSignedRequestObject(
             requestObject = requestObject,
-            payload = authReqJws.payload,
-            algorithm = requireNotNull(jwtAlg) { "Signed AuthorizationRequest is missing alg" },
-            keyId = authReqJws.header["kid"]?.jsonPrimitive?.contentOrNull,
+            payload = payload,
+            algorithm = requireNotNull(header["alg"]?.jsonPrimitive?.contentOrNull) { "Signed AuthorizationRequest is missing alg" },
+            keyId = header["kid"]?.jsonPrimitive?.contentOrNull,
             trustConfiguration = trustConfiguration,
         )
 
         val authorizationRequest = json.decodeFromJsonElement(
             deserializer = AuthorizationRequest.serializer(),
-            element = applyRedirectUriPrefixBinding(authReqJws.payload),
+            element = applyRedirectUriPrefixBinding(payload),
         )
         return ResolvedAuthorizationRequest.AuthenticatedRequestObject(
             authorizationRequest = authorizationRequest,
