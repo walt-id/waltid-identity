@@ -213,12 +213,12 @@ class PadesSigner(
                 f.signatureTimestampTokens.forEach { t -> runCatching { TimeStampToken(t).certificates }.getOrDefault(emptyList()).forEach(available::add) }
             }
             val targetsByField = inspection.fields.associateWith { targetsOf(it, available.certificates) }
-            val required = collector.collect(targetsByField.values.flatten().distinct(), available).required
+            val required = collector.collect(targetsByField.values.flatten().distinct(), available).requireComplete()
             val newData = required.minus(existing)
             if (!required.isEmpty) available.addAll(required)
             val vri = if (!includeVri) emptyMap() else targetsByField.mapNotNull { (field, targets) ->
                 val key = field.contents.sha1().hexUpper()
-                if (key in inspection.dss.vriKeys || targets.isEmpty()) null else key to collector.collect(targets, available).required
+                if (key in inspection.dss.vriKeys || targets.isEmpty()) null else key to collector.collect(targets, available).requireComplete()
             }.toMap()
             if (newData.isEmpty && vri.isEmpty()) null else newData to vri
         } ?: return pdf
