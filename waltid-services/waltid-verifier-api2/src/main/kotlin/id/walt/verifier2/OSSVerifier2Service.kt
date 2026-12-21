@@ -10,6 +10,7 @@ import id.walt.verifier2.handlers.ExternalReaderVerification
 import id.walt.errors.ClientRequestException
 import io.ktor.server.plugins.BadRequestException
 import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.StatusDecisionObserver
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.fetchBinaryFile
 import id.walt.commons.web.WebException
@@ -30,7 +31,8 @@ import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.data.Verifier2SessionUpdate
 import id.walt.verifier2.handlers.authrequest.Verifier2AuthorizationRequestHandler.respondAuthorizationRequest
 import id.walt.verifier2.handlers.authrequest.Verifier2RequestUriPostHandler.respondRequestUriPost
-import id.walt.verifier2.handlers.vpresponse.Verifier2VPDirectPostHandler.respondHandleDirectPostResponse
+import id.walt.verifier2.handlers.vpresponse.Verifier2VPDirectPostHandler.PresentationRejectionException
+import id.walt.verifier2.handlers.vpresponse.Verifier2VPDirectPostHandler.respondHandleDirectPostResponseWithOutcome
 import id.walt.verifier2.openapi.ExternalReaderDeviceResponseOpenApi
 import id.walt.verifier2.openapi.VerificationSessionCreateOpenApi
 import id.walt.vical.*
@@ -46,6 +48,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -197,6 +200,23 @@ object Verifier2Service {
         repository: VerificationSessionRepository = defaultSessionRepository,
         surfaces: Set<Verifier2RouteSurface> = Verifier2RouteSurface.all,
         policyContextFactory: () -> PolicyExecutionContext,
+    ) = registerVerifierRoutes(repository, surfaces, policyContextFactory) { null }
+
+    private suspend inline fun <T> observeSafely(block: () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // Observer errors must not affect the response or leak diagnostics.
+        log.warn { "Status decision observer failed" }
+        null
+    }
+
+    internal fun Route.registerVerifierRoutes(
+        repository: VerificationSessionRepository = defaultSessionRepository,
+        surfaces: Set<Verifier2RouteSurface> = Verifier2RouteSurface.all,
+        policyContextFactory: () -> PolicyExecutionContext = { PolicyExecutionContext.Empty },
+        observerFactory: () -> StatusDecisionObserver?,
     ) {
         require(surfaces.isNotEmpty()) { "At least one verifier route surface must be registered" }
         val updateSessionCallback = updateSessionCallback(repository)
@@ -393,13 +413,19 @@ object Verifier2Service {
                         log.trace { "Received verification session response to session: $sessionId" }
                         val claim = repository.claimForProcessingWithOriginal(sessionId)
                         try {
-                            call.respondHandleDirectPostResponse(
+                            val observer = observeSafely(observerFactory)
+                            call.respondHandleDirectPostResponseWithOutcome(
                                 verificationSession = claim.original.session,
                                 policyContext = policyContextFactory(),
                                 updateSessionCallback = updateSessionCallback,
                                 failSessionCallback = failSessionCallback,
-                                beforeRespond = { _: Boolean ->
+                                beforeRespond = { failure ->
                                     repository.restoreProcessingClaim(claim)
+                                    if (observer != null && failure is PresentationRejectionException) {
+                                        for (decision in failure.statusRejections) {
+                                            observeSafely { observer.onRejected(decision) }
+                                        }
+                                    }
                                 },
                             )
                         } catch (exception: Exception) {

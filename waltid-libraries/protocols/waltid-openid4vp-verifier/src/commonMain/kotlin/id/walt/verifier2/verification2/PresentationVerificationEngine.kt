@@ -810,11 +810,13 @@ object PresentationVerificationEngine {
             // --- Credential verification ---
 
             val credentialPolicyStart = TimeSource.Monotonic.markNow()
-            val credentialPolicyResults = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+            val evaluation = Verifier2SessionCredentialPolicyValidation.evaluatePolicies(
                 session.policies,
                 allSuccessfullyValidatedAndProcessedData,
-                metadataPolicyContext.withVerificationSessionId(session.id)
+                metadataPolicyContext.withVerificationSessionId(session.id),
+                session.presentationId,
             )
+            val credentialPolicyResults = evaluation.results
             log.debug { "Verification phases: credentialPolicies=${credentialPolicyStart.elapsedNow()}" }
 
             val verificationSessionPolicyResults = credentialPolicyResults.forStorage(presentationValidationResult)
@@ -852,8 +854,9 @@ object PresentationVerificationEngine {
                 val failedSpecificVcPolicies = credentialPolicyResults.specificVcPolicies
                     .flatMap { (queryId, results) -> results.filter { !it.success }.map { "$queryId/${it.policy.id}" } }
                 val allFailed = (failedVcPolicies + failedSpecificVcPolicies).distinct()
-                throw PresentationRejectionException(
-                    "Credential policy verification failed. Failed VC policies: ${allFailed.joinToString()}"
+                throw PresentationRejectionException.policyFailure(
+                    "Credential policy verification failed. Failed VC policies: ${allFailed.joinToString()}",
+                    evaluation.statusRejections,
                 )
             }
 

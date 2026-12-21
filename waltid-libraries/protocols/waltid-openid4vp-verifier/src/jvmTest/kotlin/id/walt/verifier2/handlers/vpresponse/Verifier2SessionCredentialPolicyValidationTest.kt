@@ -37,6 +37,8 @@ import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.VCPolicyList
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection.Mechanism
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
@@ -48,6 +50,8 @@ import id.walt.policies2.vc.policies.VicalPolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.statuslist.codec.TokenStatusListCodec
+import id.walt.statuslist.model.IndexedStatus
 import id.walt.verifier2.data.Verification2Session
 import id.walt.vical.CertificateInfo
 import id.walt.vical.Vical
@@ -108,13 +112,22 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     ).second
                     val credential = credential(status())
                     val check = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
-                    suspend fun verify(policy: CredentialVerificationPolicy2, data: DigitalCredential = credential) =
-                        Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                    suspend fun verify(
+                        policy: CredentialVerificationPolicy2,
+                        data: DigitalCredential = credential,
+                        expected: List<AuthenticatedStatusRejection> = emptyList(),
+                    ): Verifier2SessionCredentialPolicyValidation.CredentialPolicyResults {
+                        val evaluation = Verifier2SessionCredentialPolicyValidation.evaluatePolicies(
                             policies = Verification2Session.DefinedVerificationPolicies(
                                 vc_policies = VCPolicyList(listOf(check)),
                                 specific_vc_policies = mapOf("mdl" to VCPolicyList(listOf(policy))),
                             ), validatedCredentials = mapOf("mdl" to listOf(data), "without-vical" to listOf(data)),
+                            context = PolicyExecutionContext.Empty.withVerificationSessionId("session"),
+                            presentationId = "presentation",
                         )
+                        assertEquals(expected, evaluation.statusRejections)
+                        return evaluation.results
+                    }
                     val vicalRequests = AtomicInteger()
                     var unavailable = false
                     val vicalServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -145,7 +158,10 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     for (policy in trustPolicies) for (revoked in listOf(false, true)) {
                         server.body = if (identifierList) issuer.identifierList(server.uri, if (revoked) listOf(identifier) else emptyList())
                         else issuer.statusList(server.uri, if (revoked) 1u else 0u)
-                        val results = verify(policy)
+                        val mechanism = if (identifierList) Mechanism.IDENTIFIER_LIST else Mechanism.STATUS_LIST
+                        val expected = if (revoked) listOf(AuthenticatedStatusRejection("session", "presentation", "mdl", 0, mechanism))
+                            else emptyList()
+                        val results = verify(policy, expected = expected)
                         val result = results.vcPolicies.single { it.queryId == "mdl" }
                         assertEquals(!revoked, result.success, result.error)
                         if (revoked) assertEquals("Credential did not pass the 'credential-status' policy", result.error)
@@ -304,6 +320,70 @@ class Verifier2SessionCredentialPolicyValidationTest {
 
         assertTrue(results.vcPolicies.single { it.policy is CredentialSignaturePolicy }.success)
         assertFalse(results.vcPolicies.single { it.policy is X509TrustPolicy }.success)
+    }
+
+    @Test
+    fun onlyAuthenticatedDisallowedRevocationIsReportedForTheExactCredentialAndAttempt() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val base = "http://127.0.0.1:${server.address.port}"
+            suspend fun signedStatus(path: String, value: UInt): DigitalCredential {
+                val key = generateKey(path)
+                val uri = "$base/$path"
+                val (_, credential) = x5cSdJwtUnderRoot(statusUri = uri, signerKey = key)
+                val chain = credential.verifiedIssuerTrustMaterial() as IssuerTrustMaterial.CertificateChain
+                serveStatus(server, uri, key, X509CertificateUtil.parseCertificatePem(chain.pemChain.single()), value = value)
+                return credential
+            }
+            val revoked = signedStatus("revoked", 1u)
+            val suspended = signedStatus("suspended", 2u)
+            val (_, untrusted) = x5cSdJwtUnderRoot(statusUri = "$base/revoked")
+            val (_, unavailable) = x5cSdJwtUnderRoot(statusUri = "$base/not-found")
+            server.start()
+
+            suspend fun verify(
+                credentials: List<DigitalCredential>,
+                presentationId: String? = "first",
+                status: StatusPolicy = StatusPolicy(),
+            ) = Verifier2SessionCredentialPolicyValidation.evaluatePolicies(
+                Verification2Session.DefinedVerificationPolicies(
+                    vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
+                    specific_vc_policies = mapOf("pid" to VCPolicyList(listOf(status))),
+                ),
+                mapOf("pid" to credentials),
+                PolicyExecutionContext.Empty.withVerificationSessionId("session"),
+                presentationId,
+            )
+
+            val first = verify(listOf(suspended, revoked, untrusted, unavailable))
+            for (result in first.results.specificVcPolicies.getValue("pid")) {
+                assertFalse(result.success)
+                assertEquals("Credential did not pass the 'credential-status' policy", result.error)
+                assertEquals(null, result.result)
+            }
+            assertEquals(
+                listOf(AuthenticatedStatusRejection("session", "first", "pid", 1, Mechanism.STATUS_LIST)),
+                first.statusRejections,
+            )
+            val allowed = verify(listOf(revoked), status = StatusPolicy(IETFStatusPolicyAttribute(value = 1u)))
+            assertTrue(allowed.results.specificVcPolicies.getValue("pid").single().success)
+            assertTrue(allowed.statusRejections.isEmpty())
+            val uncorrelated = verify(listOf(revoked), presentationId = null)
+            assertFalse(uncorrelated.results.specificVcPolicies.getValue("pid").single().success)
+            assertTrue(uncorrelated.statusRejections.isEmpty())
+
+            val second = verify(listOf(revoked), presentationId = "second")
+            assertFalse(second.results.specificVcPolicies.getValue("pid").single().success)
+            assertEquals(AuthenticatedStatusRejection("session", "second", "pid", 0, Mechanism.STATUS_LIST),
+                second.statusRejections.single())
+        } finally {
+            server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
     }
 
     @Test
@@ -596,15 +676,17 @@ class Verifier2SessionCredentialPolicyValidationTest {
 
     private suspend fun serveStatus(
         server: HttpServer, uri: String, statusKey: Key, statusLeaf: X509Certificate, includeExpiry: Boolean = true,
+        value: UInt = 0u,
     ) {
+        val bits = if (value > 1u) 2 else 1
         val token = CompactJws.sign(
             payload = buildJsonObject {
                 put("sub", uri)
                 put("iat", kotlin.time.Clock.System.now().epochSeconds)
                 if (includeExpiry) put("exp", kotlin.time.Clock.System.now().epochSeconds + 600)
                 putJsonObject("status_list") {
-                    put("bits", 1)
-                    put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
+                    put("bits", bits)
+                    put("lst", TokenStatusListCodec.encode(listOf(IndexedStatus(index = 0, value = value)), bits, 16))
                 }
             }.toString().encodeToByteArray(),
             key = statusKey,

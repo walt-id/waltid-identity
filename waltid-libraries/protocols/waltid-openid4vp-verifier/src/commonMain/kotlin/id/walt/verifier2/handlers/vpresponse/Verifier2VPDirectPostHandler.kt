@@ -19,6 +19,7 @@ import id.walt.dcql.DcqlCredential
 import id.walt.dcql.models.TrustedAuthoritiesQuery
 import id.walt.iso18013.annexc.AnnexCResponseVerifier
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
@@ -474,7 +475,19 @@ object Verifier2VPDirectPostHandler {
     const val VERIFICATION_TEMPORARILY_UNAVAILABLE = "Verification temporarily unavailable"
 
     /** Thrown by [handleDirectPost] when the verifier rejects the presentation. */
-    class PresentationRejectionException(message: String, cause: Throwable? = null) : Exception(message, cause)
+    class PresentationRejectionException private constructor(
+        message: String,
+        cause: Throwable?,
+        /** Authenticated revocations for this submission only. Never sent to the wallet or stored in the session. */
+        val statusRejections: List<AuthenticatedStatusRejection>,
+    ) : Exception(message, cause) {
+        constructor(message: String, cause: Throwable? = null) : this(message, cause, emptyList())
+
+        internal companion object {
+            fun policyFailure(message: String, rejections: List<AuthenticatedStatusRejection>) =
+                PresentationRejectionException(message, null, rejections)
+        }
+    }
 
     /**
      * Thrown when verification could not be completed because a dependency the verifier needs was

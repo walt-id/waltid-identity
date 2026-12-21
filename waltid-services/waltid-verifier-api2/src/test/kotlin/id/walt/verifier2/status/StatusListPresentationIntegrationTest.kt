@@ -36,8 +36,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.*
 import io.ktor.http.Url
-import io.ktor.server.application.Application
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.*
 import kotlinx.coroutines.test.runTest
@@ -100,6 +100,7 @@ class StatusListPresentationIntegrationTest {
 
     private fun runPresentations(profile: IssuanceProfile) {
         val fixture = StatusPresentationFixture(profile)
+        val rejections = ConcurrentLinkedQueue<AuthenticatedStatusRejection>()
         E2ETest("127.0.0.1", 0, failEarly = false).testBlock(
             features = listOf(OSSVerifier2FeatureCatalog),
             preload = {
@@ -113,7 +114,14 @@ class StatusListPresentationIntegrationTest {
                 ))
             },
             init = {},
-            module = Application::verifierModule,
+            module = {
+                verifierModuleWithStatusObserver {
+                    StatusDecisionObserver { decision ->
+                        rejections.add(decision)
+                        error("Private observer failure must not change the wallet response")
+                    }
+                }
+            },
         ) {
             useBoundVerifierAddress()
             val lists = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -156,11 +164,16 @@ class StatusListPresentationIntegrationTest {
                         exchange.responseBody.use { it.write(token) }
                     }
                     val credential = if (case.format == CredentialFormat.MSO_MDOC) fixture.mdoc(uri) else fixture.sdJwt(uri)
-                    present(http, fixture, case, credential)
+                    val session = present(http, fixture, case, credential)
                     if (case.revoked) {
+                        assertEquals(AuthenticatedStatusRejection(
+                            session.id, assertNotNull(session.presentationId), "identity", 0,
+                            AuthenticatedStatusRejection.Mechanism.STATUS_LIST,
+                        ), rejections.poll())
                         // The same credential and token must pass when the verifier asks for the revoked value.
                         present(http, fixture, case.copy(accepted = true), credential, expectedValue = 1u)
                     }
+                    assertTrue(rejections.isEmpty(), "Only a disallowed authenticated revocation should be reported")
                     val expectedType = if (case.format == CredentialFormat.MSO_MDOC) ListFormat.CWT else ListFormat.JWT
                     assertEquals(expectedType.mediaType, requestedType.get(), "Status list request Accept header")
                 }
@@ -177,7 +190,7 @@ class StatusListPresentationIntegrationTest {
     private suspend fun present(
         http: HttpClient, fixture: StatusPresentationFixture, case: Presentation, credential: DigitalCredential,
         expectedValue: UInt = 0u,
-    ) {
+    ): Verification2Session {
         val isMdoc = case.format == CredentialFormat.MSO_MDOC
         val profile = fixture.profile
         val query = CredentialQuery(
@@ -227,6 +240,16 @@ class StatusListPresentationIntegrationTest {
             "credential-status" to case.accepted,
         )
         assertEquals(expectedPolicies, checks.mapValues { it.value.success })
+        if (!case.accepted) {
+            assertEquals(400, sent.httpStatus)
+            assertEquals(buildJsonObject {
+                put("error", "invalid_request")
+                put("error_description", "Invalid presentation response")
+            }, sent.verifierResponse)
+            val rejection = checks.getValue("credential-status")
+            assertEquals("Credential did not pass the 'credential-status' policy", rejection.error)
+            assertNull(rejection.result)
+        }
         val trust = assertNotNull(checks.getValue("etsi-trust-list").result).jsonObject
         assertEquals(profile.issuanceService, trust.getValue("matchedService").jsonObject.getValue("serviceType").jsonPrimitive.content)
         assertEquals(case.accepted, sent.transmissionSuccess)
@@ -234,5 +257,6 @@ class StatusListPresentationIntegrationTest {
         val expectedStatus = if (case.accepted) Verification2Session.VerificationSessionStatus.SUCCESSFUL
             else Verification2Session.VerificationSessionStatus.FAILED
         assertEquals(expectedStatus, session.status)
+        return session
     }
 }
