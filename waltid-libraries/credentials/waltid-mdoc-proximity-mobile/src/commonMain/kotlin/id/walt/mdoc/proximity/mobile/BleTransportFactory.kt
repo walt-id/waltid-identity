@@ -4,8 +4,11 @@ import id.walt.mdoc.proximity.ReaderSelectedTransportProvider
 
 /** BLE role set whose runtime prerequisites are evaluated before creating a session. */
 public enum class BleMdocRoleSelection {
+    /** The holder scans for the reader service and connects as client. */
     CENTRAL_CLIENT,
+    /** The holder advertises its service and accepts a reader connection. */
     PERIPHERAL_SERVER,
+    /** Prepare both roles. Check permissions for both scanning and advertising. */
     DUAL,
 }
 
@@ -14,7 +17,11 @@ public sealed interface BleProximityAvailability {
     /** The selected BLE roles can be prepared on the current platform and runtime state. */
     public data object Available : BleProximityAvailability
 
-    /** The selected BLE roles cannot currently be prepared. */
+    /**
+     * The selected BLE roles cannot currently be prepared.
+     *
+     * @constructor Supply a nonblank reason code and a safe nonblank diagnostic.
+     */
     public data class Unavailable(
         /** Stable machine-readable reason suitable for mapping at the Wallet SDK boundary. */
         public val code: String,

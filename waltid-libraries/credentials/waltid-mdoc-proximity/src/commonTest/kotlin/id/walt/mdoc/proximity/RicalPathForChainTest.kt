@@ -81,17 +81,21 @@ class RicalPathForChainTest {
     }
 
     @Test
-    fun `accepts unordered reader chain`() = runTest {
+    fun `the validated path must start with the exact supplied reader chain`() = runTest {
         val pki = pki("unordered")
-        val (path, anchor) = ricalOf(pki).pathForChain(listOf(pki.intermediate, pki.leaf))
-        assertEquals(listOf(pki.leaf, pki.intermediate), path)
-        assertEquals(pki.root, anchor)
+        for (chain in listOf(
+            listOf(pki.intermediate, pki.leaf),
+            listOf(pki.leaf, pki.intermediate, pki.leaf),
+            listOf(pki.leaf, pki.root, pki.intermediate),
+        )) {
+            assertFailsWith<IllegalArgumentException> { ricalOf(pki).pathForChain(chain) }
+        }
     }
 
     @Test
     fun `excludes anchor already provided by the reader from the path`() = runTest {
         val pki = pki("with-root")
-        val (path, anchor) = ricalOf(pki).pathForChain(listOf(pki.root, pki.intermediate, pki.leaf))
+        val (path, anchor) = ricalOf(pki).pathForChain(listOf(pki.leaf, pki.intermediate, pki.root))
         assertEquals(listOf(pki.leaf, pki.intermediate), path)
         assertEquals(pki.root, anchor)
     }

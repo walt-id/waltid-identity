@@ -15,6 +15,14 @@ for these tests. Authorization-code redirects are followed automatically.
 | `vciWalletSdJwtVcAuthorizationCodeHaipFullTarget` | SD-JWT VC | Authorization code | Client attestation |
 | `vciWalletBatchBothGrantsAndFormats` | SD-JWT VC and mdoc | Both grants | `private_key_jwt` |
 
+The `private_key_jwt` authorization-code tests run the scope-only happy path
+with `authorization_request_type=simple` and the wallet requesting scope.
+This module deliberately omits `authorization_details` from the token response.
+It must run and finish for both SD-JWT VC and mdoc. The other modules in these
+two tests retain rich authorization requests (`rar`), which require a
+corresponding grant in the token response
+([OpenID4VCI 1.0 §6.2](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.2)).
+
 The batch gate requires suite revision `db1080a`, version `5.2.4`, and the module
 `oid4vci-1_0-wallet-test-batch-credential-issuance`. Each of its eight variants
 (RAR/simple across both grants and formats except mdoc pre-authorized scope,

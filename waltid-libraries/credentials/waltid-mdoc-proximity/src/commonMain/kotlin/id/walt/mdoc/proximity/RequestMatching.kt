@@ -6,19 +6,28 @@ import id.walt.mdoc.objects.edition2.deviceretrieval.ElementReference
 import id.walt.mdoc.objects.edition2.deviceretrieval.ItemsRequest
 import id.walt.mdoc.objects.edition2.deviceretrieval.UseCase
 
-/** Inventory projection needed by the protocol matcher; storage and key handles remain outside this module. */
+/**
+ * Inventory projection needed by the protocol matcher; storage and key handles remain outside this module.
+ *
+ * @constructor Use a distinct local identifier and only verified elements and issuer identifiers.
+ */
 class MdocCredentialCandidate(
+    /** Wallet-local identifier used to resolve a later selection. */
     val id: String,
+    /** Issued document type matched against the request. */
     val docType: String,
     issuerAuthorityKeyIdentifiers: Collection<ByteString>,
     availableElements: Collection<ElementReference>,
     booleanElements: Map<ElementReference, Boolean> = emptyMap(),
 ) {
     private val ownedIssuerAuthorityKeyIdentifiers: Set<ByteString> = issuerAuthorityKeyIdentifiers.toSet()
+    /** Issuer authority key identifiers available for the request's issuer filter. */
     val issuerAuthorityKeyIdentifiers: Set<ByteString> get() = ownedIssuerAuthorityKeyIdentifiers.toSet()
     private val ownedAvailableElements: Set<ElementReference> = availableElements.toSet()
+    /** Qualified names the credential can supply. */
     val availableElements: Set<ElementReference> get() = ownedAvailableElements.toSet()
     private val ownedBooleanElements: Map<ElementReference, Boolean> = booleanElements.toMap()
+    /** Boolean attestations used when selecting an applicable age threshold. */
     val booleanElements: Map<ElementReference, Boolean> get() = ownedBooleanElements.toMap()
 
     init {
@@ -30,29 +39,61 @@ class MdocCredentialCandidate(
     }
 }
 
+/**
+ * One eligible disclosure with its retention intent and possible substitutions.
+ *
+ * @constructor Preserve the actual element and the requested fields it can satisfy.
+ */
 data class SelectedElement(
+    /** Namespace and identifier of the actual disclosure. */
     val reference: ElementReference,
+    /** Whether the reader declares retention for this disclosure. */
     val intentToRetain: Boolean,
     /** Requested elements satisfied by this returned element; empty means the element was requested directly. */
     val satisfiesAlternativesFor: Set<ElementReference> = emptySet(),
 )
 
+/**
+ * One candidate answer to a document request. The holder must still approve disclosure.
+ *
+ * @constructor Keep the request index, credential and actual fields together.
+ */
 data class SelectedDocument(
+    /** Zero-based document request index. */
     val requestIndex: Int,
+    /** Matching wallet-local credential identifier. */
     val credentialId: String,
+    /** Eligible elements and their retention declarations. */
     val elements: Set<SelectedElement>,
+    /** Selected proof system when a supported proof request applies. */
     val zkp: SelectedZkpSystem? = null,
 )
 
+/**
+ * A satisfiable use case and its chosen document set.
+ *
+ * @constructor Retain the original use-case index and reader purpose hints.
+ */
 data class SelectedUseCase(
+    /** Zero-based use-case index in the request. */
     val index: Int,
+    /** Whether satisfying this use case is required. */
     val mandatory: Boolean,
+    /** Zero-based document request indices in the selected set. */
     val documentSet: List<Int>,
+    /** Reader-declared purpose type to code. These are assertions. */
     val purposeHints: Map<String, Int>,
 )
 
+/**
+ * Matched documents and alternative candidates available for consent.
+ *
+ * @constructor Supply the default selection and all eligible alternatives for those requests.
+ */
 data class MdocRequestSelection(
+    /** Default candidate answers chosen by the matcher. */
     val documents: List<SelectedDocument>,
+    /** Selected use cases, empty for a conventional request. */
     val useCases: List<SelectedUseCase>,
     /** Every credential choice that can satisfy one of the selected document requests. */
     val eligibleDocuments: List<SelectedDocument> = documents,
@@ -70,15 +111,39 @@ data class MdocRequestSelection(
     }
 }
 
+/** Matching outcome before reader authorization and holder consent. */
 sealed interface MdocRequestMatchResult {
-    data class Matched(val selection: MdocRequestSelection) : MdocRequestMatchResult
-    data class Unsatisfied(val reason: String, val unsatisfiedRequestIndices: Set<Int>) : MdocRequestMatchResult
+    /**
+     * At least one allowed selection satisfies the request.
+     *
+     * @constructor Return the matched choices for review.
+     */
+    data class Matched(
+        /** Defaults and eligible alternatives. */
+        val selection: MdocRequestSelection,
+    ) : MdocRequestMatchResult
+    /**
+     * No eligible selection satisfies the request constraints.
+     *
+     * @constructor Explain the mismatch and identify the affected requests.
+     */
+    data class Unsatisfied(
+        /** Local diagnostic reason. */
+        val reason: String,
+        /** Zero-based document request indices involved in the mismatch. */
+        val unsatisfiedRequestIndices: Set<Int>,
+    ) : MdocRequestMatchResult
 }
 
-/** Deterministic edition-2 matcher. Consent and reader-authorization policy are intentionally separate. */
+/**
+ * Deterministic edition-2 matcher. Consent and reader-authorization policy are intentionally separate.
+ *
+ * @constructor Supply proof providers for supported ZKP requests. The default registry is empty.
+ */
 class MdocRequestMatcher(
     private val zkpRegistry: ZkpRegistry = ZkpRegistry.EMPTY,
 ) {
+    /** Match distinct candidate IDs against request references, document sets and alternatives. Rejects invalid references. */
     suspend fun match(
         request: DeviceRequest,
         candidates: List<MdocCredentialCandidate>,

@@ -83,9 +83,9 @@ class WalletIssuanceStorageRecoveryTest {
                 "/token" -> {
                     exchange.requestBody.use { it.readBytes() }
                     tokens.incrementAndGet()
-                    val grant = if (datasets) """, "authorization_details":[{"type":"openid_credential",
-                      "credential_configuration_id":"identity","credential_identifiers":["dataset-a","dataset-b"]}]""" else ""
-                    """{"access_token":"test-token","token_type":"Bearer"$grant}"""
+                    val ids = if (datasets) """["dataset-a","dataset-b"]""" else """["dataset-a"]"""
+                    """{"access_token":"test-token","token_type":"Bearer","authorization_details":[
+                      {"type":"openid_credential","credential_configuration_id":"identity","credential_identifiers":$ids}]}"""
                 }
                 "/credential", "/deferred" -> {
                     val index = fetches.getAndIncrement()
@@ -131,6 +131,14 @@ class WalletIssuanceStorageRecoveryTest {
                 routing { registerWallet2Routes(resolver) }
             }
             val path = "/wallet/${wallet.id}/credentials/receive"
+            val verifier = if (kind == RequestKind.AUTHORIZED) {
+                val launch = client.post("$path/authorization-url/batch") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"credentialIssuer":"$issuerUrl","credentialConfigurationIds":["identity"]}""")
+                }
+                assertEquals(HttpStatusCode.OK, launch.status, launch.bodyAsText())
+                Json.parseToJsonElement(launch.bodyAsText()).jsonObject.getValue("codeVerifier").jsonPrimitive.content
+            } else null
             val fetched = client.post(when (kind) {
                 RequestKind.FETCH -> "$path/fetch-credential"
                 RequestKind.POLL -> "$path/deferred"
@@ -150,7 +158,7 @@ class WalletIssuanceStorageRecoveryTest {
                     RequestKind.PRE_AUTHORIZED -> """{"credentials":$selections,"offerJson":{
                       "credential_issuer":"$issuerUrl","credential_configuration_ids":["identity"],
                       "grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"pre-code"}}}}"""
-                    RequestKind.AUTHORIZED -> """{"credentials":$selections,"code":"code",
+                    RequestKind.AUTHORIZED -> """{"credentials":$selections,"code":"code","codeVerifier":"$verifier",
                       "credentialIssuer":"$issuerUrl","credentialEndpoint":"$issuerUrl/credential"}"""
                 })
             }
@@ -187,7 +195,7 @@ class WalletIssuanceStorageRecoveryTest {
             assertEquals(WalletIssuanceErrorCode.STORAGE, failed.error.code)
             assertEquals(if (full) 0 else 1, failed.storedCredentialIds.size)
             val handle = failed.deferredCredentials.single()
-            assertEquals(if (kind == RequestKind.FETCH) "dataset-a" else null, handle.credentialIdentifier)
+            assertEquals(if (poll) null else "dataset-a", handle.credentialIdentifier)
             assertEquals(if (poll) null else "identity", handle.credentialConfigurationId)
             val listed = client.get("$path/deferred")
             assertEquals(listOf(handle), Json.decodeFromString<List<WalletIssuanceContinuation>>(listed.bodyAsText()))

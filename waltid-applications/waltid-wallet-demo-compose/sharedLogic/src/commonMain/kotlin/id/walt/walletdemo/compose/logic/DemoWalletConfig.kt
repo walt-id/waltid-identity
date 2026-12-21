@@ -2,14 +2,9 @@ package id.walt.walletdemo.compose.logic
 
 data class DemoWalletConfig(
     val walletId: String = "default",
-    val attestationBaseUrl: String = DemoPublicBackendDefaults.attestationBaseUrl,
-    val attestationAttesterPath: String = DemoPublicBackendDefaults.attestationAttesterPath,
-    val attestationBearerToken: String = DemoPublicBackendDefaults.attestationBearerToken,
-    val attestationHostHeader: String = DemoPublicBackendDefaults.attestationHostHeader,
-    val walletProviderEnabled: Boolean = false,
+    val developmentHttpOrigins: Set<String> = emptySet(),
     val walletProviderBaseUrl: String = "",
     val walletProviderServicePath: String = "",
-    val walletProviderBearerToken: String = "",
     val transactionDataProfilesUrl: String = DemoPublicBackendDefaults.transactionDataProfilesUrl,
     /** Product constraint for runtime signing protection selection. */
     val signingProtectionMode: WalletDemoSigningProtectionMode = WalletDemoSigningProtectionMode.Optional,
@@ -19,10 +14,6 @@ data class DemoWalletConfig(
 )
 
 object DemoPublicBackendDefaults {
-    const val attestationBaseUrl = ""
-    const val attestationAttesterPath = ""
-    const val attestationBearerToken = ""
-    const val attestationHostHeader = ""
     const val transactionDataProfilesUrl = "https://wallet2.demo.walt.id/transaction-data-profiles"
     /**
      * Hosted Enterprise Stack demo. Keep these aligned with `EnterpriseDemoWalletProvider` in the

@@ -113,6 +113,7 @@ jobs:
     needs: [ version, source, verify-release-scan ]
     outputs:
       enterprise-api-digest: ${{ steps.jib.outputs.enterprise-api-digest }}
+      sdk-docs-digest: ${{ steps.docs.outputs.digest }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -160,10 +161,32 @@ jobs:
             exit 1
           fi
           echo "enterprise-api-digest=$api_digest" >> "$GITHUB_OUTPUT"
+      - name: Get the current SDK reference policy even for an older candidate
+        if: needs.source.outputs.is-latest == 'true'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: sdk-guard
+          sparse-checkout: docs/mobile-sdk-api
+          persist-credentials: false
+      - name: Require every published SDK reference before moving any image tags
+        id: docs
+        if: needs.source.outputs.is-latest == 'true'
+        env:
+          VERSION: ${{ needs.version.outputs.release_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image=waltid/waltid-sdk-docs
+          digest=$(docker buildx imagetools inspect "$image:$VERSION" --format '{{json .Manifest}}' | jq -er '.digest')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          python3 sdk-guard/docs/mobile-sdk-api/versions.py --verify-image "$image@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Point stable and latest at the verified digests
         if: ${{ needs.source.outputs.is-latest == 'true' }}
         env:
           VERSION: ${{ needs.version.outputs.release_version }}
+          SDK_DOCS_DIGEST: ${{ steps.docs.outputs.digest }}
         run: |
           set -euo pipefail
           images="$(
@@ -177,7 +200,9 @@ jobs:
           for image in $images; do
             echo "::group::waltid/${image}"
             digest="$(awk -F= -v image="$image" '$1 == image {print $2}' "$RUNNER_TEMP/jib-digests")"
-            if [ -z "$digest" ]; then
+            if [ "$image" = waltid-sdk-docs ]; then
+              digest=$SDK_DOCS_DIGEST
+            elif [ -z "$digest" ]; then
               digest="$(docker buildx imagetools inspect "waltid/${image}:${VERSION}" \
                 --format '{{json .Manifest}}' | jq -er '.digest')"
             fi
@@ -273,12 +298,13 @@ jobs:
   deploy:
     uses: ./.github/workflows/deployment.yml
     secrets: inherit
-    needs: [ version, source, deploy-license ]
+    needs: [ version, source, retag, deploy-license ]
     if: ${{ needs.source.outputs.is-latest == 'true' }}
     with:
       version: ${{ needs.version.outputs.release_version }}
       checkout-refs: ${{ needs.source.outputs.checkout-refs }}
       deployment: prod
+      sdk-docs-digest: ${{ needs.retag.outputs.sdk-docs-digest }}
       oss: identity-main
       enterprise: enterprise-main
 

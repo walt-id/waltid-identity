@@ -56,7 +56,8 @@ class DPoPProofBuilder {
         )
     }
 
-    internal fun normalizedTargetUri(value: String): String {
+    /** The RFC 9449 htu value shared by proof generation and verification at wallet handoff. */
+    fun normalizedTargetUri(value: String): String {
         val url = Url(value)
         require(url.host.isNotBlank()) { "DPoP target URI must include a host" }
 

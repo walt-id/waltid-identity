@@ -1,0 +1,9 @@
+<resources>
+    <string name="annex_required">Erforderliches Dokument</string>
+    <string name="annex_optional">Optionales Dokument</string>
+    <string name="annex_pending">Identität noch ungeprüft</string>
+    <string name="annex_allow_untrusted">Auch anonyme und nicht vertrauenswürdige Prüfstellen sind erlaubt. Bei ungültiger Signatur bricht die Wallet die Freigabe ab.</string>
+    <string name="annex_unauthenticated">Prüfstelle nicht authentifiziert</string>
+    <string name="annex_untrusted">Die Wallet vertraut der Identität der Prüfstelle nicht</string>
+    <string name="annex_trusted">Vertrauenswürdige Prüfstelle</string>
+</resources>

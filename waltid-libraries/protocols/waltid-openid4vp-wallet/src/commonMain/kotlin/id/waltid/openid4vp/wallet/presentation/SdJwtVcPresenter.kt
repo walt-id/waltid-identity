@@ -13,13 +13,10 @@ import id.walt.verifier.openid.transactiondata.decodeList
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.createKeyBindingJwt
 import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
 import id.waltid.openid4vp.wallet.supportedPresentationAlgorithms
-import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.*
 import kotlinx.serialization.json.JsonPrimitive
 
 object SdJwtVcPresenter {
-
-    private val log = KotlinLogging.logger { }
 
     @Deprecated("Use the Crypto2Key overload")
     suspend fun presentSdJwtVc(
@@ -207,7 +204,6 @@ object SdJwtVcPresenter {
 
         // Use the disclose method from the interface, then append the KB-JWT
         val finalPresentationString = "$disclosed${if (!disclosed.endsWith("~")) "~" else ""}$kbJwtString"
-        log.trace { "Final presentation string for dc+sd-jwt is: $finalPresentationString" }
 
         return JsonPrimitive(finalPresentationString)
     }

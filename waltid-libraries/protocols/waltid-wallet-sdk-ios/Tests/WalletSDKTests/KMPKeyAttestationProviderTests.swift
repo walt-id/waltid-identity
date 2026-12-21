@@ -5,22 +5,50 @@ import XCTest
 
 final class KMPKeyAttestationProviderTests: XCTestCase {
     func testResolverPreservesSelectedVerificationKeyAndRejectsUnknownIssuer() async throws {
-        let adapter = KMPKeyAttestationProviderResolverAdapter(resolver: StubResolver())
+        let adapter = KMPKeyAttestationProviderResolverAdapter { issuer in
+            switch issuer {
+            case "first", "second":
+                return .custom(StubProvider(verificationPublicJWK: issuer) { _ in "signed.attestation.jwt" })
+            case "delegated": return .walletProvider
+            default: return .reject
+            }
+        }
         for issuer in ["first", "second"] {
             let selected = try await adapter.__resolve(credentialIssuer: issuer)
-            let provider = try XCTUnwrap(selected)
-            XCTAssertEqual(provider.verificationPublicJwk, issuer)
+            let custom = try XCTUnwrap(selected as? WalletBridgeKeyAttestation.Custom)
+            XCTAssertEqual(custom.provider.verificationPublicJwk, issuer)
         }
+        let delegated = try await adapter.__resolve(credentialIssuer: "delegated")
+        XCTAssertTrue(delegated is WalletBridgeKeyAttestation.WalletProvider)
         let unsupported = try await adapter.__resolve(credentialIssuer: "unknown")
-        XCTAssertNil(unsupported)
+        XCTAssertTrue(unsupported is WalletBridgeKeyAttestation.Reject)
     }
 
-    private struct StubResolver: KeyAttestationProviderResolver {
-        func resolve(credentialIssuer: String) async throws -> (any KeyAttestationProvider)? {
-            guard ["first", "second"].contains(credentialIssuer) else { return nil }
-            return StubProvider(verificationPublicJWK: credentialIssuer) { _ in "signed.attestation.jwt" }
+    func testCancelledDecisionCannotDelegateAfterReturning() async throws {
+        let adapter = KMPKeyAttestationProviderResolverAdapter { _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return .walletProvider
         }
+        let task = Task { _ = try await adapter.__resolve(credentialIssuer: "delegated") }
+        do {
+            try await task.value
+            XCTFail("Cancellation must stop delegation")
+        } catch is CancellationError {}
     }
+
+    func testProviderBridgeDistinguishesOptOutFromSelectionAndSessionErrors() throws {
+        let skipped = try KMPProviderSource { nil }.resolve()
+        XCTAssertNil(skipped.configuration)
+        XCTAssertThrowsError(try KMPProviderSource { throw ProviderFailure.unavailable }.resolve())
+        let selected = try KMPProviderSource {
+            .init(baseURL: "https://provider.example", servicePath: "org.demo.wallet", composition: .walletInstance) {
+                throw ProviderFailure.unavailable
+            }
+        }.resolve()
+        XCTAssertEqual(selected.configuration?.composition, .walletInstance)
+        XCTAssertThrowsError(try selected.bearerToken())
+    }
+
     func testAdapterForwardsRequestAndReturnsProviderJWT() async throws {
         let provider = StubProvider { request in
             XCTAssertEqual(request.credentialIssuer, "https://issuer.example")
