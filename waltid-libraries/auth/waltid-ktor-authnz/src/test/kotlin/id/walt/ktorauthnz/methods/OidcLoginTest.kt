@@ -81,6 +81,8 @@ class OidcLoginTest {
         var subject = "12345"
         var sid: String? = null
         var nonce = ""
+        /** The userinfo response, if not the usual one for [subject]. */
+        var userInfo: JsonObject? = null
 
         private val key = runBlocking {
             CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
@@ -130,7 +132,7 @@ class OidcLoginTest {
                         put("id_token", idToken); put("access_token", "at"); put("token_type", "Bearer")
                     })
                 }
-                get("/userinfo") { call.respond(buildJsonObject { put("sub", subject) }) }
+                get("/userinfo") { call.respond(userInfo ?: buildJsonObject { put("sub", subject) }) }
                 get("/jwks") { call.respond(buildJsonObject { putJsonArray("keys") { add(publicJwk) } }) }
             }
         }.start(wait = false)
@@ -179,13 +181,18 @@ class OidcLoginTest {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Runs the login and returns the finished session information. */
-    private suspend fun ApplicationTestBuilder.login(): AuthSessionInformation {
+    /** Runs the login up to the IdP's callback; a failure in the callback may reach the test as an exception. */
+    private suspend fun ApplicationTestBuilder.callback(): Result<HttpResponse> {
         val started = json.decodeFromString<AuthSessionInformation>(client.get("/oidc-flow/oidc/auth").bodyAsText())
         val authUrl = (started.nextStep as AuthSessionNextStepRedirectData).url
         idp.nonce = assertNotNull(authUrl.parameters["nonce"])
         val state = assertNotNull(authUrl.parameters["state"])
-        val callback = client.get("/oidc-flow/oidc/callback?code=c&state=$state")
+        return runCatching { client.get("/oidc-flow/oidc/callback?code=c&state=$state") }
+    }
+
+    /** Runs the login and returns the finished session information. */
+    private suspend fun ApplicationTestBuilder.login(): AuthSessionInformation {
+        val callback = callback().getOrThrow()
         assertEquals(HttpStatusCode.OK, callback.status, callback.bodyAsText())
         return json.decodeFromString<AuthSessionInformation>(callback.bodyAsText())
     }
@@ -202,6 +209,17 @@ class OidcLoginTest {
 
         login()
         assertEquals(listOf(accountId), Accounts.byIdentifier.values.toList(), "the same identity logs into the same account")
+    }
+
+    @Test
+    fun `userinfo for another or no subject fails the login`() = oidcTest {
+        for (userInfo in listOf(buildJsonObject { put("sub", "someone-else") }, buildJsonObject { put("email", "a@example.org") })) {
+            idp.userInfo = userInfo
+            val callback = callback()
+            callback.onSuccess { assertNotEquals(HttpStatusCode.OK, it.status, "$userInfo: ${it.bodyAsText()}") }
+                .onFailure { assertEquals("UserInfo subject does not match the ID token subject.", it.message, "$userInfo") }
+            assertTrue(Accounts.byIdentifier.isEmpty(), "$userInfo: no account is created")
+        }
     }
 
     @Test

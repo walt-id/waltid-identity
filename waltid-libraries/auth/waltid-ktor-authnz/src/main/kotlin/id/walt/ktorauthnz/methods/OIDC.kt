@@ -231,6 +231,11 @@ object OIDC : AuthenticationMethod("oidc") {
                 val subject = idTokenPayload["sub"]?.jsonPrimitive?.content
                     ?: throw IllegalStateException("ID Token is missing 'sub' claim.")
 
+                // OIDC Core 1.0, 5.3.2: UserInfo claims describe this user only if their `sub` is the ID token's; any other
+                // response, e.g. for a substituted access token, must not be used - not for the account, not for roles.
+                val userInfoSubject = (userInfo["sub"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                if (userInfoSubject != subject) throw IllegalArgumentException("UserInfo subject does not match the ID token subject.")
+
                 // `sid` is optional (many IdPs omit it); without it, IdP-initiated logout cannot find the session.
                 val sid = idTokenPayload["sid"]?.jsonPrimitive?.contentOrNull
 

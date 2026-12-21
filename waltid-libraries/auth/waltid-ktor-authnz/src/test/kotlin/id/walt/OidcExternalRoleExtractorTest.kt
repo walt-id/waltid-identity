@@ -3,7 +3,9 @@ package id.walt
 import id.walt.ktorauthnz.methods.OIDC
 import id.walt.ktorauthnz.methods.OidcExternalRoleExtractor
 import id.walt.ktorauthnz.methods.config.OidcAuthConfiguration
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -128,6 +130,29 @@ class OidcExternalRoleExtractorTest {
     }
 
     @Test
+    fun `only strings in a role list are roles`() {
+        val config = baseConfig.copy(
+            externalRoleExtraction = baseConfig.externalRoleExtraction.copy(enabled = true)
+        )
+
+        val payload = Json.parseToJsonElement(
+            """
+            {
+              "realm_access": { "roles": ["admin", null, 1, true, {"name": "x"}, ["y"]] },
+              "resource_access": { "waltid_ktor_authnz": { "roles": [null, "client-admin", 2] } }
+            }
+            """
+        ).jsonObject
+
+        val result = OidcExternalRoleExtractor.extract(payload, config, "https://issuer", "subject")
+
+        assertNotNull(result)
+        // A JSON null is no role named "null", and a number no role named "1".
+        assertEquals(setOf("admin"), result.realmRoles)
+        assertEquals(mapOf("waltid_ktor_authnz" to setOf("client-admin")), result.clientRoles)
+    }
+
+    @Test
     fun `reads claims whose name contains dots`() {
         val config = baseConfig.copy(
             externalRoleExtraction = baseConfig.externalRoleExtraction.copy(
@@ -151,6 +176,35 @@ class OidcExternalRoleExtractorTest {
         assertNotNull(result)
         assertEquals(setOf("tenant-admin"), result.realmRoles)
         assertEquals(mapOf("waltid_ktor_authnz" to setOf("wallet-operator")), result.clientRoles)
+    }
+
+    @Test
+    fun `a claim named like the path wins over the nested claim`() {
+        val config = baseConfig.copy(
+            externalRoleExtraction = baseConfig.externalRoleExtraction.copy(
+                enabled = true,
+                realmRolesClaimPath = "custom.roles",
+                clientRolesClaimPath = "custom.clients",
+            )
+        )
+        fun clients(role: String) = buildJsonObject {
+            putJsonObject("waltid_ktor_authnz") { putJsonArray("roles") { add(kotlinx.serialization.json.JsonPrimitive(role)) } }
+        }
+
+        val payload = buildJsonObject {
+            putJsonArray("custom.roles") { add(kotlinx.serialization.json.JsonPrimitive("literal-realm-role")) }
+            put("custom.clients", clients("literal-client-role"))
+            putJsonObject("custom") {
+                putJsonArray("roles") { add(kotlinx.serialization.json.JsonPrimitive("nested-realm-role")) }
+                put("clients", clients("nested-client-role"))
+            }
+        }
+
+        val result = OidcExternalRoleExtractor.extract(payload, config, "https://issuer", "subject")
+
+        assertNotNull(result)
+        assertEquals(setOf("literal-realm-role"), result.realmRoles)
+        assertEquals(mapOf("waltid_ktor_authnz" to setOf("literal-client-role")), result.clientRoles)
     }
 
     @Test

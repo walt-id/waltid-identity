@@ -55,11 +55,9 @@ object OidcExternalRoleExtractor {
         return current
     }
 
+    /** Role names are strings: `null`, numbers, booleans and objects in the list are no roles, not even as text. */
     private fun JsonElement.asStringSet(): Set<String> = when (this) {
-        is JsonArray -> this.mapNotNull {
-            runCatching { it.jsonPrimitive.content }.getOrNull()
-        }.toSet()
-
+        is JsonArray -> mapNotNull { (it as? JsonPrimitive)?.takeIf { role -> role.isString }?.content }.toSet()
         else -> emptySet()
     }
 }
