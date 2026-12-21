@@ -15,6 +15,11 @@ import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierV
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.VCPolicyList
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
+import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.PolicyServiceKey
+import id.walt.policies2.vc.policies.StatusDecisionObserver
+import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.CredentialFetcher
 import id.walt.policies2.vc.policies.status.StatusListContent
@@ -90,16 +95,31 @@ class VerifierIdentifierListTest {
             assertFalse(violation.success)
             assertNull(violation.result)
             assertEquals(Json.encodeToString(violation), Json.encodeToString(verify(unauthorized)))
-            checkRunner(violation)
+            val context = PolicyExecutionContext(mapOf(
+                PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to trust.statusListSignerAuthorizer(),
+            ))
+            val policy = assertIs<StatusPolicy>(violation.policy)
+            checkRunner(violation) { observer, authorized ->
+                server.body = if (authorized) listed else unauthorized
+                val result = policy.verifyAndReportRevocation(credential, context, emptyList()) { mechanism ->
+                    observer.onRejected(AuthenticatedStatusRejection("session", "submission", "my_mdl", 0, mechanism))
+                }
+                assertTrue(result.isFailure)
+            }
         }
     }
 
     // The offline HTTP fixture carries the actual policy violation through the public session view.
-    private suspend fun checkRunner(violation: CredentialPolicyResult) {
+    private suspend fun checkRunner(
+        violation: CredentialPolicyResult,
+        evaluate: suspend (StatusDecisionObserver, Boolean) -> Unit,
+    ) {
         val module = "oid4vp-1final-verifier-present-credential-on-identifier-list"
         val session = Verification2Session(
             id = "session", setup = plan.config.verificationSessionSetup, status = FAILED,
-            authorizationRequest = AuthorizationRequest(), authorizationRequestUrl = null,
+            presentationId = "submission",
+            authorizationRequest = AuthorizationRequest(dcqlQuery = plan.config.verificationSessionSetup.core.dcqlQuery),
+            authorizationRequestUrl = null,
             requestMode = Verification2Session.RequestMode.REQUEST_URI_SIGNED,
             failure = SessionFailure.VcPolicyViolations("", listOf(violation)),
         )
@@ -109,5 +129,13 @@ class VerifierIdentifierListTest {
         assertNull(result.skipReason)
         assertContains(assertNotNull(result.errorMessage), "authenticated identifier-list membership")
         assertFalse(result.isAccepted(mode = FULL_PLAN))
+
+        for (authorized in listOf(false, true)) {
+            val observed = plan.runWithPassingSuite(root.resolve("authorized-$authorized"), module, session) { evidence ->
+                evaluate(assertNotNull(evidence.observer()), authorized)
+            }
+            assertEquals(authorized, observed.isAccepted(mode = FULL_PLAN))
+            assertEquals(if (authorized) "IDENTIFIER_LIST" else null, observed.confirmedVerifierRejection)
+        }
     }
 }

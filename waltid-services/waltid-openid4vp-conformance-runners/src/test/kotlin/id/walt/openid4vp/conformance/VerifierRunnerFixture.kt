@@ -6,6 +6,7 @@ import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.M
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierStatusEvidence
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner
 import id.walt.verifier2.data.Verification2Session
 import io.ktor.client.HttpClient
@@ -27,6 +28,7 @@ internal suspend fun Oid4vpVerifierVariantPlan.runWithPassingSuite(
     root: Path,
     module: String,
     session: Verification2Session,
+    present: suspend (VerifierStatusEvidence) -> Unit = {},
 ): TestPlanResult {
     val info = TestRunInfo(
         id = "instance", testId = "instance", testName = module, variant = variant.testPlanCreationVariant(),
@@ -34,6 +36,7 @@ internal suspend fun Oid4vpVerifierVariantPlan.runWithPassingSuite(
         owner = TestRunInfo.Owner("local", "test"), planId = "plan", status = "WAITING", result = null, version = "5.3.4",
     )
     var presented = false
+    val evidence = VerifierStatusEvidence()
     return HttpClient(MockEngine { request ->
         val body = when (request.url.encodedPath) {
             "/api/runner" -> {
@@ -49,6 +52,7 @@ internal suspend fun Oid4vpVerifierVariantPlan.runWithPassingSuite(
             "/verification-session/create" ->
                 """{"sessionId":"${session.id}","bootstrapAuthorizationRequestUrl":"https://suite.example/present"}"""
             "/present" -> {
+                present(evidence)
                 presented = true
                 "{}"
             }
@@ -62,6 +66,7 @@ internal suspend fun Oid4vpVerifierVariantPlan.runWithPassingSuite(
     }.use { client ->
         val runner = TestPlanRunner(
             config, client, "suite.example", 443,
+            statusEvidence = evidence,
             conformance = ConformanceInterface("suite.example", 443, client), conformanceHttp = client,
         )
         val result = runner.runModuleRetryingTransport(

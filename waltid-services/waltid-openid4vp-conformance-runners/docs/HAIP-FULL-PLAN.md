@@ -157,14 +157,16 @@ validation. The verifier runs the revoked-credential modules in both formats and
 the ISO identifier-list module for mDL. Each retains the suite test ID, verdict
 and verifier session status.
 
-Verifier2 currently reports a generic status policy violation for revocation,
-an unauthorized signer, an invalid signature or a failed fetch. All three
-revocation tests remain unqualified even when the suite observes a fetch and
-passes the test.
-Qualification requires a verifier decision tied to the same session, presentation,
-query and credential index. It must confirm rejection after authenticating the
-list and finding status value 1 or, for the identifier list, finding the
-credential's exact MSO identifier. Keep exception text private.
+Verifier2 keeps the public status policy violation generic. During a local
+full plan an in-process observer confirms a rejection after authenticating
+the list and finding status value 1 or the credential's exact MSO identifier.
+The runner accepts one decision for the same session, presentation, query,
+credential index and mechanism. It discards the observation at the end of
+the attempt. Reports retain only the confirmed rejection type.
+
+A failed fetch, an unauthorized signer or an invalid signature cannot satisfy
+this check. When the observer is unavailable, including for an external
+verifier, a generic violation leaves the case unqualified even if OIDF passes it.
 
 A negative verifier case requires a completed rejection of the expected
 condition in the session that handled this case. Expiry or a different policy

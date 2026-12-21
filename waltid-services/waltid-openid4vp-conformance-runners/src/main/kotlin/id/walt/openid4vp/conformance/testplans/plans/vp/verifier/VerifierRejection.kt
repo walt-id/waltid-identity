@@ -12,6 +12,7 @@ import id.walt.mdoc.verification.MdocVerificationContext
 import id.walt.mdoc.verification.MdocVerifier
 import id.walt.mdoc.verification.verifyDeviceAuthentication
 import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vp.policies.AudienceCheckSdJwtVPPolicy
@@ -32,7 +33,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-internal data class VerifierSessionCheck(val error: String? = null, val confirmedRejection: VerifierRejection? = null)
+internal data class VerifierSessionCheck(val error: String? = null, val confirmedRejection: String? = null)
 
 /** Match only the decision for the one credential requested in this HAIP session. */
 internal suspend fun checkVerifierSession(
@@ -41,12 +42,18 @@ internal suspend fun checkVerifierSession(
     expectedSessionId: String,
     query: CredentialQuery?,
     expected: ExpectedVerifierOutcome,
+    statusRejection: AuthenticatedStatusRejection? = null,
 ): VerifierSessionCheck {
     if (expectedSessionId.isBlank() || session.id != expectedSessionId) {
         return VerifierSessionCheck("Verifier returned a different session")
     }
     RevocationCheck.entries.singleOrNull { it.module == module }?.let {
-        return VerifierSessionCheck(it.failureReason(session, expectedSessionId, query?.id))
+        val failure = it.failureReason(session, expectedSessionId, query?.id, statusRejection)
+        if (failure != null) return VerifierSessionCheck(failure)
+        if (query == null || query != session.authorizationRequest.dcqlQuery?.credentials?.singleOrNull()) {
+            return VerifierSessionCheck("Verifier did not use the requested credential query")
+        }
+        return VerifierSessionCheck(confirmedRejection = it.name)
     }
     if (expected.fullPlanStatus != FAILED) return VerifierSessionCheck()
     if (session.status != FAILED) {
@@ -57,7 +64,7 @@ internal suspend fun checkVerifierSession(
     }
     val check = VerifierRejection.entries.singleOrNull { it.module == module }
         ?: return VerifierSessionCheck("No verifier rejection check is defined for this module")
-    return if (check.matches(session, query)) VerifierSessionCheck(confirmedRejection = check)
+    return if (check.matches(session, query)) VerifierSessionCheck(confirmedRejection = check.name)
         else VerifierSessionCheck("Verifier rejection did not establish the expected ${check.name} failure")
 }
 

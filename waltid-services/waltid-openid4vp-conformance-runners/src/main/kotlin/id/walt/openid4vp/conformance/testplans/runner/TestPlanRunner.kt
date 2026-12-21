@@ -7,6 +7,8 @@ import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.RevocationCheck
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierStatusEvidence
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.checkVerifierSession
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
@@ -45,6 +47,7 @@ class TestPlanRunner(
             json(lenientJson)
         }
     },
+    private val statusEvidence: VerifierStatusEvidence? = null,
 ) {
     companion object {
         val baseUrlBuilderSetup: URLBuilder.(host: String, port: Int) -> Unit = { cHost, cPort ->
@@ -260,6 +263,9 @@ class TestPlanRunner(
                 errorMessage = e.safeConformanceFailure("Run test"),
                 expected = expected,
             )
+        } finally {
+            // Also clear the observation on cancellation or a failed session read.
+            statusEvidence?.finish(testId)
         }
     }
 
@@ -292,6 +298,9 @@ class TestPlanRunner(
         } else {
             verificationSessionResponse.bootstrapAuthorizationRequestUrl
                 ?: error("Verifier2 returned no bootstrap authorization request URL")
+        }
+        if (attempts != null && RevocationCheck.entries.any { it.module == module.testModule }) {
+            statusEvidence?.begin(testId, verificationSessionId)
         }
         conformanceHttp.get(requestUrl)
 
@@ -333,6 +342,7 @@ class TestPlanRunner(
                 verificationSessionId,
                 config.verificationSessionSetup.core.dcqlQuery?.credentials?.singleOrNull(),
                 expected.verifier,
+                statusEvidence?.finish(testId),
             )
         } else null
 
@@ -345,7 +355,7 @@ class TestPlanRunner(
                 conformanceStatus = evidenceRequired.suiteStatus,
                 conformanceResult = evidenceRequired.suiteResult,
                 verifierStatus = verifier2Info.status,
-                confirmedVerifierRejection = verifierCheck?.confirmedRejection?.name,
+                confirmedVerifierRejection = verifierCheck?.confirmedRejection,
                 errorMessage = verifierCheck?.error,
                 blockerReason = evidenceRequired.message,
                 expected = expected,
@@ -362,7 +372,7 @@ class TestPlanRunner(
             conformanceResult = testRunInfo.result,
             verifierStatus = verifier2Info.status,
             expected = expected,
-            confirmedVerifierRejection = verifierCheck?.confirmedRejection?.name,
+            confirmedVerifierRejection = verifierCheck?.confirmedRejection,
             errorMessage = verifierCheck?.error,
         )
     }
