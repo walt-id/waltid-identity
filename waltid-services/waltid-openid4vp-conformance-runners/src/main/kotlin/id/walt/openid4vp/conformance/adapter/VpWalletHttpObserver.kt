@@ -1,10 +1,13 @@
 package id.walt.openid4vp.conformance.adapter
 
 import id.walt.openid4vp.clientidprefix.ClientIdError
+import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome.LocalRejection
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.wallet2.handlers.PresentCredentialRequest
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.InvalidRequestObjectTypeException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.RequestObjectClientIdMismatchException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.SignedAuthorizationRequestValidationException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import io.ktor.client.HttpClient
@@ -28,7 +31,9 @@ internal const val INVOCATION_HEADER = "X-Conformance-Wallet-Invocation"
 internal fun presentationUrl(query: String) = "openid4vp://authorize?$query"
 
 internal sealed interface HttpWalletOutcome {
-    data object LocalRejection : HttpWalletOutcome
+    enum class LocalRejection : HttpWalletOutcome {
+        INVALID_SIGNATURE, INVALID_TYPE, MISSING_TYPE, CLIENT_ID_MISMATCH, UNSUPPORTED_PREFIX, OTHER
+    }
     class Transmission(val result: WalletPresentResult) : HttpWalletOutcome
 }
 
@@ -50,16 +55,20 @@ class VpWalletHttpObserver(private val adapterPort: Int = ConformanceConfig.WALL
         fun failed(cause: Throwable) {
             // Only explicit request validation failures qualify. A missing trust source, bad input
             // to the HTTP API, generic IllegalArgumentException or storage error says nothing here.
-            val rejected = when (cause) {
-                is UnsafePresentationErrorResponseException, is UnsignedAuthorizationRequestNotAllowedException -> true
+            outcome = when (cause) {
+                is InvalidRequestObjectTypeException ->
+                    if (cause.missing) LocalRejection.MISSING_TYPE else LocalRejection.INVALID_TYPE
+                is RequestObjectClientIdMismatchException -> LocalRejection.CLIENT_ID_MISMATCH
+                is UnsafePresentationErrorResponseException, is UnsignedAuthorizationRequestNotAllowedException -> LocalRejection.OTHER
                 is SignedAuthorizationRequestValidationException -> when (cause.clientIdError) {
-                    ClientIdError.InvalidSignature, ClientIdError.InvalidJws,
-                    ClientIdError.X509HashMismatch, ClientIdError.DoesNotSupportSignature -> true
-                    else -> false
+                    ClientIdError.InvalidSignature -> LocalRejection.INVALID_SIGNATURE
+                    is ClientIdError.UnsupportedPrefix -> LocalRejection.UNSUPPORTED_PREFIX
+                    ClientIdError.InvalidJws, ClientIdError.X509HashMismatch, ClientIdError.DoesNotSupportSignature ->
+                        LocalRejection.OTHER
+                    else -> null
                 }
-                else -> false
+                else -> null
             }
-            outcome = if (rejected) HttpWalletOutcome.LocalRejection else null
         }
     }
 
@@ -97,7 +106,7 @@ class VpWalletHttpObserver(private val adapterPort: Int = ConformanceConfig.WALL
             println("   Wallet (via adapter) responded: HTTP ${response.status.value}")
             val body = response.bodyAsText()
             return when (val outcome = invocation.outcome) {
-                HttpWalletOutcome.LocalRejection -> outcome.takeIf { response.status == HttpStatusCode.BadRequest }
+                is LocalRejection -> outcome.takeIf { response.status == HttpStatusCode.BadRequest }
                 is HttpWalletOutcome.Transmission -> outcome.takeIf {
                     response.status == HttpStatusCode.OK && runCatching {
                         val document = Json.parseToJsonElement(body).jsonObject

@@ -9,6 +9,7 @@ import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVaria
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletVariant
 import id.walt.openid4vp.conformance.testplans.runner.WalletTestPlanRunner
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.InvalidRequestObjectTypeException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -62,7 +63,7 @@ class WalletTestPlanRunnerTest {
             val responseFields: String? = null,
             val responseSource: String = "ExtractAuthorizationEndpointResponseFromFormBody",
             val logId: String = name,
-            val localRejection: Boolean = false,
+            val localRejection: IllegalArgumentException? = null,
             val expected: String? = null,
             val accepted: Boolean = false,
         )
@@ -83,10 +84,21 @@ class WalletTestPlanRunnerTest {
             Module("oid4vp-1final-wallet-negative-test-required-claim", HttpStatusCode.OK,
                 responseFields = """"error":"access_denied"""", expected = "REJECTED", accepted = true),
             Module("oid4vp-1final-wallet-negative-test-client-validation", HttpStatusCode.BadRequest,
-                localRejection = true, responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
+                localRejection = UnsignedAuthorizationRequestNotAllowedException(),
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
                 expected = "REJECTED", accepted = true),
             Module("oid4vp-1final-wallet-negative-test-contradiction", HttpStatusCode.BadRequest,
-                localRejection = true, responseFields = """"vp_token":{"pid":["vp"]}""", expected = "REJECTED"),
+                localRejection = UnsignedAuthorizationRequestNotAllowedException(),
+                responseFields = """"vp_token":{"pid":["vp"]}""", expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-missing-request-object-typ", HttpStatusCode.BadRequest,
+                localRejection = InvalidRequestObjectTypeException(missing = true),
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
+                expected = "REJECTED", accepted = true),
+            // A genuine rejection for the wrong reason must not pass even if the suite is green.
+            Module("oid4vp-1final-wallet-negative-test-invalid-request-object-typ", HttpStatusCode.BadRequest,
+                localRejection = InvalidRequestObjectTypeException(missing = true),
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
+                expected = "REJECTED"),
             Module("oid4vp-1final-wallet-negative-test-mixed", HttpStatusCode.OK,
                 responseFields = """"error":"access_denied","vp_token":{"pid":["vp"]}""", expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-negative-test-other-case", HttpStatusCode.OK,
@@ -151,8 +163,8 @@ class WalletTestPlanRunnerTest {
                     path == "/openid4vp/authorize" -> {
                         val module = modules.getValue(requireNotNull(request.url.parameters["state"]))
                         val status = requireNotNull(module.walletStatus)
-                        if (module.localRejection) {
-                            httpWallet.receiveFixture(request).failed(UnsignedAuthorizationRequestNotAllowedException())
+                        if (module.localRejection != null) {
+                            httpWallet.receiveFixture(request).failed(module.localRejection)
                         } else if (status == HttpStatusCode.OK) {
                             httpWallet.receiveFixture(request).returned(WalletPresentResult(transmissionSuccess = true))
                         }

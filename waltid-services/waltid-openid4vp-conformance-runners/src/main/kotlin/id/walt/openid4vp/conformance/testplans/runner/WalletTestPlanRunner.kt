@@ -3,6 +3,7 @@ package id.walt.openid4vp.conformance.testplans.runner
 import com.nimbusds.jose.JWEObject
 import id.walt.openid4vp.conformance.adapter.DcApiWalletOutcome
 import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome
+import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome.LocalRejection
 import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.adapter.WalletHolderInteraction
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
@@ -328,7 +329,7 @@ class WalletTestPlanRunner(
                         ?: return blocked(testId, "No holder-authorized Wallet2 refusal was sent")
                 } else httpWallet.deliver(conformanceHttp, requestUrl)
                 val transmission = (outcome as? HttpWalletOutcome.Transmission)?.result
-                localRejection = outcome == HttpWalletOutcome.LocalRejection
+                localRejection = outcome is LocalRejection
                 observedWalletStatus = when {
                     localRejection -> "REJECTED"
                     transmission?.transmissionSuccess == true -> "DELIVERED"
@@ -337,6 +338,11 @@ class WalletTestPlanRunner(
                 }
                 if (observedWalletStatus == null) {
                     walletBlocker = "No matching Wallet2 presentation result or typed validation rejection"
+                } else {
+                    val expected = expectedLocalRejection(moduleId)
+                    if (expected != null && outcome != expected) {
+                        walletBlocker = "Wallet2 did not reject the request locally for $expected"
+                    }
                 }
                 observedWalletStatus?.let { attempts?.observedWallet(it) }
                 conformance.markBrowserUrlVisited(testId, requestUrl)
@@ -442,6 +448,18 @@ class WalletTestPlanRunner(
 
     private fun expectedWalletStatus(moduleId: String): String =
         WalletModuleApplicability.expectedWalletStatus(moduleId, testPlan.expectRejection)
+
+    private fun expectedLocalRejection(moduleId: String): LocalRejection? {
+        if (!testPlan.isHAIP || testPlan.axisValues["response_mode"] != "direct_post.jwt") return null
+        return when (moduleId) {
+            "oid4vp-1final-wallet-negative-test-invalid-request-object-signature" -> LocalRejection.INVALID_SIGNATURE
+            "oid4vp-1final-wallet-negative-test-invalid-request-object-typ" -> LocalRejection.INVALID_TYPE
+            "oid4vp-1final-wallet-negative-test-missing-request-object-typ" -> LocalRejection.MISSING_TYPE
+            "oid4vp-1final-wallet-negative-test-mismatched-client-id" -> LocalRejection.CLIENT_ID_MISMATCH
+            "oid4vp-1final-wallet-negative-test-invalid-client-id-prefix" -> LocalRejection.UNSUPPORTED_PREFIX
+            else -> null
+        }
+    }
 
     // These HAIP fixtures provide usable encryption keys. Wallet2 encrypts its refusal or stops locally.
     private fun expectedEncryptedError(moduleId: String): OID4VPErrorCode? {

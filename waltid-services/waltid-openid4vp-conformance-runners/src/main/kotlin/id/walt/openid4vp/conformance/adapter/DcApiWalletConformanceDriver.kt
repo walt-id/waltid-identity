@@ -15,6 +15,7 @@ import id.waltid.openid4vp.wallet.DcApiCredentialResponse
 import id.waltid.openid4vp.wallet.DcApiOriginMismatchException
 import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.InvalidRequestObjectTypeException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.SignedAuthorizationRequestValidationException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import kotlinx.serialization.json.JsonObject
@@ -58,6 +59,9 @@ class DcApiWalletConformanceDriver(
             }
         } catch (e: UnsupportedDcApiProtocolException) {
             throw e
+        } catch (_: InvalidRequestObjectTypeException) {
+            // A malformed Request Object does not establish a trusted return channel.
+            return DcApiWalletOutcome.UnresolvedPreview
         } catch (e: IllegalArgumentException) {
             // Only request authentication during signed preview can establish this local abort.
             // Ambiguous selection and storage failures may also throw generic exceptions.
