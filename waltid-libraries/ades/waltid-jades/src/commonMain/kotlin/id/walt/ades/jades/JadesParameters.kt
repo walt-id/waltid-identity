@@ -6,6 +6,7 @@ import id.walt.ades.model.SignaturePolicyIdentifier
 import id.walt.ades.model.SignatureProductionPlace
 import id.walt.ades.transport.AdesTransport
 import id.walt.ades.validation.AdesLevel
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -42,7 +43,15 @@ fun interface DetachedContentResolver {
         }
 
         fun chain(vararg resolvers: DetachedContentResolver?) = DetachedContentResolver { uri ->
-            resolvers.filterNotNull().firstNotNullOfOrNull { r -> runCatching { r.resolve(uri) }.getOrNull() }
+            resolvers.filterNotNull().firstNotNullOfOrNull { resolver ->
+                try {
+                    resolver.resolve(uri)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
         }
     }
 }
