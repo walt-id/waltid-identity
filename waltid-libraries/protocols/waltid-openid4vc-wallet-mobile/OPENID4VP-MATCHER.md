@@ -104,12 +104,17 @@ against AndroidX's matcher was performed, so this is not a closed list:
 
 ## Removing it
 
-Delete the asset, the notice, `AndroidOpenId4VpRegistry`, and its branch in
-`AndroidDigitalCredentialRegistry.replace`, as soon as a released
-`androidx.credentials.registry:registry-digitalcredentials-openid` embeds a matcher that reports a
-payment entry and a standard entry from one request. Test for that with
-`DigitalCredentialSharingE2ETest.reviewsMdocPaymentWithSecondCredentialAndRejectsUnprotectedSigning`: drop the
-custom registry and see whether it still passes.
+Before removing the vendored matcher, switch to a released AndroidX matcher in a test build
+and verify all three behaviors.
+
+- A payment entry and a standard entry appear together in
+  `DigitalCredentialSharingE2ETest.reviewsMdocPaymentWithSecondCredentialAndRejectsUnprotectedSigning`.
+- A multisigned request with an object in `data.request` surfaces the matching mDL in
+  `DigitalCredentialSharingE2ETest.surfacesForMultisignedRequests`.
+- A query naming both the leaf and an ancestor VCT shows the same card only once.
+
+Once all three checks pass, remove the asset, notice, matcher patches, hash assertion,
+`AndroidOpenId4VpRegistry` and its branch in `AndroidDigitalCredentialRegistry.replace`.
 
 Because the matcher is vendored rather than declared as a dependency, ordinary dependency-update
 tooling will not detect upstream changes to it.
