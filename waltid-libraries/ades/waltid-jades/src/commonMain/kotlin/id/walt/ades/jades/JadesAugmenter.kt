@@ -97,7 +97,7 @@ class JadesAugmenter(
             val collector = collector()
             // Signing certificate path -> xVals / rVals
             var existing = existingData(current())
-            val signerData = collector.collect(listOf(signer), existing).required.newComparedTo(existing)
+            val signerData = collector.collect(listOf(signer), existing).requireComplete().newComparedTo(existing)
             if (signerData.certificates.isNotEmpty()) items += component(JadesHeaders.X_VALS, JadesComponents.xVals(signerData.certificates))
             if (signerData.crls.isNotEmpty() || signerData.ocsps.isNotEmpty()) {
                 items += component(JadesHeaders.R_VALS, JadesComponents.rVals(signerData.crls, signerData.ocsps))
@@ -107,7 +107,7 @@ class JadesAugmenter(
                 existing = existingData(current())
                 val tsa = tsaCertificates(tstItem.value, existing)
                 if (tsa.isEmpty()) continue
-                val data = collector.collect(tsa, existing).required.newComparedTo(existing)
+                val data = collector.collect(tsa, existing).requireComplete().newComparedTo(existing)
                 JadesComponents.validationVals(data)?.let { items.add(items.indexOf(tstItem) + 1, component(JadesHeaders.TST_VD, it)) }
             }
             // Content time-stamps -> tstVD at the beginning of etsiU
@@ -115,7 +115,7 @@ class JadesAugmenter(
                 existing = existingData(current())
                 val tsa = tsaCertificates(ado, existing)
                 if (tsa.isNotEmpty()) {
-                    val data = collector.collect(tsa, existing).required.newComparedTo(existing)
+                    val data = collector.collect(tsa, existing).requireComplete().newComparedTo(existing)
                     JadesComponents.validationVals(data)?.let { items.add(0, component(JadesHeaders.TST_VD, it)) }
                 }
             }
@@ -126,7 +126,7 @@ class JadesAugmenter(
         val collector = collector()
         var existing = existingData(current())
         val targets = (listOf(signer) + JadesComponents.allTimestampTokens(current()).mapNotNull { tsaOf(it, existing) }).distinct()
-        val missing = collector.collect(targets, existing).required.newComparedTo(existing)
+        val missing = collector.collect(targets, existing).requireComplete().newComparedTo(existing)
         JadesComponents.validationVals(missing)?.let { items += component(JadesHeaders.ANY_VAL_DATA, it) }
 
         val canonAlg = if (incorporation == EtsiUIncorporation.CLEAR) JadesHeaders.CANON_JCS else null
@@ -141,7 +141,7 @@ class JadesAugmenter(
         if (options.archiveTimestampValidationData) {
             existing = existingData(current())
             tsaOf(token, existing)?.let { tsa ->
-                val data = collector.collect(listOf(tsa), existing).required.newComparedTo(existing)
+                val data = collector.collect(listOf(tsa), existing).requireComplete().newComparedTo(existing)
                 JadesComponents.validationVals(data)?.let { items += component(JadesHeaders.TST_VD, it) }
             }
         }
