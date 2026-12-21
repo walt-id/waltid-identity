@@ -109,6 +109,12 @@ object AuthorizationRequestResolver {
         message: String = "Unsigned Authorization Request is not allowed for this client identifier",
     ) : IllegalArgumentException(message)
 
+    class InvalidRequestObjectTypeException(val missing: Boolean) :
+        IllegalArgumentException("Authorization Request Object typ must be '$REQUEST_OBJECT_TYPE'")
+
+    class RequestObjectClientIdMismatchException :
+        IllegalArgumentException("Authorization Request client_id mismatch between outer request and Request Object")
+
     private object RequestUriPostWalletMetadata {
         val default: String by lazy {
             build(WalletPresentationFormatRegistry.buildVpFormatsSupported())
@@ -980,9 +986,8 @@ object AuthorizationRequestResolver {
         require(!outerClientId.isNullOrBlank()) {
             "client_id is required alongside request or request_uri"
         }
-        require(innerClientId == outerClientId) {
-            "Authorization Request client_id mismatch between outer request and Request Object"
-        }
+        require(!innerClientId.isNullOrBlank()) { "Authorization Request Object client_id is required" }
+        if (innerClientId != outerClientId) throw RequestObjectClientIdMismatchException()
     }
 
     /**
@@ -1005,9 +1010,7 @@ object AuthorizationRequestResolver {
      */
     private fun requireRequestObjectType(typ: String?, isUnsigned: Boolean) {
         if (typ == null && isUnsigned) return
-        require(typ == REQUEST_OBJECT_TYPE) {
-            "Authorization Request Object typ must be '$REQUEST_OBJECT_TYPE'"
-        }
+        if (typ != REQUEST_OBJECT_TYPE) throw InvalidRequestObjectTypeException(missing = typ == null)
     }
 
 }
