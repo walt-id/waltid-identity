@@ -231,7 +231,10 @@ press Enter to dismiss. No choice carries forward. A closed connection, timeout
 (55 seconds at the terminal, 60 in the runner), invalid answer or cancellation gives no permission to reply.
 
 For an unmet DC API requirement, the SDK must first report complete discovery.
-The original platform exchange can then return `access_denied`. For a missing
+The fixture signs `vct#integrity` and caches the verified SD-JWT type document
+so Wallet2 can rule out an unrelated requested type offline. An unresolved
+type relationship cannot authorize a refusal. With holder approval the original
+platform exchange can then return `access_denied`. For a missing
 nonce or invalid transaction data, the in-process Wallet2 SDK retains the
 authenticated HTTP preview and can reject it once on the verified destination.
 This exercises the SDK directly for those two HTTP modules. It does not test the

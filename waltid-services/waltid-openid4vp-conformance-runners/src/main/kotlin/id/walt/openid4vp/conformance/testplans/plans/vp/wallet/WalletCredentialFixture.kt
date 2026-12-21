@@ -1,5 +1,10 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.wallet
 
+import id.walt.sdjwt.metadata.type.MetadataIntegrity
+import id.walt.sdjwt.metadata.type.TypeMetadataReference
+import id.walt.sdjwt.metadata.type.TypeMetadataResolver
+import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -14,6 +19,24 @@ object WalletCredentialFixture {
 
     /** `vct` of the SD-JWT VC provisioned into the wallet. */
     const val SD_JWT_VC_VCT = "https://credentials.example.com/identity_credential"
+
+    // This type has no parent. The wallet needs the document to rule out other requested types offline.
+    private val typeDocument = """{"vct":"$SD_JWT_VC_VCT","name":"Conformance identity credential"}""".encodeToByteArray()
+    internal val typeIntegrity = MetadataIntegrity.sha256(typeDocument)
+
+    /** Raw import does not fetch metadata. Cache only the document pinned by this fixture's signed credential. */
+    internal suspend fun cacheSdJwtVcType(wallet: Wallet, credentialId: String) {
+        val card = requireNotNull(wallet.findCredential(credentialId))
+        val reference = TypeMetadataReference.fromCredential(card.credential.credentialData)
+        val resolved = TypeMetadataResolver({ uri ->
+            require(uri == SD_JWT_VC_VCT)
+            typeDocument
+        }).resolve(reference.vct, requireNotNull(reference.integrity))
+        val metadata = JsonObject(card.metadata.orEmpty() + ("sdJwtVcTypeMetadata" to resolved.snapshot()))
+        val updated = card.copy(metadata = metadata)
+        check(updated.resolvedSdJwtVcTypes() == listOf(SD_JWT_VC_VCT))
+        wallet.addCredential(updated)
+    }
 
     /** Claims the credential carries, all selectively disclosable. */
     val SD_JWT_VC_CLAIMS: Map<String, String> = mapOf(

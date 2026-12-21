@@ -25,6 +25,7 @@ import id.walt.openid4vp.conformance.testplans.http.failedPlan
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.keys.TestKeyMaterial
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletCredentialFixture
 import id.walt.openid4vp.conformance.testplans.runner.WalletTestPlanRunner
 import id.walt.openid4vp.conformance.wallet.WalletCredentialIssuer
 import id.walt.wallet2.ClientIdTrustConfig
@@ -254,8 +255,8 @@ class VpWalletConformanceTests {
                 .body<WalletCreatedResponse>().walletId
         }
 
+        val provisionedWallet = assertNotNull(OSSWallet2Service.resolver.resolveWallet(walletId))
         conformanceStep("Add holder key to the wallet's Crypto2 key store") {
-            val provisionedWallet = assertNotNull(OSSWallet2Service.resolver.resolveWallet(walletId))
             val keyStore = provisionedWallet.keyStores.single()
             val holderKey = issuer.holderCrypto2Key()
             assertEquals(holderKey.id.value, keyStore.addCrypto2Key(holderKey))
@@ -263,10 +264,12 @@ class VpWalletConformanceTests {
 
         conformanceStep("Import SD-JWT VC bound to the holder key") {
             val credential = issuer.issueSdJwtVc()
-            wallet.post("/wallet/$walletId/credentials/import") {
+            val imported = wallet.post("/wallet/$walletId/credentials/import") {
                 contentType(ContentType.Application.Json)
                 setBody(ImportCredentialRequest(rawCredential = credential, label = "conformance"))
             }.also { assertEquals(HttpStatusCode.Created, it.status) }
+                .body<StoredCredential>()
+            WalletCredentialFixture.cacheSdJwtVcType(provisionedWallet, imported.id)
         }
 
         conformanceStep("Import mDL bound to the same holder key as device key") {
