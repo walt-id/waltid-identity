@@ -39,7 +39,7 @@ class HaipIssuerMatrixTest {
 
     @Test
     fun unreadableLogsPreserveAdverseVerdictsAndBlockPassesAndSkips() = runBlocking {
-        val report = reportWithSkip("oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature")
+        val report = reportWithSkip()
         for (outcome in listOf("failed", "warning", "review", "passed", "skipped", "blocked")) {
             val original = report.cases.last().copy(outcome = outcome, result = outcome.uppercase(), detail = "Original")
             val observed = HaipIssuerMatrix.collectEvidence(original) { throw java.io.IOException("private") }
@@ -48,13 +48,16 @@ class HaipIssuerMatrixTest {
             val updated = report.copy(cases = listOf(report.cases.first(), observed))
             assertTrue(HaipIssuerMatrix.acceptanceProblems(updated, false).isNotEmpty())
         }
-        val missingId = report.cases.first().copy(testId = null)
-        assertEquals("blocked", HaipIssuerMatrix.collectEvidence(missingId) { error("Unexpected read") }.outcome)
+        for (id in listOf(null, " ")) {
+            val missingId = report.cases.first().copy(testId = id)
+            val observed = HaipIssuerMatrix.collectEvidence(missingId) { error("Unexpected read") }
+            assertEquals(missingId.copy(outcome = "blocked", evidenceError = "Missing suite test ID"), observed)
+        }
     }
 
     @Test
     fun emptyLogsCannotQualifyPassesOrAllowedSkipsAndPreserveAdverseVerdicts() = runBlocking {
-        val report = reportWithSkip("oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature")
+        val report = reportWithSkip()
         val passed = report.cases.first()
         for (original in report.cases) {
             val observed = HaipIssuerMatrix.collectEvidence(original) { emptyList() }
@@ -67,8 +70,62 @@ class HaipIssuerMatrixTest {
             val observed = HaipIssuerMatrix.collectEvidence(original) { emptyList() }
             assertEquals(original.copy(evidenceError = "Suite returned an empty test log"), observed)
         }
-        val recorded = HaipIssuerMatrix.collectEvidence(passed) { listOf(TestLogEntry(result = "SUCCESS", src = "Check")) }
-        assertEquals(passed.copy(successfulChecks = listOf("Check")), recorded)
+    }
+
+    @Test
+    fun incompleteOrMismatchedLogsBlockPassesAndAllowedSkips() = runBlocking {
+        val report = reportWithSkip()
+        for (case in report.cases) {
+            val check = TestLogEntry(testId = case.testId, result = "SUCCESS", src = "Check")
+            val finish = TestLogEntry(testId = case.testId, result = "FINISHED", src = case.module, testModuleResult = case.result)
+            for (log in listOf(
+                listOf(check.copy(testId = null), finish),
+                listOf(check.copy(testId = "other"), finish),
+                listOf(check),
+                listOf(finish.copy(src = "other-module")),
+                listOf(finish.copy(testModuleResult = "FAILED")),
+                listOf(finish, finish.copy(testModuleResult = "FAILED")),
+                listOf(finish, check.copy(result = "INTERRUPTED")),
+            )) {
+                val observed = HaipIssuerMatrix.collectEvidence(case) { log }
+                assertNotNull(observed.evidenceError)
+                assertEquals(case.copy(outcome = "blocked", evidenceError = observed.evidenceError), observed)
+            }
+        }
+    }
+
+    @Test
+    fun aConflictingCompletionKeepsTheOriginalAdverseVerdict() = runBlocking {
+        val passed = reportWithSkip().cases.first()
+        val finish = TestLogEntry(testId = passed.testId, result = "FINISHED", src = passed.module, testModuleResult = "PASSED")
+        for (original in listOf(
+            passed.copy(outcome = "failed", result = "FAILED", detail = "Original"),
+            passed.copy(outcome = "warning", result = "WARNING"),
+            passed.copy(outcome = "review", result = "REVIEW"),
+            passed.copy(outcome = "failed", result = "FAILED", status = "INTERRUPTED"),
+        )) {
+            val observed = HaipIssuerMatrix.collectEvidence(original) { listOf(finish) }
+            assertNotNull(observed.evidenceError)
+            assertEquals(original.copy(evidenceError = observed.evidenceError), observed)
+        }
+    }
+
+    @Test
+    fun matchingCompletionKeepsIntermediateReviewAndAllowsCleanupAfterTheMarker() = runBlocking {
+        val report = reportWithSkip()
+        val recorded = report.cases.map { case ->
+            HaipIssuerMatrix.collectEvidence(case) { id ->
+                listOf(
+                    TestLogEntry(testId = id, result = "SUCCESS", src = "Check"),
+                    TestLogEntry(testId = id, result = "REVIEW", src = "ErrorPage"),
+                    TestLogEntry(testId = id, result = "FINISHED", src = case.module, testModuleResult = case.result),
+                    TestLogEntry(testId = id, result = "INFO", src = "Cleanup"),
+                )
+            }
+        }
+        val prompt = HaipIssuerMatrix.Finding("REVIEW", "ErrorPage", null, null)
+        assertEquals(report.cases.map { it.copy(successfulChecks = listOf("Check"), findings = listOf(prompt)) }, recorded)
+        assertTrue(HaipIssuerMatrix.acceptanceProblems(report.copy(cases = recorded), batchRequired = false).isEmpty())
     }
 
     @Test
@@ -227,7 +284,7 @@ class HaipIssuerMatrixTest {
         }
     }
 
-    private fun reportWithSkip(module: String): HaipIssuerMatrix.Report {
+    private fun reportWithSkip(module: String = "oid4vci-1_0-issuer-fail-invalid-jwt-proof-signature"): HaipIssuerMatrix.Report {
         val passed = HaipIssuerMatrix.Case("oid4vci-1_0-issuer-metadata-test", JsonObject(emptyMap()),
             outcome = "passed", testId = "metadata", status = "FINISHED", result = "PASSED", detail = null)
         val skipped = passed.copy(module = module, testId = "skipped", outcome = "skipped", result = "SKIPPED")

@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.testplans
 
 import id.walt.openid4vp.conformance.report.FullPlanEvidence
+import id.walt.openid4vp.conformance.report.TerminalLog
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.IssuerInterface
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse
@@ -224,7 +225,7 @@ internal object HaipIssuerMatrix {
     )
 
     internal suspend fun collectEvidence(result: Case, readLog: suspend (String) -> List<TestLogEntry>): Case {
-        val testId = result.testId ?: return result.missingEvidence("Missing suite test ID")
+        val testId = result.testId?.takeIf { it.isNotBlank() } ?: return result.missingEvidence("Missing suite test ID")
         val log = try {
             readLog(testId)
         } catch (e: CancellationException) {
@@ -233,6 +234,13 @@ internal object HaipIssuerMatrix {
             return result.missingEvidence("Could not read suite log: ${e.javaClass.simpleName}")
         }
         if (log.isEmpty()) return result.missingEvidence("Suite returned an empty test log")
+        val terminal = TerminalLog.summarize(testId, log)
+        terminal.error?.let { return result.missingEvidence(it) }
+        // A blocked test can still be waiting for a screenshot without a completion marker.
+        if ((result.status == "FINISHED" || result.status == "INTERRUPTED") &&
+            !terminal.matchesTerminal(testId, result.module, result.status, result.result)) {
+            return result.missingEvidence("Terminal log is incomplete or disagrees with suite information")
+        }
         val pendingEvidence = log.filter { it.isPendingUpload }.mapNotNull { it.src }.distinct()
         val detail = if (result.outcome == "blocked" && pendingEvidence.isNotEmpty())
             "Suite is waiting for image evidence: ${pendingEvidence.joinToString()}" else result.detail
