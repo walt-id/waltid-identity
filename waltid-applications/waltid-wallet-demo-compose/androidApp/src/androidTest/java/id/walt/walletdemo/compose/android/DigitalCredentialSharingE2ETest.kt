@@ -579,56 +579,18 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         }
     }
 
-    /**
-     * The wallet registers unsigned and signed compact OpenID4VP, but not multisigned. A multisigned
-     * request must not surface this wallet, because it cannot fulfill JWS JSON Serialization.
-     *
-     * Each unsupported request carries an unsigned OpenID4VP query for the issued mDL,
-     * re-wrapped into the structurally valid
-     * signed and multisigned shapes the matcher's own parsers accept (see [signedDcApiRequest] and
-     * [multisignedDcApiRequest]). That is what makes this decisive rather than incidental: relabelling
-     * the protocol alone would also pass simply because the payload no longer parses. Here, if protocol
-     * filtering stopped working - the registry advertising a signed protocol, or the matcher ignoring
-     * `supported_protocols` - the matcher would decode these payloads, run the same mDL DCQL query, and
-     * surface the issued mDL, failing this test.
-     *
-     * Asserted through the real caller rather than the picker, because "no provider" is what the caller
-     * observes.
-     */
     @Test
-    fun doesNotSurfaceForMultisignedRequests(): Unit = runBlocking {
-        val fixture = fixture()
-        val scenario = DemoTestBackend.presentationScenarios.first { it.id == "iso-mdl" }
-        val session = DemoTestBackend.createDcApiVerifierSession(
-            scenario = scenario,
-            expectedOrigins = listOf(nativeAppOrigin(fixture.context)),
-        )
-        val openId4VpPayload = requireNotNull(
-            Json.parseToJsonElement(session.requestJson).jsonObject["requests"]
-                ?.jsonArray?.firstOrNull()?.jsonObject?.get("data")?.jsonObject,
-        ) { "Unsigned DC API request carries no object 'data': ${session.requestJson}" }
-
-        val requestHandle = fixture.startCredentialRequest(multisignedDcApiRequest(openId4VpPayload))
-        fixture.awaitUnsupportedRequestEmptyState(requestHandle, "openid4vp-v1-multisigned", MDL_DOC_TYPE)
-        val outcome = withTimeout(CREDENTIAL_OPERATION_TIMEOUT) { requestHandle.await() }
-        assertNotNull(
-            "openid4vp-v1-multisigned produced a credential: ${outcome.getOrNull()}",
-            outcome.exceptionOrNull(),
-        )
-        assertTrue(
-            "Credential Manager selector did not close after the unsupported request",
-            fixture.device.wait(Until.gone(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).depth(0)), UI_ELEMENT_TIMEOUT),
-        )
+    fun surfacesForMultisignedRequests() = runBlocking {
+        assertSignedRequestMatches(::multisignedDcApiRequest)
     }
 
-    /**
-     * Signed compact Request Objects are advertised to Credential Manager. The matcher does not verify
-     * the JAR, so a structurally valid signed wrapper of a matchable unsigned payload must surface the
-     * issued mDL. Cryptographic verification of that JAR is covered by the wallet SDK tests rather than
-     * this OS-mediated picker assertion.
-     */
     @Test
     fun surfacesForSignedRequests() = runBlocking {
+        assertSignedRequestMatches(::signedDcApiRequest)
+    }
+
+    /** Exercise the platform picker. The SDK tests separately verify the JWS before any sharing. */
+    private suspend fun assertSignedRequestMatches(wrap: (JsonObject) -> String) {
         val fixture = fixture()
         val scenario = DemoTestBackend.presentationScenarios.first { it.id == "iso-mdl" }
         val session = DemoTestBackend.createDcApiVerifierSession(
@@ -640,7 +602,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 ?.jsonArray?.firstOrNull()?.jsonObject?.get("data")?.jsonObject,
         ) { "Unsigned DC API request carries no object 'data': ${session.requestJson}" }
 
-        val requestHandle = fixture.startCredentialRequest(signedDcApiRequest(openId4VpPayload))
+        val requestHandle = fixture.startCredentialRequest(wrap(openId4VpPayload))
         try {
             // Credential Manager displays the registered title, not the raw docType. Stop at its
             // disclosure sheet: this synthetic JWS tests matching, not proof acceptance or sharing.
@@ -914,21 +876,20 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         return dcApiRequest("openid4vp-v1-signed", buildJsonObject { put("request", JsonPrimitive(jws)) })
     }
 
-    /**
-     * A `openid4vp-v1-multisigned` DC API request carrying [payload] under `request.payload`.
-     *
-     * `data` is a JSON *string* holding `{"request":{"payload":"<base64url>"}}`, which is the shape the
-     * pinned matcher's `extract_multisigned_payload` accepts and the one its own unit tests use. No
-     * multisignature verification is involved in matching.
-     */
+    /** A.3.2.2 object form, with placeholder signatures as in the compact picker test. */
     private fun multisignedDcApiRequest(payload: JsonObject): String {
-        val multisigned = buildJsonObject {
-            put(
-                "request",
-                buildJsonObject { put("payload", JsonPrimitive(base64Url(payload.toString().encodeToByteArray()))) },
-            )
+        val jws = buildJsonObject {
+            put("payload", base64Url(payload.toString().encodeToByteArray()))
+            put("signatures", buildJsonArray {
+                for (id in listOf("first", "second")) {
+                    add(buildJsonObject {
+                        put("protected", base64Url("""{"alg":"ES256","client_id":"$id"}""".encodeToByteArray()))
+                        put("signature", base64Url("dummy-signature".encodeToByteArray()))
+                    })
+                }
+            })
         }
-        return dcApiRequest("openid4vp-v1-multisigned", JsonPrimitive(multisigned.toString()))
+        return dcApiRequest("openid4vp-v1-multisigned", buildJsonObject { put("request", jws) })
     }
 
     /** The `digital` request object Credential Manager routes, with a single `requests[]` entry. */

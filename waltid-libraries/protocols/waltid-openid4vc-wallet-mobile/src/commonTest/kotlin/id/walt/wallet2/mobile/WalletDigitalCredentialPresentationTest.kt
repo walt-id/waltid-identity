@@ -555,6 +555,15 @@ class WalletDigitalCredentialPresentationTest {
      */
     @Test
     fun aSignedEncryptedRequestAuthenticatesTheClientAndReturnsOnlyAJwe() = runTest {
+        checkSignedEncryptedResponse(DigitalCredentialProtocols.OPENID4VP_SIGNED)
+    }
+
+    @Test
+    fun aMultisignedEncryptedRequestAuthenticatesTheClientAndReturnsOnlyAJwe() = runTest {
+        checkSignedEncryptedResponse(DigitalCredentialProtocols.OPENID4VP_MULTISIGNED)
+    }
+
+    private suspend fun checkSignedEncryptedResponse(protocol: String) {
         val verifierKey = JWKKey.generate(KeyType.Ed25519)
         val encryptionMetadata = ClientMetadata.fromJson(ENCRYPTION_CLIENT_METADATA).getOrThrow()
         val trust = ClientIdTrustConfiguration(
@@ -571,9 +580,10 @@ class WalletDigitalCredentialPresentationTest {
         val fixture = walletFixture(sdJwtCredential(), clientIdTrustConfiguration = trust)
         val preview = fixture.wallet.previewDigitalCredentialPresentation(
             dcApiRequest(
-                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+                protocol = protocol,
                 data = signedRequestObject(
                     key = verifierKey,
+                    multisigned = protocol == DigitalCredentialProtocols.OPENID4VP_MULTISIGNED,
                     unsignedPayload = Json.parseToJsonElement(
                         sdJwtQuery(responseMode = "dc_api.jwt"),
                     ).jsonObject,
@@ -582,7 +592,7 @@ class WalletDigitalCredentialPresentationTest {
             )
         )
 
-        assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, preview.protocol)
+        assertEquals(protocol, preview.protocol)
         assertEquals("verifier2", preview.request.clientId)
         assertEquals("dc_api.jwt", preview.request.responseMode)
         assertEquals(DigitalCredentialReaderAuthentication.NotApplicable, preview.readerAuthentication)
@@ -593,7 +603,7 @@ class WalletDigitalCredentialPresentationTest {
         )
         val response = fixture.wallet.submitDigitalCredentialPresentation(review)
 
-        assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, response.protocol)
+        assertEquals(protocol, response.protocol)
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         assertEquals(setOf("response"), data.keys)
         val jwe = assertNotNull(data["response"]?.jsonPrimitive?.content)
@@ -1287,20 +1297,33 @@ class WalletDigitalCredentialPresentationTest {
     private suspend fun signedRequestObject(
         key: JWKKey,
         unsignedPayload: JsonObject,
+        multisigned: Boolean = false,
     ): String {
         val payload = buildJsonObject {
             unsignedPayload.forEach { (name, value) ->
                 if (name != "client_id") put(name, value)
             }
-            put("client_id", "verifier2")
+            if (!multisigned) put("client_id", "verifier2")
             put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
             put("expected_origins", buildJsonArray { add(JsonPrimitive("https://verifier.example")) })
         }
-        val requestObject = key.signJws(
-            payload.toString().encodeToByteArray(),
-            mapOf("typ" to JsonPrimitive("oauth-authz-req+jwt")),
-        )
-        return buildJsonObject { put("request", JsonPrimitive(requestObject)) }.toString()
+        val requestObject = key.signJws(payload.toString().encodeToByteArray(), buildJsonObject {
+            put("typ", "oauth-authz-req+jwt")
+            if (multisigned) put("client_id", "verifier2")
+        })
+        if (!multisigned) return buildJsonObject { put("request", JsonPrimitive(requestObject)) }.toString()
+        val (header, encodedPayload, signature) = requestObject.split('.')
+        return buildJsonObject {
+            put("request", buildJsonObject {
+                put("payload", encodedPayload)
+                put("signatures", buildJsonArray {
+                    add(buildJsonObject {
+                        put("protected", header)
+                        put("signature", signature)
+                    })
+                })
+            })
+        }.toString()
     }
 
     private fun sdJwtQuery(
