@@ -175,6 +175,23 @@ When a result-screen prompt appears, the runner rechecks the suite state.
 A genuine protocol response may complete the test. A remaining prompt requires
 real evidence. The runner cannot supply user consent or a screenshot.
 
+### Optional verifier screen review
+
+The local verifier task can wait for an operator to attach a genuine result
+screen. This requires a separate capture service on `127.0.0.1:3107` and a
+suite on `localhost:8443` or `127.0.0.1:8443`. Leave the following variables
+unset for unattended runs.
+
+- Set `CONFORMANCE_VERIFIER_SCREEN_WAIT_SECONDS` to an integer from 1 to 90.
+- Set `CONFORMANCE_VERIFIER_SCREEN_TOKEN` to the private 64-character lowercase
+  hexadecimal token shared with the capture service. Keep it out of reports.
+
+The runner sends the test, module, session, presentation, query and prompt
+identifiers to the local service. It checks the SHA-256 digest of the attached
+PNG against the returned digest and rechecks the presentation. A missing or
+unmatched attachment leaves the case blocked. The suite supplies the verdict.
+
+
 ## Full-plan attempt history
 
 Each module that the runner tries has an ordered history at
@@ -197,6 +214,12 @@ travels over loopback to Wallet2. The test server observes the decoded request
 and the handler's typed result or validation failure. An adapter error, HTTP
 status, exception message or unmatched response supplies no decision.
 
+A local rejection must match the test. For example, an unsigned request for
+a signed client and an unsupported prefix in a signed request have different
+failure reasons. In the ordinary signed `x509_san_dns` redirect test the SDK
+can reject the extra redirect host during authentication. This reason cannot
+qualify a different module.
+
 Successful transmission also requires this test's suite log to distinguish a
 presentation from an OAuth error. A refusal must contain no VP token. For the
 HAIP HTTP error cases, the full plan requires a single encrypted response with
@@ -217,6 +240,10 @@ that change to a regression in the product.
 
 ## Wallet driver and ordinary CI behavior
 
+The VP wallet fixture pins its SD-JWT type document with `vct#integrity`
+and caches the verified document on the imported credential. This lets
+Wallet2 resolve the fixture type offline without changing the holder binding.
+
 An issuer-initiated test requires exactly the selected inline offer or reference.
 Wallet initiation uses the exposed issuer with no offer. Both SDK and REST
 issuance validate the authorization callback against the saved request before
@@ -230,7 +257,8 @@ successors at their updated intervals. The detailed REST endpoint also handles
 single selections in full-plan mode and explicitly selected deferred CI cases.
 This keeps the wallet handle available without redeeming a grant twice.
 
-Full-plan batches require both returned IDs to resolve to the requested pair
+For immediate and deferred batches of two, the adapter must confirm two distinct
+stored credential IDs. Full plans also require those IDs to resolve to the pair
 of holder keys. The adapter signs a fresh challenge with each stored binding
 and checks the resulting presentations against those credentials. This local
 check uses the wallet and verifier libraries and accepts either delivery order.
