@@ -107,11 +107,16 @@ object AuthorizationRequestResolver {
         message: String = "Unsigned Authorization Request is not allowed for this client identifier",
     ) : IllegalArgumentException(message)
 
+    /** [missing] is true only when the protected header omits `typ`. */
     class InvalidRequestObjectTypeException(val missing: Boolean) :
         IllegalArgumentException("Authorization Request Object typ must be '$REQUEST_OBJECT_TYPE'")
 
+    /** The outer client ID and the nonblank string in the Request Object disagree. */
     class RequestObjectClientIdMismatchException :
         IllegalArgumentException("Authorization Request client_id mismatch between outer request and Request Object")
+
+    /** A declared HTTP destination differs from the one bound to the redirect_uri client ID. */
+    class ResponseDestinationMismatchException(message: String) : IllegalArgumentException(message)
 
     private object RequestUriPostWalletMetadata {
         val default: String by lazy {
@@ -588,18 +593,12 @@ object AuthorizationRequestResolver {
         val jwtAlg = authReqJws.header["alg"]?.jsonPrimitive?.contentOrNull
         val isUnsigned = jwtAlg.equals("none", ignoreCase = true)
         if (enforceFinalRequestObject) {
-            requireRequestObjectType(authReqJws.header["typ"]?.jsonPrimitive?.contentOrNull, isUnsigned)
-            val innerClientId = authReqJws.payload["client_id"]?.jsonPrimitive?.contentOrNull
-            if (requireOuterClientId) {
-                requireMatchingClientId(
-                    outerClientId = outerClientId,
-                    innerClientId = innerClientId,
-                )
-            } else {
-                require(!innerClientId.isNullOrBlank()) {
-                    "Authorization Request Object client_id is required"
-                }
+            val typ = authReqJws.header["typ"]?.let {
+                if (it !is JsonPrimitive || !it.isString) throw InvalidRequestObjectTypeException(missing = false)
+                it.content
             }
+            requireRequestObjectType(typ, isUnsigned)
+            requireRequestObjectClientId(authReqJws.payload, outerClientId, requireOuterClientId)
             // `aud` (and the JAR typ check above) bind a *signed* Request Object to this wallet.
             // An `alg: none` object cannot steal another party's signature, and the conformance
             // suite's `SerializeRequestObjectWithNullAlgorithm` emits exactly `{"alg":"none"}`
@@ -772,11 +771,11 @@ object AuthorizationRequestResolver {
         require(payload is JsonObject) {
             "Unsigned authorization request from request_uri must be a JSON object"
         }
+        requireRequestObjectClientId(payload, outerClientId)
         val authorizationRequest = json.decodeFromJsonElement(
             deserializer = AuthorizationRequest.serializer(),
             element = applyRedirectUriPrefixBinding(payload),
         )
-        requireMatchingClientId(outerClientId, authorizationRequest.clientId)
         val registeredMetadata = authenticatePreRegisteredAuthorizationRequest(authorizationRequest, trustConfiguration)
         val client = if (registeredMetadata != null) {
             AuthenticatedClientFacts.registered(registeredMetadata, authorizationRequest)
@@ -895,23 +894,28 @@ object AuthorizationRequestResolver {
         return JsonObject(payload + (destinationParameter to JsonPrimitive(boundDestination)))
     }
 
-    /** A declared HTTP destination differs from the one bound to the redirect_uri client ID. */
-    class ResponseDestinationMismatchException(message: String) : IllegalArgumentException(message)
-
     private fun requireBoundDestination(parameter: String, declared: String?, bound: String) {
         if (declared != null && declared != bound) {
             throw ResponseDestinationMismatchException(
-                "Authorization Request $parameter '$declared' does not match the redirect_uri client_id '$bound'"
+                "Authorization Request $parameter does not match the redirect_uri client_id"
             )
         }
     }
 
-    private fun requireMatchingClientId(outerClientId: String?, innerClientId: String?) {
+    private fun requireRequestObjectClientId(
+        payload: JsonObject,
+        outerClientId: String?,
+        requireOuterClientId: Boolean = true,
+    ) {
+        val innerClientId = payload["client_id"] as? JsonPrimitive
+        require(innerClientId != null && innerClientId.isString && innerClientId.content.isNotBlank()) {
+            "Authorization Request Object client_id is required"
+        }
+        if (!requireOuterClientId) return
         require(!outerClientId.isNullOrBlank()) {
             "client_id is required alongside request or request_uri"
         }
-        require(!innerClientId.isNullOrBlank()) { "Authorization Request Object client_id is required" }
-        if (innerClientId != outerClientId) throw RequestObjectClientIdMismatchException()
+        if (innerClientId.content != outerClientId) throw RequestObjectClientIdMismatchException()
     }
 
     /**

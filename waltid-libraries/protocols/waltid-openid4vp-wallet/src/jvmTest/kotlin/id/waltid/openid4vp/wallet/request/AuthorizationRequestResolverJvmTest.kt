@@ -37,7 +37,6 @@ import kotlinx.serialization.json.put
 import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -718,7 +717,11 @@ class AuthorizationRequestResolverJvmTest {
     @Test
     fun `signed request object failures distinguish the type, client binding and unsupported prefix`() = runBlocking {
         val key = JWKKey.generate(KeyType.Ed25519)
-        suspend fun resolve(typ: String?, inner: String? = "verifier2", outer: String = "verifier2") {
+        suspend fun resolve(
+            typ: String?,
+            inner: JsonPrimitive? = JsonPrimitive("verifier2"),
+            outer: String = "verifier2",
+        ) {
             val jwt = key.signJws(
                 buildJsonObject {
                     if (inner != null) put("client_id", inner)
@@ -737,12 +740,15 @@ class AuthorizationRequestResolverJvmTest {
         }
         val validType = "oauth-authz-req+jwt"
         assertFailsWith<AuthorizationRequestResolver.RequestObjectClientIdMismatchException> {
-            resolve(validType, inner = "other")
+            resolve(validType, inner = JsonPrimitive("other"))
         }
-        val missing = assertFailsWith<IllegalArgumentException> { resolve(validType, inner = null) }
-        assertFalse(missing is AuthorizationRequestResolver.RequestObjectClientIdMismatchException)
+        for (invalid in listOf(null, JsonPrimitive(" "), JsonPrimitive(123))) {
+            val error = assertFailsWith<IllegalArgumentException> { resolve(validType, inner = invalid) }
+            assertFalse(error is AuthorizationRequestResolver.RequestObjectClientIdMismatchException)
+            assertEquals("Authorization Request Object client_id is required", error.message)
+        }
         val unsupported = assertFailsWith<AuthorizationRequestResolver.SignedAuthorizationRequestValidationException> {
-            resolve(validType, inner = "unknown:id", outer = "unknown:id")
+            resolve(validType, inner = JsonPrimitive("unknown:id"), outer = "unknown:id")
         }
         assertIs<ClientIdError.UnsupportedPrefix>(unsupported.clientIdError)
         assertEquals(400, unsupported.status)
@@ -1037,11 +1043,12 @@ class AuthorizationRequestResolverJvmTest {
         // The suite's shape: alg=none, no typ.
         assertEquals(clientId, resolve("""{"alg":"none"}""").authorizationRequest.clientId)
 
-        val wrongTyp = assertFails { resolve("""{"alg":"none","typ":"JWT"}""") }
-        assertTrue(
-            "typ must be" in (wrongTyp.message ?: ""),
-            "a wrong typ must still be rejected, was: ${wrongTyp.message}",
-        )
+        for (typ in listOf("\"JWT\"", "null", "[]")) {
+            val wrongTyp = assertFailsWith<AuthorizationRequestResolver.InvalidRequestObjectTypeException> {
+                resolve("""{"alg":"none","typ":$typ}""")
+            }
+            assertFalse(wrongTyp.missing)
+        }
     }
 
     /**
@@ -1082,6 +1089,14 @@ class AuthorizationRequestResolverJvmTest {
         assertIs<ResolvedAuthorizationRequest.Plain>(resolved)
         assertEquals(clientId, resolved.authorizationRequest.clientId)
         assertEquals(destination, resolved.authorizationRequest.responseUri)
+
+        val malformed = assertFailsWith<IllegalArgumentException> {
+            AuthorizationRequestResolver.resolve(
+                requestUrl = requestUrl,
+                unsignedRequestObjectPolicy = AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
+            ) { uri, method -> fetchJson(uri, method).copy(body = """{"client_id":123}""") }
+        }
+        assertEquals("Authorization Request Object client_id is required", malformed.message)
     }
 
     @Test
@@ -1126,10 +1141,7 @@ class AuthorizationRequestResolverJvmTest {
                 )
             }
         }
-        assertTrue(
-            "does not match the redirect_uri client_id" in (mismatch.message ?: ""),
-            "expected a binding failure, was: ${mismatch.message}",
-        )
+        assertEquals("Authorization Request response_uri does not match the redirect_uri client_id", mismatch.message)
     }
 
     /**
@@ -1221,10 +1233,7 @@ class AuthorizationRequestResolverJvmTest {
         val mismatch = assertFailsWith<AuthorizationRequestResolver.ResponseDestinationMismatchException> {
             resolvePlain("response_uri" to "https://attacker.example.org/collect")
         }
-        assertTrue(
-            "does not match the redirect_uri client_id" in (mismatch.message ?: ""),
-            "expected a binding failure, was: ${mismatch.message}",
-        )
+        assertEquals("Authorization Request response_uri does not match the redirect_uri client_id", mismatch.message)
     }
 
     @Test
