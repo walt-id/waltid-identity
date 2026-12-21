@@ -203,16 +203,15 @@ class PadesValidator(
         if (hashFailure) checks += ValidationCheck("cades:message-digest", CheckStatus.FAILED, "message-digest does not match the ByteRange content", "EN 319 102-1 5.2.7")
         val signatureValid = sidCertificate != null && signerInfo.verifySignature(sidCertificate, null)
 
-        val signingTimeAttribute = signerInfo.signedAttribute(Oids.ATTR_SIGNING_TIME)?.values?.firstOrNull()?.let { runCatching { it.asTime() }.getOrNull() }
-        if (signingTimeAttribute != null) {
-            if (claimedFromM != null && signingTimeAttribute.epochSeconds != claimedFromM.epochSeconds) {
-                baseline = false
-                checks += ValidationCheck("pades:signing-time", CheckStatus.WARNING, "signing-time $signingTimeAttribute differs from /M $claimedFromM", "EN 319 142-1 6.3 g")
-            } else checks += ValidationCheck("pades:signing-time", CheckStatus.INFO, "CMS signing-time present; PAdES recommends /M only", "EN 319 142-1 6.3 g")
-        }
-        if (claimedFromM == null && signingTimeAttribute == null) {
+        val cmsSigningTime = signerInfo.signedAttribute(Oids.ATTR_SIGNING_TIME)
+        val signingTimeAttribute = cmsSigningTime?.values?.firstOrNull()?.let { runCatching { it.asTime() }.getOrNull() }
+        if (cmsSigningTime != null) {
             baseline = false
-            checks += ValidationCheck("pades:signing-time", CheckStatus.WARNING, "neither /M nor signing-time present", "EN 319 142-1 6.3 g")
+            checks += ValidationCheck("pades:signing-time", CheckStatus.WARNING, "CMS signing-time is forbidden for PAdES baseline signatures", "EN 319 142-1 6.3 g")
+        }
+        if (claimedFromM == null) {
+            baseline = false
+            checks += ValidationCheck("pades:signing-time", CheckStatus.WARNING, "a usable PDF /M signing date is required", "EN 319 142-1 6.3 g")
         }
         val hasCommitment = signerInfo.signedAttribute(Oids.ATTR_COMMITMENT_TYPE) != null
         val policyAttribute = signerInfo.signedAttribute(Oids.ATTR_SIGNATURE_POLICY_ID)
