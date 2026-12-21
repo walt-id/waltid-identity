@@ -218,13 +218,20 @@ class FullPlanAttemptsTest {
         fun entry(source: String, fields: String, id: String = "test-1") =
             """{"testId":"$id","src":"$source","result":"SUCCESS",$fields}"""
         val source = "ExtractAuthorizationEndpointResponseFromFormBody"
+        val signer = "SignRequestObjectIncludeX5cHeader"
+        val signed = entry(signer, """"claims":{"state":"expected"}""")
         val form = entry(source, """"response":"CANARY"""")
         val plaintext = entry(source, """"error":"access_denied"""")
-        fun decrypted(error: String, extra: String = "", id: String = "test-1") =
-            entry("DecryptResponse", """"value":"CANARY","claims":{"error":"$error"$extra}""", id)
-        suspend fun checkLog(module: String, log: String, accepted: Boolean, mode: ConformanceExecutionMode = full) {
+        fun decrypted(error: String, extra: String = "", id: String = "test-1", state: String? = "expected"): String {
+            val echo = state?.let { ""","state":"$it"""" }.orEmpty()
+            return entry("DecryptResponse", """"value":"CANARY","claims":{"error":"$error"$echo$extra}""", id)
+        }
+        suspend fun checkLog(
+            module: String, log: String, accepted: Boolean, mode: ConformanceExecutionMode = full, request: String? = signed,
+        ) {
             val result = Fixture(
-                Journey.VP_WALLET, httpModule = "oid4vp-1final-wallet-negative-test-$module", httpLog = "[$log]",
+                Journey.VP_WALLET, httpModule = "oid4vp-1final-wallet-negative-test-$module",
+                httpLog = listOfNotNull(request, log).joinToString(",", "[", "]"),
             ).run(mode)
             assertEquals("PASSED", result.conformanceResult)
             assertEquals(accepted, result.isAccepted(mode = mode), module)
@@ -238,8 +245,19 @@ class FullPlanAttemptsTest {
         checkLog("redirect-uri-with-direct-post", "$form,${decrypted("invalid_request")}", true)
         checkLog("unknown-transaction-data-type", "$form,${decrypted("invalid_transaction_data")}", true)
         checkLog("missing-nonce", "$form,$denied", false)
-        checkLog(missing, plaintext, true, ConformanceExecutionMode.CI)
+        checkLog(missing, plaintext, true, ConformanceExecutionMode.CI, request = null)
         checkLog(missing, plaintext, false)
+        checkLog(missing, "$form,$denied", false, request = null)
+        checkLog(missing, "$form,$denied", false, request = "$signed,$signed")
+        checkLog(missing, "$form,$denied", false, request = signed.replace("test-1", "another-test"))
+        val noState = decrypted("access_denied", state = null)
+        checkLog(missing, "$form,$noState", false)
+        checkLog(missing, "$form,$noState", false, request = entry(signer, """"claims":{}"""))
+        checkLog(missing, "$form,${decrypted("access_denied", state = "different")}", false)
+        for (invalid in listOf("\" \"", "42", "null")) {
+            checkLog(missing, "$form,$denied".replace("\"expected\"", invalid), false,
+                request = signed.replace("\"expected\"", invalid))
+        }
         checkLog(missing, "$form,$form,$denied", false)
         checkLog(missing, "$form,$denied,$denied", false)
         checkLog(missing, "$form,${denied.replace("CANARY", "different")}", false)
