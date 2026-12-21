@@ -1,3 +1,5 @@
+import type { WalletId } from "~/utils/walletCatalog";
+
 export interface IssuerCredentialDisplay {
   name?: string
   locale?: string
@@ -52,21 +54,28 @@ export function useIssuerMetadata(issuerBase: string) {
     () => metadata.value?.credential_configurations_supported ?? {},
   )
 
-  async function load() {
+  let requestNumber = 0
+  async function load(walletId?: WalletId) {
+    const request = ++requestNumber
     loading.value = true
     error.value = null
     try {
-      const res = await fetch(
-        `${base}/.well-known/openid-credential-issuer/openid4vci`,
-        { headers: { accept: "application/json" } },
-      )
+      const url = walletId
+        ? `/api/issuer-metadata?walletId=${encodeURIComponent(walletId)}`
+        : `${base}/.well-known/openid-credential-issuer/openid4vci`
+      const res = await fetch(url, { headers: { accept: "application/json" } })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      metadata.value = (await res.json()) as CredentialIssuerMetadata
+      const data = await res.json()
+      if (request === requestNumber) {
+        metadata.value = (walletId ? data.credentialIssuerMetadata : data) as CredentialIssuerMetadata
+      }
     } catch (e) {
-      error.value = e instanceof Error ? e.message : "Failed to load issuer metadata"
-      metadata.value = null
+      if (request === requestNumber) {
+        error.value = e instanceof Error ? e.message : "Failed to load issuer metadata"
+        metadata.value = null
+      }
     } finally {
-      loading.value = false
+      if (request === requestNumber) loading.value = false
     }
   }
 
