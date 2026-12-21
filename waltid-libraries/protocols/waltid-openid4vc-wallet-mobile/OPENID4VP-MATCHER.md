@@ -31,8 +31,10 @@ substituting the Annex C matcher we already vendor, which implements no `transac
 
 ## Provenance
 
-The committed binary is **our build of upstream sources with the committed ancestor-index deduplication patch**, not an artifact Google publishes:
-upstream ships the Rust sources only.
+We build the matcher from Google's Rust sources with two patches. The first deduplicates ancestor
+indexes. The second lets the matcher read the shared payload from the `data.request` object defined
+by [OpenID4VP Appendix A.3.2.2](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-A.3.2.2).
+Upstream models that field as a string and cannot parse this object form.
 
 | | |
 | --- | --- |
@@ -40,10 +42,10 @@ upstream ships the Rust sources only.
 | Branch | `wasm` |
 | Commit | `5d966fc4913cac93f3b3b11e11bdd44d3e0b5c9e` |
 | Upstream path | `CredentialProvider/wasm/matcher-rs` |
-| Source modifications | `matcher-patches/5d966fc4-deduplicate-vct-ancestors.patch` |
+| Source modifications | `matcher-patches/5d966fc4-deduplicate-vct-ancestors.patch` and `matcher-patches/5d966fc4-multisigned-object.patch` |
 | Built artifact | `target/wasm32-unknown-unknown/release/presentation.wasm`, built here |
-| Size | 118,727 bytes |
-| SHA-256 | `a4977b0adc4b11d3bf474022c0eba7dbb050b5354065f4236824aede8d6918ee` |
+| Size | 119,427 bytes |
+| SHA-256 | `7c707f6c010ec965a3100ef08fbea2e47707d17b306883f02b84a82e2abb46b0` |
 | Toolchain | `rustc 1.99.0-nightly (12c36e253 2026-08-10)`, target `wasm32-unknown-unknown` |
 | License | Apache-2.0 |
 
@@ -52,21 +54,21 @@ into it.
 
 ## Rebuilding and updating
 
-The procedure below is how to **update** the binary, not a way to reproduce the committed SHA-256. The
-build is not bit-reproducible across toolchains: `build.sh` uses `cargo +nightly` with `-Z build-std`,
-so the bytes depend on the nightly in use. The committed bytes came from the toolchain recorded in the
-provenance table above; a different nightly will produce a different, equally valid binary with a
-different hash.
+Run these commands from this module. The build uses the pinned nightly and its Rust standard
+library sources. Toolchain changes can change the binary digest.
 
 ```shell
+module=$PWD
 git clone https://github.com/android/identity-samples
-git -C identity-samples checkout <pinned-commit>
-cd identity-samples/CredentialProvider/wasm/matcher-rs
-rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown
-git apply --unidiff-zero <this-module>/matcher-patches/5d966fc4-deduplicate-vct-ancestors.patch
-bash build.sh
+cd identity-samples
+git checkout 5d966fc4913cac93f3b3b11e11bdd44d3e0b5c9e
+git apply --unidiff-zero "$module"/matcher-patches/5d966fc4-*.patch
+cd CredentialProvider/wasm/matcher-rs
+rustup toolchain install nightly-2026-08-11 --component rust-src --target wasm32-unknown-unknown
+cargo +nightly-2026-08-11 test --locked
+sed 's/+nightly /+nightly-2026-08-11 /' build.sh | bash
 cp target/wasm32-unknown-unknown/release/presentation.wasm \
-  <this-module>/src/androidMain/assets/id/walt/wallet2/mobile/openid4vpmatcher.wasm
+  "$module"/src/androidMain/assets/id/walt/wallet2/mobile/openid4vpmatcher.wasm
 ```
 
 So the maintenance model is:
@@ -86,12 +88,11 @@ Multipaz-private convention is involved. Three things have to hold. No full beha
 against AndroidX's matcher was performed, so this is not a closed list:
 
 - **Protocol scoping.** The matcher iterates `registry.supported_protocols` and skips any request
-  whose protocol is not listed. The SDK always registers `openid4vp-v1-signed` and
-  `openid4vp-v1-unsigned`. Multisigned stays
-  off the list: the matcher recognises all three `openid4vp-v1-*` protocols, and would
-  serve multisigned requests the wallet cannot fulfill if the registry advertised them.
-  `DigitalCredentialSharingE2ETest.doesNotSurfaceForMultisignedRequests` asserts the multisigned
-  exclusion against the real platform.
+  whose protocol is not listed. The SDK registers unsigned, signed and multisigned OpenID4VP 1.0.
+  `DigitalCredentialSharingE2ETest.surfacesForMultisignedRequests` exercises the object form in
+  the picker. The matcher also accepts Android callers encoding `data` or `data.request` as a JSON
+  string. The provider normalizes those wrappers while preserving the original signed segments.
+  The wallet authenticates the selected request before exposing a presentation preview.
 - **Host imports.** The matcher imports its host functions from module `credman`, whereas AndroidX's C
   matcher imports the set-based ones from `credman_v2` and `credman_v5`. Google Play services resolves
   both, but a future GMS that stops aliasing `credman` for those would break this binary and not

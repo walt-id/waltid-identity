@@ -63,7 +63,7 @@ class AndroidVendoredMatcherTest {
             .use { it.readBytes() }
 
         assertEquals(
-            "a4977b0adc4b11d3bf474022c0eba7dbb050b5354065f4236824aede8d6918ee",
+            "7c707f6c010ec965a3100ef08fbea2e47707d17b306883f02b84a82e2abb46b0",
             MessageDigest.getInstance("SHA-256").digest(matcher).joinToString("") { "%02x".format(it) },
             "vendored matcher content changed; see OPENID4VP-MATCHER.md before repinning",
         )

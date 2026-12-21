@@ -1,0 +1,50 @@
+diff --git a/CredentialProvider/wasm/matcher-rs/src/openid4vp_models.rs b/CredentialProvider/wasm/matcher-rs/src/openid4vp_models.rs
+--- a/CredentialProvider/wasm/matcher-rs/src/openid4vp_models.rs
++++ b/CredentialProvider/wasm/matcher-rs/src/openid4vp_models.rs
+@@ -167 +167 @@
+-    pub request: String,
++    pub request: JsonValue,
+@@ -399 +399 @@
+-        assert!(matches!(data, ProtocolRequestData::Object(obj) if obj.request == "test_req"));
++        assert!(matches!(data, ProtocolRequestData::Object(obj) if obj.request == JsonValue::String("test_req".into())));
+diff --git a/CredentialProvider/wasm/matcher-rs/src/openid4vp.rs b/CredentialProvider/wasm/matcher-rs/src/openid4vp.rs
+--- a/CredentialProvider/wasm/matcher-rs/src/openid4vp.rs
++++ b/CredentialProvider/wasm/matcher-rs/src/openid4vp.rs
+@@ -16,2 +16,3 @@
+-                if obj.request.is_empty() {
+-                    return Err("Missing 'request' field in data object".into());
++                match &obj.request {
++                    JsonValue::String(jws) if !jws.is_empty() => Ok(jws.as_str()),
++                    _ => Err("Missing 'request' field in data object".into()),
+@@ -19 +19,0 @@
+-                Ok(obj.request.as_str())
+@@ -31,0 +32,10 @@
++    // A.3.2.2 uses a JSON object in data.request. The picker only needs the DCQL
++    // payload. The wallet verifies the original signatures after platform selection.
++    if let Some(ProtocolRequestData::Object(data)) = &pr.data {
++        if let JsonValue::Object(request) = &data.request {
++            return match request.get("payload") {
++                Some(JsonValue::String(payload)) if !payload.is_empty() => Ok(payload.clone()),
++                _ => Err("Missing 'payload' in 'request' object".into()),
++            };
++        }
++    }
+@@ -200 +210 @@
+-        assert_eq!(data.request, "test");
++        assert_eq!(data.request, JsonValue::String("test".into()));
+@@ -222,0 +233,15 @@
++    }
++
++    #[test]
++    fn multisigned_object_uses_shared_payload() {
++        let json = r#"{
++            "protocol": "openid4vp-v1-multisigned",
++            "data": {"request": {
++                "payload": "eyJkY3FsX3F1ZXJ5Ijp7ImNyZWRlbnRpYWxzIjpbXX19",
++                "signatures": [{"protected":"a","signature":"b"}]
++            }}
++        }"#;
++        let pr: ProtocolRequest = DeJson::deserialize_json(json).unwrap();
++        assert!(parse_protocol_request_data(&pr).unwrap().dcql_query.is_some());
++        let signed: ProtocolRequest = DeJson::deserialize_json(&json.replace("multisigned", "signed")).unwrap();
++        assert!(parse_protocol_request_data(&signed).is_err());
