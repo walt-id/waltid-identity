@@ -112,9 +112,13 @@ internal suspend fun selectFromSnapshot(
         .getOrThrow().mapValues { (id, matches) ->
             matches.map { it.copy(originalQuery = originalQueries.getValue(id)) }
         }
-    return CredentialSelection(matched, resolvedCandidates.mapNotNull { candidate ->
-        candidate.metadata?.snapshot()?.let { candidate.credential.id to it }
-    }.toMap())
+    return CredentialSelection(
+        matches = matched,
+        typeMetadataSnapshots = resolvedCandidates.mapNotNull { candidate ->
+            candidate.metadata?.snapshot()?.let { candidate.credential.id to it }
+        }.toMap(),
+        completeDiscovery = resolvedCandidates.size == storedCredentials.size && originalQueries.size == query.credentials.size,
+    )
 }
 
 internal suspend fun selectHolderKeyEligibleFromSnapshot(
@@ -123,12 +127,13 @@ internal suspend fun selectHolderKeyEligibleFromSnapshot(
     storedById: Map<String, StoredCredential>,
 ): HolderKeyEligibleMatches {
     val selection = selectFromSnapshot(wallet, query, storedById.values.toList(), useWalletCredentialIds = true)
-    return wallet.holderKeyEligibleMatches(selection.matches, storedById)
+    return wallet.holderKeyEligibleMatches(selection, storedById)
 }
 
 internal data class HolderKeyEligibleMatches(
     val matched: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
     val bindingFailuresByQueryId: Map<String, List<HolderKeyBindingException>>,
+    val completeDiscovery: Boolean,
 ) {
     /** Preserve automatic selection and the store's match-only API after checking key eligibility. */
     val firstUnlessMultiple: Map<String, List<DcqlMatcher.DcqlMatchResult>>
@@ -190,6 +195,8 @@ internal data class HolderKeyEligibleMatches(
 internal data class CredentialSelection(
     val matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
     val typeMetadataSnapshots: Map<String, JsonObject>,
+    /** False if discovery had to skip any malformed credential or conflicting query. */
+    val completeDiscovery: Boolean,
 )
 
 internal data class CredentialCandidate(val credential: RawDcqlCredential, val metadata: ResolvedTypeMetadata?)
@@ -242,11 +249,11 @@ private val log = KotlinLogging.logger {}
  * Crypto2 signing key while retaining per-query failures until DCQL requirements are evaluated.
  */
 private suspend fun Wallet.holderKeyEligibleMatches(
-    matched: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
+    selection: CredentialSelection,
     storedById: Map<String, StoredCredential>,
 ): HolderKeyEligibleMatches {
     val bindingFailuresByQueryId = mutableMapOf<String, MutableList<HolderKeyBindingException>>()
-    val eligible = matched.mapValues { (queryId, results) ->
+    val eligible = selection.matches.mapValues { (queryId, results) ->
         results.filter { result ->
             val raw = result.credential as RawDcqlCredential
             val stored = storedById[raw.id]
@@ -264,5 +271,5 @@ private suspend fun Wallet.holderKeyEligibleMatches(
             }
         }
     }
-    return HolderKeyEligibleMatches(eligible, bindingFailuresByQueryId)
+    return HolderKeyEligibleMatches(eligible, bindingFailuresByQueryId, selection.completeDiscovery && bindingFailuresByQueryId.isEmpty())
 }

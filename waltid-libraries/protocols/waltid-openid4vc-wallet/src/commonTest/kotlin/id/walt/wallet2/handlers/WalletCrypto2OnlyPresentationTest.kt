@@ -17,6 +17,7 @@ import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
+import id.walt.dcql.models.CredentialSetQuery
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.NoMeta
 import id.walt.did.dids.DidService
@@ -29,6 +30,7 @@ import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.withVerifiedIssuanceHolderKeyBinding
@@ -92,6 +94,41 @@ class WalletCrypto2OnlyPresentationTest {
             assertEquals(protocol, error.response.protocol)
             assertEquals(buildJsonObject { put("error", code) }, error.response.data)
         }
+    }
+
+    @Test
+    fun dcApiNeedsHolderOnlyForUnrestrictedUnsatisfiedRequirements() = runTest {
+        val query = requireNotNull(request.dcqlQuery)
+        fun input(dcql: DcqlQuery) = PreviewDcApiPresentationRequest(
+            "openid4vp-v1-unsigned",
+            Json.encodeToJsonElement(AuthorizationRequest(
+                nonce = "nonce", responseType = OpenID4VPResponseType.VP_TOKEN,
+                responseMode = OpenID4VPResponseMode.DC_API, dcqlQuery = dcql,
+            )).jsonObject,
+            "https://verifier.example",
+        )
+        val required = input(query)
+        suspend fun preview(data: PreviewDcApiPresentationRequest, target: Wallet = wallet) =
+            WalletPresentationHandler.previewDcApiPresentationOutcome(target, data, transactionDataTypeRegistry = registry)
+
+        assertEquals(PreviewDcApiPresentationOutcome.HolderInteractionRequired, preview(required))
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentationHandler.previewDcApiPresentation(wallet, required, transactionDataTypeRegistry = registry)
+        }
+        val optional = input(query.copy(credentialSets = listOf(
+            CredentialSetQuery(options = listOf(listOf("pid")), required = false),
+        )))
+        assertFailsWith<IllegalArgumentException> { preview(optional) }
+        assertFailsWith<IllegalArgumentException> { preview(required.copy(eligibleCredentialIds = setOf("stale"))) }
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentationHandler.previewDcApiPresentationOutcome(
+                wallet, required, transactionDataTypeRegistry = registry, pickerCoversDisclosure = { _, _, _ -> true },
+            )
+        }
+        val broken = object : WalletCredentialStore by InMemoryCredentialStore() {
+            override suspend fun listCredentials() = error("storage unavailable")
+        }
+        assertFailsWith<IllegalStateException> { preview(required, wallet.copy(credentialStores = listOf(broken))) }
     }
 
     private suspend fun add(id: String, method: String, bound: Boolean = true): Pair<Key, String> {

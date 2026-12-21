@@ -144,6 +144,12 @@ sealed interface PreviewDcApiPresentationOutcome {
     class Ready internal constructor(val preview: PreviewDcApiPresentationResult) : PreviewDcApiPresentationOutcome
 
     /**
+     * Unrestricted discovery could not satisfy a required credential combination. Keep this local.
+     * The wallet has no holder decision to report and no platform response to send.
+     */
+    data object HolderInteractionRequired : PreviewDcApiPresentationOutcome
+
+    /**
      * A request-only error detected before accessing keys or credentials. Let the holder decide
      * whether to reply through the same platform interaction (OpenID4VP 1.0 §15.9.2). Never send
      * local diagnostics or turn authentication, selection or storage failures into responses.

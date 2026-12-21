@@ -130,6 +130,8 @@ value class PresentationPreviewHandle(
  */
 @OptIn(WalletPresentationIntegrationApi::class)
 object WalletPresentationHandler {
+    private const val INVALID_DC_API_SELECTION = "The selected registry entries no longer satisfy this request"
+
     internal sealed interface PreviewedPresentation {
         val requestUrl: Url
         val resolvedAuthorizationRequest: ResolvedAuthorizationRequest
@@ -744,6 +746,7 @@ object WalletPresentationHandler {
     )) {
         is PreviewDcApiPresentationOutcome.Ready -> outcome.preview
         is PreviewDcApiPresentationOutcome.RequestError -> throw IllegalArgumentException(outcome.error.message)
+        PreviewDcApiPresentationOutcome.HolderInteractionRequired -> throw IllegalArgumentException(INVALID_DC_API_SELECTION)
     }
 
     /**
@@ -885,7 +888,8 @@ object WalletPresentationHandler {
             )?.let { throw it }
             throw IllegalArgumentException(transactionAvailabilityError.message)
         }
-        if (!credentialRequirements.satisfiedBy(offeredQueryIds)) {
+        val requirementsSatisfied = credentialRequirements.satisfiedBy(offeredQueryIds)
+        if (!requirementsSatisfied) {
             holderKeyEligibility.bindingFailureForUnsatisfiedRequirements(
                 requirements = credentialRequirements,
                 availableCredentialQueryIds = offeredQueryIds,
@@ -894,8 +898,17 @@ object WalletPresentationHandler {
         if (credentialOptions.isEmpty()) {
             holderKeyEligibility.firstBindingFailure()?.let { throw it }
         }
-        require(credentialOptions.isNotEmpty() && credentialRequirements.satisfiedBy(offeredQueryIds)) {
-            "The selected registry entries no longer satisfy this request"
+        if (credentialOptions.isEmpty() || !requirementsSatisfied) {
+            // A restricted picker, skipped record, key failure or format filter makes a missing
+            // option ambiguous. Only a complete, unrestricted discovery can establish no match.
+            if (request.eligibleCredentialIds == null && pickerCoversDisclosure == null &&
+                storedById.size == storedCredentials.size && holderKeyEligibility.completeDiscovery &&
+                offeredQueryIds == matched.keys &&
+                PresentationRequestValidator.validateCredentialAvailability(query, offeredQueryIds) != null
+            ) {
+                return PreviewDcApiPresentationOutcome.HolderInteractionRequired
+            }
+            throw IllegalArgumentException(INVALID_DC_API_SELECTION)
         }
         val requestId = previewedDcApiRequests.create(wallet.presentationScope, PreviewedDcApiRequest(
             request = resolvedRequest,

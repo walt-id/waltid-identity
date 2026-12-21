@@ -25,6 +25,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WalletPresentationHandlerEligibleSelectionTest {
@@ -121,6 +122,10 @@ class WalletPresentationHandlerEligibleSelectionTest {
                 query = query, useWalletCredentialIds = true,
             )
             assertEquals(listOf("healthy"), matches.getValue("payment").map { it.credential.id })
+            val discovery = selectHolderKeyEligibleFromSnapshot(
+                Wallet(id = "mixed-metadata", credentialStores = listOf(store)), query, malformed.associateBy { it.id },
+            )
+            assertFalse(discovery.completeDiscovery)
         } finally { fixture.close() }
     }
 
