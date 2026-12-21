@@ -240,10 +240,12 @@ platform exchange can then return `access_denied`.
 
 If every protected header has the same missing or invalid Request Object
 type, the SDK rejects the request before reading claims. In the corresponding
-DC API tests the holder can allow one `invalid_request` through the original
-platform interaction. The runner checks that the same request and submission
-URL are still waiting after approval. No request-supplied destination is used.
-The HTTP wallet keeps these rejections local.
+DC API tests only an envelope containing just `request` can prompt the holder
+to allow one `invalid_request`. The HTTP wallet keeps these rejections local.
+
+After either DC API decision, the runner checks that the original test is
+still waiting with the same request and submission URL. A changed interaction
+receives no reply. No request-supplied destination is used.
 
 For a missing nonce or invalid transaction data, the in-process Wallet2 SDK retains the
 authenticated HTTP preview and can reject it once on the verified destination.

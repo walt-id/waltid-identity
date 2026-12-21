@@ -152,6 +152,28 @@ class DcApiWalletRelayTest {
             "https://wallet.example", "suite.example", 443), client, "suite.example", 443, present,
             conformance = ConformanceInterface("suite.example", 443, client), holder = holder)
 
+    private inner class WaitingSuite {
+        lateinit var current: TestRunResult
+        var status = "WAITING"
+        val posts = mutableListOf<String>()
+        val client = HttpClient(MockEngine { request ->
+            val body = when (request.url.encodedPath) {
+                "/api/runner/id" -> Json.encodeToString(current)
+                "/api/info/id" -> Json.encodeToString(TestRunInfo(
+                    "id", "id", current.name, JsonObject(emptyMap()), current.created, JsonObject(emptyMap()),
+                    owner = TestRunInfo.Owner("local", "test"), planId = "plan", status = status, result = null, version = "5.3.4",
+                ))
+                else -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals(endpoint, request.url.toString())
+                    posts += (request.body as TextContent).text
+                    "{}"
+                }
+            }
+            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        }) { install(ContentNegotiation) { json() } }
+    }
+
     @Test
     fun realWallet2PresentationIsEncryptedAndRelayedUnchangedWithConfiguredOrigin() = runTest {
         val fixture = DcApiFixture()
@@ -295,12 +317,8 @@ class DcApiWalletRelayTest {
             prompts++
             notify
         }
-        val posts = mutableListOf<String>()
-        HttpClient(MockEngine { request ->
-            assertEquals(endpoint, request.url.toString())
-            posts += (request.body as TextContent).text
-            respond("ok")
-        }).use { client ->
+        val suite = WaitingSuite()
+        suite.client.use { client ->
             val relay = runner(client, holder, driver::present)
             for ((protocol, method, payload) in signing.requests(fixture.data)) {
                 val run = interaction(protocol = protocol, data = payload)
@@ -310,22 +328,27 @@ class DcApiWalletRelayTest {
                 assertEquals(0, prompts)
                 notify = false
                 assertEquals(DcApiWalletOutcome.HolderInteractionRequired, relay.deliverDcApiRequest(test, current, method))
-                assertTrue(posts.isEmpty())
+                assertTrue(suite.posts.isEmpty())
                 assertEquals(1, prompts)
                 notify = true
+                suite.current = interaction(protocol = protocol, data = JsonObject(payload + ("nonce" to JsonPrimitive("changed"))))
+                    .copy(name = test.name)
+                assertEquals(DcApiWalletOutcome.UnresolvedPreview, relay.deliverDcApiRequest(test, current, method))
+                assertTrue(suite.posts.isEmpty())
+                suite.current = current
                 val outcome = assertIs<Fulfilled>(relay.deliverDcApiRequest(test, current, method))
-                assertEquals(2, prompts)
+                assertEquals(3, prompts)
                 assertEquals(protocol, outcome.response.protocol)
                 assertEquals(buildJsonObject { put("error", "access_denied") }, outcome.response.data)
-                assertEquals(DcApiWallet.encodeResponse(outcome.response), posts.single())
-                posts.clear()
+                assertEquals(DcApiWallet.encodeResponse(outcome.response), suite.posts.single())
+                suite.posts.clear()
                 prompts = 0
             }
             val test = created.copy(name = "oid4vp-1final-wallet-negative-test-required-non-matching-credential")
             val wrongOrigin = signing.signedRequest(fixture.data, origin = "https://other.example")
             val run = interaction(protocol = signed, data = wrongOrigin).copy(name = test.name)
             assertEquals(DcApiWalletOutcome.LocalAbort, relay.deliverDcApiRequest(test, run, "request_uri_signed"))
-            assertTrue(posts.isEmpty())
+            assertTrue(suite.posts.isEmpty())
             assertEquals(0, prompts)
         }
     }
@@ -399,28 +422,11 @@ class DcApiWalletRelayTest {
             prompts++
             notify
         }
-        var current = interaction()
-        var status = "WAITING"
-        val posts = mutableListOf<String>()
-        HttpClient(MockEngine { request ->
-            val body = when (request.url.encodedPath) {
-                "/api/runner/id" -> Json.encodeToString(current)
-                "/api/info/id" -> Json.encodeToString(TestRunInfo(
-                    "id", "id", current.name, JsonObject(emptyMap()), current.created, JsonObject(emptyMap()),
-                    owner = TestRunInfo.Owner("local", "test"), planId = "plan", status = status, result = null, version = "5.3.4",
-                ))
-                else -> {
-                    assertEquals(HttpMethod.Post, request.method)
-                    assertEquals(endpoint, request.url.toString())
-                    posts += (request.body as TextContent).text
-                    "{}"
-                }
-            }
-            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
-        }) { install(ContentNegotiation) { json() } }.use { client ->
+        val suite = WaitingSuite()
+        suite.client.use { client ->
             val relay = runner(client, holder, driver::present)
             val unattended = runner(client, present = driver::present)
-            for ((defect, type) in listOf("missing" to null, "invalid" to "other")) {
+            for ((defect, type) in listOf("missing" to null, "invalid" to "jwt")) {
                 val test = created.copy(name = "oid4vp-1final-wallet-negative-test-$defect-request-object-typ")
                 for ((protocol, method, data) in listOf(
                     Triple(signed, "request_uri_signed", signing.signedRequest(fixture.data, type = type)),
@@ -433,25 +439,30 @@ class DcApiWalletRelayTest {
                     prompts = 0
                     notify = false
                     assertEquals(unresolved, relay.deliverDcApiRequest(other, run.copy(name = other.name), method))
+                    val extra = JsonObject(data + ("nonce" to JsonPrimitive("changed")))
+                    val changed = interaction(protocol = protocol, data = extra).copy(name = test.name)
+                    assertEquals(unresolved, relay.deliverDcApiRequest(test, changed, method))
                     assertEquals(waiting, unattended.deliverDcApiRequest(test, run, method))
                     assertEquals(0, prompts)
                     assertEquals(waiting, relay.deliverDcApiRequest(test, run, method))
                     assertEquals(1, prompts)
                     notify = true
-                    current = run.copy(id = "different")
+                    suite.current = run.copy(id = "different")
                     assertEquals(unresolved, relay.deliverDcApiRequest(test, run, method))
-                    current = interaction(endpoint.dropLast(1) + "0", protocol, data).copy(name = test.name)
+                    suite.current = interaction(endpoint.dropLast(1) + "0", protocol, data).copy(name = test.name)
                     assertEquals(unresolved, relay.deliverDcApiRequest(test, run, method))
-                    current = run
-                    status = "INTERRUPTED"
+                    suite.current = changed
                     assertEquals(unresolved, relay.deliverDcApiRequest(test, run, method))
-                    assertTrue(posts.isEmpty())
-                    status = "WAITING"
+                    suite.current = run
+                    suite.status = "INTERRUPTED"
+                    assertEquals(unresolved, relay.deliverDcApiRequest(test, run, method))
+                    assertTrue(suite.posts.isEmpty())
+                    suite.status = "WAITING"
                     val response = assertIs<Fulfilled>(relay.deliverDcApiRequest(test, run, method)).response
                     assertEquals(protocol, response.protocol)
                     assertEquals(buildJsonObject { put("error", "invalid_request") }, response.data)
-                    assertEquals(DcApiWallet.encodeResponse(response), posts.single())
-                    posts.clear()
+                    assertEquals(DcApiWallet.encodeResponse(response), suite.posts.single())
+                    suite.posts.clear()
                 }
             }
         }

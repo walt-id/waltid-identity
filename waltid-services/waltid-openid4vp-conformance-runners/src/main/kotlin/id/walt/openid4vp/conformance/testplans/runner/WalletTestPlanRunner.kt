@@ -508,21 +508,28 @@ class WalletTestPlanRunner(
             "request_uri_unsigned" -> require("request" !in data)
         }
         val haipDcApi = testPlan.isHAIP && testPlan.axisValues["response_mode"] == "dc_api.jwt"
+        var typeError: DcApiRequestObjectTypeException? = null
         val preview = try {
             present(protocol, data, origin)
         } catch (e: DcApiRequestObjectTypeException) {
             val defect = if (e.missing) "missing" else "invalid"
-            if (!haipDcApi || created.name != "oid4vp-1final-wallet-negative-test-$defect-request-object-typ" ||
+            if (!haipDcApi || data.keys != setOf("request") ||
+                created.name != "oid4vp-1final-wallet-negative-test-$defect-request-object-typ" ||
                 e.protocol.value != protocol || e.origin != origin
             ) return DcApiWalletOutcome.UnresolvedPreview
-            val decision = holder?.reviewRequestType(created.id, e) ?: return DcApiWalletOutcome.HolderInteractionRequired
+            typeError = e
+            DcApiWalletOutcome.HolderInteractionRequired
+        }
+        val outcome = if (holder != null && haipDcApi && preview == DcApiWalletOutcome.HolderInteractionRequired) {
+            val decision = if (typeError != null) {
+                holder.reviewRequestType(created.id, typeError)
+            } else {
+                holder.reviewDcApi(created, preview, protocol, data, origin)
+            }
             if (decision is DcApiWalletOutcome.Fulfilled && !stillWaitingFor(created, interaction)) {
                 return DcApiWalletOutcome.UnresolvedPreview
             }
             decision
-        }
-        val outcome = if (holder != null && haipDcApi) {
-            holder.reviewDcApi(created, preview, protocol, data, origin)
         } else preview
         val response = when (outcome) {
             DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.HolderInteractionRequired,
