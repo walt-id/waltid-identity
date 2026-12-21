@@ -741,8 +741,9 @@ object WalletPresentationHandler {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
         pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)?,
-    ): PreviewDcApiPresentationResult = when (val outcome = previewDcApiPresentationOutcome(
+    ): PreviewDcApiPresentationResult = when (val outcome = previewDcApi(
         wallet, request, onEvent, transactionDataTypeRegistry, clientIdTrustConfiguration, pickerCoversDisclosure,
+        returnOutcomes = false,
     )) {
         is PreviewDcApiPresentationOutcome.Ready -> outcome.preview
         is PreviewDcApiPresentationOutcome.RequestError -> throw IllegalArgumentException(outcome.error.message)
@@ -760,6 +761,19 @@ object WalletPresentationHandler {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
         pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)? = null,
+    ): PreviewDcApiPresentationOutcome = previewDcApi(
+        wallet, request, onEvent, transactionDataTypeRegistry, clientIdTrustConfiguration, pickerCoversDisclosure,
+        returnOutcomes = true,
+    )
+
+    private suspend fun previewDcApi(
+        wallet: Wallet,
+        request: PreviewDcApiPresentationRequest,
+        onEvent: suspend (WalletSessionEvent) -> Unit,
+        transactionDataTypeRegistry: TransactionDataTypeRegistry,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)?,
+        returnOutcomes: Boolean,
     ): PreviewDcApiPresentationOutcome {
         onEvent(WalletSessionEvent.presentation_request_parsed)
         val resolvedRequest = try {
@@ -776,6 +790,12 @@ object WalletPresentationHandler {
             )
         }
         val authorizationRequest = resolvedRequest.authorizationRequest
+        suspend fun resolveCapabilities() = wallet.resolveKeyMaterial(keyId = null, crypto2Usages = setOf(KeyUsage.SIGN))
+            ?.presentationCapabilities() ?: WalletPresentationFormatRegistry.defaultCapabilities()
+
+        // The throwing API has always surfaced key-store failures before transaction or encryption errors.
+        val legacyCapabilities = if (returnOutcomes) null else resolveCapabilities()
+
         // Structure and authentication are checked before any credential is read. Format
         // compatibility waits until the snapshot below: an mdoc is signed by its bound device
         // key, which can differ from the wallet default, so the default key alone must not
@@ -821,9 +841,7 @@ object WalletPresentationHandler {
             // well-formed enough to be selected but cannot actually be encrypted to.
             encryption.thumbprint()
         }
-        val keyMaterial = wallet.resolveKeyMaterial(keyId = null, crypto2Usages = setOf(KeyUsage.SIGN))
-        val defaultCapabilities = keyMaterial?.presentationCapabilities()
-            ?: WalletPresentationFormatRegistry.defaultCapabilities()
+        val defaultCapabilities = legacyCapabilities ?: resolveCapabilities()
         val resolveMdocHolderKey = wallet.mdocHolderKeyResolver()
         val storedCredentials = wallet.presentationCredentials(request.eligibleCredentialIds)
         val formatCapabilities = defaultCapabilities.withBoundMdocDeviceAuthentication(
@@ -898,7 +916,11 @@ object WalletPresentationHandler {
         if (credentialOptions.isEmpty()) {
             holderKeyEligibility.firstBindingFailure()?.let { throw it }
         }
-        if (credentialOptions.isEmpty() || !requirementsSatisfied) {
+        // A cancelled child of a merged store flow can look like an empty store.
+        val unrestricted = request.eligibleCredentialIds == null && pickerCoversDisclosure == null
+        val complete = wallet.credentialStores.size == 1 && storedById.size == storedCredentials.size &&
+            holderKeyEligibility.completeDiscovery && offeredQueryIds == matched.keys
+        if (returnOutcomes && !requirementsSatisfied && unrestricted && complete) {
             // Request validation checks for any common format. Each required combination
             // must also have a supported alternative before we can diagnose a missing card.
             val supportedQueryIds = query.credentials.mapNotNullTo(mutableSetOf()) { item ->
@@ -909,17 +931,11 @@ object WalletPresentationHandler {
                     )
                 }
             }
-            // A restricted picker, skipped record, key failure or format filter makes a missing
-            // option ambiguous. Only a complete, unrestricted discovery can establish no match.
-            if (request.eligibleCredentialIds == null && pickerCoversDisclosure == null &&
-                storedById.size == storedCredentials.size && holderKeyEligibility.completeDiscovery &&
-                offeredQueryIds == matched.keys && credentialRequirements.satisfiedBy(supportedQueryIds) &&
-                PresentationRequestValidator.validateCredentialAvailability(query, offeredQueryIds) != null
-            ) {
+            if (credentialRequirements.satisfiedBy(supportedQueryIds)) {
                 return PreviewDcApiPresentationOutcome.HolderInteractionRequired
             }
-            throw IllegalArgumentException(INVALID_DC_API_SELECTION)
         }
+        require(credentialOptions.isNotEmpty() && requirementsSatisfied) { INVALID_DC_API_SELECTION }
         val requestId = previewedDcApiRequests.create(wallet.presentationScope, PreviewedDcApiRequest(
             request = resolvedRequest,
             allowedCredentialIds = credentialOptions.mapTo(mutableSetOf()) { it.credentialId },

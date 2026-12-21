@@ -8,8 +8,8 @@ import id.walt.dcql.DcqlDisclosure
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.DcqlMatchingContext
 import id.walt.dcql.RawDcqlCredential
-import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.JwtVcJsonMeta
 import id.walt.dcql.models.meta.SdJwtVcMeta
 import id.walt.errors.ClientRequestException
 import id.walt.errors.ClientStateConflictException
@@ -113,11 +113,18 @@ internal suspend fun selectFromSnapshot(
         .getOrThrow().mapValues { (id, matches) ->
             matches.map { it.copy(originalQuery = originalQueries.getValue(id)) }
         }
-    // An unavailable type chain leaves the card usable for exact VCT matches, but an
-    // unmatched query that depends on its ancestry cannot establish absence.
-    val unresolvedType = query.credentials.any { item ->
-        item.id !in matched && item.meta is SdJwtVcMeta && resolvedCandidates.any { candidate ->
-            candidate.metadata == null && item.needsTypeMetadata(candidate.credential.format, candidate.credential.data)
+    // Missing type metadata can hide an ancestor match. JSON-LD expansion also leaves
+    // uncertain types unresolved when a context is unavailable.
+    val completeDiscovery = resolvedCandidates.size == storedCredentials.size && query.credentials.all { item ->
+        if (originalQueries[item.id] != item) return@all false
+        if (item.id in matched) return@all true
+        when (val meta = item.meta) {
+            is JwtVcJsonMeta -> resolvedCandidates.none { it.credential.format in item.format.id }
+            is SdJwtVcMeta -> resolvedCandidates.none { candidate ->
+                candidate.metadata == null && candidate.credential.format in item.format.id &&
+                    candidate.credential.data["vct"]?.jsonPrimitive?.content !in meta.vctValues
+            }
+            else -> true
         }
     }
     return CredentialSelection(
@@ -125,8 +132,7 @@ internal suspend fun selectFromSnapshot(
         typeMetadataSnapshots = resolvedCandidates.mapNotNull { candidate ->
             candidate.metadata?.snapshot()?.let { candidate.credential.id to it }
         }.toMap(),
-        completeDiscovery = resolvedCandidates.size == storedCredentials.size &&
-            originalQueries.values.toList() == query.credentials && !unresolvedType,
+        completeDiscovery = completeDiscovery,
     )
 }
 
@@ -219,11 +225,6 @@ internal fun List<CredentialCandidate>.matchingContext() = DcqlMatchingContext(
     },
 )
 
-private fun CredentialQuery.needsTypeMetadata(formatId: String, data: JsonObject): Boolean {
-    val types = (meta as? SdJwtVcMeta)?.vctValues ?: return false
-    return formatId in format.id && data["vct"]?.jsonPrimitive?.content !in types
-}
-
 /** An unusable stored credential cannot fail matching for the other candidates. */
 internal suspend fun StoredCredential.toDcqlCandidate(
     id: String, query: DcqlQuery? = null, metadataHttpClient: HttpClient? = null,
@@ -238,7 +239,8 @@ internal suspend fun StoredCredential.toDcqlCandidate(
     }
     val resolved = try {
         resolveTypeMetadata(httpClient = metadataHttpClient, fetchIfMissing = query?.credentials?.any { item ->
-            item.needsTypeMetadata(credential.format, credential.credentialData)
+            val meta = item.meta as? SdJwtVcMeta
+            meta != null && credential.credentialData["vct"]?.jsonPrimitive?.content !in meta.vctValues
         } == true)
     } catch (cause: CancellationException) {
         throw cause

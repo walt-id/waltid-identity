@@ -4,6 +4,8 @@ package id.walt.wallet2.handlers
 
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.signatures.JwtCredentialSignature
+import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
@@ -20,10 +22,12 @@ import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.CredentialSetQuery
 import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.JwtVcJsonMeta
 import id.walt.dcql.models.meta.MsoMdocMeta
 import id.walt.dcql.models.meta.NoMeta
 import id.walt.did.dids.DidService
 import id.walt.errors.ClientStateConflictException
+import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
@@ -34,12 +38,15 @@ import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
+import id.walt.wallet2.data.WalletKeyStore
 import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.withVerifiedIssuanceHolderKeyBinding
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
+import id.waltid.openid4vp.wallet.DcApiOriginMismatchException
 import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import io.ktor.http.Url
 import io.ktor.http.parseQueryString
@@ -73,6 +80,9 @@ class WalletCrypto2OnlyPresentationTest {
     @Test
     fun dcApiRequestErrorsAreOptInAndDoNotRequireCredentials() = runTest {
         val noStores = Wallet("empty")
+        val locked = Wallet("locked", keyStores = listOf(object : WalletKeyStore by InMemoryKeyStore() {
+            override suspend fun getDefaultKeyMaterial(usages: Set<KeyUsage>) = error("key store locked")
+        }))
         val origin = "https://verifier.example"
         val protocol = "openid4vp-v1-unsigned"
         val dc = AuthorizationRequest(
@@ -80,22 +90,63 @@ class WalletCrypto2OnlyPresentationTest {
             responseMode = OpenID4VPResponseMode.DC_API, dcqlQuery = request.dcqlQuery,
         )
         val unknown = """{"type":"unknown","credential_ids":["pid"]}""".encodeToByteArray().encodeToBase64Url()
-        for ((invalid, code) in listOf(
-            dc.copy(nonce = null) to "invalid_request",
-            dc.copy(transactionData = listOf(unknown)) to "invalid_transaction_data",
-        )) {
+        val missingNonce = dc.copy(nonce = null)
+        val badTransaction = dc.copy(transactionData = listOf(unknown))
+        val missingEncryptionKeys = dc.copy(responseMode = OpenID4VPResponseMode.DC_API_JWT)
+        for ((invalid, code) in listOf(missingNonce to "invalid_request", badTransaction to "invalid_transaction_data")) {
             val input = PreviewDcApiPresentationRequest(protocol, Json.encodeToJsonElement(invalid).jsonObject, origin)
             assertFailsWith<IllegalArgumentException> {
                 WalletPresentationHandler.previewDcApiPresentation(noStores, input, transactionDataTypeRegistry = registry)
             }
             val error = assertIs<PreviewDcApiPresentationOutcome.RequestError>(
-                WalletPresentationHandler.previewDcApiPresentationOutcome(noStores, input, transactionDataTypeRegistry = registry),
+                WalletPresentationHandler.previewDcApiPresentationOutcome(locked, input, transactionDataTypeRegistry = registry),
             )
             assertEquals(origin, error.origin)
             assertEquals(OpenID4VPResponseMode.DC_API, error.responseMode)
             assertEquals(protocol, error.response.protocol)
             assertEquals(buildJsonObject { put("error", code) }, error.response.data)
         }
+        // Existing callers resolve their default key after nonce validation and before these checks.
+        for (invalid in listOf(badTransaction, missingEncryptionKeys)) {
+            val input = PreviewDcApiPresentationRequest(protocol, Json.encodeToJsonElement(invalid).jsonObject, origin)
+            val failure = assertFailsWith<IllegalStateException> {
+                WalletPresentationHandler.previewDcApiPresentation(locked, input, transactionDataTypeRegistry = registry)
+            }
+            assertEquals("key store locked", failure.message)
+        }
+    }
+
+    @Test
+    fun signedDcApiJwtMissingNonceRequiresTrustedVerifierAndExpectedOrigin() = runTest {
+        val origin = "https://verifier.example"
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val payload = buildJsonObject {
+            put("client_id", "verifier")
+            put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
+            put("response_type", "vp_token")
+            put("response_mode", "dc_api.jwt")
+            putJsonArray("expected_origins") { add(origin) }
+            put("dcql_query", Json.encodeToJsonElement(requireNotNull(request.dcqlQuery)))
+        }
+        val signed = key.signJws(
+            payload.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("oauth-authz-req+jwt")),
+        )
+        val metadata = ClientMetadata(jwks = ClientMetadata.Jwks(listOf(key.getPublicKey().exportJWKObject())))
+        val trust = ClientIdTrustConfiguration(preRegisteredClients = mapOf("verifier" to metadata))
+        val input = PreviewDcApiPresentationRequest("openid4vp-v1-signed", buildJsonObject { put("request", signed) }, origin)
+        suspend fun preview(data: PreviewDcApiPresentationRequest, config: ClientIdTrustConfiguration) =
+            WalletPresentationHandler.previewDcApiPresentationOutcome(
+                wallet, data, transactionDataTypeRegistry = registry, clientIdTrustConfiguration = config,
+            )
+
+        assertFailsWith<AuthorizationRequestResolver.SignedAuthorizationRequestValidationException> {
+            preview(input, ClientIdTrustConfiguration())
+        }
+        assertFailsWith<DcApiOriginMismatchException> { preview(input.copy(origin = "https://other.example"), trust) }
+        val error = assertIs<PreviewDcApiPresentationOutcome.RequestError>(preview(input, trust))
+        assertEquals(OpenID4VPResponseMode.DC_API_JWT, error.responseMode)
+        assertEquals(input.protocol, error.response.protocol)
+        assertEquals(buildJsonObject { put("error", "invalid_request") }, error.response.data)
     }
 
     @Test
@@ -121,6 +172,9 @@ class WalletCrypto2OnlyPresentationTest {
             CredentialSetQuery(options = listOf(listOf("pid")), required = false),
         )))
         assertFailsWith<IllegalArgumentException> { preview(optional) }
+        assertFailsWith<IllegalArgumentException> {
+            preview(required, wallet.copy(credentialStores = listOf(credentials, InMemoryCredentialStore())))
+        }
         assertFailsWith<IllegalArgumentException> { preview(required.copy(eligibleCredentialIds = setOf("stale"))) }
         assertFailsWith<IllegalArgumentException> {
             WalletPresentationHandler.previewDcApiPresentationOutcome(
@@ -151,6 +205,8 @@ class WalletCrypto2OnlyPresentationTest {
         assertIs<PreviewDcApiPresentationOutcome.Ready>(preview(present))
         val missing = present.copy(id = "second", claims = listOf(ClaimsQuery(pathStrings = listOf("missing_claim"))))
         assertEquals(PreviewDcApiPresentationOutcome.HolderInteractionRequired, preview(present, missing))
+        val typed = present.copy(id = "typed", meta = JwtVcJsonMeta(listOf(listOf("https://example.org/Degree"))))
+        assertFailsWith<IllegalArgumentException> { preview(present, typed) }
         val unsupported = CredentialQuery("second", CredentialFormat.MSO_MDOC, meta = MsoMdocMeta("org.iso.18013.5.1.mDL"))
         assertFailsWith<IllegalArgumentException> { preview(present, unsupported) }
     } }

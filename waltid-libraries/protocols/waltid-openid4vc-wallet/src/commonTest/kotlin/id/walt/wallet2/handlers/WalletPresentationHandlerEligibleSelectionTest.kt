@@ -6,6 +6,7 @@ import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.JwtVcJsonMeta
 import id.walt.dcql.models.meta.NoMeta
 import id.walt.dcql.models.meta.SdJwtVcMeta
 import id.walt.sdjwt.metadata.type.MetadataIntegrity
@@ -157,6 +158,23 @@ class WalletPresentationHandlerEligibleSelectionTest {
             assertFalse(result.completeDiscovery)
         } finally { fixture.close() }
     } }
+
+    @Test
+    fun unavailableW3cContextKeepsACompactTypeMatchButCannotExcludeAnExpandedType() = runTest {
+        val stored = storedCredential("degree")
+        val card = stored.copy(credential = (stored.credential as W3C11).copy(credentialData = buildJsonObject {
+            put("@context", "https://issuer.example/degree-context")
+            put("type", "Degree")
+        }))
+        val compact = CredentialQuery("degree", CredentialFormat.JWT_VC_JSON, meta = JwtVcJsonMeta(listOf(listOf("Degree"))))
+        val expanded = compact.copy(id = "expanded", meta = JwtVcJsonMeta(listOf(listOf("https://example.org/Degree"))))
+        val discovery = selectFromSnapshot(
+            Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore())),
+            DcqlQuery(listOf(compact, expanded)), listOf(card), useWalletCredentialIds = true,
+        )
+        assertEquals(setOf("degree"), discovery.matches.keys)
+        assertFalse(discovery.completeDiscovery)
+    }
 
     @Test
     fun rewritingConflictingClaimFiltersLeavesDiscoveryIncomplete() = runTest {
