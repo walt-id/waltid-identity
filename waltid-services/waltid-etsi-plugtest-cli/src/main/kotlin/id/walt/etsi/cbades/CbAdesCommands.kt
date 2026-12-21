@@ -106,7 +106,7 @@ class CbAdesGenerateCommand : CliktCommand(name = "generate") {
                 additionalValidationData = extra,
             )
             val generator = CbAdesPlugtestGenerator(CbAdesSigner(ctx), main, pki, CbAdesPlugtestGenerator.loadData(dataDir))
-            val validator = CbAdesValidator(AdesValidationPolicy(trustAnchors = ctx.trustAnchors, transport = transport, additionalValidationData = extra))
+            val validator = CbAdesValidator(AdesValidationPolicy(trustAnchors = ctx.trustAnchors, transport = transport, additionalValidationData = extra), ctx.documentResolver)
             val outDir = File(output, signing.participant).apply { mkdirs() }
             val cases = CbAdesTestCases.loadAll(testCases).filter { only.isEmpty() || it.code in only }
             echo("Generating ${cases.size} test case(s) as ${main.signingCertificate.subject}")
@@ -186,14 +186,15 @@ class CbAdesAugmentCommand : CliktCommand(name = "augment") {
             val transport = KtorAdesTransport(http, ::checkPlugtestUrl)
             val pki = LocalPlugtestPki(signing.pkiDir, signing.participant)
             val (anchors, extra) = loadTrust(listOfNotNull(File(dir, "Data").takeIf { it.isDirectory }, File(dir, "trust").takeIf { it.isDirectory }) + signing.trust)
+            val documentResolver = DocumentResolver.http(transport)
             val signer = CbAdesSigner(
                 CbAdesSigningContext(
                     timestampSource = signing.timestampSource(signing.tsaUrl, transport, pki),
                     archiveTimestampSource = signing.tsa2Url?.let { signing.timestampSource(it, transport, pki) },
-                    transport = transport, trustAnchors = anchors, documentResolver = DocumentResolver.http(transport), additionalValidationData = extra,
+                    transport = transport, trustAnchors = anchors, documentResolver = documentResolver, additionalValidationData = extra,
                 ),
             )
-            val validator = CbAdesValidator(AdesValidationPolicy(trustAnchors = anchors, transport = transport, additionalValidationData = extra))
+            val validator = CbAdesValidator(AdesValidationPolicy(trustAnchors = anchors, transport = transport, additionalValidationData = extra), documentResolver)
             val outDir = File(output, signing.participant).apply { mkdirs() }
             val written = mutableListOf<File>()
             for (aug in CbAdesTestCases.loadAugmentations(testCases)) {
