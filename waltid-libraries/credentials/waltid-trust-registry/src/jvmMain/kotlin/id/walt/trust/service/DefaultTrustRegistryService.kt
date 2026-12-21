@@ -757,7 +757,13 @@ class DefaultTrustRegistryService(
             )
         }
 
-        return candidates.minByOrNull { decisionPriority(it.decision) }
+        // A unique PID provider may list one CA for both services. An unfiltered credential
+        // lookup selects its trusted issuance role. Explicit role and source filters ran above.
+        return candidates.minWithOrNull(compareBy<TrustDecision> { decisionPriority(it.decision) }
+            .thenByDescending {
+                it.decision == TrustDecisionCode.TRUSTED && it.matchedEntity?.entityType == TrustedEntityType.PID_PROVIDER &&
+                    it.matchedService?.serviceType == "http://uri.etsi.org/19602/SvcType/PID/Issuance"
+            })
             // No identity's entity could be read
             ?: TrustDecision(
                 decision = TrustDecisionCode.NOT_TRUSTED,
@@ -835,6 +841,14 @@ class DefaultTrustRegistryService(
                 add(TrustEvidence(matchEvidenceType, "Identity: ${identity.identityId}"))
                 if (isTrusted && singleCertificate && caPathLength == 1) {
                     add(TrustEvidence("DIRECT_ISSUING_CA", requireNotNull(identity.certificateDerBase64)))
+                }
+                if (isTrusted && caPathLength != null) {
+                    identity.metadata[LoteJsonParser.PID_PROVIDER_ENTRY]?.let {
+                        add(TrustEvidence(LoteJsonParser.PID_PROVIDER_ENTRY, it))
+                        if (service?.serviceType == "http://uri.etsi.org/19602/SvcType/PID/Revocation") {
+                            add(TrustEvidence("PID_REVOCATION_CA", requireNotNull(identity.certificateDerBase64)))
+                        }
+                    }
                 }
                 service?.let { add(TrustEvidence("STATUS", "Service status: ${it.status}")) }
             },
