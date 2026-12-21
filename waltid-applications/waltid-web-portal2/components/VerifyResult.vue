@@ -27,8 +27,10 @@ const verifiedClaims = computed(() => {
   <div class="grid gap-4">
     <template v-if="session.result.value">
       <QrDisplay
+        action="verify"
+        :same-device="session.result.value.flowType === 'same_device'"
         v-if="
-          session.result.value.flowType === 'qr' &&
+          session.result.value.flowType !== 'dc_api' &&
           session.result.value.authorizationRequestUrl
         "
         :value="session.result.value.authorizationRequestUrl"
