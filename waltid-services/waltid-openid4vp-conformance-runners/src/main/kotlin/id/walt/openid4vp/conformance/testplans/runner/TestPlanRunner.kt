@@ -304,8 +304,7 @@ class TestPlanRunner(
         }
         conformanceHttp.get(requestUrl)
 
-        // After presentation. Positive modules park in WAITING until the verification-result
-        // screenshot placeholder is filled, so fill it while polling.
+        // Positive modules can wait for a result screenshot. Full-plan mode never fills it automatically.
         println("Waiting until Conformance processing is done...")
         val evidenceRequired = try {
             conformance.waitForTestStatus(testId, shouldBeWaiting = false, fulfillImagePlaceholders = true)
@@ -347,17 +346,35 @@ class TestPlanRunner(
         } else null
 
         if (evidenceRequired != null) {
-            // Preserve the observed product outcome independently of the outstanding UI evidence.
-            cancelQuietly(testId)
+            val query = config.verificationSessionSetup.core.dcqlQuery?.credentials?.singleOrNull()
+            val prompt = evidenceRequired.prompt
+            val review = if (attempts != null && prompt != null && verifierCheck != null && verifierCheck.error == null &&
+                expected.verifier.fullPlanStatus == VerificationSessionStatus.SUCCESSFUL &&
+                verifier2Info.status == VerificationSessionStatus.SUCCESSFUL && verifier2Info.policyResults?.overallSuccess == true &&
+                query != null && verifier2Info.authorizationRequest.dcqlQuery?.credentials?.singleOrNull() == query
+            ) {
+                VerifierScreenReview.local(conformanceHost, conformancePort)?.await(
+                    conformance, module.testModule, prompt, testId, verificationSessionId,
+                    verifier2Info.presentationId.orEmpty(), query.id,
+                ) {
+                    val current = verifier2.getVerificationSessionInfo(verificationSessionId, retryRead = true)
+                    current.id == verificationSessionId && current.presentationId == verifier2Info.presentationId &&
+                        current.status == VerificationSessionStatus.SUCCESSFUL && current.policyResults?.overallSuccess == true &&
+                        current.authorizationRequest.dcqlQuery?.credentials?.singleOrNull() == query
+                }
+            } else null
+            // Keep the actual terminal status even when a different image or presentation prevents qualification.
+            if (review == null) cancelQuietly(testId)
+            else attempts?.observedSuite(review.info.status, review.info.result)
             return TestPlanResult(
                 testName = "$testPlanName / ${module.testModule}",
                 conformanceTestId = testId,
-                conformanceStatus = evidenceRequired.suiteStatus,
-                conformanceResult = evidenceRequired.suiteResult,
+                conformanceStatus = review?.info?.status ?: evidenceRequired.suiteStatus,
+                conformanceResult = if (review == null) evidenceRequired.suiteResult else review.info.result,
                 verifierStatus = verifier2Info.status,
                 confirmedVerifierRejection = verifierCheck?.confirmedRejection,
                 errorMessage = verifierCheck?.error,
-                blockerReason = evidenceRequired.message,
+                blockerReason = evidenceRequired.message.takeUnless { review?.matched == true },
                 expected = expected,
             )
         }
