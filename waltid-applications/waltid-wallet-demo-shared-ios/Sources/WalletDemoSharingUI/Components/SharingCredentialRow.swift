@@ -10,7 +10,7 @@ struct SharingCredentialRow: View {
     let onToggleCredential: (PresentationCredentialSelection) -> Void
     let hasAlternatives: Bool
     var showsCredentialStatus = true
-    var showAdditionalInformationHint = true
+    var authorizesPayment = false
 
     var body: some View {
         let extras = informationFields(option: option, details: details, disclosures: []).filter { $0.alwaysIncluded }
@@ -20,14 +20,20 @@ struct SharingCredentialRow: View {
         VStack(alignment: .leading, spacing: 0) {
         ReviewCredentialChoice(selected: selection.credentials.contains(option.selection), multiple: option.multiple || !hasAlternatives,
             enabled: !isLoading, readOnly: isReadOnly,
-            hint: !showAdditionalInformationHint || extras.isEmpty ? nil : "Also shares " + extras.prefix(2).joined(separator: ", ")
+            hint: extras.isEmpty ? nil : "Also shares " + extras.prefix(2).joined(separator: ", ")
                 + (extras.count > 2 ? " and \(extras.count - 2) more" : ""),
             onSelect: { onToggleCredential(option.selection) }) {
-                CredentialSummaryRow(summary: details.cardSummary)
-                    .accessibilityIdentifier(WalletAccessibilityID.presentationCredential(option.selection.id))
+                VStack(alignment: .leading, spacing: 4) {
+                    CredentialSummaryRow(summary: details.cardSummary)
+                    if authorizesPayment {
+                        Text("Authorizes this payment", bundle: .module).font(.caption)
+                            .accessibilityIdentifier("transaction-authorizer")
+                    }
+                }
+                .accessibilityIdentifier(WalletAccessibilityID.presentationCredential(option.selection.id))
             }
             .accessibilityIdentifier(WalletAccessibilityID.presentationCredentialToggle(option.selection.id))
-        if showsCredentialStatus { CredentialStatusSection(credentialID: option.credentialID, compact: true) }
+        if showsCredentialStatus { CredentialStatusSection(credentialID: option.credential.id, compact: true) }
         }
     }
 }

@@ -51,8 +51,8 @@ class WalletPresentationLoggingTest {
             claims = listOf(ClaimsQuery(pathStrings = listOf("privateClaim"))),
         )
         val query = DcqlQuery(listOf(requested))
-        val output = captureTrace("id.walt.dcql.DcqlMatcher", "id.walt.wallet2.handlers.WalletPresentationHandler") {
-            val matches = WalletPresentationHandler.selectFromStores(wallet, query, useWalletCredentialIds = true)
+        val output = captureTrace("id.walt.dcql.DcqlMatcher", "id.walt.wallet2.handlers.PresentationCredentialMatching") {
+            val matches = selectFromStores(wallet, query, useWalletCredentialIds = true)
             assertEquals("privateCard", matches.getValue("privateQuery").single().credential.id)
         }
         val markers = listOf("privateClaim", "privateValue", "private-issuer", "private-context", "privateCard", "privateQuery")

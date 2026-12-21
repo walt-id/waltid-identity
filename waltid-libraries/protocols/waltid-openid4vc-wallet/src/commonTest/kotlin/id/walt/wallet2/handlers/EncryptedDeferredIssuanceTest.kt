@@ -22,12 +22,12 @@ import id.waltid.openid4vci.wallet.credential.isApplicationJwt
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
-import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.toList
@@ -82,11 +82,11 @@ class EncryptedDeferredIssuanceTest {
                         )
                     }
                     check(path.endsWith("/deferred")) { "Unexpected issuer request: ${httpRequest.url}" }
-                    val body = httpRequest.body as OutgoingContent.ByteArrayContent
+                    val body = httpRequest.body
                     assertTrue(body.contentType.isApplicationJwt())
                     val accept = httpRequest.headers[HttpHeaders.Accept].orEmpty().lowercase()
                     assertTrue("application/jwt" in accept && "application/json" in accept)
-                    val decrypted = Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(body.bytes().decodeToString())
+                    val decrypted = Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(body.toByteArray().decodeToString())
                     assertEquals("transaction", decrypted.getValue("transaction_id").jsonPrimitive.content)
                     val encryption = CredentialResponseEncryptionParameters.fromJsonObject(
                         decrypted.getValue("credential_response_encryption").jsonObject,

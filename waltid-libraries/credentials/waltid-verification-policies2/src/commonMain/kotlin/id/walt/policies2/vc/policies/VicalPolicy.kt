@@ -1,13 +1,19 @@
 package id.walt.policies2.vc.policies
 
+import kotlinx.coroutines.CancellationException
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateTrustStore
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.credentials.trust.IssuerTrustMaterial
+import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.signatures.CoseCredentialSignature
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizationRequest
+import id.walt.policies2.vc.policies.status.signature.msoStatusListSignerAuthorizer
 import id.walt.vical.Vical
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
@@ -51,7 +57,7 @@ data class VicalPolicy(
     val vicalUrl: String? = null,
     val enableDocumentTypeValidation: Boolean = false,
     val enableRevocation: Boolean = false
-) : CredentialVerificationPolicy2() {
+) : CredentialVerificationPolicy2(), StatusSignerTrustPolicy {
     override val id = "vical"
 
     companion object {
@@ -76,6 +82,26 @@ data class VicalPolicy(
     override suspend fun verify(
         credential: DigitalCredential,
         context: PolicyExecutionContext
+    ): Result<JsonElement> = verifyWithVicalSource(credential) { resolveVicalBytes() }
+
+    /** Shares one evaluation's VICAL snapshot, resolving it only after credential applicability checks. */
+    suspend fun verifyWithVicalSource(
+        credential: DigitalCredential,
+        source: suspend () -> ByteArray,
+    ): Result<JsonElement> = verifyWithVicalSource(credential, false, {}, source)
+
+    override suspend fun verifyWithStatusSignerTrust(
+        credential: DigitalCredential,
+        context: PolicyExecutionContext,
+        checkTokenStatus: Boolean,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
+    ): Result<JsonElement> = verifyWithVicalSource(credential, checkTokenStatus, onVerifiedTrust) { resolveVicalBytes() }
+
+    suspend fun verifyWithVicalSource(
+        credential: DigitalCredential,
+        checkTokenStatus: Boolean,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
+        source: suspend () -> ByteArray,
     ): Result<JsonElement> {
         log.debug { "Verifying credential with VICAL policy" }
         try {
@@ -83,35 +109,57 @@ data class VicalPolicy(
             if (!(credential is MdocsCredential && credentialSignature is CoseCredentialSignature))
                 throw IllegalArgumentException("VICAL policy can currently only be applied to mdocs")
 
-            val x5cList =
-                credentialSignature.x5cList ?: throw IllegalArgumentException("Credential has no x5c list")
-
-            // Loading the certificate chain from the provided credential
-            val chain = x5cList.x5c.map {
-                X509CertificateUtil.parseCertificateDerEncoded(ByteString(it.base64Der.decodeFromBase64()))
+            val docType = if (checkTokenStatus) credential.requireMatchingDocumentType() else credential.docType
+            val chain = if (checkTokenStatus) {
+                val material = credential.verifiedIssuerTrustMaterial() as IssuerTrustMaterial.CertificateChain
+                material.pemChain.map(X509CertificateUtil::parseCertificatePem)
+            } else {
+                val x5cList = credentialSignature.x5cList ?: throw IllegalArgumentException("Credential has no x5c list")
+                x5cList.x5c.map { X509CertificateUtil.parseCertificateDerEncoded(ByteString(it.base64Der.decodeFromBase64())) }
             }
 
-            val vicalBytes: ByteArray = resolveVicalBytes()
-            val anchors = loadTrustAnchorsFromVicalBytes(vicalBytes, credential.docType)
+            val vicalBytes = source()
+            val anchors = requireNotNull(loadTrustAnchorsFromVicalBytes(vicalBytes, docType)) {
+                "VICAL contains no applicable trust anchors"
+            }
             val validationResult = X509CertificateUtil.validateCertificateChain(chain, anchors)
             return if (validationResult.valid) {
-                Result.success(
-                    JsonPrimitive(true)
-                )
+                if (checkTokenStatus && chain.size == 1) {
+                    val leaf = chain.single()
+                    val issuer = anchors.findCertificateBySubjectDn(leaf.data.issuerDn).singleOrNull { candidate ->
+                        candidate.encodedDer != leaf.encodedDer &&
+                            candidate.data.extensionBasicConstraints?.cA == true &&
+                            X509CertificateUtil.validateCertificateChain(chain, candidate).valid
+                    }
+                    issuer?.let { onVerifiedTrust(VerifiedStatusSignerTrust.IssuingCa(it.encodedPem)) }
+                }
+                Result.success(JsonPrimitive(true))
             } else {
                 Result.failure(Exception("Certificate Chain validation failed"))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             return Result.failure(e)
         }
 
     }
 
+    /** Supplies the same document-type-filtered IACA trust to MSO status verification. */
+    suspend fun authorizeStatusListSigner(
+        request: StatusListSignerAuthorizationRequest,
+        source: suspend () -> ByteArray = { resolveVicalBytes() },
+    ): Boolean {
+        val credential = request.referencedCredential as? MdocsCredential ?: return false
+        val anchors = loadTrustAnchorsFromVicalBytes(source(), credential.docType) ?: return false
+        return msoStatusListSignerAuthorizer(anchors).authorize(request)
+    }
+
     /**
      * Resolves the raw VICAL CBOR bytes from either the inline Base64 [vical] string
      * or by fetching [vicalUrl] over HTTP(S).
      */
-    private suspend fun resolveVicalBytes(): ByteArray {
+    suspend fun resolveVicalBytes(): ByteArray {
         return if (vicalUrl != null) {
             log.debug { "Fetching VICAL from URL: $vicalUrl" }
             fetchVicalFromUrl(vicalUrl)

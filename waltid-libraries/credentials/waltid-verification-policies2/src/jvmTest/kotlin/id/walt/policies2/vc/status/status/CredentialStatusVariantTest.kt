@@ -5,6 +5,7 @@ package id.walt.policies2.vc.status.status
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
+import id.walt.cose.CoseKey
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
 import id.walt.credentials.CredentialParser
@@ -145,8 +146,6 @@ class CredentialStatusVariantTest {
     @Test
     fun `mdoc status objects without a status list fail with the mechanism named`() = runTest {
         val cases = listOf(
-            "identifier-list" to Status(identifierList = identifierList()) to
-                "mdoc has ISO/IEC 18013-5 identifier_list and no status_list. $IETF_STATUS_LIST.",
             "etsi-flat" to Status(
                 type = "TokenStatusList",
                 purpose = "revocation",
@@ -161,7 +160,7 @@ class CredentialStatusVariantTest {
                 type = "TokenStatusList",
                 uri = UniformResourceIdentifier("https://status.example/etsi"),
             ) to
-                "mdoc has ISO/IEC 18013-5 identifier_list and ETSI TS 119 472-1 flat status (type, uri) and no status_list. $IETF_STATUS_LIST.",
+                "Unsupported ETSI mdoc status profile alongside identifier_list",
         )
         cases.forEach { (nameAndStatus, expected) ->
             val (name, status) = nameAndStatus
@@ -215,12 +214,12 @@ class CredentialStatusVariantTest {
     }
 }
 
-private object MdocIssuerFixture {
+internal object MdocIssuerFixture {
     private const val DOC_TYPE = "org.iso.18013.5.1.mDL"
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
     private val base64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
     private lateinit var issuerKey: Key
-    private lateinit var holderCoseKey: id.walt.cose.CoseKey
+    private lateinit var holderCoseKey: CoseKey
     private lateinit var certificateDer: ByteArray
 
     fun ensureKeys() {

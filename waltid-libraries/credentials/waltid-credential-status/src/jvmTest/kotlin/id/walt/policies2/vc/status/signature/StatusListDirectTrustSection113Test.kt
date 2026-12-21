@@ -2,6 +2,9 @@ package id.walt.policies2.vc.status.signature
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.KeyUsageExtension
+import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.keyresolver.JwtKeyResolutionSource
@@ -205,6 +208,25 @@ class StatusListDirectTrustSection113Test {
             ),
             authorizer = null,
         )
+    }
+
+    @Test
+    fun `delegated certificates must be end entities permitted to sign`() = runTest {
+        val material = issuedMaterial()
+        for (isCa in listOf(false, true)) {
+            val statusLeaf = X509CertificateUtil.createCertificate(material.caKey, material.ca, algorithm) {
+                subjectDn = "CN=Status signer"
+                subjectPublicKey(material.statusKey)
+                extensionBasicConstraints { cA = isCa }
+                extensionExtendedKeyUsage { addKeyUsage(OAUTH_STATUS_SIGNING_EKU) }
+                extensionKeyUsage {
+                    addKeyUsage(if (isCa) KeyUsageExtension.KeyUsage.digitalSignature else KeyUsageExtension.KeyUsage.keyAgreement)
+                }
+            }
+            val signer = request(material.credentialLeaf, listOf(material.credentialLeaf, material.ca),
+                listOf(statusLeaf), publicKey(statusLeaf))
+            assertThrows<IllegalArgumentException> { authorizeStatusListSigner(signer, null) }
+        }
     }
 
     @Test

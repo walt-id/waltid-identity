@@ -1,0 +1,15 @@
+{
+  "type": "azure-rest-api",
+  "id": "https://example.vault.azure.net/keys/signing/version-1",
+  "_keyType": "secp256k1",
+  "_publicKey": {
+    "type": "jwk",
+    "jwk": {
+      "kty": "EC",
+      "crv": "P-256K",
+      "kid": "4DlVckERsBSrzHOp1N97mEyWZHzbwbC8xtCfbf-ddZ4",
+      "x": "IjAomwz3PFqdqjHR5e22P6tfd_VPqEjAPZ3d-ydEZAo",
+      "y": "ckpj6l9glLUqXgfRBrMRe3gzmb9m_WS3TU5ociCK1uM"
+    }
+  }
+}

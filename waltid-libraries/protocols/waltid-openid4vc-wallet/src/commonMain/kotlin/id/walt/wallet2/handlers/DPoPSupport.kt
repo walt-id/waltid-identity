@@ -4,6 +4,7 @@ import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.selectJwsAlgorithm
 import id.walt.crypto2.keys.EncodedKey
@@ -13,7 +14,10 @@ import id.walt.crypto2.keys.toStoredSoftwareKey
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
+import id.walt.errors.ClientRequestException
+import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletKeyStoreEntry
+import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.publicKeyThumbprint
 import id.waltid.openid4vci.wallet.dpop.DPoPProofBuilder
 import id.waltid.openid4vci.wallet.dpop.USE_DPOP_NONCE
@@ -22,10 +26,14 @@ import id.walt.crypto2.keys.Key as Crypto2Key
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.auth.HttpAuthHeader
+import io.ktor.http.auth.parseAuthorizationHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -47,6 +55,40 @@ import kotlinx.serialization.json.jsonPrimitive
 
 private val log = KotlinLogging.logger {}
 private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+
+/** A supplied proof identifies a sender only after signature, destination and wallet key checks.
+ * The authorization server remains responsible for nonce, freshness and replay policy.
+ */
+internal suspend fun Wallet.verifyTokenSender(
+    proof: String, server: AuthorizationServerMetadata, bound: WalletKeyStoreEntry?,
+): WalletKeyStoreEntry {
+    val thumbprint = try {
+        val jws = CompactJws.decodeUnverified(proof)
+        require(jws.protectedHeader["typ"]?.jsonPrimitive?.content == "dpop+jwt")
+        require(jws.algorithm.identifier in server.dpopSigningAlgorithms().orEmpty())
+        val jwk = jws.protectedHeader["jwk"] as JsonObject
+        require("d" !in jwk && "k" !in jwk)
+        val publicKey = JWKKey.importJWK(jwk.toString()).getOrThrow()
+        require(publicKey.verifyJws(proof).isSuccess)
+        val payload = Json.parseToJsonElement(jws.payload.decodeToString()).jsonObject
+        require(payload["htm"]?.jsonPrimitive?.content == "POST")
+        require(payload["htu"]?.jsonPrimitive?.content == DPoPProofBuilder().normalizedTargetUri(requireNotNull(server.tokenEndpoint)))
+        publicKey.getThumbprint()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        throw ClientRequestException("Invalid DPoP token proof")
+    }
+    if (bound != null) {
+        if (bound.jwkThumbprint() != thumbprint) throw ClientRequestException("DPoP proof does not match the PAR key")
+        return bound
+    }
+    for (info in listAllKeys()) {
+        val material = resolveKeyMaterial(info.keyId, setOf(KeyUsage.SIGN)) ?: continue
+        if (material.jwkThumbprint() == thumbprint) return material
+    }
+    throw ClientRequestException("DPoP proof requires a signing key available to this wallet")
+}
 
 /** DPoP signing algorithms the authorization server advertises, or null when it advertises none. */
 internal fun AuthorizationServerMetadata.dpopSigningAlgorithms(): Set<String>? =
@@ -75,7 +117,7 @@ internal suspend fun usableDpopAlgorithms(
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        log.debug(error) { "Skipping DPoP: key '${keyMaterial.keyId}' has no crypto2 signing representation" }
+        log.debug { "Skipping DPoP because the signing key is unavailable (${error::class.simpleName})" }
         return null
     }
 
@@ -84,10 +126,7 @@ internal suspend fun usableDpopAlgorithms(
         key.selectJwsAlgorithm(advertised)
         advertised
     } catch (_: IllegalArgumentException) {
-        log.debug {
-            "Skipping DPoP: key '${keyMaterial.keyId}' cannot sign any advertised algorithm ($advertised); " +
-                "requesting a Bearer token instead"
-        }
+        log.debug { "Skipping DPoP because the signing key supports none of the advertised algorithms" }
         null
     }
 }
@@ -152,16 +191,25 @@ internal data class DpopRequestContext(
 /**
  * OAuth error code of a failed response.
  *
- * RFC 9449 lets a server demand a fresh DPoP nonce either through `WWW-Authenticate` or through
- * the error in the response body, so both are checked.
+ * Read protected-resource challenges (RFC 6750 §3 and RFC 9449 §9). Keep support for issuers
+ * returning the code in a JSON body. A description mentioning a nonce is not a challenge.
  */
+@OptIn(io.ktor.utils.io.InternalAPI::class) // Ktor's single-challenge parser rejects combined WWW-Authenticate fields.
 internal suspend fun HttpResponse.oauthErrorCode(): String? {
     if (status.isSuccess()) return null
-    if (headers[HttpHeaders.WWWAuthenticate]?.contains(USE_DPOP_NONCE, ignoreCase = true) == true) {
-        return USE_DPOP_NONCE
+    if (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) {
+        for (value in headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty()) {
+            val challenges = runCatching { parseAuthorizationHeaders(value) }.getOrNull() ?: continue
+            for (challenge in challenges.filterIsInstance<HttpAuthHeader.Parameterized>()) {
+                val code = challenge.parameter("error") ?: continue
+                if (challenge.authScheme.equals("DPoP", ignoreCase = true) ||
+                    (challenge.authScheme.equals("Bearer", ignoreCase = true) && code != USE_DPOP_NONCE)
+                ) return code
+            }
+        }
     }
     return try {
-        Json.parseToJsonElement(bodyAsText()).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+        Json.parseToJsonElement(bodyAsText()).jsonObject["error"]?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull
     } catch (error: CancellationException) {
         throw error
     } catch (_: Exception) {

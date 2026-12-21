@@ -1,7 +1,7 @@
 package id.walt.trust.parser.lote
 
 import id.walt.trust.model.*
-import id.walt.trust.parser.SecureXmlParser
+import id.walt.trust.parser.TrustListXml
 import id.walt.trust.signature.SignatureValidationConfig
 import id.walt.trust.signature.XmlDsigValidator
 import id.walt.trust.utils.HashUtils.computeCertificateSha256
@@ -21,7 +21,7 @@ object LoteXmlParser {
     const val NAMESPACE = "http://uri.etsi.org/019602/v1#"
 
     fun isNormative(xml: String): Boolean = runCatching {
-        val root = SecureXmlParser.parseXml(xml).documentElement
+        val root = TrustListXml(xml).root
         root.localName == "ListOfTrustedEntities" && root.namespaceURI == NAMESPACE
     }.getOrDefault(false)
 
@@ -30,15 +30,22 @@ object LoteXmlParser {
         sourceId: String,
         sourceUrl: String? = null,
         config: LoteXmlParseConfig = LoteXmlParseConfig()
+    ): ParsedLoteSource = parse(TrustListXml(xml), sourceId, sourceUrl, config)
+
+    internal fun parse(
+        document: TrustListXml,
+        sourceId: String,
+        sourceUrl: String?,
+        config: LoteXmlParseConfig
     ): ParsedLoteSource {
-        EtsiLoteXmlSchemaValidator.validate(xml)
-        val root = SecureXmlParser.parseXml(xml).documentElement
+        EtsiLoteXmlSchemaValidator.validate(document.content)
+        val root = document.root
         require(root.localName == "ListOfTrustedEntities" && root.namespaceURI == NAMESPACE) {
             "Expected ETSI TS 119 602 ListOfTrustedEntities in namespace $NAMESPACE"
         }
 
         val signature = if (config.validateSignature) {
-            XmlDsigValidator.validate(xml, config.signatureConfig)
+            XmlDsigValidator.validate(document.content, config.signatureConfig)
         } else null
         val assurance = when {
             signature == null -> SourceAssurance(

@@ -1,7 +1,7 @@
 package id.walt.walletdemo.compose.ui
 
-import id.walt.wallet2.mobile.ProximityUnsatisfiedDocument
-import id.walt.wallet2.mobile.ProximityUnsatisfiedRequest
+import id.walt.wallet2.mobile.proximity.ProximityUnsatisfiedDocument
+import id.walt.wallet2.mobile.proximity.ProximityUnsatisfiedRequest
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -12,17 +12,17 @@ import id.walt.walletdemo.compose.logic.WalletDemoCredentialStatuses
 import id.walt.walletdemo.compose.ui.components.CredentialStatusUiContext
 import id.walt.walletdemo.compose.ui.components.LocalCredentialStatusUi
 
-import id.walt.wallet2.mobile.ProximityReaderTrustDecision
-import id.walt.wallet2.mobile.ProximityReaderAuthenticationOutcome
-import id.walt.wallet2.mobile.ProximityReviewId
-import id.walt.wallet2.mobile.ProximityRecovery
-import id.walt.wallet2.mobile.ProximityRuntimeObservation
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustDecision
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationOutcome
+import id.walt.wallet2.mobile.proximity.ProximityReviewId
+import id.walt.wallet2.mobile.proximity.ProximityRecovery
+import id.walt.wallet2.mobile.proximity.ProximityRuntimeObservation
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import id.walt.wallet2.mobile.ProximityEngagementMethod
+import id.walt.wallet2.mobile.proximity.ProximityEngagementMethod
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -37,28 +37,31 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
-import id.walt.wallet2.mobile.ProximityCredentialOption
-import id.walt.wallet2.mobile.ProximityCapabilities
-import id.walt.wallet2.mobile.ProximityDeviceAuthenticationMethod
-import id.walt.wallet2.mobile.ProximityDocumentReview
-import id.walt.wallet2.mobile.ProximityElementReference
-import id.walt.wallet2.mobile.ProximityEngagement
-import id.walt.wallet2.mobile.ProximityError
-import id.walt.wallet2.mobile.ProximityErrorCategory
-import id.walt.wallet2.mobile.ProximityHostActionResult
-import id.walt.wallet2.mobile.ProximityReaderAuthentication
-import id.walt.wallet2.mobile.ProximityReaderAuthenticationScope
-import id.walt.wallet2.mobile.ProximityReaderCertificatePathState
-import id.walt.wallet2.mobile.ProximityReaderRevocationState
-import id.walt.wallet2.mobile.ProximityReaderTrustState
-import id.walt.wallet2.mobile.ProximityRequestedElement
-import id.walt.wallet2.mobile.ProximityProfile
-import id.walt.wallet2.mobile.ProximityRemediationAction
-import id.walt.wallet2.mobile.ProximityReview
-import id.walt.wallet2.mobile.ProximityRicalState
-import id.walt.wallet2.mobile.ProximitySessionConfiguration
-import id.walt.wallet2.mobile.ProximityState
-import id.walt.wallet2.mobile.ProximityTransportCapability
+import id.walt.wallet2.mobile.proximity.ProximityCredentialOption
+import id.walt.wallet2.mobile.proximity.ProximityCapabilities
+import id.walt.wallet2.mobile.proximity.ProximityDeviceAuthenticationMethod
+import id.walt.wallet2.mobile.proximity.ProximityDocumentReview
+import id.walt.wallet2.mobile.proximity.ProximityElementReference
+import id.walt.wallet2.mobile.proximity.ProximityEngagement
+import id.walt.wallet2.mobile.proximity.ProximityError
+import id.walt.wallet2.mobile.proximity.ProximityErrorCategory
+import id.walt.wallet2.mobile.proximity.ProximityHostActionResult
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthentication
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
+import id.walt.wallet2.mobile.proximity.ProximityReaderCertificatePathState
+import id.walt.wallet2.mobile.proximity.ProximityReaderRevocationState
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
+import id.walt.wallet2.mobile.proximity.ProximityRequestedElement
+import id.walt.wallet2.mobile.proximity.ProximityProfile
+import id.walt.wallet2.mobile.proximity.ProximityRemediationAction
+import id.walt.wallet2.mobile.proximity.ProximityApplicationAuthorization
+import id.walt.wallet2.mobile.proximity.ProximityApplicationAuthorizationDetail
+import id.walt.wallet2.mobile.proximity.ProximityDeviceSignedElement
+import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.wallet2.mobile.proximity.ProximityRicalState
+import id.walt.wallet2.mobile.proximity.ProximitySessionConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityState
+import id.walt.wallet2.mobile.proximity.ProximityTransportCapability
 import id.walt.walletdemo.compose.logic.ClaimGroup
 import id.walt.walletdemo.compose.logic.ClaimItem
 import id.walt.walletdemo.compose.logic.ClaimItemPath
@@ -311,7 +314,14 @@ class WalletDemoProximityTestScenarios {
         var declined = false
         var cancelled = false
         var continued = false
-        val review = proximityReview()
+        val authorization = ProximityApplicationAuthorization(
+            profileId = "example", displayTitle = "Membership",
+            details = listOf(ProximityApplicationAuthorizationDetail("level", "Level", "Gold")),
+            compatibleCredentialIds = setOf("credential-1"),
+            resultBindingDigestBase64Url = "A".repeat(43),
+            deviceSignedElements = listOf(ProximityDeviceSignedElement("credential-1", "membership", "level", "ZEdvbGQ")),
+        )
+        val review = proximityReview().copy(applicationAuthorizations = listOf(authorization))
         val element = ProximityElementReference(namespace, "portrait")
         setProximityContent {
             WalletDemoProximityScreen(
@@ -359,17 +369,26 @@ class WalletDemoProximityTestScenarios {
         onAllNodesWithText("Valid")[0].performScrollTo().assertIsDisplayed()
         onAllNodesWithText("Valid but untrusted").assertCountEquals(2)
         onNodeWithText("Whole request").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Example reader").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Document reader").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Reader authority: Shared authority").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Signing certificate 2 in this request").performScrollTo().assertIsDisplayed()
         onNodeWithText("Document: Mobile Driving Licence").performScrollTo().assertIsDisplayed()
         onAllNodesWithText("Matched authority")[0].performScrollTo().assertIsDisplayed()
         onAllNodesWithText("Good")[0].performScrollTo().assertIsDisplayed()
         onNodeWithText("A valid signature does not by itself make this reader trusted.")
             .performScrollTo()
             .assertIsDisplayed()
-        onNodeWithText("Reader intends to retain this data").performScrollTo().assertIsDisplayed()
+        onNodeWithText("The reader’s retention intent varies by field.").performScrollTo().assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.proximityCredential(0, "credential-1")).performScrollTo().assertIsDisplayed()
         onNodeWithText("Portrait").performScrollTo().assertIsDisplayed()
         onNodeWithText("Portrait available").performScrollTo().assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.proximityCredential(1, "proof-credential")).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Gold").performScrollTo().assertIsDisplayed()
+        onNodeWithText("membership / level").performScrollTo().assertIsDisplayed()
+        onAllNodesWithText("ZEdvbGQ").assertCountEquals(0)
+        onNodeWithText("Encoded value (CBOR, Base64URL)").performScrollToContent(this).assertIsDisplayed().performClick()
+        onNodeWithText("ZEdvbGQ").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Share").assertIsDisplayed()
         onNodeWithText("Cancel").assertIsDisplayed()
         onNodeWithText("Decline").assertIsDisplayed()
@@ -455,11 +474,10 @@ class WalletDemoProximityTestScenarios {
         }
 
         onNodeWithTag(WalletUiTestTags.ProximityReaderSection).assertIsDisplayed()
-        onNodeWithText("Reader identity not provided").assertIsDisplayed()
-        onNodeWithText("This request was not signed by the reader.").assertIsDisplayed()
-        onAllNodesWithTag(WalletUiTestTags.ProximityReaderDetailsToggle).assertCountEquals(0)
-        onAllNodesWithText("Unnamed reader").assertCountEquals(0)
-        onAllNodesWithText("Absent").assertCountEquals(0)
+        onNodeWithText("Reader identity unavailable").assertIsDisplayed()
+        onNodeWithText("This request was not signed by the reader.").assertDoesNotExist()
+        onNodeWithTag(WalletUiTestTags.ProximityReaderDetailsToggle).performClick()
+        onNodeWithText("This request was not signed by the reader.").performScrollTo().assertIsDisplayed()
         onNodeWithText("Driving licence").performScrollTo().assertIsDisplayed()
     }
 }
@@ -608,6 +626,7 @@ private fun proximityReview(): ProximityReview = ProximityReview(
         ),
         ProximityReaderAuthentication(
             scope = ProximityReaderAuthenticationScope.WholeRequest,
+            readerIndex = 0,
             outcome = ProximityReaderAuthenticationOutcome.Valid(ProximityReaderTrustDecision(
                 state = ProximityReaderTrustState.ValidButUntrusted,
                 certificatePath = ProximityReaderCertificatePathState.Valid,
@@ -619,12 +638,14 @@ private fun proximityReview(): ProximityReview = ProximityReview(
         ),
         ProximityReaderAuthentication(
             scope = ProximityReaderAuthenticationScope.Document(0),
+            readerIndex = 1,
             outcome = ProximityReaderAuthenticationOutcome.Valid(ProximityReaderTrustDecision(
                 state = ProximityReaderTrustState.Trusted,
                 certificatePath = ProximityReaderCertificatePathState.Valid,
                 revocation = ProximityReaderRevocationState.Good,
                 rical = ProximityRicalState.Matched,
                 displayName = "Document reader",
+                authorityName = "Shared authority",
             )),
         ),
     ),

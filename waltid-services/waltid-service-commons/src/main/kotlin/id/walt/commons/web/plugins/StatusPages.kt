@@ -25,9 +25,7 @@ fun Application.configureStatusPages() {
             val status = statusCodeForException(cause)
             val body = exceptionMap(cause, status, errorId)
             if (status.value >= 500) {
-                // Keep the throwing frames available for support without logging provider messages or payloads.
-                val diagnostic = Throwable(cause::class.jvmName).apply { stackTrace = cause.stackTrace }
-                logger.error(diagnostic) { "Unhandled exception, errorId=$errorId" }
+                logger.error(cause.diagnosticForLogging()) { "Unhandled exception, errorId=$errorId" }
             } else {
                 // A deliberate rejection (unknown session, invalid input, conflict) is not a server fault: one line
                 // with what the client was told is enough to find it by errorId, without an ERROR and stack trace.
@@ -40,7 +38,10 @@ fun Application.configureStatusPages() {
     }
 }
 
-internal fun statusCodeForException(cause: Throwable): HttpStatusCode = when (cause) {
+/** Keep the type and throwing frames, omitting messages, causes and suppressed errors that may contain request data. */
+fun Throwable.diagnosticForLogging(): Throwable = Throwable(javaClass.name).also { it.stackTrace = stackTrace }
+
+fun statusCodeForException(cause: Throwable): HttpStatusCode = when (cause) {
     // Before the type rules below: a status error may also be, e.g., an IllegalArgumentException.
     is HttpStatusError -> HttpStatusCode.fromValue(cause.status)
     is KeyAlreadyExistsException -> HttpStatusCode.Conflict

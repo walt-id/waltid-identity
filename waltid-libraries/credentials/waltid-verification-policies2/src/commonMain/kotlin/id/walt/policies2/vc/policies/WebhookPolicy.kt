@@ -5,6 +5,13 @@ import id.walt.policies2.vc.WebhookPolicyException
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
 import id.walt.webdatafetching.config.RequestConfiguration
+import id.walt.webdatafetching.utils.UrlUtils
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.contentType
+import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -32,10 +39,10 @@ data class WebhookPolicy(
         credential: DigitalCredential,
         context: PolicyExecutionContext
     ): Result<JsonElement> {
-        val responseResult = runCatching {
-            web.send<DigitalCredential, JsonElement>(
-                urlString = url,
-                req = credential,
+        val response = try {
+            web.fetch<JsonElement>(
+                url = UrlUtils.parseUrl(url),
+                useCache = false,
                 customRequestConfig = RequestConfiguration(
                     auth = when {
                         basicAuthUsername != null && basicAuthPassword != null -> RequestConfiguration.HttpAuthConfiguration.BasicAuth(
@@ -47,11 +54,18 @@ data class WebhookPolicy(
                         else -> null
                     }
                 )
-            )
-        }
-
-        val response = responseResult.getOrElse { ex ->
-            return Result.failure(IllegalArgumentException("Could not contact webhook URL: $url", ex))
+            ) {
+                method = web.dataFetcherConfiguration.request?.method?.ktorHttpMethod ?: HttpMethod.Post
+                contentType(ContentType.Application.Json)
+                context.getService<String>(PolicyServiceKey.VERIFICATION_SESSION_ID)?.let {
+                    headers["X-Verification-Session-Id"] = it.encodeURLParameter()
+                }
+                setBody(credential)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: Exception) {
+            return Result.failure(IllegalArgumentException("Could not obtain a JSON response from the policy webhook", cause))
         }
 
         return if (response.success) Result.success(response.body)

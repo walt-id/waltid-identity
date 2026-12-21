@@ -46,6 +46,7 @@ object CredentialDisplayNormalizer {
                 credentialDisplay = credentialDisplay,
             )
         val displayData = parsed
+        val isEudiPid = displayData["vct"] == JsonPrimitive("urn:eudi:pid:1")
         val multipleNamespaces = summary.format == MdocFormat && displayData.values.count { it is JsonObject } > 1
 
         val groupedItems = displayData.entries
@@ -63,6 +64,8 @@ object CredentialDisplayNormalizer {
                             children.map { child -> CredentialDisplayVocabulary.groupKind(
                                 ClaimPath(itemPath = child.path, components = child.pathComponents), summary.format)
                             }.minByOrNull { it.order } ?: CredentialDisplayVocabulary.groupKind(row.path, summary.format)
+                        } else if (isEudiPid && key == "address") {
+                            ClaimGroupKind.Address
                         } else CredentialDisplayVocabulary.groupKind(row.path, summary.format)
                         group to row
                     }
@@ -158,7 +161,7 @@ object CredentialDisplayNormalizer {
                 }
             }
 
-            ClaimGroup(id = "transaction:$index", title = title, items = claimItems, transactionType = item.type)
+            ClaimGroup(id = "transaction:$index", title = title, items = claimItems, transactionType = item.type, authorizer = item.authorizer)
         }
     }
 
