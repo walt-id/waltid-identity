@@ -996,13 +996,15 @@ class WalletDigitalCredentialPresentationTest {
             })
         }
         val keys = listOf(other, provider.key)
-        suspend fun fixture(profile: TransactionDataProfile, authorized: Boolean = true) = walletFixtureWithKeys(
+        suspend fun fixture(profile: TransactionDataProfile, authorized: Boolean = true, lazy: Boolean = false) = walletFixtureWithKeys(
             keys, arrayOf(
                 mdocCredential("ordinary", holderKey = other, docType = "org.example.companion"),
                 mdocCredential("card", holderKey = provider.key,
                     keyAuthorizations = if (authorized) KeyAuthorization(namespaces = listOf(payment.type)) else null),
             ),
-            transactionDataProfiles = listOf(profile), paymentProvider = provider,
+            transactionDataProfiles = if (lazy) emptyList() else listOf(profile),
+            transactionDataProfilesLoader = if (lazy) ({ listOf(profile) }) else null,
+            paymentProvider = provider,
         )
         suspend fun Fixture.review(items: List<String> = listOf(transaction)): DigitalCredentialReview {
             fun query(id: String, type: String) = """{"id":"$id","format":"mso_mdoc","meta":{"doctype_value":"$type"},"claims":[{"path":["$MDOC_NAMESPACE","given_name"]}]}"""
@@ -1017,6 +1019,12 @@ class WalletDigitalCredentialPresentationTest {
         }
 
         assertFailsWith<PaymentConsentException> { fixture(TransactionDataProfile.payment()).review() }
+        for (allowMdoc in listOf(false, true)) {
+            val lazy = fixture(TransactionDataProfile.payment(allowMdoc = allowMdoc), lazy = true)
+            lazy.review(emptyList())
+            if (allowMdoc) assertTrue(lazy.review().transactions.single().isMdocPayment)
+            else assertFailsWith<PaymentConsentException> { lazy.review() }
+        }
         val missingGrant = fixture(payment, authorized = false)
         assertFailsWith<IllegalArgumentException> { missingGrant.wallet.submitDigitalCredentialPresentation(missingGrant.review()) }
         assertEquals(0, provider.inspections)
