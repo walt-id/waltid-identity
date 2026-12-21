@@ -8,18 +8,7 @@ import {
 } from "../../utils/offerRouting";
 import { enterpriseAuthorization } from "../utils/enterpriseSession";
 
-async function fetchJson(url: string, authorization?: string): Promise<unknown> {
-  const headers: Record<string, string> = { accept: "application/json" };
-  if (authorization) headers.authorization = authorization;
-  const response = await fetch(url, { headers });
-  if (!response.ok) {
-    throw createError({
-      statusCode: response.status,
-      statusMessage: `Issuer metadata request failed (${response.status})`,
-    });
-  }
-  return response.json();
-}
+import { fetchIssuerJson } from "../utils/issuerMetadata";
 
 export default defineEventHandler(async (event) => {
   const walletId = getQuery(event).walletId;
@@ -34,8 +23,8 @@ export default defineEventHandler(async (event) => {
   const wallet = getWallet(walletId);
   if (wallet.issuer === "community") {
     const [credentialIssuerMetadata, profiles] = await Promise.all([
-      fetchJson(communityMetadataUrl()),
-      fetchJson(communityProfilesUrl()).catch(() => []),
+      fetchIssuerJson(communityMetadataUrl()),
+      fetchIssuerJson(communityProfilesUrl()).catch(() => []),
     ]);
     const publicProfiles = (Array.isArray(profiles) ? profiles : []).flatMap((profile) => {
       if (!profile || typeof profile !== "object") return [];
@@ -70,10 +59,10 @@ export default defineEventHandler(async (event) => {
 
   const url = enterpriseMetadataUrl(issuerTarget);
   try {
-    const credentialIssuerMetadata = await fetchJson(url);
+    const credentialIssuerMetadata = await fetchIssuerJson(url);
     return { walletId, issuerKind: "enterprise", credentialIssuerMetadata, profiles: [] };
   } catch {
-    const credentialIssuerMetadata = await fetchJson(url, await enterpriseAuthorization());
+    const credentialIssuerMetadata = await fetchIssuerJson(url, await enterpriseAuthorization());
     return { walletId, issuerKind: "enterprise", credentialIssuerMetadata, profiles: [] };
   }
 });
