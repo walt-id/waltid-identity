@@ -91,6 +91,8 @@ jobs:
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN }}
+          ref: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.base_ref || github.head_ref || github.ref_name }}
+          identity-sha: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.event.pull_request.head.sha || '' }}
           resolved-refs: ${{ inputs.checkout-refs }}
 
       - name: Verify CI klogging config
@@ -323,6 +325,8 @@ jobs:
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN }}
+          ref: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.base_ref || github.head_ref || github.ref_name }}
+          identity-sha: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.event.pull_request.head.sha || '' }}
           resolved-refs: ${{ inputs.checkout-refs }}
 
       - name: Verify CI klogging config
@@ -675,6 +679,8 @@ jobs:
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN }}
+          ref: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.base_ref || github.head_ref || github.ref_name }}
+          identity-sha: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.event.pull_request.head.sha || '' }}
           resolved-refs: ${{ inputs.checkout-refs }}
 
       - name: Verify CI klogging config
@@ -1036,6 +1042,8 @@ jobs:
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN }}
+          ref: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.base_ref || github.head_ref || github.ref_name }}
+          identity-sha: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.event.pull_request.head.sha || '' }}
           resolved-refs: ${{ inputs.checkout-refs }}
 
       # Named downloads keep a single surviving proof in its own directory.
@@ -1101,6 +1109,8 @@ jobs:
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN }}
+          ref: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.base_ref || github.head_ref || github.ref_name }}
+          identity-sha: ${{ github.repository == 'walt-id/waltid-identity' && github.base_ref == 'release/v1.3.x' && github.event.pull_request.head.sha || '' }}
           resolved-refs: ${{ inputs.checkout-refs }}
 
       - name: Configure gradle
