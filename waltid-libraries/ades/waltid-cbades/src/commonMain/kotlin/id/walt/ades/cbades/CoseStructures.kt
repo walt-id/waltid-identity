@@ -180,11 +180,16 @@ sealed class CoseMessage {
 
 /** RFC 9052 Sig_structure and RFC 9338 Countersign_structure builders. */
 object CoseStructures {
+    // RFC 9052 sections 3 and 4.4: both empty-map encodings use h'' in Sig_structure.
+    // Nonempty protected maps retain their exact wire bytes.
+    private fun ByteArray.signatureProtected(): ByteArray =
+        if (isNotEmpty() && Cbor.decode(this).asMap?.entries?.isEmpty() == true) ByteArray(0) else this
+
     fun sign1ToBeSigned(protected: ByteArray, externalAad: ByteArray, payload: ByteArray): ByteArray =
-        Cbor.encode(CborItem.Array(listOf("Signature1".cbor(), protected.cbor(), externalAad.cbor(), payload.cbor())))
+        Cbor.encode(CborItem.Array(listOf("Signature1".cbor(), protected.signatureProtected().cbor(), externalAad.cbor(), payload.cbor())))
 
     fun signToBeSigned(bodyProtected: ByteArray, signProtected: ByteArray, externalAad: ByteArray, payload: ByteArray): ByteArray =
-        Cbor.encode(CborItem.Array(listOf("Signature".cbor(), bodyProtected.cbor(), signProtected.cbor(), externalAad.cbor(), payload.cbor())))
+        Cbor.encode(CborItem.Array(listOf("Signature".cbor(), bodyProtected.signatureProtected().cbor(), signProtected.signatureProtected().cbor(), externalAad.cbor(), payload.cbor())))
 
     /**
      * Countersign_structure over a target whose bstr fields are [targetFields] (in structure order):
