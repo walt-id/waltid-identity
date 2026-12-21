@@ -68,12 +68,6 @@ import kotlinx.serialization.cbor.*
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.*
 
-import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
-import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
-import id.walt.policies2.vc.policies.ETSITrustListPolicy
-import id.walt.policies2.vc.policies.PolicyExecutionContext
-import id.walt.policies2.vc.policies.PolicyServiceKey
-import id.walt.policies2.vc.policies.TrustRegistryServiceResolver
 
 class Verifier2SessionCredentialPolicyValidationTest {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
