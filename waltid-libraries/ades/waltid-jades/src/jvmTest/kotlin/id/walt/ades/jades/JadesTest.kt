@@ -20,6 +20,7 @@ import id.walt.ades.validation.ValidationDataCollector
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -39,6 +40,17 @@ class JadesTest {
     private val payload = """{"hello":"JAdES","n":42}""".encodeToByteArray()
     private val tsa = Rfc3161TimestampClient(pki.tsaUrl, pki.transport)
     private val collector = ValidationDataCollector(pki.transport, listOf(pki.root.certificate))
+
+    @Test
+    fun longTermSigningRequiresCompleteRevocationEvidence() = runTest {
+        val incomplete = JadesSigner(pki.credentials(), tsa, ValidationDataCollector(null, listOf(pki.root.certificate)))
+        for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+            val failure = assertFailsWith<IllegalStateException> {
+                incomplete.sign(payload, JadesSignatureParameters(level = level))
+            }
+            assertTrue(failure.message.orEmpty().startsWith("Incomplete validation data:"))
+        }
+    }
 
     private val online = AdesValidationPolicy(trustAnchors = listOf(pki.root.certificate), transport = pki.transport)
     private val offline = AdesValidationPolicy(trustAnchors = listOf(pki.root.certificate))
