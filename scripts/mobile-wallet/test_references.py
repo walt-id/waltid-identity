@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 import unittest
@@ -24,7 +25,15 @@ class ReferenceTest(unittest.TestCase):
                                 '"links":["https://ios-sdk.docs.walt.id/documentation/walletsdk/",'
                                 '"https://ios-sdk.docs.walt.id/1.4.0-alpha01/documentation/walletsdk/",'
                                 '"https://docs.walt.id/community-stack/mobile-wallet/"]}')
+            provider = swift / "data/documentation/provider.json"
+            provider.write_text(
+                r'{"references":{"https://ios-sdk.docs.walt.id/documentation/walletsdkkeychainrecovery/":{'
+                r'"identifier":"https:\/\/ios-sdk.docs.walt.id\/documentation\/walletsdkkeychainrecovery\/",'
+                r'"url":"https:\/\/ios-sdk.docs.walt.id\/documentation\/walletsdkkeychainrecovery\/"}}}')
             prepare(root, version)
+            keychain = "https://ios-sdk.docs.walt.id/1.4.0-alpha02/documentation/walletsdkkeychainrecovery/"
+            self.assertEqual(json.loads(provider.read_text())["references"],
+                             {keychain: {"identifier": keychain, "url": keychain}})
             self.assertEqual(kotlin.read_text(), "https://sdk.docs.walt.id/1.4.0-alpha02/wallet-mobile/wallet.html#open")
             self.assertEqual(page.read_text(), '{"metadata":{"platforms":[{"name":"iOS","introducedAt":"18.5"}]},'
                              '"links":["https://ios-sdk.docs.walt.id/1.4.0-alpha02/documentation/walletsdk/",'
