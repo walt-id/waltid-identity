@@ -64,9 +64,21 @@ class CbAdesValidator(
             val id = if (message is CoseMessage.Sign) "signer-${i + 1}" else "signature"
             val payload = resolvePayload(message.payload, layer.signerProtected, detachedPayload)
             val evidence = evidenceFor(id, layer, message, payload)
-            listOf(engine.validate(evidence)) + counterSignatureResults(id, layer.headers, message, layer, payload)
+            listOf(validateEvidence(evidence, layer.headers)) + counterSignatureResults(id, layer.headers, message, layer, payload)
         }
         return DocumentValidationResult("CB-AdES", results, docChecks)
+    }
+
+    private suspend fun validateEvidence(evidence: SignatureEvidence, headers: CoseHeaders): SignatureValidationResult {
+        val result = engine.validate(evidence)
+        val level = when {
+            !result.isValid || evidence.level == null -> null
+            result.timestamps.none { it.type == TimestampType.SIGNATURE && it.passed } -> AdesLevel.B_B
+            evidence.level == AdesLevel.B_LTA && result.timestamps.any { it.type == TimestampType.ARCHIVE && it.passed } -> AdesLevel.B_LTA
+            headers.uHeaders.any { it.label == CbAdesLabels.VAL_DATA } -> AdesLevel.B_LT
+            else -> AdesLevel.B_T
+        }
+        return result.copy(level = level, structuralLevel = evidence.level)
     }
 
     private class ResolvedPayload(val forSignature: ByteArray?, val forTimestamps: ByteArray?, val found: Boolean, val hashFailure: Boolean, val notes: List<ValidationCheck>)
@@ -245,7 +257,7 @@ class CbAdesValidator(
                 val valid = cert != null && alg != null && AdesCrypto.verify(cert, alg, tbs, cs.signature)
                 checks += ValidationCheck("info:countersignature-context", CheckStatus.INFO,
                     "Countersign_structure context ${CoseStructures.counterSignatureContext(targetFields)}", "RFC 9338 3.3")
-                out += engine.validate(
+                out += validateEvidence(
                     SignatureEvidence(
                         id, checks, cert, alg, valid,
                         signatureConstraintsError = cert?.let { checkAttributeHolders(cs.headers.protectedMap, it, checks) },
@@ -256,6 +268,7 @@ class CbAdesValidator(
                         },
                         level = detectLevel(cs.headers, mutableListOf()),
                     ),
+                    cs.headers,
                 )
                 out += counterSignatureResults(id, cs.headers, message, layer, payload, listOf(cs.headers.protectedBytes, cs.signature))
             }
@@ -437,7 +450,7 @@ class CbAdesValidator(
         val firstArc = labels.indexOf(CbAdesLabels.ARC_TST)
         val lastSig = labels.lastIndexOf(CbAdesLabels.SIG_TST)
         if (firstArc >= 0 && lastSig > firstArc) checks += ValidationCheck("format:order", CheckStatus.WARNING, "sigTst placed after arcTst in uHeaders", "TS 119 152-1 5.3.1")
-        checks += ValidationCheck("info:level", CheckStatus.INFO, "CB-AdES-${level.code}", "TS 119 152-1 6")
+        checks += ValidationCheck("info:level", CheckStatus.INFO, "container profile CB-AdES-${level.code}", "TS 119 152-1 6")
         return level
     }
 }

@@ -139,7 +139,9 @@ class CbAdesTest {
     fun allLevelsAndUHeadersOrder() = runTest {
         for (level in AdesLevel.entries) {
             val msg = signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = level))
-            validator.validate(msg.encode()).assertPassed(level)
+            val result = validator.validate(msg.encode())
+            result.assertPassed(level)
+            assertEquals(level, result.signatures.single().structuralLevel)
             val labels = msg.headers.uHeaders.map { it.label }
             val expected = when (level) {
                 AdesLevel.B_B -> emptyList()
@@ -265,8 +267,26 @@ class CbAdesTest {
         val brokenTs = good.withHeaders(good.headers.withUHeaders(listOf(UHeaderElement.of(CbAdesLabels.SIG_TST, CbAdesComponents.tstContainer(listOf(otherTs))))))
         val brokenResult = validator.validate(brokenTs.encode())
         assertTrue(brokenResult.signatures.single().timestamps.none { it.passed }, brokenResult.describe())
+        brokenResult.assertPassed(AdesLevel.B_B)
+        assertEquals(AdesLevel.B_T, brokenResult.signatures.single().structuralLevel)
         val strict = CbAdesValidator(AdesValidationPolicy(listOf(pki.root.certificate), transport = pki.transport, strictTimestamps = true)).validate(brokenTs.encode())
         assertEquals(SubIndication.HASH_FAILURE, strict.subIndication, strict.describe())
+        assertEquals(null, strict.signatures.single().level)
+        assertEquals(AdesLevel.B_T, strict.signatures.single().structuralLevel)
+    }
+
+    @Test
+    fun failedArchiveTimestampRetainsOnlyTheValidatedLowerLevel() = runTest {
+        val message = signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = AdesLevel.B_LTA))
+        val wrong = Rfc3161TimestampClient(pki.tsa2Url, pki.transport).timestamp(
+            AdesDigestAlgorithm.SHA256, AdesDigestAlgorithm.SHA256.digest("other".encodeToByteArray()))
+        val broken = message.withHeaders(message.headers.withUHeaders(message.headers.uHeaders.map {
+            if (it.label == CbAdesLabels.ARC_TST) UHeaderElement.of(CbAdesLabels.ARC_TST, CbAdesComponents.tstContainer(listOf(wrong))) else it
+        }))
+        val result = validator.validate(broken.encode())
+        result.assertPassed(AdesLevel.B_LT)
+        assertEquals(AdesLevel.B_LTA, result.signatures.single().structuralLevel)
+        assertTrue(result.signatures.single().timestamps.any { it.subIndication == SubIndication.HASH_FAILURE })
     }
 
     @Test
@@ -276,6 +296,8 @@ class CbAdesTest {
         val basic = validator.validate(message.encode())
         assertEquals(Indication.TOTAL_PASSED, basic.indication, basic.describe())
         assertTrue(basic.signatures.single().timestamps.none { it.passed })
+        assertEquals(AdesLevel.B_B, basic.signatures.single().level)
+        assertEquals(AdesLevel.B_T, basic.signatures.single().structuralLevel)
         val strict = CbAdesValidator(AdesValidationPolicy(listOf(pki.root.certificate), transport = pki.transport, strictTimestamps = true))
             .validate(message.encode())
         assertEquals(Indication.TOTAL_FAILED, strict.indication, strict.describe())

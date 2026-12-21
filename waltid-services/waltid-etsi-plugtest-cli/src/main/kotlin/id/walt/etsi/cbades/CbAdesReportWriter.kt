@@ -30,6 +30,7 @@ object CbAdesReportWriter {
                     """  <SIGNATURE id="${esc(s.signatureId)}" indication="${s.indication}"""" +
                         (s.subIndication?.let { """ subIndication="${it.name}"""" } ?: "") +
                         (s.level?.let { """ level="CB-AdES-${it.code}"""" } ?: "") +
+                        (s.structuralLevel?.takeIf { it != s.level }?.let { """ structuralLevel="CB-AdES-${it.code}"""" } ?: "") +
                         (s.claimedSigningTime?.let { """ claimedSigningTime="$it"""" } ?: "") +
                         """ bestSignatureTime="${s.bestSignatureTime}">""",
                 )

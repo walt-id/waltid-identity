@@ -77,7 +77,7 @@ data class SignatureValidationResult(
     val level: AdesLevel?,
     val timestamps: List<TimestampValidationResult>,
     val checks: List<ValidationCheck>,
-    /** Profile indicated by the container. PAdES [level] additionally requires successful signature and time validation. */
+    /** Profile indicated by the container. PAdES/CB-AdES [level] additionally requires successful signature and time validation. */
     val structuralLevel: AdesLevel? = level,
 ) {
     val isValid: Boolean get() = indication == Indication.TOTAL_PASSED

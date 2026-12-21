@@ -58,6 +58,11 @@ class CbAdesFollowupTest {
                 assertEquals("VALID", root("good").tagName)
                 assertEquals(if (strict) "INVALID" else "VALID", root("broken").tagName)
                 assertTrue(root("broken").textContent.contains("HASH_FAILURE"))
+                val goodSignature = root("good").getElementsByTagName("SIGNATURE").item(0).attributes
+                assertEquals("CB-AdES-B-T", goodSignature.getNamedItem("level").nodeValue)
+                val brokenSignature = root("broken").getElementsByTagName("SIGNATURE").item(0).attributes
+                assertEquals("CB-AdES-B-T", brokenSignature.getNamedItem("structuralLevel").nodeValue)
+                assertEquals(if (strict) null else "CB-AdES-B-B", brokenSignature.getNamedItem("level")?.nodeValue)
             }
             // Offline validation is driven by the same explicit anchors/CRLs as the command.
             assertEquals(Indication.TOTAL_PASSED, CbAdesValidator(AdesValidationPolicy(anchors, additionalValidationData = extra)).validate(good.encode()).indication)
