@@ -1237,7 +1237,7 @@ object WalletPresentationHandler {
                     selected.matches
                 },
                 runPolicies = request.runPolicies,
-                transactionDataTypeRegistry = ready.transactionDataRegistry,
+                transactionDataTypeRegistry = transactionDataTypeRegistry,
                 scaAuthorizer = scaAuthorizer,
             )
 
@@ -1514,7 +1514,7 @@ object WalletPresentationHandler {
                 holderDid = holders.did,
                 request = resolvedRequest,
                 selectCredentialsForQuery = selectCredentialsForQuery,
-                transactionDataTypeRegistry = previewedRequest.transactionDataRegistry,
+                transactionDataTypeRegistry = transactionDataTypeRegistry,
                 scaAuthorizer = scaAuthorizer?.let { authorizer ->
                     authorizer.forKey(holderKey)
                 },
