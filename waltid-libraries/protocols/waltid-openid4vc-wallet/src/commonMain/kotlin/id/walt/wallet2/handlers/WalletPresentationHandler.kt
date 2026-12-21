@@ -899,11 +899,21 @@ object WalletPresentationHandler {
             holderKeyEligibility.firstBindingFailure()?.let { throw it }
         }
         if (credentialOptions.isEmpty() || !requirementsSatisfied) {
+            // Request validation checks for any common format. Each required combination
+            // must also have a supported alternative before we can diagnose a missing card.
+            val supportedQueryIds = query.credentials.mapNotNullTo(mutableSetOf()) { item ->
+                val format = WalletPresentationFormatRegistry.resolve(item.format.id.first()) ?: return@mapNotNullTo null
+                item.id.takeIf {
+                    WalletPresentationFormatRegistry.supportsFormat(
+                        format, resolvedRequest.effectiveClientMetadata?.vpFormatsSupported, formatCapabilities,
+                    )
+                }
+            }
             // A restricted picker, skipped record, key failure or format filter makes a missing
             // option ambiguous. Only a complete, unrestricted discovery can establish no match.
             if (request.eligibleCredentialIds == null && pickerCoversDisclosure == null &&
                 storedById.size == storedCredentials.size && holderKeyEligibility.completeDiscovery &&
-                offeredQueryIds == matched.keys &&
+                offeredQueryIds == matched.keys && credentialRequirements.satisfiedBy(supportedQueryIds) &&
                 PresentationRequestValidator.validateCredentialAvailability(query, offeredQueryIds) != null
             ) {
                 return PreviewDcApiPresentationOutcome.HolderInteractionRequired

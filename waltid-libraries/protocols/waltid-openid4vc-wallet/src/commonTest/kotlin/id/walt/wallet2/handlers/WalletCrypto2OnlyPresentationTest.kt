@@ -15,10 +15,12 @@ import id.walt.crypto2.keys.KeySpec
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.CredentialSetQuery
 import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.MsoMdocMeta
 import id.walt.dcql.models.meta.NoMeta
 import id.walt.did.dids.DidService
 import id.walt.errors.ClientStateConflictException
@@ -130,6 +132,28 @@ class WalletCrypto2OnlyPresentationTest {
         }
         assertFailsWith<IllegalStateException> { preview(required, wallet.copy(credentialStores = listOf(broken))) }
     }
+
+    @Test
+    fun dcApiChecksFormatSupportForTheUnmatchedRequiredQuery() = runTest { withContext(Dispatchers.Default) {
+        add("active", "jwk")
+        val present = requireNotNull(request.dcqlQuery).credentials.single()
+        suspend fun preview(vararg queries: CredentialQuery): PreviewDcApiPresentationOutcome {
+            val dc = AuthorizationRequest(
+                nonce = "nonce", responseType = OpenID4VPResponseType.VP_TOKEN,
+                responseMode = OpenID4VPResponseMode.DC_API, dcqlQuery = DcqlQuery(queries.toList()),
+                clientMetadata = ClientMetadata(vpFormatsSupported = mapOf("jwt_vc_json" to buildJsonObject {})),
+            )
+            val input = PreviewDcApiPresentationRequest(
+                "openid4vp-v1-unsigned", Json.encodeToJsonElement(dc).jsonObject, "https://verifier.example",
+            )
+            return WalletPresentationHandler.previewDcApiPresentationOutcome(wallet, input, transactionDataTypeRegistry = registry)
+        }
+        assertIs<PreviewDcApiPresentationOutcome.Ready>(preview(present))
+        val missing = present.copy(id = "second", claims = listOf(ClaimsQuery(pathStrings = listOf("missing_claim"))))
+        assertEquals(PreviewDcApiPresentationOutcome.HolderInteractionRequired, preview(present, missing))
+        val unsupported = CredentialQuery("second", CredentialFormat.MSO_MDOC, meta = MsoMdocMeta("org.iso.18013.5.1.mDL"))
+        assertFailsWith<IllegalArgumentException> { preview(present, unsupported) }
+    } }
 
     private suspend fun add(id: String, method: String, bound: Boolean = true): Pair<Key, String> {
         DidService.minimalInit()
