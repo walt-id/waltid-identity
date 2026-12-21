@@ -645,10 +645,14 @@ object WalletPresentFunctionality2 {
         requestUriPostWalletMetadata = requestUriPostWalletMetadata,
     ).authorizationRequest
 
+    class MissingNonceException : IllegalArgumentException("Authorization Request nonce is required")
+
+    class InvalidTransactionDataException(message: String) : IllegalArgumentException(message)
+
     private fun validateAuthorizationRequest(resolved: ResolvedAuthorizationRequest) {
         val request = resolved.authorizationRequest
         require(!request.clientId.isNullOrBlank()) { "Authorization Request client_id is required" }
-        require(!request.nonce.isNullOrBlank()) { "Authorization Request nonce is required" }
+        if (request.nonce.isNullOrBlank()) throw MissingNonceException()
         require(request.dcqlQuery != null) {
             if (request.scope != null) {
                 "Scope-based DCQL is not configured for this wallet"
@@ -1438,7 +1442,7 @@ object WalletPresentFunctionality2 {
             // Cancelling matches how the other pre-consent request checks behave (they throw), and 5.1
             // is still satisfied because no Credential is presented.
             if (validation.error.code == OID4VPErrorCode.INVALID_TRANSACTION_DATA) {
-                throw IllegalArgumentException(validation.error.message)
+                throw InvalidTransactionDataException(validation.error.message)
             }
             return walletRejectHandling(resolvedRequest.requestWithEffectiveMetadata, validation.error.code)
         }
