@@ -57,6 +57,8 @@ data class TestLogEntry(
     /** Suite verdict recorded by AbstractTestModule on its FINISHED entry. */
     @SerialName("testmodule_result")
     val testModuleResult: String? = null,
+    /** The encrypted form field recorded by ExtractAuthorizationEndpointResponseFromFormBody. */
+    val response: JsonElement? = null,
 ) {
     /** An image placeholder that is still waiting to be filled. */
     val isPendingUpload: Boolean get() = upload != null && img == null && !imageNoLongerRequired

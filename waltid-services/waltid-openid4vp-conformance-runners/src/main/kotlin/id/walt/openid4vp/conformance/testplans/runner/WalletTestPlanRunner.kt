@@ -344,7 +344,8 @@ class WalletTestPlanRunner(
             // Read the actual response fields observed at the suite endpoint before classifying it.
             if (observedWalletStatus == "DELIVERED" || localRejection) {
                 val response = try {
-                    conformance.getTestLog(testId).observedWalletResponse(testId, dcApiResponse)
+                    val expectedError = if (attempts != null && !localRejection) expectedEncryptedError(moduleId) else null
+                    conformance.getTestLog(testId).observedWalletResponse(testId, dcApiResponse, expectedError)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -425,6 +426,19 @@ class WalletTestPlanRunner(
 
     private fun expectedWalletStatus(moduleId: String): String =
         WalletModuleApplicability.expectedWalletStatus(moduleId, testPlan.expectRejection)
+
+    // These HAIP fixtures provide usable encryption keys. Wallet2 encrypts its refusal or stops locally.
+    private fun expectedEncryptedError(moduleId: String): OID4VPErrorCode? {
+        if (!testPlan.isHAIP || testPlan.axisValues["response_mode"] != "direct_post.jwt") return null
+        return when (moduleId) {
+            "oid4vp-1final-wallet-negative-test-required-non-matching-credential",
+            "oid4vp-1final-wallet-negative-test-claim-not-in-credential" -> OID4VPErrorCode.ACCESS_DENIED
+            "oid4vp-1final-wallet-negative-test-missing-nonce",
+            "oid4vp-1final-wallet-negative-test-redirect-uri-with-direct-post" -> OID4VPErrorCode.INVALID_REQUEST
+            "oid4vp-1final-wallet-negative-test-unknown-transaction-data-type" -> OID4VPErrorCode.INVALID_TRANSACTION_DATA
+            else -> null
+        }
+    }
 
     /** Relay suite data to the real SDK; emulate only the browser/platform transport boundary. */
     internal suspend fun deliverDcApiRequest(
@@ -561,7 +575,7 @@ class WalletTestPlanRunner(
 private enum class WalletResponse { PRESENTED, REJECTED, NONE }
 
 private fun List<TestLogEntry>.observedWalletResponse(
-    testId: String, dcApi: DcApiCredentialResponse?,
+    testId: String, dcApi: DcApiCredentialResponse?, expectedError: OID4VPErrorCode?,
 ): WalletResponse? {
     if (isEmpty() || any { it.testId != testId }) return null
     val successes = filter { it.result == "SUCCESS" }
@@ -577,6 +591,20 @@ private fun List<TestLogEntry>.observedWalletResponse(
         val claims = decrypted.claims as? JsonObject ?: return null
         val token = claims["vp_token"] as? JsonObject ?: return null
         return WalletResponse.PRESENTED.takeIf { token.isNotEmpty() && "error" !in claims }
+    }
+    if (expectedError != null) {
+        val form = successes.singleOrNull {
+            it.src?.substringAfterLast('.') == "ExtractAuthorizationEndpointResponseFromFormBody"
+        } ?: return null
+        val response = form.response as? JsonPrimitive ?: return null
+        val decrypted = successes.singleOrNull { it.src?.substringAfterLast('.') == "DecryptResponse" } ?: return null
+        val claims = decrypted.claims as? JsonObject ?: return null
+        return WalletResponse.REJECTED.takeIf {
+            response.isString && response.content.isNotBlank() && response == decrypted.value &&
+                form.error == null && form.vpToken == null &&
+                successes.none { it.src?.substringAfterLast('.') == "ExtractAuthorizationEndpointResponse" } &&
+                claims["error"] == JsonPrimitive(expectedError.code) && "vp_token" !in claims
+        }
     }
     val responses = successes.mapNotNull { entry ->
         when (entry.src?.substringAfterLast('.')) {
