@@ -8,6 +8,7 @@ import id.walt.verifier.openid.transactiondata.DecodedTransactionData
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
+import kotlinx.coroutines.CancellationException
 
 /**
  * Reason a wallet could not process a presentation request. Check whether the response channel
@@ -147,13 +148,15 @@ object PresentationRequestValidator {
             }
         }
 
-        val transactionData = runCatching {
+        val transactionData = try {
             validateRequestTransactionData(
                 transactionData = request.transactionData,
                 typeRegistry = transactionDataTypeRegistry,
                 credentialQueriesById = query.credentials.associateBy { it.id },
             )
-        }.getOrElse { error ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             return invalid(
                 WalletPresentFunctionality2.OID4VPErrorCode.INVALID_TRANSACTION_DATA,
                 error.message ?: "Invalid transaction_data",
