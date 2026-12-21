@@ -20,6 +20,7 @@ import id.walt.ades.validation.AdesLevel
 import id.walt.ades.validation.AdesValidationPolicy
 import id.walt.ades.validation.Indication
 import id.walt.ades.validation.SubIndication
+import id.walt.ades.validation.ValidationData
 import kotlinx.coroutines.test.runTest
 import org.bouncycastle.asn1.x509.BasicConstraints
 import org.bouncycastle.asn1.x509.Extension
@@ -34,6 +35,29 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertTrue
 
 class CbAdesFollowupTest {
+    @Test
+    fun xmlReportSeparatesExternalValidationFromTheEmbeddedLevel() = runTest {
+        val dir = Files.createTempDirectory("cbades-level-report").toFile()
+        try {
+            val pki = LocalPlugtestPki(File(dir, "pki"), "TEST")
+            val (anchors, extra) = loadTrust(listOf(File(dir, "pki/trust")))
+            val basic = CbAdesSigner(CbAdesSigningContext(timestampSource = pki.timestampSource))
+                .signSign1("payload".encodeToByteArray(), pki.credentials(pki.signer, "test"),
+                    CbAdesSignatureParameters(level = AdesLevel.B_T))
+            val partial = basic.withHeaders(basic.headers.appendUHeader(UHeaderElement.of(CbAdesLabels.VAL_DATA,
+                CbAdesComponents.valData(ValidationData(certificates = anchors))!!)))
+            val result = CbAdesValidator(AdesValidationPolicy(anchors, additionalValidationData = extra)).validate(partial.encode())
+            assertEquals(Indication.TOTAL_PASSED, result.indication)
+            val xml = CbAdesReportWriter.write("external-evidence", result, "TEST", "walt.id")
+            val signature = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(xml.byteInputStream()).documentElement.getElementsByTagName("SIGNATURE").item(0).attributes
+            assertEquals("CB-AdES-B-T", signature.getNamedItem("level").nodeValue)
+            assertEquals("CB-AdES-B-LT", signature.getNamedItem("structuralLevel").nodeValue)
+        } finally {
+            dir.walkBottomUp().forEach { Files.delete(it.toPath()) }
+        }
+    }
+
     @Test
     fun verifyCommandWiresStrictTimestampsAndAllowsExplicitBasicValidation() = runTest {
         val dir = Files.createTempDirectory("cbades-verify-test").toFile()
