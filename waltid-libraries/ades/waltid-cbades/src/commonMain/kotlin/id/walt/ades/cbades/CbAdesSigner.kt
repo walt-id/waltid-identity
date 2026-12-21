@@ -71,7 +71,7 @@ class CbAdesSigningContext(
     val archiveTimestampSource: TimestampSource? = null,
     val transport: AdesTransport? = null,
     val trustAnchors: List<X509Certificate> = emptyList(),
-    val documentResolver: DocumentResolver? = transport?.let(DocumentResolver::http),
+    val documentResolver: DocumentResolver? = null,
     val timestampDigest: AdesDigestAlgorithm = AdesDigestAlgorithm.SHA256,
     val externalAad: ByteArray = ByteArray(0),
     val arcTstImprintMode: ArcTstImprintMode = ArcTstImprintMode.BSTR_WRAPPED,
@@ -82,6 +82,12 @@ class CbAdesSigningContext(
 /** Creates CB-AdES signatures (ETSI TS 119 152-1) on COSE_Sign1 / COSE_Sign and augments them. */
 class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningContext()) {
 
+    /** One snapshot per operation; a later augmentation resolves documents afresh. */
+    private fun operationDocuments(): DocumentResolver? = context.documentResolver?.let { resolver ->
+        val documents = mutableMapOf<String, ByteArray>()
+        DocumentResolver { uri -> documents[uri] ?: resolver.resolve(uri).also { documents[uri] = it } }
+    }
+
     /** COSE_Sign1 CB-AdES signature. [payload] is null for detached signatures (sigD or out-of-band payload [detachedPayload]). */
     suspend fun signSign1(
         payload: ByteArray?,
@@ -90,13 +96,14 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         tagged: Boolean = false,
         detachedPayload: ByteArray? = null,
     ): CoseMessage.Sign1 {
-        val signedPayload = signingPayload(payload, detachedPayload, parameters)
-        val (protectedMap, unsigned) = buildHeaders(credentials, parameters, signedPayload.forTimestamps)
+        val documents = operationDocuments()
+        val signedPayload = signingPayload(payload, detachedPayload, parameters, documents)
+        val (protectedMap, unsigned) = buildHeaders(credentials, parameters, signedPayload.forTimestamps, documents)
         val protectedBytes = Cbor.encode(protectedMap)
         val tbs = CoseStructures.sign1ToBeSigned(protectedBytes, context.externalAad, signedPayload.forSignature)
         val signature = credentials.sign(tbs)
         var message: CoseMessage = CoseMessage.Sign1(CoseHeaders(protectedBytes, uHeadersMap(unsigned)), payload, signature, tagged)
-        message = augment(message, parameters.level, detachedPayload)
+        message = augmentLocation(message, SignatureLocation.Sign1, parameters.level, detachedPayload, documents)
         return message as CoseMessage.Sign1
     }
 
@@ -109,17 +116,18 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         detachedPayload: ByteArray? = null,
     ): CoseMessage.Sign {
         require(signers.isNotEmpty())
+        val documents = operationDocuments()
         val bodyBytes = if (bodyProtected.entries.isEmpty()) ByteArray(0) else Cbor.encode(bodyProtected)
         val layers = signers.map { (cred, params) ->
-            val signedPayload = signingPayload(payload, detachedPayload, params)
-            val (protectedMap, unsigned) = buildHeaders(cred, params, signedPayload.forTimestamps)
+            val signedPayload = signingPayload(payload, detachedPayload, params, documents)
+            val (protectedMap, unsigned) = buildHeaders(cred, params, signedPayload.forTimestamps, documents)
             val protectedBytes = Cbor.encode(protectedMap)
             val tbs = CoseStructures.signToBeSigned(bodyBytes, protectedBytes, context.externalAad, signedPayload.forSignature)
             CoseSignatureLayer(CoseHeaders(protectedBytes, uHeadersMap(unsigned)), cred.sign(tbs))
         }
         var message: CoseMessage = CoseMessage.Sign(CoseHeaders(bodyBytes, CborItem.Map(emptyList())), payload, layers, tagged)
         signers.forEachIndexed { i, (_, params) ->
-            message = augmentLocation(message, SignatureLocation.Signer(i), params.level, detachedPayload)
+            message = augmentLocation(message, SignatureLocation.Signer(i), params.level, detachedPayload, documents)
         }
         return message as CoseMessage.Sign
     }
@@ -167,16 +175,22 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
     }
 
     /** Augments every signature of [message] to [targetLevel]. For B-LTA on an LTA signature a new arcTst is added. */
-    suspend fun augment(message: CoseMessage, targetLevel: AdesLevel, detachedPayload: ByteArray? = null): CoseMessage =
-        message.locations().fold(message) { m, loc -> augmentLocation(m, loc, targetLevel, detachedPayload) }
+    suspend fun augment(message: CoseMessage, targetLevel: AdesLevel, detachedPayload: ByteArray? = null): CoseMessage {
+        val documents = operationDocuments()
+        return message.locations().fold(message) { m, loc -> augmentLocation(m, loc, targetLevel, detachedPayload, documents) }
+    }
 
     /** Adds (another) archive time-stamp to the signature at [location], first completing validation data (5.3.5.2). */
     suspend fun addArchiveTimestamp(message: CoseMessage, location: SignatureLocation, detachedPayload: ByteArray? = null): CoseMessage {
+        return addArchiveTimestamp(message, location, detachedPayload, operationDocuments())
+    }
+
+    private suspend fun addArchiveTimestamp(message: CoseMessage, location: SignatureLocation, detachedPayload: ByteArray?, documents: DocumentResolver?): CoseMessage {
         // Renewal: refresh revocation data so the new arcTst protects current status information (5.3.5.2 step 1)
         val renewal = message.layer(location).headers.uHeaders.any { it.label == CbAdesLabels.ARC_TST }
         var m = addValidationData(message, location, refreshRevocationData = renewal)
         val layer = m.layer(location)
-        val payload = payloadForImprints(m, layer, detachedPayload)
+        val payload = payloadForImprints(m, layer, detachedPayload, documents)
         val input = CbAdesImprints.arcTst(layer.isSign1, layer.bodyProtected, layer.signProtected, context.externalAad, payload, layer.signature, layer.headers.uHeaders, context.arcTstImprintMode)
         val previous = layer.headers.uHeaders.count { it.label == CbAdesLabels.ARC_TST }
         val source = if (previous > 0) context.archiveTimestampSource ?: tsa() else tsa()
@@ -185,7 +199,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         return m
     }
 
-    private suspend fun augmentLocation(message: CoseMessage, location: SignatureLocation, targetLevel: AdesLevel, detachedPayload: ByteArray?): CoseMessage {
+    private suspend fun augmentLocation(message: CoseMessage, location: SignatureLocation, targetLevel: AdesLevel, detachedPayload: ByteArray?, documents: DocumentResolver?): CoseMessage {
         var m = message
         val existing = m.layer(location).headers.uHeaders.mapNotNull { it.label }.toSet()
         if (targetLevel >= AdesLevel.B_T && CbAdesLabels.SIG_TST !in existing) {
@@ -196,7 +210,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         if (targetLevel >= AdesLevel.B_LT && (CbAdesLabels.VAL_DATA !in existing || targetLevel == AdesLevel.B_LT)) {
             m = addValidationData(m, location)
         }
-        if (targetLevel == AdesLevel.B_LTA) m = addArchiveTimestamp(m, location, detachedPayload)
+        if (targetLevel == AdesLevel.B_LTA) m = addArchiveTimestamp(m, location, detachedPayload, documents)
         return m
     }
 
@@ -209,7 +223,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         val collector = if (refreshRevocationData) ValidationDataCollector(context.transport, context.trustAnchors, reuseWindow = Duration.ZERO)
         else ValidationDataCollector(context.transport, context.trustAnchors)
         val collected = collector.collect(targets, available)
-        val missing = collected.required.minus(embedded)
+        val missing = collected.requireComplete().minus(embedded)
         val item = CbAdesComponents.valData(missing) ?: return message
         return message.replaceHeaders(location, layer.headers.appendUHeader(UHeaderElement(Cbor.encode(CborItem.Map(listOf(CborItem.int(CbAdesLabels.VAL_DATA) to item))))))
     }
@@ -218,11 +232,11 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
 
     private class SignedPayload(val forSignature: ByteArray, val forTimestamps: ByteArray)
 
-    private suspend fun signingPayload(payload: ByteArray?, detachedPayload: ByteArray?, p: CbAdesSignatureParameters): SignedPayload {
+    private suspend fun signingPayload(payload: ByteArray?, detachedPayload: ByteArray?, p: CbAdesSignatureParameters, documents: DocumentResolver?): SignedPayload {
         val refs = p.detachedReferences
         if (refs != null) {
             require(payload == null) { "sigD shall not be used with an attached payload (5.2.8.1)" }
-            val resolver = context.documentResolver ?: error("A DocumentResolver is required for sigD")
+            val resolver = documents ?: error("A DocumentResolver is required for sigD")
             val docs = refs.uris.map { resolver.resolve(it) }
             val concat = docs.fold(ByteArray(0)) { a, b -> a + b }
             return SignedPayload(if (refs.byHash) ByteArray(0) else concat, concat)
@@ -231,14 +245,14 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         return SignedPayload(bytes, bytes)
     }
 
-    private suspend fun payloadForImprints(message: CoseMessage, layer: LayerView, detachedPayload: ByteArray?): ByteArray {
+    private suspend fun payloadForImprints(message: CoseMessage, layer: LayerView, detachedPayload: ByteArray?, documents: DocumentResolver?): ByteArray {
         message.payload?.let { return it }
         val sigD = CbAdesPayloads.parseSigD(layer.signerProtected[CbAdesLabels.SIG_D])
-        if (sigD != null) return CbAdesPayloads.concatenated(sigD, context.documentResolver ?: error("A DocumentResolver is required for sigD"))
+        if (sigD != null) return CbAdesPayloads.concatenated(sigD, documents ?: error("A DocumentResolver is required for sigD"))
         return detachedPayload ?: error("The detached payload must be supplied")
     }
 
-    private suspend fun buildHeaders(credentials: AdesSigningCredentials, p: CbAdesSignatureParameters, timestampPayload: ByteArray?): Pair<CborItem.Map, List<UHeaderElement>> {
+    private suspend fun buildHeaders(credentials: AdesSigningCredentials, p: CbAdesSignatureParameters, timestampPayload: ByteArray?, documents: DocumentResolver? = context.documentResolver): Pair<CborItem.Map, List<UHeaderElement>> {
         val e = mutableListOf<Pair<CborItem, CborItem>>()
         fun put(label: Int, value: CborItem?) {
             if (value != null) e += CborItem.int(label) to value
@@ -269,7 +283,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         p.signaturePolicy?.let { put(CbAdesLabels.SIG_PID, CbAdesComponents.sigPId(it)) }
         p.detachedReferences?.let { refs ->
             val digests = if (refs.byHash) {
-                val resolver = context.documentResolver ?: error("A DocumentResolver is required for sigD")
+                val resolver = documents ?: error("A DocumentResolver is required for sigD")
                 refs.uris.map { refs.hashAlgorithm.digest(resolver.resolve(it)) }
             } else null
             put(CbAdesLabels.SIG_D, CbAdesComponents.sigD(refs, digests))
@@ -311,7 +325,7 @@ internal object CbAdesExtraction {
                     CbAdesComponents.parseTstContainer(el.value)?.forEach { tok -> runCatching { TimeStampToken(tok).certificates.forEach(data::add) } }
 
                 CbAdesLabels.COUNTER_SIGNATURE -> counterSignatures(el).forEach { cs ->
-                    CbAdesComponents.parseX5chain(cs.headers.protected(CbAdesLabels.X5CHAIN))?.forEach(data::add)
+                    data.addAll(embeddedValidationData(cs.headers))
                 }
             }
         }
@@ -335,7 +349,9 @@ internal object CbAdesExtraction {
                 CbAdesLabels.SIG_TST, CbAdesLabels.ARC_TST, CbAdesLabels.SIG_R_TST, CbAdesLabels.RFS_TST ->
                     CbAdesComponents.parseTstContainer(el.value)?.forEach { tok -> runCatching { TimeStampToken(tok).let { t -> t.findSigner(embedded.certificates)?.let(out::add) } } }
 
-                CbAdesLabels.COUNTER_SIGNATURE -> counterSignatures(el).forEach { cs -> signingCertificateCandidates(cs.headers).firstOrNull()?.let(out::add) }
+                CbAdesLabels.COUNTER_SIGNATURE -> counterSignatures(el).forEach { cs ->
+                    out += certificatesRequiringValidation(cs.headers, embedded)
+                }
             }
         }
         CbAdesComponents.parseTstContainer(headers.protected(CbAdesLabels.ADO_TST))?.forEach { tok -> runCatching { TimeStampToken(tok).findSigner(embedded.certificates)?.let(out::add) } }
