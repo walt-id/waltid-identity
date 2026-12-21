@@ -716,6 +716,39 @@ class AuthorizationRequestResolverJvmTest {
     }
 
     @Test
+    fun `signed request object failures distinguish the type, client binding and unsupported prefix`() = runBlocking {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        suspend fun resolve(typ: String?, inner: String? = "verifier2", outer: String = "verifier2") {
+            val jwt = key.signJws(
+                buildJsonObject {
+                    if (inner != null) put("client_id", inner)
+                    put("aud", "https://self-issued.me/v2")
+                }.toString().encodeToByteArray(),
+                if (typ == null) emptyMap() else mapOf("typ" to JsonPrimitive(typ)),
+            )
+            AuthorizationRequestResolver.resolveInlineRequestObject(
+                jwt, ClientIdTrustConfiguration(), requireOuterClientId = true, outerClientId = outer,
+            )
+        }
+
+        for (typ in listOf(null, "JWT")) {
+            val error = assertFailsWith<AuthorizationRequestResolver.InvalidRequestObjectTypeException> { resolve(typ) }
+            assertEquals(typ == null, error.missing)
+        }
+        val validType = "oauth-authz-req+jwt"
+        assertFailsWith<AuthorizationRequestResolver.RequestObjectClientIdMismatchException> {
+            resolve(validType, inner = "other")
+        }
+        val missing = assertFailsWith<IllegalArgumentException> { resolve(validType, inner = null) }
+        assertFalse(missing is AuthorizationRequestResolver.RequestObjectClientIdMismatchException)
+        val unsupported = assertFailsWith<AuthorizationRequestResolver.SignedAuthorizationRequestValidationException> {
+            resolve(validType, inner = "unknown:id", outer = "unknown:id")
+        }
+        assertIs<ClientIdError.UnsupportedPrefix>(unsupported.clientIdError)
+        assertEquals(400, unsupported.status)
+    }
+
+    @Test
     fun `pre-registered request object verifies against trusted metadata JWK`() = runBlocking {
         val trustedKey = JWKKey.generate(KeyType.Ed25519)
         val requestObject = signedRequestObject(trustedKey)
