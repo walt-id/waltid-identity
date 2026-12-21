@@ -2,6 +2,7 @@ package id.walt.wallet2.history
 
 import id.walt.credentials.display.CredentialTitles
 import id.walt.credentials.display.DisplayLocales
+import id.walt.credentials.utils.JwtUtils
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.models.CredentialFormat
 import id.walt.mdoc.parser.MdocParser
@@ -109,6 +110,24 @@ internal class PresentationHistory(
                         inherent += subjectPaths(type.content, sd.undisclosedPayload)
                         query.historyPaths(type.content, payload, fields)
                     }
+                    CredentialFormat.JWT_VC_JSON -> {
+                        // W3CPresenter emits either a single VC inside a VP JWT or the selective VC itself.
+                        val jwt = token.jsonPrimitive.content
+                        val sd = if ('~' in jwt) SDJwt.parse(jwt) else null
+                        val payload = sd?.fullPayload ?: run {
+                            val vp = JwtUtils.parseJwt(jwt).second.getValue("vp").jsonObject
+                            JwtUtils.parseJwt(vp.getValue("verifiableCredential").jsonArray.single().jsonPrimitive.content).second
+                        }
+                        val vc = payload.credentialBody()
+                        val type = when (val types = vc["type"]) {
+                            is JsonArray -> types.lastOrNull()?.jsonPrimitive?.contentOrNull
+                            else -> vc.text("type")
+                        } ?: query.format.id.first()
+                        val fields = vc.subjectFields(type)
+                        emitted += fields
+                        inherent += sd?.undisclosedPayload?.credentialBody()?.subjectFields(type) ?: fields
+                        query.historyPaths(type, vc, fields)
+                    }
                     CredentialFormat.MSO_MDOC -> {
                         val doc = MdocParser.parseToDocument(token.jsonPrimitive.content)
                         emitted += doc.disclosedHistoryPaths()
@@ -150,6 +169,11 @@ internal class PresentationHistory(
         writer.record(event.copy(facts = facts))
     }
 }
+
+private fun JsonObject.credentialBody() = this["vc"] as? JsonObject ?: this
+
+private fun JsonObject.subjectFields(type: String) =
+    subjectPaths(type, JsonObject(filterKeys { it == "credentialSubject" }))
 
 /** Walk the decoded signed payload. Protocol claims describe the envelope and are excluded from the subject path list. */
 internal fun subjectPaths(type: String, payload: JsonObject): List<HistoryClaim> = buildList {

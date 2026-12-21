@@ -9,11 +9,18 @@ import kotlinx.serialization.json.put
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.time.Instant
 
+private fun String.historyIssuer() = substringBefore('?').substringBefore('#').take(512)
+
 internal fun issuanceOffer(issuer: String, signed: Boolean, offered: List<String>) = HistoryIssuance(
-    issuer = issuer.substringBefore('?').substringBefore('#').take(512),
+    issuer = issuer.historyIssuer(),
     issuerMetadataSigned = signed,
     offered = offered.map { it.take(256) },
 )
+
+internal suspend fun WalletHistoryStore.beginIssuance(session: String, issuer: String? = null) =
+    record(WalletHistoryEvent(id = issuanceHistoryId(session), type = "CredentialIssuance",
+        facts = HistoryFacts(HistoryOutcome.Pending, HistoryReason.Interrupted,
+            issuance = issuer?.let { HistoryIssuance(issuer = it.historyIssuer()) })))
 
 internal suspend fun WalletHistoryStore.recordOffer(session: String, offer: WalletIssuanceOfferPreview) {
     val issuer = offer.issuer
@@ -70,6 +77,9 @@ internal suspend fun WalletHistoryStore.advanceIssuance(session: String,
     record(WalletHistoryEvent(row.id, Instant.parse(requireNotNull(row.time)), row.type, facts, refs))
 }
 
+internal fun HistoryFacts.withSaved(links: HistoryLinks) =
+    copy(issuance = (issuance ?: HistoryIssuance()).copy(copiesSaved = links.credentialIds.size))
+
 internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOutcome, resolvedPending: String? = null,
     copies: List<StoredCredential> = emptyList(),
 ) {
@@ -77,12 +87,12 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
         is WalletIssuanceOutcome.Stored -> result.credentialIds to result.storedTargets
         is WalletIssuanceOutcome.Deferred -> result.storedCredentialIds to result.storedTargets
         is WalletIssuanceOutcome.Failed -> result.storedCredentialIds to result.storedTargets
-        is WalletIssuanceOutcome.Cancelled -> emptyList<String>() to emptyMap<String, CredentialIssuanceTarget>()
+        is WalletIssuanceOutcome.Cancelled -> copies.map { it.id } to emptyMap<String, CredentialIssuanceTarget>()
     }
     val delivered = copies.filter { it.id in saved }
     val targets = storedTargets.mapValues { it.value.credentialConfigurationId }
     // A real delivery after erasure gets a new identity, without reviving the deleted offer.
-    if (resolvedPending != null && saved.isNotEmpty() && get(issuanceHistoryId(result.sessionId)) == null) {
+    if (resolvedPending != null && result !is WalletIssuanceOutcome.Cancelled && saved.isNotEmpty() && get(issuanceHistoryId(result.sessionId)) == null) {
         val delivery = issuanceHistoryId("delivery/$resolvedPending")
         if (get(delivery) == null) record(WalletHistoryEvent(id = delivery, type = "CredentialIssuance",
             facts = HistoryFacts(HistoryOutcome.Completed, issuance = HistoryIssuance(copiesSaved = saved.size)),
@@ -100,7 +110,12 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             }).distinct()
         }
         val stage = when (result) {
-            is WalletIssuanceOutcome.Cancelled -> if (pending.isEmpty()) HistoryOutcome.Declined else HistoryOutcome.Pending
+            is WalletIssuanceOutcome.Cancelled -> when {
+                pending.isNotEmpty() -> HistoryOutcome.Pending
+                ids.isNotEmpty() && ids.size == facts.issuance?.copiesRequested -> HistoryOutcome.Completed
+                resolvedPending != null || ids.isNotEmpty() -> HistoryOutcome.Cancelled
+                else -> HistoryOutcome.Declined
+            }
             is WalletIssuanceOutcome.Failed -> when {
                 result.error.canRetryOffer || pending.isNotEmpty() -> HistoryOutcome.Pending
                 result.error.code in setOf(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN) -> HistoryOutcome.DeliveryUnconfirmed
@@ -109,7 +124,7 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             else -> if (pending.isEmpty()) HistoryOutcome.Completed else HistoryOutcome.Pending
         }
         val reason = when {
-            result is WalletIssuanceOutcome.Cancelled && pending.isEmpty() -> HistoryReason.UserDeclined
+            stage == HistoryOutcome.Declined -> HistoryReason.UserDeclined
             result is WalletIssuanceOutcome.Failed -> when (result.error.code) {
                 WalletIssuanceErrorCode.CRYPTO -> HistoryReason.KeyUnavailable
                 WalletIssuanceErrorCode.STORAGE, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN -> HistoryReason.StorageUnavailable
@@ -122,6 +137,9 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             else -> null
         }
         val configurations = (links.configurationById + targets).toMutableMap()
+        if (result is WalletIssuanceOutcome.Cancelled && resolvedPending != null) {
+            configurations[resolvedPending]?.let { configuration -> saved.forEach { configurations[it] = configuration } }
+        }
         val localSave = links.awaitingSave.intersect(pending.toSet()).toMutableSet()
         if (result is WalletIssuanceOutcome.Deferred) result.credentials.forEach {
             configurations[it.id] = it.credentialConfigurationId
@@ -130,8 +148,8 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             item.credentialConfigurationId?.let { configurations[item.id] = it }
             if (item.status == WalletIssuanceContinuationStatus.AWAITING_LOCAL_SAVE) localSave.add(item.id)
         }
-        facts.copy(outcome = stage, reason = reason, issuance = (facts.issuance ?: HistoryIssuance()).copy(copiesSaved = ids.size)) to
-            links.copy(credentialIds = ids, pendingIds = pending, awaitingSave = localSave,
-                configurationById = configurations.filterKeys { it in ids || it in pending }).withCredentials(delivered)
+        val updated = links.copy(credentialIds = ids, pendingIds = pending, awaitingSave = localSave,
+            configurationById = configurations.filterKeys { it in ids || it in pending }).withCredentials(delivered)
+        facts.copy(outcome = stage, reason = reason).withSaved(updated) to updated
     }
 }

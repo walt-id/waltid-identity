@@ -44,7 +44,7 @@ public struct WalletHistoryFacts: Decodable, Sendable, CustomStringConvertible {
         case prepared = "Prepared"
         /// The host started sharing the report.
         case handoffStarted = "HandoffStarted"
-        /// The holder cancelled the report.
+        /// The holder cancelled a report or the remaining issuance.
         case cancelled = "Cancelled"
     }
 
@@ -90,7 +90,7 @@ public struct WalletHistoryFacts: Decodable, Sendable, CustomStringConvertible {
     public let outcome: Outcome
     /// Recorded failure or interruption code, if known.
     public let reason: Reason?
-    /// How far the refusal or error notification progressed.
+    /// Delivery status of the issuer or verifier notification.
     public let notification: Notification?
     /// Key or maintenance operation performed.
     public let operation: String?

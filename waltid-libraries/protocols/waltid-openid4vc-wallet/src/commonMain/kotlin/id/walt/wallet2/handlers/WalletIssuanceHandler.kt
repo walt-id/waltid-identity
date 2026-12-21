@@ -409,7 +409,7 @@ object WalletIssuanceHandler {
             sessions = wallet.issuanceSessions(httpClient), sessionId = history?.sessionId, requestMetadata = requestMetadata, onEvent = onEvent,
             beforeCredentialsStored = beforeCredentialsStored,
             onCredentialStored = { entry, target ->
-                history?.saved(entry.id, target.credentialConfigurationId)
+                history?.saved(entry, target.credentialConfigurationId)
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)
@@ -983,7 +983,7 @@ object WalletIssuanceHandler {
                 expectedConfiguration = storage.configuration, typeMetadataHttpClient = httpClient, credentialIssuer = request.credentialIssuerBaseUrl)
             val outcome = wallet.issuanceSessions(httpClient).storeReceivedCredentials(
                 prepared, request.credentialConfigurationId, request.credentialIdentifier,
-                persistable = true,
+                persistable = true, issuer = request.credentialIssuerBaseUrl,
                 beforeCredentialsStored = beforeCredentialsStored, onCredentialStored = onCredentialStored,
                 notificationEndpoint = storage.notificationEndpoint,
                 notificationId = result.notificationId,
@@ -1711,7 +1711,7 @@ object WalletIssuanceHandler {
         }
         val outcome = wallet.issuanceSessions(httpClient).storeReceivedCredentials(
             prepared, request.credentialConfigurationId, credentialIdentifier = request.credentialIdentifier,
-            persistable = true,
+            persistable = true, issuer = request.credentialIssuerBaseUrl,
             beforeCredentialsStored = beforeCredentialsStored,
             onCredentialStored = { entry ->
                 onCredentialStored(entry)
@@ -1900,7 +1900,7 @@ object WalletIssuanceHandler {
             labelFor = { request.label ?: issuerMetadata.credentialConfigurationsSupported.getValue(it).credentialMetadata?.display?.firstOrNull()?.name },
             onEvent = onEvent, beforeCredentialsStored = beforeCredentialsStored,
             onCredentialStored = { entry, target ->
-                history?.saved(entry.id, target.credentialConfigurationId)
+                history?.saved(entry, target.credentialConfigurationId)
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)

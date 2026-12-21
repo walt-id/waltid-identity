@@ -109,6 +109,7 @@ private fun HistoryEntry.action(): String =
         issuance -> when (facts?.outcome) {
             HistoryOutcome.Completed -> if (type == "CredentialReissuance") "Credential reissued" else "Received credentials"
             HistoryOutcome.Declined -> "Declined offer"
+            HistoryOutcome.Cancelled -> if ((facts.issuance?.copiesSaved ?: 0) > 0) "Partially received" else "Issuance cancelled"
             HistoryOutcome.Failed -> "Issuance failed"
             HistoryOutcome.DeliveryUnconfirmed -> "Issuance unconfirmed"
             HistoryOutcome.Pending -> when {
@@ -176,6 +177,7 @@ fun HistoryEntry.details(): HistoryDetail {
             else -> "Completed"
         }
         HistoryOutcome.Declined -> if (sharing) "Declined before sharing" else "Declined"
+        HistoryOutcome.Cancelled -> if (issuance) action() else "Cancelled"
         HistoryOutcome.DeliveryUnconfirmed -> "Delivery unconfirmed"
         HistoryOutcome.HandoffStarted -> "Handoff started"
         HistoryOutcome.Pending -> if (facts.reason == HistoryReason.PendingIssuance) "Issuance pending" else "Outcome unknown"
@@ -242,7 +244,7 @@ fun HistoryEntry.details(): HistoryDetail {
             row("Operation", facts?.operation)
             row("Protection", facts?.protection)
             if (facts?.reason != HistoryReason.PendingIssuance) row("Reason", facts?.reason?.name?.words())
-            row("Verifier notification", facts?.notification?.name?.words())
+            row(if (issuance) "Issuer notification" else "Verifier notification", facts?.notification?.name?.words())
         }
         val local = if (provenance == HistoryProvenance.Wallet && (issuance || sharing)) links else HistoryLinks()
         val saved = local.credentialIds.toSet()

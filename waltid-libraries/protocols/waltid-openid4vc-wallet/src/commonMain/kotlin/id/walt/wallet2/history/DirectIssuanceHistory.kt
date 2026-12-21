@@ -32,8 +32,7 @@ internal fun Wallet.directIssuanceFlow(
 internal class DirectIssuanceHistory(private val store: WalletHistoryStore) {
     val sessionId: String = Uuid.random().toString()
 
-    suspend fun begin() = store.record(WalletHistoryEvent(id = issuanceHistoryId(sessionId),
-        type = "CredentialIssuance", facts = HistoryFacts(HistoryOutcome.Pending, HistoryReason.Interrupted)))
+    suspend fun begin() = store.beginIssuance(sessionId)
 
     suspend fun decision(issuer: String, signed: Boolean, offered: List<String>,
                          selections: List<ResolvedWalletCredentialSelection>) {
@@ -42,9 +41,9 @@ internal class DirectIssuanceHistory(private val store: WalletHistoryStore) {
         }
     }
 
-    suspend fun saved(id: String, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->
-        val ids = (links.credentialIds + id).distinct()
-        facts.copy(issuance = (facts.issuance ?: HistoryIssuance()).copy(copiesSaved = ids.size)) to links.copy(credentialIds = ids, configurationById = links.configurationById + (id to configuration))
+    suspend fun saved(card: StoredCredential, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->
+        val updated = links.withCredentials(listOf(card)).copy(configurationById = links.configurationById + (card.id to configuration))
+        facts.withSaved(updated) to updated
     }
 
     suspend fun deferred(id: String, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->

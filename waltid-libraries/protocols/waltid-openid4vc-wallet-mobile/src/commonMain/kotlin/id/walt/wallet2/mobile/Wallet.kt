@@ -1269,7 +1269,7 @@ internal suspend fun WalletDidStore.didsForErasure(): List<String> =
 
 /** Share actions the host can observe. The wallet cannot infer delivery to a recipient. */
 public enum class ReportHandoff {
-    /** The holder opened the system share sheet. */
+    /** The holder initiated system sharing. This does not confirm delivery. */
     Started,
     /** The holder stopped before sharing or cancelled the share sheet. */
     Cancelled,

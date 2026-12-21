@@ -198,15 +198,17 @@ class WalletIssuanceSessionService(
     }
 
     // Freeze the previous operation's known IDs before discarding its evidence or writing under a new owner.
-    private suspend fun finishLocalWrite(id: String, delivery: WalletIssuanceSessionRecord) {
-        val store = resultStore ?: return
+    private suspend fun finishLocalWrite(id: String, delivery: WalletIssuanceSessionRecord): Set<String> {
+        val store = resultStore ?: return emptySet()
+        val saved = mutableSetOf<String>()
         val cutoff = nowEpochMilliseconds() - receiptLifetime.inWholeMilliseconds
         for (owner in listOf(null, id)) {
             val record = store.get(resultRecordId(delivery.sessionId, owner)) ?: continue
             if (record.updatedAtEpochMilliseconds > cutoff) {
-                reconcileLocalWrite(record, mapOf(delivery.id to delivery), finish = true)
+                saved += reconcileLocalWrite(record, mapOf(delivery.id to delivery), finish = true).storedCredentialIds
             }
         }
+        return saved
     }
 
     private suspend fun alreadyStored(expected: StoredCredential, committed: Set<String>, requireMatch: Boolean = true): Boolean {
@@ -343,8 +345,7 @@ class WalletIssuanceSessionService(
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         ensureOpen()
         val sessionId = Uuid.random().toString()
-        history?.record(WalletHistoryEvent(id = issuanceHistoryId(sessionId), type = "CredentialIssuance",
-            facts = HistoryFacts(HistoryOutcome.Pending, HistoryReason.Interrupted)))
+        history?.beginIssuance(sessionId)
         val (keyMaterial, resolved) = try {
             val material = resolveIssuanceKeyMaterial(request.key, request.keyId)
             checkPolicy(material.keyId, request.requiredKeyPolicy)
@@ -925,13 +926,17 @@ class WalletIssuanceSessionService(
      * Stored credentials survive. Refuses an in-flight claim or a concurrent change.
      */
     suspend fun discardDeferred(deferredCredentialId: String) {
+        var saved = emptyList<StoredCredential>()
         val record = sessionStore?.get(deferredRecordId(deferredCredentialId))
         if (record != null) {
             val retained = json.decodePersistedDeferred(record)
             check(record.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL &&
                 retained.public.id == deferredCredentialId && retained.sessionId == record.sessionId && !retained.claimed
             ) { "Delivery is in progress, uncertain or invalid" }
-            if (retained.content is PersistedDeferredContent.Received) finishLocalWrite(deferredCredentialId, record)
+            if (retained.content is PersistedDeferredContent.Received) {
+                val ids = finishLocalWrite(deferredCredentialId, record)
+                if (history != null) saved = retained.content.credentials.filter { alreadyStored(it, ids, requireMatch = false) }
+            }
         }
         val sessionId = mutex.withLock {
             check(!runtime.closed && deferredCredentialId !in pollingDeferred) { "Delivery unavailable or in progress" }
@@ -940,7 +945,7 @@ class WalletIssuanceSessionService(
             else check(sessionStore?.get(deferredRecordId(deferredCredentialId)) == null) { "Delivery changed before removal" }
             deferred.remove(deferredCredentialId)?.sessionId ?: record?.sessionId
         }
-        if (sessionId != null) history?.issuanceResult(WalletIssuanceOutcome.Cancelled(sessionId), deferredCredentialId)
+        if (sessionId != null) history?.issuanceResult(WalletIssuanceOutcome.Cancelled(sessionId), deferredCredentialId, saved)
     }
 
     /** Resumes retained work with callbacks for newly committed credentials. */
@@ -1198,7 +1203,16 @@ class WalletIssuanceSessionService(
             } catch (error: IssuerNotTrustedException) {
                 return rejectIssuer(error)
             }
-            val notificationTarget = record.notificationTarget()
+            suspend fun notifyIssuer(event: NotificationEvent) {
+                val status = deliverCredentialNotification(httpClient, record.notificationTarget(), event) ?: return
+                history?.advanceIssuance(record.sessionId) { facts, links ->
+                    // A later success cannot confirm an earlier delivery in the same offer.
+                    facts.copy(notification = when {
+                        facts.notification == null || facts.notification == status -> status
+                        else -> HistoryNotification.Unconfirmed
+                    }) to links
+                }
+            }
             var runningStorageObserver = false
             try {
                 if (pendingWrites.isNotEmpty()) {
@@ -1244,10 +1258,10 @@ class WalletIssuanceSessionService(
                     // A partially stored batch interrupted by a callback can still finish on resume.
                     else -> null
                 }
-                if (event != null) deliverCredentialNotification(httpClient, notificationTarget, event)
+                if (event != null) notifyIssuer(event)
                 throw error
             }
-            deliverCredentialNotification(httpClient, notificationTarget, NotificationEvent.CREDENTIAL_ACCEPTED)
+            notifyIssuer(NotificationEvent.CREDENTIAL_ACCEPTED)
             progress?.savedDelivery(id)
             removeDeferred(record)
             WalletIssuanceOutcome.Stored(record.sessionId, storedIds, targets(storedIds))
@@ -2497,6 +2511,7 @@ class WalletIssuanceSessionService(
         beforeCredentialsStored: suspend (Int) -> Unit,
         onCredentialStored: suspend (StoredCredential) -> Unit,
         sessionId: String? = null,
+        issuer: String? = null,
         notificationEndpoint: String? = null,
         notificationId: String? = null,
         accessToken: String? = null,
@@ -2522,6 +2537,9 @@ class WalletIssuanceSessionService(
         )
         if (!mutex.withLock { !runtime.closed && pollingDeferred.add(public.id) }) return invalidSession(record.sessionId)
         try {
+            // Isolated fetches and polls have no surrounding offer to record the save.
+            val standalone = history?.takeIf { sessionId == null }
+            standalone?.beginIssuance(record.sessionId, issuer)
             try {
                 withContext(NonCancellable) {
                     retainDeferred(record)
@@ -2537,9 +2555,11 @@ class WalletIssuanceSessionService(
                     event = NotificationEvent.CREDENTIAL_FAILURE,
                 )
                 return failed(record.sessionId, WalletIssuanceErrorCode.STORAGE, deferredCredentials = listOf(public))
+                    .also { standalone?.issuanceResult(it) }
             }
             currentCoroutineContext().ensureActive()
             return resumeDeferredClaimed(public.id, beforeCredentialsStored, onCredentialStored, progress)
+                .also { standalone?.issuanceResult(it, copies = credentials) }
         } finally {
             withContext(NonCancellable) { mutex.withLock { pollingDeferred.remove(public.id) } }
         }

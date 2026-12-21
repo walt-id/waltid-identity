@@ -89,6 +89,7 @@ data class HistoryFacts(
     val unavoidable: List<HistoryClaim> = emptyList(),
     val disclosed: List<HistoryClaim> = emptyList(),
     val constructed: List<HistoryClaim> = emptyList(),
+    /** Delivery status of the issuer or verifier notification, when applicable. */
     val notification: HistoryNotification? = null,
     val operation: String? = null,
     val protection: String? = null,
@@ -109,7 +110,7 @@ internal fun HistoryFacts.reportFacts() = HistoryFacts(
 fun HistoryFacts.portableFacts(type: String): HistoryFacts = when (type) {
     "SecurityException" -> HistoryFacts(outcome, reason)
     "Presentation" -> reportFacts().copy(operation = operation)
-    "CredentialIssuance", "CredentialReissuance" -> HistoryFacts(outcome, reason, issuance = issuance)
+    "CredentialIssuance", "CredentialReissuance" -> HistoryFacts(outcome, reason, notification = notification, issuance = issuance)
     else -> HistoryFacts(outcome, reason, operation = operation, protection = protection)
 }
 

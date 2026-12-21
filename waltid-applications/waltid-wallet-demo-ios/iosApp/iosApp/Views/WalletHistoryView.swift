@@ -423,7 +423,7 @@ private struct HistoryEventScreen: View {
                 WalletActions(primary: handedOff ? nil : WalletAction("Share signed receipt",
                     identifier: "history.shareReceipt") { act {
                         try await wallet.recordReportHandoff(reportID: receipt.reportID, handoff: .started)
-                        handedOff = true
+                        message = nil
                         sharing = true
                     } },
                     secondary: WalletAction(handedOff ? "I cancelled sharing" : "Cancel report",
@@ -469,10 +469,13 @@ private struct HistoryEventScreen: View {
         } message: { Text(historyDeletionWarning) }
         .sheet(isPresented: $sharing) {
             if let receipt {
-                ReceiptActivity(text: receipt.jws) { cancelled in
+                ReceiptActivity(text: receipt.jws) { completed, error in
                     sharing = false
-                    if cancelled { cancelReport(receipt) }
-                }
+                    if error != nil {
+                        handedOff = false
+                        message = "Couldn’t share the receipt. Try again."
+                    } else if !completed { cancelReport(receipt) }
+                }.onAppear { handedOff = true }
             }
         }
     }
@@ -603,10 +606,10 @@ struct HistoryReviewContent: View {
 
 private struct ReceiptActivity: UIViewControllerRepresentable {
     let text: String
-    let finished: (Bool) -> Void
+    let finished: (Bool, Error?) -> Void
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let activity = UIActivityViewController(activityItems: [text], applicationActivities: nil)
-        activity.completionWithItemsHandler = { _, completed, _, error in finished(!completed && error == nil) }
+        activity.completionWithItemsHandler = { _, completed, _, error in finished(completed, error) }
         return activity
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

@@ -58,7 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 
 @Composable
-internal expect fun rememberReceiptShare(): (String, onCancel: () -> Unit) -> Unit
+internal expect fun rememberReceiptShare(): (String, onCancel: () -> Unit, onFailure: () -> Unit) -> Unit
 
 @Composable
 internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit, initialEntry: String?, onCredentialsChanged: () -> Unit) {
@@ -299,8 +299,12 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                         primary = if (handedOff) null else WalletAction("Share signed receipt", { action {
                             requireNotNull(wallet).recordReportHandoff(signed.reportId, ReportHandoff.Started)
                             refresh++
+                            error = null
+                            share(signed.jws, ::cancelReport) {
+                                handedOff = false
+                                error = "Couldn’t share the receipt. Try again."
+                            }
                             handedOff = true
-                            share(signed.jws, ::cancelReport)
                         } }, !busy, "history.shareReceipt"),
                         secondary = WalletAction(if (handedOff) "I cancelled sharing" else "Cancel report",
                             ::cancelReport, !busy, "history.cancelReport"),

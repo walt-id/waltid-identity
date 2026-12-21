@@ -58,6 +58,37 @@ class PresentationDisclosureHistoryTest {
         }
     }
 
+    @Test fun w3cEvidenceUsesTheEmbeddedSubjectAndOnlyTheDisclosuresSent() = runTest {
+        fun jwt(body: String) = encoded("""{"alg":"ES256"}""") + "." + encoded(body) + ".c2ln"
+        fun vc(subject: String) = jwt("""{"vc":{"type":["VerifiableCredential","Staff"],"credentialSubject":$subject}}""")
+        val full = vc("""{"department":"IT","employeeNumber":"42"}""")
+        val vp = jwt("""{"vp":{"verifiableCredential":["$full"]}}""")
+        val disclosure = encoded("""["salt","department","IT"]""")
+        val digest = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(disclosure.toByteArray()))
+        val selective = vc("""{"_sd":["$digest"]}""") + "~$disclosure~"
+        val query = Json.decodeFromString<DcqlQuery>("""{"credentials":[{"id":"card","format":"jwt_vc_json",
+            "meta":{"type_values":[["Staff"]]},"claims":[{"path":["credentialSubject","department"]}]}]}""")
+        val request = ResolvedAuthorizationRequest.Plain(AuthorizationRequest(clientId = "redirect_uri:https://verifier.example", dcqlQuery = query))
+        val card = RawDcqlCredential("card", "jwt_vc_json", Json.parseToJsonElement(
+            """{"type":["VerifiableCredential","Staff"],"credentialSubject":{"department":"IT","employeeNumber":"42"}}""").jsonObject)
+        val match = DcqlMatcher.DcqlMatchResult(card, null, query.credentials.single())
+        val department = HistoryClaim("Staff", listOf("credentialSubject", "department"))
+        val all = listOf(department, HistoryClaim("Staff", listOf("credentialSubject", "employeeNumber")))
+        for ((token, expected) in listOf(vp to all, selective to listOf(department))) {
+            val store = RecordingHistory()
+            val observer = PresentationHistory(store, request)
+            observer.begin()
+            observer.prepared(request, """{"card":["$token"]}""", mapOf("card" to listOf(match)))
+            assertTrue(store.events.values.single().facts.disclosed.isEmpty())
+            observer.finish(WalletPresentResult(transmissionSuccess = true))
+            val event = store.events.values.single()
+            assertEquals(expected, event.facts.disclosed)
+            assertEquals(if (token == vp) all else emptyList(), event.facts.unavoidable)
+            assertEquals(listOf(department), event.facts.requested)
+            assertEquals(expected, Json.decodeFromJsonElement<HistoryFacts>(event.portable().getValue("walletHistory")).disclosed)
+        }
+    }
+
     @Test fun auditMatchesVerifierPathsWhenTheHolderWithholdsBirthDate() = runTest {
         val encoder = Base64.getUrlEncoder().withoutPadding()
         fun disclosure(name: String, value: String) = encoded(JsonArray(listOf("synthetic-salt", name, value).map(::JsonPrimitive)).toString())

@@ -10,6 +10,7 @@ import id.walt.did.dids.DidService
 import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.Signer
+import id.walt.wallet2.history.HistoryOutcome
 import id.walt.wallet2.history.RecordingHistory
 import id.walt.wallet2.history.details
 import id.walt.wallet2.history.summary
@@ -2638,13 +2639,18 @@ class WalletIssuanceSessionServiceTest {
 
     @Test
     fun interruptedGrantAndSeparateDeliveryKeepTheirOwnCommitsAfterDiscard() = runTest {
+        checkDiscardAfterSave(loseAcknowledgement = false)
+        checkDiscardAfterSave(loseAcknowledgement = true)
+    }
+
+    private suspend fun checkDiscardAfterSave(loseAcknowledgement: Boolean) {
         val key = JWKKey.generate(KeyType.secp256r1)
         val issued = issuedCredentialBody(signedTestCredential(key))
         val saved = RecordingCredentialStore()
         val store = object : WalletCredentialStore by saved {
             override suspend fun addCredential(entry: StoredCredential) {
                 saved.addCredential(entry)
-                throw IOException("Commit acknowledgement lost")
+                if (loseAcknowledgement) throw IOException("Commit acknowledgement lost")
             }
         }
         val history = RecordingHistory()
@@ -2668,7 +2674,19 @@ class WalletIssuanceSessionServiceTest {
             runtimeState = WalletIssuanceSessionState(wallet.id, records, retainResults = true))
         val service = open()
         val id = service.start(preAuthorizedRequest(targets)).id
-        val failure = assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(id))
+        val outcome = service.continuePreAuthorized(id)
+        if (!loseAcknowledgement) {
+            val pending = assertIs<WalletIssuanceOutcome.Deferred>(outcome).credentials.single().id
+            repeat(2) { open().discardDeferred(pending) }
+            val entry = assertNotNull(history.get(history.events.keys.single()))
+            assertTrue(entry.links.matches(saved.credentials.single()))
+            assertEquals(1, entry.facts?.issuance?.copiesSaved)
+            assertEquals("Partially received", entry.details().outcome)
+            assertTrue(entry.links.pendingIds.isEmpty())
+            transport.close()
+            return
+        }
+        val failure = assertIs<WalletIssuanceOutcome.Failed>(outcome)
         val later = failure.deferredCredentials.single { it.credentialConfigurationId == "later" }.id
         val immediate = failure.deferredCredentials.single { it.credentialConfigurationId == "immediate" }.id
         now += 1.seconds
@@ -2687,6 +2705,10 @@ class WalletIssuanceSessionServiceTest {
         assertTrue(history.events.values.single().links.pendingIds.isEmpty())
         assertTrue(open().listIssuanceContinuations().isEmpty())
         checkOwners()
+        val entry = assertNotNull(history.get(history.events.keys.single()))
+        assertEquals(HistoryOutcome.Completed, entry.facts?.outcome)
+        assertEquals(2, entry.facts?.issuance?.copiesSaved)
+        assertTrue(saved.credentials.all(entry.links::matches))
         transport.close()
     }
 
