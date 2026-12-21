@@ -38,18 +38,24 @@ import io.ktor.client.request.*
 import io.ktor.http.Url
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 
 /** Exercises the signed request and encrypted direct_post.jwt exchange with the reference wallet. */
 class StatusListPresentationIntegrationTest {
     @Test
-    fun pidProviderWithSeparateIssuanceAndRevocationAuthorities() = runPresentations(IssuanceProfile.GERMAN_PID)
+    fun pidProviderWithSeparateIssuanceAndRevocationAuthorities() = runPresentations(IssuanceProfile.GERMAN_PID) {
+        throw CancellationException("Only the observer's own work was cancelled")
+    }
 
     @Test
-    fun separateStatusSigningLeafUnderTheCredentialAuthority() = runPresentations(IssuanceProfile.TENANT)
+    fun separateStatusSigningLeafUnderTheCredentialAuthority() = runPresentations(IssuanceProfile.TENANT) {
+        error("Private observer failure must not change the wallet response")
+    }
 
     @Test
     fun leafOnlyMdocRequiresOneApplicableVicalAuthorityForItsCwt() = runTest {
@@ -98,9 +104,10 @@ class StatusListPresentationIntegrationTest {
         val useIssuer: Boolean = false,
     )
 
-    private fun runPresentations(profile: IssuanceProfile) {
+    private fun runPresentations(profile: IssuanceProfile, observerFailure: () -> Nothing) {
         val fixture = StatusPresentationFixture(profile)
         val rejections = ConcurrentLinkedQueue<AuthenticatedStatusRejection>()
+        val firstRequest = AtomicBoolean(true)
         E2ETest("127.0.0.1", 0, failEarly = false).testBlock(
             features = listOf(OSSVerifier2FeatureCatalog),
             preload = {
@@ -116,9 +123,11 @@ class StatusListPresentationIntegrationTest {
             init = {},
             module = {
                 verifierModuleWithStatusObserver {
+                    // The initial valid presentation must succeed even if observer creation fails.
+                    if (firstRequest.getAndSet(false)) observerFailure()
                     StatusDecisionObserver { decision ->
                         rejections.add(decision)
-                        error("Private observer failure must not change the wallet response")
+                        observerFailure()
                     }
                 }
             },

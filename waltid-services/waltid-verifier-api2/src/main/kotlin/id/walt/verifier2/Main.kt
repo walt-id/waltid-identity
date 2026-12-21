@@ -56,7 +56,10 @@ fun Application.configurePlugins() {
 fun Application.verifierModule(withPlugins: Boolean = true) =
     verifierModuleWithStatusObserver(withPlugins) { null }
 
-/** Captures an optional observer per wallet response before verification starts. */
+/**
+ * Captures an optional observer per wallet response before verification starts.
+ * Exceptions from the factory or observer leave the wallet response unchanged while the request is active.
+ */
 fun Application.verifierModuleWithStatusObserver(
     withPlugins: Boolean = true,
     observerFactory: () -> StatusDecisionObserver?,

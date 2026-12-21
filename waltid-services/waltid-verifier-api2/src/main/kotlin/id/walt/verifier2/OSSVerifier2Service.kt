@@ -48,9 +48,10 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.server.util.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -204,10 +205,9 @@ object Verifier2Service {
 
     private suspend inline fun <T> observeSafely(block: () -> T): T? = try {
         block()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
     } catch (_: Exception) {
-        // Observer errors must not affect the response or leak diagnostics.
+        // Propagate request cancellation, but isolate cancellation of the observer's own work.
+        currentCoroutineContext().ensureActive()
         log.warn { "Status decision observer failed" }
         null
     }
