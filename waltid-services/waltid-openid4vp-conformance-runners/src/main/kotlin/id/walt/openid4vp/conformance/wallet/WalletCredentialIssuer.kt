@@ -93,6 +93,7 @@ class WalletCredentialIssuer {
     fun issueSdJwtVc(): String {
         val claims = WalletCredentialFixture.SD_JWT_VC_CLAIMS
         val fullPayload = buildJsonObject {
+            put("vct#integrity", WalletCredentialFixture.typeIntegrity)
             claims.forEach { (claim, value) -> put(claim, value) }
         }
         val sdPayload = SDPayload.createSDPayload(

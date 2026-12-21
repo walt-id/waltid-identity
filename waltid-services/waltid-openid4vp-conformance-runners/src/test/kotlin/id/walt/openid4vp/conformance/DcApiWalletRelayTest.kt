@@ -24,6 +24,7 @@ import id.walt.openid4vp.conformance.wallet.WalletCredentialIssuer
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.handlers.ImportCredentialRequest
 import id.walt.wallet2.handlers.WalletCredentialHandler
+import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
@@ -107,7 +108,8 @@ class DcApiWalletRelayTest {
                     relay.deliverDcApiRequest(created, interaction(data = data), "request_uri_unsigned"))
                 assertNull(posted)
             }
-            WalletCredentialHandler.importCredential(wallet, ImportCredentialRequest(issuer.issueSdJwtVc()))
+            val imported = WalletCredentialHandler.importCredential(wallet, ImportCredentialRequest(issuer.issueSdJwtVc()))
+            WalletCredentialFixture.cacheSdJwtVcType(wallet, imported.id)
             val outcome = relay.deliverDcApiRequest(created, interaction(data = fixture.data), "request_uri_unsigned")
             val result = assertIs<Fulfilled>(outcome).response
             assertEquals(DcApiWallet.encodeResponse(result), posted)
@@ -115,6 +117,34 @@ class DcApiWalletRelayTest {
             encrypted.decrypt(ECDHDecrypter(fixture.recipient))
             assertTrue(Json.parseToJsonElement(encrypted.payload.toString()).jsonObject.getValue("vp_token").jsonObject.isNotEmpty())
         }
+    }
+
+    @Test
+    fun sdJwtFixtureRequiresTheSignedDocumentToEstablishItsTypeChainOffline() = runTest {
+        val issuer = WalletCredentialIssuer()
+        val wallet = Wallet("example", keyStores = listOf(InMemoryKeyStore().apply { addCrypto2Key(issuer.holderCrypto2Key()) }),
+            credentialStores = listOf(InMemoryCredentialStore()))
+        val raw = issuer.issueSdJwtVc()
+        val payload = Json.parseToJsonElement(JWSObject.parse(raw.substringBefore('~')).payload.toString()).jsonObject
+        assertEquals(WalletCredentialFixture.typeIntegrity, payload.getValue("vct#integrity").jsonPrimitive.content)
+        val imported = WalletCredentialHandler.importCredential(wallet, ImportCredentialRequest(raw))
+        assertTrue(imported.resolvedSdJwtVcTypes().isEmpty())
+
+        WalletCredentialFixture.cacheSdJwtVcType(wallet, imported.id)
+        val cached = assertNotNull(wallet.findCredential(imported.id))
+        val vct = WalletCredentialFixture.SD_JWT_VC_VCT
+        assertTrue(imported == cached.copy(metadata = imported.metadata), "Caching must preserve the bound credential")
+        assertEquals(listOf(vct), cached.resolvedSdJwtVcTypes())
+
+        // Even a well-formed replacement for the same VCT must match the signed pin.
+        val changed = """{"vct":"$vct","name":"Changed"}""".encodeToByteArray()
+        val tampered = buildJsonObject {
+            putJsonObject("sdJwtVcTypeMetadata") {
+                put("version", 1)
+                putJsonObject("documents") { put(vct, Base64.getEncoder().encodeToString(changed)) }
+            }
+        }
+        assertTrue(cached.copy(metadata = tampered).resolvedSdJwtVcTypes().isEmpty())
     }
 
     @Test

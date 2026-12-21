@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.clientidprefix.ClientIdError
+import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome.LocalRejection
 import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
@@ -8,7 +10,9 @@ import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletVariant
 import id.walt.openid4vp.conformance.testplans.runner.WalletTestPlanRunner
+import id.walt.openid4vp.conformance.testplans.runner.matchesHttpRejection
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.SignedAuthorizationRequestValidationException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -16,6 +20,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
@@ -33,6 +38,49 @@ class WalletTestPlanRunnerTest {
         WalletVariant("sd_jwt_vc", "x509_hash", "request_uri_signed", "direct_post.jwt", "haip"),
         "https://wallet.example/authorize", "suite.example", 443,
     )
+
+    @Test
+    fun signedDnsRedirectRejectionOnlyExplainsTheExtraRedirectUri() {
+        val invocation = VpWalletHttpObserver.Invocation(Url("https://wallet.example/authorize"))
+        invocation.failed(SignedAuthorizationRequestValidationException(
+            ClientIdError.RedirectUriHostMismatch("verifier.example", "suite.example")
+        ))
+        val rejection = LocalRejection.REDIRECT_HOST_MISMATCH
+        assertEquals(rejection, invocation.outcome)
+        val prefix = "oid4vp-1final-wallet-negative-test-"
+        val module = prefix + "redirect-uri-with-direct-post"
+        fun variant(client: String, mode: String = "direct_post", method: String = "request_uri_signed") =
+            Oid4vpWalletVariantPlan(
+                WalletVariant("sd_jwt_vc", client, method, mode, "plain_vp"),
+                "https://wallet.example/authorize", "suite.example", 443,
+            )
+        for (mode in listOf("direct_post", "direct_post.jwt")) {
+            val dns = variant("x509_san_dns", mode)
+            assertEquals(true, dns.matchesHttpRejection(module, rejection))
+            assertFalse(dns.matchesHttpRejection(prefix + "missing-nonce", rejection))
+            assertFalse(dns.matchesHttpRejection(prefix + "mismatched-client-id", rejection))
+        }
+        assertFalse(variant("x509_hash").matchesHttpRejection(module, rejection))
+        assertFalse(variant("decentralized_identifier").matchesHttpRejection(module, rejection))
+        assertFalse(variant("redirect_uri", method = "request_uri_unsigned").matchesHttpRejection(module, rejection))
+        assertFalse(plan.matchesHttpRejection(module, rejection))
+    }
+
+    @Test
+    fun onlyTheExpectedLocalFailureCanExplainANegativeRequest() {
+        val unsigned = Oid4vpWalletVariantPlan(
+            WalletVariant("sd_jwt_vc", "redirect_uri", "request_uri_unsigned", "direct_post", "plain_vp"),
+            "https://wallet.example/authorize", "suite.example", 443,
+        )
+        val prefix = "oid4vp-1final-wallet-negative-test-"
+        assertEquals(true, unsigned.matchesHttpRejection(prefix + "invalid-client-id-prefix", LocalRejection.UNSIGNED_NOT_ALLOWED))
+        assertFalse(unsigned.matchesHttpRejection(prefix + "invalid-client-id-prefix", LocalRejection.INVALID_SIGNATURE))
+        assertFalse(plan.matchesHttpRejection(prefix + "invalid-client-id-prefix", LocalRejection.UNSIGNED_NOT_ALLOWED))
+        for (module in listOf("required-non-matching-credential", "claim-not-in-credential", "unrecognized")) {
+            assertFalse(plan.matchesHttpRejection(prefix + module, LocalRejection.INVALID_SIGNATURE))
+            assertEquals(true, plan.matchesHttpRejection(prefix + module, null))
+        }
+    }
 
     @Test
     fun redirectsAndFragmentSubmissionsStayOnTheSuiteOrigin() = runTest {
@@ -62,7 +110,7 @@ class WalletTestPlanRunnerTest {
             val responseFields: String? = null,
             val responseSource: String = "ExtractAuthorizationEndpointResponseFromFormBody",
             val logId: String = name,
-            val localRejection: Boolean = false,
+            val localRejection: IllegalArgumentException? = null,
             val expected: String? = null,
             val accepted: Boolean = false,
         )
@@ -83,17 +131,23 @@ class WalletTestPlanRunnerTest {
             Module("oid4vp-1final-wallet-negative-test-required-claim", HttpStatusCode.OK,
                 responseFields = """"error":"access_denied"""", expected = "REJECTED", accepted = true),
             Module("oid4vp-1final-wallet-negative-test-client-validation", HttpStatusCode.BadRequest,
-                localRejection = true, responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
+                localRejection = UnsignedAuthorizationRequestNotAllowedException(),
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule", expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-invalid-client-id-prefix", HttpStatusCode.BadRequest,
+                localRejection = SignedAuthorizationRequestValidationException(ClientIdError.UnsupportedPrefix("unknown")),
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
                 expected = "REJECTED", accepted = true),
-            Module("oid4vp-1final-wallet-negative-test-contradiction", HttpStatusCode.BadRequest,
-                localRejection = true, responseFields = """"vp_token":{"pid":["vp"]}""", expected = "REJECTED"),
+            // Even the expected typed refusal cannot coexist with a delivered presentation.
+            Module("oid4vp-1final-wallet-negative-test-invalid-request-object-signature", HttpStatusCode.BadRequest,
+                localRejection = SignedAuthorizationRequestValidationException(ClientIdError.InvalidSignature),
+                responseFields = """"vp_token":{"pid":["vp"]}""", expected = "REJECTED"),
             Module("oid4vp-1final-wallet-negative-test-mixed", HttpStatusCode.OK,
                 responseFields = """"error":"access_denied","vp_token":{"pid":["vp"]}""", expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-negative-test-other-case", HttpStatusCode.OK,
                 responseFields = """"error":"invalid_request"""", logId = "another-case", expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-negative-test-upstream-error", HttpStatusCode.UnprocessableEntity,
                 responseFields = """"error":"invalid_request""""),
-            Module("oid4vp-1final-wallet-negative-test-invalid-client-id-prefix", HttpStatusCode.BadRequest),
+            Module("oid4vp-1final-wallet-negative-test-mismatched-client-id", HttpStatusCode.BadRequest),
             Module("oid4vp-1final-wallet-fewer-claims-than-available", HttpStatusCode.BadRequest),
             Module("oid4vp-1final-wallet-pid-claims-path-object-member", HttpStatusCode.OK, expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-optional-credential-set", suiteStatus = "INTERRUPTED", verdict = "WARNING"),
@@ -151,8 +205,8 @@ class WalletTestPlanRunnerTest {
                     path == "/openid4vp/authorize" -> {
                         val module = modules.getValue(requireNotNull(request.url.parameters["state"]))
                         val status = requireNotNull(module.walletStatus)
-                        if (module.localRejection) {
-                            httpWallet.receiveFixture(request).failed(UnsignedAuthorizationRequestNotAllowedException())
+                        if (module.localRejection != null) {
+                            httpWallet.receiveFixture(request).failed(module.localRejection)
                         } else if (status == HttpStatusCode.OK) {
                             httpWallet.receiveFixture(request).returned(WalletPresentResult(transmissionSuccess = true))
                         }

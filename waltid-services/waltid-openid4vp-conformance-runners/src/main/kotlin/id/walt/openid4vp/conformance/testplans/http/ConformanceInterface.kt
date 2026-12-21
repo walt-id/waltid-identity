@@ -43,6 +43,7 @@ internal class ConformanceEvidenceRequired(
     val suiteStatus: String,
     val suiteResult: String?,
     observation: String? = null,
+    val prompt: TestLogEntry? = null,
 ) : IllegalStateException(
     "Real result-screen evidence is required for test $testId; full-plan mode does not upload synthetic images" +
         observation?.let { "; $it" }.orEmpty(),
@@ -350,10 +351,10 @@ class ConformanceInterface(
         if (observed.status != "WAITING") return observed
 
         // Only the same outstanding prompt can block. Completion can race the log read too.
-        val stillPending = getTestLog(testId).any { it.isPendingUpload && it.upload in pending }
+        val stillPending = getTestLog(testId).filter { it.isPendingUpload && it.upload in pending }
         val latest = getTestRunInfo(testId)
-        if (stillPending && latest.status == "WAITING") {
-            throw ConformanceEvidenceRequired(testId, latest.status, latest.result)
+        if (stillPending.isNotEmpty() && latest.status == "WAITING") {
+            throw ConformanceEvidenceRequired(testId, latest.status, latest.result, prompt = stillPending.singleOrNull())
         }
         return latest
     }
