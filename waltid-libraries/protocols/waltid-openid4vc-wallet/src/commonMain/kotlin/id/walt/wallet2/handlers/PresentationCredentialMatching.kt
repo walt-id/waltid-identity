@@ -9,6 +9,7 @@ import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.DcqlMatchingContext
 import id.walt.dcql.RawDcqlCredential
 import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.JwtVcJsonMeta
 import id.walt.dcql.models.meta.SdJwtVcMeta
 import id.walt.errors.ClientRequestException
 import id.walt.errors.ClientStateConflictException
@@ -112,9 +113,13 @@ internal suspend fun selectFromSnapshot(
         .getOrThrow().mapValues { (id, matches) ->
             matches.map { it.copy(originalQuery = originalQueries.getValue(id)) }
         }
-    return CredentialSelection(matched, resolvedCandidates.mapNotNull { candidate ->
-        candidate.metadata?.snapshot()?.let { candidate.credential.id to it }
-    }.toMap())
+    return CredentialSelection(
+        matches = matched,
+        typeMetadataSnapshots = resolvedCandidates.mapNotNull { candidate ->
+            candidate.metadata?.snapshot()?.let { candidate.credential.id to it }
+        }.toMap(),
+        candidateCount = resolvedCandidates.size,
+    )
 }
 
 internal suspend fun selectHolderKeyEligibleFromSnapshot(
@@ -190,7 +195,24 @@ internal data class HolderKeyEligibleMatches(
 internal data class CredentialSelection(
     val matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
     val typeMetadataSnapshots: Map<String, JsonObject>,
-)
+    private val candidateCount: Int,
+) {
+    /** Check the original wallet snapshot only when diagnosing a missing required option. */
+    fun completeDiscovery(query: DcqlQuery, stored: List<StoredCredential>): Boolean =
+        candidateCount == stored.size && query.credentials.all { item ->
+            if (item.withoutConflictingClaimFilters() != item) return@all false
+            if (item.id in matches) return@all true
+            // JSON-LD expansion can leave types unresolved. An SD-JWT ancestor needs type metadata.
+            when (val meta = item.meta) {
+                is JwtVcJsonMeta -> stored.none { it.credential.format in item.format.id }
+                is SdJwtVcMeta -> stored.none { card ->
+                    card.id !in typeMetadataSnapshots && card.credential.format in item.format.id &&
+                        card.credential.credentialData["vct"]?.jsonPrimitive?.content !in meta.vctValues
+                }
+                else -> true
+            }
+        }
+}
 
 internal data class CredentialCandidate(val credential: RawDcqlCredential, val metadata: ResolvedTypeMetadata?)
 
@@ -241,7 +263,7 @@ private val log = KotlinLogging.logger {}
  * Removes structurally matching mdocs whose certified DeviceKey cannot be resolved to one current
  * Crypto2 signing key while retaining per-query failures until DCQL requirements are evaluated.
  */
-private suspend fun Wallet.holderKeyEligibleMatches(
+internal suspend fun Wallet.holderKeyEligibleMatches(
     matched: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
     storedById: Map<String, StoredCredential>,
 ): HolderKeyEligibleMatches {

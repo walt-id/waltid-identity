@@ -18,6 +18,7 @@ import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.request.RequestObjectAuthentication
 import id.walt.openid4vp.clientidprefix.prefixes.PreRegistered
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonArray
@@ -27,6 +28,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertSame
@@ -48,16 +50,28 @@ class PresentationRequestValidatorTest {
     }
 
     @Test
-    fun unsupportedTransactionDataReturnsProtocolError() {
-        val result = validate(
-            request(transactionData = listOf(transactionData("unsupported"))),
-            transactionDataTypes = TransactionDataTypeRegistry("payment"),
-        )
+    fun unsupportedOrMalformedTransactionDataReturnsProtocolError() {
+        for (invalid in listOf(transactionData("unsupported"), "{".encodeToByteArray().encodeToBase64Url())) {
+            val result = validate(
+                request(transactionData = listOf(invalid)),
+                transactionDataTypes = TransactionDataTypeRegistry("payment"),
+            )
+            assertEquals(
+                WalletPresentFunctionality2.OID4VPErrorCode.INVALID_TRANSACTION_DATA,
+                assertIs<PresentationRequestValidationResult.Invalid>(result).error.code,
+            )
+        }
+    }
 
-        assertEquals(
-            WalletPresentFunctionality2.OID4VPErrorCode.INVALID_TRANSACTION_DATA,
-            assertIs<PresentationRequestValidationResult.Invalid>(result).error.code,
-        )
+    @Test
+    fun transactionValidationPropagatesCancellationAndFatalErrors() {
+        val request = request(transactionData = listOf(transactionData("payment")))
+        for (failure in listOf(CancellationException("cancelled"), AssertionError("registry failed"))) {
+            val types = object : Set<String> by emptySet<String>() {
+                override fun contains(element: String): Boolean = throw failure
+            }
+            assertSame(failure, assertFails { validate(request, TransactionDataTypeRegistry(types)) })
+        }
     }
 
     @Test

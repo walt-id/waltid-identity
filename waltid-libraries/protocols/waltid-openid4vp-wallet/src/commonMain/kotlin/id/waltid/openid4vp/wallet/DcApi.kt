@@ -46,6 +46,13 @@ public enum class DcApiRequestProtocol(public val value: String) {
 public class UnsupportedDcApiProtocolException(protocol: String) :
     IllegalArgumentException("Unsupported Digital Credentials API protocol: $protocol")
 
+/** A signed request did not bind the caller's platform origin. Never return a protocol response. */
+public class DcApiOriginMismatchException internal constructor(message: String) : IllegalArgumentException(message)
+
+/** Missing request nonce after platform origin, signed request authentication and response mode checks. */
+public class DcApiMissingNonceException internal constructor(public val responseMode: OpenID4VPResponseMode) :
+    IllegalArgumentException("DC API Authorization Request nonce is required")
+
 /**
  * A platform-authenticated DC API request after OpenID4VP request validation.
  *
@@ -258,7 +265,7 @@ public object DcApiWallet {
         require(request.responseMode in OpenID4VPResponseMode.DC_API_RESPONSES) {
             "DC API Authorization Request response_mode must be dc_api or dc_api.jwt"
         }
-        require(!request.nonce.isNullOrBlank()) { "DC API Authorization Request nonce is required" }
+        if (request.nonce.isNullOrBlank()) throw DcApiMissingNonceException(requireNotNull(request.responseMode))
         val query = requireNotNull(request.dcqlQuery) { "DC API Authorization Request must contain dcql_query" }
         query.precheck()
     }
@@ -305,14 +312,14 @@ public object DcApiWallet {
      */
     private fun requireExpectedOrigin(request: AuthorizationRequest, origin: String) {
         val expectedOrigins = request.expectedOrigins.orEmpty()
-        require(expectedOrigins.isNotEmpty()) {
-            "openid4vp-v1-signed requires expected_origins"
+        if (expectedOrigins.isEmpty()) {
+            throw DcApiOriginMismatchException("openid4vp-v1-signed requires expected_origins")
         }
         val canonicalExpected = expectedOrigins.mapNotNull { candidate ->
             runCatching { canonicalizePlatformOrigin(candidate) }.getOrNull()
         }
-        require(origin in canonicalExpected) {
-            "Platform origin is not listed in expected_origins"
+        if (origin !in canonicalExpected) {
+            throw DcApiOriginMismatchException("Platform origin is not listed in expected_origins")
         }
     }
 
