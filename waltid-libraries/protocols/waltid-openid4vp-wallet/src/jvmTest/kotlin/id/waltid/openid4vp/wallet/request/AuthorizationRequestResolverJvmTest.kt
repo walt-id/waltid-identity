@@ -1114,7 +1114,7 @@ class AuthorizationRequestResolverJvmTest {
             parameters.append("request_uri", "https://verifier.example/request")
         }.build()
 
-        val mismatch = assertFails {
+        val mismatch = assertFailsWith<AuthorizationRequestResolver.ResponseDestinationMismatchException> {
             AuthorizationRequestResolver.resolve(
                 requestUrl = requestUrl,
                 unsignedRequestObjectPolicy = AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
@@ -1218,7 +1218,9 @@ class AuthorizationRequestResolverJvmTest {
         )
 
         // Contradicting the client_id: refused, so the VP Token cannot be posted elsewhere.
-        val mismatch = assertFails { resolvePlain("response_uri" to "https://attacker.example.org/collect") }
+        val mismatch = assertFailsWith<AuthorizationRequestResolver.ResponseDestinationMismatchException> {
+            resolvePlain("response_uri" to "https://attacker.example.org/collect")
+        }
         assertTrue(
             "does not match the redirect_uri client_id" in (mismatch.message ?: ""),
             "expected a binding failure, was: ${mismatch.message}",

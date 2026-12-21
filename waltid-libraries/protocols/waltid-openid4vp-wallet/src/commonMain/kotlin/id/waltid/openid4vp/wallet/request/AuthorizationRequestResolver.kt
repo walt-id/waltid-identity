@@ -465,12 +465,7 @@ object AuthorizationRequestResolver {
             } else {
                 "redirect_uri"
             }
-            parameters[deliveryParameter]?.let { explicitUri ->
-                require(explicitUri == embeddedUri) {
-                    "Authorization Request $deliveryParameter '$explicitUri' does not match the " +
-                        "redirect_uri client_id '$embeddedUri'"
-                }
-            }
+            requireBoundDestination(deliveryParameter, parameters[deliveryParameter], embeddedUri)
             val request = parseParameters(Parameters.build {
                 appendAll(parameters)
                 if (parameters[deliveryParameter] == null) append(deliveryParameter, embeddedUri)
@@ -895,12 +890,20 @@ object AuthorizationRequestResolver {
         val destinationParameter =
             if (responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) "response_uri" else "redirect_uri"
         val declared = payload[destinationParameter]?.jsonPrimitive?.contentOrNull
-        require(declared == null || declared == boundDestination) {
-            "Authorization Request $destinationParameter '$declared' does not match the " +
-                    "redirect_uri client_id '$boundDestination'"
-        }
+        requireBoundDestination(destinationParameter, declared, boundDestination)
         if (declared != null) return payload
         return JsonObject(payload + (destinationParameter to JsonPrimitive(boundDestination)))
+    }
+
+    /** A declared HTTP destination differs from the one bound to the redirect_uri client ID. */
+    class ResponseDestinationMismatchException(message: String) : IllegalArgumentException(message)
+
+    private fun requireBoundDestination(parameter: String, declared: String?, bound: String) {
+        if (declared != null && declared != bound) {
+            throw ResponseDestinationMismatchException(
+                "Authorization Request $parameter '$declared' does not match the redirect_uri client_id '$bound'"
+            )
+        }
     }
 
     private fun requireMatchingClientId(outerClientId: String?, innerClientId: String?) {
