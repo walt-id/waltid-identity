@@ -858,11 +858,8 @@ object WalletPresentationHandler {
             throw IllegalArgumentException(formatValidation.error.message)
         }
         val storedById = storedCredentials.associateBy { it.id }
-        val holderKeyEligibility = selectHolderKeyEligibleFromSnapshot(
-            wallet = wallet,
-            query = query,
-            storedById = storedById,
-        )
+        val selection = selectFromSnapshot(wallet, query, storedById.values.toList(), useWalletCredentialIds = true)
+        val holderKeyEligibility = wallet.holderKeyEligibleMatches(selection.matches, storedById)
         val matched = holderKeyEligibility.matched
         onEvent(WalletSessionEvent.presentation_credentials_selected)
         val credentialOptions = matched.flatMap { (queryId, results) ->
@@ -917,10 +914,11 @@ object WalletPresentationHandler {
             holderKeyEligibility.firstBindingFailure()?.let { throw it }
         }
         // A cancelled child of a merged store flow can look like an empty store.
-        val unrestricted = request.eligibleCredentialIds == null && pickerCoversDisclosure == null
-        val complete = wallet.credentialStores.size == 1 && storedById.size == storedCredentials.size &&
-            holderKeyEligibility.completeDiscovery && offeredQueryIds == matched.keys
-        if (returnOutcomes && !requirementsSatisfied && unrestricted && complete) {
+        if (returnOutcomes && !requirementsSatisfied &&
+            request.eligibleCredentialIds == null && pickerCoversDisclosure == null && wallet.credentialStores.size == 1 &&
+            holderKeyEligibility.bindingFailuresByQueryId.isEmpty() && offeredQueryIds == matched.keys &&
+            selection.completeDiscovery(query, storedCredentials)
+        ) {
             // Request validation checks for any common format. Each required combination
             // must also have a supported alternative before we can diagnose a missing card.
             val supportedQueryIds = query.credentials.mapNotNullTo(mutableSetOf()) { item ->

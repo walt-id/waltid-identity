@@ -125,10 +125,10 @@ class WalletPresentationHandlerEligibleSelectionTest {
                 query = query, useWalletCredentialIds = true,
             )
             assertEquals(listOf("healthy"), matches.getValue("payment").map { it.credential.id })
-            val discovery = selectHolderKeyEligibleFromSnapshot(
-                Wallet(id = "mixed-metadata", credentialStores = listOf(store)), query, malformed.associateBy { it.id },
+            val discovery = selectFromSnapshot(
+                Wallet(id = "mixed-metadata", credentialStores = listOf(store)), query, malformed, useWalletCredentialIds = true,
             )
-            assertFalse(discovery.completeDiscovery)
+            assertFalse(discovery.completeDiscovery(query, malformed))
         } finally { fixture.close() }
     }
 
@@ -146,16 +146,19 @@ class WalletPresentationHandlerEligibleSelectionTest {
             val exact = CredentialQuery("exact", CredentialFormat.DC_SD_JWT,
                 meta = SdJwtVcMeta(vctValues = listOf("https://issuer.example/vct")))
             val parent = exact.copy(id = "parent", meta = SdJwtVcMeta(vctValues = listOf("https://types.example/parent")))
-            suspend fun discover(vararg queries: CredentialQuery) = selectFromSnapshot(
-                wallet, DcqlQuery(queries.toList()), listOf(card), useWalletCredentialIds = true,
+            val stored = listOf(card)
+            suspend fun discover(query: DcqlQuery) = selectFromSnapshot(
+                wallet, query, stored, useWalletCredentialIds = true,
                 metadataHttpClient = fixture.client,
             )
-            assertTrue(discover(exact).completeDiscovery)
+            val exactQuery = DcqlQuery(listOf(exact))
+            assertTrue(discover(exactQuery).completeDiscovery(exactQuery, stored))
             assertFalse(attempted)
-            val result = discover(exact, parent)
+            val both = DcqlQuery(listOf(exact, parent))
+            val result = discover(both)
             assertTrue(attempted)
             assertEquals(setOf("exact"), result.matches.keys)
-            assertFalse(result.completeDiscovery)
+            assertFalse(result.completeDiscovery(both, stored))
         } finally { fixture.close() }
     } }
 
@@ -168,25 +171,24 @@ class WalletPresentationHandlerEligibleSelectionTest {
         }))
         val compact = CredentialQuery("degree", CredentialFormat.JWT_VC_JSON, meta = JwtVcJsonMeta(listOf(listOf("Degree"))))
         val expanded = compact.copy(id = "expanded", meta = JwtVcJsonMeta(listOf(listOf("https://example.org/Degree"))))
-        val discovery = selectFromSnapshot(
-            Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore())),
-            DcqlQuery(listOf(compact, expanded)), listOf(card), useWalletCredentialIds = true,
-        )
+        val query = DcqlQuery(listOf(compact, expanded))
+        val wallet = Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore()))
+        val discovery = selectFromSnapshot(wallet, query, listOf(card), useWalletCredentialIds = true)
         assertEquals(setOf("degree"), discovery.matches.keys)
-        assertFalse(discovery.completeDiscovery)
+        assertFalse(discovery.completeDiscovery(query, listOf(card)))
     }
 
     @Test
     fun rewritingConflictingClaimFiltersLeavesDiscoveryIncomplete() = runTest {
         val first = ClaimsQuery(pathStrings = listOf("credentialSubject", "given_name"), values = listOf(JsonPrimitive("Ada")))
         val conflicting = first.copy(values = listOf(JsonPrimitive("Grace")))
-        val query = CredentialQuery("pid", CredentialFormat.JWT_VC_JSON, meta = NoMeta, claims = listOf(first, conflicting))
-        val selection = selectFromSnapshot(
-            Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore())),
-            DcqlQuery(listOf(query)), listOf(storedCredential("card")), useWalletCredentialIds = true,
-        )
+        val pid = CredentialQuery("pid", CredentialFormat.JWT_VC_JSON, meta = NoMeta, claims = listOf(first, conflicting))
+        val query = DcqlQuery(listOf(pid))
+        val wallet = Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore()))
+        val stored = listOf(storedCredential("card"))
+        val selection = selectFromSnapshot(wallet, query, stored, useWalletCredentialIds = true)
         assertEquals(listOf(first), selection.matches.getValue("pid").single().originalQuery.claims)
-        assertFalse(selection.completeDiscovery)
+        assertFalse(selection.completeDiscovery(query, stored))
     }
 
     @Test
