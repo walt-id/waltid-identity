@@ -813,7 +813,7 @@ object PresentationVerificationEngine {
             val credentialPolicyResults = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
                 session.policies,
                 allSuccessfullyValidatedAndProcessedData,
-                metadataPolicyContext.withVerificationSessionId(session.id)
+                metadataPolicyContext.withVerificationAttempt(session.id, session.presentationId)
             )
             log.debug { "Verification phases: credentialPolicies=${credentialPolicyStart.elapsedNow()}" }
 

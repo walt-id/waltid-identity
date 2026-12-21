@@ -77,6 +77,23 @@ class IetfStatusListTokenValidationTest {
     }
 
     @Test
+    fun `an unverified or expired list cannot report an authenticated revocation`() = runTest {
+        val unauthenticated = IETFStatusValidator(
+            fetcher, BitValueReaderFactory(), TokenStatusListExpansionAlgorithm(),
+            IETFJwtStatusValueReader(JwtFormatMatcher(), JwtParser()),
+        )
+        var decisions = 0
+        val revoked = StatusListContent.Text(signedJwt(uri, FAR_FUTURE, value = 1u))
+        val expired = StatusListContent.Text(signedJwt(uri, EXPIRED, value = 1u))
+        val unsignedCheck = validate(revoked, checker = unauthenticated) { decisions++ }
+        assertEquals("Status validation failed: expected one of [0], but got 1", unsignedCheck.exceptionOrNull()?.message)
+        assertTrue(validate(expired) { decisions++ }.isFailure)
+        assertEquals(0, decisions)
+        assertTrue(validate(revoked) { decisions++ }.isFailure)
+        assertEquals(1, decisions)
+    }
+
+    @Test
     fun `PID revocation authorizer requires a JWT list for JWT credentials`() = runTest {
         val status = StatusListContent.Binary(signedCwt(sub = uri, exp = FAR_FUTURE))
         coEvery { fetcher.fetch(uri, StatusListRepresentation.TOKEN_JWT) } returns Result.success(status)
@@ -120,9 +137,14 @@ class IetfStatusListTokenValidationTest {
         )
     }
 
-    private suspend fun validate(content: StatusListContent, authorizer: StatusListSignerAuthorizer? = null) = run {
+    private suspend fun validate(
+        content: StatusListContent,
+        authorizer: StatusListSignerAuthorizer? = null,
+        checker: IETFStatusValidator = validator,
+        onRevoked: (() -> Unit)? = null,
+    ) = run {
         coEvery { fetcher.fetch(uri) } returns Result.success(content)
-        validator.validate(
+        checker.validate(
             entry = IETFEntry(IETFEntry.StatusListField(index = 0u, uri = uri)),
             attribute = IETFStatusPolicyAttribute(value = 0u),
             referencedCredential = W3C11(
@@ -132,10 +154,11 @@ class IetfStatusListTokenValidationTest {
                 issuer = did,
             ),
             signerAuthorizer = authorizer,
+            onRevoked = onRevoked,
         )
     }
 
-    private suspend fun signedJwt(sub: String, exp: Long, typ: String = "statuslist+jwt"): String {
+    private suspend fun signedJwt(sub: String, exp: Long, typ: String = "statuslist+jwt", value: UInt = 0u): String {
         val payload = buildJsonObject {
             put("iss", did)
             put("sub", sub)
@@ -143,7 +166,7 @@ class IetfStatusListTokenValidationTest {
             put("exp", exp)
             put("status_list", buildJsonObject {
                 put("bits", 1)
-                put("lst", validList())
+                put("lst", validList(value))
             })
         }
         val header = buildJsonObject {
@@ -178,8 +201,8 @@ class IetfStatusListTokenValidationTest {
         ).toTagged()
     }
 
-    private fun validList(): String = TokenStatusListCodec.encode(
-        statuses = listOf(IndexedStatus(index = 0, value = 0u)),
+    private fun validList(value: UInt = 0u): String = TokenStatusListCodec.encode(
+        statuses = listOf(IndexedStatus(index = 0, value = value)),
         statusSize = 1,
         listSizeBytes = 16,
     )

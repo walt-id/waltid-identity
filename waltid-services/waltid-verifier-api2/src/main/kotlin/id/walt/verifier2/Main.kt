@@ -11,6 +11,7 @@ import id.walt.credentials.trustedauthorities.DcqlTrustedAuthoritiesChecker
 import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.ktornotifications.WebhookNotifier
+import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.verifier2.config.ClientMetadataHopliteDecoder
 import id.walt.verifier2.handlers.vpresponse.Verifier2VPDirectPostHandler
 import io.ktor.http.*
@@ -52,7 +53,10 @@ fun Application.configurePlugins() {
     configureMonitoring()
 }
 
-fun Application.verifierModule(withPlugins: Boolean = true) {
+fun Application.verifierModule(withPlugins: Boolean = true) =
+    verifierModule(withPlugins) { PolicyExecutionContext.Empty }
+
+fun Application.verifierModule(withPlugins: Boolean = true, policyContextFactory: () -> PolicyExecutionContext) {
 
     // Enable CRL Distribution Point support for certificate revocation checking
     // This allows the PKIX validator to fetch CRLs from the CRLDistributionPoint
@@ -62,7 +66,7 @@ fun Application.verifierModule(withPlugins: Boolean = true) {
     if (withPlugins) {
         configurePlugins()
     }
-    verifierApi();
+    verifierApi(policyContextFactory)
     //{ entraVerifierApi() } whenFeature FeatureCatalog.entra
 }
 
@@ -90,8 +94,10 @@ fun Application.configureMonitoring() {
 }
 
 
-fun Application.verifierApi() {
+fun Application.verifierApi() = verifierApi { PolicyExecutionContext.Empty }
+
+private fun Application.verifierApi(policyContextFactory: () -> PolicyExecutionContext) {
     routing {
-        Verifier2Service.run { registerRoute() }
+        Verifier2Service.run { registerRoute(policyContextFactory = policyContextFactory) }
     }
 }

@@ -6,8 +6,10 @@ import id.walt.policies2.vc.WebhookPolicyException
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.ExpirationDatePolicyException
 import id.walt.policies2.vc.NotBeforePolicyException
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
+import id.walt.policies2.vc.policies.StatusDecisionObserver
 import id.walt.policies2.vc.policies.StatusSignerTrustPolicy
 import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
 import id.walt.policies2.vc.policies.StatusPolicy
@@ -70,6 +72,24 @@ object Verifier2SessionCredentialPolicyValidation {
         )
     }
 
+    private fun PolicyExecutionContext.reportRejection(
+        queryId: String,
+        index: Int,
+        mechanism: AuthenticatedStatusRejection.Mechanism,
+    ) {
+        val observer = getService<StatusDecisionObserver>(PolicyServiceKey.STATUS_DECISION_OBSERVER) ?: return
+        val sessionId = getService<String>(PolicyServiceKey.VERIFICATION_SESSION_ID) ?: return
+        val presentationId = getService<String>(PolicyServiceKey.VERIFICATION_PRESENTATION_ID) ?: return
+        try {
+            observer.onRejected(AuthenticatedStatusRejection(sessionId, presentationId, queryId, index, mechanism))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Diagnostics must not change the credential decision or expose observer data in logs.
+            log.warn { "Status decision observer failed" }
+        }
+    }
+
     private suspend fun evaluateCredential(
         queryId: String,
         index: Int,
@@ -123,7 +143,7 @@ object Verifier2SessionCredentialPolicyValidation {
                     is StatusSignerTrustPolicy -> trustChecks.getValue(policy).await().first
                     is StatusPolicy -> policy.verifyWithStatusSignerTrust(
                         credential, credentialContext, trustChecks.values.mapNotNull { it.await().second },
-                    )
+                    ) { mechanism -> credentialContext.reportRejection(queryId, index, mechanism) }
                     else -> policy.verify(credential, credentialContext)
                 }
             } catch (cause: Exception) {

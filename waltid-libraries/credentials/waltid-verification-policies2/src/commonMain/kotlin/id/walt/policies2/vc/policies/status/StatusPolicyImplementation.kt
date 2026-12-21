@@ -5,6 +5,7 @@ package id.walt.policies2.vc.policies.status
 import id.walt.credentials.status.CredentialStatusLimits
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection.Mechanism
 import id.walt.policies2.vc.policies.status.validator.MsoIdentifierListValidator
 import id.walt.policies2.vc.policies.status.Values
 
@@ -111,6 +112,13 @@ object StatusPolicyImplementation {
         data: DigitalCredential,
         attributes: StatusPolicyArgument,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
+    ): Result<JsonElement> = verifyWithAttributes(data, attributes, signerAuthorizer) {}
+
+    internal suspend fun verifyWithAttributes(
+        data: DigitalCredential,
+        attributes: StatusPolicyArgument,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+        onRejected: (Mechanism) -> Unit,
     ): Result<JsonElement> {
         val statusEntry = try {
             if (data is MdocsCredential && attributes is IETFStatusPolicyAttribute) {
@@ -120,14 +128,14 @@ object StatusPolicyImplementation {
                         return Result.failure(IllegalArgumentException("Unsupported ETSI mdoc status profile alongside identifier_list"))
                     }
                     val result = MsoIdentifierListValidator(credentialFetcher, statusListSignatureVerifier)
-                        .validate(entry, attributes, data, signerAuthorizer)
+                        .validate(entry, attributes, data, signerAuthorizer) { onRejected(Mechanism.IDENTIFIER_LIST) }
                     if (result.isFailure) return Result.failure(requireNotNull(result.exceptionOrNull()))
                     if (data.documentMso.status?.statusList == null) return Result.success(JsonObject(emptyMap()))
                 }
             }
             when (attributes) {
                 is AutoStatusPolicyAttribute -> return runStatusCheck {
-                    val available = verifyAutomatically(data, attributes, signerAuthorizer)
+                    val available = verifyAutomatically(data, attributes, signerAuthorizer, onRejected)
                     require(available || signerAuthorizer !is PidRevocationServiceAuthorizer) {
                         "The PID status policy requires a status-list reference"
                     }
@@ -140,7 +148,7 @@ object StatusPolicyImplementation {
         } catch (error: IllegalArgumentException) {
             return Result.failure(error)
         }
-        if (statusEntry != null) return processStatusEntry(statusEntry, attributes, data, signerAuthorizer)
+        if (statusEntry != null) return processStatusEntry(statusEntry, attributes, data, signerAuthorizer, onRejected)
         return if (signerAuthorizer is PidRevocationServiceAuthorizer) {
             Result.failure(IllegalArgumentException("The PID status policy requires a status-list reference"))
         } else {
@@ -153,10 +161,11 @@ object StatusPolicyImplementation {
         args: StatusPolicyArgument,
         credential: DigitalCredential,
         signerAuthorizer: StatusListSignerAuthorizer?,
+        onRejected: (Mechanism) -> Unit,
     ) =
         when (args) {
             is AutoStatusPolicyAttribute -> error("Automatic status checking resolves arguments before validation")
-            is IETFStatusPolicyAttribute -> processIETF(data, args, credential, signerAuthorizer)
+            is IETFStatusPolicyAttribute -> processIETF(data, args, credential, signerAuthorizer, onRejected)
             is W3CStatusPolicyAttribute -> processW3C(data, args, credential, signerAuthorizer)
             is W3CStatusPolicyListArguments -> processListW3C(data, args, credential, signerAuthorizer)
         }.fold(onSuccess = {
@@ -213,15 +222,19 @@ object StatusPolicyImplementation {
         attribute: IETFStatusPolicyAttribute,
         credential: DigitalCredential,
         signerAuthorizer: StatusListSignerAuthorizer?,
+        onRejected: (Mechanism) -> Unit,
     ): Result<Unit> = runStatusCheck {
         val statusEntry = ietfEntryContentParser.parse(data)
-        ietfStatusValidator.validate(statusEntry, attribute, credential, signerAuthorizer).getOrThrow()
+        ietfStatusValidator.validate(statusEntry, attribute, credential, signerAuthorizer) {
+            onRejected(Mechanism.STATUS_LIST)
+        }.getOrThrow()
     }
 
     private suspend fun verifyAutomatically(
         credential: DigitalCredential,
         args: AutoStatusPolicyAttribute,
         signerAuthorizer: StatusListSignerAuthorizer?,
+        onRejected: (Mechanism) -> Unit,
     ): Boolean {
         if (credential is MdocsCredential) {
             val mso = credential.document.issuerSigned.decodeMobileSecurityObjectCbor()
@@ -234,7 +247,7 @@ object StatusPolicyImplementation {
             require(mechanisms.isNotEmpty() && mechanisms.all { it == "status_list" || it == "identifier_list" }) {
                 "Unsupported credential status mechanisms: ${mechanisms - setOf("status_list", "identifier_list")}"
             }
-            verifyWithAttributes(credential, IETFStatusPolicyAttribute(args.value, args.values), signerAuthorizer).getOrThrow()
+            verifyWithAttributes(credential, IETFStatusPolicyAttribute(args.value, args.values), signerAuthorizer, onRejected).getOrThrow()
             return true
         }
         val ietf = ietfEntryExtractor.extract(credential)
@@ -255,7 +268,7 @@ object StatusPolicyImplementation {
             require(mechanisms == setOf("status_list")) {
                 "Unsupported credential status mechanisms: ${mechanisms - "status_list"}"
             }
-            processIETF(it, IETFStatusPolicyAttribute(args.value, args.values), credential, signerAuthorizer).getOrThrow()
+            processIETF(it, IETFStatusPolicyAttribute(args.value, args.values), credential, signerAuthorizer, onRejected).getOrThrow()
         }
         w3c?.let { status ->
             val entries = if (status is JsonArray) status.toList() else listOf(status)
