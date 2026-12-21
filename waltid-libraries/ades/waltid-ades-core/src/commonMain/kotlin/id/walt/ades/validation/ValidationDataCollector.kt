@@ -21,7 +21,13 @@ class ValidationDataCollector(
     /** Include the self-signed root / trust anchor certificate in the collected certificates. */
     private val includeRoot: Boolean = true,
 ) {
-    class Result(val required: ValidationData, val missing: List<String>)
+    class Result(val required: ValidationData, val missing: List<String>) {
+        /** Long-term writers must embed complete validation material before claiming LT or adding an archive. */
+        fun requireComplete(): ValidationData {
+            check(missing.isEmpty()) { "Incomplete validation data: ${missing.joinToString("; ")}" }
+            return required
+        }
+    }
 
     suspend fun collect(targets: Collection<X509Certificate>, available: ValidationData): Result {
         val pool = available.copy()
