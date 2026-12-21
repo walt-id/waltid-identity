@@ -38,6 +38,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSigningInfo
 
@@ -147,11 +148,15 @@ class AndroidDigitalCredentialProviderTest {
         )
     }
 
+    // Generate the fixture's P-256 signer certificate with the host JCA providers. Robolectric's
+    // Conscrypt override can leave the curve identifier missing when the fixture is recreated.
+    @ConscryptMode(ConscryptMode.Mode.OFF)
     @Test
     fun repliesStayWithTheirSelectedRequestEvenWhenBothOfferTheSameProtocol() = runTest {
         checkProviderReplies(multisigned = false)
     }
 
+    @ConscryptMode(ConscryptMode.Mode.OFF)
     @Test
     fun multisignedProviderResponsesRefusalsAndDismissalsStayWithTheirSelection() = runTest {
         checkProviderReplies(multisigned = true)
