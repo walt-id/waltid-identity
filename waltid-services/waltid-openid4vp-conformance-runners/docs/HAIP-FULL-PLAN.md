@@ -213,6 +213,31 @@ can now leave a selected negative case blocked even when a previous run credited
 an HTTP 400. Check the wallet decision and the suite response before attributing
 that change to a regression in the product.
 
+## Optional holder prompt for local VP wallet tests
+
+For a private local HAIP run, start [holder-prompt.py](../holder-prompt.py)
+with Python 3 in a separate interactive terminal on the same Unix host as the
+runner. The script creates an owner-only directory and a temporary Unix socket.
+Copy the printed `export CONFORMANCE_HOLDER_SOCKET=...` command into the runner
+terminal. Use `CONFORMANCE_HOST=localhost`, `CONFORMANCE_PORT=8443` and
+`CONFORMANCE_ADAPTER_HOST=127.0.0.1`. Leave `CONFORMANCE_VP_WALLET_ADAPTER_URL`
+unset. Run `haipFullPlanVpWalletTest` as above. Stop the prompt with Ctrl+C
+afterwards and unset `CONFORMANCE_HOLDER_SOCKET`.
+
+The terminal shows the current suite test ID, transport, reason and proposed
+error. Sending a refusal reveals that the wallet could not fulfill the request.
+Type `notify` followed by a space and that exact ID to allow one response, or
+press Enter to dismiss. No choice carries forward. A closed connection, timeout
+(55 seconds at the terminal, 60 in the runner), invalid answer or cancellation gives no permission to reply.
+
+For an unmet DC API requirement, the SDK must first report complete discovery.
+The original platform exchange can then return `access_denied`. For a missing
+nonce or invalid transaction data, the in-process Wallet2 SDK retains the
+authenticated HTTP preview and can reject it once on the verified destination.
+This exercises the SDK directly for those two HTTP modules. It does not test the
+stateless REST rejection endpoint. Other cases keep their original path.
+Unattended runs and ordinary CI need no prompt.
+
 ## Wallet driver and ordinary CI behavior
 
 An issuer-initiated test requires exactly the selected inline offer or reference.

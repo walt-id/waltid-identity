@@ -4,6 +4,7 @@ import com.nimbusds.jose.JWEObject
 import id.walt.openid4vp.conformance.adapter.DcApiWalletOutcome
 import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome
 import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
+import id.walt.openid4vp.conformance.adapter.WalletHolderInteraction
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.consoleId
@@ -67,6 +68,7 @@ class WalletTestPlanRunner(
     private val conformance: ConformanceInterface = ConformanceInterface(conformanceHost, conformancePort),
     private val reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
     private val httpWallet: VpWalletHttpObserver = VpWalletHttpObserver(),
+    private val holder: WalletHolderInteraction? = null,
 ) {
 
     /**
@@ -251,6 +253,19 @@ class WalletTestPlanRunner(
         var localRejection = false
         var dcApiResponse: DcApiCredentialResponse? = null
 
+        suspend fun blocked(id: String, reason: String): TestPlanResult {
+            val suite = cancelAndObserve(id, testPlanId, moduleId)
+            return TestPlanResult(
+                testName = "${testPlan.producerId}/$moduleId",
+                conformanceTestId = id,
+                conformanceStatus = suite?.status,
+                conformanceResult = suite?.result,
+                walletStatus = observedWalletStatus,
+                expectedWalletStatus = expectedWalletStatus(moduleId),
+                blockerReason = reason,
+            )
+        }
+
         try {
             // Create test instance for this module (same API as verifier tests)
             val createTestUrl = conformance.buildCreateTestUrl(testPlanId, module.testModule, module.variant)
@@ -285,16 +300,7 @@ class WalletTestPlanRunner(
                         } else {
                             walletBlocker = "Wallet2 DC API preview returned no typed decision or platform response"
                         }
-                        val suite = cancelAndObserve(testId, testPlanId, moduleId)
-                        return TestPlanResult(
-                            testName = "${testPlan.producerId}/$moduleId",
-                            conformanceTestId = testId,
-                            conformanceStatus = suite?.status,
-                            conformanceResult = suite?.result,
-                            walletStatus = observedWalletStatus,
-                            expectedWalletStatus = expectedWalletStatus(moduleId),
-                            blockerReason = walletBlocker,
-                        )
+                        return blocked(testId, walletBlocker)
                     }
                 }
                 observedWalletStatus = "DELIVERED"
@@ -310,7 +316,17 @@ class WalletTestPlanRunner(
                 println("   Delivering authorization request to the wallet")
 
                 attempts?.dispatch()
-                val outcome = httpWallet.deliver(conformanceHttp, requestUrl)
+                val review = holder?.takeIf {
+                    testPlan.isHAIP && testPlan.axisValues["response_mode"] == "direct_post.jwt" && it.handlesHttp(moduleId)
+                }
+                val outcome = if (review != null) {
+                    check(createTestResponse.name == moduleId)
+                    requireSuiteOrigin(createTestResponse.url)
+                    val base = Url(createTestResponse.url)
+                    check(base.encodedQuery.isEmpty() && base.fragment.isEmpty())
+                    review.reviewHttp(createTestResponse, target.encodedQuery)
+                        ?: return blocked(testId, "No holder-authorized Wallet2 refusal was sent")
+                } else httpWallet.deliver(conformanceHttp, requestUrl)
                 val transmission = (outcome as? HttpWalletOutcome.Transmission)?.result
                 localRejection = outcome == HttpWalletOutcome.LocalRejection
                 observedWalletStatus = when {
@@ -471,7 +487,10 @@ class WalletTestPlanRunner(
             "request_uri_signed" -> require((data["request"] as? JsonPrimitive)?.let { it.isString && it.content.isNotBlank() } == true)
             "request_uri_unsigned" -> require("request" !in data)
         }
-        val outcome = present(protocol, data, origin)
+        val preview = present(protocol, data, origin)
+        val outcome = if (holder != null && testPlan.isHAIP && testPlan.axisValues["response_mode"] == "dc_api.jwt") {
+            holder.reviewDcApi(created, preview, protocol, data, origin)
+        } else preview
         val response = when (outcome) {
             DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.HolderInteractionRequired,
             DcApiWalletOutcome.UnresolvedPreview -> return outcome
