@@ -186,7 +186,8 @@ internal fun subjectPaths(type: String, payload: JsonObject): List<HistoryClaim>
             else -> add(HistoryClaim(type, path))
         }
     }
-    payload.filterKeys { it !in setOf("iss", "iat", "exp", "nbf", "jti", "vct", "cnf", "status", "_sd", "_sd_alg") }
+    val envelope = setOf("iss", "iat", "exp", "nbf", "jti", "vct", "vct#integrity", "aka_vcts", "cnf", "status", "_sd", "_sd_alg")
+    payload.filterKeys { it !in envelope }
         .forEach { (name, value) -> visit(value, listOf(name)) }
 }
 

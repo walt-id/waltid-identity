@@ -97,6 +97,8 @@ class PresentationDisclosureHistoryTest {
         val birth = disclosure("birth_date", "2001-02-03")
         val claims = buildJsonObject {
             put("vct", "urn:example:pid")
+            put("vct#integrity", "sha256-example")
+            put("aka_vcts", JsonArray(listOf(JsonPrimitive("urn:example:other"))))
             put("iss", "https://issuer.example")
             put("age_over_18", true)
             put("_sd_alg", "sha-256")
@@ -120,7 +122,7 @@ class PresentationDisclosureHistoryTest {
         val actual = events.last()
         val wire = response.getValue("pid").jsonArray.single().jsonPrimitive.content.split('~')
         val verifier = Json.parseToJsonElement(String(Base64.getUrlDecoder().decode(wire.first().split('.')[1]))).jsonObject.keys
-            .filterNot { it in setOf("vct", "iss", "_sd_alg", "_sd") } +
+            .filterNot { it in setOf("vct", "vct#integrity", "aka_vcts", "iss", "_sd_alg", "_sd") } +
             wire.drop(1).filter(String::isNotEmpty).map { Json.parseToJsonElement(String(Base64.getUrlDecoder().decode(it))).jsonArray[1].jsonPrimitive.content }
         assertEquals(verifier.toSet(), actual.facts.disclosed.map { it.path.single() }.toSet())
         assertEquals(setOf("given_name", "family_name", "birth_date"), actual.facts.requested.map { it.path.single() }.toSet())
