@@ -78,6 +78,7 @@ private data class StoredRefreshTokenRecord(
     val expiresAt: Long,
     val grantedAuthorizationDetails: List<AuthorizationDetail>? = null,
     val dpopJwkThumbprint: String? = null,
+    val authorizationGrantId: String? = null,
 )
 
 @Serializable
@@ -127,6 +128,7 @@ private fun RefreshTokenRecord.toStoredRecord(): StoredRefreshTokenRecord =
         expiresAt = expiresAt.toEpochMilliseconds(),
         grantedAuthorizationDetails = grantedAuthorizationDetails,
         dpopJwkThumbprint = dpopJwkThumbprint,
+        authorizationGrantId = authorizationGrantId,
     )
 
 private fun StoredRefreshTokenRecord.toLibraryRecord(): DefaultRefreshTokenRecord =
@@ -142,6 +144,7 @@ private fun StoredRefreshTokenRecord.toLibraryRecord(): DefaultRefreshTokenRecor
         expiresAt = Instant.fromEpochMilliseconds(expiresAt),
         grantedAuthorizationDetails = grantedAuthorizationDetails,
         dpopJwkThumbprint = dpopJwkThumbprint,
+        authorizationGrantId = authorizationGrantId,
     )
 
 private fun AccessTokenRequest.toStoredRequest(): StoredAccessTokenRequest =

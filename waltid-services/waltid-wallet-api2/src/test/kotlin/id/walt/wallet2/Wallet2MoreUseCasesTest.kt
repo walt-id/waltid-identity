@@ -1,5 +1,6 @@
 package id.walt.wallet2
 
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeyType
@@ -24,17 +25,18 @@ import id.walt.openid4vci.metadata.issuer.ProofTypeMetadata
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.preauthorized.DefaultPreAuthorizedCodeIssuer
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
+import id.walt.openid4vci.requests.credential.CredentialAuthorization
 import id.walt.openid4vci.requests.credential.CredentialRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.openid4vci.responses.token.AccessTokenResponseResult
+import id.walt.openid4vci.responses.token.TokenResponseOptions
+import id.walt.openid4vci.responses.token.resolveTokenCredentialAuthorization
 import id.walt.openid4vci.tokens.jwt.access.JwtAccessTokenIssuer
 import id.walt.openid4vci.tokens.jwt.access.JwtAccessTokenVerifier
 import id.walt.openid4vci.tokens.jwt.refresh.JwtRefreshTokenIssuer
@@ -79,6 +81,7 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.util.toMap
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
@@ -140,11 +143,7 @@ class Wallet2MoreUseCasesTest {
             override suspend fun get(code: String) = r[code]
             override suspend fun consume(code: String) = r.remove(code)
         }
-        val authCodeRepo: AuthorizationCodeRepository = object : AuthorizationCodeRepository {
-            private val r = java.util.concurrent.ConcurrentHashMap<String, AuthorizationCodeRecord>()
-            override suspend fun save(record: AuthorizationCodeRecord) { if (r.containsKey(record.code)) throw DuplicateCodeException(); r[record.code] = record }
-            override suspend fun consume(code: String) = r.remove(code)
-        }
+        val authCodeRepo = InMemoryAuthorizationCodeRepository()
         val session = DefaultSession(subject = "holder-$preAuthCode")
         val provider = buildOAuth2Provider(OAuth2ProviderConfig(
             authorizationRequestValidator = DefaultAuthorizationRequestValidator(),
@@ -183,6 +182,21 @@ class Wallet2MoreUseCasesTest {
             credentialConfigurationIds = listOf(credentialConfigId),
             preAuthorizedCode = preAuthCode
         )
+        val dataset = CredentialAuthorization(
+            credentialIdentifier = "$credentialConfigId-dataset",
+            credentialConfigurationId = credentialConfigId,
+        )
+        val tokenOptions = TokenResponseOptions(credentialAuthorizationResolver = { request, refreshGrant ->
+            resolveTokenCredentialAuthorization(
+                request = request,
+                candidates = listOf(dataset),
+                grantConfigurationIds = setOf(credentialConfigId),
+                tokenScopeConfigurationIds = emptySet(),
+                establishedSelection = null,
+                refreshGrant = refreshGrant,
+                includeInResponse = request.authorizationDetails.isNotEmpty(),
+            )
+        })
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
         val server = embeddedServer(CIO, host = host, port = port) {
@@ -200,21 +214,24 @@ class Wallet2MoreUseCasesTest {
                     })
                 }
                 post("/token") {
-                    val params = call.receiveParameters()
-                    val code = params["pre-authorized_code"] ?: return@post call.respond(HttpStatusCode.BadRequest, buildJsonObject { put("error","invalid_request") })
-                    val tr = provider.createAccessTokenRequest(mapOf("grant_type" to listOf("urn:ietf:params:oauth:grant-type:pre-authorized_code"), "pre-authorized_code" to listOf(code), "client_id" to listOf(params["client_id"] ?: "wallet-client")))
-                    if (tr !is AccessTokenRequestResult.Success) return@post call.respond(HttpStatusCode.BadRequest, buildJsonObject { put("error","invalid_grant") })
-                    val resp = provider.createAccessTokenResponse(tr.request.withIssuer(issuerBase))
-                    if (resp !is AccessTokenResponseResult.Success) return@post call.respond(HttpStatusCode.InternalServerError, buildJsonObject { put("error","server_error") })
-                    call.respond(buildJsonObject { put("access_token", resp.response.accessToken); put("token_type", "Bearer") })
+                    val tokenRequest = provider.createAccessTokenRequest(call.receiveParameters().toMap())
+                    if (tokenRequest !is AccessTokenRequestResult.Success) {
+                        return@post call.respond(HttpStatusCode.BadRequest, buildJsonObject { put("error", "invalid_grant") })
+                    }
+                    val token = provider.createAccessTokenResponse(tokenRequest.request.withIssuer(issuerBase), tokenOptions)
+                    if (token !is AccessTokenResponseResult.Success) {
+                        return@post call.respond(HttpStatusCode.InternalServerError, buildJsonObject { put("error", "server_error") })
+                    }
+                    call.respond(provider.writeAccessTokenResponse(token.request, token.response).payload)
                 }
                 post("/credential") {
-                    val body = json.parseToJsonElement(call.receiveText()).jsonObject
-                    val configId = body["credential_configuration_id"]?.jsonPrimitive?.content ?: return@post call.respond(HttpStatusCode.BadRequest, buildJsonObject { put("error","invalid_request") })
-                    val proofsObj = body["proofs"]?.takeIf { it !is JsonNull }?.jsonObject
-                    val proofJwt = proofsObj?.get("jwt")?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
-                    val cr = provider.createCredentialRequest(mapOf("credential_configuration_id" to listOf(configId), "proofs" to listOf(buildJsonObject { put("jwt", buildJsonArray { proofJwt?.let { add(JsonPrimitive(it)) } }) }.toString())), session)
-                    if (cr !is CredentialRequestResult.Success) return@post call.respond(HttpStatusCode.BadRequest, buildJsonObject { put("error","invalid_proof") })
+                    val parameters = call.receive<JsonObject>().mapValues { (_, value) ->
+                        listOf(if (value is JsonPrimitive && value.isString) value.content else value.toString())
+                    }
+                    val cr = provider.createCredentialRequest(parameters, session)
+                    if (cr !is CredentialRequestResult.Success || cr.request.credentialIdentifier != dataset.credentialIdentifier) {
+                        return@post call.respond(HttpStatusCode.BadRequest, buildJsonObject { put("error", "invalid_credential_request") })
+                    }
 
                     if (deferred) {
                         // Return a transaction_id instead of the credential immediately
@@ -706,7 +723,7 @@ class Wallet2MoreUseCasesTest {
                     setBody(ReceiveCredentialRequest(offerJson = Json.encodeToJsonElement(
                         CredentialOffer.withPreAuthorizedCodeGrant(issuerBase, listOf(credConfigId), preAuthCode)
                     ).jsonObject))
-                }
+                }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
                 val storedCreds = http.get("/wallet/$walletId/credentials").body<List<WalletCredentialMetadataResponse>>()
                 assertEquals(1, storedCreds.size)
 

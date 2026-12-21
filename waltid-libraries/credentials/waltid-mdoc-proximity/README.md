@@ -29,9 +29,9 @@ commonMain.dependencies {
 ```
 
 Wallet applications normally integrate through the
-[Mobile Wallet SDK](../../protocols/waltid-openid4vc-wallet-mobile/README.md#in-person-proximity-presentation),
+[Mobile Wallet SDK](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing),
 which supplies stored credentials, protected keys, capabilities and the public
-`ProximitySession` API. Its guide includes exhaustive state handling, Reader CA
+`ProximitySession` API. Its guide covers session handling, Reader CA
 configuration, credential selection and approval. Native iOS applications use
 [Swift WalletSDK](../../protocols/waltid-wallet-sdk-ios/README.md).
 
@@ -98,6 +98,8 @@ engine binds the submission to the reviewed request and rejects changed or stale
 choices. A valid reader signature is evidence of authentication; trust depends on
 the application's configured Reader CA and policy. Neither replaces holder consent.
 
+See [shared Kotlin reader integrations](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#shared-kotlin-reader-integrations) for the host responsibilities and RICAL reference.
+
 Reader authentication is scoped to `Document(index)` or `WholeRequest`. Only a
 valid result carries verified evidence and a trust decision. Public previews and
 capabilities retain owned collections and return detached views; exact signed
@@ -121,4 +123,4 @@ From the Identity repository root, run the focused engine suite with:
 
 - [mdoc data model and issuance](../waltid-mdoc-credentials2/README.md)
 - [Android and iOS transport adapters](../waltid-mdoc-proximity-mobile/README.md)
-- [Mobile Wallet SDK session and consent API](../../protocols/waltid-openid4vc-wallet-mobile/README.md#in-person-proximity-presentation)
+- [Mobile Wallet SDK session and consent API](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing)

@@ -9,8 +9,16 @@ import id.walt.crypto2.CryptoRuntime
 import kotlinx.io.bytestring.ByteString
 import kotlin.time.Clock
 
+/**
+ * Mutable state shared by the checks for one certificate chain. Create a fresh context for each validation.
+ *
+ * @constructor Supply the ordered chain length and initial trust store. An optional signature verifier
+ *   helps distinguish issuers that share a name.
+ */
 class ValidationContext(
+    /** Runtime available to the validators for this chain. */
     val cryptoRuntime: CryptoRuntime,
+    /** Number of certificates in the ordered chain after duplicates are combined. */
     val chainLength: Int,
     trustStore: X509CertificateTrustStore,
     issuerSignatureValidator: SignatureValidator? = null
@@ -30,23 +38,35 @@ class ValidationContext(
 
     private val variableMap = mutableMapOf<String, Any>()
 
+    /**
+     * Stores a value under the given key and the current validity state. Other validators in that state can
+     * read or replace it.
+     */
     fun setVariable(key: String, value: Any) {
         variableMap["${valid}:${key}"] = value
     }
 
+    /**
+     * Looks up a value in the current validity state. Missing keys return null. Use the same type as the
+     * writer. An error switches subsequent lookups to the invalid state.
+     */
     fun <T> getVariable(key: String): T? {
         return variableMap["${valid}:${key}"] as? T
     }
 
+    /** True while no validator has recorded an error. More checks may still run. */
     val valid: Boolean
         get() =
             !internalLog.any { it.severity == ValidationResult.Severity.ERROR }
 
+    /** Snapshot of the entries recorded so far, in order. Diagnostics can identify certificate subjects. */
     val log: List<ValidationResult.ValidationLogEntry>
         get() = internalLog.toList()
 
+    /** Identifier of the active check. Requires a current certificate and validator. */
     val validatorId: String
         get() = current.validatorId
+    /** Zero-based position of the current certificate in the root-first chain. */
     val certificateIndex: Int
         get() = current.certificateIndex
 
@@ -58,12 +78,18 @@ class ValidationContext(
      */
     val certificateIndicesInProvidedChain: List<Int>
         get() = current.certificateIndicesInProvidedChain
+    /** Subject name assigned to log entries for the current certificate. */
     val certificateSubjectDn: String
         get() = current.certificateSubjectDn
 
+    /** Whether the current certificate is last in root-first validation order. */
     val isLeaf: Boolean
         get() = certificateIndex == chainLength - 1
 
+    /**
+     * Looks in both the configured store and the certificates trusted during this run. Returns each
+     * fingerprint once.
+     */
     override fun findCertificateBySubjectDn(subjectDn: String): List<X509Certificate> =
         internalTrustStore.findCertificateBySubjectDn(subjectDn)
 
@@ -80,13 +106,22 @@ class ValidationContext(
             issuerSelector.select(certificate, findCertificateBySubjectDn(certificate.data.issuerDn))
         }
 
+    /**
+     * Makes the certificate available to later issuer lookups in this run. Existing cached selections
+     * remain unchanged. Only add it after the required checks.
+     */
     fun addTrustedCertificate(certificate: X509Certificate) {
         internalChainTrust.addCertificate(certificate)
     }
 
+    /** Records a result for the current check and subject. An error makes the chain result invalid. */
     fun addLogEntry(severity: ValidationResult.Severity, message: String) =
         addLogEntry(severity, null, message)
 
+    /**
+     * Records a result under the active validator, appending a nonblank subcheck identifier to its name.
+     * Errors persist for the rest of this run.
+     */
     fun addLogEntry(severity: ValidationResult.Severity, subValidatorId: String?, message: String) {
 
         val realValidatorId = subValidatorId
@@ -114,6 +149,10 @@ class ValidationContext(
 
     private var internalCurrent: Current? = null
 
+    /**
+     * Selects the check and subject for subsequent lookups and log entries. The chain validator supplies
+     * the root-first index and every corresponding input position.
+     */
     fun setCurrent(
         validatorId: String,
         certificateIndex: Int,

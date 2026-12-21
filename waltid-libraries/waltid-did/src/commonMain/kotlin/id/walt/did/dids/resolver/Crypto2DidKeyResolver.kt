@@ -21,6 +21,10 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** Resolves DID verification methods to crypto2 keys. */
 fun interface Crypto2DidKeyResolver {
+    /**
+     * Returns candidate public keys for the DID under this resolver’s configured policy. Resolution or import can
+     * fail. When a protocol requires an authorized relationship or a specific method, use the filtering overload.
+     */
     suspend fun resolveToKeys(did: String): Set<Key>
 
     /**

@@ -1,6 +1,7 @@
 package id.walt.issuer2.repository
 
 import id.walt.openid4vci.deferred.*
+import id.walt.openid4vci.proofs.attestation.AcceptedKeyAttestation
 import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
@@ -24,6 +25,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
@@ -38,6 +40,7 @@ import id.walt.commons.persistence.PersistenceNode
 import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.utils.ShaUtils
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.domain.CredentialStatusConfiguration
 import id.walt.issuer2.domain.CredentialStatusConfigurationTest.Companion.tokenGroups
@@ -55,6 +58,7 @@ import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.TxCode
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
@@ -396,6 +400,41 @@ class ConfiguredRedisRepositoryTest {
     }
 
     @Test
+    fun grantDeadlineIsCheckedInTheRedisWrite() = runBlocking {
+        JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
+            val namespace = "grant-deadline-" + java.util.UUID.randomUUID()
+            fun serverTime(): Instant {
+                val time = redis.eval("return redis.call('TIME')") as List<*>
+                return Instant.fromEpochSeconds(time[0].toString().toLong(), time[1].toString().toLong() * 1_000L)
+            }
+            val encoding = CompletableDeferred<Unit>()
+            val resume = java.util.concurrent.CountDownLatch(1)
+            val store = id.walt.commons.persistence.RedisPersistence<String>(namespace, 60.minutes, { value ->
+                if (value == "active") {
+                    encoding.complete(Unit)
+                    check(resume.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                value
+            }, { it }, redis)
+            val deadline = serverTime() + 2.seconds
+            // A legacy relative TTL can physically retain the claim beyond its recorded deadline.
+            store["code"] = "claimed"
+            val expiration = deadline + 5.minutes
+            val activation = async(Dispatchers.IO) { store.compareAndSetUntil("code", "claimed", "active", deadline, expiration) }
+            try {
+                withTimeout(10_000) { encoding.await() }
+                assertTrue(serverTime() < deadline)
+                while (serverTime() < deadline) delay(10)
+            } finally { resume.countDown() }
+            assertFalse(activation.await())
+            assertEquals("claimed", store["code"])
+            assertTrue(store.compareAndSetUntil("other", null, "claimed", null, expiration))
+            assertEquals(expiration.toEpochMilliseconds() + (if (expiration.nanosecondsOfSecond % 1_000_000 == 0) 0 else 1),
+                redis.pexpireTime("$namespace:other"))
+        }
+    }
+
+    @Test
     fun redisWritesRetainTheFullFractionalLifetime() {
         JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
             val namespace = "fractional-ttl-${java.util.UUID.randomUUID()}"
@@ -471,10 +510,13 @@ class ConfiguredRedisRepositoryTest {
             assertNotNull(persisted.issuanceRequests.single().crypto2IssuerStoredKey)
             assertNull(sessionRepository.get(session.sessionId))
 
-            authorizationCodeRepository.save(authorizationCode)
+            authorizationCodeRepository.save(AuthorizationGrant(authorizationCode))
             val restartedAuthorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
-            assertEquals(authorizationCode, restartedAuthorizationCodeRepository.consume(authorizationCode.code))
-            assertNull(authorizationCodeRepository.consume(authorizationCode.code))
+            val grantId = AuthorizationGrant.idFor(authorizationCode.code)
+            val pending = assertNotNull(restartedAuthorizationCodeRepository.get(grantId))
+            assertEquals(authorizationCode, pending.record)
+            assertTrue(restartedAuthorizationCodeRepository.consume(pending, null, pending.retainUntil))
+            assertFalse(authorizationCodeRepository.consume(pending, null, pending.retainUntil))
 
             preAuthorizedCodeRepository.save(preAuthorizedCode)
             val restartedPreAuthorizedCodeRepository = ConfiguredPreAuthorizedCodeRepository()
@@ -499,7 +541,6 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(rotatedRefreshToken, refreshTokenRepository.get(rotatedRefreshToken.tokenSignature))
         } finally {
             sessionRepository.remove(session.sessionId)
-            authorizationCodeRepository.consume(authorizationCode.code)
             preAuthorizedCodeRepository.consume(preAuthorizedCode.code)
             parRepository.consume(pushedAuthorizationRequest.requestId, Clock.System.now())
         }
@@ -607,7 +648,8 @@ class ConfiguredRedisRepositoryTest {
         )
         val preAuthorizedCode = testPreAuthorizedCode(suffix)
         val pushedRequest = testPushedAuthorizationRequest(suffix)
-        codes.save(code)
+        val grantId = AuthorizationGrant.idFor(code.code)
+        codes.save(AuthorizationGrant(code))
         preAuthorizedCodes.save(preAuthorizedCode)
         pushedRequests.save(pushedRequest)
         JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
@@ -617,12 +659,14 @@ class ConfiguredRedisRepositoryTest {
                 redis.psetex(key, 5.minutes.inWholeMilliseconds,
                     JsonObject(record + added + (nested to JsonObject(record.getValue(nested).jsonObject + added))).toString())
             }
-            addUnknownFields("issuer2_authorization_codes:${code.code}", "session")
+            addUnknownFields("issuer2_authorization_grants:${ShaUtils.calculateSha256Base64Url("")}:$grantId", "record")
             addUnknownFields("issuer2_pre_authorized_codes:${preAuthorizedCode.code}", "txCode")
             addUnknownFields("issuer2_pushed_authorization_requests:${pushedRequest.requestId}", "authorizationRequest")
         }
-        assertEquals(code, codes.consume(code.code))
-        assertNull(codes.consume(code.code))
+        val pending = assertNotNull(codes.get(grantId))
+        assertEquals(AuthorizationGrant(code), pending)
+        assertTrue(codes.consume(pending, null, pending.retainUntil))
+        assertFalse(codes.consume(pending, null, pending.retainUntil))
         assertEquals(preAuthorizedCode, preAuthorizedCodes.consume(preAuthorizedCode.code))
         assertNull(preAuthorizedCodes.consume(preAuthorizedCode.code))
         assertEquals(pushedRequest, pushedRequests.consume(pushedRequest.requestId, Clock.System.now()))

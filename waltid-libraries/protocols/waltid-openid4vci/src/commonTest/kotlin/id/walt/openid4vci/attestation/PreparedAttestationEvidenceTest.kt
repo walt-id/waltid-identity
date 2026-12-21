@@ -1,7 +1,7 @@
 package id.walt.openid4vci.attestation
 
 import id.walt.openid4vci.clientauth.attestation.VerifiedClientAttestation
-import id.walt.openid4vci.deferred.AcceptedKeyAttestation
+import id.walt.openid4vci.proofs.attestation.AcceptedKeyAttestation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test

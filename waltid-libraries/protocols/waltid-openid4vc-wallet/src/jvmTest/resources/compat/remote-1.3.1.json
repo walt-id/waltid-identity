@@ -1,0 +1,51 @@
+{
+  "content": {
+    "type": "remote",
+    "request": {
+      "validation": {
+        "type": "configured",
+        "configuration": {
+          "format": "dc+sd-jwt",
+          "scope": "identity",
+          "vct": "identity",
+          "cryptographic_binding_methods_supported": [
+            "jwk"
+          ],
+          "proof_types_supported": {
+            "jwt": {
+              "proof_signing_alg_values_supported": [
+                "ES256"
+              ]
+            }
+          }
+        },
+        "proofRequired": true
+      },
+      "nextPollAtEpochMilliseconds": 4000,
+      "bindings": [
+        {
+          "keyId": "@keyId@",
+          "did": null,
+          "publicJwk": "@publicJwk@"
+        }
+      ],
+      "endpoint": "https://issuer.example/deferred",
+      "transactionId": "released-transaction",
+      "accessToken": "access",
+      "tokenType": "Bearer",
+      "dpop": null,
+      "dpopNonce": null,
+      "keyId": "@keyId@",
+      "selectedPublicJwk": "@publicJwk@",
+      "label": null,
+      "credentialIssuer": "https://issuer.example",
+      "issuerMetadataJson": "{\"credential_issuer\":\"https://issuer.example\",\"credential_endpoint\":\"https://issuer.example/credential\",\"nonce_endpoint\":\"https://issuer.example/nonce\",\"deferred_credential_endpoint\":\"https://issuer.example/deferred\",\"batch_credential_issuance\":{\"batch_size\":5},\"credential_configurations_supported\":{\"identity\":{\"format\":\"dc+sd-jwt\",\"scope\":\"identity\",\"vct\":\"identity\",\"cryptographic_binding_methods_supported\":[\"jwk\"],\"proof_types_supported\":{\"jwt\":{\"proof_signing_alg_values_supported\":[\"ES256\"]}}}}}"
+    }
+  },
+  "public": {
+    "id": "64334389-eb26-4c7e-88d7-7bce1fef7c35",
+    "credentialConfigurationId": "identity",
+    "intervalSeconds": 1
+  },
+  "sessionId": "d4d402a6-b080-47e7-a0ff-61823c8c20f4"
+}

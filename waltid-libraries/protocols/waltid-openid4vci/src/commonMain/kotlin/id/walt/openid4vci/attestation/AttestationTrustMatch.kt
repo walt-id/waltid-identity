@@ -1,5 +1,6 @@
 package id.walt.openid4vci.attestation
 
+import id.walt.trust.model.TrustDecision
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonIgnoreUnknownKeys
@@ -10,7 +11,6 @@ import kotlinx.serialization.json.JsonIgnoreUnknownKeys
  *
  * Absent when a configured key or trust anchor admitted the signer without a registry.
  *
- * Declared before any issuer writes it, so a node that updates a stored session keeps what a newer node recorded.
  * It travels in access tokens and persisted deferred transactions, so the codes are kept as the names of their
  * trust-model enums ([id.walt.trust.model.TrustDecisionCode], [id.walt.trust.model.SourceFamily],
  * [id.walt.trust.model.AuthenticityState], [id.walt.trust.model.TrustedEntityType]): a value added later still decodes.
@@ -27,4 +27,18 @@ data class AttestationTrustMatch(
     val entityName: String? = null,
     val entityType: String? = null,
     val serviceId: String? = null,
-)
+) {
+    companion object {
+        /** Call only with a decision the caller accepted. */
+        fun from(decision: TrustDecision): AttestationTrustMatch = AttestationTrustMatch(
+            decision = decision.decision.name,
+            sourceId = decision.matchedSource?.sourceId ?: decision.matchedEntity?.sourceId,
+            sourceFamily = decision.matchedSource?.sourceFamily?.name,
+            sourceAuthenticity = decision.sourceAssurance.authenticityState.name,
+            entityId = decision.matchedEntity?.entityId,
+            entityName = decision.matchedEntity?.legalName,
+            entityType = decision.matchedEntity?.entityType?.name,
+            serviceId = decision.matchedService?.serviceId,
+        )
+    }
+}

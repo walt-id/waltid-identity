@@ -249,6 +249,12 @@ async function run() {
     const sessionId = crypto.randomUUID();
     const session = await json(`${verifier}/verification-session/create`, { flow_type: 'cross_device', core_flow: {
       signed_request: false, sessionId, clientId: `redirect_uri:${verifier}/verification-session/${sessionId}/response`,
+      // The wallet checks the revoked workplace credential against a runner-local list.
+      // Only the PID can be checked for status by the public verifier.
+      policies: {
+        vc_policies: ['signature'],
+        specific_vc_policies: { pid: ['credential-status'] },
+      },
       dcql_query: { credentials: [
         { id: 'pid', format: 'dc+sd-jwt', meta: { vct_values: ['urn:eudi:pid:1'] } },
         { id: 'workplace', format: 'jwt_vc_json', meta: { type_values: [['VerifiableCredential', 'WorkplaceAccessCredential']] } },
@@ -271,6 +277,10 @@ async function run() {
     await expect.poll(async () => {
       verdict = await json(`${verifier}/verification-session/${sessionId}/info`); return verdict.status;
     }, { timeout: 30000 }).toBe('SUCCESSFUL');
+    const { vc_policies, specific_vc_policies } = verdict.policy_results;
+    expect(vc_policies.filter(check => check.success && check.policy.id === 'signature')
+      .map(check => check.query_id).sort()).toEqual(['pid', 'workplace']);
+    expect(specific_vc_policies.pid.some(check => check.success && check.policy.id === 'credential-status')).toBe(true);
     // Successful receipts auto-dismiss after five seconds plus the sheet animation. The
     // renderer can retain their ARIA mirror, so verify the actual undimmed Home control.
     await expectRemembered('scan', 15000);

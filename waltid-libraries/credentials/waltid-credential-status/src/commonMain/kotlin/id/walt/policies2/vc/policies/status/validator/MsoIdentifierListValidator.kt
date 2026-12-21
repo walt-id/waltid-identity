@@ -1,5 +1,6 @@
 package id.walt.policies2.vc.policies.status.validator
 
+import id.walt.credentials.status.CredentialStatusException
 import id.walt.cose.CoseSign1
 import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.formats.MdocsCredential
@@ -52,7 +53,10 @@ class MsoIdentifierListValidator(
         at: Instant? = null,
     ): Result<EvaluatedCredentialStatus> = runStatusCheck {
         val profile = StatusProtocol.ISO_MSO_IDENTIFIER_LIST
-        val content = suppliedContent ?: fetcher.fetch(entry.uri, profile).getOrThrow()
+        val content = suppliedContent ?: fetcher.fetch(entry.uri, profile).getOrElse { cause ->
+            if (cause is CredentialStatusException) throw cause
+            throw cause.asStatusRetrievalError()
+        }
         requireMsoProfile(content)
         val bytes = (content as StatusListContent.Binary).content
         // The ISO CWT envelope requires tag 18; the generic COSE parser also accepts untagged input.

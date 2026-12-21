@@ -6,7 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
-import id.walt.walletdemo.compose.logic.WalletDemoSharingSelection
+import id.walt.walletdemo.compose.logic.WalletDemoSharingSubmission
 import id.walt.walletdemo.compose.ui.WalletDemoSharingReviewFixtures.digitalCredentialReview
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -67,7 +67,7 @@ class WalletDemoSharingReviewBackHandlingAndroidTest {
         runAndroidComposeUiTest<ComponentActivity> {
             var backAtRoot = 0
             var cancelled = 0
-            var submitted: WalletDemoSharingSelection? = null
+            var submitted: WalletDemoSharingSubmission? = null
             setContent {
                 WalletDemoSharingReviewScreen(
                     review = digitalCredentialReview(),

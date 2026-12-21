@@ -70,27 +70,11 @@ selected wallet bindings and existing polling behavior; this does not add deferr
 - **Format-specific presenters** — JWT VP, SD-JWT KB, mdoc DeviceResponse
 - **Holder policies** — Configurable policies for presentation consent
 
-Retained previews support selection-aware claim review with `reviewPresentation` (URL requests) and
-`reviewDcApiPresentation` (Digital Credentials API). Both reuse the resolved, wallet-bound request,
-validate the chosen options, and prepare effective claims without signing, sending or consuming the
-preview. The returned contributions remain separate per query and credential; a partial array in one
-presentation must not be merged with another presentation by its received indexes. Typed source and
-received paths preserve original control and metadata identities after array compaction. Each node
-also identifies the SDK claim choices carrying it, or marks it as intrinsically carried. A clear
-sibling inside a disclosed parent is attributed to the selecting claim rather than labelled as
-always shared. These are presentation consequences, not additional per-leaf selection controls.
+For mobile apps, follow [Presenting Credentials](https://docs.walt.id/community-stack/mobile-wallet/present-credentials) or the [Digital Credentials API guide](https://docs.walt.id/community-stack/mobile-wallet/digital-credentials-api). Submit the wallet-issued review the holder confirmed. The mobile façade owns the selection, status and payment revision checks.
 
-Apps must invalidate a displayed review when selections change, block confirmation while preparation
-is pending or failed, and submit the same selection snapshot that was displayed. Claim review does
-not bind submission to a protocol revision. Request expiry, wallet ownership, cancellation and
-consumption follow the existing preview session. Prepare claim review and payment consent sequentially
-for the same choices; they share the preview's exclusive lease. Review never extends its lifetime.
+Shared server integrations can use `WalletPresentationHandler` directly. Its retained flow resolves a request once, offers matching cards, and checks the approved inputs again at submission. Use `retainPresentationReview` with `submitReviewedPresentation` for remote sharing. The corresponding platform operations are `retainDcApiPresentationReview` and `submitReviewedDcApiPresentation`.
 
-The mobile facade exposes string-based claim JSON and typed path JSON via `reviewPresentation` and
-`reviewDigitalCredentialPresentation`. Submit through the existing `submitPresentation` or
-`submitDigitalCredentialPresentation` methods. Payment consent retains its separate revision checks.
-The stateless HTTP preview contract is unchanged. A reliable projection must be available for the
-selected format; unsupported formats fail instead of guessing shared data.
+Automatic presentation and separate claim projections leave consent to the caller. Stateless preview, proof construction and sending resolve the original request URL independently. Only use that path when the caller can bind every resolution and destination to the same approved terms.
 
 ### Wallet Architecture
 
@@ -124,10 +108,19 @@ waltid-openid4vc-wallet
 │   ├── WalletCredentialStore.kt
 │   └── WalletDidStore.kt
 ├── handlers/                # Protocol handlers
-│   ├── WalletIssuanceHandler.kt   # OpenID4VCI flows
-│   └── WalletPresentationHandler.kt # OpenID4VP flows
+│   ├── WalletIssuanceHandler.kt         # Stateless and preview-based issuance
+│   ├── WalletIssuanceSessionService.kt  # Retained grants, callbacks and deferred work
+│   └── WalletPresentationHandler.kt     # Preview, review and submission
 └── stores/inmemory/         # Default in-memory implementations
 ```
+
+| Responsibility | Shared implementation |
+| --- | --- |
+| Resolve an issuance offer and verify its issuer, grant and server when reopening it | [IssuanceSessionOffer.kt](src/commonMain/kotlin/id/walt/wallet2/handlers/IssuanceSessionOffer.kt) |
+| Exchange a credential request, retry an issuer-rejected nonce and read an encrypted response | [CredentialEndpointExchange.kt](src/commonMain/kotlin/id/walt/wallet2/handlers/CredentialEndpointExchange.kt) |
+| Poll a retained deferred request using its bound key and negotiated encryption | [DeferredCredentialEndpoint.kt](src/commonMain/kotlin/id/walt/wallet2/handlers/DeferredCredentialEndpoint.kt) |
+| Find eligible credentials and verify the holder's selection | [Credential matching](src/commonMain/kotlin/id/walt/wallet2/handlers/PresentationCredentialMatching.kt) · [Selection validation](src/commonMain/kotlin/id/walt/wallet2/handlers/PresentationSelectionValidation.kt) |
+| Determine which presentation formats the wallet and each mdoc holder key support | [PresentationFormatCapabilities.kt](src/commonMain/kotlin/id/walt/wallet2/handlers/PresentationFormatCapabilities.kt) |
 
 ## Usage
 
@@ -199,7 +192,9 @@ Validation follows [OpenID4VCI 1.0 Appendix D.1](https://openid.net/specs/openid
 
 #### Issuer trust
 
-Without configuration the wallet stores what an issuer returns. To check the issuer first, attach a `WalletIssuanceTrust`:
+Issuer authentication at receipt is opt-in. Use `attachReceiptTrust` to pin signing keys for a protocol issuer. Use `attachIssuanceTrust` to check the signing certificate against a trust registry. If you configure both, every credential must pass both checks before storage.
+
+For example, to require a registry decision:
 
 ```kotlin
 wallet.attachIssuanceTrust(WalletIssuanceTrust(
@@ -213,7 +208,15 @@ Every credential of a response must pass before any is stored, deferred credenti
 2. That key is the leaf key of an X.509 certificate chain the credential carries: the `x5c` header of a JWT, or the mdoc `x5chain`. The issuer may also name a DID, as long as the `x5c` leaf holds the DID's signing key. A signing key without such a chain, such as a DID or HTTPS-metadata key with no `x5c`, is rejected; a JWT without `x5c` is rejected before its issuer key is resolved.
 3. The evaluator trusts the chain for `TrustPurpose.WALLET_ISSUANCE_ISSUER_CERT` from a fresh registry source, as one of the entity types the signed `vct` or doctype maps to. By default the EUDI PID maps to `PID_PROVIDER`: every `vct` in the `urn:eudi:pid:` namespace (`urn:eudi:pid:1` and domestic types such as `urn:eudi:pid:de:1`), the earlier SD-JWT VC type `eu.europa.ec.eudi.pid.1`, and the mdoc doctype `eu.europa.ec.eudi.pid.1`. Every other type maps to `ATTESTATION_PROVIDER`. Set `credentialTypes` (exact `vcts`, `vctNamespaces`, exact `doctypes`) and `otherCredentialTypes` to change that.
 
-When a credential is refused, no credentials from that issuer response are stored, and the wallet sends `credential_failure` if the issuer advertises a notification endpoint and returned a `notification_id`. Credentials stored earlier from other configurations of the same offer stay stored. The reason is `ISSUER_NOT_TRUSTED`, or `ISSUER_TRUST_UNAVAILABLE` when the trust source gave no answer (`UNKNOWN`, `PROCESSING_ERROR`) or failed: as `failure.reason` of a full receive, or on the `IssuerNotTrustedException` that isolated fetch and deferred poll throw. Issuance sessions fail with the error code of the same name, and a refused deferred credential ends its continuation, since the issuer will not answer again. `attachIssuanceTrust { ... }` takes a resolver that runs once per response, so the configuration can change at runtime; it returns null to skip the check. Like the other attachments it is runtime only: reattach it after restoring a wallet. Credentials added with `importCredential`, and isolated fetches that do not store, are not checked.
+A failed issuer check rejects the response before storage. Earlier saves remain available. The wallet sends `credential_failure` when the issuer supplies a notification endpoint and ID. A rejected deferred response ends that continuation.
+
+- `ISSUER_NOT_TRUSTED` means the credential failed an issuer check.
+- `ISSUER_TRUST_UNAVAILABLE` means the trust source failed or could not give a decision.
+
+Read the session error code or the full receive result’s `failure.reason`. Isolated operations that store credentials throw `IssuerNotTrustedException`. Check stored IDs when resuming interrupted local writes.
+
+Reattach policies after restoring a wallet. A registry resolver runs once per response. Returning null skips only the registry check. Importing a credential or fetching without storing bypasses these receipt checks.
+
 
 ### Presenting Credentials (OpenID4VP 1.0)
 
@@ -359,7 +362,6 @@ This library builds on top of several walt.id protocol libraries:
 
 ### Companion Libraries
 
-- **[waltid-openid4vc-wallet-persistence-mobile](../waltid-openid4vc-wallet-persistence-mobile)** — SQLDelight and SQLCipher-backed mobile stores
 - **[waltid-openid4vc-wallet-persistence-server](../waltid-openid4vc-wallet-persistence-server)** — Exposed-based server stores
 
 ### Implementations
@@ -399,10 +401,56 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 
 `generateBatchAuthorizationUrl(GenerateBatchAuthorizationUrlRequest)` authorizes the selected configurations (all offered configurations by default), negotiates authorization details or scopes from metadata, and returns `credentialConfigurationIds`. Both use the same metadata, PKCE and PAR implementation. The wallet-aware overload supplies signing capability and client attestation when required by PAR. REST adapters expose the batch contract at `credentials/receive/authorization-url/batch`; the original `authorization-url` endpoint retains the single contract.
 
+**Migration for browser codes.** Start with the wallet-aware overload and S256 PKCE. Keep the
+original wallet, credential issuer, selection, client, redirect URI and verifier. Check the exact
+redirect, state and authorization server before accepting a code or error. A shared redirect
+requires one matching `iss`. Use a dedicated registration for a server that cannot identify itself.
+Use a retained session if the server choice is ambiguous. All Wallet2 launches require S256.
+An explicit `usePkce = false` fails before discovery, including on walletless calls.
+
+For native schemes, pass the registered string directly as `rawRedirectUri` on Kotlin launch
+and completion requests, or use the session’s `ClientConfiguration` registration. For example,
+`com.example.app:/oauth/callback?tenant=one` must retain its single slash and fixed query.
+A Ktor `Url` constructed from that string already contains a host and cannot recover the
+original spelling. JSON clients continue to send the exact string in `redirectUri`.
+
+Exchange or complete through that wallet within ten minutes. Both operations share one attempt.
+Restart after an upgrade without a launch record, lost state, expiry or an uncertain exchange.
+A wallet without a store needs the original runtime. Independently initiated and walletless
+logins must exchange directly with the original authorization server. Older readers cannot
+decode `AUTHORIZATION_BINDING`. Upgrade all readers of a shared store before enabling writes.
+
+For a DPoP token, keep the same wallet, issuer and `dpopKeyId` through fetch and polling.
+Changing the default key does not move the binding. A manual proof must be signed by a
+recoverable wallet key and match any PAR binding. The wallet retains a digest and sender
+reference until token expiry, or for one hour when the issuer omits the lifetime.
+For one more hour the wallet rejects the expired token even after cleanup, which keeps
+only a digest and expiry marker. Reads do not extend that window. After the cutoff, or
+if all evidence of the exchange is lost, the wallet treats the token as independent. The independent contract requires exactly one declared server and the original key.
+It cannot prove the token’s origin.
 
 `WalletIssuanceSessionService.start` retains the released `WalletIssuanceSession` and four-field offer preview. `startBatch` returns `WalletIssuanceBatchSession` with the same ID/offer and an additional `batchSize`. Both use one retained-session implementation. Batch acceptance after recreation reads the limit from the persisted issuer-metadata snapshot. The mobile SDK uses the batch result; its Swift facade continues exposing `offer.batchSize`.
 
 `ResolveOfferResult` retains its released shape. Callers needing the batch limit use `resolveOfferDetailed` and read `resolvedIssuerMetadata.metadata.batchCredentialIssuance?.batchSize`; the metadata is already resolved. The REST `/resolve-offer/batch` response wraps the existing offer details with this limit.
+
+For isolated pre-authorized redemption, pass the exact `authorizationServerIssuer` when known,
+alongside `credentialIssuer` and `tokenEndpoint`. Wallet2 checks only that declared server, its
+grant support and endpoint. Without the selector, metadata-assisted redemption must establish
+unique endpoint ownership. A raw caller-managed request without discovery remains available.
+A selector states the caller's choice. Only a retained offer proves what the wallet reviewed.
+
+When issuer metadata declares authorization servers, Wallet2 adds the issuer to the
+`locations` of credential details and sends it as `resource` for credential scopes.
+A conflicting location fails before redemption. Raw callers without issuer discovery must
+supply any required locations. If either authorization or redemption requested credential
+details, the token must grant usable dataset identifiers. An omitted or conflicting dataset
+grant consumes that exchange. Restart with a fresh grant. A scope-only request can return
+narrower scopes or explicit datasets. Keep the granted selection through recovery.
+
+For isolated `signProof` and `signProofs`, call `requestNonce` first when issuer metadata
+advertises `nonce_endpoint`. Pass the fresh challenge as `nonce` on the signing request.
+One challenge covers every proof in the batch. The DPoP nonce belongs to a different proof.
+Check support before using the field with an older deployment that may ignore unknown fields.
 
 `requestToken` and `exchangeCode` retain the released three-field `RequestTokenResult` (`accessToken`, `expiresIn`, `tokenType`). Isolated batch callers use `requestTokenDetailed` and `exchangeCodeDetailed` to retain granted `authorizationDetails` and `scope`. Both delegate to the same token exchange implementation. REST adapters expose the detailed result at `credentials/receive/request-token/batch` and `credentials/receive/exchange-code/batch`; each code is redeemed once through the chosen contract.
 
@@ -431,7 +479,7 @@ progress; detailed requests retain HTTP 200 pending and HTTP 207 partial progres
 
 Wallet2 uses the shared [client attestation challenge implementation](../waltid-openid4vci-wallet/README.md#client-attestation-challenges) for pre-authorized token exchange and authorization-code issuance, including PAR and the later code exchange. Existing attester configuration enables this behavior; no new REST request fields are required. Both OSS and ES Wallet2 inherit it through this library.
 
-Freshness is scoped to an issuance flow, wallet, authorization server, client ID and instance key. Every new flow retrieves an advertised challenge before its first authenticated PAR or token request. Session-based issuance persists preparation and response freshness so reopening the same session after PAR does not refetch. Legacy split authorization calls correlate through a hash of the existing PKCE verifier; uncorrelated calls fetch afresh without new request fields. Completed flow state is removed; legacy correlation expires after ten minutes of inactivity. Old wallet-wide freshness records cannot suppress a new fetch. The existing protected issuance store and atomic adapters are retained without a schema migration. The attestation JWT is reused during retries; each PoP is freshly signed.
+Freshness is scoped to an issuance flow, wallet, authorization server, client ID and instance key. Every new flow retrieves an advertised challenge before its first authenticated PAR or token request. Session-based issuance persists preparation and response freshness so reopening the same session after PAR does not refetch. Split authorization uses a separate verifier digest for challenge freshness. Completed challenge state is removed. A new challenge cannot recreate a missing browser launch. Old wallet-wide freshness records cannot suppress a new fetch. The existing protected issuance store and atomic adapters are retained without a schema migration. The attestation JWT is reused during retries; each PoP is freshly signed.
 
 The OSS and ES `Wallet2ClientAttestationChallengeIntegrationTest` suites each cover both grants through credential storage, with endpoint discovery and with real issuer2 challenge errors. Their forwarding fixture hides unsigned `challenge_endpoint` metadata for response-only cases and injects an invalid remembered challenge after successful PAR. Issuer2 itself produces the challenge errors and validates the retried proofs. The tests check preserved grant parameters, fresh proofs, replacement challenges, and stored credentials. A local test identity provider supplies login for the real authorization-code/PKCE flow.
 
@@ -439,4 +487,24 @@ Freshness headers from validated authorization-server metadata responses are ret
 
 The built-in in-memory, server SQL, mobile SQLDelight and ES stores atomically create shared freshness records. Concurrent updates merge only the received fields; storage conflicts retry the local update without resending the OAuth request. Custom stores can implement `AtomicWalletIssuanceSessionCreationStore` for the same coordination across runtimes. Older store interfaces remain supported with their existing coordination within one wallet runtime.
 
-Compatibility: `CLIENT_ATTESTATION_FRESHNESS` is a new public record kind. Exhaustive enum consumers must handle it. Older library/service versions cannot read stores containing this kind; downgrade or mixed-version access is unsupported while these records remain, even though no schema migration is needed.
+## Upgrading an issuance session store
+
+Upgrade every process sharing the store together. Pause issuance and collection, let active
+operations finish and stop all old readers and writers. Upgrade them, check the retained
+deliveries and then resume. Mixed versions are unsupported. Once the new version has written
+a new-format record, do not roll back to an older reader.
+
+Wallet2 1.3.1 cannot read the `polling` marker written inside a deferred record before the wallet
+contacts the issuer. This applies even with `retainResults = false`. If a reply is lost, the marker
+remains and the wallet reports `REMOTE_OUTCOME_UNCERTAIN`. Preserve the delivery and reconcile
+with the issuer before starting another exchange.
+
+Readers built against 1.3.1 can also fail on `RESULT` receipts. Update and recompile exhaustive
+`when` expressions over `WalletIssuanceSessionRecordKind` to handle `RESULT`.
+
+Protect the opaque payload like other wallet records. A receipt records progress for up to
+24 hours. Read it with `recentResults(sessionId)` and never use it to resume an exchange. Mobile wallets
+enable retention. Direct users of `WalletIssuanceSessionState` opt in with `retainResults = true`.
+
+If upgrading from before `CLIENT_ATTESTATION_FRESHNESS`, handle that kind too. Versions that
+predate it cannot share or reopen a store while freshness records remain, even without a schema change.
