@@ -20,9 +20,11 @@ import id.walt.ades.validation.CheckStatus
 import id.walt.ades.validation.DocumentValidationResult
 import id.walt.ades.validation.Indication
 import id.walt.ades.validation.SubIndication
+import id.walt.ades.validation.ValidationData
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
@@ -35,6 +37,26 @@ class CbAdesTest {
     private val payload = "Homo quisque faber ipse fortunae suae".encodeToByteArray()
     private val docs = mapOf("https://example.org/a.pdf" to "document A".encodeToByteArray(), "https://example.org/b.pdf" to "document B".encodeToByteArray())
 
+    @Test
+    fun detachedDocumentRetrievalRequiresAnExplicitResolver() = runTest {
+        var requests = 0
+        val transport = object : AdesTransport by pki.transport {
+            override suspend fun get(url: String): ByteArray {
+                requests++
+                return docs.getValue(url)
+            }
+        }
+        val parameters = CbAdesSignatureParameters(detachedReferences = DetachedReferences(listOf(docs.keys.first())))
+        assertFailsWith<IllegalStateException> {
+            CbAdesSigner(CbAdesSigningContext(transport = transport)).signSign1(null, pki.credentials(), parameters)
+        }
+        assertEquals(0, requests)
+        val resolver = DocumentResolver.http(transport)
+        val signed = CbAdesSigner(CbAdesSigningContext(documentResolver = resolver)).signSign1(null, pki.credentials(), parameters)
+        assertEquals(1, requests)
+        validator.validate(signed.encode()).assertPassed(AdesLevel.B_B)
+    }
+
     private val context = CbAdesSigningContext(
         timestampSource = Rfc3161TimestampClient(pki.tsaUrl, pki.transport),
         archiveTimestampSource = Rfc3161TimestampClient(pki.tsa2Url, pki.transport),
@@ -44,6 +66,43 @@ class CbAdesTest {
     )
     private val signer = CbAdesSigner(context)
     private val validator = CbAdesValidator(AdesValidationPolicy(listOf(pki.root.certificate), transport = pki.transport), DocumentResolver.of(docs))
+
+    @Test
+    fun longTermSigningRequiresCompleteRevocationEvidence() = runTest {
+        val incomplete = CbAdesSigner(CbAdesSigningContext(timestampSource = context.timestampSource,
+            trustAnchors = context.trustAnchors))
+        for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+            val failure = assertFailsWith<IllegalStateException> {
+                incomplete.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = level))
+            }
+            assertTrue(failure.message.orEmpty().startsWith("Incomplete validation data:"))
+        }
+    }
+
+    @Test
+    fun detachedDocumentsAreReadOncePerSigningOperation() = runTest {
+        val uri = docs.keys.first()
+        for (byHash in listOf(false, true)) {
+            for (multiple in listOf(false, true)) {
+                var reads = 0
+                val changing = CbAdesSigner(CbAdesSigningContext(timestampSource = context.timestampSource,
+                    transport = context.transport, trustAnchors = context.trustAnchors,
+                    documentResolver = DocumentResolver { "version-${++reads}".encodeToByteArray() }))
+                for (version in 1..2) {
+                    val parameters = CbAdesSignatureParameters(level = AdesLevel.B_LTA,
+                        detachedReferences = DetachedReferences(listOf(uri), byHash = byHash))
+                    val signed = if (multiple) changing.signSign(null, listOf(pki.credentials() to parameters,
+                        pki.credentials(pki.secondSigner) to parameters))
+                    else changing.signSign1(null, pki.credentials(), parameters)
+                    assertEquals(version, reads)
+                    val resolved = DocumentResolver.of(mapOf(uri to "version-$version".encodeToByteArray()))
+                    val result = CbAdesValidator(AdesValidationPolicy(listOf(pki.root.certificate), strictTimestamps = true), resolved)
+                        .validate(signed.encode())
+                    result.assertPassed(AdesLevel.B_LTA)
+                }
+            }
+        }
+    }
 
     private fun DocumentValidationResult.describe() = signatures.joinToString("\n") { s ->
         "${s.signatureId}: ${s.indication}/${s.subIndication} level=${s.level} " + s.checks.filter { it.status.name != "PASSED" && it.status.name != "INFO" }.joinToString { "${it.id}: ${it.message}" }
@@ -72,6 +131,25 @@ class CbAdesTest {
         assertContentEquals(enc, Cbor.encode(Cbor.decode(enc)))
         assertTrue(Cbor.isDeterministicallyEncoded(enc))
         assertTrue(!Cbor.isDeterministicallyEncoded(byteArrayOf(0x18, 0x01)), "non-preferred integer encoding")
+    }
+
+    @Test
+    fun emptyProtectedMapsUseTheEmptyByteStringSignatureInput() = runTest {
+        val empty = ByteArray(0)
+        val encodedEmpty = byteArrayOf(0xa0.toByte())
+        val nonempty = byteArrayOf(0xa1.toByte(), 0x18, 0x01, 0x26)
+        assertContentEquals(CoseStructures.sign1ToBeSigned(empty, empty, payload),
+            CoseStructures.sign1ToBeSigned(encodedEmpty, empty, payload))
+        val expected = Cbor.encode(CborItem.Array(listOf("Signature".cbor(), empty.cbor(), nonempty.cbor(), empty.cbor(), payload.cbor())))
+        assertContentEquals(expected, CoseStructures.signToBeSigned(encodedEmpty, nonempty, empty, payload))
+        assertContentEquals(CoseStructures.signToBeSigned(nonempty, empty, empty, payload),
+            CoseStructures.signToBeSigned(nonempty, encodedEmpty, empty, payload))
+        val message = signer.signSign(payload, listOf(pki.credentials() to CbAdesSignatureParameters(),
+            pki.credentials(pki.secondSigner) to CbAdesSignatureParameters()))
+        for (protected in listOf(empty, encodedEmpty)) {
+            val wire = CoseMessage.Sign(CoseHeaders(protected, message.headers.unprotected), message.payload, message.signers, message.tagged)
+            validator.validate(wire.encode()).assertPassed(AdesLevel.B_B)
+        }
     }
 
     @Test
@@ -218,6 +296,22 @@ class CbAdesTest {
     }
 
     @Test
+    fun longTermEvidenceIncludesParallelAndNestedCountersigners() = runTest {
+        val third = pki.issue("CN=Third countersigner", pki.issuingCa, withRevocationInfo = true)
+        val offline = CbAdesValidator(AdesValidationPolicy(listOf(pki.root.certificate)))
+        val base = signer.signSign1(payload, pki.credentials())
+        val first = signer.counterSign(base, SignatureLocation.Sign1, pki.credentials(pki.secondSigner))
+        for (path in listOf(emptyList(), listOf(0))) {
+            val countersigned = signer.counterSign(first, SignatureLocation.Sign1, pki.credentials(third), nestedPath = path)
+            for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+                val result = offline.validate(signer.augment(countersigned, level).encode())
+                result.assertPassed()
+                assertEquals(3, result.signatures.size)
+            }
+        }
+    }
+
+    @Test
     fun augmentationFromEachLevel() = runTest {
         val bb = signer.signSign1(payload, pki.credentials())
         val t = signer.augment(bb, AdesLevel.B_T)
@@ -287,6 +381,30 @@ class CbAdesTest {
         result.assertPassed(AdesLevel.B_LT)
         assertEquals(AdesLevel.B_LTA, result.signatures.single().structuralLevel)
         assertTrue(result.signatures.single().timestamps.any { it.subIndication == SubIndication.HASH_FAILURE })
+    }
+
+    @Test
+    fun externalAndPostArchiveEvidenceCannotSupplyTheArchivedLevel() = runTest {
+        val original = signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = AdesLevel.B_LTA))
+        val embedded = CbAdesExtraction.embeddedValidationData(original.headers)
+        val certificatesOnly = CbAdesComponents.valData(ValidationData(certificates = embedded.certificates))!!
+        val prefix = original.headers.uHeaders.filterNot { it.label == CbAdesLabels.ARC_TST }.map {
+            if (it.label == CbAdesLabels.VAL_DATA) UHeaderElement.of(CbAdesLabels.VAL_DATA, certificatesOnly) else it
+        }
+        val input = CbAdesImprints.arcTst(true, original.headers.protectedBytes, null, ByteArray(0), payload,
+            original.signature, prefix, ArcTstImprintMode.BSTR_WRAPPED)
+        val token = context.timestampSource!!.timestamp(AdesDigestAlgorithm.SHA256, AdesDigestAlgorithm.SHA256.digest(input))
+        val imported = original.withHeaders(original.headers.withUHeaders(prefix +
+            UHeaderElement.of(CbAdesLabels.ARC_TST, CbAdesComponents.tstContainer(listOf(token)))))
+        val external = CbAdesValidator(AdesValidationPolicy(listOf(pki.root.certificate), additionalValidationData = embedded))
+            .validate(imported.encode())
+        external.assertPassed(AdesLevel.B_T)
+        assertEquals(AdesLevel.B_LTA, external.signatures.single().structuralLevel)
+        val late = imported.withHeaders(imported.headers.appendUHeader(
+            UHeaderElement.of(CbAdesLabels.VAL_DATA, CbAdesComponents.valData(embedded)!!)))
+        val offline = CbAdesValidator(AdesValidationPolicy(listOf(pki.root.certificate)))
+        offline.validate(late.encode()).assertPassed(AdesLevel.B_LT)
+        offline.validate(original.encode()).assertPassed(AdesLevel.B_LTA)
     }
 
     @Test
