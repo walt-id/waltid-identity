@@ -92,6 +92,85 @@ class DcApiWalletTest {
     }
 
     @Test
+    fun `uniform signed type errors identify only the trusted platform interaction before claim checks`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val payload = """{"aud":"wrong","exp":0,"expected_origins":["https://other.example"]}"""
+        for (typ in listOf(null, "JWT")) {
+            val header = buildJsonObject { typ?.let { put("typ", it) } }
+            val compact = key.signJws(payload.encodeToByteArray(), header)
+            val signatures = listOf("first", "second").map { multiSignature(key, it, payload, typ) }
+            for ((protocol, data) in listOf(
+                DcApiRequestProtocol.OPENID4VP_V1_SIGNED to buildJsonObject { put("request", compact) },
+                DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED to multisignedData(payload, signatures),
+            )) {
+                val error = assertFailsWith<DcApiRequestObjectTypeException> {
+                    DcApiWallet.resolveRequest(protocol.value, data, "https://VERIFIER.example:443")
+                }
+                assertEquals(typ == null, error.missing)
+                assertEquals(protocol, error.protocol)
+                assertEquals("https://verifier.example", error.origin)
+                val invalidOrigin = assertFailsWith<IllegalArgumentException> {
+                    DcApiWallet.resolveRequest(protocol.value, data, "http://insecure.example")
+                }
+                assertFalse(invalidOrigin is DcApiRequestObjectTypeException)
+            }
+        }
+    }
+
+    @Test
+    fun `malformed or unsupported compact signatures never identify a DC API type error`() = runTest {
+        val signature = ByteArray(64).encodeToBase64Url()
+        for ((header, bytes) in listOf(
+            """{"alg":"none"}""" to signature,
+            """{"alg":"HS256"}""" to signature,
+            """{"alg":"Ed448"}""" to signature,
+            """{"alg":"ES256","typ":null}""" to signature,
+            """{"alg":"ES256","typ":1}""" to signature,
+            """{"alg":"ES256","crit":["other"]}""" to signature,
+            """{"alg":"ES256"}""" to "AA",
+            """{"alg":"EdDSA"}""" to "AA",
+            """{"alg":"RS256"}""" to signature,
+        )) {
+            val compact = "${header.encodeToByteArray().encodeToBase64Url()}.e30.$bytes"
+            val error = assertFailsWith<IllegalArgumentException>(header) {
+                DcApiWallet.resolveRequest(
+                    "openid4vp-v1-signed", buildJsonObject { put("request", compact) }, "https://verifier.example",
+                )
+            }
+            assertFalse(error is DcApiRequestObjectTypeException, header)
+        }
+    }
+
+    @Test
+    fun `mixed signature errors retain authentication failures and allow a trusted signer`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val trust = signedRequest(key).second
+        val payload = multisignedPayload().toString()
+        suspend fun resolve(vararg entries: JsonObject) = DcApiWallet.resolveRequest(
+            "openid4vp-v1-multisigned", multisignedData(payload, entries.toList()), "https://verifier.example", trust,
+        )
+        val wrongType = multiSignature(key, "verifier2", payload, "JWT")
+        val invalid = multiSignature(key, "verifier2", "$payload ")
+        val valid = multiSignature(key, "verifier2", payload)
+        assertEquals("verifier2", resolve(wrongType, valid).authorizationRequest.clientId)
+        for (entries in listOf(arrayOf(invalid, wrongType), arrayOf(wrongType, invalid))) {
+            val failure = assertFailsWith<AuthorizationRequestResolver.SignedAuthorizationRequestValidationException> {
+                resolve(*entries)
+            }
+            assertEquals(ClientIdError.InvalidSignature, failure.clientIdError)
+        }
+        for (other in listOf(
+            multiSignature(key, "verifier2", payload, null),
+            JsonObject(wrongType + ("header" to buildJsonObject { put("kid", "unprotected") })),
+            JsonObject(wrongType + ("signature" to JsonPrimitive("!"))),
+            JsonObject(wrongType - "protected"),
+        )) {
+            val failure = assertFailsWith<IllegalArgumentException> { resolve(wrongType, other) }
+            assertFalse(failure is DcApiRequestObjectTypeException)
+        }
+    }
+
+    @Test
     fun `multisigned request uses only the authenticated signer in either position`() = runTest {
         val first = JWKKey.generate(KeyType.Ed25519)
         val second = JWKKey.generate(KeyType.Ed25519)

@@ -47,6 +47,17 @@ public class UnsupportedDcApiProtocolException(protocol: String) :
 /** A signed request did not bind the caller's platform origin. Never return a protocol response. */
 public class DcApiOriginMismatchException internal constructor(message: String) : IllegalArgumentException(message)
 
+/**
+ * All protected headers lack `typ` or all have the wrong type. No signer or claim has been authenticated.
+ * [origin] and [protocol] identify only the calling platform interaction. Never use a request-supplied
+ * destination or response mode to report this error.
+ */
+public class DcApiRequestObjectTypeException internal constructor(
+    public val missing: Boolean,
+    public val protocol: DcApiRequestProtocol,
+    public val origin: String,
+) : IllegalArgumentException(if (missing) "Missing DC API Request Object typ" else "Invalid DC API Request Object typ")
+
 /** Missing request nonce after platform origin, signed request authentication and response mode checks. */
 public class DcApiMissingNonceException internal constructor(public val responseMode: OpenID4VPResponseMode) :
     IllegalArgumentException("DC API Authorization Request nonce is required")
@@ -288,6 +299,7 @@ public object DcApiWallet {
         require(data["request_uri"] == null || data["request_uri"] == JsonNull) {
             "Signed DC API requests must not fetch a Request Object from request_uri"
         }
+        AuthorizationRequestResolver.dcApiRequestTypeError(data, protocol, origin)?.let { throw it }
         val resolved = if (protocol == DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED) {
             AuthorizationRequestResolver.resolveMultisignedRequestObject(
                 request = requireNotNull(data["request"] as? JsonObject) { "Expected a General JSON JWS object" },
