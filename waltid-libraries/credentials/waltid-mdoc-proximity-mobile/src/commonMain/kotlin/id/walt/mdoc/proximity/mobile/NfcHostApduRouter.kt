@@ -135,10 +135,10 @@ public class NfcHostApduRouter internal constructor(
             selectedApplication = selection
             onApplicationSelected(selection)
         }
-        val delivery = if (!success || !carriesResponse) null else when (application) {
-            NfcHostApplication.RETRIEVAL -> retrievalConnection.delivery
-            NfcHostApplication.NFC_V2 -> nfcV2Connection.delivery
-            NfcHostApplication.ENGAGEMENT -> null
+        val delivery = if (!success) null else when (application) {
+            NfcHostApplication.RETRIEVAL -> retrievalConnection.delivery.takeIf { carriesResponse }
+            NfcHostApplication.NFC_V2 -> nfcV2Connection.delivery.takeIf { carriesResponse }
+            NfcHostApplication.ENGAGEMENT -> engagement?.pendingSelectDelivery
         }
         NfcHostResponse(response, delivery)
     }
@@ -170,14 +170,13 @@ public class NfcHostApduRouter internal constructor(
     }
 
     /**
-     * Whether the reader has read the complete Handover Select for a non-NFC bearer.
-     * The host must also have sent the final APDU response before treating field loss as success.
+     * Whether the host has delivered the complete Handover Select for a non-NFC bearer.
      */
     public suspend fun canCompleteHandoverOnFieldLoss(): Boolean {
         if (!processMutex.tryLock()) return false
         return try {
             !deactivated && selectedApplication == NfcHostApplication.ENGAGEMENT &&
-                engagement?.handoverSelectRead == true &&
+                engagement?.handoverSelectDelivered == true &&
                 (retrieval == null || !canSelectApplication(NfcHostApplication.RETRIEVAL))
         } finally {
             processMutex.unlock()

@@ -349,18 +349,24 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
 
     func testReaderDeselectsAfterHandoverSelectBeforeBluetoothConnects() async throws {
         let session = FakeNfcCardSession()
-        let router = FakeNfcRouter(response: Data([0x90, 0x00]), handoverSelectRead: true)
-        let core = IOSCardSessionCore(generation: 1, environment: FakeNfcEnvironment(session: session), router: router)
-        try await core.prepare()
+        let callbacks = BridgeNfcCallbacks(response: Data([0x90, 0x00]))
+        let deliveries = DeliveryCount()
+        let bridge = IOSNfcHostBridge(environment: FakeNfcEnvironment(session: session))
+        guard case let .ready(prepared) = await bridge.prepare(
+            process: { IOSNfcHostReply(await callbacks.process($0), delivered: deliveries.record) },
+            deactivate: { await callbacks.deactivate($0) },
+            tryResetAfterFieldLoss: { false },
+            canCompleteHandoverOnFieldLoss: { deliveries.value == 1 }
+        ) else { return XCTFail("Preparation failed") }
         session.emit(.readerDetected)
         session.emit(.received(FakeNfcAPDU(payload: Data([0x00, 0xb0, 0x00, 0x00, 0x00]))))
-        await assertEventually { await router.deliveryCount == 1 }
+        await assertEventually { deliveries.value == 1 }
 
         session.emit(.readerDeselected)
-        await assertEventually { await !router.deactivations.isEmpty }
-        await core.close(reason: .handoverCompleted)
+        await assertEventually { await !callbacks.deactivations.isEmpty }
+        await prepared.close(reason: .handoverCompleted)
 
-        let reasons = await router.deactivations
+        let reasons = await callbacks.deactivations
         XCTAssertEqual(reasons, [.handoverCompleted])
         XCTAssertEqual(session.stopStatuses, [.success])
         XCTAssertEqual(session.invalidateCount, 1)

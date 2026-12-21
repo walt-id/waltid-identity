@@ -51,6 +51,8 @@ class NfcFieldLossResumeTest {
         assertFalse(router.resumableAfterFieldLoss)
         assertFalse(router.tryResetAfterFieldLoss())
         assertTrue(router.canCompleteHandoverOnFieldLoss())
+        assertStatus(NfcStatusWord.SUCCESS, router.process(selectFile(CAPABILITY_CONTAINER_FILE_ID)))
+        assertTrue(router.canCompleteHandoverOnFieldLoss())
         router.deactivate()
         assertFalse(router.canCompleteHandoverOnFieldLoss())
     }
@@ -59,7 +61,9 @@ class NfcFieldLossResumeTest {
     fun `a negotiated handover requires the whole Handover Select before field loss is successful`() = runTest {
         val handoverSelect = handoverMessage("Hs")
         val router = NfcHostApduRouter(
-            engagement = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { ByteString(handoverSelect) }),
+            engagement = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated {
+                NfcConnectionHandover.Negotiated(ByteString(handoverSelect), it)
+            }),
             retrieval = null,
             nfcV2 = null,
         )
@@ -77,8 +81,26 @@ class NfcFieldLossResumeTest {
         assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(0, 2)))
         assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(2, handoverSelect.size - 1)))
         assertFalse(router.canCompleteHandoverOnFieldLoss())
-        assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(handoverSelect.size + 1, 1)))
+        val last = router.processForDelivery(readBinary(handoverSelect.size + 1, 1))
+        assertStatus(NfcStatusWord.SUCCESS, last.bytes)
+        assertFalse(router.canCompleteHandoverOnFieldLoss())
+        last.delivered()
         assertTrue(router.canCompleteHandoverOnFieldLoss())
+        assertStatus(NfcStatusWord.SUCCESS, router.process(selectFile(CAPABILITY_CONTAINER_FILE_ID)))
+        assertTrue(router.canCompleteHandoverOnFieldLoss())
+        assertStatus(NfcStatusWord.SUCCESS, router.process(READER_NDEF_SELECT))
+        assertFalse(router.canCompleteHandoverOnFieldLoss())
+    }
+
+    @Test
+    fun `reading another file cannot finish a partial Handover Select`() = runTest {
+        val router = staticRouter()
+        router.process(READER_NDEF_SELECT)
+        router.process(selectFile(NDEF_FILE_ID))
+        assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(0, 2)))
+        assertStatus(NfcStatusWord.SUCCESS, router.process(selectFile(CAPABILITY_CONTAINER_FILE_ID)))
+        assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(0, 15)))
+        assertFalse(router.canCompleteHandoverOnFieldLoss())
     }
 
     @Test
