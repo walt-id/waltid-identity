@@ -7,6 +7,7 @@ import id.walt.ades.model.SignaturePolicyIdentifier
 import id.walt.ades.model.SignatureProductionPlace
 import id.walt.ades.test.TestEntity
 import id.walt.ades.test.TestPki
+import id.walt.ades.transport.AdesTransport
 import id.walt.ades.tsp.Rfc3161TimestampClient
 import id.walt.ades.validation.AdesLevel
 import id.walt.ades.validation.AdesValidationPolicy
@@ -19,6 +20,7 @@ import id.walt.ades.xades.XadesNamespaces.DS
 import id.walt.ades.xades.XadesNamespaces.XADES
 import id.walt.ades.xades.XadesNamespaces.XADES_141
 import id.walt.ades.xades.Xml.child
+import id.walt.ades.xades.Xml.attr
 import java.io.ByteArrayInputStream
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -38,6 +40,32 @@ class XadesTest {
     private val xml = """<?xml version="1.0" encoding="UTF-8"?><invoice xmlns="urn:test:invoice" id="inv-1"><amount currency="EUR">42.00</amount><!-- c --><note>Grüße &amp; more</note></invoice>"""
         .encodeToByteArray()
     private val pdf = "%PDF-1.7 fake pdf content".encodeToByteArray()
+
+    @Test
+    fun detachedDocumentRetrievalDoesNotFallBackToRevocationTransport() = runTest {
+        val uri = "https://example.org/document.pdf"
+        val doc = Xml.parse(signer(options(AdesLevel.B_B)).signDetached(XadesDocument(uri, pdf, "application/pdf")))
+        val signature = XadesSignatureElement.findAll(doc).single()
+        signature.references.first { it.attr("Type") != XadesNamespaces.SIGNED_PROPERTIES_TYPE }.setAttribute("URI", uri)
+        XadesSigner.finalizeSignature(signature, mapOf(uri to pdf), pki.credentials())
+        val signed = Xml.serialize(doc)
+        var requests = 0
+        val transport = object : AdesTransport by pki.transport {
+            override suspend fun get(url: String): ByteArray {
+                if (url == uri) requests++
+                return if (url == uri) pdf else pki.transport.get(url)
+            }
+        }
+        val policy = AdesValidationPolicy(trustAnchors = listOf(pki.root.certificate), transport = transport)
+        for (resolver in listOf(null, XadesDocumentResolver { null }, XadesDocumentResolver { error("unavailable") })) {
+            val result = XadesValidator(policy, resolver).validate(signed)
+            assertEquals(SubIndication.SIGNED_DATA_NOT_FOUND, result.subIndication, result.describe())
+        }
+        assertEquals(0, requests)
+        val resolved = XadesValidator(policy, XadesDocumentResolver { transport.get(it) }).validate(signed)
+        assertValid(resolved, AdesLevel.B_B)
+        assertEquals(1, requests)
+    }
 
     private fun options(level: AdesLevel, contentTimestamp: Boolean = false, block: XadesSignatureOptionsBuilder.() -> Unit = {}) =
         XadesSignatureOptionsBuilder(level, contentTimestamp).apply(block).build()
