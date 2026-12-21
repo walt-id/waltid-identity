@@ -232,6 +232,20 @@ class FullPlanAttemptsTest {
     }
 
     @Test
+    fun dcApiHolderInteractionStaysBlockedEvenIfSuiteFinishesDuringCancellation() = runTest {
+        val fixture = Fixture(Journey.VP_DC_API,
+            dcApiDecision = { DcApiWalletOutcome.HolderInteractionRequired }, finishDuringCancel = true)
+        val result = fixture.run()
+        assertEquals(0, fixture.delivered)
+        assertNull(result.walletStatus)
+        assertNull(result.errorMessage)
+        assertEquals("Wallet2 DC API requires holder interaction before replying", result.blockerReason)
+        assertEquals("BLOCKED", fixture.attempts.single().outcome)
+        assertEquals("PASSED", result.conformanceResult)
+        assertFalse(result.isAccepted(mode = full))
+    }
+
+    @Test
     fun dcApiLocalAbortsAndHarnessFaultsNeverPostBrowserResults() = runTest {
         val abort = Fixture(Journey.VP_DC_API, dcApiDecision = { DcApiWalletOutcome.LocalAbort })
         val result = abort.run()

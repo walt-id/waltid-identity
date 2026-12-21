@@ -191,6 +191,9 @@ class VpWalletConformanceTests {
                     ClientIdTrustConfiguration(x509TrustAnchors = InMemoryTrustStore(listOf(
                         X509CertificateUtil.parseCertificatePem(TestKeyMaterial.CREDENTIAL_ISSUER_CA_PEM),
                     ))),
+                    // This isolated wallet holds only provisioned fixtures. Exercise SDK request errors
+                    // without returning holder-dependent decisions or simulating a browser rejection.
+                    reportFixtureRequestErrors = true,
                 ) else null
                 val plans = if (dcApi) Oid4vpWalletVariantPlan.dcApiHaip(
                     ConformanceConfig.WALLET_ADAPTER_URL, conformanceHost, conformancePort,

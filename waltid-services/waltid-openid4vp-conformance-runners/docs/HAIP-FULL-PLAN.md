@@ -254,17 +254,26 @@ credentials. The runner relays only an SDK response with the matching protocol.
 The same test's log must contain the exact returned envelope. An encrypted
 presentation also requires a VP token in the decryption of that same ciphertext.
 
-An SDK protocol error carries a single error code. A typed local authentication
-refusal is recorded as `ABORTED` and remains blocked for real platform evidence.
-Neither path generates a browser exception. Unsupported protocols stay blocked.
-Malformed requests, failed selection, storage errors and ambiguous SDK exceptions
-fail the run without supplying a wallet decision. Caller cancellation propagates.
+The full-plan driver uses an isolated wallet containing test fixtures. It opts
+in to relaying two wallet-generated, request-only errors through the same
+platform interaction. A missing nonce produces `invalid_request`. Invalid
+transaction data produces `invalid_transaction_data`. These decisions follow
+platform origin checks and, for signed requests, authentication. They precede
+key and credential lookup. The response carries only the SDK's error code.
 
-Wallet2's DC API preview currently throws generic exceptions for missing nonces,
-invalid transaction data, unsatisfied credential or claim requirements and
-incorrect request object types. Its error builder requires a caller-selected code.
-Those cases need an explicit wallet decision before a protocol response can be
-relayed. The runner never supplies a denial or transaction consent on the user's behalf.
+The regular preview API still throws for these invalid requests. The opt-in
+SDK outcome never sends a reply on its own. Production adapters should wait for
+holder interaction and respect [OpenID4VP §15.9.2](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-15.9.2).
+A typed local authentication refusal, including an unexpected platform origin,
+is recorded as `ABORTED` and remains blocked for real platform evidence.
+
+If unrestricted discovery cannot satisfy a required credential or claim, the
+SDK keeps that result local. The runner records only that holder interaction
+is required and leaves the case blocked without posting a platform response.
+Unsupported protocols and invalid request object types remain unqualified.
+Failed selection, storage errors and ambiguous
+exceptions cannot establish a wallet denial. The runner never supplies a browser
+exception or holder consent. Caller cancellation propagates.
 
 This mode requires no physical device. Genuine browser/OS integration, wallet
 consent and result screenshots remain separate evidence obligations. Neither a

@@ -274,11 +274,14 @@ class WalletTestPlanRunner(
                 )
                 dcApiResponse = when (outcome) {
                     is DcApiWalletOutcome.Fulfilled -> outcome.response
-                    DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.UnresolvedPreview -> {
+                    DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.HolderInteractionRequired,
+                    DcApiWalletOutcome.UnresolvedPreview -> {
                         if (outcome == DcApiWalletOutcome.LocalAbort) {
                             observedWalletStatus = "ABORTED"
                             attempts?.observedWallet(observedWalletStatus)
                             walletBlocker = "Wallet2 aborted locally. A real platform interaction and rejection evidence are required"
+                        } else if (outcome == DcApiWalletOutcome.HolderInteractionRequired) {
+                            walletBlocker = "Wallet2 DC API requires holder interaction before replying"
                         } else {
                             walletBlocker = "Wallet2 DC API preview returned no typed decision or platform response"
                         }
@@ -456,7 +459,8 @@ class WalletTestPlanRunner(
         }
         val outcome = present(protocol, data, origin)
         val response = when (outcome) {
-            DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.UnresolvedPreview -> return outcome
+            DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.HolderInteractionRequired,
+            DcApiWalletOutcome.UnresolvedPreview -> return outcome
             is DcApiWalletOutcome.Fulfilled -> outcome.response
         }
         check(response.protocol == protocol) { "DC API response protocol does not match the request" }
