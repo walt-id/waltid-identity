@@ -41,7 +41,7 @@ class CompactJwsTest {
         assertFailsWith<IllegalArgumentException> { CompactJws.verify(unsecured, key, JwsAlgorithm.ES256) }
         for (invalid in listOf("[]".encodeToByteArray(), "invalid".encodeToByteArray(), byteArrayOf(0xc3.toByte(), 0x28))) {
             val token = CompactJws.sign(invalid, key, JwsAlgorithm.ES256)
-            assertFails { CompactJws.decodeUnverifiedClaims(token) }
+            assertFailsWith<IllegalArgumentException> { CompactJws.decodeUnverifiedClaims(token) }
         }
         assertFailsWith<IllegalArgumentException> { CompactJws.decodeUnverifiedClaims("not-a-jws") }
     }
