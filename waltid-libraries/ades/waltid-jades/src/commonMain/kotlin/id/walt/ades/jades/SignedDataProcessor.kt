@@ -1,6 +1,7 @@
 package id.walt.ades.jades
 
 import id.walt.ades.crypto.AdesDigestAlgorithm
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,7 +54,15 @@ internal object SignedDataProcessor {
             else SignedDataResult(null, null, missing = listOf("HTTP message for sigD HttpHeaders not provided"))
         }
 
-        val objects = pars.map { uri -> uri to runCatching { resolver?.resolve(uri) }.getOrNull() }
+        val objects = pars.map { uri ->
+            uri to try {
+                resolver?.resolve(uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
         val missing = objects.filter { it.second == null }.map { "sigD object ${it.first} could not be retrieved" }
         val concatenated = if (missing.isEmpty()) JadesEncoding.concat(objects.map { objectOctets(it.second!!, b64) }) else null
 
