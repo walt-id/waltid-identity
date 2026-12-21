@@ -3,6 +3,7 @@ package id.walt.openid4vp.conformance.testplans.runner
 import com.nimbusds.jose.JWEObject
 import id.walt.openid4vp.conformance.adapter.DcApiWalletOutcome
 import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome
+import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome.LocalRejection
 import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
@@ -309,7 +310,7 @@ class WalletTestPlanRunner(
                 attempts?.dispatch()
                 val outcome = httpWallet.deliver(conformanceHttp, requestUrl)
                 val transmission = (outcome as? HttpWalletOutcome.Transmission)?.result
-                localRejection = outcome == HttpWalletOutcome.LocalRejection
+                localRejection = outcome is LocalRejection
                 observedWalletStatus = when {
                     localRejection -> "REJECTED"
                     transmission?.transmissionSuccess == true -> "DELIVERED"
@@ -318,6 +319,8 @@ class WalletTestPlanRunner(
                 }
                 if (observedWalletStatus == null) {
                     walletBlocker = "No matching Wallet2 presentation result or typed validation rejection"
+                } else if (!testPlan.matchesHttpRejection(moduleId, outcome as? LocalRejection)) {
+                    walletBlocker = "Wallet2 rejection did not match the request under test"
                 }
                 observedWalletStatus?.let { attempts?.observedWallet(it) }
                 conformance.markBrowserUrlVisited(testId, requestUrl)
@@ -627,5 +630,24 @@ private fun List<TestLogEntry>.observedWalletResponse(
         presented && responses.none { (_, error) -> error != null && error != JsonNull } -> WalletResponse.PRESENTED
         rejected && responses.none { (token, _) -> token != null && token != JsonNull } -> WalletResponse.REJECTED
         else -> null
+    }
+}
+
+// A transmitted response is verified separately using the suite's log. For HAIP authentication
+// failures the wallet must stop locally, even if the suite accepts a response.
+internal fun WalletTestPlan.matchesHttpRejection(moduleId: String, local: LocalRejection?): Boolean {
+    if (local == null && !isHAIP) return true
+    return when (moduleId) {
+        "oid4vp-1final-wallet-negative-test-invalid-request-object-signature" -> local == LocalRejection.INVALID_SIGNATURE
+        "oid4vp-1final-wallet-negative-test-invalid-client-id-prefix" ->
+            local == if (requiresSignedRequest) LocalRejection.UNSUPPORTED_PREFIX else LocalRejection.UNSIGNED_NOT_ALLOWED
+        // The suite copies response_uri into redirect_uri. X.509 SAN DNS checks that host
+        // during authentication, before Wallet2 checks for two destinations.
+        "oid4vp-1final-wallet-negative-test-redirect-uri-with-direct-post" ->
+            local == null ||
+                (local == LocalRejection.REDIRECT_HOST_MISMATCH && !isHAIP && requiresSignedRequest &&
+                    axisValues["client_id_prefix"] == "x509_san_dns")
+        // A local failure cannot establish a disclosure decision or qualify an unknown module.
+        else -> local == null
     }
 }
