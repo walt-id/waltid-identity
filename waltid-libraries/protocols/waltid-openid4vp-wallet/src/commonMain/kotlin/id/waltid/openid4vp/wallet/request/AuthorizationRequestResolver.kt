@@ -657,13 +657,13 @@ object AuthorizationRequestResolver {
                 "Missing or invalid JWS $name"
             }
 
+        val encodedPayload = request.string("payload")
+        val signatures = request["signatures"] as? JsonArray
         // A.3.2.2 uses the general JWS serialization. Neither the envelope nor a
         // signature entry may carry unsigned copies of recognized request parameters.
         require(request.keys.none { it in requestParameters || it in flattenedJwsMembers }) {
             "Misplaced parameter in multisigned JWS envelope"
         }
-        val encodedPayload = request.string("payload")
-        val signatures = request["signatures"] as? JsonArray
         require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
         val payload = try {
             Json.parseToJsonElement(
