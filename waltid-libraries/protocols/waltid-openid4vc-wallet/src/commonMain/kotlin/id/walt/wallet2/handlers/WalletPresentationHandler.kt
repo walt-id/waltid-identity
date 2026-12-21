@@ -37,6 +37,7 @@ import id.walt.webdatafetching.WebDataFetcherId
 import id.waltid.openid4vp.wallet.CredentialPresentationKey
 import id.waltid.openid4vp.wallet.CredentialPresentationKeyResolver
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.DcApiMissingNonceException
 import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.PresentationRequestError
@@ -45,6 +46,7 @@ import id.waltid.openid4vp.wallet.PresentationRequestValidator
 import id.waltid.openid4vp.wallet.PresentationValidationTransport
 import id.waltid.openid4vp.wallet.ResolvedDcApiRequest
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
 import id.waltid.openid4vp.wallet.presentation.PresentationReviewGuard
@@ -737,19 +739,40 @@ object WalletPresentationHandler {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
         pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)?,
-    ): PreviewDcApiPresentationResult {
+    ): PreviewDcApiPresentationResult = when (val outcome = previewDcApiPresentationOutcome(
+        wallet, request, onEvent, transactionDataTypeRegistry, clientIdTrustConfiguration, pickerCoversDisclosure,
+    )) {
+        is PreviewDcApiPresentationOutcome.Ready -> outcome.preview
+        is PreviewDcApiPresentationOutcome.RequestError -> throw IllegalArgumentException(outcome.error.message)
+    }
+
+    /**
+     * Like [previewDcApiPresentation], but lets the adapter offer a request-only protocol error
+     * after platform origin validation. Never sends a reply or makes a decision for the holder.
+     */
+    suspend fun previewDcApiPresentationOutcome(
+        wallet: Wallet,
+        request: PreviewDcApiPresentationRequest,
+        onEvent: suspend (WalletSessionEvent) -> Unit = {},
+        transactionDataTypeRegistry: TransactionDataTypeRegistry,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
+        pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)? = null,
+    ): PreviewDcApiPresentationOutcome {
         onEvent(WalletSessionEvent.presentation_request_parsed)
-        val resolvedRequest = DcApiWallet.resolveRequest(
-            protocol = request.protocol,
-            data = request.data,
-            origin = request.origin,
-            trustConfiguration = clientIdTrustConfiguration,
-        )
+        val resolvedRequest = try {
+            DcApiWallet.resolveRequest(
+                protocol = request.protocol,
+                data = request.data,
+                origin = request.origin,
+                trustConfiguration = clientIdTrustConfiguration,
+            )
+        } catch (missing: DcApiMissingNonceException) {
+            return PreviewDcApiPresentationOutcome.RequestError(
+                request, missing.responseMode,
+                PresentationRequestError(OID4VPErrorCode.INVALID_REQUEST, requireNotNull(missing.message)),
+            )
+        }
         val authorizationRequest = resolvedRequest.authorizationRequest
-        val keyMaterial = wallet.resolveKeyMaterial(keyId = null, crypto2Usages = setOf(KeyUsage.SIGN))
-        val defaultCapabilities = keyMaterial?.presentationCapabilities()
-            ?: WalletPresentationFormatRegistry.defaultCapabilities()
-        val resolveMdocHolderKey = wallet.mdocHolderKeyResolver()
         // Structure and authentication are checked before any credential is read. Format
         // compatibility waits until the snapshot below: an mdoc is signed by its bound device
         // key, which can differ from the wallet default, so the default key alone must not
@@ -769,6 +792,11 @@ object WalletPresentationHandler {
             transport = PresentationValidationTransport.DigitalCredentialsApi,
         )
         if (validation is PresentationRequestValidationResult.Invalid) {
+            if (validation.error.code == OID4VPErrorCode.INVALID_TRANSACTION_DATA) {
+                return PreviewDcApiPresentationOutcome.RequestError(
+                    request, requireNotNull(authorizationRequest.responseMode), validation.error,
+                )
+            }
             throw IllegalArgumentException(validation.error.message)
         }
         val valid = validation as PresentationRequestValidationResult.Valid
@@ -790,6 +818,10 @@ object WalletPresentationHandler {
             // well-formed enough to be selected but cannot actually be encrypted to.
             encryption.thumbprint()
         }
+        val keyMaterial = wallet.resolveKeyMaterial(keyId = null, crypto2Usages = setOf(KeyUsage.SIGN))
+        val defaultCapabilities = keyMaterial?.presentationCapabilities()
+            ?: WalletPresentationFormatRegistry.defaultCapabilities()
+        val resolveMdocHolderKey = wallet.mdocHolderKeyResolver()
         val storedCredentials = wallet.presentationCredentials(request.eligibleCredentialIds)
         val formatCapabilities = defaultCapabilities.withBoundMdocDeviceAuthentication(
             stored = storedCredentials,
@@ -871,7 +903,7 @@ object WalletPresentationHandler {
             pickerCoversDisclosure = pickerCoversDisclosure,
         ))
 
-        return PreviewDcApiPresentationResult(
+        return PreviewDcApiPresentationOutcome.Ready(PreviewDcApiPresentationResult(
             requestId = requestId,
             resolvedRequest = resolvedRequest,
             credentialRequirements = credentialRequirements,
@@ -884,7 +916,7 @@ object WalletPresentationHandler {
                     details = decoded.details,
                 )
             },
-        )
+        ))
     }
 
     /**

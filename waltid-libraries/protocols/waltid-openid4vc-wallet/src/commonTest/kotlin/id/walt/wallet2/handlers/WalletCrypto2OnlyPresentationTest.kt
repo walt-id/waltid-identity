@@ -4,6 +4,7 @@ package id.walt.wallet2.handlers
 
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.signatures.JwtCredentialSignature
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
@@ -42,6 +43,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,34 @@ class WalletCrypto2OnlyPresentationTest {
         responseMode = OpenID4VPResponseMode.FRAGMENT, responseType = OpenID4VPResponseType.VP_TOKEN,
         dcqlQuery = DcqlQuery(listOf(CredentialQuery(id = "pid", format = CredentialFormat.JWT_VC_JSON, multiple = true, meta = NoMeta))),
     )
+
+    @Test
+    fun dcApiRequestErrorsAreOptInAndDoNotRequireCredentials() = runTest {
+        val noStores = Wallet("empty")
+        val origin = "https://verifier.example"
+        val protocol = "openid4vp-v1-unsigned"
+        val dc = AuthorizationRequest(
+            nonce = "nonce", responseType = OpenID4VPResponseType.VP_TOKEN,
+            responseMode = OpenID4VPResponseMode.DC_API, dcqlQuery = request.dcqlQuery,
+        )
+        val unknown = """{"type":"unknown","credential_ids":["pid"]}""".encodeToByteArray().encodeToBase64Url()
+        for ((invalid, code) in listOf(
+            dc.copy(nonce = null) to "invalid_request",
+            dc.copy(transactionData = listOf(unknown)) to "invalid_transaction_data",
+        )) {
+            val input = PreviewDcApiPresentationRequest(protocol, Json.encodeToJsonElement(invalid).jsonObject, origin)
+            assertFailsWith<IllegalArgumentException> {
+                WalletPresentationHandler.previewDcApiPresentation(noStores, input, transactionDataTypeRegistry = registry)
+            }
+            val error = assertIs<PreviewDcApiPresentationOutcome.RequestError>(
+                WalletPresentationHandler.previewDcApiPresentationOutcome(noStores, input, transactionDataTypeRegistry = registry),
+            )
+            assertEquals(origin, error.origin)
+            assertEquals(OpenID4VPResponseMode.DC_API, error.responseMode)
+            assertEquals(protocol, error.response.protocol)
+            assertEquals(buildJsonObject { put("error", code) }, error.response.data)
+        }
+    }
 
     private suspend fun add(id: String, method: String, bound: Boolean = true): Pair<Key, String> {
         DidService.minimalInit()

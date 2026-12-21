@@ -109,7 +109,7 @@ class DcApiWalletTest {
     fun `signed request rejects an origin missing from expected origins`() = runTest {
         val key = JWKKey.generate(KeyType.Ed25519)
         val (data, trust) = signedRequest(key, origin = "https://verifier.example")
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<DcApiOriginMismatchException> {
             DcApiWallet.resolveRequest(
                 protocol = "openid4vp-v1-signed",
                 data = data,
@@ -117,6 +117,24 @@ class DcApiWalletTest {
                 trustConfiguration = trust,
             )
         }
+    }
+
+    @Test
+    fun `missing nonce is only identified after protocol and platform checks`() = runTest {
+        val data = JsonObject(unsignedRequestData() - "nonce")
+        val missing = assertFailsWith<DcApiMissingNonceException> {
+            DcApiWallet.resolveRequest("openid4vp-v1-unsigned", data, "https://verifier.example")
+        }
+        assertEquals(OpenID4VPResponseMode.DC_API, missing.responseMode)
+        val invalidOrigin = assertFailsWith<IllegalArgumentException> {
+            DcApiWallet.resolveRequest("openid4vp-v1-unsigned", data, "http://insecure.example")
+        }
+        assertFalse(invalidOrigin is DcApiMissingNonceException)
+        val invalidMode = assertFailsWith<IllegalArgumentException> {
+            val redirect = JsonObject(data + ("response_mode" to JsonPrimitive("direct_post")))
+            DcApiWallet.resolveRequest("openid4vp-v1-unsigned", redirect, "https://verifier.example")
+        }
+        assertFalse(invalidMode is DcApiMissingNonceException)
     }
 
     @Test
