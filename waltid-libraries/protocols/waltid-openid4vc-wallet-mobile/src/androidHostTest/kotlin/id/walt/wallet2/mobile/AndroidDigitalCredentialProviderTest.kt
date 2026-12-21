@@ -147,16 +147,31 @@ class AndroidDigitalCredentialProviderTest {
         )
     }
 
-    @OptIn(ExperimentalDigitalCredentialApi::class)
     @Test
     fun repliesStayWithTheirSelectedRequestEvenWhenBothOfferTheSameProtocol() = runTest {
-        val (wallet, request) = WalletDigitalCredentialPresentationTest().registeredMdocRequest()
+        checkProviderReplies(multisigned = false)
+    }
+
+    @Test
+    fun multisignedProviderResponsesRefusalsAndDismissalsStayWithTheirSelection() = runTest {
+        checkProviderReplies(multisigned = true)
+    }
+
+    @OptIn(ExperimentalDigitalCredentialApi::class)
+    private suspend fun checkProviderReplies(multisigned: Boolean) {
+        val signature = Signature(byteArrayOf(1, 2, 3, 4))
+        val fixture = WalletDigitalCredentialPresentationTest()
+        val (wallet, request) = if (multisigned) {
+            fixture.registeredMultisignedMdocRequest(nativeAppOrigin(signature.toByteArray()))
+        } else {
+            fixture.registeredMdocRequest()
+        }
         val deliveries = mutableListOf<String>()
         fun input(id: String) = AndroidDigitalCredentialProvider.parse(
             providerIntent(
                 requestJson = """{"protocol":"${request.protocol}","data":${request.dataJson}}""",
                 packageName = "id.walt.caller",
-                signingInfo = signingInfo(Signature(byteArrayOf(1, 2, 3, 4))),
+                signingInfo = signingInfo(signature),
                 selectedCredentialSet = selectedCredentialSetExtras(credentials = listOf(request.selectedRegistryEntryIds.single() to null)),
                 receiver = object : ResultReceiver(null) {
                     override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {

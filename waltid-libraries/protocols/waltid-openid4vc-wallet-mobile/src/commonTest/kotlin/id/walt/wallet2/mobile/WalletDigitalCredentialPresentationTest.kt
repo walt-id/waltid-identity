@@ -1165,6 +1165,24 @@ class WalletDigitalCredentialPresentationTest {
         return fixture.wallet to dcApiRequest(mdocQuery(), listOf(fixture.registryEntryId("mdl-1")))
     }
 
+    internal suspend fun registeredMultisignedMdocRequest(origin: String): Pair<Wallet, DigitalCredentialRequest> {
+        val holder = signingKey("platform-holder")
+        val verifier = JWKKey.generate(KeyType.Ed25519)
+        val formats = mapOf("mso_mdoc" to buildJsonObject {
+            put("deviceauth_alg_values", buildJsonArray { add(JsonPrimitive(-7)) })
+        })
+        val fixture = walletFixtureWithKeys(
+            listOf(holder), arrayOf(mdocCredential(holderKey = holder)),
+            clientIdTrustConfiguration = registeredVerifier(verifier, formats),
+        )
+        return fixture.wallet to DigitalCredentialRequest(
+            protocol = DigitalCredentialProtocols.OPENID4VP_MULTISIGNED,
+            dataJson = signedRequestObject(verifier, Json.parseToJsonElement(mdocQuery()).jsonObject, multisigned = true, origin = origin),
+            verifiedOrigin = origin,
+            selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1")),
+        )
+    }
+
     private class Fixture(
         val wallet: Wallet,
         private val registry: CapturingRegistry,
@@ -1298,6 +1316,7 @@ class WalletDigitalCredentialPresentationTest {
         key: JWKKey,
         unsignedPayload: JsonObject,
         multisigned: Boolean = false,
+        origin: String = "https://verifier.example",
     ): String {
         val payload = buildJsonObject {
             unsignedPayload.forEach { (name, value) ->
@@ -1305,7 +1324,7 @@ class WalletDigitalCredentialPresentationTest {
             }
             if (!multisigned) put("client_id", "verifier2")
             put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
-            put("expected_origins", buildJsonArray { add(JsonPrimitive("https://verifier.example")) })
+            put("expected_origins", buildJsonArray { add(JsonPrimitive(origin)) })
         }
         val requestObject = key.signJws(payload.toString().encodeToByteArray(), buildJsonObject {
             put("typ", "oauth-authz-req+jwt")
