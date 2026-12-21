@@ -35,44 +35,31 @@ import kotlin.test.assertTrue
 class WalletIssuanceNotificationTest {
 
     @Test
-    fun preAuthorizedReceivePostsCredentialAcceptedAfterStorage() = runTest {
-        val notifications = mutableListOf<String>()
-        val client = issuanceClient(notifications)
-        val history = RecordingHistory()
-        val wallet = wallet(history = history)
-
-        val result = WalletIssuanceHandler.receiveCredential(
-            wallet = wallet,
-            request = ReceiveCredentialRequest(offerJson = Json.parseToJsonElement(CREDENTIAL_OFFER).jsonObject),
-            httpClient = client,
-        )
-
-        assertEquals(1, result.credentialIds.size)
-        assertEquals("credential_accepted", notifications.single())
-        val event = history.events.values.single()
-        assertEquals(HistoryOutcome.Completed, event.facts.outcome)
-        assertEquals(result.credentialIds, event.links.credentialIds)
-        assertEquals(HistoryNotification.Delivered, event.facts.notification)
-        assertEquals(mapOf("pid" to 1), event.facts.issuance?.selectedCopies)
-        assertEquals(listOf("pid"), event.facts.issuance?.offered)
-    }
-
-    @Test
-    fun failedIssuerNotificationKeepsTheSuccessfulSave() = runTest {
-        val history = RecordingHistory()
-        val notifications = mutableListOf<String>()
-        val result = WalletIssuanceHandler.receiveCredential(
-            wallet(history = history),
-            ReceiveCredentialRequest(offerJson = Json.parseToJsonElement(CREDENTIAL_OFFER).jsonObject),
-            httpClient = issuanceClient(notifications, notificationStatus = HttpStatusCode.ServiceUnavailable),
-        )
-        assertEquals("credential_accepted", notifications.single())
-        val saved = history.events.values.single()
-        assertEquals(result.credentialIds, saved.links.credentialIds)
-        assertEquals(HistoryOutcome.Completed, saved.facts.outcome)
-        assertEquals(HistoryNotification.Unconfirmed, saved.facts.notification)
-        val rows = assertNotNull(history.get(saved.id)).details().sections.flatMap { it.rows }
-        assertTrue(rows.any { it.label == "Issuer notification" && it.value == "Unconfirmed" })
+    fun preAuthorizedReceiveKeepsTheSaveRegardlessOfNotificationOutcome() = runTest {
+        for ((status, expected) in listOf(
+            HttpStatusCode.NoContent to HistoryNotification.Delivered,
+            HttpStatusCode.ServiceUnavailable to HistoryNotification.Unconfirmed,
+        )) {
+            val history = RecordingHistory()
+            val notifications = mutableListOf<String>()
+            val result = issuanceClient(notifications, notificationStatus = status).use { client ->
+                WalletIssuanceHandler.receiveCredential(
+                    wallet(history = history),
+                    ReceiveCredentialRequest(offerJson = Json.parseToJsonElement(CREDENTIAL_OFFER).jsonObject),
+                    httpClient = client,
+                )
+            }
+            assertEquals(1, result.credentialIds.size)
+            assertEquals("credential_accepted", notifications.single())
+            val event = history.events.values.single()
+            assertEquals(HistoryOutcome.Completed, event.facts.outcome)
+            assertEquals(result.credentialIds, event.links.credentialIds)
+            assertEquals(expected, event.facts.notification)
+            assertEquals(mapOf("pid" to 1), event.facts.issuance?.selectedCopies)
+            assertEquals(listOf("pid"), event.facts.issuance?.offered)
+            val rows = assertNotNull(history.get(event.id)).details().sections.flatMap { it.rows }
+            assertTrue(rows.any { it.label == "Issuer notification" && it.value == expected.name })
+        }
     }
 
     @Test

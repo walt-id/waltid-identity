@@ -16,6 +16,12 @@ internal class RecordingHistory(override val displayLocales: List<String>? = nul
             HistoryProvenance.Wallet, facts, links)
     }
 
+    override suspend fun update(id: String, change: (HistoryEntry) -> WalletHistoryEvent?): Boolean {
+        val entry = get(id) ?: return false
+        change(entry)?.let { record(it) }
+        return true
+    }
+
     override suspend fun purge(id: String) = events.remove(id) != null
     override suspend fun page(type: String?, cursor: String?, limit: Int) = error("Unexpected history page read")
 }

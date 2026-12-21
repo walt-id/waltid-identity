@@ -957,9 +957,12 @@ class WalletIssuanceSessionService(
         if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(sessionId = "")
         try {
             val copies = mutableListOf<StoredCredential>()
-            val result = resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored, copies = copies)
+            var notification: HistoryNotification? = null
+            val result = resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored, copies = copies) {
+                notification = it
+            }
             val outcome = if (result is WalletIssuanceOutcome.Stored) continueAfterDelivery(deferredCredentialId, result, copies) else result
-            history?.issuanceResult(outcome, deferredCredentialId, copies)
+            history?.issuanceResult(outcome, deferredCredentialId, copies, notification)
             return outcome
         } finally {
             withContext(NonCancellable) { mutex.withLock { pollingDeferred.remove(deferredCredentialId) } }
@@ -994,6 +997,7 @@ class WalletIssuanceSessionService(
         onCredentialStored: suspend (StoredCredential) -> Unit,
         grant: IssuanceProgress? = null,
         copies: MutableList<StoredCredential>? = null,
+        onNotification: (HistoryNotification) -> Unit = {},
     ): WalletIssuanceOutcome {
         var record = try {
             loadDeferred(id)
@@ -1205,6 +1209,7 @@ class WalletIssuanceSessionService(
             }
             suspend fun notifyIssuer(event: NotificationEvent) {
                 val status = deliverCredentialNotification(httpClient, record.notificationTarget(), event) ?: return
+                onNotification(status)
                 history?.advanceIssuance(record.sessionId) { facts, links ->
                     // A later success cannot confirm an earlier delivery in the same offer.
                     facts.copy(notification = when {

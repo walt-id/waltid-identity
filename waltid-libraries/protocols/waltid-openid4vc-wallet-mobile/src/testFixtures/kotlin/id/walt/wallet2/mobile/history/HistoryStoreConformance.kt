@@ -32,13 +32,16 @@ internal suspend fun historyStoreConformance(open: suspend () -> SqlWalletHistor
         HistoryFacts(HistoryOutcome.Declined, HistoryReason.UserDeclined, notification = HistoryNotification.Unattempted))
     store.record(declined)
     coroutineScope { List(4) { async { open().record(declined) } }.awaitAll() }
-    store.record(declined.copy(facts = declined.facts.copy(notification = HistoryNotification.Unconfirmed)))
+    assertTrue(open().update(declined.id) { current ->
+        declined.copy(facts = requireNotNull(current.facts).copy(notification = HistoryNotification.Unconfirmed))
+    })
     val reopened = assertNotNull(open().get(declined.id))
     assertEquals(emptyList(), reopened.facts?.disclosed)
     assertEquals(HistoryNotification.Unconfirmed, reopened.facts?.notification)
     assertTrue(reopened.details().reportable)
     assertFalse(store.purge("unknown-event"))
     assertTrue(store.purge(declined.id))
+    assertFalse(open().update(declined.id) { error("Erased event") })
     val report = WalletHistoryEvent(type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
         links = HistoryLinks(relatedId = declined.id))
     val changed = assertFailsWith<IllegalArgumentException> { store.recordPreparedReport(reopened, report) }

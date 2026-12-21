@@ -62,26 +62,28 @@ internal fun issuanceHistoryId(session: String) =
 
 /** Bind a reviewed migration issuer visit to its original local issuance operation. */
 suspend fun WalletHistoryStore.markMigrationReissuance(session: String) {
-    val entry = get(issuanceHistoryId(session)) ?: return
-    if (entry.type != "CredentialIssuance" || entry.provenance != HistoryProvenance.Wallet) return
-    record(WalletHistoryEvent(entry.id, Instant.parse(requireNotNull(entry.time)), "CredentialReissuance",
-        requireNotNull(entry.facts), entry.links))
+    update(issuanceHistoryId(session)) { entry ->
+        if (entry.type != "CredentialIssuance" || entry.provenance != HistoryProvenance.Wallet) return@update null
+        WalletHistoryEvent(entry.id, Instant.parse(requireNotNull(entry.time)), "CredentialReissuance",
+            requireNotNull(entry.facts), entry.links)
+    }
 }
 
-internal suspend fun WalletHistoryStore.advanceIssuance(session: String,
-    change: (HistoryFacts, HistoryLinks) -> Pair<HistoryFacts, HistoryLinks>) {
-    val row = get(issuanceHistoryId(session)) ?: return
-    val old = row.facts ?: return
-    if (old.outcome !in setOf(HistoryOutcome.Pending, HistoryOutcome.DeliveryUnconfirmed)) return
+internal suspend fun WalletHistoryStore.advanceIssuance(
+    session: String,
+    change: (HistoryFacts, HistoryLinks) -> Pair<HistoryFacts, HistoryLinks>,
+) = update(issuanceHistoryId(session)) { row ->
+    val old = row.facts ?: return@update null
+    if (old.outcome != HistoryOutcome.Pending && old.outcome != HistoryOutcome.DeliveryUnconfirmed) return@update null
     val (facts, refs) = change(old, row.links)
-    record(WalletHistoryEvent(row.id, Instant.parse(requireNotNull(row.time)), row.type, facts, refs))
+    WalletHistoryEvent(row.id, Instant.parse(requireNotNull(row.time)), row.type, facts, refs)
 }
 
 internal fun HistoryFacts.withSaved(links: HistoryLinks) =
     copy(issuance = (issuance ?: HistoryIssuance()).copy(copiesSaved = links.credentialIds.size))
 
 internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOutcome, resolvedPending: String? = null,
-    copies: List<StoredCredential> = emptyList(),
+    copies: List<StoredCredential> = emptyList(), notification: HistoryNotification? = null,
 ) {
     val (saved, storedTargets) = when (result) {
         is WalletIssuanceOutcome.Stored -> result.credentialIds to result.storedTargets
@@ -91,15 +93,7 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
     }
     val delivered = copies.filter { it.id in saved }
     val targets = storedTargets.mapValues { it.value.credentialConfigurationId }
-    // A real delivery after erasure gets a new identity, without reviving the deleted offer.
-    if (resolvedPending != null && result !is WalletIssuanceOutcome.Cancelled && saved.isNotEmpty() && get(issuanceHistoryId(result.sessionId)) == null) {
-        val delivery = issuanceHistoryId("delivery/$resolvedPending")
-        if (get(delivery) == null) record(WalletHistoryEvent(id = delivery, type = "CredentialIssuance",
-            facts = HistoryFacts(HistoryOutcome.Completed, issuance = HistoryIssuance(copiesSaved = saved.size)),
-            links = HistoryLinks(credentialIds = saved, configurationById = targets).withCredentials(delivered)))
-        return
-    }
-    advanceIssuance(result.sessionId) { facts, links ->
+    val retained = advanceIssuance(result.sessionId) { facts, links ->
         val ids = (links.credentialIds + saved).distinct()
         val pending = when (result) {
             is WalletIssuanceOutcome.Cancelled -> if (resolvedPending == null) emptyList() else links.pendingIds - resolvedPending
@@ -109,19 +103,17 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
                 else -> emptyList()
             }).distinct()
         }
-        val stage = when (result) {
-            is WalletIssuanceOutcome.Cancelled -> when {
-                pending.isNotEmpty() -> HistoryOutcome.Pending
-                ids.isNotEmpty() && ids.size == facts.issuance?.copiesRequested -> HistoryOutcome.Completed
-                resolvedPending != null || ids.isNotEmpty() -> HistoryOutcome.Cancelled
-                else -> HistoryOutcome.Declined
-            }
-            is WalletIssuanceOutcome.Failed -> when {
-                result.error.canRetryOffer || pending.isNotEmpty() -> HistoryOutcome.Pending
+        val discarded = links.discardedDelivery || result is WalletIssuanceOutcome.Cancelled
+        val stage = when {
+            pending.isNotEmpty() -> HistoryOutcome.Pending
+            result is WalletIssuanceOutcome.Failed -> when {
+                result.error.canRetryOffer -> HistoryOutcome.Pending
                 result.error.code in setOf(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN) -> HistoryOutcome.DeliveryUnconfirmed
                 else -> HistoryOutcome.Failed
             }
-            else -> if (pending.isEmpty()) HistoryOutcome.Completed else HistoryOutcome.Pending
+            result is WalletIssuanceOutcome.Cancelled && resolvedPending == null && ids.isEmpty() -> HistoryOutcome.Declined
+            discarded && (ids.isEmpty() || ids.size != facts.issuance?.copiesRequested) -> HistoryOutcome.Cancelled
+            else -> HistoryOutcome.Completed
         }
         val reason = when {
             stage == HistoryOutcome.Declined -> HistoryReason.UserDeclined
@@ -149,7 +141,15 @@ internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOut
             if (item.status == WalletIssuanceContinuationStatus.AWAITING_LOCAL_SAVE) localSave.add(item.id)
         }
         val updated = links.copy(credentialIds = ids, pendingIds = pending, awaitingSave = localSave,
+            discardedDelivery = discarded && pending.isNotEmpty(),
             configurationById = configurations.filterKeys { it in ids || it in pending }).withCredentials(delivered)
         facts.copy(outcome = stage, reason = reason).withSaved(updated) to updated
+    }
+    // A real delivery after erasure gets a new identity, without reviving the deleted offer.
+    if (!retained && resolvedPending != null && result !is WalletIssuanceOutcome.Cancelled && saved.isNotEmpty()) {
+        val delivery = issuanceHistoryId("delivery/$resolvedPending")
+        if (get(delivery) == null) record(WalletHistoryEvent(id = delivery, type = "CredentialIssuance",
+            facts = HistoryFacts(HistoryOutcome.Completed, notification = notification, issuance = HistoryIssuance(copiesSaved = saved.size)),
+            links = HistoryLinks(credentialIds = saved, configurationById = targets).withCredentials(delivered)))
     }
 }

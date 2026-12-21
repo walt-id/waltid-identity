@@ -38,29 +38,35 @@ internal class SqlWalletHistory(
         }
     }
 
-    override suspend fun record(event: WalletHistoryEvent) = queries.transaction { writeEvent(event) }
+    override suspend fun record(event: WalletHistoryEvent) = queries.transaction { writeEvent(event.id) { event } }
+
+    override suspend fun update(id: String, change: (HistoryEntry) -> WalletHistoryEvent?) =
+        queries.transactionWithResult { writeEvent(id) { it?.let(change) } }
 
     /** Check the source and commit the report in the same transaction. */
     fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent) = queries.transaction {
         require(row(source.id)?.let(auth::decode) == source) { "History changed while preparing the report" }
-        writeEvent(report)
+        writeEvent(report.id) { report }
     }
 
-    private fun writeEvent(event: WalletHistoryEvent) {
-        if (queries.walletHistoryWasPurged(auth.mac("purged", event.id)).executeAsOne()) return
-        val existing = row(event.id)
+    private fun writeEvent(id: String, change: (HistoryEntry?) -> WalletHistoryEvent?): Boolean {
+        if (queries.walletHistoryWasPurged(auth.mac("purged", id)).executeAsOne()) return false
+        val existing = row(id)
+        val prior = existing?.let(auth::decode)
+        val event = change(prior) ?: return prior != null
+        require(event.id == id)
         val data = event.localRecord().toString()
         val links = Json.encodeToString(HistoryLinks.serializer(), event.links)
         if (existing == null) {
             queries.appendMigrationHistory(event.id, data, 0)
         } else {
-            val prior = auth.decode(existing)
-            if (existing.record == data && existing.links == links) return
-            event.requireUpdateOf(prior)
+            if (existing.record == data && existing.links == links) return true
+            event.requireUpdateOf(requireNotNull(prior))
             queries.updateLocalWalletHistory(data, event.id)
         }
         val current = checkNotNull(row(event.id))
-        queries.sealWalletHistory(links, auth.tag(current, links), event.id)
+        queries.sealWalletHistory(links, auth.tag(current, links), id)
+        return true
     }
 
     override suspend fun get(id: String): HistoryEntry? = row(id)?.let(auth::decode)
