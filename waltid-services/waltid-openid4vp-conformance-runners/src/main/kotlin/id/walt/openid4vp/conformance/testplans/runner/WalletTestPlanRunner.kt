@@ -589,6 +589,10 @@ private fun List<TestLogEntry>.observedWalletResponse(
         return WalletResponse.PRESENTED.takeIf { token.isNotEmpty() && "error" !in claims }
     }
     if (expectedError != null) {
+        // The suite's negative HTTP modules validate the error but do not compare the returned state.
+        val signed = successes.singleOrNull { it.src?.substringAfterLast('.') == "SignRequestObjectIncludeX5cHeader" }
+        val state = (signed?.claims as? JsonObject)?.get("state") as? JsonPrimitive ?: return null
+        if (!state.isString || state.content.isBlank()) return null
         val form = successes.singleOrNull {
             it.src?.substringAfterLast('.') == "ExtractAuthorizationEndpointResponseFromFormBody"
         } ?: return null
@@ -599,7 +603,7 @@ private fun List<TestLogEntry>.observedWalletResponse(
             response.isString && response.content.isNotBlank() && response == decrypted.value &&
                 form.error == null && form.vpToken == null &&
                 successes.none { it.src?.substringAfterLast('.') == "ExtractAuthorizationEndpointResponse" } &&
-                claims["error"] == JsonPrimitive(expectedError.code) && "vp_token" !in claims
+                claims["state"] == state && claims["error"] == JsonPrimitive(expectedError.code) && "vp_token" !in claims
         }
     }
     val responses = successes.mapNotNull { entry ->

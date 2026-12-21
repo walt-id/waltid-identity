@@ -198,8 +198,10 @@ and the handler's typed result or validation failure. An adapter error, HTTP
 status, exception message or unmatched response supplies no decision.
 
 Successful transmission also requires this test's suite log to distinguish a
-presentation from an OAuth error. A refusal must contain no VP token. A local
-validation rejection does not establish protocol delivery or fulfill a screen
+presentation from an OAuth error. A refusal must contain no VP token. For the
+HAIP HTTP error cases, the full plan requires a single encrypted response with
+the expected error and the same nonblank `state` as this test's signed request.
+A local validation rejection does not establish protocol delivery or fulfill a screen
 prompt. A redirect and its fragment submission must stay on the suite origin.
 
 The unattended HTTP harness has no user interaction for rejecting a retained
