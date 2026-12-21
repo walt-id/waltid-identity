@@ -66,6 +66,8 @@ class FullPlanAttemptsTest {
         private val interruptAfterDelivery: Boolean = false,
         private val failedSessionReads: Int = 0,
         private val cancelSessionRead: Boolean = false,
+        httpModule: String? = null,
+        private val httpLog: String? = null,
         private val dcApiDecision: (() -> DcApiWalletOutcome)? = null,
         private val staleEnvelope: Boolean = false,
         private val staleDecryption: Boolean = false,
@@ -84,7 +86,7 @@ class FullPlanAttemptsTest {
         var delivered = 0
         var sessionReads = 0
         private val module = Module(
-            if (dcApiDecision != null) "oid4vp-1final-wallet-negative-test-example" else "test-module",
+            httpModule ?: if (dcApiDecision != null) "oid4vp-1final-wallet-negative-test-example" else "test-module",
             variant = JsonObject(mapOf(
                 "request_method" to JsonPrimitive(if (journey == Journey.VP_DC_API) "request_uri_unsigned" else "request_uri_signed")
             )),
@@ -132,7 +134,7 @@ class FullPlanAttemptsTest {
                             "urls":$urls,"browserApiRequests":$browserRequests},
                             "exposed":{"authorization_endpoint":"https://suite.example/authorize",
                             "credential_issuer":"https://suite.example/issue"}}"""
-                    "/api/log/$id" -> if (received != null) {
+                    "/api/log/$id" -> httpLog ?: if (received != null) {
                         val value = Json.parseToJsonElement(requireNotNull(received)).jsonObject.getValue("data").jsonObject["response"]
                         val decrypted = if (dcApiDecision != null) "" else
                             """,{"testId":"$id","src":"DecryptResponse","result":"SUCCESS","value":${if (staleDecryption) null else value},
@@ -209,6 +211,40 @@ class FullPlanAttemptsTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun haipHttpRefusalsRequireOneMatchingEncryptedErrorInFullPlans() = runTest {
+        fun entry(source: String, fields: String, id: String = "test-1") =
+            """{"testId":"$id","src":"$source","result":"SUCCESS",$fields}"""
+        val source = "ExtractAuthorizationEndpointResponseFromFormBody"
+        val form = entry(source, """"response":"CANARY"""")
+        val plaintext = entry(source, """"error":"access_denied"""")
+        fun decrypted(error: String, extra: String = "", id: String = "test-1") =
+            entry("DecryptResponse", """"value":"CANARY","claims":{"error":"$error"$extra}""", id)
+        suspend fun checkLog(module: String, log: String, accepted: Boolean, mode: ConformanceExecutionMode = full) {
+            val result = Fixture(
+                Journey.VP_WALLET, httpModule = "oid4vp-1final-wallet-negative-test-$module", httpLog = "[$log]",
+            ).run(mode)
+            assertEquals("PASSED", result.conformanceResult)
+            assertEquals(accepted, result.isAccepted(mode = mode), module)
+        }
+
+        val denied = decrypted("access_denied")
+        val missing = "required-non-matching-credential"
+        checkLog(missing, "$form,$denied", true)
+        checkLog("claim-not-in-credential", "$form,$denied", true)
+        checkLog("missing-nonce", "$form,${decrypted("invalid_request")}", true)
+        checkLog("redirect-uri-with-direct-post", "$form,${decrypted("invalid_request")}", true)
+        checkLog("unknown-transaction-data-type", "$form,${decrypted("invalid_transaction_data")}", true)
+        checkLog("missing-nonce", "$form,$denied", false)
+        checkLog(missing, plaintext, true, ConformanceExecutionMode.CI)
+        checkLog(missing, plaintext, false)
+        checkLog(missing, "$form,$form,$denied", false)
+        checkLog(missing, "$form,$denied,$denied", false)
+        checkLog(missing, "$form,${denied.replace("CANARY", "different")}", false)
+        checkLog(missing, "$form,${decrypted("access_denied", id = "unrelated")}", false)
+        checkLog(missing, "$form,${decrypted("access_denied", ""","vp_token":{}""")}", false)
     }
 
     @Test
