@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.issuer2.repository.IssuerStorageJson
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
 import id.walt.openid4vci.repository.par.DefaultPARRecord
@@ -29,7 +30,7 @@ class ConfiguredPARRepository(
         val stored = records.getAndRemove(requestId) ?: return null
         val document = Json.parseToJsonElement(stored).jsonObject
         if ((document["authorizationRequest"] as? JsonObject)?.get("client") !is JsonObject) return null
-        val record = Json.decodeFromJsonElement<DefaultPARRecord>(document)
+        val record = IssuerStorageJson.decodeFromJsonElement<DefaultPARRecord>(document)
         return record.takeIf { now < it.expiresAt }
     }
 }

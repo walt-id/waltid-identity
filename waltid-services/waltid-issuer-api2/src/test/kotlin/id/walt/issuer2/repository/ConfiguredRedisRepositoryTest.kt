@@ -14,6 +14,10 @@ import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.testsupport.clearIssuer2TestEnvironment
 import id.walt.issuer2.testsupport.loadIssuer2ConfigFiles
 import id.walt.issuer2.service.IssuanceSessionService
+import id.walt.issuer2.models.DeferredOfferCompletion
+import id.walt.openid4vci.attestation.AttestationTrustMatch
+import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
+import id.walt.openid4vci.clientauth.attestation.VerifiedClientAttestation
 import kotlinx.coroutines.*
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -513,6 +517,82 @@ class ConfiguredRedisRepositoryTest {
                 first.collect(original.sessionId, transaction.id, setOf(selected.credentialIdentifier), "client")
             }.error.error)
         } finally { repository.remove(original.sessionId) }
+    }
+
+    @Test
+    fun approvingADeferredSessionKeepsTheEvidenceOfANewerNode() = runTest {
+        configureRedisPersistence()
+        val repository = ConfiguredIssuanceSessionRepository()
+        val service = IssuanceSessionService(repository)
+        val deferred = DeferredIssuance(service.deferredStore)
+        val trust = AttestationTrustMatch("TRUSTED", sourceId = "wallet-providers", entityId = "wallet-provider")
+        val lifetime = VerifiedAttestationLifetime(issuedAt = 1, expiresAt = 2, clockSkewSeconds = 60)
+        for (approve in listOf<suspend (String) -> Unit>(
+            { deferred.decide(it, DeferredStatus.READY) },
+            { service.complete(it, DeferredOfferCompletion(runtimeOverrides = JsonObject(emptyMap()))) { session -> session } },
+        )) {
+            val session = testSession("evidence-${java.util.UUID.randomUUID()}")
+                .copy(deferredStatus = DeferredStatus.PENDING, deferredState = DeferredIssuanceState())
+            repository.save(session)
+            deferred.start(session.sessionId, Clock.System.now() + 7.days)
+            val selected = session.issuanceRequests.single()
+            val transaction = deferred.accept(session.sessionId, AcceptedCredentialRequest(
+                DefaultCredentialRequest(
+                    client = DefaultClient("client", emptyList(), emptySet(), emptySet()),
+                    credentialIdentifier = selected.credentialIdentifier, credentialConfigurationId = null,
+                    proofs = null, credentialResponseEncryption = null, accessTokenClientId = "client",
+                ), selected.credentialIdentifier, selected.credentialConfigurationId,
+                CredentialConfiguration(CredentialFormat.SD_JWT_VC, vct = "https://example.com/type"), emptyList(),
+                clientAttestation = VerifiedClientAttestation("client", buildJsonObject { put("kty", "EC") }, lifetime, trust = trust),
+                proofs = listOf(AcceptedCredentialProof("jwt", AcceptedKeyAttestation(
+                    lifetime, setOf("thumbprint"), keyStorage = listOf("iso_18045_high"),
+                    userAuthentication = listOf("iso_18045_moderate"), certification = "https://wallet.example/certification", trust = trust,
+                ))),
+            ))
+            val beforeApproval = assertNotNull(repository.get(session.sessionId))
+
+            approve(session.sessionId)
+
+            val state = assertNotNull(assertNotNull(ConfiguredIssuanceSessionRepository().get(session.sessionId)).deferredState)
+            assertEquals(DeferredStatus.READY, state.status)
+            assertEquals(transaction.accepted, state.transactions.getValue(transaction.id).accepted)
+            assertFalse(repository.compareAndSet(beforeApproval, beforeApproval.copy(isClosed = true)))
+            repository.remove(session.sessionId)
+        }
+    }
+
+    @Test
+    fun recordsFromANewerVersionKeepTheirBindingsAndAreConsumedOnce() = runTest {
+        configureRedisPersistence()
+        val suffix = java.util.UUID.randomUUID().toString()
+        val codes = ConfiguredAuthorizationCodeRepository()
+        val preAuthorizedCodes = ConfiguredPreAuthorizedCodeRepository()
+        val pushedRequests = ConfiguredPARRepository()
+        val code = testAuthorizationCode(suffix).copy(
+            pkceBinding = id.walt.openid4vci.pkce.PkceBinding.Challenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "S256"),
+        )
+        val preAuthorizedCode = testPreAuthorizedCode(suffix)
+        val pushedRequest = testPushedAuthorizationRequest(suffix)
+        codes.save(code)
+        preAuthorizedCodes.save(preAuthorizedCode)
+        pushedRequests.save(pushedRequest)
+        JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
+            fun addUnknownFields(key: String, nested: String) {
+                val record = Json.parseToJsonElement(assertNotNull(redis.get(key))).jsonObject
+                val added = "addedLater" to buildJsonObject { put("a", 1) }
+                redis.psetex(key, 5.minutes.inWholeMilliseconds,
+                    JsonObject(record + added + (nested to JsonObject(record.getValue(nested).jsonObject + added))).toString())
+            }
+            addUnknownFields("issuer2_authorization_codes:${code.code}", "session")
+            addUnknownFields("issuer2_pre_authorized_codes:${preAuthorizedCode.code}", "txCode")
+            addUnknownFields("issuer2_pushed_authorization_requests:${pushedRequest.requestId}", "authorizationRequest")
+        }
+        assertEquals(code, codes.consume(code.code))
+        assertNull(codes.consume(code.code))
+        assertEquals(preAuthorizedCode, preAuthorizedCodes.consume(preAuthorizedCode.code))
+        assertNull(preAuthorizedCodes.consume(preAuthorizedCode.code))
+        assertEquals(pushedRequest, pushedRequests.consume(pushedRequest.requestId, Clock.System.now()))
+        assertNull(pushedRequests.consume(pushedRequest.requestId, Clock.System.now()))
     }
 
     private fun configureRedisPersistence() {
