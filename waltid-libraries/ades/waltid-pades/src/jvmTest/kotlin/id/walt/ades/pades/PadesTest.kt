@@ -20,6 +20,7 @@ import id.walt.ades.validation.ValidationData
 import id.walt.ades.validation.ValidationDataCollector
 import id.walt.ades.x509.X509Certificate
 import java.io.ByteArrayOutputStream
+import java.util.Date
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -27,6 +28,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Clock
 import kotlinx.coroutines.test.runTest
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.cos.COSArray
@@ -37,11 +39,20 @@ import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
 import org.apache.pdfbox.pdmodel.font.PDType1Font
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts
+import org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
+import org.apache.pdfbox.pdmodel.interactive.digitalsignature.SignatureOptions
 import org.bouncycastle.asn1.cms.CMSAttributes
+import org.bouncycastle.asn1.ASN1Encoding
+import org.bouncycastle.asn1.cms.Time
 import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.cms.CMSProcessableByteArray
 import org.bouncycastle.cms.CMSSignedData
+import org.bouncycastle.cms.CMSSignedDataGenerator
+import org.bouncycastle.cms.SimpleAttributeTableGenerator
+import org.bouncycastle.cms.jcajce.JcaSignerInfoGeneratorBuilder
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder
 import org.bouncycastle.util.Selector
 
 class PadesTest {
@@ -51,6 +62,56 @@ class PadesTest {
     private val signer = PadesSigner(tsa, collector)
     private val online = AdesValidationPolicy(trustAnchors = listOf(pki.root.certificate), transport = pki.transport)
     private val offline = AdesValidationPolicy(trustAnchors = listOf(pki.root.certificate))
+
+    @Test
+    fun baselineRequiresThePdfDateAndForbidsCmsSigningTime() = runTest {
+        val now = Clock.System.now() - 1.minutes
+        for ((pdfTime, cmsTime) in listOf(now to null, null to null, null to now, now to now, now to now - 1.minutes)) {
+            val signed = Loader.loadPDF(samplePdf()).use { doc ->
+                val signature = PDSignature().apply {
+                    setFilter(PDSignature.FILTER_ADOBE_PPKLITE)
+                    setSubFilter(PDSignature.SUBFILTER_ETSI_CADES_DETACHED)
+                    pdfTime?.let { signDate = it.toCalendar() }
+                }
+                SignatureOptions().use { options ->
+                    options.preferredSignatureSize = 32768
+                    doc.addSignature(signature, options)
+                    val out = ByteArrayOutputStream()
+                    val external = doc.saveIncrementalForExternalSigning(out)
+                    val content = external.content.use { it.readBytes() }
+                    val original = PadesCms.sign(content, pki.credentials(), null, null, null, AdesDigestAlgorithm.SHA256)
+                    val cms = if (cmsTime == null) original else {
+                        val base = CMSSignedData(original)
+                        val attributes = base.signerInfos.signers.single().signedAttributes
+                            .add(CMSAttributes.signingTime, Time(Date(cmsTime.toEpochMilliseconds())))
+                        val info = JcaSignerInfoGeneratorBuilder(JcaDigestCalculatorProviderBuilder().build())
+                            .setSignedAttributeGenerator(SimpleAttributeTableGenerator(attributes))
+                            .build(JcaContentSignerBuilder("SHA256withECDSA").build(pki.signer.keyPair.private), pki.signer.holder)
+                        CMSSignedDataGenerator().apply {
+                            addCertificates(base.certificates)
+                            addSignerInfoGenerator(info)
+                        }.generate(CMSProcessableByteArray(content), false).getEncoded(ASN1Encoding.DER)
+                    }
+                    assertTrue(CmsSignedData(cms).signerInfos.single().verifySignature(pki.signer.certificate, null))
+                    external.setSignature(cms)
+                    out.toByteArray()
+                }
+            }
+            val result = validate(signed).signatures.single()
+            assertEquals(if (pdfTime != null && cmsTime == null) AdesLevel.B_B else null, result.level)
+        }
+    }
+
+    @Test
+    fun longTermSigningRequiresCompleteRevocationEvidence() = runTest {
+        val incomplete = PadesSigner(tsa, ValidationDataCollector(null, listOf(pki.root.certificate)))
+        for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+            val failure = assertFailsWith<IllegalStateException> {
+                incomplete.sign(samplePdf(), pki.credentials(), PadesSignatureParameters(level = level))
+            }
+            assertTrue(failure.message.orEmpty().startsWith("Incomplete validation data:"))
+        }
+    }
 
     private suspend fun validate(pdf: ByteArray, policy: AdesValidationPolicy = online, allowOther: Boolean = false): DocumentValidationResult =
         PadesValidator(policy, allowOther).validate(pdf)
