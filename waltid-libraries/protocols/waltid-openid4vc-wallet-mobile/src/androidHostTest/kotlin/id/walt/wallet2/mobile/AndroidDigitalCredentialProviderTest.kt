@@ -21,6 +21,7 @@ import id.walt.wallet2.mobile.digitalcredentials.MatcherSelectedRequest
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.nativeAppOrigin
 import id.walt.wallet2.mobile.presentation.PresentationSelection
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,7 +39,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.ConscryptMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSigningInfo
 
@@ -148,28 +148,31 @@ class AndroidDigitalCredentialProviderTest {
         )
     }
 
-    // Generate the fixture's P-256 signer certificate with the host JCA providers. Robolectric's
-    // Conscrypt override can leave the curve identifier missing when the fixture is recreated.
-    @ConscryptMode(ConscryptMode.Mode.OFF)
-    @Test
-    fun repliesStayWithTheirSelectedRequestEvenWhenBothOfferTheSameProtocol() = runTest {
-        checkProviderReplies(multisigned = false)
+    private companion object {
+        // Issue once so Robolectric's provider resets cannot change the certificate encoding.
+        // Each delivery test still registers the mdoc in a fresh wallet.
+        val providerMdoc by lazy { runBlocking { WalletDigitalCredentialPresentationTest().issueProviderMdoc() } }
     }
 
-    @ConscryptMode(ConscryptMode.Mode.OFF)
     @Test
-    fun multisignedProviderResponsesRefusalsAndDismissalsStayWithTheirSelection() = runTest {
-        checkProviderReplies(multisigned = true)
-    }
+    fun repliesStayWithTheirSelectedRequestEvenWhenBothOfferTheSameProtocol() =
+        checkProviderReplies(providerMdoc, multisigned = false)
+
+    @Test
+    fun multisignedProviderResponsesRefusalsAndDismissalsStayWithTheirSelection() =
+        checkProviderReplies(providerMdoc, multisigned = true)
 
     @OptIn(ExperimentalDigitalCredentialApi::class)
-    private suspend fun checkProviderReplies(multisigned: Boolean) {
+    private fun checkProviderReplies(
+        mdoc: WalletDigitalCredentialPresentationTest.ProviderMdoc,
+        multisigned: Boolean,
+    ) = runTest {
         val signature = Signature(byteArrayOf(1, 2, 3, 4))
         val fixture = WalletDigitalCredentialPresentationTest()
         val (wallet, request) = if (multisigned) {
-            fixture.registeredMultisignedMdocRequest(nativeAppOrigin(signature.toByteArray()))
+            fixture.registeredMultisignedMdocRequest(mdoc, nativeAppOrigin(signature.toByteArray()))
         } else {
-            fixture.registeredMdocRequest()
+            fixture.registeredMdocRequest(mdoc)
         }
         val deliveries = mutableListOf<String>()
         fun input(id: String) = AndroidDigitalCredentialProvider.parse(

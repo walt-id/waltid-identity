@@ -1158,21 +1158,25 @@ class WalletDigitalCredentialPresentationTest {
     // Fixtures
     // -----------------------------------------------------------------------------------------
 
-    /** Reuse the signed mdoc and the actual registry selection in the Android intent round trip. */
-    internal suspend fun registeredMdocRequest(): Pair<Wallet, DigitalCredentialRequest> {
-        val key = signingKey("platform-holder")
-        val fixture = walletFixtureWithKeys(listOf(key), arrayOf(mdocCredential(holderKey = key)))
+    internal class ProviderMdoc(val holder: Crypto2Key, val credential: StoredCredential)
+
+    internal suspend fun issueProviderMdoc(): ProviderMdoc {
+        val holder = signingKey("platform-holder")
+        return ProviderMdoc(holder, mdocCredential(holderKey = holder))
+    }
+
+    internal suspend fun registeredMdocRequest(mdoc: ProviderMdoc): Pair<Wallet, DigitalCredentialRequest> {
+        val fixture = walletFixtureWithKeys(listOf(mdoc.holder), arrayOf(mdoc.credential))
         return fixture.wallet to dcApiRequest(mdocQuery(), listOf(fixture.registryEntryId("mdl-1")))
     }
 
-    internal suspend fun registeredMultisignedMdocRequest(origin: String): Pair<Wallet, DigitalCredentialRequest> {
-        val holder = signingKey("platform-holder")
+    internal suspend fun registeredMultisignedMdocRequest(mdoc: ProviderMdoc, origin: String): Pair<Wallet, DigitalCredentialRequest> {
         val verifier = JWKKey.generate(KeyType.Ed25519)
         val formats = mapOf("mso_mdoc" to buildJsonObject {
             put("deviceauth_alg_values", buildJsonArray { add(JsonPrimitive(-7)) })
         })
         val fixture = walletFixtureWithKeys(
-            listOf(holder), arrayOf(mdocCredential(holderKey = holder)),
+            listOf(mdoc.holder), arrayOf(mdoc.credential),
             clientIdTrustConfiguration = registeredVerifier(verifier, formats),
         )
         return fixture.wallet to DigitalCredentialRequest(
