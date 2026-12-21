@@ -55,7 +55,9 @@ class WalletMigrationJourneyTest {
         try {
             val companion = Wallet.open(context, config)
             try {
-                id.walt.wallet2.mobile.history.historyStoreConformance({ companion.retainedHistory }, other.retainedHistory)
+                id.walt.wallet2.mobile.history.historyStoreConformance(
+                    original.retainedHistory, companion.retainedHistory, other.retainedHistory,
+                )
             } finally { companion.close() }
             assertEquals("synthetic-deletion", original.historyPage(type = "CredentialDeletion").entries.single().id)
             assertNull(original.historyEntry("synthetic-request"))

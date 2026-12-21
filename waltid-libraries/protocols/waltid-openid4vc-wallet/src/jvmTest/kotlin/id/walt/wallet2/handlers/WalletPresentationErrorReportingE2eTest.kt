@@ -193,19 +193,18 @@ class WalletPresentationErrorReportingE2eTest {
         val history = id.walt.wallet2.history.RecordingHistory()
         val events = history.events
         val wallet = Wallet("disposable-refusal", history = history)
-        val server = responseServer(mutableListOf())
-        val target = "http://127.0.0.1:" + server.address.port + "/response"
+        val target = "http://127.0.0.1:0/response"
         val request = AuthorizationRequest(clientId = "redirect_uri:" + target, responseUri = target,
             responseMode = OpenID4VPResponseMode.DIRECT_POST, responseType = OpenID4VPResponseType.VP_TOKEN)
         val url = request.toHttpUrl()
-        val preview = try {
-            assertIs<PreviewPresentationResult.Invalid>(WalletPresentationHandler.previewPresentationWithTrust(wallet,
-                PreviewPresentationRequest(url), transactionDataTypeRegistry = TransactionDataTypeRegistry(),
-                clientIdTrustConfiguration = ClientIdTrustConfiguration()))
-        } finally { server.stop(0) }
-        runCatching { WalletPresentationHandler.rejectPresentation(wallet, RejectPresentationRequest(preview.handle)) }
+        val preview = assertIs<PreviewPresentationResult.Invalid>(WalletPresentationHandler.previewPresentationWithTrust(wallet,
+            PreviewPresentationRequest(url), transactionDataTypeRegistry = TransactionDataTypeRegistry(),
+            clientIdTrustConfiguration = ClientIdTrustConfiguration()))
+        val byHandle = WalletPresentationHandler.rejectPresentation(wallet, RejectPresentationRequest(preview.handle))
+        assertEquals(false, byHandle.transmissionSuccess)
         assertEquals(1, events.size)
-        runCatching { WalletPresentationHandler.rejectPresentationByRequestUrl(RejectPresentationByRequestUrlRequest(url), wallet = wallet) }
+        val byUrl = WalletPresentationHandler.rejectPresentationByRequestUrl(RejectPresentationByRequestUrlRequest(url), wallet = wallet)
+        assertEquals(false, byUrl.transmissionSuccess)
         assertEquals(2, events.size)
         for (event in events.values) {
             assertEquals(id.walt.wallet2.history.HistoryOutcome.Declined, event.facts.outcome)

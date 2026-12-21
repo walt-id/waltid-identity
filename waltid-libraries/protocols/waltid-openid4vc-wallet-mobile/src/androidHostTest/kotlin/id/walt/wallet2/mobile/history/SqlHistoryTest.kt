@@ -131,13 +131,11 @@ class SqlHistoryTest {
         }
     }
 
-    @Test fun sameStoreSurvivesReopenAndFiltersBeforeLimiting() = runTest {
+    @Test fun historyViewsShareUpdatesAndFilterBeforeLimiting() = runTest {
         withDatabase { db ->
             withDatabase { other ->
-                historyStoreConformance(
-                    { SqlWalletHistory(db.walletPersistenceQueries, "A", ByteArray(32) { 3 }) },
-                    SqlWalletHistory(other.walletPersistenceQueries, "B", ByteArray(32) { 4 }),
-                )
+                fun view() = SqlWalletHistory(db.walletPersistenceQueries, "A", ByteArray(32) { 3 })
+                historyStoreConformance(view(), view(), SqlWalletHistory(other.walletPersistenceQueries, "B", ByteArray(32) { 4 }))
             }
         }
     }

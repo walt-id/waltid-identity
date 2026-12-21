@@ -956,13 +956,10 @@ class WalletIssuanceSessionService(
     ): WalletIssuanceOutcome {
         if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(sessionId = "")
         try {
-            val copies = mutableListOf<StoredCredential>()
-            var notification: HistoryNotification? = null
-            val result = resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored, copies = copies) {
-                notification = it
-            }
-            val outcome = if (result is WalletIssuanceOutcome.Stored) continueAfterDelivery(deferredCredentialId, result, copies) else result
-            history?.issuanceResult(outcome, deferredCredentialId, copies, notification)
+            val delivery = DeliveryHistory()
+            val result = resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored, observed = delivery)
+            val outcome = if (result is WalletIssuanceOutcome.Stored) continueAfterDelivery(deferredCredentialId, result, delivery.copies) else result
+            history?.issuanceResult(outcome, deferredCredentialId, delivery.copies, delivery.notification, delivery.recovered)
             return outcome
         } finally {
             withContext(NonCancellable) { mutex.withLock { pollingDeferred.remove(deferredCredentialId) } }
@@ -991,13 +988,18 @@ class WalletIssuanceSessionService(
         return saved
     }
 
+    private class DeliveryHistory {
+        val copies = mutableListOf<StoredCredential>()
+        var recovered = emptySet<String>()
+        var notification: HistoryNotification? = null
+    }
+
     private suspend fun resumeDeferredClaimed(
         id: String,
         beforeCredentialsStored: suspend (Int) -> Unit,
         onCredentialStored: suspend (StoredCredential) -> Unit,
         grant: IssuanceProgress? = null,
-        copies: MutableList<StoredCredential>? = null,
-        onNotification: (HistoryNotification) -> Unit = {},
+        observed: DeliveryHistory? = null,
     ): WalletIssuanceOutcome {
         var record = try {
             loadDeferred(id)
@@ -1191,7 +1193,7 @@ class WalletIssuanceSessionService(
             record = record.copy(claimed = true)
             retainDeferred(record)
             currentCoroutineContext().ensureActive()
-            copies?.addAll(received.credentials)
+            observed?.copies?.addAll(received.credentials)
             val delivery = wallet.issuanceDelivery(record.sessionId)
             val committed = delivery?.committedIds(id).orEmpty()
             val pendingWrites = mutableListOf<StoredCredential>()
@@ -1199,6 +1201,7 @@ class WalletIssuanceSessionService(
                 if (!alreadyStored(credential, committed)) pendingWrites += credential
                 else storedIds += credential.id
             }
+            observed?.recovered = storedIds.toSet()
             if (grant == null && remote == null) record.persistedSnapshot?.let { finishLocalWrite(id, it) }
             progress?.saving(id, storedIds)
             try {
@@ -1209,13 +1212,9 @@ class WalletIssuanceSessionService(
             }
             suspend fun notifyIssuer(event: NotificationEvent) {
                 val status = deliverCredentialNotification(httpClient, record.notificationTarget(), event) ?: return
-                onNotification(status)
+                observed?.notification = status
                 history?.advanceIssuance(record.sessionId) { facts, links ->
-                    // A later success cannot confirm an earlier delivery in the same offer.
-                    facts.copy(notification = when {
-                        facts.notification == null || facts.notification == status -> status
-                        else -> HistoryNotification.Unconfirmed
-                    }) to links
+                    facts.withIssuerNotification(status) to links
                 }
             }
             var runningStorageObserver = false

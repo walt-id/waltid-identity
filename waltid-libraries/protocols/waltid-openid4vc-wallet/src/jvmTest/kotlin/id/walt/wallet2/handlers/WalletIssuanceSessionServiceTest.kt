@@ -13,6 +13,7 @@ import id.walt.crypto2.keys.Signer
 import id.walt.wallet2.history.HistoryEntry
 import id.walt.wallet2.history.HistoryNotification
 import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.HistoryReason
 import id.walt.wallet2.history.WalletHistoryStore
 import id.walt.wallet2.history.RecordingHistory
 import id.walt.wallet2.history.details
@@ -2665,26 +2666,33 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
-    fun discardingOneOfTwoCardsAlwaysLeavesAPartialReceipt() = runTest {
-        suspend fun partial(delivery: Delivery, discardFirst: Boolean = false) {
+    fun discardingOrDenyingOneCardLeavesAnIncompleteReceiptInEitherOrder() = runTest {
+        suspend fun partial(delivery: Delivery, reverse: Boolean = false) {
             val entry = twoCardOffer(delivery) { outcome, open, _ ->
                 val pending = assertIs<WalletIssuanceOutcome.Deferred>(outcome).credentials
-                val skip = pending.single { it.credentialConfigurationId == "later" }.id
-                if (discardFirst) open().discardDeferred(skip)
-                if (delivery == Delivery.Deferred) {
-                    val keep = pending.single { it.id != skip }.id
-                    assertIs<WalletIssuanceOutcome.Stored>(open().resumeDeferred(keep))
+                for (card in if (reverse) pending.reversed() else pending) {
+                    when {
+                        card.credentialConfigurationId != "later" -> assertIs<WalletIssuanceOutcome.Stored>(open().resumeDeferred(card.id))
+                        delivery == Delivery.Denied -> {
+                            val failure = assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(card.id))
+                            assertEquals(WalletIssuanceErrorCode.ISSUER_RESPONSE, failure.error.code)
+                        }
+                        else -> repeat(2) { open().discardDeferred(card.id) }
+                    }
                 }
-                if (!discardFirst) open().discardDeferred(skip)
-                open().discardDeferred(skip)
             }
             assertEquals(1, entry.facts?.issuance?.copiesSaved)
-            assertEquals("Partially received", entry.details().outcome)
+            if (delivery == Delivery.Denied) {
+                assertEquals(HistoryOutcome.Failed, entry.facts?.outcome)
+                assertEquals(HistoryReason.ProtocolFailure, entry.facts?.reason)
+            } else assertEquals("Partially received", entry.details().outcome)
             assertEquals("NotCompleted", entry.result)
         }
         partial(Delivery.Immediate)
-        partial(Delivery.Deferred)
-        partial(Delivery.Deferred, discardFirst = true)
+        for (delivery in listOf(Delivery.Deferred, Delivery.Denied)) {
+            partial(delivery)
+            partial(delivery, reverse = true)
+        }
     }
 
     @Test
@@ -2701,7 +2709,7 @@ class WalletIssuanceSessionServiceTest {
         assertEquals(HistoryOutcome.Completed, entry.facts?.outcome)
     }
 
-    private enum class Delivery { Immediate, Deferred, Interrupted }
+    private enum class Delivery { Immediate, Deferred, Interrupted, Denied }
 
     private suspend fun twoCardOffer(
         delivery: Delivery,
@@ -2732,11 +2740,13 @@ class WalletIssuanceSessionServiceTest {
                 CREDENTIAL_ENDPOINT -> {
                     val body = request.bodyText()
                     val target = targets.single { it in body }
-                    if (target == "later" || delivery == Delivery.Deferred)
+                    if (target == "later" || delivery == Delivery.Deferred || delivery == Delivery.Denied)
                         jsonResponse("""{"transaction_id":"$target","interval":1}""", HttpStatusCode.Accepted)
                     else jsonResponse(issued)
                 }
-                DEFERRED_ENDPOINT -> jsonResponse(issued)
+                DEFERRED_ENDPOINT -> if (delivery == Delivery.Denied && "later" in request.bodyText()) {
+                    jsonResponse("""{"error":"credential_request_denied"}""", HttpStatusCode.BadRequest)
+                } else jsonResponse(issued)
                 else -> error("Unexpected request")
             }
         }

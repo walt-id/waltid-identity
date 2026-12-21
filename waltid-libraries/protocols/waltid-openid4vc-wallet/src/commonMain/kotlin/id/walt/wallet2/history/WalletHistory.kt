@@ -139,7 +139,7 @@ data class HistoryLinks internal constructor(
     val configurationById: Map<String, String> = emptyMap(),
     val awaitingSave: Set<String> = emptySet(),
     private val versions: Map<String, String> = emptyMap(),
-    @EncodeDefault(EncodeDefault.Mode.NEVER) internal val discardedDelivery: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) internal val incompleteDelivery: HistoryReason? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) internal val issuerName: String? = null,
     /** Keyed by offer configuration for issuance, by selected copy for sharing. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) internal val credentialNames: Map<String, String> = emptyMap(),
@@ -256,8 +256,9 @@ interface WalletHistoryStore : WalletHistoryWriter {
     suspend fun get(id: String): HistoryEntry?
 
     /**
-     * Apply [change] atomically to the current entry. Return false if it is absent or erased.
-     * The store may retry [change]. Keep it free of side effects and return null to leave the entry unchanged.
+     * Apply [change] atomically to the current entry. Return true if the entry exists, even when
+     * [change] returns null to leave it untouched. An absent or erased entry returns false.
+     * The store may retry [change], so keep it free of side effects.
      */
     suspend fun update(id: String, change: (HistoryEntry) -> WalletHistoryEvent?): Boolean
 
