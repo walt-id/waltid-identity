@@ -52,10 +52,10 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         attribute: T,
         referencedCredential: DigitalCredential?,
         signerAuthorizer: StatusListSignerAuthorizer?,
-    ): Result<Unit> = validate(entry, attribute, referencedCredential, signerAuthorizer, null)
+    ): Result<Unit> = validateAndReportRevocation(entry, attribute, referencedCredential, signerAuthorizer, null)
 
     /** Report only a disallowed, authenticated IETF revocation, after all list checks have passed. */
-    suspend fun validate(
+    suspend fun validateAndReportRevocation(
         entry: M,
         attribute: T,
         referencedCredential: DigitalCredential?,

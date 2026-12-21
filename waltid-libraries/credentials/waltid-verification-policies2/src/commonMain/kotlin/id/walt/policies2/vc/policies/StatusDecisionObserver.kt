@@ -1,8 +1,8 @@
 package id.walt.policies2.vc.policies
 
 /**
- * Operation-local observer for authenticated revocations rejected by [StatusPolicy].
- * Different credentials may be evaluated concurrently. The event is never part of policy results.
+ * Receives each [StatusPolicy] revocation rejection after the verifier has stored the failed attempt.
+ * Duplicate policies may report the same credential. The event is never part of policy results.
  */
 fun interface StatusDecisionObserver {
     fun onRejected(decision: AuthenticatedStatusRejection)

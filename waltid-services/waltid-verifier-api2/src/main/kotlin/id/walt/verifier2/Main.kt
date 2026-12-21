@@ -11,7 +11,7 @@ import id.walt.credentials.trustedauthorities.DcqlTrustedAuthoritiesChecker
 import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.ktornotifications.WebhookNotifier
-import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.StatusDecisionObserver
 import id.walt.verifier2.config.ClientMetadataHopliteDecoder
 import id.walt.verifier2.handlers.vpresponse.Verifier2VPDirectPostHandler
 import io.ktor.http.*
@@ -54,9 +54,13 @@ fun Application.configurePlugins() {
 }
 
 fun Application.verifierModule(withPlugins: Boolean = true) =
-    verifierModule(withPlugins) { PolicyExecutionContext.Empty }
+    verifierModuleWithStatusObserver(withPlugins) { null }
 
-fun Application.verifierModule(withPlugins: Boolean = true, policyContextFactory: () -> PolicyExecutionContext) {
+/** Captures an optional observer per wallet response before verification starts. */
+fun Application.verifierModuleWithStatusObserver(
+    withPlugins: Boolean = true,
+    observerFactory: () -> StatusDecisionObserver?,
+) {
 
     // Enable CRL Distribution Point support for certificate revocation checking
     // This allows the PKIX validator to fetch CRLs from the CRLDistributionPoint
@@ -66,7 +70,7 @@ fun Application.verifierModule(withPlugins: Boolean = true, policyContextFactory
     if (withPlugins) {
         configurePlugins()
     }
-    verifierApi(policyContextFactory)
+    verifierApiWithStatusObserver(observerFactory)
     //{ entraVerifierApi() } whenFeature FeatureCatalog.entra
 }
 
@@ -94,10 +98,10 @@ fun Application.configureMonitoring() {
 }
 
 
-fun Application.verifierApi() = verifierApi { PolicyExecutionContext.Empty }
+fun Application.verifierApi() = verifierApiWithStatusObserver { null }
 
-private fun Application.verifierApi(policyContextFactory: () -> PolicyExecutionContext) {
+private fun Application.verifierApiWithStatusObserver(observerFactory: () -> StatusDecisionObserver?) {
     routing {
-        Verifier2Service.run { registerRoute(policyContextFactory = policyContextFactory) }
+        Verifier2Service.run { registerVerifierRoutes(observerFactory = observerFactory) }
     }
 }

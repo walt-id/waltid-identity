@@ -58,7 +58,6 @@ import id.walt.vical.Vical
 import id.walt.vical.VicalData
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import java.net.InetSocketAddress
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -113,17 +112,22 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     ).second
                     val credential = credential(status())
                     val check = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
-                    val decisions = ConcurrentLinkedQueue<AuthenticatedStatusRejection>()
-                    val context = PolicyExecutionContext.Empty.withVerificationAttempt("session", "presentation")
-                        .withStatusDecisionObserver { decisions.add(it) }
-                    suspend fun verify(policy: CredentialVerificationPolicy2, data: DigitalCredential = credential) =
-                        Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                    suspend fun verify(
+                        policy: CredentialVerificationPolicy2,
+                        data: DigitalCredential = credential,
+                        expected: List<AuthenticatedStatusRejection> = emptyList(),
+                    ): Verifier2SessionCredentialPolicyValidation.CredentialPolicyResults {
+                        val evaluation = Verifier2SessionCredentialPolicyValidation.evaluatePolicies(
                             policies = Verification2Session.DefinedVerificationPolicies(
                                 vc_policies = VCPolicyList(listOf(check)),
                                 specific_vc_policies = mapOf("mdl" to VCPolicyList(listOf(policy))),
                             ), validatedCredentials = mapOf("mdl" to listOf(data), "without-vical" to listOf(data)),
-                            context = context,
+                            context = PolicyExecutionContext.Empty.withVerificationSessionId("session"),
+                            presentationId = "presentation",
                         )
+                        assertEquals(expected, evaluation.statusRejections)
+                        return evaluation.results
+                    }
                     val vicalRequests = AtomicInteger()
                     var unavailable = false
                     val vicalServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -154,15 +158,13 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     for (policy in trustPolicies) for (revoked in listOf(false, true)) {
                         server.body = if (identifierList) issuer.identifierList(server.uri, if (revoked) listOf(identifier) else emptyList())
                         else issuer.statusList(server.uri, if (revoked) 1u else 0u)
-                        val results = verify(policy)
+                        val mechanism = if (identifierList) Mechanism.IDENTIFIER_LIST else Mechanism.STATUS_LIST
+                        val expected = if (revoked) listOf(AuthenticatedStatusRejection("session", "presentation", "mdl", 0, mechanism))
+                            else emptyList()
+                        val results = verify(policy, expected = expected)
                         val result = results.vcPolicies.single { it.queryId == "mdl" }
                         assertEquals(!revoked, result.success, result.error)
-                        if (revoked) {
-                            assertEquals("Credential did not pass the 'credential-status' policy", result.error)
-                            val mechanism = if (identifierList) Mechanism.IDENTIFIER_LIST else Mechanism.STATUS_LIST
-                            assertEquals(AuthenticatedStatusRejection("session", "presentation", "mdl", 0, mechanism), decisions.poll())
-                        }
-                        assertTrue(decisions.isEmpty(), "Valid and unauthenticated lists must not report revocation")
+                        if (revoked) assertEquals("Credential did not pass the 'credential-status' policy", result.error)
                         assertTrue(results.specificVcPolicies.getValue("mdl").single().success)
                         assertFalse(results.vcPolicies.single { it.queryId == "without-vical" }.success,
                             "A query-specific trust policy must not authorize other credentials")
@@ -342,42 +344,41 @@ class Verifier2SessionCredentialPolicyValidationTest {
             val (_, unavailable) = x5cSdJwtUnderRoot(statusUri = "$base/not-found")
             server.start()
 
-            val decisions = ConcurrentLinkedQueue<AuthenticatedStatusRejection>()
-            val context = PolicyExecutionContext.Empty.withVerificationAttempt("session", "first")
-                .withStatusDecisionObserver { decisions.add(it) }
             suspend fun verify(
                 credentials: List<DigitalCredential>,
-                attempt: PolicyExecutionContext = context,
+                presentationId: String? = "first",
                 status: StatusPolicy = StatusPolicy(),
-            ) = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+            ) = Verifier2SessionCredentialPolicyValidation.evaluatePolicies(
                 Verification2Session.DefinedVerificationPolicies(
                     vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
                     specific_vc_policies = mapOf("pid" to VCPolicyList(listOf(status))),
                 ),
                 mapOf("pid" to credentials),
-                attempt,
-            ).specificVcPolicies.getValue("pid")
+                PolicyExecutionContext.Empty.withVerificationSessionId("session"),
+                presentationId,
+            )
 
-            val results = verify(listOf(suspended, revoked, untrusted, unavailable))
-            for (result in results) {
+            val first = verify(listOf(suspended, revoked, untrusted, unavailable))
+            for (result in first.results.specificVcPolicies.getValue("pid")) {
                 assertFalse(result.success)
                 assertEquals("Credential did not pass the 'credential-status' policy", result.error)
                 assertEquals(null, result.result)
             }
             assertEquals(
                 listOf(AuthenticatedStatusRejection("session", "first", "pid", 1, Mechanism.STATUS_LIST)),
-                decisions.toList(),
+                first.statusRejections,
             )
-            decisions.clear()
-            assertTrue(verify(listOf(revoked), status = StatusPolicy(IETFStatusPolicyAttribute(value = 1u))).single().success)
-            assertFalse(verify(listOf(revoked), context.withVerificationSessionId("new-session")).single().success)
-            assertTrue(decisions.isEmpty(), "Allowed values and uncorrelated attempts cannot produce a rejection")
+            val allowed = verify(listOf(revoked), status = StatusPolicy(IETFStatusPolicyAttribute(value = 1u)))
+            assertTrue(allowed.results.specificVcPolicies.getValue("pid").single().success)
+            assertTrue(allowed.statusRejections.isEmpty())
+            val uncorrelated = verify(listOf(revoked), presentationId = null)
+            assertFalse(uncorrelated.results.specificVcPolicies.getValue("pid").single().success)
+            assertTrue(uncorrelated.statusRejections.isEmpty())
 
-            val second = context.withVerificationAttempt("session", "second")
-            assertFalse(verify(listOf(revoked), second).single().success)
-            assertEquals(AuthenticatedStatusRejection("session", "second", "pid", 0, Mechanism.STATUS_LIST), decisions.single())
-            val throwing = second.withStatusDecisionObserver { error("private observer detail") }
-            assertEquals("Credential did not pass the 'credential-status' policy", verify(listOf(revoked), throwing).single().error)
+            val second = verify(listOf(revoked), presentationId = "second")
+            assertFalse(second.results.specificVcPolicies.getValue("pid").single().success)
+            assertEquals(AuthenticatedStatusRejection("session", "second", "pid", 0, Mechanism.STATUS_LIST),
+                second.statusRejections.single())
         } finally {
             server.stop(0)
             if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback

@@ -1,7 +1,7 @@
 package id.walt.policies2.vc.policies
 
 import id.walt.credentials.formats.DigitalCredential
-import id.walt.policies2.vc.policies.status.StatusPolicyImplementation.verifyWithAttributes
+import id.walt.policies2.vc.policies.status.StatusPolicyImplementation.verifyWithRevocationReport
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.StatusPolicyArgument
 import id.walt.policies2.vc.policies.status.model.AutoStatusPolicyAttribute
@@ -34,16 +34,17 @@ class StatusPolicy(
         credential: DigitalCredential,
         context: PolicyExecutionContext,
         trust: List<VerifiedStatusSignerTrust>,
-    ): Result<JsonElement> = verifyWithStatusSignerTrust(credential, context, trust) {}
+    ): Result<JsonElement> = verifyAndReportRevocation(credential, context, trust) {}
 
-    suspend fun verifyWithStatusSignerTrust(
+    /** Reports only an authenticated revocation disallowed by this policy. */
+    suspend fun verifyAndReportRevocation(
         credential: DigitalCredential,
         context: PolicyExecutionContext,
         trust: List<VerifiedStatusSignerTrust>,
         onRejected: (AuthenticatedStatusRejection.Mechanism) -> Unit,
     ): Result<JsonElement> {
         suspend fun check(authorizer: StatusListSignerAuthorizer?) =
-            verifyWithAttributes(credential, argument, authorizer, onRejected)
+            verifyWithRevocationReport(credential, argument, authorizer, onRejected)
 
         val configured = context.getService<StatusListSignerAuthorizer>(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER)
         if (!checksTokenStatusList || trust.isEmpty()) {

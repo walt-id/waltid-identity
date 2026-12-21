@@ -144,7 +144,7 @@ class IetfStatusListTokenValidationTest {
         onRevoked: (() -> Unit)? = null,
     ) = run {
         coEvery { fetcher.fetch(uri) } returns Result.success(content)
-        checker.validate(
+        checker.validateAndReportRevocation(
             entry = IETFEntry(IETFEntry.StatusListField(index = 0u, uri = uri)),
             attribute = IETFStatusPolicyAttribute(value = 0u),
             referencedCredential = W3C11(

@@ -40,10 +40,10 @@ class MsoIdentifierListValidator(
         attribute: IETFStatusPolicyAttribute,
         credential: MdocsCredential,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
-    ): Result<Unit> = validate(entry, attribute, credential, signerAuthorizer, null)
+    ): Result<Unit> = validateAndReportRevocation(entry, attribute, credential, signerAuthorizer, null)
 
     /** Membership is a revocation only after authenticating the list and validating its contents. */
-    suspend fun validate(
+    suspend fun validateAndReportRevocation(
         entry: IdentifierListEntry,
         attribute: IETFStatusPolicyAttribute,
         credential: MdocsCredential,

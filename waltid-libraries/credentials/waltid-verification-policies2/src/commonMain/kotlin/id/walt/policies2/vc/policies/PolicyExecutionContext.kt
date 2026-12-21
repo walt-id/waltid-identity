@@ -20,12 +20,6 @@ enum class PolicyServiceKey {
 
     /** Verifier-owned session ID for correlating credential policy requests. */
     VERIFICATION_SESSION_ID,
-
-    /** Verifier-owned identifier of the current submission within the session. */
-    VERIFICATION_PRESENTATION_ID,
-
-    /** Optional host observer for authenticated revocations. */
-    STATUS_DECISION_OBSERVER,
 }
 
 /**
@@ -47,16 +41,7 @@ data class PolicyExecutionContext(
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> getService(key: PolicyServiceKey): T? = services[key] as? T?
 
-    fun withVerificationSessionId(id: String) = withVerificationAttempt(id, null)
-
-    fun withVerificationAttempt(sessionId: String, presentationId: String?): PolicyExecutionContext {
-        val session = services + (PolicyServiceKey.VERIFICATION_SESSION_ID to sessionId)
-        return copy(services = if (presentationId == null) session - PolicyServiceKey.VERIFICATION_PRESENTATION_ID
-            else session + (PolicyServiceKey.VERIFICATION_PRESENTATION_ID to presentationId))
-    }
-
-    fun withStatusDecisionObserver(observer: StatusDecisionObserver) =
-        copy(services = services + (PolicyServiceKey.STATUS_DECISION_OBSERVER to observer))
+    fun withVerificationSessionId(id: String) = copy(services = services + (PolicyServiceKey.VERIFICATION_SESSION_ID to id))
 
     companion object {
         /** An empty context with no registered services. */

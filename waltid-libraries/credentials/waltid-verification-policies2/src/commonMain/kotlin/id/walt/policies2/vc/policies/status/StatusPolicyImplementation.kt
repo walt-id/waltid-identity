@@ -112,9 +112,9 @@ object StatusPolicyImplementation {
         data: DigitalCredential,
         attributes: StatusPolicyArgument,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
-    ): Result<JsonElement> = verifyWithAttributes(data, attributes, signerAuthorizer) {}
+    ): Result<JsonElement> = verifyWithRevocationReport(data, attributes, signerAuthorizer) {}
 
-    internal suspend fun verifyWithAttributes(
+    internal suspend fun verifyWithRevocationReport(
         data: DigitalCredential,
         attributes: StatusPolicyArgument,
         signerAuthorizer: StatusListSignerAuthorizer?,
@@ -128,7 +128,7 @@ object StatusPolicyImplementation {
                         return Result.failure(IllegalArgumentException("Unsupported ETSI mdoc status profile alongside identifier_list"))
                     }
                     val result = MsoIdentifierListValidator(credentialFetcher, statusListSignatureVerifier)
-                        .validate(entry, attributes, data, signerAuthorizer) { onRejected(Mechanism.IDENTIFIER_LIST) }
+                        .validateAndReportRevocation(entry, attributes, data, signerAuthorizer) { onRejected(Mechanism.IDENTIFIER_LIST) }
                     if (result.isFailure) return Result.failure(requireNotNull(result.exceptionOrNull()))
                     if (data.documentMso.status?.statusList == null) return Result.success(JsonObject(emptyMap()))
                 }
@@ -225,7 +225,7 @@ object StatusPolicyImplementation {
         onRejected: (Mechanism) -> Unit,
     ): Result<Unit> = runStatusCheck {
         val statusEntry = ietfEntryContentParser.parse(data)
-        ietfStatusValidator.validate(statusEntry, attribute, credential, signerAuthorizer) {
+        ietfStatusValidator.validateAndReportRevocation(statusEntry, attribute, credential, signerAuthorizer) {
             onRejected(Mechanism.STATUS_LIST)
         }.getOrThrow()
     }
@@ -247,7 +247,7 @@ object StatusPolicyImplementation {
             require(mechanisms.isNotEmpty() && mechanisms.all { it == "status_list" || it == "identifier_list" }) {
                 "Unsupported credential status mechanisms: ${mechanisms - setOf("status_list", "identifier_list")}"
             }
-            verifyWithAttributes(credential, IETFStatusPolicyAttribute(args.value, args.values), signerAuthorizer, onRejected).getOrThrow()
+            verifyWithRevocationReport(credential, IETFStatusPolicyAttribute(args.value, args.values), signerAuthorizer, onRejected).getOrThrow()
             return true
         }
         val ietf = ietfEntryExtractor.extract(credential)
