@@ -61,7 +61,9 @@ class DcApiWalletConformanceDriver(
         } catch (e: IllegalArgumentException) {
             // Only request authentication during signed preview can establish this local abort.
             // Ambiguous selection and storage failures may also throw generic exceptions.
-            if (protocol == DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value && e.isAuthenticationRefusal()) {
+            val signed = protocol == DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value ||
+                protocol == DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED.value
+            if (signed && e.isAuthenticationRefusal()) {
                 return DcApiWalletOutcome.LocalAbort
             }
             // Plain require() failures do not identify a protocol response or a user decision.

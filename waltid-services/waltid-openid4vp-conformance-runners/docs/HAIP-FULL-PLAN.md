@@ -279,6 +279,12 @@ credentials. The runner relays only an SDK response with the matching protocol.
 The same test's log must contain the exact returned envelope. An encrypted
 presentation also requires a VP token in the decryption of that same ciphertext.
 
+For `request_uri_multisigned` the runner passes the General JSON JWS object
+unchanged to Wallet2. The SDK selects a trusted signature and checks the
+platform origin. A valid second signature can authenticate the request when
+the first fails. Responses must retain `openid4vp-v1-multisigned`. Run all
+16 multisigned modules for each format alongside the signed and unsigned groups.
+
 The full-plan driver uses an isolated wallet containing test fixtures. It opts
 in to relaying two wallet-generated, request-only errors through the same
 platform interaction. A missing nonce produces `invalid_request`. Invalid

@@ -5,6 +5,7 @@ import com.nimbusds.jose.JWEObject
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.JWSObject
+import com.nimbusds.jose.JWSObjectJSON
 import com.nimbusds.jose.Payload
 import com.nimbusds.jose.crypto.ECDHDecrypter
 import com.nimbusds.jose.crypto.ECDSASigner
@@ -33,7 +34,6 @@ import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
 import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.DcApiWallet
-import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -85,6 +85,25 @@ internal class SignedDcApiFixture(fixture: DcApiFixture) {
         val jwt = JWSObject(header, Payload(payload.toString())).apply { sign(signer) }.serialize()
         return buildJsonObject { put("request", jwt) }
     }
+
+    fun multisignedRequest(data: JsonObject, origin: String = "https://suite.example", validSecond: Boolean = true): JsonObject {
+        val payload = buildJsonObject {
+            (data - "client_metadata" - "expected_origins").forEach { (name, value) -> put(name, value) }
+            put("aud", "https://self-issued.me/v2")
+            put("expected_origins", buildJsonArray { add(origin) })
+        }
+        val request = JWSObjectJSON(Payload(payload.toString()))
+        // The first signature cannot authenticate this request. Only the second key is registered.
+        val other = ECKeyGenerator(Curve.P_256).generate()
+        fun sign(clientId: String, signer: ECDSASigner) {
+            val header = JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.keyID)
+                .type(JOSEObjectType("oauth-authz-req+jwt")).customParam("client_id", clientId).build()
+            request.sign(header, signer)
+        }
+        sign("verifier1", ECDSASigner(other))
+        sign("verifier2", ECDSASigner(if (validSecond) key else other))
+        return buildJsonObject { put("request", Json.parseToJsonElement(request.serializeGeneral())) }
+    }
 }
 
 class DcApiWalletRelayTest {
@@ -92,6 +111,7 @@ class DcApiWalletRelayTest {
     private val endpoint = created.url + BROWSER_SUBMIT_PATH
     private val unsigned = DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED.value
     private val signed = DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value
+    private val multisigned = DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED.value
 
     private fun interaction(
         submit: String = endpoint, protocol: String = unsigned, data: JsonElement = buildJsonObject { put("nonce", "example") },
@@ -330,6 +350,32 @@ class DcApiWalletRelayTest {
     }
 
     @Test
+    fun multisignedRequestUsesTheAuthenticatedSignatureAndRetainsTheProtocol() = runTest {
+        val fixture = DcApiFixture()
+        val signing = SignedDcApiFixture(fixture)
+        val driver = DcApiWalletConformanceDriver(Wallet("empty"), signing.trust, reportFixtureRequestErrors = true)
+        val data = JsonObject(fixture.data - "nonce")
+        val posted = mutableListOf<String>()
+        HttpClient(MockEngine { request ->
+            posted += (request.body as TextContent).text
+            respond("ok")
+        }).use { client ->
+            val relay = runner(client, present = driver::present)
+            suspend fun deliver(request: JsonObject) = relay.deliverDcApiRequest(
+                created, interaction(protocol = multisigned, data = request), "request_uri_multisigned",
+            )
+            assertFailsWith<IllegalArgumentException> { deliver(signing.signedRequest(data)) }
+            assertEquals(DcApiWalletOutcome.LocalAbort, deliver(signing.multisignedRequest(data, validSecond = false)))
+            assertEquals(DcApiWalletOutcome.LocalAbort, deliver(signing.multisignedRequest(data, origin = "https://other.example")))
+            assertTrue(posted.isEmpty())
+            val response = assertIs<Fulfilled>(deliver(signing.multisignedRequest(data))).response
+            assertEquals(multisigned, response.protocol)
+            assertEquals(buildJsonObject { put("error", "invalid_request") }, response.data)
+            assertEquals(DcApiWallet.encodeResponse(response), posted.single())
+        }
+    }
+
+    @Test
     fun typedSdkErrorsUseFulfilledResponsesWithNoToken() = runTest {
         val posted = mutableListOf<String>()
         HttpClient(MockEngine { request ->
@@ -337,9 +383,13 @@ class DcApiWalletRelayTest {
             respond("ok")
         }).use { client ->
             for (protocol in DcApiRequestProtocol.entries) {
-                val isSigned = protocol.value == signed
-                val data = if (isSigned) buildJsonObject { put("request", "fixture") } else DcApiFixture().data
-                val method = if (isSigned) "request_uri_signed" else "request_uri_unsigned"
+                val (method, data) = when (protocol) {
+                    DcApiRequestProtocol.OPENID4VP_V1_SIGNED -> "request_uri_signed" to buildJsonObject { put("request", "fixture") }
+                    DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED -> "request_uri_unsigned" to DcApiFixture().data
+                    DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED -> "request_uri_multisigned" to buildJsonObject {
+                        put("request", buildJsonObject {})
+                    }
+                }
                 for (error in listOf(OID4VPErrorCode.ACCESS_DENIED, OID4VPErrorCode.INVALID_REQUEST, OID4VPErrorCode.INVALID_TRANSACTION_DATA)) {
                     // The builder is used only as a test fixture for a returned SDK response.
                     val response = DcApiWallet.buildErrorResponse(protocol, error)
@@ -386,9 +436,8 @@ class DcApiWalletRelayTest {
             }
             val driver = DcApiWalletConformanceDriver(Wallet("example"), ClientIdTrustConfiguration())
             val multi = interaction(protocol = "openid4vp-v1-multisigned", data = buildJsonObject { put("request", buildJsonObject {}) })
-            assertFailsWith<UnsupportedDcApiProtocolException> {
-                runner(client, present = driver::present).deliverDcApiRequest(created, multi, "request_uri_multisigned")
-            }
+            assertEquals(DcApiWalletOutcome.UnresolvedPreview,
+                runner(client, present = driver::present).deliverDcApiRequest(created, multi, "request_uri_multisigned"))
         }
     }
 

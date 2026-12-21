@@ -485,6 +485,7 @@ class WalletTestPlanRunner(
         require(data.isNotEmpty()) { "Empty DC API request" }
         when (requestMethod) {
             "request_uri_signed" -> require((data["request"] as? JsonPrimitive)?.let { it.isString && it.content.isNotBlank() } == true)
+            "request_uri_multisigned" -> require(data["request"] is JsonObject)
             "request_uri_unsigned" -> require("request" !in data)
         }
         val preview = present(protocol, data, origin)
