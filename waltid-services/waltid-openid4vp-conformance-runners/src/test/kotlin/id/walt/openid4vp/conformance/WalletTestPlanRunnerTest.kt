@@ -11,7 +11,12 @@ import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVaria
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletVariant
 import id.walt.openid4vp.conformance.testplans.runner.WalletTestPlanRunner
 import id.walt.openid4vp.conformance.testplans.runner.matchesHttpRejection
+import id.waltid.openid4vp.wallet.ConflictingPresentationDestinationsException
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.InvalidTransactionDataException
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.MissingNonceException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.InvalidRequestObjectTypeException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.RequestObjectClientIdMismatchException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.SignedAuthorizationRequestValidationException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import io.ktor.client.HttpClient
@@ -74,10 +79,11 @@ class WalletTestPlanRunnerTest {
         )
         val prefix = "oid4vp-1final-wallet-negative-test-"
         assertEquals(true, unsigned.matchesHttpRejection(prefix + "invalid-client-id-prefix", LocalRejection.UNSIGNED_NOT_ALLOWED))
-        assertFalse(unsigned.matchesHttpRejection(prefix + "invalid-client-id-prefix", LocalRejection.INVALID_SIGNATURE))
+        assertFalse(unsigned.matchesHttpRejection(prefix + "invalid-client-id-prefix", LocalRejection.MISSING_NONCE))
         assertFalse(plan.matchesHttpRejection(prefix + "invalid-client-id-prefix", LocalRejection.UNSIGNED_NOT_ALLOWED))
+        assertEquals(true, unsigned.matchesHttpRejection(prefix + "response-uri-not-client-id", LocalRejection.DESTINATION_MISMATCH))
         for (module in listOf("required-non-matching-credential", "claim-not-in-credential", "unrecognized")) {
-            assertFalse(plan.matchesHttpRejection(prefix + module, LocalRejection.INVALID_SIGNATURE))
+            assertFalse(plan.matchesHttpRejection(prefix + module, LocalRejection.MISSING_NONCE))
             assertEquals(true, plan.matchesHttpRejection(prefix + module, null))
         }
     }
@@ -133,21 +139,42 @@ class WalletTestPlanRunnerTest {
             Module("oid4vp-1final-wallet-negative-test-client-validation", HttpStatusCode.BadRequest,
                 localRejection = UnsignedAuthorizationRequestNotAllowedException(),
                 responseFields = """"msg":"local refusal"""", responseSource = "TestModule", expected = "REJECTED"),
-            Module("oid4vp-1final-wallet-negative-test-invalid-client-id-prefix", HttpStatusCode.BadRequest,
-                localRejection = SignedAuthorizationRequestValidationException(ClientIdError.UnsupportedPrefix("unknown")),
+            Module("oid4vp-1final-wallet-negative-test-mismatched-client-id", HttpStatusCode.BadRequest,
+                localRejection = RequestObjectClientIdMismatchException(),
                 responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
                 expected = "REJECTED", accepted = true),
             // Even the expected typed refusal cannot coexist with a delivered presentation.
             Module("oid4vp-1final-wallet-negative-test-invalid-request-object-signature", HttpStatusCode.BadRequest,
                 localRejection = SignedAuthorizationRequestValidationException(ClientIdError.InvalidSignature),
                 responseFields = """"vp_token":{"pid":["vp"]}""", expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-missing-request-object-typ", HttpStatusCode.BadRequest,
+                localRejection = InvalidRequestObjectTypeException(missing = true),
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
+                expected = "REJECTED", accepted = true),
+            // A genuine rejection for the wrong reason must not pass even if the suite is green.
+            Module("oid4vp-1final-wallet-negative-test-invalid-request-object-typ", HttpStatusCode.BadRequest,
+                localRejection = InvalidRequestObjectTypeException(missing = true),
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule",
+                expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-missing-nonce", HttpStatusCode.BadRequest,
+                localRejection = MissingNonceException(), verdict = "REVIEW",
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule", expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-unknown-transaction-data-type", HttpStatusCode.BadRequest,
+                localRejection = InvalidTransactionDataException("unknown"), verdict = "REVIEW",
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule", expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-redirect-uri-with-direct-post", HttpStatusCode.BadRequest,
+                localRejection = ConflictingPresentationDestinationsException(), verdict = "REVIEW",
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule", expected = "REJECTED"),
+            Module("oid4vp-1final-wallet-negative-test-response-uri-not-client-id", HttpStatusCode.BadRequest,
+                localRejection = ConflictingPresentationDestinationsException(), verdict = "REVIEW",
+                responseFields = """"msg":"local refusal"""", responseSource = "TestModule", expected = "REJECTED"),
             Module("oid4vp-1final-wallet-negative-test-mixed", HttpStatusCode.OK,
                 responseFields = """"error":"access_denied","vp_token":{"pid":["vp"]}""", expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-negative-test-other-case", HttpStatusCode.OK,
                 responseFields = """"error":"invalid_request"""", logId = "another-case", expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-negative-test-upstream-error", HttpStatusCode.UnprocessableEntity,
                 responseFields = """"error":"invalid_request""""),
-            Module("oid4vp-1final-wallet-negative-test-mismatched-client-id", HttpStatusCode.BadRequest),
+            Module("oid4vp-1final-wallet-negative-test-invalid-client-id-prefix", HttpStatusCode.BadRequest),
             Module("oid4vp-1final-wallet-fewer-claims-than-available", HttpStatusCode.BadRequest),
             Module("oid4vp-1final-wallet-pid-claims-path-object-member", HttpStatusCode.OK, expected = "DELIVERED"),
             Module("oid4vp-1final-wallet-optional-credential-set", suiteStatus = "INTERRUPTED", verdict = "WARNING"),
@@ -229,6 +256,12 @@ class WalletTestPlanRunnerTest {
                     assertEquals(module.verdict.takeUnless { module.name == excluded }, result.conformanceResult, module.name)
                     assertEquals(module.suiteStatus.takeUnless { module.name == excluded }, result.conformanceStatus, module.name)
                     assertEquals(module.accepted, result.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN), module.name)
+                }
+                val reviews = results.filter { it.conformanceResult == "REVIEW" }
+                assertEquals(4, reviews.size)
+                for (result in reviews) {
+                    val matchingCause = !result.testName.endsWith("-response-uri-not-client-id")
+                    assertEquals(matchingCause, result.isAccepted(mode = ConformanceExecutionMode.CI), result.testName)
                 }
                 // The CI applicability filter can exclude this case. Full-plan mode still needs a real execution.
                 assertEquals(true, results.last().isAccepted(mode = ConformanceExecutionMode.CI))

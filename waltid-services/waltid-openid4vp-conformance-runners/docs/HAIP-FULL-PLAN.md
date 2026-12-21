@@ -240,6 +240,42 @@ can now leave a selected negative case blocked even when a previous run credited
 an HTTP 400. Check the wallet decision and the suite response before attributing
 that change to a regression in the product.
 
+## Optional holder prompt for local VP wallet tests
+
+For a private local HAIP run, start [holder-prompt.py](../holder-prompt.py)
+with Python 3 in a separate interactive terminal on the same Unix host as the
+runner. The script creates an owner-only directory and a temporary Unix socket.
+Copy the printed `export CONFORMANCE_HOLDER_SOCKET=...` command into the runner
+terminal. Use `CONFORMANCE_HOST=localhost`, `CONFORMANCE_PORT=8443` and
+`CONFORMANCE_ADAPTER_HOST=127.0.0.1`. Leave `CONFORMANCE_VP_WALLET_ADAPTER_URL`
+unset. Run `haipFullPlanVpWalletTest` as above. Stop the prompt with Ctrl+C
+afterwards and unset `CONFORMANCE_HOLDER_SOCKET`.
+
+The terminal shows the current suite test ID, transport, reason and proposed
+error. Sending a refusal reveals that the wallet could not fulfill the request.
+Type `notify` followed by a space and that exact ID to allow one response, or
+press Enter to dismiss. No choice carries forward. A closed connection, timeout
+(55 seconds at the terminal, 60 in the runner), invalid answer or cancellation gives no permission to reply.
+
+For an unmet DC API requirement, the SDK must first report complete discovery.
+An unresolved type relationship cannot authorize a refusal. With holder
+approval the original platform exchange can then return `access_denied`.
+
+If every protected header has the same missing or invalid Request Object
+type, the SDK rejects the request before reading claims. In the corresponding
+DC API tests only an envelope containing just `request` can prompt the holder
+to allow one `invalid_request`. The HTTP wallet keeps these rejections local.
+
+After either DC API decision, the runner checks that the original test is
+still waiting with the same request and submission URL. A changed interaction
+receives no reply. No request-supplied destination is used.
+
+For a missing nonce or invalid transaction data, the in-process Wallet2 SDK retains the
+authenticated HTTP preview and can reject it once on the verified destination.
+This exercises the SDK directly for those two HTTP modules. It does not test the
+stateless REST rejection endpoint. Other cases keep their original path.
+Unattended runs and ordinary CI need no prompt.
+
 ## Wallet driver and ordinary CI behavior
 
 The VP wallet fixture pins its SD-JWT type document with `vct#integrity`
@@ -286,17 +322,32 @@ credentials. The runner relays only an SDK response with the matching protocol.
 The same test's log must contain the exact returned envelope. An encrypted
 presentation also requires a VP token in the decryption of that same ciphertext.
 
-An SDK protocol error carries a single error code. A typed local authentication
-refusal is recorded as `ABORTED` and remains blocked for real platform evidence.
-Neither path generates a browser exception. Unsupported protocols stay blocked.
-Malformed requests, failed selection, storage errors and ambiguous SDK exceptions
-fail the run without supplying a wallet decision. Caller cancellation propagates.
+For `request_uri_multisigned` the runner passes the General JSON JWS object
+unchanged to Wallet2. The SDK selects a trusted signature and checks the
+platform origin. A valid second signature can authenticate the request when
+the first fails. Responses must retain `openid4vp-v1-multisigned`. Run all
+16 multisigned modules for each format alongside the signed and unsigned groups.
 
-Wallet2's DC API preview currently throws generic exceptions for missing nonces,
-invalid transaction data, unsatisfied credential or claim requirements and
-incorrect request object types. Its error builder requires a caller-selected code.
-Those cases need an explicit wallet decision before a protocol response can be
-relayed. The runner never supplies a denial or transaction consent on the user's behalf.
+The full-plan driver uses an isolated wallet containing test fixtures. It opts
+in to relaying two wallet-generated, request-only errors through the same
+platform interaction. A missing nonce produces `invalid_request`. Invalid
+transaction data produces `invalid_transaction_data`. These decisions follow
+platform origin checks and, for signed requests, authentication. They precede
+key and credential lookup. The response carries only the SDK's error code.
+
+The regular preview API still throws for these invalid requests. The opt-in
+SDK outcome never sends a reply on its own. Production adapters should wait for
+holder interaction and respect [OpenID4VP §15.9.2](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-15.9.2).
+A typed local authentication refusal, including an unexpected platform origin,
+is recorded as `ABORTED` and remains blocked for real platform evidence.
+
+If unrestricted discovery cannot satisfy a required credential or claim, the
+SDK keeps that result local until the holder chooses to send an error.
+Without a decision, the runner leaves the case blocked and sends nothing.
+Unsupported protocols remain unqualified.
+Failed selection, storage errors and ambiguous
+exceptions cannot establish a wallet denial. The runner never supplies a browser
+exception or holder consent. Caller cancellation propagates.
 
 This mode requires no physical device. Genuine browser/OS integration, wallet
 consent and result screenshots remain separate evidence obligations. Neither a

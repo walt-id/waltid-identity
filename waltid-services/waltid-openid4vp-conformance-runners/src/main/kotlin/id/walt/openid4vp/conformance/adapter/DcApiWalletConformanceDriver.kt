@@ -7,18 +7,23 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.handlers.PresentationCredentialSelection
+import id.walt.wallet2.handlers.PreviewDcApiPresentationOutcome
 import id.walt.wallet2.handlers.PreviewDcApiPresentationRequest
 import id.walt.wallet2.handlers.SubmitDcApiPresentationRequest
 import id.walt.wallet2.handlers.WalletPresentationHandler
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.DcApiOriginMismatchException
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
 import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.InvalidRequestObjectTypeException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.SignedAuthorizationRequestValidationException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import kotlinx.serialization.json.JsonObject
 
 sealed interface DcApiWalletOutcome {
     data object LocalAbort : DcApiWalletOutcome
+    data object HolderInteractionRequired : DcApiWalletOutcome
     data object UnresolvedPreview : DcApiWalletOutcome
     class Fulfilled(val response: DcApiCredentialResponse) : DcApiWalletOutcome
 }
@@ -31,22 +36,42 @@ sealed interface DcApiWalletOutcome {
 class DcApiWalletConformanceDriver(
     private val wallet: Wallet,
     private val trust: ClientIdTrustConfiguration,
+    // Fixture-only opt-in for request errors independent of the wallet's contents. No consent is simulated.
+    private val reportFixtureRequestErrors: Boolean = false,
 ) {
     private val transactionTypes = TransactionDataTypeRegistry()
 
     suspend fun present(protocol: String, data: JsonObject, origin: String): DcApiWalletOutcome {
         val preview = try {
-            WalletPresentationHandler.previewDcApiPresentation(
+            val outcome = WalletPresentationHandler.previewDcApiPresentationOutcome(
                 wallet, PreviewDcApiPresentationRequest(protocol, data, origin),
                 transactionDataTypeRegistry = transactionTypes,
                 clientIdTrustConfiguration = trust,
             )
+            when (outcome) {
+                is PreviewDcApiPresentationOutcome.Ready -> outcome.preview
+                PreviewDcApiPresentationOutcome.HolderInteractionRequired -> return DcApiWalletOutcome.HolderInteractionRequired
+                is PreviewDcApiPresentationOutcome.RequestError -> {
+                    if (!reportFixtureRequestErrors) return DcApiWalletOutcome.UnresolvedPreview
+                    check(outcome.response.protocol == protocol && outcome.origin == origin)
+                    check(outcome.responseMode == OpenID4VPResponseMode.DC_API_JWT)
+                    return DcApiWalletOutcome.Fulfilled(outcome.response)
+                }
+            }
         } catch (e: UnsupportedDcApiProtocolException) {
             throw e
+        } catch (e: DcApiRequestObjectTypeException) {
+            // Only the platform relay can identify the original interaction.
+            throw e
+        } catch (_: InvalidRequestObjectTypeException) {
+            // A malformed Request Object does not establish a trusted return channel.
+            return DcApiWalletOutcome.UnresolvedPreview
         } catch (e: IllegalArgumentException) {
             // Only request authentication during signed preview can establish this local abort.
-            // Wallet2 also throws generic exceptions on unsatisfied queries and storage failures.
-            if (protocol == DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value && e.isAuthenticationRefusal()) {
+            // Ambiguous selection and storage failures may also throw generic exceptions.
+            val signed = protocol == DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value ||
+                protocol == DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED.value
+            if (signed && e.isAuthenticationRefusal()) {
                 return DcApiWalletOutcome.LocalAbort
             }
             // Plain require() failures do not identify a protocol response or a user decision.
@@ -74,7 +99,7 @@ class DcApiWalletConformanceDriver(
     }
 
     private fun IllegalArgumentException.isAuthenticationRefusal(): Boolean = when (this) {
-        is UnsignedAuthorizationRequestNotAllowedException -> true
+        is UnsignedAuthorizationRequestNotAllowedException, is DcApiOriginMismatchException -> true
         is SignedAuthorizationRequestValidationException -> when (clientIdError) {
             ClientIdError.InvalidSignature, ClientIdError.InvalidJws, ClientIdError.X509HashMismatch,
             ClientIdError.DoesNotSupportSignature, is ClientIdError.UnsupportedPrefix -> true
