@@ -2,6 +2,38 @@
 
 package id.walt.mdoc.schema
 
+import kotlinx.serialization.json.double
+
+import kotlinx.serialization.json.float
+
+import kotlinx.serialization.json.long
+
+import kotlinx.serialization.json.int
+
+import kotlinx.serialization.json.doubleOrNull
+
+import kotlinx.serialization.json.floatOrNull
+
+import kotlinx.serialization.json.longOrNull
+
+import kotlinx.serialization.json.intOrNull
+
+import kotlinx.serialization.json.boolean
+
+import kotlinx.serialization.json.booleanOrNull
+
+import kotlinx.serialization.json.JsonNull
+
+import kotlinx.serialization.cbor.CborNull
+
+import kotlinx.serialization.cbor.CborFloat
+
+import kotlinx.serialization.cbor.CborInteger
+
+import kotlinx.serialization.cbor.CborBoolean
+
+import id.walt.mdoc.encoding.toMdocTDateString
+
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
@@ -17,7 +49,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.io.encoding.Base64
-import kotlin.time.Instant
 
 /**
  * Shared mdoc JSON-to-CBOR mapping contract for Issuer2 and other current-stack callers.
@@ -28,8 +59,21 @@ import kotlin.time.Instant
 sealed class JsonElementToCborMappingConfig {
     abstract fun executeMapping(json: JsonElement): CborElement
 
-    protected fun JsonElement.defaultMapping(): CborElement = MdocsSchemaMappingFunction.run {
-        this@defaultMapping.jsonToCborElement()
+    // Explicit mapping configurations preserve legacy text and Float-first numeric conversion;
+    // schema inference intentionally has different date and numeric semantics.
+    protected fun JsonElement.defaultMapping(): CborElement = when (this) {
+        is JsonNull -> CborNull()
+        is JsonObject -> CborMap(map { (key, value) -> CborString(key) to value.defaultMapping() }.toMap())
+        is JsonArray -> CborArray(map { it.defaultMapping() })
+        is JsonPrimitive -> when {
+            isString -> CborString(content)
+            booleanOrNull != null -> CborBoolean(boolean)
+            intOrNull != null -> CborInteger(int.toLong())
+            longOrNull != null -> CborInteger(long)
+            floatOrNull != null -> CborFloat(float.toDouble())
+            doubleOrNull != null -> CborFloat(double)
+            else -> CborNull()
+        }
     }
 }
 
@@ -45,7 +89,7 @@ data class JsonStringToCborMappingConfig(
 
         val value = json.content
         return when (conversionType) {
-            StringToCborTypeConversion.STRING_TO_T_DATE -> CborString(Instant.parse(value).toString(), 0u)
+            StringToCborTypeConversion.STRING_TO_T_DATE -> CborString(value.toMdocTDateString(), 0u)
             StringToCborTypeConversion.STRING_TO_FULL_DATE -> CborString(LocalDate.parse(value).toString(), 1004u)
             StringToCborTypeConversion.BASE64_STRING_TO_BYTE_STRING -> CborByteString(Base64.decode(value))
             StringToCborTypeConversion.BASE64URL_STRING_TO_BYTE_STRING -> CborByteString(BASE64_URL.decode(value))
