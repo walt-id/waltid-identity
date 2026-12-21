@@ -132,6 +132,18 @@ class VciWalletOutcomeTest {
     }
 
     @Test
+    fun scopeOnlyCiRequiresStorageEvenWhenTheSuitePasses() = runTest {
+        val module = "oid4vci-1_0-wallet-happy-path-with-scopes-without-authorization-details-in-token-response"
+        val stored = exercise(module, "STORED", mode = CI)
+        assertEquals("PASSED", stored.suiteResult)
+        assertEquals("STORED", stored.walletStatus)
+        assertTrue(stored.isAccepted(mode = CI))
+        assertTrue(stored.passed)
+        assertFalse(exercise(module, "STORED", verdict = "SKIPPED", mode = CI).passed)
+        assertFalse(exercise(module, "INVALID_CALLBACK", mode = CI).isAccepted(mode = CI))
+    }
+
+    @Test
     fun ordinaryCiSkipsUnselectedFapiWithoutInventingAWalletOrSuiteResponse() = runTest {
         val engine = MockEngine { request ->
             assertEquals("/api/plan", request.url.encodedPath)

@@ -29,8 +29,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Issuer trust for credentials received through OpenID4VCI. Attach it with
- * [id.walt.wallet2.data.Wallet.attachIssuanceTrust]; without it the wallet stores what an issuer returns
- * without checking the issuer.
+ * [id.walt.wallet2.data.Wallet.attachIssuanceTrust]. If the wallet also pins signing keys with
+ * [id.walt.wallet2.data.Wallet.attachReceiptTrust], both policies must accept the response.
  *
  * With it, every credential of a response must pass before any is stored:
  * 1. The credential signature verifies with the issuer key, and an mdoc's value digests match its MSO.
@@ -189,11 +189,12 @@ class WalletIssuanceTrust(
 }
 
 /**
- * Credentials of these signed types must be issued by one of [entityTypes].
+ * A credential that matches this rule must come from an issuer with one of the [allowed roles][IssuerEntityTypeRule.entityTypes].
  *
  * @property vcts SD-JWT VC `vct` values, matched exactly.
  * @property vctNamespaces SD-JWT VC `vct` prefixes ending in `:` or `/`; a `vct` that extends one matches.
  * @property doctypes mdoc doctypes, matched exactly.
+ * @property entityTypes Trust registry roles allowed to issue the matching credentials.
  */
 class IssuerEntityTypeRule(
     vcts: Set<String> = emptySet(),
@@ -234,7 +235,8 @@ class IssuerEntityTypeRule(
 }
 
 /**
- * A received credential's issuer is not trusted, or its trust could not be established. Nothing is stored.
+ * A received credential's issuer is not trusted, or its trust could not be established.
+ * Earlier saves may still be present when resuming an interrupted local write.
  *
  * @property trustSourceUnavailable the trust source or its configuration failed or gave no answer, so the issuer
  *   was not judged. Otherwise the credential or the decision rejected the issuer.

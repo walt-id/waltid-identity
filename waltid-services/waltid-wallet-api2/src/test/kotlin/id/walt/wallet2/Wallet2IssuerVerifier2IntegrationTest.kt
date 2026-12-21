@@ -421,7 +421,8 @@ class Wallet2IssuerVerifier2IntegrationTest {
                                     }
                                 }
                                 assertEquals(redirectUri, callback.toString().substringBefore('?'))
-                                assertEquals(authorization.state, callback.parameters["state"])
+                                assertEquals(authorization.state, callback.parameters.getAll("state")?.single())
+                                assertEquals(preview.offer.credentialIssuer, callback.parameters.getAll("iss")?.single())
                                 http.post("$path/credentials/receive/authorized/batch") {
                                     setBody(ReceiveAuthorizedCredentialsRequest(
                                         credentials = selections, code = assertNotNull(callback.parameters["code"]),

@@ -72,11 +72,12 @@ class VciWalletTestPlanRunner(
     suspend fun test(
         requiredModules: Set<String> = emptySet(),
         requiredVariant: Map<String, String> = emptyMap(),
+        excludedModules: Set<String> = emptySet(),
     ): List<TestPlanResult> {
-        require(ConformanceExecutionMode.current != ConformanceExecutionMode.FULL_PLAN ||
-            (requiredModules.isEmpty() && requiredVariant.isEmpty())) {
-            "Full-plan mode forbids wallet module/variant slices"
-        }
+        VciWalletModuleApplicability.requireValidSelection(
+            ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN,
+            requiredModules, requiredVariant, excludedModules,
+        )
         printHeader()
 
         val results = mutableListOf<TestPlanResult>()
@@ -91,9 +92,11 @@ class VciWalletTestPlanRunner(
             val missing = requiredModules - createResponse.modules.map { it.testModule }.toSet()
             check(missing.isEmpty()) { "Required wallet modules are absent from the pinned suite: $missing" }
             val modules = createResponse.modules.filter { module ->
-                (requiredModules.isEmpty() || module.testModule in requiredModules) && requiredVariant.all { (name, value) ->
-                    (module.variant[name]?.jsonPrimitive?.content ?: testPlan.variant[name]) == value
-                }
+                module.testModule !in excludedModules &&
+                    (requiredModules.isEmpty() || module.testModule in requiredModules) &&
+                    requiredVariant.all { (name, value) ->
+                        (module.variant[name]?.jsonPrimitive?.content ?: testPlan.variant[name]) == value
+                    }
             }
             check((requiredModules - modules.map { it.testModule }.toSet()).isEmpty()) {
                 "Required wallet module variant is absent from the pinned suite: $requiredVariant"

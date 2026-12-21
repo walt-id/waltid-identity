@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
  *
  * The decryption key never leaves the [Key], so this works unchanged for software keys, a device keystore, or a remote
  * KMS. [CompactJwe] enforces the JOSE-level constraints (ECDH-ES only, empty encrypted-key part, 96-bit IV, 128-bit
- * tag, no `zip`/`crit`); [requireSupportedHeader] then enforces the narrower OpenID4VCI profile that the issuer
+ * tag, no `zip`/`crit`); `requireSupportedHeader` then enforces the narrower OpenID4VCI profile that the issuer
  * advertises in its metadata, so a request cannot downgrade to an `enc` the issuer never published.
  */
 class Crypto2JweCredentialRequestDecryptor(

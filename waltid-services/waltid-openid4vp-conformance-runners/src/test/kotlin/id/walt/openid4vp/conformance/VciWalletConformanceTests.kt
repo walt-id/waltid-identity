@@ -175,31 +175,56 @@ class VciWalletConformanceTests {
         }
     }
 
+    private data class WalletKeys(val client: String, val holders: List<String>)
+
+    private suspend fun prepareKeys(client: HttpClient, walletId: String): WalletKeys {
+        // Resolve the registered client key before adding the two batch holder keys.
+        val clientKey = client.get("$walletApiUrl/wallet/$walletId/keys")
+            .body<List<WalletKeyInfo>>().single().keyId
+        val holders = List(2) {
+            client.post("$walletApiUrl/wallet/$walletId/keys/generate") {
+                contentType(ContentType.Application.Json)
+                setBody<TypedKeyGenerationRequest>(TypedKeyGenerationRequest.Jwk(keyType = KeyType.secp256r1))
+            }.also { assertEquals(HttpStatusCode.Created, it.status) }.body<WalletKeyInfo>().keyId
+        }
+        return WalletKeys(clientKey, holders)
+    }
+
+    private suspend fun runAuthorizationCodePlan(rar: VciWalletTestPlan, walletId: String) {
+        // The suite publishes this module even for RAR, but intentionally omits authorization_details
+        // in its token response. OpenID4VCI 1.0 §6.2 permits that only when we requested scopes alone.
+        val scopeOnly = setOf("oid4vci-1_0-wallet-happy-path-with-scopes-without-authorization-details-in-token-response")
+        val simple = object : VciWalletTestPlan {
+            override val description = "${rar.description} (scope only)"
+            override val configuration = rar.configuration
+            override val variant = rar.variant + ("authorization_request_type" to "simple")
+        }
+        // The two CI plans share a wallet. Prepare its keys only once.
+        val keys = createHttpClient().use { prepareKeys(it, walletId) }
+        runPlan(rar, walletId, keys = keys, excludedModules = scopeOnly)
+        val result = runPlan(
+            simple, walletId, keys = keys,
+            requiredModules = scopeOnly,
+            requiredVariant = mapOf("authorization_request_type" to "simple"),
+        ).single()
+        assertEquals("FINISHED", result.conformanceStatus)
+        assertEquals("STORED", result.walletStatus)
+        assertTrue(result.passed, "The scope-only case must run and succeed")
+    }
+
     private suspend fun runPlan(
         plan: VciWalletTestPlan,
         walletId: String,
         attestationAuthority: ClientAttestationTestAuthority? = null,
-        batchHolderKeyIds: List<String> = emptyList(),
-        clientKeyId: String? = null,
+        keys: WalletKeys? = null,
         requiredModules: Set<String> = emptySet(),
-        useScope: Boolean = plan.isHaip,
         requiredVariant: Map<String, String> = emptyMap(),
-    ): List<TestPlanResult> {
-        val httpClient = createHttpClient()
-        // Every suite plan may offer a batch module, including the ordinary CI profiles.
-        // Keep the client key separate; only batch=true requests use the two new holder keys.
-        val effectiveClientKeyId = clientKeyId ?: httpClient.get("$walletApiUrl/wallet/$walletId/keys")
-            .body<List<WalletKeyInfo>>().single().keyId
-        val effectiveHolderKeyIds = batchHolderKeyIds.ifEmpty {
-            List(2) {
-                httpClient.post("$walletApiUrl/wallet/$walletId/keys/generate") {
-                    contentType(ContentType.Application.Json)
-                    setBody<TypedKeyGenerationRequest>(TypedKeyGenerationRequest.Jwk(keyType = KeyType.secp256r1))
-                }.also { assertEquals(HttpStatusCode.Created, it.status) }.body<WalletKeyInfo>().keyId
-            }
-        }
+        excludedModules: Set<String> = emptySet(),
+    ): List<TestPlanResult> = createHttpClient().use { httpClient ->
+        val walletKeys = keys ?: prepareKeys(httpClient, walletId)
+        val useScope = plan.isHaip || plan.variant["authorization_request_type"] == "simple"
         val adapter = startAdapterIfNeeded(httpClient, walletId, attestationAuthority,
-            effectiveHolderKeyIds, effectiveClientKeyId, useScope, plan.credentialFormat)
+            walletKeys.holders, walletKeys.client, useScope, plan.credentialFormat)
         val adapterBaseUrl = "http://127.0.0.1:$adapterPort"
 
         try {
@@ -211,10 +236,9 @@ class VciWalletConformanceTests {
                 walletAdapterUrl = adapterBaseUrl
             )
 
-            return runner.test(requiredModules, requiredVariant)
+            runner.test(requiredModules, requiredVariant, excludedModules)
         } finally {
             adapter?.stop()
-            httpClient.close()
         }
     }
 
@@ -308,16 +332,7 @@ class VciWalletConformanceTests {
                             override val producerId get() = "batch/${super<VciWalletTestPlan>.producerId}"
                         }
                         createHttpClient().use { client ->
-                            val clientKeyId = client.get("$walletApiUrl/wallet/$walletId/keys")
-                                .body<List<WalletKeyInfo>>().single().keyId
-                            val holders = List(2) {
-                                client.post("$walletApiUrl/wallet/$walletId/keys/generate") {
-                                    contentType(ContentType.Application.Json)
-                                    setBody<TypedKeyGenerationRequest>(TypedKeyGenerationRequest.Jwk(keyType = KeyType.secp256r1))
-                                }.also { assertEquals(HttpStatusCode.Created, it.status) }.body<WalletKeyInfo>().keyId
-                            }
                             val result = runPlan(plan, walletId, attestationAuthority = attester,
-                                batchHolderKeyIds = holders, clientKeyId = clientKeyId, useScope = profile != "rar",
                                 requiredModules = setOf("oid4vci-1_0-wallet-test-batch-credential-issuance"),
                                 requiredVariant = mapOf("vci_credential_issuance_mode" to "immediate",
                                     "vci_credential_encryption" to "plain")).single()
@@ -431,7 +446,7 @@ class VciWalletConformanceTests {
     @Test
     @EnabledIf("isConformanceAvailable")
     fun vciWalletSdJwtVcDpopAuthorizationCode() = withInProcessWallet { walletId ->
-        runPlan(
+        runAuthorizationCodePlan(
             VciWalletSdJwtDpop(
                 walletApiUrl = walletApiUrl,
                 credentialOfferEndpoint = "http://127.0.0.1:$adapterPort/credential-offer",
@@ -460,7 +475,7 @@ class VciWalletConformanceTests {
     @Test
     @EnabledIf("isConformanceAvailable")
     fun vciWalletIsoMdocDpopAuthorizationCode() = withInProcessWallet { walletId ->
-        runPlan(
+        runAuthorizationCodePlan(
             VciWalletMdocDpop(
                 walletApiUrl = walletApiUrl,
                 credentialOfferEndpoint = "http://127.0.0.1:$adapterPort/credential-offer",

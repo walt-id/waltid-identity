@@ -2,6 +2,17 @@ package id.walt.openid4vp.conformance.testplans.plans.vci.wallet
 
 /** Preserve the shared CI profile while full-plan and explicit driver checks exercise FAPI. */
 object VciWalletModuleApplicability {
+    internal fun requireValidSelection(
+        fullPlan: Boolean,
+        requiredModules: Set<String>,
+        requiredVariant: Map<String, String>,
+        excludedModules: Set<String>,
+    ) {
+        require(!fullPlan || (requiredModules.isEmpty() && requiredVariant.isEmpty() && excludedModules.isEmpty())) {
+            "Full-plan mode forbids wallet module/variant slices"
+        }
+    }
+
     fun skipReason(
         module: String,
         fullPlan: Boolean,

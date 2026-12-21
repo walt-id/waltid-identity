@@ -21,14 +21,36 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
-/** ISO/IEC 18013-5 DeviceEngagement with typed retrieval methods and preserved extension fields. */
+/**
+ * The holder's session key and retrieval offers for
+ * [nearby sharing](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing).
+ * This model covers [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) and selected
+ * [edition 2 draft](https://www.iso.org/standard/91081.html) fields. Preserve the received
+ * engagement bytes separately for the transcript.
+ *
+ * @constructor Use major version 1. For versions 1.0 and 1.1 the origin fields determine the version. A
+ *   present method list must be nonempty with distinct type and version pairs. Capabilities require origin
+ *   information.
+ */
 @Serializable(with = DeviceEngagementSerializer::class)
 data class DeviceEngagement(
+    /**
+     * Canonical major.minor string. Use 1.0 without origin information or capabilities and 1.1 with origin
+     * information.
+     */
     val version: String,
+    /** Session cipher suite and ephemeral public device key. */
     val security: DeviceEngagementSecurity,
+    /**
+     * Ways the reader can retrieve the document, or null when the engagement omits the list. Reader-owned
+     * BLE hints require central-client mode alone here.
+     */
     val deviceRetrievalMethods: List<DeviceRetrievalMethod>? = null,
+    /** Optional origin entries in their original order. Their presence alone does not authenticate the peer. */
     val originInfos: List<CborElement>? = null,
+    /** Optional session features. Check the selected protocol and runtime before advertising them. */
     val capabilities: DeviceEngagementCapabilities? = null,
+    /** Additional integer fields retained as CBOR values. Keys 0, 1, 2, 5 and 6 belong to the typed fields. */
     val extensions: Map<Long, CborElement> = emptyMap(),
 ) {
     init {
@@ -60,14 +82,26 @@ data class DeviceEngagement(
         }
     }
 
+    /** Version strings for the two engagement layouts produced by the wallet. */
     companion object {
+        /** Layout without origin information or capabilities. */
         const val VERSION_1_0 = "1.0"
+        /** Layout with origin information and optional capabilities. */
         const val VERSION_1_1 = "1.1"
     }
 }
 
+/**
+ * Security parameters for establishing this session.
+ *
+ * @constructor Supply suite 1 and the exact encoding of an ephemeral public key. Construction checks for
+ *   retained bytes and rejects a decoded key with a private scalar. Ensure the bytes encode that same
+ *   public key.
+ */
 data class DeviceEngagementSecurity(
+    /** Session cipher suite identifier. This implementation accepts 1. */
     val cipherSuite: UInt,
+    /** Ephemeral device public COSE key. The engagement carries the retained bytes in a tag-24 byte string. */
     val eDeviceKey: ByteStringWrapper<CoseKey>,
 ) {
     init {
@@ -77,10 +111,20 @@ data class DeviceEngagementSecurity(
     }
 }
 
+/**
+ * Optional features the holder advertises for this session under the [edition 2 draft](https://www.iso.org/standard/91081.html).
+ *
+ * @constructor Defaults omit all three flags. Supply origin information on the enclosing engagement
+ *   whenever capabilities are present.
+ */
 data class DeviceEngagementCapabilities(
+    /** Advertise session establishment during handover. False omits key 2. */
     val handoverSessionEstablishment: Boolean = false,
+    /** Advertise support for reader authentication covering the whole request. False omits key 3. */
     val readerAuthAll: Boolean = false,
+    /** Support for extended requests. Null omits key 4, while false sends an explicit negative answer. */
     val extendedRequests: Boolean? = null,
+    /** Extra capability fields. Keys 2, 3 and 4 are reserved for the typed flags. */
     val extensions: Map<Long, CborElement> = emptyMap(),
 ) {
     init {
@@ -90,23 +134,47 @@ data class DeviceEngagementCapabilities(
     }
 }
 
-enum class DeviceRetrievalMethodType(val code: UInt) {
+/** Known wire identifiers. Availability also depends on the method version, platform and selected profile. */
+enum class DeviceRetrievalMethodType(
+    /** Unsigned type identifier in the first slot of a retrieval method. */
+    val code: UInt,
+) {
+    /** NFC retrieval with advertised command and response limits. */
     NFC(1u),
+    /** Bluetooth Low Energy retrieval with one or both holder roles. */
     BLE(2u),
+    /** Wi-Fi Aware retrieval. Check platform support before offering it. */
     WIFI_AWARE(3u),
+    /** Provisional NFCv2 retrieval during CBOR handover. */
     NFC_V2(5u),
 }
 
+/**
+ * One advertised transport, encoded as a type, method version and options value. Preserve unknown
+ * alternatives when forwarding a list and select only a supported method.
+ */
 sealed interface DeviceRetrievalMethod {
+    /** Unsigned transport identifier. Interpret it together with the method version. */
     val type: UInt
+    /** Version of this transport’s options, independent of the engagement version. */
     val version: UInt
 
+    /**
+     * NFC retrieval with explicit APDU data limits.
+     *
+     * @constructor Advertise the maximum command and response payload sizes the holder can handle.
+     */
     data class Nfc(
+        /** Maximum command data in bytes, from 255 through 65,535. */
         val maximumCommandDataLength: UInt,
+        /** Maximum response data in bytes, from 256 through 65,536. */
         val maximumResponseDataLength: UInt,
+        /** Additional NFC options. Keys 0 and 1 carry the typed length limits. */
         val extensions: Map<UInt, CborElement> = emptyMap(),
     ) : DeviceRetrievalMethod {
+        /** NFC retrieval type 1. */
         override val type: UInt = DeviceRetrievalMethodType.NFC.code
+        /** Version 1 of the NFC retrieval options. */
         override val version: UInt = 1u
 
         init {
@@ -130,18 +198,31 @@ sealed interface DeviceRetrievalMethod {
      * response and the response size is negotiated by the APDU `Le` field.
      */
     data object NfcV2 : DeviceRetrievalMethod {
+        /** provisional NFCv2 retrieval type 5. */
         override val type: UInt = DeviceRetrievalMethodType.NFC_V2.code
+        /** Version 1 of the provisional NFCv2 retrieval options. */
         override val version: UInt = 1u
     }
 
+    /**
+     * Bluetooth Low Energy roles from the holder’s perspective.
+     *
+     * @constructor Offer at least one role. The owner of any peripheral hints must match an offered role.
+     *   Device Engagement further restricts reader-owned hints to a central-only offer.
+     */
     data class Ble(
+        /** Holder advertises as a peripheral and serves the reader, or null to omit this role. */
         val peripheralMode: BlePeripheralMode? = null,
+        /** Holder connects as a central client to the reader, or null to omit this role. */
         val centralMode: BleCentralMode? = null,
         /** Optional connection hints with explicit ownership of the advertising peripheral. */
         val peripheralEndpoint: BlePeripheralEndpoint? = null,
+        /** Additional BLE options outside role flags 0 and 1, UUIDs 10 and 11, and endpoint hints 20 and 21. */
         val extensions: Map<UInt, CborElement> = emptyMap(),
     ) : DeviceRetrievalMethod {
+        /** BLE retrieval type 2. */
         override val type: UInt = DeviceRetrievalMethodType.BLE.code
+        /** Version 1 of the BLE retrieval options. */
         override val version: UInt = 1u
 
         init {
@@ -161,14 +242,27 @@ sealed interface DeviceRetrievalMethod {
         }
     }
 
+    /**
+     * Wi-Fi Aware connection options. Treat passphrase information as sensitive.
+     *
+     * @constructor Supply at least one supported-band byte. Keep the array unchanged while the method is in
+     *   use.
+     */
     class WifiAware(
+        /** Optional passphrase information for establishing the data path. */
         val passphraseInfo: String? = null,
+        /** Optional operating class used to interpret the channel number. */
         val operatingClass: UInt? = null,
+        /** Optional channel hint for discovery. */
         val channelNumber: UInt? = null,
+        /** Nonempty encoded band information. The instance retains the supplied byte array. */
         val supportedBands: ByteArray,
+        /** Additional Wi-Fi Aware options outside keys 0 through 3. */
         val extensions: Map<UInt, CborElement> = emptyMap(),
     ) : DeviceRetrievalMethod {
+        /** Wi-Fi Aware retrieval type 3. */
         override val type: UInt = DeviceRetrievalMethodType.WIFI_AWARE.code
+        /** Version 1 of the Wi-Fi Aware retrieval options. */
         override val version: UInt = 1u
 
         init {
@@ -178,18 +272,32 @@ sealed interface DeviceRetrievalMethod {
             }
         }
 
+        /** Compares all options, including band bytes by content. */
         override fun equals(other: Any?): Boolean = other is WifiAware &&
             passphraseInfo == other.passphraseInfo && operatingClass == other.operatingClass &&
             channelNumber == other.channelNumber && supportedBands.contentEquals(other.supportedBands) &&
             extensions == other.extensions
+        /**
+         * Includes the band bytes and the remaining connection options. Mutating the array can change the
+         * hash.
+         */
         override fun hashCode(): Int = listOf(
             passphraseInfo, operatingClass, channelNumber, supportedBands.contentHashCode(), extensions,
         ).hashCode()
     }
 
+    /**
+     * A retrieval method whose type or version the codec cannot interpret. Preserve it without assuming
+     * transport support.
+     *
+     * @constructor Supply a positive version. Known version-1 methods require their typed alternatives.
+     */
     data class Unknown(
+        /** Wire type, which can be familiar even when its version is new. */
         override val type: UInt,
+        /** Positive options version from the wire. */
         override val version: UInt,
+        /** Original options as a CBOR value. Re-encoding can change the exact bytes. */
         val encodedOptions: CborElement,
     ) : DeviceRetrievalMethod {
         init {
@@ -239,21 +347,41 @@ object DeviceRetrievalMethodCodec {
     )
 }
 
-class BlePeripheralMode(val uuid: ByteArray) {
+/**
+ * BLE service selection when the holder acts as the peripheral server.
+ *
+ * @constructor Supply a 16-byte service UUID. The instance retains the array.
+ */
+class BlePeripheralMode(
+    /** Service UUID the holder advertises. Keep these 16 bytes unchanged during engagement. */
+    val uuid: ByteArray,
+) {
     init {
         require(uuid.size == 16) { "BLE UUID must be 16 bytes" }
     }
 
+    /** Compares the service UUID bytes within this role. */
     override fun equals(other: Any?): Boolean = other is BlePeripheralMode && uuid.contentEquals(other.uuid)
+    /** Uses the UUID bytes. Mutating the array can change the hash. */
     override fun hashCode(): Int = uuid.contentHashCode()
 }
 
-class BleCentralMode(val uuid: ByteArray) {
+/**
+ * BLE service selection when the holder acts as the central client.
+ *
+ * @constructor Supply a 16-byte service UUID. The instance retains the array.
+ */
+class BleCentralMode(
+    /** Service UUID the holder looks for on the reader. Keep these 16 bytes unchanged during engagement. */
+    val uuid: ByteArray,
+) {
     init {
         require(uuid.size == 16) { "BLE UUID must be 16 bytes" }
     }
 
+    /** Compares the service UUID bytes within this role. */
     override fun equals(other: Any?): Boolean = other is BleCentralMode && uuid.contentEquals(other.uuid)
+    /** Uses the UUID bytes. Mutating the array can change the hash. */
     override fun hashCode(): Int = uuid.contentHashCode()
 }
 
@@ -265,18 +393,42 @@ class BleCentralMode(val uuid: ByteArray) {
  * avoids treating the same address or PSM as belonging to both peers.
  */
 sealed interface BlePeripheralEndpoint {
+    /** Address or channel hints for the peripheral identified by this variant. */
     val options: BlePeripheralServerOptions
 
-    /** Address and/or PSM exposed by the holder in mdoc peripheral-server mode. */
-    data class Mdoc(override val options: BlePeripheralServerOptions) : BlePeripheralEndpoint
+    /**
+     * The holder advertises the BLE peripheral.
+     *
+     * @constructor Associate these hints with the holder when the holder offers peripheral-server mode.
+     */
+    data class Mdoc(
+        /** Address or channel information belonging to the holder. */
+        override val options: BlePeripheralServerOptions,
+    ) : BlePeripheralEndpoint
 
-    /** Address and/or PSM exposed by the reader for the holder's central-client mode. */
-    data class Reader(override val options: BlePeripheralServerOptions) : BlePeripheralEndpoint
+    /**
+     * The reader advertises the BLE peripheral.
+     *
+     * @constructor Associate these hints with the reader when the holder offers central-client mode.
+     */
+    data class Reader(
+        /** Address or channel information belonging to the reader. */
+        override val options: BlePeripheralServerOptions,
+    ) : BlePeripheralEndpoint
 }
 
-/** Optional address and/or L2CAP PSM published by the peripheral endpoint in this handover. */
+/**
+ * Optional connection hints for one advertising peripheral.
+ *
+ * @constructor Supply an address, a protocol service multiplexer value, or both.
+ */
 class BlePeripheralServerOptions(
+    /**
+     * Six-byte peripheral address when available. The instance retains these bytes. Treat them as
+     * identifying data.
+     */
     val deviceAddress: ByteArray? = null,
+    /** L2CAP protocol service multiplexer value from 1 through 65,535, or null when absent. */
     val psm: UInt? = null,
 ) {
     init {
@@ -291,14 +443,22 @@ class BlePeripheralServerOptions(
         }
     }
 
+    /** Compares address bytes by content and the optional PSM by value. */
     override fun equals(other: Any?): Boolean = other is BlePeripheralServerOptions &&
         deviceAddress.contentEquals(other.deviceAddress) && psm == other.psm
+    /** Uses both hints. Mutating the address can change the hash. */
     override fun hashCode(): Int = listOf(deviceAddress?.contentHashCode(), psm).hashCode()
 }
 
+/**
+ * CBOR map codec for [DeviceEngagement]. Keep the original input bytes when constructing the session
+ * transcript.
+ */
 object DeviceEngagementSerializer : KSerializer<DeviceEngagement> {
+    /** Uses the generic CBOR element descriptor for the integer-keyed engagement map. */
     override val descriptor: SerialDescriptor = CborElement.serializer().descriptor
 
+    /** Writes the typed fields and additional map entries. The ephemeral key uses its retained encoding. */
     override fun serialize(encoder: Encoder, value: DeviceEngagement) {
         val fields = linkedMapOf<CborElement, CborElement>()
         fields[CborInteger(0)] = CborString(value.version)
@@ -312,6 +472,10 @@ object DeviceEngagementSerializer : KSerializer<DeviceEngagement> {
         encoder.encodeSerializableValue(CborElement.serializer(), CborMap(fields))
     }
 
+    /**
+     * Checks the engagement shape and constructor invariants. Unknown method versions remain opaque.
+     * Malformed input can throw.
+     */
     override fun deserialize(decoder: Decoder): DeviceEngagement {
         val map = decoder.decodeSerializableValue(CborElement.serializer()) as? CborMap
             ?: throw SerializationException("DeviceEngagement must be a CBOR map")

@@ -44,6 +44,7 @@ internal fun MetadataDisclosure(
     indicatorColor: Color = MaterialTheme.colorScheme.primary,
     supportingText: String? = null,
     leadingContent: (@Composable () -> Unit)? = null,
+    summaryContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
@@ -70,6 +71,7 @@ internal fun MetadataDisclosure(
                 Column(Modifier.weight(1f)) {
                     Text(title, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    summaryContent?.invoke()
                     supportingText?.let { Text(it, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
