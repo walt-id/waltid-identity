@@ -87,17 +87,15 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         forward.tapAfterScrolling()
         let activity = element("ActivityListView")
         XCTAssertTrue(activity.waitForExistence(timeout: 10), app.debugDescription)
+        // UIKit presents either a popover or a sheet with its own close button.
+        let popover = element("PopoverDismissRegion")
+        if popover.waitForExistence(timeout: 2) {
+            popover.tap()
+        } else {
+            element("header.closeButton").tapAfterScrolling()
+        }
+        XCTAssertTrue(activity.waitForNonExistence(timeout: 5))
         let cancelled = element("history.cancelReport")
-        // UIKit uses a compact popover or a full sheet inside the SwiftUI presentation.
-        func dragDown(from y: CGFloat) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
-                .press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
-        }
-        let compact = activity.frame.minY > app.frame.midY
-        dragDown(from: compact ? 0.64 : 0.47)
-        if !compact && !activity.waitForNonExistence(timeout: 3) && !cancelled.isHittable {
-            dragDown(from: 0.17)
-        }
         if cancelled.waitForExistence(timeout: 2), cancelled.isHittable { cancelled.tapAfterScrolling() }
         XCTAssertTrue(report.waitForExistence(timeout: 10), app.debugDescription)
         let back = element("history.back")
