@@ -1,25 +1,39 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
-import id.walt.openid4vp.conformance.adapter.observedSdkIssuanceOutcome
-import id.walt.openid4vp.conformance.report.FullPlanEvidence
+import id.walt.openid4vp.conformance.adapter.INVOCATION_HEADER
+import id.walt.openid4vp.conformance.adapter.observedIssuanceOutcome
+import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.isAccepted
+import id.walt.openid4vp.conformance.report.FullPlanAttempts
+import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
+import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
+import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
+import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
+import id.walt.openid4vp.conformance.testplans.consoleId
+import id.walt.openid4vp.conformance.testplans.consoleOutcome
+import id.walt.openid4vp.conformance.testplans.consoleProfileValue
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.ConformanceEvidenceRequired
+import id.walt.openid4vp.conformance.testplans.http.asConformanceFailure
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
+import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletTestPlan
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
+import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
 import io.ktor.client.*
 import io.ktor.client.request.*
-import io.ktor.client.request.forms.*
-import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import java.net.URI
+import java.util.UUID
 
 /**
  * Executes VCI wallet conformance test plans through the local wallet adapter.
@@ -29,8 +43,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * 1. Create test plan on conformance suite (suite acts as issuer)
  * 2. Get list of test modules
  * 3. For each module:
- *    a. Start module (conformance suite calls the adapter credential-offer endpoint)
- *    b. Follow authorization redirects when needed
+ *    a. Start the module and wait for the selected initiation
+ *    b. Validate the suite's offer for issuer-initiated flows
  *    c. Start issuance through the adapter
  *    d. Adapter completes the OAuth callback and credential fetch
  *    e. Poll for result
@@ -47,10 +61,10 @@ class VciWalletTestPlanRunner(
     val conformanceHost: String,
     val conformancePort: Int,
     val walletHttpClient: HttpClient,
-    val walletAdapterUrl: String = "http://127.0.0.1:7007"
+    val walletAdapterUrl: String = "http://127.0.0.1:7007",
+    private val conformance: ConformanceInterface = ConformanceInterface(conformanceHost, conformancePort),
+    private val reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
 ) {
-
-    private val conformance = ConformanceInterface(conformanceHost, conformancePort)
 
     /**
      * Execute the test plan and return results.
@@ -58,11 +72,12 @@ class VciWalletTestPlanRunner(
     suspend fun test(
         requiredModules: Set<String> = emptySet(),
         requiredVariant: Map<String, String> = emptyMap(),
+        excludedModules: Set<String> = emptySet(),
     ): List<TestPlanResult> {
-        require(ConformanceExecutionMode.current != ConformanceExecutionMode.FULL_PLAN ||
-            (requiredModules.isEmpty() && requiredVariant.isEmpty())) {
-            "Full-plan mode forbids wallet module/variant slices"
-        }
+        VciWalletModuleApplicability.requireValidSelection(
+            ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN,
+            requiredModules, requiredVariant, excludedModules,
+        )
         printHeader()
 
         val results = mutableListOf<TestPlanResult>()
@@ -71,52 +86,43 @@ class VciWalletTestPlanRunner(
             // Create test plan
             val createResponse = createTestPlan()
             val testPlanId = createResponse.id
-            println("Test plan created: $testPlanId")
+            println("Test plan created: ${testPlanId.consoleId()}")
 
             // Get modules
             val missing = requiredModules - createResponse.modules.map { it.testModule }.toSet()
             check(missing.isEmpty()) { "Required wallet modules are absent from the pinned suite: $missing" }
             val modules = createResponse.modules.filter { module ->
-                (requiredModules.isEmpty() || module.testModule in requiredModules) && requiredVariant.all { (name, value) ->
-                    (module.variant[name]?.jsonPrimitive?.content ?: testPlan.variant[name]) == value
-                }
+                module.testModule !in excludedModules &&
+                    (requiredModules.isEmpty() || module.testModule in requiredModules) &&
+                    requiredVariant.all { (name, value) ->
+                        (module.variant[name]?.jsonPrimitive?.content ?: testPlan.variant[name]) == value
+                    }
             }
             check((requiredModules - modules.map { it.testModule }.toSet()).isEmpty()) {
                 "Required wallet module variant is absent from the pinned suite: $requiredVariant"
             }
             println("Test modules: ${modules.size}")
-            modules.forEach { println("   - ${it.testModule}") }
+            modules.forEach { println("   - ${it.testModule.consoleId()}") }
             println()
 
             modules.forEachIndexed { index, module ->
-                println("[${index + 1}/${modules.size}] Running: ${module.testModule}")
+                println("[${index + 1}/${modules.size}] Running: ${module.testModule.consoleId()}")
                 val skip = VciWalletModuleApplicability.skipReason(module.testModule,
                     fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN,
                     explicitlySelected = requiredModules.isNotEmpty(),
-                    deferred = (module.variant["vci_credential_issuance_mode"]?.jsonPrimitive?.content
-                        ?: testPlan.variant["vci_credential_issuance_mode"]) == "deferred")
-                val result = (if (skip != null) TestPlanResult(
-                    conformanceTestId = "N/A", conformanceResult = "SKIPPED", walletStatus = "SKIPPED", skipReason = skip,
-                ) else runModule(testPlanId, module)).copy(testName = "${testPlan.producerId}/${module.testModule}")
-                FullPlanEvidence.record(testPlanId, index, module, result)
-                results.add(result)
-                println("   Status: ${result.conformanceResult}")
-                if (result.errorMessage != null) {
-                    println("   Error: ${result.errorMessage}")
-                }
+                    deferred = isDeferred(module))
+                val result = if (skip != null) TestPlanResult(
+                    testName = "${testPlan.producerId}/${module.testModule}",
+                    conformanceTestId = "N/A", conformanceResult = "SKIPPED", skipReason = skip,
+                    expectedWalletStatus = VciWalletModuleApplicability.expectedWalletStatus(module.testModule),
+                ) else runModule(testPlanId, index, module)
+                results.add(conformance.recordResult(index, result))
+                println("   Status: ${result.conformanceResult.consoleOutcome()}")
                 println()
             }
-        } catch (e: Throwable) {
-            failure = e
-            if (results.isEmpty()) {
-                results += TestPlanResult(
-                    testName = testPlan.producerId,
-                    conformanceTestId = "N/A",
-                    conformanceResult = "ERROR",
-                    walletStatus = "ERROR",
-                    errorMessage = e.message ?: e.toString(),
-                )
-            }
+        } catch (e: Exception) {
+            failure = e.asConformanceFailure("Run test plan")
+            results += failure.failedPlan(testPlan.producerId)
         }
 
         val namedResults = results.mapIndexed { index, result ->
@@ -131,6 +137,7 @@ class VciWalletTestPlanRunner(
             conformanceHost = conformanceHost,
             conformancePort = conformancePort,
             producer = testPlan.producerId,
+            reportRoot = reportRoot,
         )
         failure?.let { throw it }
         printSummary(namedResults)
@@ -149,48 +156,75 @@ class VciWalletTestPlanRunner(
         val variantJson = Json.encodeToString(testPlan.variant)
 
         println("Creating test plan...")
-        println("  Plan: ${testPlan.planName}")
-        println("  Variant: $variantJson")
 
         val url = conformance.createTestPlanUrlWithConfig {
             append("planName", testPlan.planName)
             append("variant", variantJson)
         }
 
-        return conformance.createTestPlan(url, testPlan.configuration)
+        return conformance.createTestPlan(url, testPlan.configuration, reportRoot)
     }
 
-    private suspend fun runModule(
+    internal suspend fun runModule(
         testPlanId: String,
-        module: id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
+        index: Int,
+        module: Module,
+        mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
     ): TestPlanResult {
-        val first = runModuleOnce(testPlanId, module)
-        if (!interruptedByGateway(first)) return first
-        cancelQuietly(first.conformanceTestId)
-        println(
-            "   Retrying ${module.testModule} once: the suite interrupted it after a gateway status from the tunnel",
-        )
-        return runModuleOnce(testPlanId, module)
+        val expected = VciWalletModuleApplicability.expectedWalletStatus(module.testModule)
+        // The same HAIP module can run with three different delivery settings.
+        val variant = if (mode == ConformanceExecutionMode.FULL_PLAN) {
+            listOf("vci_credential_issuance_mode", "vci_credential_encryption").joinToString("") { key ->
+                module.variant[key]?.let { ",$key=${it.jsonPrimitive.content}" }.orEmpty()
+            }
+        } else ""
+        val name = "${testPlan.producerId}$variant/${module.testModule}"
+        val result = if (mode == ConformanceExecutionMode.FULL_PLAN) {
+            FullPlanAttempts(testPlanId, index, reportRoot, expected).run(conformance, name) {
+                runModuleOnce(testPlanId, module, it)
+            }
+        } else {
+            // Ordinary CI retains its existing tunnel retry policy.
+            val first = runModuleOnce(testPlanId, module)
+            if (!interruptedByGateway(first)) first else {
+                cancelQuietly(first.conformanceTestId)
+                println(
+                    "   Retrying ${module.testModule.consoleId()} once: the suite interrupted it after a gateway status from the tunnel",
+                )
+                runModuleOnce(testPlanId, module)
+            }
+        }
+        return result.copy(testName = name, expectedWalletStatus = expected)
     }
 
     private suspend fun runModuleOnce(
         testPlanId: String,
-        module: id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module
+        module: Module,
+        history: FullPlanAttempts? = null,
     ): TestPlanResult {
         var testId: String? = null
+        var observed: String? = null
         try {
-            return runModuleAttempt(testPlanId, module) { testId = it }
+            val url = conformance.buildCreateTestUrl(testPlanId, module.testModule, module.variant)
+            testId = conformance.createTest(url).id
+            history?.created(testId)
+            println("   Test ID: ${testId.consoleId()}")
+
+            observed = issueCredential(testId, module, history)
+            history?.observedWallet(observed)
+            return awaitVerdict(testId, module, observed)
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: SuiteReachedTerminalBeforeReady) {
             throw e
         } catch (e: Exception) {
             testId?.let { cancelQuietly(it) }
             return TestPlanResult(
-                testName = "${testPlan.producerId}/${module.testModule}",
                 conformanceTestId = testId ?: "N/A",
                 blockerReason = if (testId == null) "Suite did not create a test instance" else null,
                 conformanceResult = "ERROR",
-                walletStatus = "ERROR",
-                errorMessage = e.message ?: e.toString(),
+                walletStatus = observed,
+                errorMessage = e.safeConformanceFailure(if (testId == null) "Create test" else "Run test"),
             )
         }
     }
@@ -220,54 +254,50 @@ class VciWalletTestPlanRunner(
         }
     }
 
-    private suspend fun runModuleAttempt(
-        testPlanId: String,
-        module: id.walt.openid4vp.conformance.testplans.httpdata.CreateTestPlanResponse.Module,
-        rememberTestId: (String) -> Unit,
-    ): TestPlanResult {
-        // Start test with variant
-        val variantJson = module.variant.takeIf { it.isNotEmpty() } ?: JsonObject(emptyMap())
-
-        val createTestUrl = conformance.buildCreateTestUrl(testPlanId, module.testModule, variantJson)
-        val createTestResponse = conformance.createTest(createTestUrl)
-        val testId = createTestResponse.id
-        rememberTestId(testId)
-
-        println("   Test ID: $testId")
-        println("   View: https://$conformanceHost:$conformancePort/log-detail.html?log=$testId")
-
-
-        println("   Credential Offer Endpoint: $walletAdapterUrl/credential-offer")
-
+    private suspend fun issueCredential(
+        testId: String,
+        module: Module,
+        history: FullPlanAttempts?,
+    ): String {
         val sdkSession = module.testModule.startsWith("fapi2-security-profile-final-client-test-") ||
-            (testPlan.grantType == "authorization_code" && testPlan.authFlowVariant == "wallet_initiated")
-        val walletResponse = if (module.testModule.startsWith("fapi2-security-profile-final-client-test-") ||
-            (testPlan.grantType == "authorization_code" && testPlan.authFlowVariant == "wallet_initiated")) {
-            var issuer: String? = null
-            repeat(OFFER_POLL_ATTEMPTS) {
-                if (issuer == null) {
-                    if (conformance.getTestRunInfo(testId).status == "WAITING") {
-                        issuer = conformance.getTestRun(testId).exposed["credential_issuer"]?.jsonPrimitive?.content
-                    }
-                    if (issuer == null) delay(POLL_INTERVAL_MILLISECONDS)
+            testPlan.authFlowVariant == "wallet_initiated"
+        val initiation = awaitInitiation(testId, sdkSession, history)
+        val batch = module.testModule.endsWith("-batch-credential-issuance")
+        val invocationId = UUID.randomUUID().toString()
+        val walletResponse = if (sdkSession) {
+            history?.dispatch()
+            walletHttpClient.post(ConformanceConfig.VCI_WALLET_CONTROL_URL + ConformanceConfig.VCI_WALLET_SESSION_PATH) {
+                header(INVOCATION_HEADER, invocationId)
+                when (initiation) {
+                    is Initiation.Wallet -> parameter("credential_issuer", initiation.issuer)
+                    is Initiation.Issuer -> parameter("offer_url", initiation.url)
                 }
-            }
-            checkNotNull(issuer) { "VCI module did not expose a credential issuer" }
-            val offer = if (testPlan.authFlowVariant == "wallet_initiated") null else
-                conformance.getTestRun(testId).getBrowserUrls().firstOrNull()
-            walletHttpClient.post("$walletAdapterUrl/issuance-session") {
-                parameter("credential_issuer", issuer)
-                offer?.let { parameter("offer_url", it) }
                 parameter("format", testPlan.credentialFormat)
-                parameter("batch", module.testModule.endsWith("-batch-credential-issuance"))
+                parameter("batch", batch)
             }
-        } else deliverCredentialOfferToWallet(testId, module.testModule.endsWith("-batch-credential-issuance"))
-        val observedWalletStatus = if (sdkSession) observedSdkIssuanceOutcome(walletResponse)
-            else if (walletResponse.status.isSuccess()) "STORED" else "ERROR"
-        val walletBody = walletResponse.bodyAsText()
-        if (walletBody.startsWith("Wallet SDK")) println("   $walletBody")
+        } else {
+            check(initiation is Initiation.Issuer)
+            println("   Delivering ${initiation.parameter} to the wallet adapter")
+            history?.dispatch()
+            walletHttpClient.post("$walletAdapterUrl/credential-offer") {
+                header(INVOCATION_HEADER, invocationId)
+                parameter(initiation.parameter, initiation.value)
+                parameter("grant_type", testPlan.grantType)
+                // Explicit deferred CI modules also need wallet-scoped continuation IDs.
+                if (isDeferred(module)) parameter("deferred", true)
+                parameter("batch", batch)
+            }
+        }
+        val observedWalletStatus = observedIssuanceOutcome(
+            walletResponse, invocationId, batch, sdkSession,
+            executionMode = if (history != null) ConformanceExecutionMode.FULL_PLAN else ConformanceExecutionMode.CI,
+        )
+        println("   Adapter response: HTTP ${walletResponse.status.value}, wallet=${observedWalletStatus.consoleOutcome()}")
         println()
+        return observedWalletStatus
+    }
 
+    private suspend fun awaitVerdict(testId: String, module: Module, observedWalletStatus: String): TestPlanResult {
         val maxAttempts = MODULE_POLL_ATTEMPTS
         var attempts = 0
 
@@ -294,41 +324,25 @@ class VciWalletTestPlanRunner(
             if (testInfo.status == "INTERRUPTED") {
                 // An interrupted module did not finish its checks. WARNING here is usually TLS plus
                 // a cancelled wait, not a completed pass - do not map it the way FINISHED WARNING is.
-                val result = testInfo.result ?: "UNKNOWN"
                 return TestPlanResult(
                     conformanceTestId = testId,
                     conformanceStatus = testInfo.status,
-                    conformanceResult = result,
-                    walletStatus = result,
+                    conformanceResult = testInfo.result,
+                    walletStatus = observedWalletStatus,
                     errorMessage = "Suite interrupted this module",
                 )
             }
 
             if (testInfo.status == "FINISHED") {
-                val result = testInfo.result ?: "UNKNOWN"
-                // The suite reports SKIPPED for a module it decided not to exercise - typically an
-                // optional feature this wallet does not advertise. That is not a wallet failure, and
-                // counting it as one made a clean run read as "6 passed, 6 failed".
-                // WARNING/REVIEW are mapped the same way as OpenID4VP verifier REVIEW: Cloudflare
-                // Quick Tunnels cannot satisfy EnsureIncomingTls12/13, so TLS-only WARNING must not
-                // fail the row or fill the GitHub Error column.
-                val skipped = result == "SKIPPED"
-                val outcomeFailure = VciWalletModuleApplicability.walletOutcomeFailure(module.testModule, observedWalletStatus)
-                val walletStatus = when {
-                    skipped -> "SKIPPED"
-                    outcomeFailure != null -> "FAILED"
-                    result == "PASSED" || result == "WARNING" || result == "REVIEW" -> "PASSED"
-                    else -> result
-                }
+                val skipped = testInfo.result == "SKIPPED"
                 return TestPlanResult(
                     conformanceTestId = testId,
                     conformanceStatus = testInfo.status,
-                    conformanceResult = result,
-                    walletStatus = walletStatus,
+                    conformanceResult = testInfo.result,
+                    walletStatus = observedWalletStatus,
                     skipReason = "Suite skipped this module".takeIf { skipped },
-                    errorMessage = if (!skipped && walletStatus != "PASSED") {
-                        outcomeFailure ?: "Test finished: $result"
-                    } else null
+                    errorMessage = if (skipped) null else
+                        VciWalletModuleApplicability.walletOutcomeFailure(module.testModule, observedWalletStatus),
                 )
             }
 
@@ -358,12 +372,12 @@ class VciWalletTestPlanRunner(
     private fun printHeader() {
         println()
         println("═".repeat(80))
-        println(" VCI Wallet Test Plan: ${testPlan.description}")
+        println(" VCI Wallet Test Plan: ${testPlan.planName.consoleId()}")
         println("═".repeat(80))
-        println("  Format: ${testPlan.credentialFormat}")
-        println("  Grant: ${testPlan.grantType}")
-        println("  Sender: ${testPlan.senderConstraint}")
-        println("  Client Auth: ${testPlan.clientAuthType}")
+        println("  Format: ${testPlan.credentialFormat.consoleProfileValue()}")
+        println("  Grant: ${testPlan.grantType.consoleProfileValue()}")
+        println("  Sender: ${testPlan.senderConstraint.consoleProfileValue()}")
+        println("  Client Auth: ${testPlan.clientAuthType.consoleProfileValue()}")
         println()
     }
 
@@ -373,83 +387,128 @@ class VciWalletTestPlanRunner(
         println(" Results")
         println("═".repeat(80))
 
-        val passed = results.count { it.conformanceResult == "PASSED" }
-        val failed = results.count { it.conformanceResult == "FAILED" }
+        val full = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
+        val passed = results.count { it.skipReason == null && it.isAccepted() }
+        val failed = results.count { !it.isAccepted() && it.blockerReason == null && it.conformanceResult !in setOf("ERROR", "TIMEOUT") }
         val errors = results.count { it.conformanceResult == "ERROR" }
         val timeouts = results.count { it.conformanceResult == "TIMEOUT" }
 
         println("  Total: ${results.size}")
         println("  Passed: $passed")
+        if (full) println("  Blocked: ${results.count { it.blockerReason != null }}")
         if (failed > 0) println("  Failed: $failed")
         if (errors > 0) println("  Errors: $errors")
         if (timeouts > 0) println("  Timeouts: $timeouts")
         println()
 
         results.forEachIndexed { i, result ->
-            val icon = when (result.conformanceResult) {
-                "PASSED" -> "✓"
-                "FAILED" -> "✗"
-                "ERROR" -> "!"
-                "TIMEOUT" -> "⏱"
-                else -> "?"
+            val icon = when {
+                result.conformanceResult == "ERROR" -> "!"
+                result.conformanceResult == "TIMEOUT" -> "⏱"
+                !result.isAccepted() -> "✗"
+                result.skipReason != null -> "-"
+                else -> "✓"
             }
-            println("  [$i] $icon ${result.conformanceTestId}: ${result.conformanceResult}")
-            result.errorMessage?.let { println("       $it") }
+            println("  [$i] $icon ${result.conformanceTestId.consoleId()}: ${result.conformanceResult.consoleOutcome()} " +
+                "expected=${result.expectedWalletStatus.consoleOutcome()} observed=${result.walletStatus.consoleOutcome()}")
         }
 
         println("═".repeat(80))
     }
 
-    /**
-     * Hand the suite's credential offer to the wallet.
-     *
-     * The suite publishes the offer as an `openid-credential-offer://` deep link for a human to open;
-     * nothing happens until someone does, which is why an automated run otherwise just times out.
-     * Forwarding the offer parameter to the adapter is what a user tapping that link would achieve.
-     */
-    private suspend fun deliverCredentialOfferToWallet(testId: String, batch: Boolean): HttpResponse {
-        // Poll for the offer URL rather than for a status: the authorization-code grant parks the test
-        // in WAITING, but the pre-authorized code grant does not, so waiting on WAITING would time out
-        // for a perfectly healthy pre-auth run.
-        // A plain loop rather than repeat {}: `return@repeat` continues with the next iteration
-        // instead of leaving the loop, so the previous version always polled the full budget and
-        // could overwrite an offer it had already found with a later empty read.
-        var offerUrl: String? = null
-        var attempt = 0
-        while (offerUrl == null && attempt < OFFER_POLL_ATTEMPTS) {
-            offerUrl = conformance.getTestRun(testId).getBrowserUrls().firstOrNull()
-            if (offerUrl == null) delay(POLL_INTERVAL_MILLISECONDS)
-            attempt++
+    private fun TestRunInfo.requireNonTerminal(testId: String) {
+        if (status in ConformanceInterface.TERMINAL_STATUSES) {
+            throw SuiteReachedTerminalBeforeReady(testId, status, result)
         }
-        val resolvedOfferUrl = offerUrl
-            ?: error("Conformance suite published no credential offer URL to hand to the wallet")
+    }
 
-        // Parsed by hand rather than with Url(): the deep link uses a custom scheme.
-        val parameters = parseQueryString(resolvedOfferUrl.substringAfter('?', ""))
-        val (parameterName, parameterValue) = OFFER_PARAMETER_NAMES
-            .firstNotNullOfOrNull { name -> parameters[name]?.let { name to it } }
-            ?: error("Credential offer URL carries none of $OFFER_PARAMETER_NAMES: $resolvedOfferUrl")
+    private fun isDeferred(module: Module): Boolean =
+        (module.variant["vci_credential_issuance_mode"]?.jsonPrimitive?.content
+            ?: testPlan.variant["vci_credential_issuance_mode"]) == "deferred"
 
-        // POSTed with the wallet's own client: POST /credential-offer is the adapter's programmatic
-        // entry point (GET renders a page for a human), and the conformance client pins its host and
-        // protocol to the suite via defaultRequest, so it cannot address the adapter at all.
-        println("   Delivering $parameterName to the wallet adapter")
-        val response = walletHttpClient.post("$walletAdapterUrl/credential-offer") {
-            parameter(parameterName, parameterValue)
-            parameter("grant_type", testPlan.grantType)
-            parameter("batch", batch)
+    private sealed interface Initiation {
+        class Wallet(val issuer: String) : Initiation
+        class Issuer(val url: String, val parameter: String, val value: String) : Initiation
+    }
+
+    private suspend fun awaitInitiation(testId: String, sdkSession: Boolean, history: FullPlanAttempts?): Initiation {
+        val walletInitiated = when (testPlan.authFlowVariant) {
+            "wallet_initiated" -> {
+                check(testPlan.grantType == "authorization_code") { "Wallet initiation requires authorization code" }
+                true
+            }
+            "issuer_initiated" -> false
+            else -> error("Unsupported VCI initiation")
         }
-        val body = response.bodyAsText()
-        // Printed untruncated on purpose: the adapter relays the wallet's own error body verbatim,
-        // and that body is the only place a wallet-side failure reason ever appears.
-        println("   Adapter response: ${response.status} $body")
-        return response
+
+        repeat(OFFER_POLL_ATTEMPTS) {
+            // Ordinary pre-authorized issuance can publish an offer without entering WAITING.
+            val info = if (sdkSession || history != null) conformance.getTestRunInfo(testId) else null
+            if (history != null) info?.requireNonTerminal(testId)
+            if (!sdkSession || info?.status == "WAITING") {
+                conformance.getTestRun(testId).initiation(walletInitiated, sdkSession)?.let { return it }
+            }
+            delay(POLL_INTERVAL_MILLISECONDS)
+        }
+        error("Suite did not expose the selected VCI initiation")
+    }
+
+    // Read issuer and browser state together. The issuer alone never starts an
+    // issuer-initiated FAPI case, even one expected to stop during discovery.
+    private fun TestRunResult.initiation(walletInitiated: Boolean, sdkSession: Boolean): Initiation? {
+        val issuer = (exposed["credential_issuer"] as? JsonPrimitive)
+            ?.takeIf { it.isString && it.content.isNotBlank() }?.content
+        check(browser.browserApiRequests.isEmpty()) { "Unexpected VCI browser API request" }
+        if (walletInitiated) {
+            check(browser.urls.isEmpty() && browser.urlsWithMethod.isEmpty()) {
+                "Unexpected credential offer for wallet initiation"
+            }
+            return issuer?.let { Initiation.Wallet(it) }
+        }
+
+        if (browser.urls.isEmpty()) return null
+        check(browser.urls.size == 1) { "Expected exactly one credential offer URL" }
+        val url = getBrowserUrls().singleOrNull() ?: error("Invalid credential offer URL")
+        // 5.3.4 mirrors the same URL with the HTTP method in this second list.
+        if (browser.urlsWithMethod.isNotEmpty()) {
+            val mirror = browser.urlsWithMethod.singleOrNull() as? JsonObject
+            check(mirror?.get("url") == JsonPrimitive(url) && mirror["method"] == JsonPrimitive("GET")) {
+                "Conflicting credential offer URLs"
+            }
+        }
+        return checkedOffer(url).takeIf { !sdkSession || issuer != null }
+    }
+
+    private fun checkedOffer(url: String): Initiation.Issuer {
+        val expected = when (testPlan.credentialOfferVariant) {
+            "by_value" -> "credential_offer"
+            "by_reference" -> "credential_offer_uri"
+            else -> error("Unsupported VCI offer delivery")
+        }
+        // Count even valueless keys before Ktor normalizes the query. Preserve the
+        // original decoded offer for REST and the entire link for the retained SDK.
+        try {
+            val query = URI(url).rawQuery ?: error("Missing offer query")
+            val names = query.split('&').map { it.substringBefore('=').decodeURLQueryComponent() }
+                .filter { it == "credential_offer" || it == "credential_offer_uri" }
+            check(names.singleOrNull() == expected)
+            val value = Url(url).parameters.getAll(expected)?.singleOrNull()
+            check(!value.isNullOrBlank())
+            val parsed = CredentialOfferParser.parseFromQueryParams(url)
+            if (expected == "credential_offer") {
+                check(parsed.credentialOffer != null)
+            } else {
+                val reference = URI(value)
+                check(parsed.credentialOfferUri == value && reference.host != null &&
+                    reference.scheme?.lowercase() in setOf("https", "http"))
+            }
+            return Initiation.Issuer(url, expected, value)
+        } catch (_: Exception) {
+            error("Expected exactly one valid $expected parameter")
+        }
     }
 
     private companion object {
-        /** Offer delivery is either by value or by reference, per OpenID4VCI 1.0. */
-        val OFFER_PARAMETER_NAMES = listOf("credential_offer", "credential_offer_uri")
-
         /** ~15s of polling for the suite to publish its credential offer URL. */
         const val OFFER_POLL_ATTEMPTS = 30
 

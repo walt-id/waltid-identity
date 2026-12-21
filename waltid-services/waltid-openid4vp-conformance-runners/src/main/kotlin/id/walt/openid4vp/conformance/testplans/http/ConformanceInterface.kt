@@ -1,20 +1,24 @@
 package id.walt.openid4vp.conformance.testplans.http
 
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.report.FullPlanEvidence
+import id.walt.openid4vp.conformance.report.TerminalLog
 import id.walt.openid4vp.conformance.testplans.httpdata.*
+import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner.Companion.baseUrlBuilderSetup
-import id.walt.openid4vp.conformance.utils.JsonUtils.fromJson
 import id.walt.openid4vp.conformance.utils.JsonUtils.lenientJson
+import id.walt.openid4vp.conformance.testplans.consoleId
+import id.walt.openid4vp.conformance.testplans.consoleOutcome
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -49,6 +53,12 @@ class ConformanceInterface(
     val conformancePort: Int,
     client: HttpClient? = null,
 ) : AutoCloseable {
+
+    private var haipPlan: FullPlanEvidence.HaipPlan? = null
+    // The response and gateway checks consume the same log as the evidence writer. Only the
+    // current attempt needs the decoded entries, and only its summary belongs in the report.
+    private var terminalEntries: Pair<String, List<TestLogEntry>>? = null
+    private var issuerPlanId: String? = null
 
     companion object {
         /**
@@ -91,9 +101,6 @@ class ConformanceInterface(
             // Tolerate response fields added by newer conformance-suite releases
             json(lenientJson)
         }
-        install(Logging) {
-            level = LogLevel.INFO
-        }
         install(HttpTimeout) {
             requestTimeoutMillis = 60_000
             connectTimeoutMillis = 30_000
@@ -117,7 +124,7 @@ class ConformanceInterface(
      */
     suspend fun getAvailableTestModules(): Map<String, AvailableTestModule> =
         conformanceHttp.get("/api/runner/available")
-            .body<List<AvailableTestModule>>()
+            .conformanceBody<List<AvailableTestModule>>("Read available test modules")
             .mapNotNull { module -> module.testName?.let { it to module } }
             .toMap()
 
@@ -141,26 +148,44 @@ class ConformanceInterface(
     suspend fun createTestPlan(
         createTestPlanUrl: Url,
         testPlanCreationConfiguration: JsonObject,
-        evidenceRoot: String = id.walt.openid4vp.conformance.report.ConformanceReportWriter.DEFAULT_REPORT_ROOT,
+        evidenceRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
+    ): CreateTestPlanResponse = createTestPlan(createTestPlanUrl, testPlanCreationConfiguration, evidenceRoot,
+        ConformanceExecutionMode.current)
+
+    internal suspend fun createTestPlan(
+        createTestPlanUrl: Url,
+        testPlanCreationConfiguration: JsonObject,
+        evidenceRoot: String,
+        mode: ConformanceExecutionMode,
     ): CreateTestPlanResponse {
-        val fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
-        val server = if (fullPlan) conformanceHttp.get("/api/server").body<JsonObject>().also {
-            FullPlanEvidence.requirePinnedSuite(it)
-        } else null
+        haipPlan = null
+        terminalEntries = null
+        issuerPlanId = null
+        val fullPlan = mode == ConformanceExecutionMode.FULL_PLAN
+        val server = if (fullPlan) conformanceObject(
+            "Check suite version",
+            request = { conformanceHttp.get("/api/server") { expectSuccess = false } },
+            validate = FullPlanEvidence::requirePinnedSuite,
+        ) else null
         val configuration = testPlanCreationConfiguration.withCiOrigin(System.getenv())
-        if (!fullPlan) println("POST body: $configuration")
-        val response = conformanceHttp.post(createTestPlanUrl) {
-            contentType(ContentType.Application.Json)
-            setBody(configuration)
-        }.bodyAsText().also { println(it) }
-
-        // Check if response is an error
-        if (response.contains("\"error\"")) {
-            throw IllegalStateException("Conformance suite error: $response")
-        }
-
-        return response.fromJson<CreateTestPlanResponse>().also { plan ->
-            if (server != null) FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration, evidenceRoot)
+        val requestedPlan = createTestPlanUrl.parameters["planName"].orEmpty()
+        val issuer = requestedPlan.startsWith("oid4vci-1_0-issuer-")
+        return conformanceObject<CreateTestPlanResponse>(
+            "Create test plan",
+            issuerCreation = IssuerCreation.PLAN.takeIf { issuer },
+            request = {
+                conformanceHttp.post(createTestPlanUrl) {
+                    expectSuccess = false
+                    contentType(ContentType.Application.Json)
+                    setBody(configuration)
+                }
+            },
+        ) { plan ->
+            if (server != null) {
+                haipPlan = FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration,
+                    reportRoot = evidenceRoot, requestedPlan = requestedPlan)
+            }
+            if (issuer) issuerPlanId = plan.id
         }
     }
 
@@ -186,26 +211,29 @@ class ConformanceInterface(
      * Create a test with configuration URL created with [buildCreateTestUrl] supplied in [createTestUrl]
      */
     suspend fun createTest(createTestUrl: Url): CreateTestResponse {
-        val response = conformanceHttp.post(createTestUrl).bodyAsText().also { println(it) }
-
-        if (response.contains("\"error\"")) {
-            throw IllegalStateException("Conformance suite error: $response")
+        terminalEntries = null
+        val params = createTestUrl.parameters
+        return conformanceObject<CreateTestResponse>(
+            "Create test",
+            issuerCreation = IssuerCreation.TEST.takeIf { issuerPlanId != null && params["plan"] == issuerPlanId },
+            request = { conformanceHttp.post(createTestUrl) { expectSuccess = false } },
+        ) { created ->
+            haipPlan?.created(params["plan"], params["test"], params["variant"], created)
         }
-
-        return response.fromJson<CreateTestResponse>()
     }
 
     /** Get [TestRunResult] for a test referenced by [testId] */
     suspend fun getTestRun(testId: String): TestRunResult =
-        conformanceHttp.getConformanceState("/api/runner/$testId", "Read test runner state").body<TestRunResult>()
+        conformanceHttp.readConformanceState<TestRunResult>("/api/runner/$testId", "Read test runner state")
+            .also { haipPlan?.requireCreated(testId, it.id, it.name) }
 
     /** Mark a front-channel browser URL as visited, matching the conformance-suite UI behavior. */
     suspend fun markBrowserUrlVisited(testId: String, url: String) {
         val response = conformanceHttp.post("/api/runner/browser/$testId/visit") {
             parameter("url", url)
         }
-        check(!(response.status.value !in 200..299)) {
-            "Conformance suite returned ${response.status} while marking browser URL as visited"
+        if (!response.status.isSuccess()) {
+            throw ConformanceOperationException("Mark browser URL visited", "HTTP failure", response.status.value)
         }
     }
 
@@ -227,13 +255,46 @@ class ConformanceInterface(
 
     /** Get [TestRunInfo] for a test referenced by [testId] */
     suspend fun getTestRunInfo(testId: String): TestRunInfo {
-        val response = conformanceHttp.getConformanceState("/api/info/$testId", "Read test status")
-        return response.body<TestRunInfo>()
+        val info = conformanceHttp.readConformanceState<TestRunInfo>("/api/info/$testId", "Read test status")
+        val plan = haipPlan ?: return info
+        if (plan.observed(testId, info)) {
+            val entries = try {
+                readTestLog(testId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A failed read or JSON decoder may include the raw response in its exception.
+                null
+            }
+            val log = TerminalLog.summarize(testId, entries)
+            plan.collected(log)
+            terminalEntries = testId to if (log.error == null) entries.orEmpty() else emptyList()
+        }
+        return info
+    }
+
+    internal suspend fun recordResult(index: Int, result: TestPlanResult): TestPlanResult {
+        val plan = haipPlan ?: return result
+        if (plan.needsTerminalInfo(result.conformanceTestId)) {
+            // A cancellation (e.g. unsupported request) can occur before a terminal poll.
+            try {
+                getTestRunInfo(result.conformanceTestId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // No validated terminal instance. Keep the original blocker or fail closed.
+            }
+        }
+        terminalEntries = null
+        return plan.recordResult(index, result)
     }
 
     /** Get the full test log for a test referenced by [testId] */
     suspend fun getTestLog(testId: String): List<TestLogEntry> =
-        conformanceHttp.getConformanceState("/api/log/$testId", "Read test log").body<List<TestLogEntry>>()
+        terminalEntries?.takeIf { it.first == testId }?.second ?: readTestLog(testId)
+
+    private suspend fun readTestLog(testId: String): List<TestLogEntry> =
+        conformanceHttp.readConformanceState("/api/log/$testId", "Read test log")
 
     /**
      * Fill the image placeholder [placeholder] of test [testId] with [imageDataUri].
@@ -259,23 +320,42 @@ class ConformanceInterface(
      * whether the VP Token was accepted. Supplying the evidence is what lets the test finish (with
      * result `REVIEW`); without it an otherwise perfect run just times out.
      *
-     * The evidence is necessarily synthetic in an automated run - there is no verifier UI to
+     * The evidence is synthetic in ordinary CI - there is no verifier UI to
      * capture. The conformance suite's own CI automation does the same thing: it screenshots the
      * suite-served `verification-evidence` page, which is itself labelled "Automated stand-in for
-     * the verifier's verification-result screenshot". Certification runs still require a human to
-     * upload a real screenshot.
+     * the verifier's verification-result screenshot". Full-plan runs never upload images here.
+     * A persistent request for real evidence blocks the run.
      */
     suspend fun fulfillPendingImagePlaceholders(testId: String): Int {
-        val pending = getTestLog(testId).filter { it.isPendingUpload }
-        if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN && pending.isNotEmpty()) {
-            val observed = getTestRunInfo(testId)
-            throw ConformanceEvidenceRequired(testId, observed.status, observed.result)
+        if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN) {
+            checkPendingImagePlaceholders(testId)
+            return 0
         }
+        val pending = getTestLog(testId).filter { it.isPendingUpload }
         return pending.onEach { entry ->
-                println("Filling image placeholder '${entry.upload}' for ${entry.src} (${entry.requirements.joinToString()})")
+                println("Filling image placeholder for test ${testId.consoleId()}")
                 uploadImagePlaceholder(testId, entry.upload!!, AUTOMATED_EVIDENCE_IMAGE)
             }
             .size
+    }
+
+    private suspend fun checkPendingImagePlaceholders(testId: String): TestRunInfo? {
+        val pending = getTestLog(testId).filter { it.isPendingUpload }.map { it.upload }.toSet()
+        if (pending.isEmpty()) return null
+
+        // A wallet error can complete the test while a screenshot is still offered as an
+        // alternative. Give the suite one polling interval to process that response.
+        delay(1.seconds)
+        val observed = getTestRunInfo(testId)
+        if (observed.status != "WAITING") return observed
+
+        // Only the same outstanding prompt can block. Completion can race the log read too.
+        val stillPending = getTestLog(testId).any { it.isPendingUpload && it.upload in pending }
+        val latest = getTestRunInfo(testId)
+        if (stillPending && latest.status == "WAITING") {
+            throw ConformanceEvidenceRequired(testId, latest.status, latest.result)
+        }
+        return latest
     }
 
     /**
@@ -295,7 +375,7 @@ class ConformanceInterface(
     suspend fun cancelTest(testId: String) {
         val response = conformanceHttp.delete("/api/runner/$testId")
         if (!response.status.isSuccess() && response.status != HttpStatusCode.NotFound) {
-            println("Could not cancel test $testId: HTTP ${response.status.value}")
+            println("Could not cancel test ${testId.consoleId()}: HTTP ${response.status.value}")
         }
     }
 
@@ -304,8 +384,8 @@ class ConformanceInterface(
      * - [shouldBeWaiting] = true: wait until test is in "waiting" state
      * - [shouldBeWaiting] = false: wait until test reaches FINISHED or INTERRUPTED
      *
-     * With [fulfillImagePlaceholders] set, any outstanding screenshot placeholder is filled while
-     * waiting - otherwise a module that ends in manual review would never leave "waiting".
+     * With [fulfillImagePlaceholders] set, CI fills outstanding placeholders while full-plan
+     * runs check whether the suite still requires real evidence.
      * See [fulfillPendingImagePlaceholders].
      */
     suspend fun waitForTestStatus(
@@ -313,6 +393,14 @@ class ConformanceInterface(
         shouldBeWaiting: Boolean,
         fulfillImagePlaceholders: Boolean = false,
         maxAttempts: Int = DEFAULT_WAIT_ATTEMPTS,
+    ) = waitForTestStatus(testId, shouldBeWaiting, fulfillImagePlaceholders, maxAttempts, ConformanceExecutionMode.current)
+
+    internal suspend fun waitForTestStatus(
+        testId: String,
+        shouldBeWaiting: Boolean,
+        fulfillImagePlaceholders: Boolean,
+        maxAttempts: Int,
+        mode: ConformanceExecutionMode,
     ) {
         var counter = 0
         // Give conformance suite time to initialize the test
@@ -322,7 +410,7 @@ class ConformanceInterface(
             counter++
 
             val testRunInfo = getTestRunInfo(testId)
-            println("Current conformance test status: ${testRunInfo.status}")
+            println("Current conformance test status: ${testRunInfo.status.consoleOutcome()}")
 
 
             if (shouldBeWaiting) {
@@ -341,12 +429,18 @@ class ConformanceInterface(
                     break
                 }
                 if (fulfillImagePlaceholders && testRunInfo.status == "WAITING") {
-                    fulfillPendingImagePlaceholders(testId)
+                    if (mode == ConformanceExecutionMode.FULL_PLAN) {
+                        if (checkPendingImagePlaceholders(testId)?.status in TERMINAL_STATUSES) break
+                    } else {
+                        fulfillPendingImagePlaceholders(testId)
+                    }
                 }
             }
 
 
             if (counter > maxAttempts) {
+                val latest = getTestRunInfo(testId)
+                if (!shouldBeWaiting && latest.status in TERMINAL_STATUSES) break
                 // Name the transition that did not happen. Reporting "not ready for presentation" for
                 // both directions blamed the wrong half of the flow for every module that had already
                 // been presented to and was only waiting for the suite to reach a verdict.
@@ -357,7 +451,7 @@ class ConformanceInterface(
                 }
                 throw IllegalStateException(
                     "Waited for ${counter - 1} tries, but test $testId did not $awaited " +
-                            "(last status: ${getTestRunInfo(testId).status})"
+                            "(last status: ${latest.status})"
                 )
             }
 

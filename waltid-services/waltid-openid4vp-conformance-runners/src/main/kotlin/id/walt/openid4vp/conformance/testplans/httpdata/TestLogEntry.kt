@@ -23,6 +23,9 @@ data class TestLogEntry(
     val upload: String? = null,
     /** The uploaded image, once a placeholder has been filled. */
     val img: String? = null,
+    /** The suite retires unused prompts when a protocol response completes the test. */
+    @SerialName("image_no_longer_required")
+    val imageNoLongerRequired: Boolean = false,
     /**
      * Value the suite compared, when this entry is a check.
      *
@@ -43,9 +46,18 @@ data class TestLogEntry(
     @SerialName("vp_token")
     val vpToken: JsonElement? = null,
     val error: JsonElement? = null,
-    // DecryptResponse records the decrypted authorization response under claims.
+    /** ExtractVP1FinalBrowserApiResponse captures the received DigitalCredential envelope. */
+    @SerialName("api_result")
+    val apiResult: JsonElement? = null,
+    // DecryptResponse records the compact JWE under value and its decrypted payload under claims.
+    val value: JsonElement? = null,
     val claims: JsonElement? = null,
+    /** The owning suite test, distinct from the log entry's own _id. */
+    val testId: String? = null,
+    /** Suite verdict recorded by AbstractTestModule on its FINISHED entry. */
+    @SerialName("testmodule_result")
+    val testModuleResult: String? = null,
 ) {
     /** An image placeholder that is still waiting to be filled. */
-    val isPendingUpload: Boolean get() = upload != null && img == null
+    val isPendingUpload: Boolean get() = upload != null && img == null && !imageNoLongerRequired
 }

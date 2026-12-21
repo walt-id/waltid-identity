@@ -2,6 +2,7 @@ package id.walt.openid4vp.conformance.report
 
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
+import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -14,11 +15,13 @@ import java.nio.file.Path
  */
 object ConformanceReportWriter {
     val DEFAULT_REPORT_ROOT: String
-        get() = if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN) {
-            "build/reports/openid-conformance-full-plan"
-        } else {
-            "build/reports/openid-conformance"
-        }
+        get() = defaultReportRoot(ConformanceExecutionMode.current)
+
+    internal fun defaultReportRoot(mode: ConformanceExecutionMode): String = when (mode) {
+        ConformanceExecutionMode.FULL_PLAN ->
+            System.getProperty("conformance.fullPlan.reportRoot", "build/reports/openid-conformance-full-plan")
+        ConformanceExecutionMode.CI -> "build/reports/openid-conformance"
+    }
 
     private val json = Json { prettyPrint = true }
 
@@ -45,6 +48,8 @@ object ConformanceReportWriter {
         /** Product outcome, independent of the suite's screenshot/review state. */
         val verifierStatus: String? = null,
         val walletStatus: String? = null,
+        val expectedWalletStatus: String? = null,
+        val confirmedVerifierRejection: String? = null,
     )
 
     fun reportDir(role: Role, reportRoot: String = DEFAULT_REPORT_ROOT): Path =
@@ -146,8 +151,8 @@ object ConformanceReportWriter {
         reportRoot: String = DEFAULT_REPORT_ROOT,
         expectRejection: Boolean = false,
         producer: String? = null,
+        mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
     ) {
-        val mode = ConformanceExecutionMode.current
         val entries = results.map { result ->
             val accepted = result.isAccepted(expectRejection, mode)
             val walletMismatch = result.expectedWalletStatus?.takeIf { it != result.walletStatus }?.let { expected ->
@@ -169,23 +174,25 @@ object ConformanceReportWriter {
                     result.conformanceResult == "ERROR" || result.walletStatus == "ERROR" -> "error"
                     else -> "failed"
                 },
-                suiteResult = result.conformanceResult,
-                suiteStatus = result.conformanceStatus ?: if (role == Role.VP_WALLET) null
+                suiteResult = result.suiteResult,
+                suiteStatus = result.conformanceStatus ?: if (role == Role.VP_WALLET || role == Role.VCI_WALLET) null
                     else result.walletStatus ?: result.verifierStatus?.name,
                 testId = result.conformanceTestId.takeIf { it != "N/A" },
                 logUrl = logUrl(conformanceHost, conformancePort, result.conformanceTestId),
-                error = result.blockerReason ?: result.skipReason ?:
+                error = result.blockerMessage ?: result.skipReason ?:
                     (result.errorMessage ?: walletMismatch ?: result.message).takeUnless { accepted },
                 accepted = accepted,
                 executionMode = mode.value.takeIf { mode == ConformanceExecutionMode.FULL_PLAN },
                 verifierStatus = result.verifierStatus?.name,
                 walletStatus = result.walletStatus,
+                expectedWalletStatus = result.expectedWalletStatus,
+                confirmedVerifierRejection = result.confirmedVerifierRejection,
             )
         }
         val reported = if (mode == ConformanceExecutionMode.FULL_PLAN && entries.isEmpty()) {
             listOf(Entry("conformance-plan", "unavailable", error = "Suite returned no module results", executionMode = mode.value))
         } else entries
-        write(role, reported, reportRoot, producer = producer)
+        write(role, reported, reportRoot, producer = producer, mode = mode)
     }
 
     fun failIfNeeded(role: Role, entries: List<Entry>) {
@@ -239,15 +246,23 @@ object ConformanceReportWriter {
         appendLine("<details>")
         appendLine("<summary>${role.title} results</summary>")
         appendLine()
-        appendLine("| Test | Status | Suite | Log | Error |")
-        appendLine("|------|--------|-------|-----|-------|")
+        val showWallet = role == Role.VCI_WALLET && mode == ConformanceExecutionMode.FULL_PLAN
+        val walletHeaders = if (showWallet) " Expected wallet action | Observed wallet action |" else ""
+        val walletRule = if (showWallet) "------------------------|------------------------|" else ""
+        appendLine("| Test | Status | Suite |$walletHeaders Log | Error |")
+        appendLine("|------|--------|-------|$walletRule-----|-------|")
         entries.forEach { entry ->
             val display = ConformanceReportFormat.displayName(entry.name)
             val test = listOfNotNull(display.title, display.variant).joinToString(" · ")
             val log = entry.logUrl?.let { "[log]($it)" } ?: ""
+            val suite = if (showWallet) listOfNotNull(entry.suiteStatus, entry.suiteResult).joinToString(" / ")
+                else entry.suiteResult ?: entry.suiteStatus ?: ""
+            val actions = if (showWallet) {
+                " ${entry.expectedWalletStatus.orEmpty().sanitizeMarkdownCell()} | ${entry.walletStatus.orEmpty().sanitizeMarkdownCell()} |"
+            } else ""
             appendLine(
                 "| `${test.sanitizeMarkdownCell()}` | `${entry.status}` | " +
-                    "${entry.suiteResult ?: entry.suiteStatus ?: ""} | $log | " +
+                    "${suite.sanitizeMarkdownCell()} |$actions $log | " +
                     "${entry.error?.sanitizeMarkdownCell() ?: ""} |"
             )
         }
@@ -268,20 +283,25 @@ fun TestPlanResult.isAccepted(
     mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
 ): Boolean {
     if (blockerReason != null) return false
+    // CI can skip a module for applicability or a suite SKIPPED verdict. Neither is a full-plan pass.
+    if (skipReason != null) {
+        if (mode == ConformanceExecutionMode.FULL_PLAN) return false
+        if (expectedWalletStatus == null) return true
+        val localSkip = conformanceStatus == null && conformanceTestId == "N/A"
+        return (localSkip || conformanceStatus == "FINISHED") && conformanceResult == "SKIPPED" && errorMessage == null
+    }
     if (expectedWalletStatus != null) {
-        val suitePassed = conformanceResult == "PASSED" ||
-            (mode == ConformanceExecutionMode.CI && conformanceResult in setOf("WARNING", "REVIEW"))
-        return conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
-            errorMessage == null && conformanceStatus == "FINISHED" && suitePassed && walletStatus == expectedWalletStatus
+        return passed && (mode == ConformanceExecutionMode.CI || conformanceResult == "PASSED")
     }
     if (mode == ConformanceExecutionMode.FULL_PLAN) {
-        if (skipReason != null) return skipReason.startsWith("Not applicable to this variant:")
+        if (expected != null) {
+            if (verifierStatus != expected.verifier.fullPlanStatus) return false
+            if ((verifierStatus == VerificationSessionStatus.FAILED) != (confirmedVerifierRejection != null)) return false
+        }
         return conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
             errorMessage == null && conformanceStatus == "FINISHED" && conformanceResult == "PASSED" &&
             isAccepted(expectRejection, ConformanceExecutionMode.CI)
     }
-    // A module that was never run cannot have failed; see TestPlanResult.skipReason.
-    if (skipReason != null) return true
     if (expectRejection) {
         return walletStatus == "REJECTED" || conformanceResult == "PASSED"
     }

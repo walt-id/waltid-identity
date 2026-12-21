@@ -8,6 +8,11 @@ import kotlin.io.encoding.Base64
 
 const val JWK_ALGORITHM_METADATA_KEY = "jwk.alg"
 
+/**
+ * Builds a software key record with local [id] and [metadata]. The requested [usages] must be nonempty
+ * and compatible with the JWK and its private material. Invalid or inconsistent material is rejected.
+ * The caller still owns persistence.
+ */
 fun EncodedKey.Jwk.toStoredSoftwareKey(
     id: KeyId,
     usages: Set<KeyUsage>,
@@ -53,6 +58,10 @@ internal fun KeySpec.requireCompatibleJwkAlgorithm(algorithm: String?) {
     }
 }
 
+/**
+ * Reads the supported key type and parameters from this JWK. Malformed or unsupported inputs can throw.
+ * Check allowed operations and possession separately.
+ */
 fun EncodedKey.Jwk.inferKeySpec(): KeySpec = parseJwk().inferKeySpec()
 
 internal fun EncodedKey.Jwk.requirePublicJwk(expectedSpec: KeySpec) {

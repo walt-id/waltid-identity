@@ -74,8 +74,9 @@ class ConformanceReportWriterTest {
                 listOf(skippedBatch, TestPlanResult(conformanceTestId = "single-test", conformanceStatus = "FINISHED",
                     conformanceResult = "PASSED")), mode = ConformanceExecutionMode.FULL_PLAN)
         }
-        assertTrue(skippedBatch.copy(skipReason = "Not applicable to this variant: excluded by module axes")
+        assertFalse(skippedBatch.copy(skipReason = "Not applicable to this variant: excluded by module axes")
             .isAccepted(mode = ConformanceExecutionMode.FULL_PLAN))
+        assertTrue(skippedBatch.isAccepted(mode = ConformanceExecutionMode.CI))
     }
 
 
@@ -154,7 +155,9 @@ class ConformanceReportWriterTest {
         val server = buildJsonObject { put("version", "5.3.4"); put("revision", "23353b3") }
         val modules = listOf("first-module", "second-module").map { CreateTestPlanResponse.Module(it) }
         val plan = CreateTestPlanResponse("plan-id", "haip-plan", modules)
-        FullPlanEvidence.write(server, plan, null, buildJsonObject { put("private_key", "never-export-this") }, root.toString())
+        assertFailsWith<IllegalStateException> {
+            FullPlanEvidence.write(server, plan, null, buildJsonObject { put("private_key", "never-export-this") }, root.toString())
+        }
         val inventory = Files.readString(root.resolve("plans/plan-id.json"))
         assertTrue(inventory.contains("full-plan"))
         assertTrue(inventory.contains(FullPlanEvidence.SUITE_REVISION))
@@ -187,7 +190,7 @@ class ConformanceReportWriterTest {
             pass.copy(skipReason = "Suite skipped this module"),
         )) assertFalse(result.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN), result.toString())
         assertTrue(pass.copy(conformanceResult = "REVIEW").isAccepted(mode = ConformanceExecutionMode.CI))
-        assertTrue(pass.copy(skipReason = "Not applicable to this variant: no request_method value applies")
+        assertFalse(pass.copy(skipReason = "Not applicable to this variant: no request_method value applies")
             .isAccepted(mode = ConformanceExecutionMode.FULL_PLAN))
     }
 

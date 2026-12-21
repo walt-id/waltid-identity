@@ -13,6 +13,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.io.IOException
 
+internal suspend inline fun <reified T> HttpClient.readConformanceState(path: String, operation: String): T =
+    getConformanceState(path, operation).conformanceBody(operation)
+
 /** Only for reading suite state: even GET credential-offer delivery has side effects. */
 internal suspend fun HttpClient.getConformanceState(path: String, operation: String): HttpResponse {
     for (attempt in 1..3) {
@@ -39,12 +42,12 @@ internal suspend fun HttpClient.getConformanceState(path: String, operation: Str
 }
 
 /** The message contains only runner-controlled labels and numeric HTTP status codes. */
-internal class ConformanceStateRequestException(operation: String, reason: String, cause: Throwable? = null) :
+internal class ConformanceStateRequestException(val operation: String, val reason: String, cause: Throwable? = null) :
     IllegalStateException("$operation: $reason", cause)
 
 /** Never publish exception messages, response bodies, or URLs containing test credentials. */
 internal fun Throwable.safeConformanceFailure(): String = when (this) {
-    is ConformanceStateRequestException -> message!!
+    is ConformanceStateRequestException, is ConformanceOperationException -> message!!
     is ResponseException -> "${this::class.simpleName}: HTTP ${response.status.value}"
     else -> this::class.simpleName ?: "Unknown failure"
 }

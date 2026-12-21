@@ -1,4 +1,5 @@
 import io.ktor.plugin.features.*
+import java.nio.file.Files
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 
@@ -81,6 +82,7 @@ dependencies {
     testImplementation(identityLibs.kotlinx.coroutines.test)
     testImplementation(identityLibs.ktor.client.mock)
     testImplementation(identityLibs.bouncycastle.pkix)
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     implementation(project(":waltid-libraries:protocols:waltid-openid4vp-wallet"))
     implementation(project(":waltid-libraries:credentials:waltid-holder-policies"))
 
@@ -106,6 +108,11 @@ dependencies {
     api(project(":waltid-libraries:protocols:waltid-openid4vci"))
     api(project(":waltid-libraries:protocols:waltid-openid4vp-verifier-openapi"))
     implementation(project(":waltid-libraries:web:waltid-ktor-notifications"))
+}
+
+// Reuse the verifier's ephemeral mDL issuer and loopback status-list fixtures.
+sourceSets.test {
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
 }
 
 application {
@@ -374,8 +381,23 @@ apply(from = fixture.file("sources.gradle.kts"))
 val demoKeyAttestationSources = extra["demoKeyAttestationSources"]
 kotlin.sourceSets.named("main") { kotlin.srcDirs(demoKeyAttestationSources) }
 
-// Local gap runs have separate task outputs so one role cannot overwrite another role's JUnit evidence.
+// Share only this invocation's directory and source revisions with the finalizer. A build
+// service is fresh even when Gradle reuses the configuration cache.
+abstract class FullPlanRun : BuildService<BuildServiceParameters.None> {
+    var manifestArgs: List<String> = emptyList()
+}
+
 fun registerHaipFullPlanTask(taskName: String, testFilter: String, role: String) {
+    val isolated = role in setOf("verifier", "VP wallet", "VCI wallet")
+    val run = gradle.sharedServices.registerIfAbsent("fullPlanRun-$taskName", FullPlanRun::class) {}
+    val manifest = if (isolated) tasks.register<JavaExec>("${taskName}Manifest") {
+        usesService(run)
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass.set("id.walt.openid4vp.conformance.report.FullPlanRunManifestKt")
+        onlyIf { run.get().manifestArgs.isNotEmpty() }
+        doFirst { args(run.get().manifestArgs) }
+    } else null
+
     tasks.register<Test>(taskName) {
         group = "verification"
         description = "Run the complete OSS HAIP $role plans against the pinned local suite."
@@ -392,10 +414,34 @@ fun registerHaipFullPlanTask(taskName: String, testFilter: String, role: String)
             "VCI issuer" -> "vci-issuer"
             else -> error("Unknown full-plan role: $role")
         }
-        val roleReport = layout.buildDirectory.dir("reports/openid-conformance-full-plan/$roleDirectory")
-        doFirst {
-            val stale = roleReport.get().asFile
-            check(!stale.exists() || stale.deleteRecursively()) { "Could not clear stale full-plan role report" }
+        if (manifest != null) {
+            val reportBase = layout.buildDirectory.dir("reports/openid-conformance-full-plan")
+            val sources = listOf(projectDir, rootDir).map { checkout ->
+                val revision = providers.exec {
+                    workingDir(checkout)
+                    commandLine("git", "rev-parse", "HEAD")
+                }.standardOutput.asText
+                val changes = providers.exec {
+                    workingDir(checkout)
+                    commandLine("git", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal")
+                }.standardOutput.asText
+                revision.zip(changes) { sha, status ->
+                    val lines = status.lines().filter { it.isNotBlank() }
+                    val tracked = lines.any { !it.startsWith("?? ") }
+                    val untracked = lines.any { it.startsWith("?? ") }
+                    listOf(sha.trim(), tracked.toString(), untracked.toString())
+                }
+            }
+            usesService(run)
+            finalizedBy(manifest)
+            outputs.doNotCacheIf("Live HAIP evidence belongs to a single invocation") { true }
+            doFirst {
+                val base = Files.createDirectories(reportBase.get().asFile.toPath())
+                val directory = Files.createTempDirectory(base, "run-$roleDirectory-")
+                run.get().manifestArgs = listOf(directory.toString(), taskName, roleDirectory) + sources.flatMap { it.get() }
+                systemProperty("conformance.fullPlan.reportRoot", directory.toString())
+                logger.lifecycle("HAIP evidence: $directory")
+            }
         }
         onlyIf("full-plan runs require live conformance") {
             check(!skipLiveConformance) { "Full-plan tasks cannot use skipLiveConformance=true" }

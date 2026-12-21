@@ -80,6 +80,12 @@ object ConformanceConfig {
      */
     const val VCI_WALLET_ADAPTER_PORT = 7007
 
+    /** Only the local session driver and Wallet2 may use this listener. Never publish it to the suite. */
+    const val VCI_WALLET_CONTROL_HOST = "127.0.0.1"
+    const val VCI_WALLET_CONTROL_PORT = 7008
+    const val VCI_WALLET_CONTROL_URL = "http://$VCI_WALLET_CONTROL_HOST:$VCI_WALLET_CONTROL_PORT"
+    const val VCI_WALLET_SESSION_PATH = "/issuance-session"
+
     /**
      * OAuth client identifier the VCI wallet plans register with the suite as `client.client_id`.
      *

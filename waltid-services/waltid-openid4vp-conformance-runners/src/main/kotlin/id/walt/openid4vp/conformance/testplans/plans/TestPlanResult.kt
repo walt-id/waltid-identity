@@ -38,25 +38,39 @@ data class TestPlanResult(
     val expected: ExpectedModuleOutcome? = null,
     /** Harness prerequisite that prevented completion; never a fabricated suite verdict. */
     val blockerReason: String? = null,
-    /** Required wallet action for VP modules. Null for results owned by other runners. */
+    /** Required wallet action, separate from the observed [walletStatus] and suite verdict. */
     val expectedWalletStatus: String? = null,
+    /** The rejection check that matched this verifier session, never its raw reason. */
+    val confirmedVerifierRejection: String? = null,
 ) {
     val passed: Boolean
-        get() = blockerReason == null && (errorMessage == null && expected?.let {
-            it.acceptsConformanceResult(conformanceResult) && it.acceptsVerifierStatus(verifierStatus)
-        } ?: if (walletStatus != null) {
-            // Wallet runners map TLS-only WARNING and screenshot REVIEW to walletStatus PASSED,
-            // matching the verifier's ExpectedModuleOutcome.PASSED_OR_REVIEW so the GitHub
-            // summary Error column stays empty the same way.
-            walletStatus == "PASSED" &&
+        get() = when {
+            blockerReason != null || errorMessage != null -> false
+            expectedWalletStatus != null ->
+                skipReason == null && conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
+                    conformanceStatus == "FINISHED" && conformanceResult in ACCEPTED_SUITE_RESULTS &&
+                    walletStatus == expectedWalletStatus
+            expected != null ->
+                expected.acceptsConformanceResult(conformanceResult) && expected.acceptsVerifierStatus(verifierStatus)
+            // Legacy wallet results already map the product action to PASSED.
+            walletStatus != null -> walletStatus == "PASSED" &&
                 (conformanceResult == null || conformanceResult in ACCEPTED_SUITE_RESULTS)
-        } else {
-            conformanceResult == "PASSED" &&
+            else -> conformanceResult == "PASSED" &&
                 (verifierStatus == null || verifierStatus == Verification2Session.VerificationSessionStatus.SUCCESSFUL)
-        })
+        }
+
+    // Local errors and timeouts with no suite observation are runner diagnostics only.
+    internal val suiteResult: String?
+        get() = conformanceResult.takeUnless { expectedWalletStatus != null && conformanceStatus == null }
+
+    // A missing instance or unavailable evidence must not hide the request that failed.
+    internal val blockerMessage: String?
+        get() = blockerReason?.let { reason ->
+            if (errorMessage == null || errorMessage == reason) reason else "$reason ($errorMessage)"
+        }
 
     val message: String?
-        get() = blockerReason ?: errorMessage ?: when {
+        get() = blockerMessage ?: errorMessage ?: when {
             passed -> null
             expected == null && conformanceResult != "PASSED" -> "Conformance: $conformanceResult"
             expected != null && !expected.acceptsConformanceResult(conformanceResult) ->

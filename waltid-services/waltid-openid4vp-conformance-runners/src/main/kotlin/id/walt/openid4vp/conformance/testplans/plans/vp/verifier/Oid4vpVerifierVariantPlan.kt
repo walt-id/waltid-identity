@@ -118,8 +118,9 @@ class Oid4vpVerifierVariantPlan(
         verificationSessionSetup = CrossDeviceFlowSetup(
             core = GeneralFlowConfig(
                 dcqlQuery = Json.decodeFromString(dcqlQuery),
-                policies = if (executionMode == ConformanceExecutionMode.FULL_PLAN) ConformanceVerifierPolicies.fullPlan()
-                else DefinedVerificationPolicies(),
+                policies = if (executionMode == ConformanceExecutionMode.FULL_PLAN) {
+                    ConformanceVerifierPolicies.fullPlan(variant)
+                } else DefinedVerificationPolicies(),
 
                 signedRequest = variant.signedRequest,
                 encryptedResponse = variant.encryptedResponse,
@@ -192,7 +193,7 @@ class Oid4vpVerifierVariantPlan(
          * output instead of silently defaulting to a pass. Modules the suite does not include for a
          * given variant are simply never looked up.
          */
-        private fun moduleOutcomes(variant: VerifierVariant, mode: ConformanceExecutionMode): Map<String, ExpectedVerifierOutcome> = buildMap {
+        internal fun moduleOutcomes(variant: VerifierVariant, mode: ConformanceExecutionMode): Map<String, ExpectedVerifierOutcome> = buildMap {
             // Positive modules: a valid presentation must be accepted.
             put("oid4vp-1final-verifier-happy-flow", ExpectedVerifierOutcome.ACCEPT)
             put("oid4vp-1final-verifier-minimal-cnf-jwk", ExpectedVerifierOutcome.ACCEPT)
@@ -202,24 +203,25 @@ class Oid4vpVerifierVariantPlan(
 
             // Negative modules: the verifier must reject the presentation.
             if (mode == ConformanceExecutionMode.FULL_PLAN) {
-                put("oid4vp-1final-verifier-present-revoked-credential", ExpectedVerifierOutcome.REJECT)
+                put("oid4vp-1final-verifier-present-credential-without-status", ExpectedVerifierOutcome.ACCEPT)
+                put(RevocationCheck.STATUS_LIST.module, ExpectedVerifierOutcome.REJECT)
             }
             if (variant.isMdoc) {
                 if (mode == ConformanceExecutionMode.FULL_PLAN) {
-                    put("oid4vp-1final-verifier-present-credential-on-identifier-list", ExpectedVerifierOutcome.REJECT)
+                    put(RevocationCheck.IDENTIFIER_LIST.module, ExpectedVerifierOutcome.REJECT)
                 }
-                put("oid4vp-1final-verifier-invalid-session-transcript", ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.SESSION_TRANSCRIPT.module, ExpectedVerifierOutcome.REJECT)
             } else {
                 if (mode == ConformanceExecutionMode.FULL_PLAN) {
-                    put("oid4vp-1final-verifier-wrong-vct", ExpectedVerifierOutcome.REJECT)
+                    put(VerifierRejection.WRONG_VCT.module, ExpectedVerifierOutcome.REJECT)
                 }
-                put("oid4vp-1final-verifier-invalid-kb-jwt-signature", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-credential-signature", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-sd-hash", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-kb-jwt-nonce", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-kb-jwt-aud", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-kb-jwt-iat-in-past", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-kb-jwt-iat-in-future", ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.KB_SIGNATURE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.CREDENTIAL_SIGNATURE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.SD_HASH.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.NONCE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.AUDIENCE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.IAT_PAST.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.IAT_FUTURE.module, ExpectedVerifierOutcome.REJECT)
             }
         }
     }

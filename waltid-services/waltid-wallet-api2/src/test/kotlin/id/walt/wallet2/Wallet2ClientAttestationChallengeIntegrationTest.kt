@@ -254,7 +254,9 @@ class Wallet2ClientAttestationChallengeIntegrationTest {
                             assertEquals(setOf("client_id", "request_uri"), callback.parameters.names())
                             repeat(8) {
                                 if (callback.toString().startsWith("$redirectUri?")) {
-                                    assertEquals(authorization["state"]?.jsonPrimitive?.content, callback.parameters["state"])
+                                    assertEquals(redirectUri, callback.toString().substringBefore('?'))
+                                    assertEquals(authorization["state"]?.jsonPrimitive?.content, callback.parameters.getAll("state")?.single())
+                                    assertEquals(metadata.issuer, callback.parameters.getAll("iss")?.single())
                                     return assertNotNull(callback.parameters["code"]) to
                                         authorization.getValue("codeVerifier").jsonPrimitive.content
                                 }
@@ -370,9 +372,15 @@ class Wallet2ClientAttestationChallengeIntegrationTest {
                                 val exchanges = gateway.exchanges.drop(before)
                                 val par = exchanges.single { it.path.endsWith("/par") }
                                 assertEquals(walletThumbprint.takeUnless { requireDpop }, parseQueryString(par.form)["dpop_jkt"])
-                                val token = exchanges.single { it.path.endsWith("/token") }
-                                assertEquals(proof, token.dpop)
-                                assertEquals(expectedError, token.error)
+                                val tokens = exchanges.filter { it.path.endsWith("/token") }
+                                if (!requireDpop && expectedError != null) {
+                                    // A known PAR binding must reject missing and foreign proofs locally.
+                                    assertTrue(tokens.isEmpty())
+                                } else {
+                                    val token = tokens.single()
+                                    assertEquals(proof, token.dpop)
+                                    assertEquals(expectedError, token.error)
+                                }
                                 assertEquals(if (expectedError == null) HttpStatusCode.OK else HttpStatusCode.BadRequest,
                                     response.status, response.bodyAsText())
                                 if (expectedError == null) assertEquals("DPoP", response.body<JsonObject>()["tokenType"]?.jsonPrimitive?.content)

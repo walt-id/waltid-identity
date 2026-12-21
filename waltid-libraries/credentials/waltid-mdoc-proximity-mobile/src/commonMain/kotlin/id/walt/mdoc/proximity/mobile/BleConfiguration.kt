@@ -55,19 +55,31 @@ public class BleServiceUuid private constructor(private val encoded: ByteString)
 
 /** The mdoc BLE role or role pair advertised in one Device Engagement. */
 public sealed interface BleMdocRoles {
-    /** The holder scans for the reader service and acts as GATT client. */
+    /**
+     * The holder scans for the reader service and acts as GATT client.
+     *
+     * @constructor Supply the reader's transaction service UUID to scan for.
+     */
     public data class CentralClient(
         /** UUID advertised by the reader for this transaction. */
         public val readerServiceUuid: BleServiceUuid,
     ) : BleMdocRoles
 
-    /** The holder advertises the mdoc service and acts as GATT server. */
+    /**
+     * The holder advertises the mdoc service and acts as GATT server.
+     *
+     * @constructor Supply the holder's transaction service UUID to advertise.
+     */
     public data class PeripheralServer(
         /** UUID advertised by the holder for this transaction. */
         public val mdocServiceUuid: BleServiceUuid,
     ) : BleMdocRoles
 
-    /** The holder prepares both roles and keeps the first connection. Static NFC uses a shared carrier UUID. */
+    /**
+     * The holder prepares both roles and keeps the first connection. Static NFC uses a shared carrier UUID.
+     *
+     * @constructor Supply both service UUIDs. Use the shared carrier UUID for static NFC.
+     */
     public data class Dual(
         /** UUID advertised by the reader for the holder's central-client role. */
         public val readerServiceUuid: BleServiceUuid,
@@ -88,13 +100,14 @@ public sealed interface BleBearerPolicy {
 /**
  * Immutable, session-scoped inputs for a BLE proximity transport provider.
  *
- * @property roles role or role pair selected for Device Engagement
- * @property bearerPolicy permitted GATT/L2CAP selection policy
- * @property eDeviceKeyBytes exact tagged EDeviceKeyBytes encoded into Device Engagement
+ * @constructor Pair the session roles with the exact nonempty DeviceEngagement key encoding.
  */
 public data class BleProximityTransportConfiguration(
+    /** Role or pair of roles selected for engagement. */
     public val roles: BleMdocRoles,
+    /** Prefer L2CAP when available by default, with GATT as fallback. */
     public val bearerPolicy: BleBearerPolicy = BleBearerPolicy.PreferL2cap,
+    /** Exact tagged EDeviceKeyBytes from this session's DeviceEngagement. */
     public val eDeviceKeyBytes: ByteString,
 ) {
     init {

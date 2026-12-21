@@ -4,11 +4,7 @@ import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariant
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
-import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.ConformanceVerifierPolicies
 import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome
-import id.walt.policies2.vc.CredentialPolicyResult
-import id.walt.policies2.vc.policies.StatusPolicy
-import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,26 +19,16 @@ import kotlin.test.assertTrue
 class VerifierVariantMatrixTest {
 
     @Test
-    fun `revocation coverage requires actual status evaluation rather than unrelated rejection`() {
-        val status = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
-        assertEquals(null, ConformanceVerifierPolicies.revocationFailureReason(listOf(
-            CredentialPolicyResult(status, false, error = "Status validation failed: expected one of [0], but got 1"))))
-        assertTrue(ConformanceVerifierPolicies.revocationFailureReason(listOf(
-            CredentialPolicyResult(status, false, error = "Status-list signer is not authorized"))) != null)
-        assertTrue(ConformanceVerifierPolicies.revocationFailureReason(emptyList()) != null)
-    }
-
-    @Test
-    fun `full plan status policy retains signature checking and exposes unsupported identifier lists`() {
-        assertEquals(listOf("signature", "credential-status"),
-            ConformanceVerifierPolicies.fullPlan()
-                .vc_policies!!.policies.map { it.id })
-        assertEquals(null, ConformanceVerifierPolicies.fullPlan().vp_policies,
-            "Full plans must inherit the service presentation policies")
-        assertTrue(ConformanceVerifierPolicies.unsupportedModuleReason(
-            "oid4vp-1final-verifier-present-credential-on-identifier-list")!!.contains("not implemented"))
-        assertEquals(null, ConformanceVerifierPolicies.unsupportedModuleReason(
-            "oid4vp-1final-verifier-present-revoked-credential"))
+    fun `full plan status policy retains signature checking`() {
+        for (variant in VerifierVariantMatrix.all()) {
+            val policies = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
+                executionMode = ConformanceExecutionMode.FULL_PLAN).config.verificationSessionSetup.core.policies
+            val expected = if (variant.isHaip && variant.isMdoc) {
+                listOf("signature", "x509-trust", "credential-status")
+            } else listOf("signature", "credential-status")
+            assertEquals(expected, policies.vc_policies!!.policies.map { it.id }, variant.id)
+            assertEquals(null, policies.vp_policies, "Full plans must inherit the service presentation policies")
+        }
     }
 
     @Test
@@ -52,6 +38,8 @@ class VerifierVariantMatrixTest {
                 executionMode = ConformanceExecutionMode.FULL_PLAN)
             assertEquals(ExpectedVerifierOutcome.REJECT,
                 plan.config.moduleOutcomes["oid4vp-1final-verifier-present-revoked-credential"])
+            assertEquals(ExpectedVerifierOutcome.ACCEPT,
+                plan.config.moduleOutcomes["oid4vp-1final-verifier-present-credential-without-status"])
             assertEquals(if (variant.isMdoc) ExpectedVerifierOutcome.REJECT else null,
                 plan.config.moduleOutcomes["oid4vp-1final-verifier-present-credential-on-identifier-list"])
         }
@@ -75,7 +63,8 @@ class VerifierVariantMatrixTest {
         VerifierVariantMatrix.haip().forEach { variant ->
             val plan = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
                 executionMode = ConformanceExecutionMode.CI)
-            for (module in listOf("present-revoked-credential", "present-credential-on-identifier-list", "wrong-vct")) {
+            for (module in listOf("present-revoked-credential", "present-credential-without-status",
+                "present-credential-on-identifier-list", "wrong-vct")) {
                 assertEquals(null, plan.config.moduleOutcomes["oid4vp-1final-verifier-$module"])
             }
             assertEquals(null, plan.config.verificationSessionSetup.core.policies.vc_policies)

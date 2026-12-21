@@ -1,14 +1,11 @@
 # Local HAIP verifier and wallet full-plan runs
 
 `CONFORMANCE_EXECUTION_MODE=full-plan` is an opt-in gap-analysis mode for the
-OSS verifier, VP wallet and VCI wallet runners. It inventories the complete
-suite-offered modules for each selected profile. A gap run is not a certification
-submission. Wallet2 adapter results establish backend/API behavior, not mobile-wallet
-or DC API UI conformance.
-
-Issuer-specific plan expansion, browser automation and fixture generation belong
-to the subsequent issuer PR. Keep the existing issuer runner and shared remote
-suite pin unchanged until the coordinated upgrade is validated.
+OSS verifier, VP wallet and VCI wallet runners. It checks each offered plan
+against the [independent 5.3.4 case list](../src/main/resources/haip/expected-cases-5.3.4.csv).
+This run measures backend and SDK behavior locally. It cannot establish mobile UI
+or browser behavior and does not submit anything for certification. The issuer
+uses its own plan expansion and eligibility rules on the stacked branch.
 
 ## Suite and local environment
 
@@ -52,14 +49,9 @@ Issuer-side combinations remain in the separate issuer work. Selection does not 
 
 ## Selection and commands
 
-Full-plan mode selects the two HAIP verifier variants, the two HAIP VP wallet
-HTTP variants, the two DC API SDK combinations, and six VCI wallet profiles: SD-JWT VC and mdoc, each with issuer-initiated offers by value/by reference and wallet-initiated issuance.
-Each VCI wallet profile uses client attestation and DPoP; the suite expands immediate/plain,
-deferred/plain and immediate/encrypted issuance plus its applicable FAPI client modules.
-The additional mdoc, by-reference and wallet-initiated combinations are enabled only in this upgraded-suite mode; ordinary CI selection stays unchanged.
-The VCI wallet runner rejects module/variant slices in full-plan mode.
-Ordinary CI retains its existing selection, including deferred and FAPI skips.
-Explicitly selected checks can exercise those modules independently.
+The VCI wallet runner rejects module and variant filters in full-plan mode.
+Ordinary CI keeps its existing selection, including deferred and FAPI exclusions.
+Explicitly selected CI checks can exercise those modules independently.
 
 Run from the Unified build checkout. For verifier runs, point the HTTPS tunnel
 or reverse proxy at local port 7003 and let the Gradle task start verifier-api2.
@@ -87,83 +79,166 @@ Each sets full-plan and required-suite handling, always executes, and writes its
 own JUnit outputs without raw stdout/stderr. Additional role-specific service and
 profile settings still need configuring. These tasks are not added to CI.
 
+Archive the single `run-<role>-<id>/` directory printed by the task, including
+its role report, plans and coverage. Each invocation gets a fresh directory.
+Gradle writes `run.json` there even on test failure. It records the task, role,
+Identity and Unified Git revisions, indicators for tracked changes and untracked
+files in each checkout, suite pin and plan IDs with the observed server revision
+and build time when available. An empty plan list means no suite build
+was observed in a plan inventory. Keep JUnit reports and raw logs private.
+
 The VP wallet's mdoc fixture uses a fresh document-signer certificate and signed
 CRL generated from committed public test keys. The adapter serves the public CRL;
 MSO validity is bounded by the signer's validity. Never use test keys in production.
 
 ## Evidence and acceptance
 
-Full-plan output is isolated under `build/reports/openid-conformance-full-plan/`:
+The reference lists 138 VCI wallet, 116 VP wallet and 21 VP verifier cases.
+Each row identifies a published test module and its distinguishing axes.
+The source paths are relative to the stock suite's
+`src/main/java/net/openid/conformance/` directory. When changing the suite
+pin, review the three HAIP plans, group exclusions, module applicability and
+defaults before updating the versioned list and `HaipInventory`.
 
-- `plans/<plan-id>.json`: suite identity, offered modules and variants, requested
-  variant, and SHA-256 of the submitted configuration. Private configuration values
-  and keys are excluded.
-- `coverage/<plan-id>/<index>.json`: one record per offered module/variant. A partial
-  run leaves unexecuted modules explicitly blocked rather than omitting them.
-- Role reports retain existing JSON fields and preserve product outcomes separately
-  from screenshot/manual evidence gates.
+The runner compares module names and effective variants as a multiset and
+retains the suite's original indexes. Wallet-initiated VCI has no offer in
+the list, though the suite consumes the unused `by_value` default. The suite
+resolves `grant_management=disabled` for VCI and `credential_type=custom`
+for VP wallet. DC API request and response protocols must match the selected
+request method. Each role checks its complete set of profiles after all its
+test methods finish, including when a filter leaves out a required profile.
+
+Look under `build/reports/openid-conformance-full-plan/run-<role>-<id>/`.
+
+- `run.json` identifies this invocation and its source revisions.
+- `plans/<plan-id>.json` records the suite identity, offered modules and variants,
+  requested variant and SHA-256 of the submitted configuration. Keep the actual
+  configuration private.
+- `coverage/<plan-id>/<index>.json` starts as blocked for each offered position.
+  After execution it records the case, test ID and verdict.
+- `attempts/<plan-id>/<index>.json` links every attempt to that position.
+- `<role>/instances/<plan-id>/<index>.json` records the created ID, terminal state
+  and log summaries. The runner matches these to the suite plan, module and
+  effective variant, then checks the result and coverage by unique test ID.
+- `<role>/results.json` separates product observations from the suite verdict
+  and runner acceptance. VCI reports include `expectedWalletStatus` and
+  `walletStatus`. A successful storage case should show `STORED`. The discovery
+  mismatch requires `ISSUER_METADATA`. The four invalid issuer and state cases
+  require `INVALID_CALLBACK`. A missing observation cannot qualify.
+
+For each offered variant, the final attempt, coverage and role report must
+agree with the plan. VP wallet cases require both the expected and observed
+action (`PRESENTED` or `REJECTED`). VP verifier cases require `verifierStatus`
+to be `SUCCESSFUL` for acceptance or `FAILED` with the matching
+`confirmedVerifierRejection` for rejection. The latter records only the name
+of a check that matched the verifier session.
 
 Only completed suite `PASSED` results with the expected observed product outcome
 qualify as executed passes. Warnings, review requirements and blockers are counted
 separately from failures, remain unaccepted, and prevent successful qualification.
-Empty/unavailable/all-skipped runs cannot qualify. Suite-declared inapplicability
-remains visible. The summary counts final module verdicts. Individual test logs
+An absent, skipped, unstarted or inapplicable reference case prevents qualification.
+The summary counts final module verdicts. Individual test logs
 can contain warning or review entries even when the summary has zero final
 `WARNING` or `REVIEW` verdicts.
 
-Old hardcoded VP exclusions are not inherited. Verifier status checks retain
-signature validation; revoked-credential rejection counts as revocation coverage
-only when the status policy evaluates the revoked value. Unrelated signer or parsing
-errors do not establish revocation. Unsupported ISO identifier-list checking is an
-explicit product-capability blocker before module creation.
+Each terminal instance requires a nonempty `/api/log/<test-id>` response.
+Every entry must identify that same test. A finished case also needs exactly
+one completion event for its module with the same verdict as `/api/info`.
+Interrupted cases can lack an interruption event because the suite publishes
+the status first. Missing, unreadable, truncated or mixed logs block a pass.
+The final role check compares product outcomes in coverage, the last attempt
+and the report with each module's expected action. The instance record
+keeps `terminalLogs` by attempt ID with counts by condition and severity.
+Unknown names and severities count under `OTHER`. The report excludes raw log
+messages, images, request data and response contents.
 
-Result-screen requirements need actual evidence: full-plan mode uploads no
-synthetic screenshots. Product defects and genuine UI evidence remain separate
-follow-ups; do not weaken validation or acceptance to make a gap run green.
+Full plans omit legacy VP exclusions. Verifier status checks retain signature
+validation. The verifier runs the revoked-credential modules in both formats and
+the ISO identifier-list module for mDL. Each retains the suite test ID, verdict
+and verifier session status.
+
+Verifier2 currently reports a generic status policy violation for revocation,
+an unauthorized signer, an invalid signature or a failed fetch. All three
+revocation tests remain unqualified even when the suite observes a fetch and
+passes the test.
+Qualification requires a verifier decision tied to the same session, presentation,
+query and credential index. It must confirm rejection after authenticating the
+list and finding status value 1 or, for the identifier list, finding the
+credential's exact MSO identifier. Keep exception text private.
+
+A negative verifier case requires a completed rejection of the expected
+condition in the session that handled this case. Expiry or a different policy
+failure cannot qualify. The full mDL plans use the public 5.3.4 IACA trust
+anchor to authenticate the suite's document and status signers.
+
+When a result-screen prompt appears, the runner rechecks the suite state.
+A genuine protocol response may complete the test. A remaining prompt requires
+real evidence. The runner cannot supply user consent or a screenshot.
+
+## Full-plan attempt history
+
+Each module that the runner tries has an ordered history at
+`attempts/<plan-id>/<zero-based-index>.json` under the run's report root.
+The runner saves a record before creation, adds the suite ID when known and
+marks dispatch before handing off to the verifier or wallet. Cancellation
+leaves the record in place. The role report still counts each case once.
+
+Suite state and verifier session reads can retry on the same IDs. Only an
+`INTERRUPTED` test with a gateway failure in its log before handoff permits a
+second attempt. A lost creation response or an ambiguous delivery stops that
+case. The role gate checks all attempt IDs for duplicates and requires the
+last attempt to match the accepted terminal result.
+
+## VP wallet HTTP evidence
+
+The runner verifies the suite's browser URL against the configured authorization
+endpoint and passes its original query to the local adapter. A single-use ID
+travels over loopback to Wallet2. The test server observes the decoded request
+and the handler's typed result or validation failure. An adapter error, HTTP
+status, exception message or unmatched response supplies no decision.
+
+Successful transmission also requires this test's suite log to distinguish a
+presentation from an OAuth error. A refusal must contain no VP token. A local
+validation rejection does not establish protocol delivery or fulfill a screen
+prompt. A redirect and its fragment submission must stay on the suite origin.
+
+The unattended HTTP harness has no user interaction for rejecting a retained
+preview. Wallet2 stops locally for a missing nonce or invalid transaction data
+and disallows a redirect URI alongside a direct POST response URI. Leave those
+cases blocked when no typed outcome or required evidence is available. The
+runner never retries the request through the stateless rejection endpoint.
+
+Ordinary CI uses the same HTTP observation rules. A generic Wallet2 exception
+can now leave a selected negative case blocked even when a previous run credited
+an HTTP 400. Check the wallet decision and the suite response before attributing
+that change to a regression in the product.
 
 ## Wallet driver and ordinary CI behavior
 
-VCI batch modules request two holder copies per selected configuration. The
-driver confirms two distinct stored credential IDs per requested pair before
-reporting batch success. This applies to immediate and deferred issuance. The
-driver accumulates IDs from the initial result and subsequent deferred responses.
-Deferred progress resumes only handles created by the current offer, respecting
-updated intervals and never redeeming the single-use grant again. An adapter-owned
-polling deadline returns a failed claim; parent cancellation propagates.
+An issuer-initiated test requires exactly the selected inline offer or reference.
+Wallet initiation uses the exposed issuer with no offer. Both SDK and REST
+issuance validate the authorization callback against the saved request before
+redeeming the code. The REST driver resolves the authorization server through
+Wallet2 metadata discovery to obtain its issuer and callback policy.
 
-FAPI modules use the Wallet2 retained issuance SDK and suite-exposed issuer,
-preserving the full callback for SDK state and issuer validation. Redirect resolution
-does not inherit authorization-request query parameters. For a focused live smoke
-check, explicitly run `vciWalletSdJwtHaipFapiHappyPath`. It uses CI-mode reporting and
-does not replace a complete full-plan inventory.
+The adapter returns a typed receipt for the current invocation. Readiness,
+partial storage, stale receipts and unrelated continuations cannot count as
+success. Deferred requests use returned wallet handles and same-session
+successors at their updated intervals. The detailed REST endpoint also handles
+single selections in full-plan mode and explicitly selected deferred CI cases.
+This keeps the wallet handle available without redeeming a grant twice.
 
-The new verifier status/type expectations and expanded deferred/FAPI selection are
-opt-in full-plan or explicit-check behavior. Shared driver correctness fixes remain
-active in ordinary CI: failed claims return HTTP 400 and unexpected wallet outcomes
-cannot pass solely because the suite accepted a protocol exchange. Existing CI
-selection, summary fields, acceptance rules and artifact names remain compatible.
+Full-plan batches require both returned IDs to resolve to the requested pair
+of holder keys. The adapter signs a fresh challenge with each stored binding
+and checks the resulting presentations against those credentials. This local
+check uses the wallet and verifier libraries and accepts either delivery order.
+A missing binding or unverifiable proof yields `BATCH_BINDING_UNVERIFIED`.
 
-## Coordinated rollout
-
-This is the verifier/wallet foundation (PR1). The issuer upgrade will be stacked on
-it separately (PR2). Report functionality gaps for allocation rather than including
-unassigned product fixes. Validate the combined local HAIP results before upgrading
-the shared remote suite pin and merging the combined work into main.
-
-## Additional VCI entry paths
-
-By-reference offers remain references when passed to Wallet2: the adapter wraps
-`credential_offer_uri` in the deep-link source expected by the API and routes the
-authorization-code grant through its authorization flow. It does not substitute
-inline metadata for the by-reference case.
-
-Wallet-initiated modules start the retained SDK session with the suite-exposed
-credential issuer and a configuration matching the selected format, without a
-credential offer. Batch modules select two configured wallet holder keys. The SDK
-continues to own metadata discovery, PAR, PKCE/state, DPoP, client attestation,
-credential requests and storage. Deferred session outcomes are polled by their
-returned handles and intervals until stored, rejected or the adapter's polling
-budget expires. Parent cancellation still propagates.
+The VCI adapter exposes the callback and offer routes on port 7007. Its SDK
+control and test attestation routes stay on loopback port 7008. Keep raw logs,
+keys and callback parameters private. For a live FAPI smoke test, explicitly
+run `vciWalletSdJwtHaipFapiHappyPath`. This produces CI-mode evidence for the
+selected module only.
 
 ## DC API SDK transport boundary
 
@@ -172,14 +247,24 @@ formats. Ordinary CI leaves this test disabled. The suite creates every offered
 request group inside each plan; module applicability uses the group's effective
 variants, and reports distinguish repeated module names by those variants.
 
-The driver takes the caller origin from the configured suite origin, passes the
-request to Wallet2's real DC API preview and submit handlers, and relays the
-returned protocol/data envelope to the suite's browser API submission endpoint.
-Only the browser/platform boundary is simulated: no suite-generated mock wallet
-response or synthetic UI evidence is used. Foreign-origin submission endpoints
-are rejected before invoking the wallet. Unsupported SDK protocols remain
-explicit capability blockers, including negative modules whose intended guard
-was not reached. SDK rejection and caller cancellation stay distinct.
+The driver checks the suite test ID, module, request protocol and the browser
+submission URL for the created test. It takes the caller origin from the suite
+configuration and invokes Wallet2's real DC API handlers with provisioned test
+credentials. The runner relays only an SDK response with the matching protocol.
+The same test's log must contain the exact returned envelope. An encrypted
+presentation also requires a VP token in the decryption of that same ciphertext.
+
+An SDK protocol error carries a single error code. A typed local authentication
+refusal is recorded as `ABORTED` and remains blocked for real platform evidence.
+Neither path generates a browser exception. Unsupported protocols stay blocked.
+Malformed requests, failed selection, storage errors and ambiguous SDK exceptions
+fail the run without supplying a wallet decision. Caller cancellation propagates.
+
+Wallet2's DC API preview currently throws generic exceptions for missing nonces,
+invalid transaction data, unsatisfied credential or claim requirements and
+incorrect request object types. Its error builder requires a caller-selected code.
+Those cases need an explicit wallet decision before a protocol response can be
+relayed. The runner never supplies a denial or transaction consent on the user's behalf.
 
 This mode requires no physical device. Genuine browser/OS integration, wallet
 consent and result screenshots remain separate evidence obligations. Neither a

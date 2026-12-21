@@ -11,6 +11,15 @@ import { test } from "node:test";
 test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "ts12-proxy-"));
   const captured = [];
+  const issuerOffers = [];
+  const dyouIssuer = "waltid.portal-wallets.d-you";
+  const dyouConfigurations = {
+    "pid-mdoc": { format: "mso_mdoc", doctype: "eu.europa.ec.eudi.pid.1" },
+    "pid-sd-jwt": { format: "dc+sd-jwt", vct: "urn:eudi:pid:1" },
+    "national-pid": { format: "dc+sd-jwt", vct: "urn:eudi:pid:de:1" },
+    mdl: { format: "mso_mdoc", doctype: "org.iso.18013.5.1.mDL" },
+    "sca-payment": { format: "dc+sd-jwt", vct: "urn:eudi:sca:payment:1" },
+  };
   const legacyKey = { kty: "EC", d: "legacy-public-key-canary" };
   const serverKey = { kty: "EC", d: "server-only-key-canary" };
   const x5c = ["synthetic-certificate"];
@@ -19,6 +28,22 @@ test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
   const upstream = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
+    if (req.url === "/auth/account/emailpass") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ token: "test-enterprise-token" }));
+      return;
+    }
+    if (req.url === `/.well-known/openid-credential-issuer/v2/${dyouIssuer}/issuer-service-api/openid4vci`) {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ credential_configurations_supported: dyouConfigurations }));
+      return;
+    }
+    if (req.url.startsWith(`/v2/${dyouIssuer}.`) && req.url.endsWith("/credentials/offers")) {
+      issuerOffers.push(req.url);
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ sessionId: "enterprise-offer" }));
+      return;
+    }
     if (req.url.startsWith("/issuer2/") || req.url.startsWith("/.well-known/")) {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ sessionId: "demo", path: req.url }));
@@ -44,6 +69,14 @@ test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
       NUXT_PID_EUDI_REF_KEY_JWK: JSON.stringify(serverKey),
       NUXT_PID_EUDI_REF_X5C: JSON.stringify(x5c),
       NUXT_PID_EUDI_REF_CLIENT_ID: clientId,
+      NUXT_PID_GERMAN_KEY_JWK: JSON.stringify(serverKey),
+      NUXT_PID_GERMAN_X5C: JSON.stringify(x5c),
+      NUXT_PID_GERMAN_CLIENT_ID: clientId,
+      NUXT_PID_GERMAN_VERIFIER_INFO: "[]",
+      NUXT_ES_BASE_URL: `http://127.0.0.1:${upstream.address().port}`,
+      NUXT_ES_DYOU_ISSUER_TARGET: dyouIssuer,
+      NUXT_ES_EMAIL: "test@example.invalid",
+      NUXT_ES_PASSWORD: "synthetic-password",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -125,6 +158,84 @@ test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
     assert.equal(page.status, 200);
     assert.match(page.body, /verifierBase/);
     assert.doesNotMatch(page.body, /verifierKeyJwk|key-canary/);
+  });
+
+  await t.test("blocks PID offers before contacting the d-you issuer and permits other credentials", async () => {
+    const metadataResponse = await requestPortal({ path: "/api/issuer-metadata?walletId=d-you" });
+    assert.equal(metadataResponse.status, 200);
+    assert.deepEqual(JSON.parse(metadataResponse.body).credentialIssuerMetadata.credential_configurations_supported, dyouConfigurations);
+    for (const id of ["pid-mdoc", "pid-sd-jwt", "national-pid", "unadvertised"]) {
+      const response = await requestPortal({
+        path: "/api/credential-offers",
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      }, JSON.stringify({ walletId: "d-you", credentialConfigurationId: id, profileId: "mdl", authMethod: "PRE_AUTHORIZED" }));
+      assert.equal(response.status, 400, id);
+      assert.match(response.body, id === "unadvertised" ? /Unknown d-you credential configuration/ : /PID issuance is unavailable/);
+    }
+    assert.deepEqual(issuerOffers, []);
+    for (const id of ["mdl", "sca-payment"]) {
+      const response = await requestPortal({
+        path: "/api/credential-offers",
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      }, JSON.stringify({ walletId: "d-you", profileId: id, authMethod: "PRE_AUTHORIZED" }));
+      assert.equal(response.status, 200, id);
+    }
+    assert.deepEqual(issuerOffers, [
+      `/v2/${dyouIssuer}.mdl/issuer-service-api/credentials/offers`,
+      `/v2/${dyouIssuer}.sca-payment/issuer-service-api/credentials/offers`,
+    ]);
+  });
+
+  await t.test("omits only the d-you mdoc PID certificate profile in forwarded verification requests", async () => {
+    const mdocPid = { id: "pid", format: "mso_mdoc", meta: { doctype_value: "eu.europa.ec.eudi.pid.1" } };
+    const sdJwtPid = { id: "sd-pid", format: "dc+sd-jwt", meta: { vct_values: ["urn:eudi:pid:de:1"] } };
+    const mdl = { id: "mdl", format: "mso_mdoc", meta: { doctype_value: "org.iso.18013.5.1.mDL" } };
+    const defaultMdocChecks = [
+      "mso_mdoc/device-auth", "mso_mdoc/device_key_auth", "mso_mdoc/transaction-data-hash-check",
+      "mso_mdoc/issuer_auth", "mso_mdoc/issuer_signed_integrity", "mso_mdoc/mso",
+    ];
+    const defaultSdJwtChecks = [
+      "dc+sd-jwt/audience-check", "dc+sd-jwt/kb-jwt_signature", "dc+sd-jwt/nonce-check",
+      "dc+sd-jwt/sd_hash-check", "dc+sd-jwt/kb-jwt_iat-check", "dc+sd-jwt/exp-check",
+      "dc+sd-jwt/nbf-check", "dc+sd-jwt/transaction-data-hash-check",
+    ];
+    const vcPolicies = ["signature", { policy: "etsi-trust-list", args: { source: "test" } }, "credential-status"];
+    const profile = "mso_mdoc/certificate_profile";
+    const configuredProfile = { policy: profile, args: { profile: "etsi-pid" } };
+    const scopedPolicies = { vc_policies: vcPolicies, specific_vc_policies: { pid: ["signature"] } };
+    const customMdoc = ["mso_mdoc/issuer_auth", { policy: "mso_mdoc/mso", strictEtsiPrecision: true }];
+    async function forward(walletId, queries, policies, legacy = false) {
+      const body = JSON.stringify({
+        ...(legacy ? { materialId: "german-eudi-wallet" } : { walletId }),
+        flow_type: "cross_device",
+        core_flow: { dcql_query: { credentials: queries }, policies },
+      });
+      const response = legacy
+        ? await requestPortal({ path: "/api/pid-verification-session/create", method: "POST", headers: { "content-type": "application/json" } }, body)
+        : await post(body);
+      assert.equal(response.status, 200);
+      return JSON.parse(captured.at(-1)).core_flow.policies;
+    }
+
+    const defaults = await forward("d-you", [mdocPid, sdJwtPid], scopedPolicies);
+    assert.deepEqual(defaults.vp_policies.mso_mdoc, defaultMdocChecks);
+    assert.deepEqual(defaults.vp_policies["dc+sd-jwt"], defaultSdJwtChecks);
+    assert.deepEqual(defaults.vc_policies, vcPolicies);
+    assert.deepEqual(defaults.specific_vc_policies, scopedPolicies.specific_vc_policies);
+    const flat = { ...scopedPolicies, vp_policies: [...customMdoc, profile, configuredProfile] };
+    assert.deepEqual(await forward("d-you", [mdocPid], flat, true), { ...scopedPolicies, vp_policies: customMdoc });
+    const grouped = { ...scopedPolicies, vp_policies: { mso_mdoc: [...customMdoc, configuredProfile], "dc+sd-jwt": defaultSdJwtChecks } };
+    assert.deepEqual(await forward("d-you", [mdocPid], grouped), {
+      ...scopedPolicies, vp_policies: { mso_mdoc: customMdoc, "dc+sd-jwt": defaultSdJwtChecks },
+    });
+    for (const [walletId, credentials] of [
+      ["eudi-reference-wallet", [mdocPid]], ["d-you", [mdl]], ["d-you", [mdocPid, mdl]], ["d-you", [sdJwtPid]],
+    ]) {
+      assert.deepEqual(await forward(walletId, credentials, scopedPolicies), scopedPolicies);
+      assert.deepEqual(await forward(walletId, credentials, grouped), grouped);
+    }
   });
 
   await t.test("injects server-held material for signed sessions and redacts upstream responses", async () => {

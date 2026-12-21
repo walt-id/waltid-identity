@@ -4,6 +4,7 @@ import id.walt.walletdemo.compose.ui.LocalWalletSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import id.walt.walletdemo.compose.logic.WalletOperationState
 import id.walt.walletdemo.compose.logic.isBusy
 import id.walt.walletdemo.compose.logic.receivedCredentials
 import id.walt.walletdemo.compose.logic.issuanceReceiptComplete
@@ -66,22 +67,22 @@ internal fun ReceiveTab(
     }
 
     if (state.issuanceReceipt != null || state.deferredCredentials.isNotEmpty()) {
-        val pending = state.deferredCredentials.filter { state.issuanceReceipt?.pendingIds?.contains(it.id) ?: true }
+        val pending = state.deferredCredentials.filter { state.issuanceReceipt?.contains(it) ?: true }
         val missingDetails = state.missingReceivedCredentialIds().isNotEmpty() || state.issuanceReceipt?.detailsError != null
         val dismissal = rememberSuccessDismissal(state.receiveNavigationResetKey,
             enabled = state.receiveCompleted && !state.isBusy && state.issuanceReceiptComplete() && pending.isEmpty()
-                && state.operation is id.walt.walletdemo.compose.logic.WalletOperationState.Succeeded
+                && state.operation is WalletOperationState.Succeeded
                 && state.receivedCredentials().isNotEmpty(), onDone = onDone)
         ReviewScaffold(fillViewport = fillViewport,
             modifier = modifier.then(dismissal).testTag(WalletUiTestTags.ReceiveTabContent), actions = {
             WalletActions(WalletAction(stringResource(Res.string.issuance_done), onDone,
                 enabled = !state.isBusy, testTag = "issuance-done"),
-                secondary = if (pending.isNotEmpty() || missingDetails) {
+                secondary = if (pending.isNotEmpty() || !state.issuanceReceipt?.pendingIds.isNullOrEmpty() || missingDetails) {
                     WalletAction(stringResource(Res.string.issuance_refresh_status), onRefresh,
                         enabled = !state.isBusy, testTag = "issuance-refresh")
                 } else null)
         }) {
-            feedback?.invoke()
+            if (state.operation is WalletOperationState.Failed) feedback?.invoke()
             IssuanceResultContent(state.issuanceReceipt, state.receivedCredentials(), pending, state.isBusy, onResumeDeferred,
                 missingSavedCount = state.missingReceivedCredentialIds().size)
         }

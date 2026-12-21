@@ -25,7 +25,7 @@ internal object ItbReferenceAuthorization {
                 destination.user == null && destination.password == null && destination.fragment.isEmpty()) {
                 "Reference authorization returned an unexpected callback destination"
             }
-            // The wallet driver additionally validates the state and unique authorization code.
+            // The wallet session verifies the launch issuer, state, exact redirect and unique authorization code.
             destination
         }
     }

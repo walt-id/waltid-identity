@@ -2,6 +2,7 @@ package id.walt.openid4vp.conformance
 
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.ConformanceTestRunner
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import kotlinx.coroutines.runBlocking
@@ -23,7 +24,7 @@ class ConformanceTests {
             runCatching {
                 ConformanceInterface(conformanceHost, conformancePort).getServerVersion()
             }.onFailure {
-                println("Error getting server version: $it")
+                println("Error getting server version: ${it::class.simpleName}")
             }
         }
 
@@ -32,8 +33,11 @@ class ConformanceTests {
 
         @JvmStatic
         @AfterAll
-        fun writeSkippedSummaryIfSuiteUnavailable() {
-            if (isConformanceAvailable) return
+        fun checkRoleEvidence() {
+            if (isConformanceAvailable) {
+                FullPlanEvidence.requireCompleteRole(ConformanceReportWriter.Role.VP_VERIFIER)
+                return
+            }
             ConformanceReportWriter.writeUnavailableIfEmpty(
                 role = ConformanceReportWriter.Role.VP_VERIFIER,
                 reason = "Conformance suite not available at $conformanceHost:$conformancePort",

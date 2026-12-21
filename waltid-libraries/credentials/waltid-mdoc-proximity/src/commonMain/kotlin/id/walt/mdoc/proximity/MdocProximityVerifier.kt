@@ -18,9 +18,20 @@ import kotlinx.serialization.decodeFromByteArray
 /** Checks a decrypted response without owning the reader's session keys or retrieval channel. */
 @OptIn(ExperimentalSerializationApi::class)
 object MdocProximityVerifier {
+    /** Reject a reader key that contains private material before processing the response. */
     class PrivateReaderKeyException : IllegalArgumentException("eReaderKey must contain public key material only")
 
-    data class Submission(val response: DeviceResponse, val transcript: SessionTranscript)
+    /**
+     * Parsed reader input awaiting verification.
+     *
+     * @constructor Pair the decrypted response with the transcript of the same exchange.
+     */
+    data class Submission(
+        /** Decoded DeviceResponse awaiting checks. */
+        val response: DeviceResponse,
+        /** Transcript reconstructed from the original engagement, reader key and handover. */
+        val transcript: SessionTranscript,
+    )
 
     /** Parse before creating a session. Preserve transcript inputs verbatim, including CBOR extensions. */
     fun parse(
@@ -42,7 +53,10 @@ object MdocProximityVerifier {
         return Submission(response, handover.createTranscript(ByteString(deviceEngagement), ByteString(eReaderKey)))
     }
 
-    /** Every document is checked. Trust anchoring is evaluated by the configured IACA/VICAL policies. */
+    /**
+     * Checks ordinary documents, device proofs and supplied chain signatures. Rejects empty responses,
+     * document errors and invalid proofs. Apply independent IACA or VICAL trust policy to the result.
+     */
     suspend fun verify(submission: Submission): List<VerificationResult> {
         require(submission.response.status == 0u) { "DeviceResponse status is ${submission.response.status}" }
         require(submission.response.documentErrors.isNullOrEmpty()) { "DeviceResponse contains document errors" }

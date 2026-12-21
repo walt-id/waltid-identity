@@ -60,6 +60,10 @@ fun EncodedKey.Jwk.toCoseKey(
     }
 }
 
+/**
+ * Encodes the JWK produced by [toJWK], including private material when present. The private flag
+ * reflects the presence of the d parameter. Use a public key for disclosure.
+ */
 fun CoseKey.toEncodedJwk(): EncodedKey.Jwk {
     val jwk = toJWK()
     return EncodedKey.Jwk(

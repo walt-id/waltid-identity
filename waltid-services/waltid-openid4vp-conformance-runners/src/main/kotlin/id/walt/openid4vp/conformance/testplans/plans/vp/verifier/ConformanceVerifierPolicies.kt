@@ -1,11 +1,38 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.verifier
 
-import id.walt.policies2.vc.CredentialPolicyResult
-import id.walt.verifier2.data.Verification2Session
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.verifier2.data.SessionFailure
+import id.walt.verifier2.data.Verification2Session
+
+internal enum class RevocationCheck(val module: String, private val requiredEvidence: String) {
+    STATUS_LIST("oid4vp-1final-verifier-present-revoked-credential", "authenticated status value 1"),
+    IDENTIFIER_LIST("oid4vp-1final-verifier-present-credential-on-identifier-list", "authenticated identifier-list membership");
+
+    fun failureReason(
+        session: Verification2Session,
+        expectedSessionId: String,
+        expectedQueryId: String?,
+    ): String {
+        if (session.id != expectedSessionId || session.status != Verification2Session.VerificationSessionStatus.FAILED) {
+            return "Verifier did not report a rejection for this session"
+        }
+        // Both HAIP queries request a single credential. A different failure cannot establish revocation.
+        val violation = (session.failure as? SessionFailure.VcPolicyViolations)?.violations?.singleOrNull()
+        if (expectedQueryId == null || violation == null || violation.success || violation.policy !is StatusPolicy ||
+            violation.queryId != expectedQueryId || violation.credentialIndex != 0
+        ) {
+            return "Verifier did not isolate a status policy rejection for the requested credential"
+        }
+
+        // Verifier2 redacts the cause before storing the session. Even StatusVerificationError covers
+        // invalid signatures and claims. Only a typed decision from this evaluation could clear the gate.
+        return "Verifier rejected the credential under its status policy without evidence of $requiredEvidence"
+    }
+}
 
 /**
  * VP policy configuration for OpenID4VP verifier conformance runs.
@@ -13,28 +40,20 @@ import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
  * Full-plan mode adds credential status checks and inherits the verifier's presentation policies.
  */
 object ConformanceVerifierPolicies {
-    /** A signer/parsing failure is not proof that a revoked status value was evaluated. */
-    internal fun revocationFailureReason(results: List<CredentialPolicyResult>): String? {
-        val evaluatedRevocation = results.any {
-            it.policy.id == "credential-status" && !it.success &&
-                it.error?.contains("Status validation failed: expected one of [0], but got 1") == true
-        }
-        return if (evaluatedRevocation) null else
-            "Revocation was not demonstrated: rejection did not evaluate revoked status value 1"
+    // TestKeysAndCerts.IACA_ROOT_CERT_PEM served at /mdoc-iaca-root.pem by the 5.3.4 suite.
+    // Its mDL and status list carry separate leaf certificates issued by this same IACA.
+    private val suiteMdlTrust by lazy {
+        val pem = checkNotNull(javaClass.getResource("/haip/mdoc-iaca-root-5.3.4.pem")).readText()
+        X509TrustPolicy(trustRoots = listOf(pem))
     }
 
-    fun unsupportedModuleReason(module: String): String? =
-        if (module == "oid4vp-1final-verifier-present-credential-on-identifier-list") {
-            "ISO identifier-list validation is not implemented by the configured status policy; " +
-                "a generic unsupported-status rejection cannot establish identifier-list checking"
-        } else null
-
-    fun fullPlan(): Verification2Session.DefinedVerificationPolicies =
+    fun fullPlan(variant: VerifierVariant): Verification2Session.DefinedVerificationPolicies =
         Verification2Session.DefinedVerificationPolicies(
             // Explicit VC policies replace the verifier's signature-only default, so retain it.
-            vc_policies = VCPolicyList(listOf(
-                CredentialSignaturePolicy(),
-                StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
-            )),
+            vc_policies = VCPolicyList(buildList {
+                add(CredentialSignaturePolicy())
+                if (variant.isHaip && variant.isMdoc) add(suiteMdlTrust)
+                add(StatusPolicy(IETFStatusPolicyAttribute(value = 0u)))
+            }),
         )
 }

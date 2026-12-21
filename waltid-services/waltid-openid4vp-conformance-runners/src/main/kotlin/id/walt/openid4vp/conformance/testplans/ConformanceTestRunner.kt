@@ -8,6 +8,8 @@ import id.walt.commons.testing.E2ETest
 import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
+import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
@@ -50,7 +52,7 @@ class ConformanceTestRunner(
         val localVerifierHost = "127.0.0.1"
         val localVerifierPort = 7003
 
-        E2ETest(localVerifierHost, localVerifierPort, true).testBlock(
+        E2ETest(localVerifierHost, localVerifierPort, failEarly = true, loglevelOption = "error").testBlock(
             timeout = timeout,
             features = listOf(OSSVerifier2FeatureCatalog),
             preload = {
@@ -70,16 +72,14 @@ class ConformanceTestRunner(
             },
             module = Application::verifierModule
         ) {
-            val http = testHttpClient()
+            val http = conformanceHttpClient()
 
             val conformance = ConformanceInterface(conformanceHost, conformancePort)
 
-            test("Check if conformance available") {
+            conformanceStep("Check if conformance available") {
                 val conformanceVersion = conformance.getServerVersion()
                 assertNotNull(conformanceVersion)
-                println("✅ Conformance server version $conformanceVersion available!")
-
-                conformanceVersion
+                println("✅ Conformance server available!")
             }
 
             val results = mutableListOf<TestPlanResult>()
@@ -89,19 +89,12 @@ class ConformanceTestRunner(
                 val planResults = runCatching {
                     TestPlanRunner(plan.config, http, conformanceHost, conformancePort, planName).test()
                 }.getOrElse { error ->
-                    println("Plan $planName failed: ${error.message}")
-                    listOf(
-                        TestPlanResult(
-                            testName = planName,
-                            conformanceTestId = "N/A",
-                            conformanceResult = "ERROR",
-                            errorMessage = error.message,
-                        )
-                    )
+                    println("Plan $planName failed: ${error.safeConformanceFailure()}")
+                    listOf(error.failedPlan(planName))
                 }
                 println("Plan $planName completed: ${planResults.count { it.passed }}/${planResults.size} module(s) passed")
                 planResults.forEach {
-                    println("  ${if (it.passed) "✅" else "❌"} ${it.testName}: conformance=${it.conformanceResult}, verifier=${it.verifierStatus}${it.message?.let { m -> " - $m" } ?: ""}")
+                    println("  ${if (it.passed) "✅" else "❌"} ${it.conformanceTestId.consoleId()}: conformance=${it.conformanceResult.consoleOutcome()}, verifier=${it.verifierStatus}")
                 }
                 results += planResults
             }

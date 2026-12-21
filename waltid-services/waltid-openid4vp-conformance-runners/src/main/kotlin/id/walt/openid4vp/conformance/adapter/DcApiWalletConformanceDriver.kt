@@ -1,6 +1,9 @@
 package id.walt.openid4vp.conformance.adapter
 
+import id.walt.openid4vp.clientidprefix.ClientIdError
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.openid4vp.conformance.testplans.http.asConformanceFailure
+import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.handlers.PresentationCredentialSelection
@@ -8,7 +11,17 @@ import id.walt.wallet2.handlers.PreviewDcApiPresentationRequest
 import id.walt.wallet2.handlers.SubmitDcApiPresentationRequest
 import id.walt.wallet2.handlers.WalletPresentationHandler
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.DcApiRequestProtocol
+import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.SignedAuthorizationRequestValidationException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import kotlinx.serialization.json.JsonObject
+
+sealed interface DcApiWalletOutcome {
+    data object LocalAbort : DcApiWalletOutcome
+    data object UnresolvedPreview : DcApiWalletOutcome
+    class Fulfilled(val response: DcApiCredentialResponse) : DcApiWalletOutcome
+}
 
 /**
  * Runs the real Wallet2 DC API request/presentation handlers behind a simulated platform boundary.
@@ -21,12 +34,30 @@ class DcApiWalletConformanceDriver(
 ) {
     private val transactionTypes = TransactionDataTypeRegistry()
 
-    suspend fun present(protocol: String, data: JsonObject, origin: String): DcApiCredentialResponse {
-        val preview = WalletPresentationHandler.previewDcApiPresentation(
-            wallet, PreviewDcApiPresentationRequest(protocol, data, origin),
-            transactionDataTypeRegistry = transactionTypes,
-            clientIdTrustConfiguration = trust,
-        )
+    suspend fun present(protocol: String, data: JsonObject, origin: String): DcApiWalletOutcome {
+        val preview = try {
+            WalletPresentationHandler.previewDcApiPresentation(
+                wallet, PreviewDcApiPresentationRequest(protocol, data, origin),
+                transactionDataTypeRegistry = transactionTypes,
+                clientIdTrustConfiguration = trust,
+            )
+        } catch (e: UnsupportedDcApiProtocolException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            // Only request authentication during signed preview can establish this local abort.
+            // Wallet2 also throws generic exceptions on unsatisfied queries and storage failures.
+            if (protocol == DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value && e.isAuthenticationRefusal()) {
+                return DcApiWalletOutcome.LocalAbort
+            }
+            // Plain require() failures do not identify a protocol response or a user decision.
+            if (e::class == IllegalArgumentException::class) return DcApiWalletOutcome.UnresolvedPreview
+            throw e.asConformanceFailure("Wallet2 DC API preview failed")
+        }
+        val resolved = preview.resolvedRequest
+        check(resolved.protocol.value == protocol && resolved.origin == origin)
+        check(resolved.authorizationRequest.responseMode == OpenID4VPResponseMode.DC_API_JWT)
+        // The SDK exercise only selects provisioned test credentials. It has no consent UI.
+        check(preview.transactionData.isEmpty()) { "DC API transaction requires user interaction" }
         val available = preview.credentialOptions.groupBy { it.queryId }
         val requiredQueries = preview.credentialRequirements.flatMap { requirement ->
             requirement.options.firstOrNull { option -> option.all { it in available } }
@@ -35,9 +66,20 @@ class DcApiWalletConformanceDriver(
         val selected = requiredQueries.ifEmpty { setOf(available.keys.first()) }.map { queryId ->
             PresentationCredentialSelection(queryId, available.getValue(queryId).first().credentialId)
         }
-        return WalletPresentationHandler.submitDcApiPresentation(
+        val response = WalletPresentationHandler.submitDcApiPresentation(
             wallet, SubmitDcApiPresentationRequest(preview.requestId, selected),
             transactionDataTypeRegistry = transactionTypes,
         )
+        return DcApiWalletOutcome.Fulfilled(response)
+    }
+
+    private fun IllegalArgumentException.isAuthenticationRefusal(): Boolean = when (this) {
+        is UnsignedAuthorizationRequestNotAllowedException -> true
+        is SignedAuthorizationRequestValidationException -> when (clientIdError) {
+            ClientIdError.InvalidSignature, ClientIdError.InvalidJws, ClientIdError.X509HashMismatch,
+            ClientIdError.DoesNotSupportSignature, is ClientIdError.UnsupportedPrefix -> true
+            else -> false
+        }
+        else -> false
     }
 }

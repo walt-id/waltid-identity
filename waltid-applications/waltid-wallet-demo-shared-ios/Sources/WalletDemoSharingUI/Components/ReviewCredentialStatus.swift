@@ -31,10 +31,10 @@ public struct SharingSubmissionKey: Equatable {
 public extension CredentialStatusUIContext {
     func selectedStatuses(review: SharingReviewModel, selection: SharingSelection) -> [ReviewCredentialStatus] {
         var seen = Set<String>()
-        return review.credentialOptions.filter { selection.credentials.contains($0.selection) && seen.insert($0.credentialID).inserted }
+        return review.credentialOptions.filter { selection.credentials.contains($0.selection) && seen.insert($0.credential.id).inserted }
             .map {
                 let summary = CredentialDisplayNormalizer.sharingDetails(for: $0, includeDisclosures: false).cardSummary
-                return ReviewCredentialStatus(credentialID: $0.credentialID, title: summary.title,
+                return ReviewCredentialStatus(credentialID: $0.credential.id, title: summary.title,
                     issuer: summary.issuer, context: self)
             }
     }

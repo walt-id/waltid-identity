@@ -12,7 +12,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/wallet.home.empty.png" alt="wallet · home · empty, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/wallet.home.empty.png" alt="wallet · home · empty, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-home-empty.native-ios27_0-phone-en-light.png" alt="wallet · home · empty, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/wallet.home.empty.png" alt="wallet · home · empty, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/wallet.home.empty.png" alt="wallet · home · empty, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-home-empty.native-ios.png" alt="wallet · home · empty, Native iOS" width="240"> |
 
 ## wallet-home-credential
 
@@ -20,7 +20,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/wallet.home.credential.png" alt="Wallet — saved credential, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/wallet.home.credential.png" alt="Wallet — saved credential, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-home-credential.native-ios27_0-phone-en-light.png" alt="Wallet — saved credential, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/wallet.home.credential.png" alt="Wallet — saved credential, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/wallet.home.credential.png" alt="Wallet — saved credential, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-home-credential.native-ios.png" alt="Wallet — saved credential, Native iOS" width="240"> |
 
 ## wallet-scan-empty
 
@@ -28,7 +28,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/wallet.scan.empty.png" alt="Scan or paste a request, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/wallet.scan.empty.png" alt="Scan or paste a request, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-scan-empty.native-ios27_0-phone-en-light.png" alt="Scan or paste a request, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/wallet.scan.empty.png" alt="Scan or paste a request, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/wallet.scan.empty.png" alt="Scan or paste a request, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-scan-empty.native-ios.png" alt="Scan or paste a request, Native iOS" width="240"> |
 
 ## wallet-scan-fido
 
@@ -36,7 +36,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/wallet.scan.fido.png" alt="Scanner — FIDO request, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/wallet.scan.fido.png" alt="Scanner — FIDO request, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-scan-fido.native-ios27_0-phone-en-light.png" alt="Scanner — FIDO request, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/wallet.scan.fido.png" alt="Scanner — FIDO request, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/wallet.scan.fido.png" alt="Scanner — FIDO request, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-scan-fido.native-ios.png" alt="Scanner — FIDO request, Native iOS" width="240"> |
 
 ## wallet-scan-link
 
@@ -44,7 +44,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/wallet.scan.link.png" alt="wallet · scan · link, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/wallet.scan.link.png" alt="wallet · scan · link, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-scan-link.native-ios27_0-phone-en-light.png" alt="wallet · scan · link, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/wallet.scan.link.png" alt="wallet · scan · link, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/wallet.scan.link.png" alt="wallet · scan · link, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-scan-link.native-ios.png" alt="wallet · scan · link, Native iOS" width="240"> |
 
 ## settings-root-default
 
@@ -52,7 +52,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.root.default.png" alt="Settings, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.root.default.png" alt="Settings, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-root-default.native-ios27_0-phone-en-light.png" alt="Settings, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.root.default.png" alt="Settings, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.root.default.png" alt="Settings, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-root-default.native-ios.png" alt="Settings, Native iOS" width="240"> |
 
 ## credential-details-identity
 
@@ -60,7 +60,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/credential.details.identity.png" alt="Credential information, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/credential.details.identity.png" alt="Credential information, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/credential-details-identity.native-ios27_0-phone-en-light.png" alt="Credential information, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/credential.details.identity.png" alt="Credential information, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/credential.details.identity.png" alt="Credential information, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/credential-details-identity.native-ios.png" alt="Credential information, Native iOS" width="240"> |
 
 ## credential-media-loaded
 
@@ -68,7 +68,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/credential.media.loaded.png" alt="Credential images, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/credential.media.loaded.png" alt="Credential images, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/credential-media-loaded.native-ios27_0-phone-en-light.png" alt="Credential images, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/credential.media.loaded.png" alt="Credential images, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/credential.media.loaded.png" alt="Credential images, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/credential-media-loaded.native-ios.png" alt="Credential images, Native iOS" width="240"> |
 
 ## batch-offer-two_targets_three_copies
 
@@ -76,7 +76,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.offer.two_targets_three_copies.png" alt="Receiving — selected credentials, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.offer.two_targets_three_copies.png" alt="Receiving — selected credentials, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-two_targets_three_copies.native-ios27_0-phone-en-light.png" alt="Receiving — selected credentials, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.offer.two_targets_three_copies.png" alt="Receiving — selected credentials, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.offer.two_targets_three_copies.png" alt="Receiving — selected credentials, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-two_targets_three_copies.native-ios.png" alt="Receiving — selected credentials, Native iOS" width="240"> |
 
 ## batch-offer-none_selected
 
@@ -84,7 +84,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.offer.none_selected.png" alt="batch · offer · none selected, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.offer.none_selected.png" alt="batch · offer · none selected, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-none_selected.native-ios27_0-phone-en-light.png" alt="batch · offer · none selected, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.offer.none_selected.png" alt="batch · offer · none selected, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.offer.none_selected.png" alt="batch · offer · none selected, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-none_selected.native-ios.png" alt="batch · offer · none selected, Native iOS" width="240"> |
 
 ## batch-result-saved_and_deferred
 
@@ -92,7 +92,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.result.saved_and_deferred.png" alt="Receiving — saved and deferred, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.result.saved_and_deferred.png" alt="Receiving — saved and deferred, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-saved_and_deferred.native-ios27_0-phone-en-light.png" alt="Receiving — saved and deferred, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.result.saved_and_deferred.png" alt="Receiving — saved and deferred, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.result.saved_and_deferred.png" alt="Receiving — saved and deferred, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-saved_and_deferred.native-ios.png" alt="Receiving — saved and deferred, Native iOS" width="240"> |
 
 ## payment-mixed_credentials-main
 
@@ -100,7 +100,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.mixed_credentials.main.png" alt="Payment review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.mixed_credentials.main.png" alt="Payment review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-mixed_credentials-main.native-ios27_0-phone-en-light.png" alt="Payment review, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.mixed_credentials.main.png" alt="Payment review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.mixed_credentials.main.png" alt="Payment review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-mixed_credentials-main.native-ios.png" alt="Payment review, Native iOS" width="240"> |
 
 ## payment-mixed_credentials-details
 
@@ -108,7 +108,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.mixed_credentials.details.png" alt="payment · mixed credentials · details, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.mixed_credentials.details.png" alt="payment · mixed credentials · details, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.mixed_credentials.details.png" alt="payment · mixed credentials · details, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.mixed_credentials.details.png" alt="payment · mixed credentials · details, Compose iOS" width="240"> | No reference |
 
 ## payment-mixed_credentials-requested_data
 
@@ -116,7 +116,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.mixed_credentials.requested_data.png" alt="payment · mixed credentials · requested data, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.mixed_credentials.requested_data.png" alt="payment · mixed credentials · requested data, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.mixed_credentials.requested_data.png" alt="payment · mixed credentials · requested data, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.mixed_credentials.requested_data.png" alt="payment · mixed credentials · requested data, Compose iOS" width="240"> | No reference |
 
 ## payment-consent-main
 
@@ -124,7 +124,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| No reference | No reference | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-consent-main.native-ios27_0-phone-en-light.png" alt="payment · consent · main, Native iOS" width="240"> |
+| No reference | No reference | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-consent-main.native-ios.png" alt="payment · consent · main, Native iOS" width="240"> |
 
 ## nearby-ready-qr
 
@@ -132,7 +132,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.ready.qr.png" alt="Nearby sharing, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.ready.qr.png" alt="Nearby sharing, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-ready-qr.native-ios27_0-phone-en-light.png" alt="Nearby sharing, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/nearby.ready.qr.png" alt="Nearby sharing, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/nearby.ready.qr.png" alt="Nearby sharing, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-ready-qr.native-ios.png" alt="Nearby sharing, Native iOS" width="240"> |
 
 ## nearby-ready-nfc
 
@@ -140,7 +140,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-ready-nfc.native-ios27_0-phone-en-light.png" alt="Nearby sharing — hold near reader, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-ready-nfc.native-ios.png" alt="Nearby sharing — hold near reader, Native iOS" width="240"> |
 
 ## onboarding-wallet_provider-summary
 
@@ -148,7 +148,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.summary.png" alt="Onboarding — selected Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.summary.png" alt="Onboarding — selected Wallet Provider, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-wallet_provider-summary.native-ios27_0-phone-en-light.png" alt="Onboarding — selected Wallet Provider, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.wallet_provider.summary.png" alt="Onboarding — selected Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.wallet_provider.summary.png" alt="Onboarding — selected Wallet Provider, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-wallet_provider-summary.native-ios.png" alt="Onboarding — selected Wallet Provider, Native iOS" width="240"> |
 
 ## onboarding-wallet_provider
 
@@ -156,7 +156,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-wallet_provider.native-ios27_0-phone-en-light.png" alt="Onboarding — choose a Wallet Provider, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-wallet_provider.native-ios.png" alt="Onboarding — choose a Wallet Provider, Native iOS" width="240"> |
 
 ## onboarding-wallet_provider-custom
 
@@ -164,7 +164,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-wallet_provider-custom.native-ios27_0-phone-en-light.png" alt="Onboarding — add a Wallet Provider, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-wallet_provider-custom.native-ios.png" alt="Onboarding — add a Wallet Provider, Native iOS" width="240"> |
 
 ## settings-provider-default
 
@@ -172,7 +172,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.provider.default.png" alt="Settings — Wallet Provider session, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.provider.default.png" alt="Settings — Wallet Provider session, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-provider-default.native-ios27_0-phone-en-light.png" alt="Settings — Wallet Provider session, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.provider.default.png" alt="Settings — Wallet Provider session, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.provider.default.png" alt="Settings — Wallet Provider session, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-provider-default.native-ios.png" alt="Settings — Wallet Provider session, Native iOS" width="240"> |
 
 ## onboarding-pin-setup
 
@@ -180,7 +180,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.pin.setup.png" alt="Onboarding — choose a PIN, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.pin.setup.png" alt="Onboarding — choose a PIN, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-setup.native-ios27_0-phone-en-light.png" alt="Onboarding — choose a PIN, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.pin.setup.png" alt="Onboarding — choose a PIN, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.pin.setup.png" alt="Onboarding — choose a PIN, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-setup.native-ios.png" alt="Onboarding — choose a PIN, Native iOS" width="240"> |
 
 ## onboarding-pin-mismatch
 
@@ -188,7 +188,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.pin.mismatch.png" alt="onboarding · pin · mismatch, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.pin.mismatch.png" alt="onboarding · pin · mismatch, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-mismatch.native-ios27_0-phone-en-light.png" alt="onboarding · pin · mismatch, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.pin.mismatch.png" alt="onboarding · pin · mismatch, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.pin.mismatch.png" alt="onboarding · pin · mismatch, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-mismatch.native-ios.png" alt="onboarding · pin · mismatch, Native iOS" width="240"> |
 
 ## onboarding-pin-confirmation
 
@@ -196,7 +196,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.pin.confirmation.png" alt="onboarding · pin · confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.pin.confirmation.png" alt="onboarding · pin · confirmation, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-confirmation.native-ios27_0-phone-en-light.png" alt="onboarding · pin · confirmation, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.pin.confirmation.png" alt="onboarding · pin · confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.pin.confirmation.png" alt="onboarding · pin · confirmation, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-confirmation.native-ios.png" alt="onboarding · pin · confirmation, Native iOS" width="240"> |
 
 ## onboarding-pin-biometric_prompt
 
@@ -204,7 +204,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.pin.biometric_prompt.png" alt="onboarding · pin · biometric prompt, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.pin.biometric_prompt.png" alt="onboarding · pin · biometric prompt, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-biometric_prompt.native-ios27_0-phone-en-light.png" alt="onboarding · pin · biometric prompt, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.pin.biometric_prompt.png" alt="onboarding · pin · biometric prompt, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.pin.biometric_prompt.png" alt="onboarding · pin · biometric prompt, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-biometric_prompt.native-ios.png" alt="onboarding · pin · biometric prompt, Native iOS" width="240"> |
 
 ## onboarding-pin-compact_dark_large_text
 
@@ -212,7 +212,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.pin.compact_dark_large_text.png" alt="PIN — compact, dark, large text, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.pin.compact_dark_large_text.png" alt="PIN — compact, dark, large text, Compose iOS" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-compact_dark_large_text.native-ios27_0-phone-en-light.png" alt="PIN — compact, dark, large text, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.pin.compact_dark_large_text.png" alt="PIN — compact, dark, large text, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.pin.compact_dark_large_text.png" alt="PIN — compact, dark, large text, Compose iOS" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-compact_dark_large_text.native-ios.png" alt="PIN — compact, dark, large text, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
 
 ## onboarding-pin-unlock
 
@@ -220,7 +220,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.pin.unlock.png" alt="onboarding · pin · unlock, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.pin.unlock.png" alt="onboarding · pin · unlock, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-unlock.native-ios27_0-phone-en-light.png" alt="onboarding · pin · unlock, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.pin.unlock.png" alt="onboarding · pin · unlock, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.pin.unlock.png" alt="onboarding · pin · unlock, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-unlock.native-ios.png" alt="onboarding · pin · unlock, Native iOS" width="240"> |
 
 ## onboarding-pin-rtl
 
@@ -228,7 +228,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.pin.rtl.png" alt="onboarding · pin · rtl, Compose Android" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.pin.rtl.png" alt="onboarding · pin · rtl, Compose iOS" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-rtl.native-ios27_0-phone-en-light.png" alt="onboarding · pin · rtl, Native iOS" width="240"><br>390×844, RTL |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.pin.rtl.png" alt="onboarding · pin · rtl, Compose Android" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.pin.rtl.png" alt="onboarding · pin · rtl, Compose iOS" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-pin-rtl.native-ios.png" alt="onboarding · pin · rtl, Native iOS" width="240"><br>390×844, RTL |
 
 ## credential-details-localized_metadata
 
@@ -236,7 +236,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/credential.details.localized_metadata.png" alt="credential · details · localized metadata, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/credential.details.localized_metadata.png" alt="credential · details · localized metadata, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/credential-details-localized_metadata.native-ios27_0-phone-en-light.png" alt="credential · details · localized metadata, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/credential.details.localized_metadata.png" alt="credential · details · localized metadata, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/credential.details.localized_metadata.png" alt="credential · details · localized metadata, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/credential-details-localized_metadata.native-ios.png" alt="credential · details · localized metadata, Native iOS" width="240"> |
 
 ## batch-offer-definitions
 
@@ -244,7 +244,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.offer.definitions.png" alt="batch · offer · definitions, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.offer.definitions.png" alt="batch · offer · definitions, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-definitions.native-ios27_0-phone-en-light.png" alt="batch · offer · definitions, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.offer.definitions.png" alt="batch · offer · definitions, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.offer.definitions.png" alt="batch · offer · definitions, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-definitions.native-ios.png" alt="batch · offer · definitions, Native iOS" width="240"> |
 
 ## batch-offer-compact_dark_large_text
 
@@ -252,7 +252,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.offer.compact_dark_large_text.png" alt="Receiving — compact, dark, large text, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.offer.compact_dark_large_text.png" alt="Receiving — compact, dark, large text, Compose iOS" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-compact_dark_large_text.native-ios27_0-phone-en-light.png" alt="Receiving — compact, dark, large text, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.offer.compact_dark_large_text.png" alt="Receiving — compact, dark, large text, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.offer.compact_dark_large_text.png" alt="Receiving — compact, dark, large text, Compose iOS" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-compact_dark_large_text.native-ios.png" alt="Receiving — compact, dark, large text, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
 
 ## batch-offer-compact_dark_large_text-last_target
 
@@ -260,7 +260,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.offer.compact_dark_large_text.last_target.png" alt="batch · offer · compact dark large text · last target, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.offer.compact_dark_large_text.last_target.png" alt="batch · offer · compact dark large text · last target, Compose iOS" width="240"><br>320×568, 1.5× text, dark | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.offer.compact_dark_large_text.last_target.png" alt="batch · offer · compact dark large text · last target, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.offer.compact_dark_large_text.last_target.png" alt="batch · offer · compact dark large text · last target, Compose iOS" width="240"><br>320×568, 1.5× text, dark | No reference |
 
 ## batch-result-local_save_pending
 
@@ -268,7 +268,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.result.local_save_pending.png" alt="batch · result · local save pending, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.result.local_save_pending.png" alt="batch · result · local save pending, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-local_save_pending.native-ios27_0-phone-en-light.png" alt="batch · result · local save pending, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.result.local_save_pending.png" alt="batch · result · local save pending, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.result.local_save_pending.png" alt="batch · result · local save pending, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-local_save_pending.native-ios.png" alt="batch · result · local save pending, Native iOS" width="240"> |
 
 ## batch-result-remote_uncertain
 
@@ -276,7 +276,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.result.remote_uncertain.png" alt="batch · result · remote uncertain, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.result.remote_uncertain.png" alt="batch · result · remote uncertain, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-remote_uncertain.native-ios27_0-phone-en-light.png" alt="batch · result · remote uncertain, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.result.remote_uncertain.png" alt="batch · result · remote uncertain, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.result.remote_uncertain.png" alt="batch · result · remote uncertain, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-remote_uncertain.native-ios.png" alt="batch · result · remote uncertain, Native iOS" width="240"> |
 
 ## batch-result-storage_uncertain
 
@@ -284,7 +284,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.result.storage_uncertain.png" alt="batch · result · storage uncertain, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.result.storage_uncertain.png" alt="batch · result · storage uncertain, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-storage_uncertain.native-ios27_0-phone-en-light.png" alt="batch · result · storage uncertain, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.result.storage_uncertain.png" alt="batch · result · storage uncertain, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.result.storage_uncertain.png" alt="batch · result · storage uncertain, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-storage_uncertain.native-ios.png" alt="batch · result · storage uncertain, Native iOS" width="240"> |
 
 ## batch-result-partial_failure
 
@@ -292,7 +292,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.result.partial_failure.png" alt="batch · result · partial failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.result.partial_failure.png" alt="batch · result · partial failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-partial_failure.native-ios27_0-phone-en-light.png" alt="batch · result · partial failure, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.result.partial_failure.png" alt="batch · result · partial failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.result.partial_failure.png" alt="batch · result · partial failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-partial_failure.native-ios.png" alt="batch · result · partial failure, Native iOS" width="240"> |
 
 ## batch-result-missing_details
 
@@ -300,7 +300,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.result.missing_details.png" alt="Receiving — saved details unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.result.missing_details.png" alt="Receiving — saved details unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-missing_details.native-ios27_0-phone-en-light.png" alt="Receiving — saved details unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.result.missing_details.png" alt="Receiving — saved details unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.result.missing_details.png" alt="Receiving — saved details unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-result-missing_details.native-ios.png" alt="Receiving — saved details unavailable, Native iOS" width="240"> |
 
 ## onboarding-key-summary
 
@@ -308,7 +308,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.summary.png" alt="onboarding · key · summary, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.summary.png" alt="onboarding · key · summary, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-summary.native-ios27_0-phone-en-light.png" alt="onboarding · key · summary, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.key.summary.png" alt="onboarding · key · summary, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.key.summary.png" alt="onboarding · key · summary, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-summary.native-ios.png" alt="onboarding · key · summary, Native iOS" width="240"> |
 
 ## onboarding-key-recovery
 
@@ -316,7 +316,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.recovery.png" alt="onboarding · key · recovery, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.recovery.png" alt="onboarding · key · recovery, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-recovery.native-ios27_0-phone-en-light.png" alt="onboarding · key · recovery, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.key.recovery.png" alt="onboarding · key · recovery, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.key.recovery.png" alt="onboarding · key · recovery, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-recovery.native-ios.png" alt="onboarding · key · recovery, Native iOS" width="240"> |
 
 ## onboarding-key-storage
 
@@ -324,7 +324,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.storage.png" alt="onboarding · key · storage, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.storage.png" alt="onboarding · key · storage, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-storage.native-ios27_0-phone-en-light.png" alt="onboarding · key · storage, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.key.storage.png" alt="onboarding · key · storage, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.key.storage.png" alt="onboarding · key · storage, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-storage.native-ios.png" alt="onboarding · key · storage, Native iOS" width="240"> |
 
 ## onboarding-key-approval
 
@@ -332,7 +332,15 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.approval.png" alt="onboarding · key · approval, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.approval.png" alt="onboarding · key · approval, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval.native-ios27_0-phone-en-light.png" alt="onboarding · key · approval, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.key.approval.png" alt="onboarding · key · approval, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.key.approval.png" alt="onboarding · key · approval, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval.native-ios.png" alt="onboarding · key · approval, Native iOS" width="240"> |
+
+## sharing-remote-review
+
+**OpenID4VP request review**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.remote.review.png" alt="OpenID4VP request review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.remote.review.png" alt="OpenID4VP request review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-remote-review.native-ios.png" alt="OpenID4VP request review, Native iOS" width="240"> |
 
 ## sharing-provider-review
 
@@ -340,7 +348,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.provider.review.png" alt="sharing · provider · review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.provider.review.png" alt="sharing · provider · review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-review.native-ios27_0-phone-en-light.png" alt="sharing · provider · review, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.provider.review.png" alt="sharing · provider · review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.provider.review.png" alt="sharing · provider · review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-review.native-ios.png" alt="sharing · provider · review, Native iOS" width="240"> |
 
 ## sharing-information-selected
 
@@ -348,7 +356,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.information.selected.png" alt="Sharing — selected information, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.information.selected.png" alt="Sharing — selected information, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-selected.native-ios27_0-phone-en-light.png" alt="Sharing — selected information, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.information.selected.png" alt="Sharing — selected information, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.information.selected.png" alt="Sharing — selected information, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-selected.native-ios.png" alt="Sharing — selected information, Native iOS" width="240"> |
 
 ## sharing-information-dates
 
@@ -356,7 +364,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.information.dates.png" alt="sharing · information · dates, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.information.dates.png" alt="sharing · information · dates, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-dates.native-ios27_0-phone-en-light.png" alt="sharing · information · dates, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.information.dates.png" alt="sharing · information · dates, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.information.dates.png" alt="sharing · information · dates, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-dates.native-ios.png" alt="sharing · information · dates, Native iOS" width="240"> |
 
 ## sharing-information-alternative
 
@@ -364,7 +372,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.information.alternative.png" alt="sharing · information · alternative, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.information.alternative.png" alt="sharing · information · alternative, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-alternative.native-ios27_0-phone-en-light.png" alt="sharing · information · alternative, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.information.alternative.png" alt="sharing · information · alternative, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.information.alternative.png" alt="sharing · information · alternative, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-alternative.native-ios.png" alt="sharing · information · alternative, Native iOS" width="240"> |
 
 ## sharing-information-multiple
 
@@ -372,7 +380,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.information.multiple.png" alt="sharing · information · multiple, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.information.multiple.png" alt="sharing · information · multiple, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-multiple.native-ios27_0-phone-en-light.png" alt="sharing · information · multiple, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.information.multiple.png" alt="sharing · information · multiple, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.information.multiple.png" alt="sharing · information · multiple, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-multiple.native-ios.png" alt="sharing · information · multiple, Native iOS" width="240"> |
 
 ## sharing-provider-compact_dark_large_text
 
@@ -380,7 +388,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.provider.compact_dark_large_text.png" alt="sharing · provider · compact dark large text, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.provider.compact_dark_large_text.png" alt="sharing · provider · compact dark large text, Compose iOS" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-compact_dark_large_text.native-ios27_0-phone-en-light.png" alt="sharing · provider · compact dark large text, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.provider.compact_dark_large_text.png" alt="sharing · provider · compact dark large text, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.provider.compact_dark_large_text.png" alt="sharing · provider · compact dark large text, Compose iOS" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-compact_dark_large_text.native-ios.png" alt="sharing · provider · compact dark large text, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
 
 ## receiving-provider-review
 
@@ -388,7 +396,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/receiving.provider.review.png" alt="receiving · provider · review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/receiving.provider.review.png" alt="receiving · provider · review, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/receiving.provider.review.png" alt="receiving · provider · review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/receiving.provider.review.png" alt="receiving · provider · review, Compose iOS" width="240"> | No reference |
 
 ## sharing-provider-preparing
 
@@ -396,7 +404,103 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.provider.preparing.png" alt="sharing · provider · preparing, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.provider.preparing.png" alt="sharing · provider · preparing, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-preparing.native-ios27_0-phone-en-light.png" alt="sharing · provider · preparing, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.provider.preparing.png" alt="sharing · provider · preparing, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.provider.preparing.png" alt="sharing · provider · preparing, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-preparing.native-ios.png" alt="sharing · provider · preparing, Native iOS" width="240"> |
+
+## sharing-verifier-warning-closed
+
+**Verifier warning, collapsed**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.verifier.warning.closed.png" alt="Verifier warning, collapsed, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.verifier.warning.closed.png" alt="Verifier warning, collapsed, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-verifier-warning-closed.native-ios.png" alt="Verifier warning, collapsed, Native iOS" width="240"> |
+
+## sharing-verifier-warning-open
+
+**Verifier warning, expanded**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.verifier.warning.open.png" alt="Verifier warning, expanded, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.verifier.warning.open.png" alt="Verifier warning, expanded, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-verifier-warning-open.native-ios.png" alt="Verifier warning, expanded, Native iOS" width="240"> |
+
+## sharing-verifier-warning-compact_dark_large_text
+
+**Expanded verifier warning at large text**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.verifier.warning.compact_dark_large_text.png" alt="Expanded verifier warning at large text, Compose Android" width="240"><br>320×568, 1.5× text, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.verifier.warning.compact_dark_large_text.png" alt="Expanded verifier warning at large text, Compose iOS" width="240"><br>320×568, 1.5× text, dark | No reference |
+
+## sharing-information-retention_sign_in
+
+**Mixed retention and additional sign-in identifier**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.information.retention_sign_in.png" alt="Mixed retention and additional sign-in identifier, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.information.retention_sign_in.png" alt="Mixed retention and additional sign-in identifier, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-information-retention_sign_in.native-ios.png" alt="Mixed retention and additional sign-in identifier, Native iOS" width="240"> |
+
+## reader-mixed-closed
+
+**Trusted and untrusted reader signatures, collapsed**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/reader.mixed.closed.png" alt="Trusted and untrusted reader signatures, collapsed, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/reader.mixed.closed.png" alt="Trusted and untrusted reader signatures, collapsed, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/reader-mixed-closed.native-ios.png" alt="Trusted and untrusted reader signatures, collapsed, Native iOS" width="240"> |
+
+## reader-mixed-open
+
+**Trusted and untrusted reader signatures, expanded**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/reader.mixed.open.png" alt="Trusted and untrusted reader signatures, expanded, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/reader.mixed.open.png" alt="Trusted and untrusted reader signatures, expanded, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/reader-mixed-open.native-ios.png" alt="Trusted and untrusted reader signatures, expanded, Native iOS" width="240"> |
+
+## reader-unsigned-closed
+
+**Unsigned reader, collapsed**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/reader.unsigned.closed.png" alt="Unsigned reader, collapsed, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/reader.unsigned.closed.png" alt="Unsigned reader, collapsed, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/reader-unsigned-closed.native-ios.png" alt="Unsigned reader, collapsed, Native iOS" width="240"> |
+
+## reader-unsigned-open
+
+**Unsigned reader, expanded**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/reader.unsigned.open.png" alt="Unsigned reader, expanded, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/reader.unsigned.open.png" alt="Unsigned reader, expanded, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/reader-unsigned-open.native-ios.png" alt="Unsigned reader, expanded, Native iOS" width="240"> |
+
+## reader-untrusted-closed
+
+**Named untrusted reader, collapsed**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/reader.untrusted.closed.png" alt="Named untrusted reader, collapsed, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/reader.untrusted.closed.png" alt="Named untrusted reader, collapsed, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/reader-untrusted-closed.native-ios.png" alt="Named untrusted reader, collapsed, Native iOS" width="240"> |
+
+## delivery-previous
+
+**Earlier response sent**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/delivery.previous.png" alt="Earlier response sent, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/delivery.previous.png" alt="Earlier response sent, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/delivery-previous.native-ios.png" alt="Earlier response sent, Native iOS" width="240"> |
+
+## delivery-uncertain
+
+**Delivery uncertain**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/delivery.uncertain.png" alt="Delivery uncertain, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/delivery.uncertain.png" alt="Delivery uncertain, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/delivery-uncertain.native-ios.png" alt="Delivery uncertain, Native iOS" width="240"> |
+
+## delivery-both
+
+**Earlier send and uncertain delivery**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/delivery.both.png" alt="Earlier send and uncertain delivery, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/delivery.both.png" alt="Earlier send and uncertain delivery, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/delivery-both.native-ios.png" alt="Earlier send and uncertain delivery, Native iOS" width="240"> |
 
 ## sharing-provider-failure
 
@@ -404,7 +508,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.provider.failure.png" alt="sharing · provider · failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.provider.failure.png" alt="sharing · provider · failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-failure.native-ios27_0-phone-en-light.png" alt="sharing · provider · failure, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/sharing.provider.failure.png" alt="sharing · provider · failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/sharing.provider.failure.png" alt="sharing · provider · failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-failure.native-ios.png" alt="sharing · provider · failure, Native iOS" width="240"> |
 
 ## sharing-provider-compact_dark_large_text-last
 
@@ -412,7 +516,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| No reference | No reference | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-compact_dark_large_text-last.native-ios27_0-phone-en-light.png" alt="sharing · provider · compact dark large text · last, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
+| No reference | No reference | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-provider-compact_dark_large_text-last.native-ios.png" alt="sharing · provider · compact dark large text · last, Native iOS" width="240"><br>320×568, accessibilityMedium, dark |
 
 ## receiving-provider-preparing
 
@@ -420,7 +524,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/receiving.provider.preparing.png" alt="receiving · provider · preparing, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/receiving.provider.preparing.png" alt="receiving · provider · preparing, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/receiving.provider.preparing.png" alt="receiving · provider · preparing, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/receiving.provider.preparing.png" alt="receiving · provider · preparing, Compose iOS" width="240"> | No reference |
 
 ## receiving-provider-authorization
 
@@ -428,7 +532,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/receiving.provider.authorization.png" alt="receiving · provider · authorization, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/receiving.provider.authorization.png" alt="receiving · provider · authorization, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/receiving.provider.authorization.png" alt="receiving · provider · authorization, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/receiving.provider.authorization.png" alt="receiving · provider · authorization, Compose iOS" width="240"> | No reference |
 
 ## receiving-provider-failure
 
@@ -436,7 +540,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/receiving.provider.failure.png" alt="receiving · provider · failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/receiving.provider.failure.png" alt="receiving · provider · failure, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/receiving.provider.failure.png" alt="receiving · provider · failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/receiving.provider.failure.png" alt="receiving · provider · failure, Compose iOS" width="240"> | No reference |
 
 ## receiving-provider-partial_result
 
@@ -444,7 +548,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/receiving.provider.partial_result.png" alt="receiving · provider · partial result, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/receiving.provider.partial_result.png" alt="receiving · provider · partial result, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/receiving.provider.partial_result.png" alt="receiving · provider · partial result, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/receiving.provider.partial_result.png" alt="receiving · provider · partial result, Compose iOS" width="240"> | No reference |
 
 ## payment-loading
 
@@ -452,7 +556,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.loading.png" alt="payment · loading, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.loading.png" alt="payment · loading, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-loading.native-ios27_0-phone-en-light.png" alt="payment · loading, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.loading.png" alt="payment · loading, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.loading.png" alt="payment · loading, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-loading.native-ios.png" alt="payment · loading, Native iOS" width="240"> |
 
 ## payment-blocked
 
@@ -460,7 +564,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.blocked.png" alt="payment · blocked, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.blocked.png" alt="payment · blocked, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-blocked.native-ios27_0-phone-en-light.png" alt="payment · blocked, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.blocked.png" alt="payment · blocked, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.blocked.png" alt="payment · blocked, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-blocked.native-ios.png" alt="payment · blocked, Native iOS" width="240"> |
 
 ## payment-localized-compact_large_text
 
@@ -468,7 +572,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.localized.compact_large_text.png" alt="payment · localized · compact large text, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.localized.compact_large_text.png" alt="payment · localized · compact large text, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-localized-compact_large_text.native-ios27_0-phone-en-light.png" alt="payment · localized · compact large text, Native iOS" width="240"><br>320×568, accessibilityMedium |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.localized.compact_large_text.png" alt="payment · localized · compact large text, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.localized.compact_large_text.png" alt="payment · localized · compact large text, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-localized-compact_large_text.native-ios.png" alt="payment · localized · compact large text, Native iOS" width="240"><br>320×568, accessibilityMedium |
 
 ## payment-scheduled-main
 
@@ -476,7 +580,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.scheduled.main.png" alt="Scheduled payment, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.scheduled.main.png" alt="Scheduled payment, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-scheduled-main.native-ios27_0-phone-en-light.png" alt="Scheduled payment, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.scheduled.main.png" alt="Scheduled payment, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.scheduled.main.png" alt="Scheduled payment, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-scheduled-main.native-ios.png" alt="Scheduled payment, Native iOS" width="240"> |
 
 ## payment-scheduled-details
 
@@ -484,7 +588,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.scheduled.details.png" alt="Scheduled payment details, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.scheduled.details.png" alt="Scheduled payment details, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-scheduled-details.native-ios27_0-phone-en-light.png" alt="Scheduled payment details, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.scheduled.details.png" alt="Scheduled payment details, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.scheduled.details.png" alt="Scheduled payment details, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-scheduled-details.native-ios.png" alt="Scheduled payment details, Native iOS" width="240"> |
 
 ## payment-recurring-main
 
@@ -492,7 +596,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.recurring.main.png" alt="Recurring payment, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.recurring.main.png" alt="Recurring payment, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-recurring-main.native-ios27_0-phone-en-light.png" alt="Recurring payment, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.recurring.main.png" alt="Recurring payment, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.recurring.main.png" alt="Recurring payment, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-recurring-main.native-ios.png" alt="Recurring payment, Native iOS" width="240"> |
 
 ## payment-recurring-details
 
@@ -500,7 +604,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.recurring.details.png" alt="Recurring payment details, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.recurring.details.png" alt="Recurring payment details, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-recurring-details.native-ios27_0-phone-en-light.png" alt="Recurring payment details, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.recurring.details.png" alt="Recurring payment details, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.recurring.details.png" alt="Recurring payment details, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-recurring-details.native-ios.png" alt="Recurring payment details, Native iOS" width="240"> |
 
 ## payment-recurring-compact_large_text
 
@@ -508,7 +612,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.recurring.compact_large_text.png" alt="Recurring payment at compact width and large text, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.recurring.compact_large_text.png" alt="Recurring payment at compact width and large text, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-recurring-compact_large_text.native-ios27_0-phone-en-light.png" alt="Recurring payment at compact width and large text, Native iOS" width="240"><br>320×568, accessibilityMedium |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.recurring.compact_large_text.png" alt="Recurring payment at compact width and large text, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.recurring.compact_large_text.png" alt="Recurring payment at compact width and large text, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/payment-recurring-compact_large_text.native-ios.png" alt="Recurring payment at compact width and large text, Native iOS" width="240"><br>320×568, accessibilityMedium |
 
 ## payment-mixed_credentials-unsigned_confirmation
 
@@ -516,7 +620,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/payment.mixed_credentials.unsigned_confirmation.png" alt="payment · mixed credentials · unsigned confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/payment.mixed_credentials.unsigned_confirmation.png" alt="payment · mixed credentials · unsigned confirmation, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/payment.mixed_credentials.unsigned_confirmation.png" alt="payment · mixed credentials · unsigned confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/payment.mixed_credentials.unsigned_confirmation.png" alt="payment · mixed credentials · unsigned confirmation, Compose iOS" width="240"> | No reference |
 
 ## external-receiving-review
 
@@ -524,7 +628,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/external.receiving.review.png" alt="external · receiving · review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/external.receiving.review.png" alt="external · receiving · review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/external-receiving-review.native-ios27_0-phone-en-light.png" alt="external · receiving · review, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/external.receiving.review.png" alt="external · receiving · review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/external.receiving.review.png" alt="external · receiving · review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/external-receiving-review.native-ios.png" alt="external · receiving · review, Native iOS" width="240"> |
 
 ## external-callback-unavailable
 
@@ -532,7 +636,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/external.callback.unavailable.png" alt="external · callback · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/external.callback.unavailable.png" alt="external · callback · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/external-callback-unavailable.native-ios27_0-phone-en-light.png" alt="external · callback · unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/external.callback.unavailable.png" alt="external · callback · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/external.callback.unavailable.png" alt="external · callback · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/external-callback-unavailable.native-ios.png" alt="external · callback · unavailable, Native iOS" width="240"> |
 
 ## nearby-permission
 
@@ -540,7 +644,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.permission.png" alt="nearby · permission, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.permission.png" alt="nearby · permission, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-permission.native-ios27_0-phone-en-light.png" alt="nearby · permission, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/nearby.permission.png" alt="nearby · permission, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/nearby.permission.png" alt="nearby · permission, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-permission.native-ios.png" alt="nearby · permission, Native iOS" width="240"> |
 
 ## nearby-review
 
@@ -548,7 +652,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.review.png" alt="nearby · review, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.review.png" alt="nearby · review, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-review.native-ios27_0-phone-en-light.png" alt="nearby · review, Native iOS" width="240"><br>320×568, accessibilityMedium |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/nearby.review.png" alt="nearby · review, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/nearby.review.png" alt="nearby · review, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-review.native-ios.png" alt="nearby · review, Native iOS" width="240"><br>320×568, accessibilityMedium |
 
 ## nearby-expired
 
@@ -556,7 +660,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.expired.png" alt="nearby · expired, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.expired.png" alt="nearby · expired, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-expired.native-ios27_0-phone-en-light.png" alt="nearby · expired, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/nearby.expired.png" alt="nearby · expired, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/nearby.expired.png" alt="nearby · expired, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-expired.native-ios.png" alt="nearby · expired, Native iOS" width="240"> |
 
 ## nearby-receipt
 
@@ -564,7 +668,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.receipt.png" alt="nearby · receipt, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.receipt.png" alt="nearby · receipt, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-receipt.native-ios27_0-phone-en-light.png" alt="nearby · receipt, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/nearby.receipt.png" alt="nearby · receipt, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/nearby.receipt.png" alt="nearby · receipt, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-receipt.native-ios.png" alt="nearby · receipt, Native iOS" width="240"> |
 
 ## nearby-review-disclosures
 
@@ -572,23 +676,23 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.review.disclosures.png" alt="nearby · review · disclosures, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.review.disclosures.png" alt="nearby · review · disclosures, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-review-disclosures.native-ios27_0-phone-en-light.png" alt="nearby · review · disclosures, Native iOS" width="240"><br>320×568, accessibilityMedium |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/nearby.review.disclosures.png" alt="nearby · review · disclosures, Compose Android" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/nearby.review.disclosures.png" alt="nearby · review · disclosures, Compose iOS" width="240"><br>320×568, 1.5× text | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-review-disclosures.native-ios.png" alt="nearby · review · disclosures, Native iOS" width="240"><br>320×568, accessibilityMedium |
 
 ## settings-dc_api-enabled
 
-**settings · dc api · enabled**
+**Android developer settings — wallet review enabled**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.dc_api.enabled.png" alt="settings · dc api · enabled, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.dc_api.enabled.png" alt="settings · dc api · enabled, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-dc_api-enabled.native-ios27_0-phone-en-light.png" alt="settings · dc api · enabled, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.dc_api.enabled.png" alt="Android developer settings — wallet review enabled, Compose Android" width="240"> | No reference | No reference |
 
 ## settings-dc_api-disabled
 
-**settings · dc api · disabled**
+**Android developer settings — wallet review skipped**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.dc_api.disabled.png" alt="settings · dc api · disabled, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.dc_api.disabled.png" alt="settings · dc api · disabled, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-dc_api-disabled.native-ios27_0-phone-en-light.png" alt="settings · dc api · disabled, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.dc_api.disabled.png" alt="Android developer settings — wallet review skipped, Compose Android" width="240"> | No reference | No reference |
 
 ## settings-nearby-default
 
@@ -596,7 +700,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.nearby.default.png" alt="settings · nearby · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.nearby.default.png" alt="settings · nearby · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-nearby-default.native-ios27_0-phone-en-light.png" alt="settings · nearby · default, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.nearby.default.png" alt="settings · nearby · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.nearby.default.png" alt="settings · nearby · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-nearby-default.native-ios.png" alt="settings · nearby · default, Native iOS" width="240"> |
 
 ## settings-connection-default
 
@@ -604,7 +708,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.connection.default.png" alt="settings · connection · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.connection.default.png" alt="settings · connection · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-connection-default.native-ios27_0-phone-en-light.png" alt="settings · connection · default, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.connection.default.png" alt="settings · connection · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.connection.default.png" alt="settings · connection · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-connection-default.native-ios.png" alt="settings · connection · default, Native iOS" width="240"> |
 
 ## settings-technical-unavailable
 
@@ -612,7 +716,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.technical.unavailable.png" alt="settings · technical · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.technical.unavailable.png" alt="settings · technical · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-technical-unavailable.native-ios27_0-phone-en-light.png" alt="settings · technical · unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.technical.unavailable.png" alt="settings · technical · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.technical.unavailable.png" alt="settings · technical · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-technical-unavailable.native-ios.png" alt="settings · technical · unavailable, Native iOS" width="240"> |
 
 ## account-empty
 
@@ -620,7 +724,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/account.empty.png" alt="account · empty, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/account.empty.png" alt="account · empty, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/account.empty.png" alt="account · empty, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/account.empty.png" alt="account · empty, Compose iOS" width="240"> | No reference |
 
 ## account-busy
 
@@ -628,7 +732,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/account.busy.png" alt="account · busy, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/account.busy.png" alt="account · busy, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/account.busy.png" alt="account · busy, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/account.busy.png" alt="account · busy, Compose iOS" width="240"> | No reference |
 
 ## account-expired
 
@@ -636,7 +740,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/account.expired.png" alt="account · expired, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/account.expired.png" alt="account · expired, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/account.expired.png" alt="account · expired, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/account.expired.png" alt="account · expired, Compose iOS" width="240"> | No reference |
 
 ## settings-reader-default
 
@@ -644,7 +748,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.reader.default.png" alt="settings · reader · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.reader.default.png" alt="settings · reader · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-reader-default.native-ios27_0-phone-en-light.png" alt="settings · reader · default, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.reader.default.png" alt="settings · reader · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.reader.default.png" alt="settings · reader · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-reader-default.native-ios.png" alt="settings · reader · default, Native iOS" width="240"> |
 
 ## settings-reader_required-default
 
@@ -652,7 +756,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.reader_required.default.png" alt="settings · reader required · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.reader_required.default.png" alt="settings · reader required · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-reader_required-default.native-ios27_0-phone-en-light.png" alt="settings · reader required · default, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.reader_required.default.png" alt="settings · reader required · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.reader_required.default.png" alt="settings · reader required · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-reader_required-default.native-ios.png" alt="settings · reader required · default, Native iOS" width="240"> |
 
 ## settings-reader-import_review
 
@@ -660,7 +764,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.reader.import_review.png" alt="settings · reader · import review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.reader.import_review.png" alt="settings · reader · import review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-reader-import_review.native-ios27_0-phone-en-light.png" alt="settings · reader · import review, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.reader.import_review.png" alt="settings · reader · import review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.reader.import_review.png" alt="settings · reader · import review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-reader-import_review.native-ios.png" alt="settings · reader · import review, Native iOS" width="240"> |
 
 ## components-controls-default
 
@@ -668,7 +772,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/components.controls.default.png" alt="components · controls · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/components.controls.default.png" alt="components · controls · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-controls-default.native-ios27_0-phone-en-light.png" alt="components · controls · default, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/components.controls.default.png" alt="components · controls · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/components.controls.default.png" alt="components · controls · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-controls-default.native-ios.png" alt="components · controls · default, Native iOS" width="240"> |
 
 ## components-controls-rtl
 
@@ -676,7 +780,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/components.controls.rtl.png" alt="components · controls · rtl, Compose Android" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/components.controls.rtl.png" alt="components · controls · rtl, Compose iOS" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-controls-rtl.native-ios27_0-phone-en-light.png" alt="components · controls · rtl, Native iOS" width="240"><br>390×844, RTL |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/components.controls.rtl.png" alt="components · controls · rtl, Compose Android" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/components.controls.rtl.png" alt="components · controls · rtl, Compose iOS" width="240"><br>393×852, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-controls-rtl.native-ios.png" alt="components · controls · rtl, Native iOS" width="240"><br>390×844, RTL |
 
 ## components-dates
 
@@ -684,7 +788,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/components.dates.png" alt="components · dates, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/components.dates.png" alt="components · dates, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-dates.native-ios27_0-phone-en-light.png" alt="components · dates, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/components.dates.png" alt="components · dates, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/components.dates.png" alt="components · dates, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-dates.native-ios.png" alt="components · dates, Native iOS" width="240"> |
 
 ## components-dates-compact_large_text_rtl
 
@@ -692,7 +796,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/components.dates.compact_large_text_rtl.png" alt="components · dates · compact large text rtl, Compose Android" width="240"><br>320×568, 1.5× text, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/components.dates.compact_large_text_rtl.png" alt="components · dates · compact large text rtl, Compose iOS" width="240"><br>320×568, 1.5× text, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-dates-compact_large_text_rtl.native-ios27_0-phone-en-light.png" alt="components · dates · compact large text rtl, Native iOS" width="240"><br>320×568, accessibilityMedium, RTL |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/components.dates.compact_large_text_rtl.png" alt="components · dates · compact large text rtl, Compose Android" width="240"><br>320×568, 1.5× text, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/components.dates.compact_large_text_rtl.png" alt="components · dates · compact large text rtl, Compose iOS" width="240"><br>320×568, 1.5× text, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/components-dates-compact_large_text_rtl.native-ios.png" alt="components · dates · compact large text rtl, Native iOS" width="240"><br>320×568, accessibilityMedium, RTL |
 
 ## onboarding-biometric-cancelled
 
@@ -700,7 +804,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.biometric.cancelled.png" alt="onboarding · biometric · cancelled, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.biometric.cancelled.png" alt="onboarding · biometric · cancelled, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-biometric-cancelled.native-ios27_0-phone-en-light.png" alt="onboarding · biometric · cancelled, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.biometric.cancelled.png" alt="onboarding · biometric · cancelled, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.biometric.cancelled.png" alt="onboarding · biometric · cancelled, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-biometric-cancelled.native-ios.png" alt="onboarding · biometric · cancelled, Native iOS" width="240"> |
 
 ## onboarding-biometric-unavailable
 
@@ -708,7 +812,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.biometric.unavailable.png" alt="onboarding · biometric · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.biometric.unavailable.png" alt="onboarding · biometric · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-biometric-unavailable.native-ios27_0-phone-en-light.png" alt="onboarding · biometric · unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.biometric.unavailable.png" alt="onboarding · biometric · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.biometric.unavailable.png" alt="onboarding · biometric · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-biometric-unavailable.native-ios.png" alt="onboarding · biometric · unavailable, Native iOS" width="240"> |
 
 ## batch-offer-single_full_art
 
@@ -716,7 +820,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/batch.offer.single_full_art.png" alt="batch · offer · single full art, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/batch.offer.single_full_art.png" alt="batch · offer · single full art, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-single_full_art.native-ios27_0-phone-en-light.png" alt="batch · offer · single full art, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/batch.offer.single_full_art.png" alt="batch · offer · single full art, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/batch.offer.single_full_art.png" alt="batch · offer · single full art, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/batch-offer-single_full_art.native-ios.png" alt="batch · offer · single full art, Native iOS" width="240"> |
 
 ## access-unlock-rejected
 
@@ -724,7 +828,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/access.unlock.rejected.png" alt="access · unlock · rejected, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/access.unlock.rejected.png" alt="access · unlock · rejected, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-rejected.native-ios27_0-phone-en-light.png" alt="access · unlock · rejected, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/access.unlock.rejected.png" alt="access · unlock · rejected, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/access.unlock.rejected.png" alt="access · unlock · rejected, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-rejected.native-ios.png" alt="access · unlock · rejected, Native iOS" width="240"> |
 
 ## access-unlock-biometric_fallback
 
@@ -732,7 +836,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/access.unlock.biometric_fallback.png" alt="access · unlock · biometric fallback, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/access.unlock.biometric_fallback.png" alt="access · unlock · biometric fallback, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-biometric_fallback.native-ios27_0-phone-en-light.png" alt="access · unlock · biometric fallback, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/access.unlock.biometric_fallback.png" alt="access · unlock · biometric fallback, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/access.unlock.biometric_fallback.png" alt="access · unlock · biometric fallback, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-biometric_fallback.native-ios.png" alt="access · unlock · biometric fallback, Native iOS" width="240"> |
 
 ## access-unlock-biometric_lockout
 
@@ -740,7 +844,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/access.unlock.biometric_lockout.png" alt="access · unlock · biometric lockout, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/access.unlock.biometric_lockout.png" alt="access · unlock · biometric lockout, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-biometric_lockout.native-ios27_0-phone-en-light.png" alt="access · unlock · biometric lockout, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/access.unlock.biometric_lockout.png" alt="access · unlock · biometric lockout, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/access.unlock.biometric_lockout.png" alt="access · unlock · biometric lockout, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-biometric_lockout.native-ios.png" alt="access · unlock · biometric lockout, Native iOS" width="240"> |
 
 ## settings-access-default
 
@@ -748,7 +852,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.access.default.png" alt="settings · access · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.access.default.png" alt="settings · access · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-default.native-ios27_0-phone-en-light.png" alt="settings · access · default, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.access.default.png" alt="settings · access · default, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.access.default.png" alt="settings · access · default, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-default.native-ios.png" alt="settings · access · default, Native iOS" width="240"> |
 
 ## settings-access-current_pin
 
@@ -756,7 +860,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.access.current_pin.png" alt="settings · access · current pin, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.access.current_pin.png" alt="settings · access · current pin, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-current_pin.native-ios27_0-phone-en-light.png" alt="settings · access · current pin, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.access.current_pin.png" alt="settings · access · current pin, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.access.current_pin.png" alt="settings · access · current pin, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-current_pin.native-ios.png" alt="settings · access · current pin, Native iOS" width="240"> |
 
 ## settings-access-new_pin
 
@@ -764,7 +868,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.access.new_pin.png" alt="settings · access · new pin, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.access.new_pin.png" alt="settings · access · new pin, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-new_pin.native-ios27_0-phone-en-light.png" alt="settings · access · new pin, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.access.new_pin.png" alt="settings · access · new pin, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.access.new_pin.png" alt="settings · access · new pin, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-new_pin.native-ios.png" alt="settings · access · new pin, Native iOS" width="240"> |
 
 ## settings-access-confirmation
 
@@ -772,7 +876,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.access.confirmation.png" alt="settings · access · confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.access.confirmation.png" alt="settings · access · confirmation, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-confirmation.native-ios27_0-phone-en-light.png" alt="settings · access · confirmation, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.access.confirmation.png" alt="settings · access · confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.access.confirmation.png" alt="settings · access · confirmation, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-confirmation.native-ios.png" alt="settings · access · confirmation, Native iOS" width="240"> |
 
 ## settings-access-save_failure
 
@@ -780,7 +884,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.access.save_failure.png" alt="settings · access · save failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.access.save_failure.png" alt="settings · access · save failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-save_failure.native-ios27_0-phone-en-light.png" alt="settings · access · save failure, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.access.save_failure.png" alt="settings · access · save failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.access.save_failure.png" alt="settings · access · save failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-save_failure.native-ios.png" alt="settings · access · save failure, Native iOS" width="240"> |
 
 ## settings-access-pin_changed
 
@@ -788,7 +892,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.access.pin_changed.png" alt="settings · access · pin changed, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.access.pin_changed.png" alt="settings · access · pin changed, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-pin_changed.native-ios27_0-phone-en-light.png" alt="settings · access · pin changed, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.access.pin_changed.png" alt="settings · access · pin changed, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.access.pin_changed.png" alt="settings · access · pin changed, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-access-pin_changed.native-ios.png" alt="settings · access · pin changed, Native iOS" width="240"> |
 
 ## onboarding-key-approval_unavailable
 
@@ -796,7 +900,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval_unavailable.native-ios27_0-phone-en-light.png" alt="onboarding · key · approval unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval_unavailable.native-ios.png" alt="onboarding · key · approval unavailable, Native iOS" width="240"> |
 
 ## access-unlock-biometric_unavailable
 
@@ -804,7 +908,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/access.unlock.biometric_unavailable.png" alt="access · unlock · biometric unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/access.unlock.biometric_unavailable.png" alt="access · unlock · biometric unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-biometric_unavailable.native-ios27_0-phone-en-light.png" alt="access · unlock · biometric unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/access.unlock.biometric_unavailable.png" alt="access · unlock · biometric unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/access.unlock.biometric_unavailable.png" alt="access · unlock · biometric unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-unlock-biometric_unavailable.native-ios.png" alt="access · unlock · biometric unavailable, Native iOS" width="240"> |
 
 ## wallet-opening-loading
 
@@ -812,7 +916,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/wallet.opening.loading.png" alt="wallet · opening · loading, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/wallet.opening.loading.png" alt="wallet · opening · loading, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-opening-loading.native-ios27_0-phone-en-light.png" alt="wallet · opening · loading, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/wallet.opening.loading.png" alt="wallet · opening · loading, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/wallet.opening.loading.png" alt="wallet · opening · loading, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-opening-loading.native-ios.png" alt="wallet · opening · loading, Native iOS" width="240"> |
 
 ## wallet-opening-failure
 
@@ -820,7 +924,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/wallet.opening.failure.png" alt="wallet · opening · failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/wallet.opening.failure.png" alt="wallet · opening · failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-opening-failure.native-ios27_0-phone-en-light.png" alt="wallet · opening · failure, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/wallet.opening.failure.png" alt="wallet · opening · failure, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/wallet.opening.failure.png" alt="wallet · opening · failure, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/wallet-opening-failure.native-ios.png" alt="wallet · opening · failure, Native iOS" width="240"> |
 
 ## access-storage-unavailable
 
@@ -828,7 +932,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/access.storage.unavailable.png" alt="access · storage · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/access.storage.unavailable.png" alt="access · storage · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-storage-unavailable.native-ios27_0-phone-en-light.png" alt="access · storage · unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/access.storage.unavailable.png" alt="access · storage · unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/access.storage.unavailable.png" alt="access · storage · unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/access-storage-unavailable.native-ios.png" alt="access · storage · unavailable, Native iOS" width="240"> |
 
 ## settings-reset-confirmation
 
@@ -836,7 +940,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.reset.confirmation.png" alt="settings · reset · confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.reset.confirmation.png" alt="settings · reset · confirmation, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.reset.confirmation.png" alt="settings · reset · confirmation, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.reset.confirmation.png" alt="settings · reset · confirmation, Compose iOS" width="240"> | No reference |
 
 ## status-home-issue
 
@@ -844,7 +948,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.home.issue.png" alt="Issue-only Home decoration at a fixed bottom-left artwork anchor, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.home.issue.png" alt="Issue-only Home decoration at a fixed bottom-left artwork anchor, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-issue.native-ios27_0-phone-en-light.png" alt="Issue-only Home decoration at a fixed bottom-left artwork anchor, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.home.issue.png" alt="Issue-only Home decoration at a fixed bottom-left artwork anchor, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.home.issue.png" alt="Issue-only Home decoration at a fixed bottom-left artwork anchor, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-issue.native-ios.png" alt="Issue-only Home decoration at a fixed bottom-left artwork anchor, Native iOS" width="240"> |
 
 ## status-home-mixed_artwork
 
@@ -852,7 +956,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.home.mixed_artwork.png" alt="Mixed real artwork with quiet, warning and revoked component fixtures, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.home.mixed_artwork.png" alt="Mixed real artwork with quiet, warning and revoked component fixtures, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-mixed_artwork.native-ios27_0-phone-en-light.png" alt="Mixed real artwork with quiet, warning and revoked component fixtures, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.home.mixed_artwork.png" alt="Mixed real artwork with quiet, warning and revoked component fixtures, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.home.mixed_artwork.png" alt="Mixed real artwork with quiet, warning and revoked component fixtures, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-mixed_artwork.native-ios.png" alt="Mixed real artwork with quiet, warning and revoked component fixtures, Native iOS" width="240"> |
 
 ## status-home-mixed_artwork-dark_large_text_rtl
 
@@ -860,7 +964,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.home.mixed_artwork.dark_large_text_rtl.png" alt="Mixed artwork at compact width, dark theme, large text and RTL, Compose Android" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.home.mixed_artwork.dark_large_text_rtl.png" alt="Mixed artwork at compact width, dark theme, large text and RTL, Compose iOS" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-mixed_artwork-dark_large_text_rtl.native-ios27_0-phone-en-light.png" alt="Mixed artwork at compact width, dark theme, large text and RTL, Native iOS" width="240"><br>320×568, accessibilityMedium, dark, RTL |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.home.mixed_artwork.dark_large_text_rtl.png" alt="Mixed artwork at compact width, dark theme, large text and RTL, Compose Android" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.home.mixed_artwork.dark_large_text_rtl.png" alt="Mixed artwork at compact width, dark theme, large text and RTL, Compose iOS" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-mixed_artwork-dark_large_text_rtl.native-ios.png" alt="Mixed artwork at compact width, dark theme, large text and RTL, Native iOS" width="240"><br>320×568, accessibilityMedium, dark, RTL |
 
 ## status-details-clear
 
@@ -868,7 +972,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.details.clear.png" alt="Standalone status island with green check, check time and icon controls, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.details.clear.png" alt="Standalone status island with green check, check time and icon controls, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-details-clear.native-ios27_0-phone-en-light.png" alt="Standalone status island with green check, check time and icon controls, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.details.clear.png" alt="Standalone status island with green check, check time and icon controls, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.details.clear.png" alt="Standalone status island with green check, check time and icon controls, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-details-clear.native-ios.png" alt="Standalone status island with green check, check time and icon controls, Native iOS" width="240"> |
 
 ## status-details-adverse
 
@@ -876,7 +980,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.details.adverse.png" alt="One last-known adverse headline with refresh and disclosure icons, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.details.adverse.png" alt="One last-known adverse headline with refresh and disclosure icons, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-details-adverse.native-ios27_0-phone-en-light.png" alt="One last-known adverse headline with refresh and disclosure icons, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.details.adverse.png" alt="One last-known adverse headline with refresh and disclosure icons, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.details.adverse.png" alt="One last-known adverse headline with refresh and disclosure icons, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-details-adverse.native-ios.png" alt="One last-known adverse headline with refresh and disclosure icons, Native iOS" width="240"> |
 
 ## status-details-expanded
 
@@ -884,7 +988,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.details.expanded.png" alt="Grouped per-reference facts, original check times and latest-attempt outcomes, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.details.expanded.png" alt="Grouped per-reference facts, original check times and latest-attempt outcomes, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-details-expanded.native-ios27_0-phone-en-light.png" alt="Grouped per-reference facts, original check times and latest-attempt outcomes, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.details.expanded.png" alt="Grouped per-reference facts, original check times and latest-attempt outcomes, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.details.expanded.png" alt="Grouped per-reference facts, original check times and latest-attempt outcomes, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-details-expanded.native-ios.png" alt="Grouped per-reference facts, original check times and latest-attempt outcomes, Native iOS" width="240"> |
 
 ## status-states
 
@@ -892,7 +996,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.states.png" alt="Distinct no-status, unchecked, clear, stale, unsupported, unverified and suspended meanings, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.states.png" alt="Distinct no-status, unchecked, clear, stale, unsupported, unverified and suspended meanings, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-states.native-ios27_0-phone-en-light.png" alt="Distinct no-status, unchecked, clear, stale, unsupported, unverified and suspended meanings, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.states.png" alt="Distinct no-status, unchecked, clear, stale, unsupported, unverified and suspended meanings, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.states.png" alt="Distinct no-status, unchecked, clear, stale, unsupported, unverified and suspended meanings, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-states.native-ios.png" alt="Distinct no-status, unchecked, clear, stale, unsupported, unverified and suspended meanings, Native iOS" width="240"> |
 
 ## status-sharing-review
 
@@ -900,7 +1004,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.sharing.review.png" alt="Compact status row below an inset divider with ordinary Share action, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.sharing.review.png" alt="Compact status row below an inset divider with ordinary Share action, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-sharing-review.native-ios27_0-phone-en-light.png" alt="Compact status row below an inset divider with ordinary Share action, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.sharing.review.png" alt="Compact status row below an inset divider with ordinary Share action, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.sharing.review.png" alt="Compact status row below an inset divider with ordinary Share action, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-sharing-review.native-ios.png" alt="Compact status row below an inset divider with ordinary Share action, Native iOS" width="240"> |
 
 ## status-sharing-confirmation
 
@@ -908,7 +1012,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.sharing.confirmation.png" alt="Selected adverse credential warning with Share anyway and Back to review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.sharing.confirmation.png" alt="Selected adverse credential warning with Share anyway and Back to review, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.sharing.confirmation.png" alt="Selected adverse credential warning with Share anyway and Back to review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.sharing.confirmation.png" alt="Selected adverse credential warning with Share anyway and Back to review, Compose iOS" width="240"> | No reference |
 
 ## status-payment-review
 
@@ -916,7 +1020,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.payment.review.png" alt="Visible per-credential status distinguishes the affected and quiet cards while preserving payment actions, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.payment.review.png" alt="Visible per-credential status distinguishes the affected and quiet cards while preserving payment actions, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-payment-review.native-ios27_0-phone-en-light.png" alt="Visible per-credential status distinguishes the affected and quiet cards while preserving payment actions, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.payment.review.png" alt="Visible per-credential status distinguishes the affected and quiet cards while preserving payment actions, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.payment.review.png" alt="Visible per-credential status distinguishes the affected and quiet cards while preserving payment actions, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-payment-review.native-ios.png" alt="Visible per-credential status distinguishes the affected and quiet cards while preserving payment actions, Native iOS" width="240"> |
 
 ## status-payment-confirmation
 
@@ -924,7 +1028,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.payment.confirmation.png" alt="One combined unsigned-payment and credential-status warning with the payment action, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.payment.confirmation.png" alt="One combined unsigned-payment and credential-status warning with the payment action, Compose iOS" width="240"> | No reference |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.payment.confirmation.png" alt="One combined unsigned-payment and credential-status warning with the payment action, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.payment.confirmation.png" alt="One combined unsigned-payment and credential-status warning with the payment action, Compose iOS" width="240"> | No reference |
 
 ## status-settings-background_off
 
@@ -932,7 +1036,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.settings.background_off.png" alt="Background status checks default off, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.settings.background_off.png" alt="Background status checks default off, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-background_off.native-ios27_0-phone-en-light.png" alt="Background status checks default off, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.settings.background_off.png" alt="Background status checks default off, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.settings.background_off.png" alt="Background status checks default off, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-background_off.native-ios.png" alt="Background status checks default off, Native iOS" width="240"> |
 
 ## status-settings-background_paused
 
@@ -940,7 +1044,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.settings.background_paused.png" alt="Pausing automatic checks, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.settings.background_paused.png" alt="Pausing automatic checks, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-background_paused.native-ios27_0-phone-en-light.png" alt="Pausing automatic checks, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.settings.background_paused.png" alt="Pausing automatic checks, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.settings.background_paused.png" alt="Pausing automatic checks, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-background_paused.native-ios.png" alt="Pausing automatic checks, Native iOS" width="240"> |
 
 ## status-home-notice
 
@@ -948,7 +1052,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.home.notice.png" alt="Dated revocation notice on unlocked Home, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.home.notice.png" alt="Dated revocation notice on unlocked Home, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-notice.native-ios27_0-phone-en-light.png" alt="Dated revocation notice on unlocked Home, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.home.notice.png" alt="Dated revocation notice on unlocked Home, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.home.notice.png" alt="Dated revocation notice on unlocked Home, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-notice.native-ios.png" alt="Dated revocation notice on unlocked Home, Native iOS" width="240"> |
 
 ## status-home-notice-dark
 
@@ -956,7 +1060,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.home.notice.dark.png" alt="Dated revocation notice on unlocked Home in dark mode, Compose Android" width="240"><br>393×852, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.home.notice.dark.png" alt="Dated revocation notice on unlocked Home in dark mode, Compose iOS" width="240"><br>393×852, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-notice-dark.native-ios27_0-phone-en-light.png" alt="Dated revocation notice on unlocked Home in dark mode, Native iOS" width="240"><br>390×844, dark |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.home.notice.dark.png" alt="Dated revocation notice on unlocked Home in dark mode, Compose Android" width="240"><br>393×852, dark | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.home.notice.dark.png" alt="Dated revocation notice on unlocked Home in dark mode, Compose iOS" width="240"><br>393×852, dark | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-home-notice-dark.native-ios.png" alt="Dated revocation notice on unlocked Home in dark mode, Native iOS" width="240"><br>390×844, dark |
 
 ## status-settings-partial
 
@@ -964,7 +1068,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.settings.partial.png" alt="Foreground preference and structured completed, unchanged, deferred and error counts, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.settings.partial.png" alt="Foreground preference and structured completed, unchanged, deferred and error counts, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-partial.native-ios27_0-phone-en-light.png" alt="Foreground preference and structured completed, unchanged, deferred and error counts, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.settings.partial.png" alt="Foreground preference and structured completed, unchanged, deferred and error counts, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.settings.partial.png" alt="Foreground preference and structured completed, unchanged, deferred and error counts, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-partial.native-ios.png" alt="Foreground preference and structured completed, unchanged, deferred and error counts, Native iOS" width="240"> |
 
 ## status-settings-help
 
@@ -972,7 +1076,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.settings.help.png" alt="Expanded How checks work and structured batch results, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.settings.help.png" alt="Expanded How checks work and structured batch results, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-help.native-ios27_0-phone-en-light.png" alt="Expanded How checks work and structured batch results, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.settings.help.png" alt="Expanded How checks work and structured batch results, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.settings.help.png" alt="Expanded How checks work and structured batch results, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-help.native-ios.png" alt="Expanded How checks work and structured batch results, Native iOS" width="240"> |
 
 ## status-settings-checking
 
@@ -980,7 +1084,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.settings.checking.png" alt="Visible check progress and duplicate-action prevention, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.settings.checking.png" alt="Visible check progress and duplicate-action prevention, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-checking.native-ios27_0-phone-en-light.png" alt="Visible check progress and duplicate-action prevention, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.settings.checking.png" alt="Visible check progress and duplicate-action prevention, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.settings.checking.png" alt="Visible check progress and duplicate-action prevention, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-settings-checking.native-ios.png" alt="Visible check progress and duplicate-action prevention, Native iOS" width="240"> |
 
 ## status-compact-dark_large_text_rtl
 
@@ -988,7 +1092,7 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/status.compact.dark_large_text_rtl.png" alt="Compact status rows with large text, dark contrast and right-to-left reading order, Compose Android" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/status.compact.dark_large_text_rtl.png" alt="Compact status rows with large text, dark contrast and right-to-left reading order, Compose iOS" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-compact-dark_large_text_rtl.native-ios27_0-phone-en-light.png" alt="Compact status rows with large text, dark contrast and right-to-left reading order, Native iOS" width="240"><br>320×568, accessibilityMedium, dark, RTL |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/status.compact.dark_large_text_rtl.png" alt="Compact status rows with large text, dark contrast and right-to-left reading order, Compose Android" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/status.compact.dark_large_text_rtl.png" alt="Compact status rows with large text, dark contrast and right-to-left reading order, Compose iOS" width="240"><br>320×568, 1.5× text, dark, RTL | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/status-compact-dark_large_text_rtl.native-ios.png" alt="Compact status rows with large text, dark contrast and right-to-left reading order, Native iOS" width="240"><br>320×568, accessibilityMedium, dark, RTL |
 
 ## account-empty-compact
 
@@ -1101,6 +1205,14 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 | Browser |
 | --- |
 | <img src="../../waltid-wallet-demo-compose/webApp/visual/snapshots/wallet-status-sharing-wide.png" alt="wallet · status · sharing · wide, Browser" width="240"><br>1280×900, en-US, UTC |
+
+## wallet-status-sharing-verifier-wide
+
+**wallet · status · sharing · verifier · wide**
+
+| Browser |
+| --- |
+| <img src="../../waltid-wallet-demo-compose/webApp/visual/snapshots/wallet-status-sharing-verifier-wide.png" alt="wallet · status · sharing · verifier · wide, Browser" width="240"><br>1280×900, en-US, UTC |
 
 ## wallet-status-sharing-expanded-compact
 

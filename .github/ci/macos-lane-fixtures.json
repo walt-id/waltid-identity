@@ -66,7 +66,7 @@
       "files": [
         "waltid-libraries/protocols/waltid-openid4vc-wallet/src/commonMain/kotlin/id/walt/wallet2/handlers/WalletPresentationHandler.kt"
       ],
-      "lanes": ["ios-simulator", "native", "visual-android", "visual-compose", "visual-native", "visual-browser"]
+      "lanes": ["ios-simulator", "native", "sdk-docs", "visual-android", "visual-compose", "visual-native", "visual-browser"]
     },
     {
       "name": "native demo change selects native and Enterprise",
@@ -311,14 +311,14 @@
     {
       "name": "Android references select only the Android comparison",
       "files": [
-        "waltid-applications/waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings-root.png"
+        "waltid-applications/waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android/settings.root.default.png"
       ],
       "lanes": ["enterprise", "visual-android"]
     },
     {
       "name": "Compose iOS references select only the Compose iOS comparison",
       "files": [
-        "waltid-applications/waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings-root.png"
+        "waltid-applications/waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios/settings.root.default.png"
       ],
       "lanes": ["enterprise", "visual-compose"]
     },

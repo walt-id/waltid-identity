@@ -12,6 +12,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * In-memory [WalletCredentialStore].
+ *
+ * @constructor Start an empty credential and status store for one wallet.
  */
 class InMemoryCredentialStore : WalletCredentialStore, CredentialStatusSnapshotStore {
 

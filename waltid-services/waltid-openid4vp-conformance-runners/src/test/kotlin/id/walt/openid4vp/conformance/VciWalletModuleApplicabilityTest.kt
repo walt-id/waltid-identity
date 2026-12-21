@@ -2,11 +2,30 @@ package id.walt.openid4vp.conformance
 
 import id.walt.openid4vp.conformance.testplans.plans.vci.wallet.VciWalletModuleApplicability
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class VciWalletModuleApplicabilityTest {
     private val fapi = "fapi2-security-profile-final-client-test-happy-path"
+
+    @Test
+    fun fullPlanRejectsCiFiltersIncludingModuleExclusions() {
+        with(VciWalletModuleApplicability) {
+            requireValidSelection(true, emptySet(), emptyMap(), emptySet())
+            requireValidSelection(false, emptySet(), emptyMap(), setOf(fapi))
+            requireValidSelection(false, setOf(fapi), mapOf("authorization_request_type" to "simple"), emptySet())
+            assertFailsWith<IllegalArgumentException> {
+                requireValidSelection(true, emptySet(), emptyMap(), setOf(fapi))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                requireValidSelection(true, setOf(fapi), emptyMap(), emptySet())
+            }
+            assertFailsWith<IllegalArgumentException> {
+                requireValidSelection(true, emptySet(), mapOf("authorization_request_type" to "simple"), emptySet())
+            }
+        }
+    }
 
     @Test
     fun suiteAcceptanceCannotHideAStorageFailureOrAnAcceptedInvalidCallback() {

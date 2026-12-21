@@ -5,6 +5,7 @@ import id.walt.credentials.status.StatusOriginalUrl
 import id.walt.credentials.status.StatusRequestBoundary
 import id.walt.credentials.status.readBoundedStatusBytes
 import id.walt.credentials.status.requireStatusEndpoint
+import id.walt.credentials.status.statusListRequest
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.credentials.status.StatusProtocol
 import id.walt.credentials.status.StatusListRequest
@@ -96,7 +97,7 @@ class CredentialFetcher(
     internal suspend fun fetch(url: String, representation: StatusListRepresentation): Result<StatusListContent> = runStatusCheck {
         requireStatusEndpoint(url, allowLocalHttp =
             PrivateNetworkGuardSettings.allowLoopbackExplicit && PrivateNetworkGuardSettings.allowLoopback)
-        val request = StatusListRequest(url, representation)
+        val request = client.statusListRequest(url, representation)
         cached(request)?.let { cached ->
             logger.debug { "Using cached status list" }
             return@runStatusCheck cached
@@ -107,7 +108,7 @@ class CredentialFetcher(
             attributes.put(StatusOriginalUrl, Url(url))
             header(HttpHeaders.Accept, request.representation.accept)
         }.execute { response ->
-            check(response.status.isSuccess()) { "Status-list endpoint returned unexpected status: ${response.status}" }
+            if (!response.status.isSuccess()) throw StatusListHttpException(response.status.value)
             val receivedAt = now()
             val bytes = response.readBoundedStatusBytes(limits.maxResponseBytes)
             val content = if (response.contentType()?.let {
@@ -175,6 +176,9 @@ class CredentialFetcher(
         val byteSize: Int,
     )
 }
+
+internal class StatusListHttpException(val status: Int) :
+    IllegalStateException("Status-list endpoint returned unexpected status: $status")
 
 internal object HttpCacheControl {
     fun remainingFreshness(

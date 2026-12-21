@@ -1,6 +1,28 @@
 import Foundation
 import WalletSDK
 
+/// One account and its eligible mdocs. An empty SDK selection would search the whole wallet.
+struct ProviderDocuments: Equatable, Sendable {
+    let walletID: String
+    let entries: [String: String]
+
+    init(_ projection: DesiredRegistrationProjection, supportedDocumentTypes: Set<String>) throws {
+        guard case .published(let id, let registrations) = projection, !id.isEmpty else {
+            throw IdentityDocumentSupportFailure.documentsChanged
+        }
+        var entries = [String: String]()
+        for entry in registrations where supportedDocumentTypes.contains(entry.documentType) {
+            guard !entry.documentIdentifier.isEmpty, entries[entry.documentIdentifier] == nil else {
+                throw IdentityDocumentSupportFailure.documentsChanged
+            }
+            entries[entry.documentIdentifier] = entry.documentType
+        }
+        guard !entries.isEmpty else { throw IdentityDocumentSupportFailure.documentsChanged }
+        self.walletID = id
+        self.entries = entries
+    }
+}
+
 extension IdentityDocumentNamespace {
     /// Opens host-owned wallet state for the provider without bootstrapping.
     ///
