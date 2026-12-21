@@ -31,22 +31,16 @@ actual object ETSITrustListInlineResolver {
         )
     }
 
-    internal actual suspend fun resolveWithIssuingCa(
+    internal actual suspend fun resolveWithStatusSignerTrust(
+        policy: ETSITrustListPolicy,
         certificateChain: List<String>,
-        trustLists: List<String>,
-        expectedEntityType: String?,
-        expectedServiceType: String?,
-        allowStaleSource: Boolean,
-        requireAuthenticated: Boolean,
-        validateSignatures: Boolean,
-        trustedSourceSignerCertificates: List<String>,
         publicKeyJwk: String?,
-        onVerifiedCa: (String) -> Unit,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement> = resolve(
-        certificateChain, trustLists, expectedEntityType, expectedServiceType, allowStaleSource,
-        requireAuthenticated, validateSignatures, trustedSourceSignerCertificates, publicKeyJwk,
+        certificateChain, policy.trustLists.orEmpty(), policy.expectedEntityType, policy.expectedServiceType,
+        policy.allowStaleSource, policy.requireAuthenticated, policy.validateSignatures,
+        policy.trustedSourceSignerCertificates, publicKeyJwk,
     )
-
 }
 
 /**

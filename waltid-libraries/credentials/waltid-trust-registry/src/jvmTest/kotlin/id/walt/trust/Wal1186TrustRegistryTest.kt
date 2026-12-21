@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -45,7 +46,10 @@ class Wal1186TrustRegistryTest {
 
         assertEquals(TrustDecisionCode.TRUSTED, decision.decision)
         assertTrue(decision.evidence.any { it.type == "CERTIFICATE_PATH" })
-        assertEquals(TestCertificates.derBase64(chain.root), decision.evidence.singleOrNull { it.type == "DIRECT_ISSUING_CA" }?.value)
+        assertEquals(
+            TestCertificates.derBase64(chain.root),
+            decision.evidence.singleOrNull { it.type == "DIRECT_ISSUING_CA" }?.value,
+        )
     }
 
     @Test
@@ -362,6 +366,67 @@ class Wal1186TrustRegistryTest {
     }
 
     @Test
+    fun `saved PID provider IDs survive list reordering and never move to another provider`() = runTest {
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+        val root = TestCertificates.createChain("Provider service").root
+        val north = "North" to "NTRAT-100"
+        val south = "South" to "Shared trading name"
+        val east = "East" to "Shared trading name"
+
+        suspend fun refresh(vararg providers: Pair<String, String?>, certificate: X509Certificate = root) {
+            val result = service.loadSourceFromContent("pid-list", lote(certificate, mapOf(*providers), annexD = true),
+                options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED))
+            assertTrue(result.success, result.error)
+        }
+        suspend fun resolve(id: String) = service.resolveByProviderId(id, Clock.System.now())
+
+        refresh(north, south)
+        val northId = service.listTrustedEntities().first { it.legalName == north.first }.entityId
+        val southId = service.listTrustedEntities().first { it.legalName == south.first }.entityId
+        for (providers in listOf(listOf(south, north), listOf(east, south, north))) {
+            refresh(*providers.toTypedArray())
+            for ((id, name) in listOf(northId to north.first, southId to south.first)) {
+                val saved = resolve(id)
+                assertEquals(TrustDecisionCode.TRUSTED, saved.decision)
+                assertEquals(name, saved.matchedEntity?.legalName)
+            }
+        }
+
+        refresh(south)
+        assertEquals(TrustDecisionCode.NOT_TRUSTED, resolve(northId).decision)
+        assertEquals(south.first, resolve(southId).matchedEntity?.legalName)
+        refresh(north, south, certificate = TestCertificates.createChain("Rotated service").root)
+        assertEquals(north.first, resolve(northId).matchedEntity?.legalName)
+        assertEquals(TrustDecisionCode.NOT_TRUSTED, resolve(southId).decision)
+
+        val duplicate = service.loadSourceFromContent(
+            "pid-list", lote(root, mapOf(north, "Another provider" to north.second), annexD = true),
+            options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED),
+        )
+        assertEquals(SourceLoadErrorCode.PARSE_FAILED, duplicate.errorCode)
+        assertEquals(north.first, resolve(northId).matchedEntity?.legalName)
+    }
+
+    @Test
+    fun `one provider using one CA for both PID roles resolves issuance in either service order`() = runTest {
+        val chain = TestCertificates.createChain("Dual role provider")
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+        val issuance = "http://uri.etsi.org/19602/SvcType/PID/Issuance"
+        val revocation = "http://uri.etsi.org/19602/SvcType/PID/Revocation"
+        val presented = listOf(TestCertificates.derBase64(chain.leaf))
+        for (roles in listOf(listOf(issuance, revocation), listOf(revocation, issuance))) {
+            val loaded = service.loadSourceFromContent("pid-list", lote(chain.root, serviceTypes = roles),
+                options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED))
+            assertTrue(loaded.success, loaded.error)
+            for (requested in listOf(null, revocation)) {
+                val decision = service.resolveCertificateChain(presented, Clock.System.now(), expectedServiceType = requested)
+                assertEquals(TrustDecisionCode.TRUSTED, decision.decision)
+                assertEquals(requested ?: issuance, decision.matchedService?.serviceType)
+            }
+        }
+    }
+
+    @Test
     fun `resolution rejects persisted data from a source that was not admitted`() = runTest {
         val store = InMemoryTrustStore()
         store.upsertSource(
@@ -432,21 +497,29 @@ class Wal1186TrustRegistryTest {
         return DefaultTrustRegistryService(store)
     }
 
-    private fun lote(root: X509Certificate, operatorName: String = "WAL-1186 Test Operator"): String = buildJsonObject {
+    private fun lote(
+        root: X509Certificate,
+        providers: Map<String, String?> = mapOf("WAL-1186 Root" to null),
+        serviceTypes: List<String> = listOf("http://uri.etsi.org/TrstSvc/Svctype/CA/QC"),
+        annexD: Boolean = false,
+        operatorName: String = "WAL-1186 Test Operator",
+    ): String = buildJsonObject {
         put("LoTE", buildJsonObject {
             put("ListAndSchemeInformation", buildJsonObject {
                 put("LoTEVersionIdentifier", JsonPrimitive(1))
                 put("LoTESequenceNumber", JsonPrimitive(1))
                 put("LoTEType", JsonPrimitive("http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"))
+                if (annexD) put("StatusDeterminationApproach", JsonPrimitive("http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU"))
                 put("SchemeOperatorName", buildJsonArray { add(multilingual(operatorName)) })
                 put("SchemeTerritory", JsonPrimitive("AT"))
                 put("ListIssueDateTime", JsonPrimitive("2026-01-01T00:00:00Z"))
                 put("NextUpdate", JsonPrimitive("2099-01-01T00:00:00Z"))
             })
-            put("TrustedEntitiesList", buildJsonArray {
-                add(buildJsonObject {
+            put("TrustedEntitiesList", JsonArray(providers.map { (name, registration) ->
+                buildJsonObject {
                     put("TrustedEntityInformation", buildJsonObject {
-                        put("TEName", buildJsonArray { add(multilingual("WAL-1186 Root")) })
+                        put("TEName", buildJsonArray { add(multilingual(name)) })
+                        if (registration != null) put("TETradeName", buildJsonArray { add(multilingual(registration)) })
                         put("TEAddress", buildJsonObject {
                             put("TEPostalAddress", buildJsonArray {
                                 add(buildJsonObject {
@@ -470,8 +543,8 @@ class Wal1186TrustRegistryTest {
                             })
                         })
                     })
-                    put("TrustedEntityServices", buildJsonArray {
-                        add(buildJsonObject {
+                    put("TrustedEntityServices", JsonArray(serviceTypes.map { serviceType ->
+                        buildJsonObject {
                             put("ServiceInformation", buildJsonObject {
                                 put("ServiceName", buildJsonArray { add(multilingual("Test CA")) })
                                 put("ServiceDigitalIdentity", buildJsonObject {
@@ -481,13 +554,13 @@ class Wal1186TrustRegistryTest {
                                         })
                                     })
                                 })
-                                put("ServiceTypeIdentifier", JsonPrimitive("http://uri.etsi.org/TrstSvc/Svctype/CA/QC"))
+                                put("ServiceTypeIdentifier", JsonPrimitive(serviceType))
                                 put("ServiceStatus", JsonPrimitive("http://uri.etsi.org/TrstSvc/TrustedList/Svcstatus/granted"))
                             })
-                        })
-                    })
-                })
-            })
+                        }
+                    }))
+                }
+            }))
         })
     }.toString()
 
