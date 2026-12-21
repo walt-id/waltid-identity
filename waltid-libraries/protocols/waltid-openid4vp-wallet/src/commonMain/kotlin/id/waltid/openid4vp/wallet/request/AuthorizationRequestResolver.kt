@@ -654,6 +654,19 @@ object AuthorizationRequestResolver {
     // Preserve the original protected header and payload bytes for verification.
     private fun JsonObject.compactSignature(payload: String): String = "${string("protected")}.$payload.${string("signature")}"
 
+    private fun requestPayloadObject(bytes: ByteArray, multisigned: Boolean): JsonObject {
+        val payload = try {
+            Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)) as? JsonObject
+                ?: throw IllegalArgumentException("Expected a JWS payload object")
+        } catch (e: CharacterCodingException) {
+            throw IllegalArgumentException("Invalid UTF-8 in the JWS payload", e)
+        }
+        require(payload.keys.none { it == "request" || it == "request_uri" || (multisigned && it in signerParameters) }) {
+            if (multisigned) "Invalid multisigned request payload" else "Invalid signed request payload"
+        }
+        return payload
+    }
+
     private fun supportedSignatureShape(compact: String, algorithm: JwsAlgorithm): Boolean {
         if (algorithm.identifier !in requestObjectSigningAlgorithmsSupported) return false
         // CompactJws checks ECDSA lengths. Ed448 is unsupported and RSA requires at least 2048 bits.
@@ -698,7 +711,9 @@ object AuthorizationRequestResolver {
                 val typ = header["typ"]
                 if (typ != null && (typ !is JsonPrimitive || !typ.isString || typ.content == REQUEST_OBJECT_TYPE)) return null
                 if (missing != null && missing != (typ == null)) return null
-                if (jws.payload.isEmpty() || !supportedSignatureShape(compact, jws.algorithm)) return null
+                if (!supportedSignatureShape(compact, jws.algorithm)) return null
+                // All signatures share one payload. Check its structure without evaluating any claims.
+                if (missing == null) requestPayloadObject(jws.payload, multisigned)
                 if ("kid" in header) header.string("kid")
                 if (multisigned) {
                     header.string("client_id")
@@ -725,16 +740,7 @@ object AuthorizationRequestResolver {
         val encodedPayload = request.string("payload")
         val signatures = request["signatures"] as? JsonArray
         require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
-        val payload = try {
-            Json.parseToJsonElement(
-                encodedPayload.decodeFromBase64Url().decodeToString(throwOnInvalidSequence = true),
-            ) as? JsonObject ?: throw IllegalArgumentException("Expected a JWS payload object")
-        } catch (e: CharacterCodingException) {
-            throw IllegalArgumentException("Invalid UTF-8 in the JWS payload", e)
-        }
-        require(payload.keys.none { it in signerParameters || it == "request" || it == "request_uri" }) {
-            "Invalid multisigned request payload"
-        }
+        val payload = requestPayloadObject(encodedPayload.decodeFromBase64Url(), multisigned = true)
         validateCommonRequestObjectClaims(payload, DEFAULT_REQUEST_OBJECT_AUDIENCE)
 
         var failure: IllegalArgumentException? = null

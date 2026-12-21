@@ -114,6 +114,9 @@ public object DcApiWallet {
      * For [DcApiRequestProtocol.OPENID4VP_V1_SIGNED], `data.request` is a compact Request Object.
      * For [DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED], it is a General JSON JWS object.
      * Both require an authenticated signature and the platform origin in `expected_origins`.
+     *
+     * @throws DcApiRequestObjectTypeException if every structurally supported signature omits
+     * `typ` or all supply an incorrect type. Only the platform interaction is known at this point.
      */
     public suspend fun resolveRequest(
         protocol: String,

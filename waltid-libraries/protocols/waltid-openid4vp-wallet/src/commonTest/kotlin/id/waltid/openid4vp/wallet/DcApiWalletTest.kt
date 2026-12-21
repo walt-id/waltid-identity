@@ -142,6 +142,26 @@ class DcApiWalletTest {
     }
 
     @Test
+    fun `malformed request payloads do not qualify for the platform type error`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        suspend fun checkMalformed(protocol: DcApiRequestProtocol, data: JsonObject) {
+            val error = assertFailsWith<IllegalArgumentException>(protocol.value) {
+                DcApiWallet.resolveRequest(protocol.value, data, "https://verifier.example")
+            }
+            assertFalse(error is DcApiRequestObjectTypeException, protocol.value)
+        }
+
+        for (payload in listOf("[]", """{"request":"nested"}""")) {
+            val compact = key.signJws(payload.encodeToByteArray(), emptyMap())
+            checkMalformed(DcApiRequestProtocol.OPENID4VP_V1_SIGNED, buildJsonObject { put("request", compact) })
+        }
+        for (payload in listOf("[]", """{"client_id":"misplaced"}""")) {
+            val signature = multiSignature(key, "verifier2", payload, "JWT")
+            checkMalformed(DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED, multisignedData(payload, listOf(signature)))
+        }
+    }
+
+    @Test
     fun `mixed signature errors retain authentication failures and allow a trusted signer`() = runTest {
         val key = JWKKey.generate(KeyType.Ed25519)
         val trust = signedRequest(key).second
