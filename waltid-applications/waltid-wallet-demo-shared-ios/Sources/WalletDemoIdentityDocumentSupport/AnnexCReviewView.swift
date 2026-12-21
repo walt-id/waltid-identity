@@ -13,46 +13,42 @@ import WalletSDK
 @available(iOS 26.0, *)
 public struct AnnexCReviewView: View {
     @StateObject private var model: AnnexCPresentationModel
-    private let showDcApiPresentationPreview: Bool
 
     /// Creates the review UI over a prepared presentation model.
-    public init(
-        model: AnnexCPresentationModel,
-        showDcApiPresentationPreview: Bool = true
-    ) {
+    public init(model: AnnexCPresentationModel) {
         _model = StateObject(wrappedValue: model)
-        self.showDcApiPresentationPreview = showDcApiPresentationPreview
     }
 
     /// Creates the review UI for one Apple request context.
     ///
     /// - Parameters:
     ///   - context: Apple's request context.
-    ///   - showDcApiPresentationPreview: When `false`, the holder still authorizes this request,
-    ///     while the provider skips credential status checks until a failed direct submission.
-    ///   - makeWallet: Opens the wallet shared with the host app.
+    ///   - namespace: App Group, Keychain group and entitled document types shared with the host.
     public init(
         context: any AnnexCRequestContext,
-        showDcApiPresentationPreview: Bool,
-        makeWallet: @escaping @Sendable () async throws -> any AnnexCPresentationWallet
+        namespace: IdentityDocumentNamespace
     ) {
         self.init(
-            model: AnnexCPresentationModel(context: context, makeWallet: makeWallet),
-            showDcApiPresentationPreview: showDcApiPresentationPreview
+            model: AnnexCPresentationModel(
+                context: context,
+                supportedDocumentTypes: namespace.supportedDocumentTypes,
+                projection: {
+                    DigitalCredentialRegistrationStorage.desiredRegistrations(appGroupIdentifier: namespace.appGroupIdentifier)
+                },
+                makeWallet: { try await namespace.providerWallet(walletID: $0) }
+            )
         )
     }
 
     public var body: some View {
         let renderedSelection = model.selection
         let renderedReview = model.review
-        let notices = [model.directSubmissionFailure, model.statusReviewNotice].compactMap { $0 }
         SharingReviewScreen(
             title: "Share documents",
             requestIdentity: ObjectIdentifier(model),
             review: model.review,
             selection: model.selection,
             selectionComplete: model.hasCompleteSelection,
-            reviewsCredentialStatus: showDcApiPresentationPreview || model.directSubmissionFailure != nil,
             failure: model.failure,
             isSubmitting: model.isSubmitting,
             onToggleCredential: model.toggleCredential,
@@ -68,11 +64,11 @@ public struct AnnexCReviewView: View {
             // requester learns something it never learns.
             onReject: nil,
             onCancel: model.cancel,
-            statusNotice: notices.isEmpty ? nil : notices.joined(separator: "\n")
+            statusNotice: model.statusReviewNotice
         )
         .environment(\.credentialStatusUI, model.credentialStatusUIContext)
         .task {
-            await model.prepare(reviewStatus: showDcApiPresentationPreview)
+            await model.prepare()
         }
     }
 }

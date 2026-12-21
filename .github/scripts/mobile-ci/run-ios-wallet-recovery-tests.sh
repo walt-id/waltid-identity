@@ -18,7 +18,8 @@ if [[ -n "${IOS_SIMULATOR_DESTINATION+x}" ]]; then
     exit 1
   fi
   device_type="${IOS_RECOVERY_DEVICE_TYPE:-${device#name=}}"
-  runtime_description="iOS ${os#OS=}"
+  version=${os#OS=}
+  runtime_description="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
   simulator_command=(xcrun simctl create "Wallet recovery" "$device_type" "$runtime_description")
 fi
 
@@ -31,8 +32,6 @@ python3 scripts/build-recovery-simulator-host.py --output "$output/host"
 printf 'Recovery simulator device: %s; runtime: %s\n' "$device_type" "$runtime_description"
 simulator=$("${simulator_command[@]}")
 trap 'xcrun simctl delete "$simulator"' EXIT
-xcrun simctl boot "$simulator"
-xcrun simctl bootstatus "$simulator" -b
 
 ./waltid-libraries/crypto/waltid-crypto2-signum/scripts/test-ios-keychain.sh "$simulator" "$output/signum-keychain"
 

@@ -72,8 +72,6 @@ class WalletVisualIosTest {
     @Test fun settingsReader() = scenario { settingsRoot("reader") }
     @Test fun settingsReaderRequired() = scenario { settingsRoot("reader_required") }
     @Test fun readerTrustImport() = scenario { readerTrustImport() }
-    @Test fun settingsDcApiEnabled() = scenario { settingsRoot("dc_api") }
-    @Test fun settingsDcApiDisabled() = scenario { settingsRoot("dc_api", reviewEnabled = false) }
     @Test fun settingsNearby() = scenario { settingsRoot("nearby") }
     @Test fun settingsConnection() = scenario { settingsRoot("connection") }
     @Test fun settingsTechnical() = scenario { settingsRoot("technical") }
@@ -82,10 +80,19 @@ class WalletVisualIosTest {
     @Test fun accountExpired() = scenario { account("expired") }
     @Test fun nearbyPermission() = scenario { nearbyState("permission") }
     @Test fun nearbyReview() = scenario(size = Size(320f, 568f), fontScale = 1.5f) { nearbyState("review") }
+    @Test fun readerMixed() = scenario { nearbyState("reader.mixed") }
+    @Test fun readerUntrusted() = scenario { nearbyState("reader.untrusted") }
+    @Test fun readerUnsigned() = scenario { nearbyState("reader.unsigned") }
+    @Test fun deliveryPrevious() = scenario { nearbyState("delivery.previous") }
+    @Test fun deliveryUncertain() = scenario { nearbyState("delivery.uncertain") }
+    @Test fun deliveryBoth() = scenario { nearbyState("delivery.both") }
+    @Test fun consentDisclosure() = scenario { consentDisclosure() }
+    @Test fun compactVerifierWarning() = scenario(size = Size(320f, 568f), dark = true, fontScale = 1.5f) { consentDisclosure(compact = true) }
     @Test fun nearbyExpired() = scenario { nearbyState("expired") }
     @Test fun nearbyReceipt() = scenario { nearbyState("receipt") }
     @Test fun externalReceiving() = scenario() { externalReceiving() }
     @Test fun externalUnavailableCallback() = scenario() { externalReceiving(unavailable = true) }
+    @Test fun remoteSharingReview() = scenario { remoteSharingReview() }
     @Test fun providerSharingReview() = scenario { providerSharingReview() }
     @Test fun sharingInformationSelected() = scenario { sharingInformation() }
     @Test fun sharingInformationDates() = scenario { sharingInformation(dates = true) }
@@ -189,6 +196,7 @@ class WalletVisualIosTest {
     private fun scenario(size: Size = Size(393f, 852f), dark: Boolean = false, fontScale: Float = 1f,
                          block: WalletVisualScenarios.() -> Unit) = runSkikoComposeUiTest(size = size) {
         WalletVisualScenarios(this,
+            unavailableBiometric = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId,
             captureImage = { id, direction ->
                 val root = if (id == "settings.reset.confirmation")
                 onNode(isRoot() and hasAnyDescendant(hasTestTag(WalletUiTestTags.SettingsResetConfirm)))
@@ -204,7 +212,7 @@ class WalletVisualIosTest {
                     "viewportWidth" to size.width.toDouble(), "viewportHeight" to size.height.toDouble(),
                     "scale" to 1.0, "fontScale" to fontScale.toDouble(), "theme" to if (dark) "dark" else "light",
                     "locale" to "en-US", "timezone" to environment("TZ"), "layoutDirection" to direction)
-                root.captureRoboImage(this, filePath = "compose-ios-phone-en-light/$id.png",
+                root.captureRoboImage(this, filePath = "compose-ios/$id.png",
                     roborazziOptions = com.github.takahirom.roborazzi.RoborazziOptions(contextData = metadata))
             },
             // Headless Skia tests have no UIKit window from which to read the display theme.

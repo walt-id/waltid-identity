@@ -1,5 +1,6 @@
 package id.walt.issuer2.notifications
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
@@ -497,9 +498,10 @@ class AuthorizationEventTest {
                     }
                 },
                 authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
-                    override suspend fun save(record: AuthorizationCodeRecord) {
-                        codes.save(record)
-                        savedCodes += record
+                    override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                        val saved = codes.save(grant, expected)
+                        if (saved && expected == null) savedCodes += grant.record
+                        return saved
                     }
                 },
             )
@@ -542,10 +544,12 @@ class AuthorizationEventTest {
         val service = protocolService(
             pending,
             authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
-                override suspend fun save(record: AuthorizationCodeRecord) {
-                    savingCode.complete(Unit)
-                    resumeApproval.await()
-                    codes.save(record)
+                override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                    if (expected == null) {
+                        savingCode.complete(Unit)
+                        resumeApproval.await()
+                    }
+                    return codes.save(grant, expected)
                 }
             },
         )
@@ -1028,12 +1032,11 @@ class AuthorizationEventTest {
         }
     }
 
-    private object FailingAuthorizationCodeRepository : AuthorizationCodeRepository {
-        override suspend fun save(record: AuthorizationCodeRecord) {
+    private object FailingAuthorizationCodeRepository : InMemoryAuthorizationCodeRepository() {
+        override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
             error("redis://secret-host:6379 Authorization code storage failed")
         }
 
-        override suspend fun consume(code: String): AuthorizationCodeRecord? = null
     }
 
     private companion object {

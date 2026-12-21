@@ -3,11 +3,13 @@ package id.walt.credentials.status
 import kotlinx.coroutines.CancellationException
 import id.walt.policies2.vc.policies.status.StatusListContent
 import id.walt.policies2.vc.policies.status.runStatusCheck
+import id.walt.webdatafetching.webDataUrlPolicyRevision
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.api.SendingRequest
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -37,17 +39,31 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import org.kotlincrypto.hash.sha2.SHA256
 
-/** Limits are local policy, not issuer freshness promises. */
+/**
+ * Local resource and freshness policy. Authenticated expiry and HTTP policy can shorten reuse.
+ *
+ * @constructor Durations must be positive. Construction rejects values outside the documented ranges.
+ */
 data class CredentialStatusLimits(
+    /** Fallback interval when no explicit lifetime is supplied. */
     val fallbackFreshness: Duration = 15.minutes,
+    /** Upper bound on observation freshness even for longer issuer lifetimes. */
     val maximumFreshness: Duration = 60.minutes,
+    /** Budget for an individual list request. */
     val requestTimeout: Duration = 10.seconds,
+    /** Maximum downloaded bytes per response, from 1 byte through 16 MiB. */
     val maxResponseBytes: Int = 2 * 1024 * 1024,
+    /** Maximum expanded list size, from 1 byte through 64 MiB. */
     val maxExpandedBytes: Int = 8 * 1024 * 1024,
+    /** Cache byte budget, at least [maxResponseBytes][CredentialStatusLimits.maxResponseBytes] and at most 64 MiB. */
     val maxCachedBytes: Int = 16 * 1024 * 1024,
+    /** Maximum cached list count, from 1 through 256. */
     val maxCachedLists: Int = 64,
+    /** Parallel resolution and download limit, from 1 through 16. */
     val concurrency: Int = 4,
+    /** Time budget per credential and lifetime bound for a refresh session, at most five minutes. */
     val resolutionTimeout: Duration = 30.seconds,
+    /** Discovery limit per credential, from 1 through 256. */
     val maxReferencesPerCredential: Int = 64,
 ) {
     init {
@@ -70,14 +86,23 @@ internal data class StatusListResource(
 )
 
 internal enum class StatusListRepresentation(val accept: String) {
+    ANY_STATUS_LIST("application/statuslist+jwt, application/statuslist+cwt, application/vc+jwt"),
     TOKEN_JWT("application/statuslist+jwt"),
     TOKEN_CWT("application/statuslist+cwt"),
+    IDENTIFIER_LIST_CWT("application/identifierlist+cwt"),
     TOKEN_JWT_OR_CWT("application/statuslist+jwt, application/statuslist+cwt"),
     VC_JWT("application/vc+jwt"),
 }
 
-/** Negotiated bytes and their validators belong to both the endpoint and the requested representation. */
-internal data class StatusListRequest(val uri: String, val representation: StatusListRepresentation)
+/** Cached bytes, validators and shared requests belong to the URL policy that admitted them. */
+internal data class StatusListRequest(
+    val uri: String,
+    val representation: StatusListRepresentation,
+    private val urlPolicyRevision: String? = null,
+)
+
+internal fun HttpClient.statusListRequest(uri: String, representation: StatusListRepresentation) =
+    StatusListRequest(uri, representation, webDataUrlPolicyRevision)
 
 /**
  * One instance belongs to one wallet/trust partition. Byte reuse never implies signer authorization.
@@ -103,7 +128,11 @@ internal class StatusListTransport(
         val cacheControl: String?,
         val expires: String?,
     )
-    private class Flight(val result: Deferred<Result<StatusListResource>>, var owners: Int = 0)
+    private class Flight(
+        val session: CredentialStatusRefreshSession?,
+        val result: Deferred<Result<StatusListResource>>,
+        var owners: Int = 0,
+    )
 
     private val mutex = Mutex()
     private val cache = linkedMapOf<StatusListRequest, Cached>()
@@ -114,45 +143,54 @@ internal class StatusListTransport(
 
     suspend fun fetch(request: StatusListRequest, force: Boolean, session: CredentialStatusRefreshSession? = null): StatusListResource {
         requireStatusEndpoint(request.uri)
-        val flight = mutex.withLock {
-            require(session == null || session.owner === this) { "Refresh session belongs to another resolver" }
-            session?.cached(request)?.let { return it.getOrThrow() }
-            val at = now()
-            rateLimits.entries.removeAll { it.value <= at }
-            rateLimits[request.uri]?.let { fail(CheckFailure.RateLimited(it)) }
-            val stored = cache[request]
-            if (!force && stored != null && !stored.revalidate &&
-                at >= stored.resource.retrievedAt && at < stored.resource.freshUntil
-            ) return stored.resource
-            overflowRetryAt?.takeIf { it > at }?.let { fail(CheckFailure.RateLimited(it)) }
-            overflowRetryAt = null
-            flights.getOrPut(request) {
-                Flight(scope.async(start = CoroutineStart.LAZY) {
-                    runStatusCheck {
-                    permits.withPermit {
-                        withTimeoutOrNull(limits.requestTimeout) { download(request) }
-                            ?: fail(CheckFailure.Reason.TIMEOUT)
-                    }
-                    }
-                })
-            }.also { it.owners++ }
-        }
-        flight.result.start()
-        return try {
-            flight.result.await().getOrThrow().also { resource -> mutex.withLock { session?.remember(request, Result.success(resource)) } }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            mutex.withLock { session?.remember(request, Result.failure(failure)) }
-            throw failure
-        } finally {
-            withContext(NonCancellable) { mutex.withLock {
-                flight.owners--
-                if (flight.owners == 0 && flights[request] === flight) {
-                    flights.remove(request)
-                    if (!flight.result.isCompleted) flight.result.cancel()
+        while (true) {
+            val flight = mutex.withLock {
+                require(session == null || session.owner === this) { "Refresh session belongs to another resolver" }
+                session?.cached(request)?.let { return it.getOrThrow() }
+                val at = now()
+                rateLimits.entries.removeAll { it.value <= at }
+                rateLimits[request.uri]?.let { fail(CheckFailure.RateLimited(it)) }
+                val stored = cache[request]
+                if (!force && stored != null && !stored.revalidate &&
+                    at >= stored.resource.retrievedAt && at < stored.resource.freshUntil
+                ) return stored.resource
+                overflowRetryAt?.takeIf { it > at }?.let { fail(CheckFailure.RateLimited(it)) }
+                overflowRetryAt = null
+                flights.getOrPut(request) {
+                    Flight(session, scope.async(start = CoroutineStart.LAZY) {
+                        runStatusCheck {
+                            permits.withPermit {
+                                withTimeoutOrNull(limits.requestTimeout) { download(request) }
+                                    ?: fail(CheckFailure.Reason.TIMEOUT)
+                            }
+                        }
+                    })
+                }.also { it.owners++ }
+            }
+            flight.result.start()
+            try {
+                // Forced batches can follow a storage clear. Finish any older request before
+                // revalidating so its response cannot be reused or overwrite the new cache.
+                if (force && session != null && flight.session !== session) {
+                    flight.result.join()
+                    mutex.withLock { if (flights[request] === flight) flights.remove(request) }
+                    continue
                 }
-            } }
+                return flight.result.await().getOrThrow().also { resource -> mutex.withLock { session?.remember(request, Result.success(resource)) } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutex.withLock { session?.remember(request, Result.failure(failure)) }
+                throw failure
+            } finally {
+                withContext(NonCancellable) { mutex.withLock {
+                    flight.owners--
+                    if (flight.owners == 0 && flights[request] === flight) {
+                        flights.remove(request)
+                        if (!flight.result.isCompleted) flight.result.cancel()
+                    }
+                } }
+            }
         }
     }
 
@@ -220,11 +258,7 @@ internal class StatusListTransport(
                 val bytes = if (notModified) {
                     requireNotNull(previous).bytes
                 } else {
-                    val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                    if (declared != null && declared > limits.maxResponseBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
-                    val data = response.bodyAsChannel().readBuffer(limits.maxResponseBytes + 1L).readByteArray()
-                    if (data.size > limits.maxResponseBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
-                    data
+                    response.readBoundedStatusBytes(limits.maxResponseBytes)
                 }
                 val controls = response.headers.getAll(HttpHeaders.CacheControl)?.joinToString(",")
                     ?: if (notModified) previous?.cacheControl else null
@@ -255,7 +289,7 @@ internal class StatusListTransport(
                 val freshUntil = if (!storageAllowed) receivedAt else
                     receivedAt + (lifetime - correctedAge).coerceAtLeast(Duration.ZERO)
                 val content = if (notModified) requireNotNull(previous).resource.content else {
-                    if (response.contentType()?.contentSubtype == "statuslist+cwt") StatusListContent.Binary(bytes)
+                    if (response.contentType()?.contentSubtype in setOf("statuslist+cwt", "identifierlist+cwt")) StatusListContent.Binary(bytes)
                     else StatusListContent.Text(bytes.decodeToString())
                 }
                 val resource = StatusListResource(content, receivedAt, freshUntil, storageAllowed, fingerprint(bytes))
@@ -310,8 +344,8 @@ private fun String.toRetryAfterInstant(receivedAt: Instant): Instant? = runCatch
     Instant.fromEpochMilliseconds(date.timestamp)
 }.getOrNull()
 
-private val StatusOriginalUrl = AttributeKey<Url>("credential-status-original-url")
-private val StatusRequestBoundary = createClientPlugin("CredentialStatusRequestBoundary") {
+internal val StatusOriginalUrl = AttributeKey<Url>("credential-status-original-url")
+internal val StatusRequestBoundary = createClientPlugin("CredentialStatusRequestBoundary") {
     on(SendingRequest) { request, _ ->
         if (request.url.build() != request.attributes[StatusOriginalUrl]) fail(CheckFailure.Reason.TRANSPORT)
         request.headers.remove(HttpHeaders.Authorization)
@@ -324,9 +358,22 @@ internal fun fail(reason: CheckFailure): Nothing = throw CredentialStatusExcepti
 
 internal fun fingerprint(bytes: ByteArray): String = SHA256().digest(bytes).toHexString()
 
-internal fun requireStatusEndpoint(uri: String) {
+internal fun requireStatusEndpoint(uri: String, allowLocalHttp: Boolean = false) {
     val url = try { Url(uri) } catch (_: IllegalArgumentException) { fail(CheckFailure.Reason.INVALID_LIST) }
-    if (url.protocol != URLProtocol.HTTPS || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty() || url.fragment.isNotEmpty()) {
+    val host = url.host.lowercase().removeSuffix(".")
+    // RFC 6761 reserves localhost and its subdomains for loopback use.
+    val localHttp = allowLocalHttp && url.protocol == URLProtocol.HTTP &&
+        (host in setOf("localhost", "127.0.0.1", "::1", "[::1]") || host.endsWith(".localhost"))
+    if ((!localHttp && url.protocol != URLProtocol.HTTPS) || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty() || url.fragment.isNotEmpty()) {
         fail(CheckFailure.Reason.INVALID_LIST)
     }
+}
+
+/** Bound the streamed response before buffering it, including replies without Content-Length. */
+internal suspend fun HttpResponse.readBoundedStatusBytes(maxBytes: Int): ByteArray {
+    val declared = headers[HttpHeaders.ContentLength]?.toLongOrNull()
+    if (declared != null && declared > maxBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
+    val bytes = bodyAsChannel().readBuffer(maxBytes + 1L).readByteArray()
+    if (bytes.size > maxBytes) fail(CheckFailure.Reason.RESOURCE_LIMIT)
+    return bytes
 }

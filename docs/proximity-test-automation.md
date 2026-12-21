@@ -1,7 +1,6 @@
 # Proximity test automation
 
-[WAL-1349](https://linear.app/walt-new/issue/WAL-1349/qualify-proximity-presentation-for-interoperability-and-release)
-owns qualification evidence. Tests and fixes stay with the existing engine, mobile
+Interoperability and release qualification use the evidence below. Tests and fixes stay with the existing engine, mobile
 transport, wallet SDK and demo modules. The existing
 [result guards](../.github/scripts/mobile-ci/verify_platform_test_results.py) require
 test targets and critical platform adapter suites without duplicating their methods.

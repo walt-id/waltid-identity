@@ -22,6 +22,7 @@ import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.handlers.SignProofTestSupport.CONFIG_ID
 import id.walt.wallet2.handlers.SignProofTestSupport.ISSUER
 import id.walt.wallet2.handlers.SignProofTestSupport.issuerMetadataClient
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.Url
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -29,7 +30,6 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
@@ -400,7 +400,7 @@ class KeyAttestationProofTest {
         WalletIssuanceHandler.receiveCredentialAuthCode(
             wallet,
             ReceiveAuthorizedCredentialRequest(
-                code = "auth-code", credentialIssuer = ISSUER,
+                code = "auth-code", codeVerifier = wallet.launchVerifier(client, ISSUER, CONFIG_ID), credentialIssuer = ISSUER,
                 credentialEndpoint = Url("$ISSUER/credential"), credentialConfigurationId = CONFIG_ID,
                 nonceEndpoint = Url("$ISSUER/nonce"),
             ),
@@ -540,10 +540,10 @@ class KeyAttestationProofTest {
                          "grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"],
                          "pre-authorized_grant_anonymous_access_supported":true}
                     """.trimIndent()
-                    "$ISSUER/token" -> HttpStatusCode.OK to """{"access_token":"access","token_type":"Bearer"}"""
+                    "$ISSUER/token" -> HttpStatusCode.OK to grantedToken(configurations = listOf(CONFIG_ID))
                     "$ISSUER/nonce" -> HttpStatusCode.OK to """{"c_nonce":"anonymous-nonce"}"""
                     "$ISSUER/credential" -> {
-                        val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                        val raw = request.body.toByteArray().decodeToString()
                         val proof = Json.parseToJsonElement(raw).jsonObject.getValue("proofs")
                             .jsonObject.getValue(ProofType.JWT.value).jsonArray.single().jsonPrimitive.content
                         proofs += proof
@@ -583,10 +583,10 @@ class KeyAttestationProofTest {
                      "authorization_details_types_supported":["openid_credential"],
                      "grant_types_supported":["authorization_code","urn:ietf:params:oauth:grant-type:pre-authorized_code"]}
                 """.trimIndent()
-                "$ISSUER/token" -> HttpStatusCode.OK to """{"access_token":"access","token_type":"Bearer"}"""
+                "$ISSUER/token" -> HttpStatusCode.OK to grantedToken(configurations = listOf(CONFIG_ID))
                 "$ISSUER/nonce" -> HttpStatusCode.OK to """{"c_nonce":"${nonce()}"}"""
                 "$ISSUER/credential" -> {
-                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                    val body = request.body.toByteArray().decodeToString()
                     val proof = Json.parseToJsonElement(body).jsonObject.getValue("proofs")
                         .jsonObject.getValue(ProofType.JWT.value).jsonArray.single().jsonPrimitive.content
                     credential(proof)

@@ -8,22 +8,35 @@ import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.JwsAlgorithm
+import id.walt.crypto2.jose.exportPublicJwkObject
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.migration.v1.V1KeyMigration
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.did.dids.DidService
+import id.walt.did.dids.resolver.DidResolver
+import id.walt.did.dids.resolver.LocalResolver
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import kotlin.test.*
 import id.walt.crypto2.keys.Key as Crypto2Key
 
 class SelfIssuedIdTokenCrypto2Test {
+    private fun combinedRequest(vararg types: String, algorithm: String = "ES256") = AuthorizationRequest(
+        clientId = "verifier",
+        nonce = "nonce",
+        responseType = OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
+        scope = "openid",
+        idTokenType = "subject_signed",
+        clientMetadata = ClientMetadata(subjectSyntaxTypesSupported = types.toList(), idTokenSignedResponseAlg = algorithm),
+    )
+
     @Test
     fun `default ID token algorithm signs with the default P-256 holder key`() = runTest {
         // The verifier default must be usable by the default mobile holder key, which is P-256 and
@@ -75,24 +88,25 @@ class SelfIssuedIdTokenCrypto2Test {
                 publicKeyExporter = PublicKeyExporter { publicKey.toSpkiDer(generated.spec) }
             )
         }
-        val token = SelfIssuedIdTokenBuilder.build(
-            authorizationRequest = AuthorizationRequest(
-                clientId = "verifier",
-                nonce = "nonce",
-                clientMetadata = ClientMetadata(
-                    subjectSyntaxTypesSupported = listOf("urn:ietf:params:oauth:jwk-thumbprint"),
-                    idTokenSignedResponseAlg = "ES256",
-                ),
-            ),
-            holderKey = spkiExportingKey,
-            holderDid = null,
+        val request = combinedRequest("urn:ietf:params:oauth:jwk-thumbprint")
+        val reviewed = assertIs<SelfIssuedIdTokenSubject.JwkThumbprint>(
+            SelfIssuedIdTokenBuilder.resolveSubject(request, spkiExportingKey, null)
         )
-
+        val token = SelfIssuedIdTokenBuilder.build(request, spkiExportingKey, null)
         val verified = CompactJws.verify(token, generated, JwsAlgorithm.ES256)
         val payload = Json.parseToJsonElement(verified.payload.decodeToString()).jsonObject
 
-        assertNotNull(payload["sub_jwk"])
-        assertTrue(payload["sub"]?.jsonPrimitive?.content?.startsWith("urn:ietf:params:oauth:jwk-thumbprint:") == true)
+        val disclosedKey = Json.parseToJsonElement(reviewed.publicKeyJwk).jsonObject
+        val expectedKey = generated.exportPublicJwkObject()
+        for (member in listOf("kty", "crv", "x", "y")) {
+            assertEquals(expectedKey.getValue(member), disclosedKey.getValue(member))
+        }
+        assertEquals(disclosedKey, payload["sub_jwk"])
+        assertTrue(reviewed.subject.startsWith("urn:ietf:params:oauth:jwk-thumbprint:sha-256:"))
+        assertEquals(reviewed.subject, payload.getValue("sub").jsonPrimitive.content)
+        assertEquals(payload["sub"], payload["iss"])
+        assertFalse(reviewed.toString().contains(reviewed.subject))
+        assertFalse(reviewed.toString().contains(reviewed.publicKeyJwk))
     }
 
     @Test
@@ -165,41 +179,115 @@ class SelfIssuedIdTokenCrypto2Test {
         DidService.minimalInit()
         val key = JWKKey.generate(KeyType.Ed25519)
         val did = DidService.registerByKey("key", key).did
-        val token = SelfIssuedIdTokenBuilder.build(
-            authorizationRequest = AuthorizationRequest(
-                clientId = "verifier",
-                nonce = "nonce",
-                clientMetadata = ClientMetadata(
-                    subjectSyntaxTypesSupported = listOf("did:key"),
-                    idTokenSignedResponseAlg = "Ed25519",
-                ),
-            ),
-            holderKey = key,
-            holderDid = did,
+        val request = combinedRequest("urn:ietf:params:oauth:jwk-thumbprint", "did:key", algorithm = "Ed25519")
+        val reviewed = assertIs<SelfIssuedIdTokenSubject.Did>(
+            SelfIssuedIdTokenBuilder.resolveSubject(request, key, did)
         )
+        assertEquals(did, reviewed.subject)
+        assertEquals("$did#${did.removePrefix("did:key:")}", reviewed.keyId)
+        assertFalse(reviewed.toString().contains(did))
+        val token = SelfIssuedIdTokenBuilder.build(request, key, did)
         val decoded = CompactJws.decodeUnverified(token)
+        val payload = Json.parseToJsonElement(decoded.payload.decodeToString()).jsonObject
+        assertEquals(reviewed.subject, payload.getValue("sub").jsonPrimitive.content)
+        assertEquals(payload["sub"], payload["iss"])
+        assertNull(payload["sub_jwk"])
+        assertEquals(reviewed.keyId, decoded.protectedHeader["kid"]?.jsonPrimitive?.content)
+    }
 
-        assertEquals(did, Json.parseToJsonElement(decoded.payload.decodeToString()).jsonObject["sub"]?.jsonPrimitive?.content)
-        assertEquals("$did#${did.removePrefix("did:key:")}", decoded.protectedHeader["kid"]?.jsonPrimitive?.content)
+    @Test
+    fun `a single unrelated DID authentication method cannot identify the signer`() = runTest {
+        DidService.minimalInit()
+        val signer = JWKKey.generate(KeyType.Ed25519)
+        val unrelatedDid = DidService.registerByKey("key", JWKKey.generate(KeyType.Ed25519)).did
+        val request = combinedRequest("did", algorithm = "Ed25519")
+        val error = assertFailsWith<IllegalArgumentException> {
+            SelfIssuedIdTokenBuilder.build(request, assertNotNull(WalletCrypto2KeyAdapter.signingKey(signer)), unrelatedDid)
+        }
+        assertContains(error.message.orEmpty(), "authentication method")
+    }
+
+    @Test
+    fun `review matches the public authentication key and stops a renamed method before signing`() = runTest {
+        val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+        suspend fun key(id: String) = runtime.generateSoftwareKey(
+            GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY))
+        )
+        val signer = key("local")
+        var signed = false
+        val observed = object : Crypto2Key by signer {
+            override val capabilities = signer.capabilities.copy(signer = Signer { _, _ ->
+                signed = true
+                error("The changed identity must be rejected before signing")
+            })
+        }
+        val did = "did:reviewtest:holder"
+        val publicKey = signer.exportPublicJwkObject()
+        val otherKey = key("other").exportPublicJwkObject()
+        var method = "#original"
+        var resolutions = 0
+        val resolver = object : DidResolver by LocalResolver() {
+            override suspend fun resolve(did: String): Result<JsonObject> {
+                resolutions++
+                return Result.success(buildJsonObject {
+                    put("id", did)
+                    put("assertionMethod", buildJsonArray {
+                        add(buildJsonObject { put("id", "#assertion"); put("publicKeyJwk", publicKey) })
+                    })
+                    put("authentication", buildJsonArray {
+                        // The local key alias names a different key in this document.
+                        add(buildJsonObject { put("id", "#local"); put("publicKeyJwk", otherKey) })
+                        add(buildJsonObject { put("id", method); put("publicKeyJwk", publicKey) })
+                    })
+                })
+            }
+        }
+        val previous = DidService.registerResolverForMethod("reviewtest", resolver)
+        try {
+            val ordinary = AuthorizationRequest(responseType = OpenID4VPResponseType.VP_TOKEN)
+            assertNull(SelfIssuedIdTokenBuilder.resolveSubject(ordinary, observed, did))
+            assertEquals(0, resolutions)
+            val request = combinedRequest("did")
+            val reviewed = assertIs<SelfIssuedIdTokenSubject.Did>(
+                SelfIssuedIdTokenBuilder.resolveSubject(request, observed, did)
+            )
+            assertEquals("$did#original", reviewed.keyId)
+            assertEquals(1, resolutions)
+            method = "#changed"
+            class ReviewChanged : IllegalStateException()
+            val guard = PresentationReviewGuard(checkIdTokenSubject = { actual ->
+                assertEquals("$did#changed", assertIs<SelfIssuedIdTokenSubject.Did>(actual).keyId)
+                if (actual != reviewed) throw ReviewChanged()
+            }) {}
+            assertFailsWith<ReviewChanged> {
+                withContext(guard) { SelfIssuedIdTokenBuilder.build(request, observed, did) }
+            }
+            // The method can also disappear or become ambiguous while the holder is deciding.
+            method = "#local"
+            val missing = PresentationReviewGuard(checkIdTokenSubject = { actual ->
+                assertNull(actual)
+                throw ReviewChanged()
+            }) {}
+            assertFailsWith<ReviewChanged> {
+                withContext(missing) { SelfIssuedIdTokenBuilder.build(request, observed, did) }
+            }
+            assertFalse(signed)
+            assertEquals(3, resolutions)
+        } finally {
+            if (previous == null) DidService.resolverMethods.remove("reviewtest")
+            else DidService.registerResolverForMethod("reviewtest", previous)
+        }
     }
 
     @Test
     fun `required ID token algorithm must match holder key`() = runTest {
         val key = JWKKey.generate(KeyType.Ed25519)
-
-        assertFails {
-            SelfIssuedIdTokenBuilder.build(
-                authorizationRequest = AuthorizationRequest(
-                    clientId = "verifier",
-                    nonce = "nonce",
-                    clientMetadata = ClientMetadata(
-                        subjectSyntaxTypesSupported = listOf("urn:ietf:params:oauth:jwk-thumbprint"),
-                        idTokenSignedResponseAlg = "ES256",
-                    ),
-                ),
-                holderKey = key,
-                holderDid = null,
-            )
+        val request = combinedRequest("urn:ietf:params:oauth:jwk-thumbprint")
+        assertFailsWith<IllegalArgumentException> {
+            SelfIssuedIdTokenBuilder.resolveSubject(request, key, null)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            SelfIssuedIdTokenBuilder.build(request, key, null)
         }
     }
 

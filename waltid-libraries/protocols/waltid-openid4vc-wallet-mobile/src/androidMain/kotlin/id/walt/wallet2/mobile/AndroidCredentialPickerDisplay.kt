@@ -1,6 +1,7 @@
 package id.walt.wallet2.mobile
 
 import android.content.Context
+import id.walt.wallet2.mobile.digitalcredentials.MAX_FIELD_DISPLAY_LENGTH
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -11,10 +12,10 @@ import kotlinx.serialization.json.JsonPrimitive
 internal class AndroidCredentialPickerDisplay(private val context: Context) {
     fun label(path: List<String>): String {
         val qualified = path.joinToString(context.getString(R.string.waltid_picker_path_separator), transform = ::label)
-        if (qualified.length <= MAX_DISPLAY_LENGTH) return qualified
+        if (qualified.length <= MAX_FIELD_DISPLAY_LENGTH) return qualified
 
         // Preserve the leaf as well as the start of the path so long paths still identify the field.
-        val half = (MAX_DISPLAY_LENGTH - ELLIPSIS.length) / 2
+        val half = (MAX_FIELD_DISPLAY_LENGTH - ELLIPSIS.length) / 2
         return qualified.take(half).trimEnd { it.isHighSurrogate() } +
             ELLIPSIS + qualified.takeLast(half).trimStart { it.isLowSurrogate() }
     }
@@ -67,11 +68,10 @@ internal class AndroidCredentialPickerDisplay(private val context: Context) {
     }
 
     private fun String.truncateDisplay(): String =
-        if (length <= MAX_DISPLAY_LENGTH) this
-        else take(MAX_DISPLAY_LENGTH - ELLIPSIS.length).trimEnd { it.isHighSurrogate() } + ELLIPSIS
+        if (length <= MAX_FIELD_DISPLAY_LENGTH) this
+        else take(MAX_FIELD_DISPLAY_LENGTH - ELLIPSIS.length).trimEnd { it.isHighSurrogate() } + ELLIPSIS
 
     private companion object {
-        const val MAX_DISPLAY_LENGTH = 128
         const val MAX_COMPOUND_JSON_LENGTH = 4_096
         const val ELLIPSIS = "…"
         val KeySeparators = Regex("[\\s_-]+")

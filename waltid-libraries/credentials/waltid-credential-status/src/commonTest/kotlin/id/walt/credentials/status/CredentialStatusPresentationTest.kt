@@ -75,6 +75,19 @@ class CredentialStatusPresentationTest {
     }
 
     @Test
+    fun reviewBindsEachReferenceToItsValueRegardlessOfDisplayOrder() {
+        fun token(code: UByte) = CredentialStatusEntry.Token("token",
+            Check.Observed(Observation(TokenStatus.fromCode(code), checked, checked + 30.seconds)))
+        fun suspension(id: String, value: UByte) = CredentialStatusEntry.Bitstring(id, BitstringPurpose.Known.SUSPENSION,
+            Check.Observed(observation(value)))
+        fun revision(vararg entries: CredentialStatusEntry) = status(*entries).presentation(checked).advisoryRevision
+        assertNotEquals(revision(token(3u)), revision(token(12u)))
+        val reviewed = revision(suspension("a", 0u), suspension("b", 1u))
+        assertEquals(reviewed, revision(suspension("b", 1u), suspension("a", 0u)))
+        assertNotEquals(reviewed, revision(suspension("a", 1u), suspension("b", 0u)))
+    }
+
+    @Test
     fun historicalAdverseWordingTracksThePrimaryEvidenceRatherThanAnUnrelatedStaleReference() {
         val revoked = entry(Check.Observed(observation(1u, checked + 20.seconds)))
         val staleSibling = CredentialStatusEntry.Bitstring("suspension", BitstringPurpose.Known.SUSPENSION,

@@ -1,6 +1,8 @@
 package id.walt.policies2.vc.policies.status.validator
 
 import id.walt.policies2.vc.policies.status.CredentialFetcher
+import id.walt.policies2.vc.policies.status.StatusListContent
+import id.walt.policies2.vc.policies.status.reader.W3CStatusValueReader
 import id.walt.policies2.vc.policies.status.bit.BigEndianRepresentation
 import id.walt.policies2.vc.policies.status.bit.BitValueReaderFactory
 import id.walt.policies2.vc.policies.status.expansion.StatusListExpansionAlgorithmFactory
@@ -13,7 +15,7 @@ import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifie
 
 class W3CStatusValidator(
     fetcher: CredentialFetcher,
-    reader: StatusValueReader<W3CStatusContent>,
+    private val reader: StatusValueReader<W3CStatusContent>,
     private val bitValueReaderFactory: BitValueReaderFactory,
     private val expansionAlgorithmFactory: StatusListExpansionAlgorithmFactory<W3CStatusContent>,
     signatureVerifier: StatusListSignatureVerifier? = null,
@@ -22,6 +24,9 @@ class W3CStatusValidator(
     reader,
     signatureVerifier = signatureVerifier,
 ) {
+
+    override fun readStatusList(content: StatusListContent, entry: W3CEntry): Result<W3CStatusContent> =
+        (reader as? W3CStatusValueReader)?.read(content, entry) ?: super.readStatusList(content, entry)
 
     override suspend fun getBitValue(
         statusList: W3CStatusContent,
