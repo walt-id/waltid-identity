@@ -1,5 +1,9 @@
 package id.walt.openid4vci.handlers.credential
 
+import kotlinx.serialization.cbor.CborFloat
+
+import kotlinx.serialization.cbor.CborMap
+
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.CoseCertificate
@@ -25,11 +29,12 @@ import kotlinx.serialization.cbor.CborString
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.*
+import kotlin.ExperimentalUnsignedTypes
 import kotlin.test.*
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
-@OptIn(ExperimentalSerializationApi::class)
+@OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
 class MdocPortraitCaptureCompatibilityTest {
     private val namespace = "org.iso.18013.5.1"
     // Covers no mapping, the stored legacy mapping, the new mapping, and a conflicting conversion.
@@ -106,6 +111,28 @@ class MdocPortraitCaptureCompatibilityTest {
                 issue(buildJsonObject { putJsonObject(namespace) { put("portrait_capture_date", value) } }, savedMapping("stringToFullDate"))
             }
         }
+    }
+
+    @Test
+    fun `explicit historical mappings preserve signed datetime text and float precision`() = runTest {
+        val mapping = mapOf(namespace to Json.decodeFromString<JsonObjectToCborMappingConfig>("""{
+            "entriesConfigMap":{
+                "expiry_date_time":{"type":"string","conversionType":"stringToTDate"},
+                "details":{"type":"object","entriesConfigMap":{
+                    "tagged":{"type":"string","conversionType":"stringToFullDate"}
+                }}
+            }}"""))
+        val data = Json.parseToJsonElement("""{"org.iso.18013.5.1":{
+            "expiry_date_time":"2026-09-02T13:34:56.987+01:00",
+            "details":{"tagged":"2026-01-02","text":"2026-01-02","fraction":1.234567890123}
+        }}""").jsonObject
+        val items = issue(data, mapping, docType = "eu.europa.ec.eudi.pid.1").items(namespace)
+        assertEquals(CborString("2026-09-02T12:34:56Z", 0u), items.getValue("expiry_date_time"))
+        assertEquals(CborMap(mapOf(
+            CborString("tagged") to CborString("2026-01-02", 1004u),
+            CborString("text") to CborString("2026-01-02"),
+            CborString("fraction") to CborFloat(1.234567890123.toFloat().toDouble()),
+        )), items.getValue("details"))
     }
 
     private fun savedMapping(conversion: String?): Map<String, JsonObjectToCborMappingConfig>? = conversion?.let {
