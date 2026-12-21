@@ -1012,8 +1012,10 @@ public class Wallet internal constructor(
 
     private var localStoresCleared = false
 
-    private val paymentConsentPolicy = PaymentConsentPolicy(
-        PaymentConsentResolver(presentation.paymentCredentialIssuers, paymentMetadataHttpClient), preferredLocales,
+    private val paymentConsentResolver = PaymentConsentResolver(presentation.paymentCredentialIssuers, paymentMetadataHttpClient)
+
+    private val paymentConsentPolicy get() = PaymentConsentPolicy(
+        paymentConsentResolver, preferredLocales,
         mdocPaymentSigner = scaAuthorizer?.takeIf { loadedPresentation?.transactionDataProfiles.orEmpty().any { it.allowMdoc } }?.let { it::mdocPaymentSigner },
     )
 
