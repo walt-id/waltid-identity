@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
-/** WAL-1807: trust source URLs reach logs and stored errors without what can carry a credential. */
+/** Trust source URLs reach logs and stored errors without what can carry a credential. */
 class SourceUrlRedactionTest {
 
     @Test

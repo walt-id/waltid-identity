@@ -9,7 +9,7 @@ import java.io.PrintStream
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** WAL-1807: a failed fetch logs nothing of a source URL's credentials or query, at any level. */
+/** A failed fetch logs nothing of a source URL's credentials or query, at any level. */
 class SourceFetcherLoggingTest {
 
     @Test

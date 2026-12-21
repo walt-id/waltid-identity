@@ -30,7 +30,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
-/** WAL-1807: a refresh replaces a source only with a list at least as new, and can skip unchanged content. */
+/** A refresh replaces a source only with a list at least as new, and can skip unchanged content. */
 class SourceRefreshTest {
 
     private val options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED)

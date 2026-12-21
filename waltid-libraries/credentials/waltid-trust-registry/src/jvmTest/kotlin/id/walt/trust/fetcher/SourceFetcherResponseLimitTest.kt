@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** WAL-1807: the fetcher refuses a body over [FetcherSecurityConfig.maxResponseBytes], declared or not. */
+/** The fetcher refuses a body over [FetcherSecurityConfig.maxResponseBytes], declared or not. */
 class SourceFetcherResponseLimitTest {
 
     private val limit = 1024L
