@@ -236,8 +236,16 @@ For an unmet DC API requirement, the SDK must first report complete discovery.
 The fixture signs `vct#integrity` and caches the verified SD-JWT type document
 so Wallet2 can rule out an unrelated requested type offline. An unresolved
 type relationship cannot authorize a refusal. With holder approval the original
-platform exchange can then return `access_denied`. For a missing
-nonce or invalid transaction data, the in-process Wallet2 SDK retains the
+platform exchange can then return `access_denied`.
+
+If every protected header has the same missing or invalid Request Object
+type, the SDK rejects the request before reading claims. In the corresponding
+DC API tests the holder can allow one `invalid_request` through the original
+platform interaction. The runner checks that the same request and submission
+URL are still waiting after approval. No request-supplied destination is used.
+The HTTP wallet keeps these rejections local.
+
+For a missing nonce or invalid transaction data, the in-process Wallet2 SDK retains the
 authenticated HTTP preview and can reject it once on the verified destination.
 This exercises the SDK directly for those two HTTP modules. It does not test the
 stateless REST rejection endpoint. Other cases keep their original path.

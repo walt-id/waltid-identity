@@ -13,6 +13,7 @@ import id.walt.wallet2.handlers.SubmitDcApiPresentationRequest
 import id.walt.wallet2.handlers.WalletPresentationHandler
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
 import id.waltid.openid4vp.wallet.DcApiOriginMismatchException
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
 import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.InvalidRequestObjectTypeException
@@ -58,6 +59,9 @@ class DcApiWalletConformanceDriver(
                 }
             }
         } catch (e: UnsupportedDcApiProtocolException) {
+            throw e
+        } catch (e: DcApiRequestObjectTypeException) {
+            // Only the platform relay can identify the original interaction.
             throw e
         } catch (_: InvalidRequestObjectTypeException) {
             // A malformed Request Object does not establish a trusted return channel.

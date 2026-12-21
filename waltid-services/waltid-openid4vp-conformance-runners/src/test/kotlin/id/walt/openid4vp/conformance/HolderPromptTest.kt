@@ -46,7 +46,7 @@ class HolderPromptTest {
             assertFalse(prompt.notifyVerifier("missing", "dc_api.jwt", denied))
             ServerSocketChannel.open(StandardProtocolFamily.UNIX).use { server ->
                 server.bind(UnixDomainSocketAddress.of(socket))
-                suspend fun ask(reply: String) {
+                suspend fun ask(reply: String, error: OID4VPErrorCode = denied) {
                     val peer = async(Dispatchers.IO) {
                         server.accept().use { client ->
                             val request = Channels.newInputStream(client).readAllBytes().decodeToString()
@@ -54,11 +54,13 @@ class HolderPromptTest {
                             request
                         }
                     }
-                    val result = prompt.notifyVerifier("now", "dc_api.jwt", denied)
-                    assertEquals("now dc_api.jwt access_denied", peer.await())
-                    assertEquals(reply == "notify now dc_api.jwt access_denied", result)
+                    val result = prompt.notifyVerifier("now", "dc_api.jwt", error)
+                    assertEquals("now dc_api.jwt ${error.code}", peer.await())
+                    assertEquals(reply == "notify now dc_api.jwt ${error.code}", result)
                 }
                 ask("notify now dc_api.jwt access_denied")
+                ask("notify now dc_api.jwt invalid_request", OID4VPErrorCode.INVALID_REQUEST)
+                ask("notify now dc_api.jwt access_denied", OID4VPErrorCode.INVALID_REQUEST)
                 ask("")
                 ask("notify old dc_api.jwt access_denied")
                 ask("notify now direct_post.jwt invalid_request")

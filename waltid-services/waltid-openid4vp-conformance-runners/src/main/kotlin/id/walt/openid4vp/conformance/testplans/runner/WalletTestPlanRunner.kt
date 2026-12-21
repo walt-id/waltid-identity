@@ -42,6 +42,7 @@ import io.ktor.http.Url
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
 import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
@@ -506,8 +507,21 @@ class WalletTestPlanRunner(
             "request_uri_multisigned" -> require(data["request"] is JsonObject)
             "request_uri_unsigned" -> require("request" !in data)
         }
-        val preview = present(protocol, data, origin)
-        val outcome = if (holder != null && testPlan.isHAIP && testPlan.axisValues["response_mode"] == "dc_api.jwt") {
+        val haipDcApi = testPlan.isHAIP && testPlan.axisValues["response_mode"] == "dc_api.jwt"
+        val preview = try {
+            present(protocol, data, origin)
+        } catch (e: DcApiRequestObjectTypeException) {
+            val defect = if (e.missing) "missing" else "invalid"
+            if (!haipDcApi || created.name != "oid4vp-1final-wallet-negative-test-$defect-request-object-typ" ||
+                e.protocol.value != protocol || e.origin != origin
+            ) return DcApiWalletOutcome.UnresolvedPreview
+            val decision = holder?.reviewRequestType(created.id, e) ?: return DcApiWalletOutcome.HolderInteractionRequired
+            if (decision is DcApiWalletOutcome.Fulfilled && !stillWaitingFor(created, interaction)) {
+                return DcApiWalletOutcome.UnresolvedPreview
+            }
+            decision
+        }
+        val outcome = if (holder != null && haipDcApi) {
             holder.reviewDcApi(created, preview, protocol, data, origin)
         } else preview
         val response = when (outcome) {
@@ -516,8 +530,7 @@ class WalletTestPlanRunner(
             is DcApiWalletOutcome.Fulfilled -> outcome.response
         }
         check(response.protocol == protocol) { "DC API response protocol does not match the request" }
-        // Wallet2 returns a single error code or a compact encrypted response. Never construct an
-        // error from a failed preview, failed selection, or exception at the simulated boundary.
+        // Only relay the SDK's error-only or encrypted response through the original platform interaction.
         when (response.data.keys.singleOrNull()) {
             "error" -> check(OID4VPErrorCode.entries.any { response.data["error"] == JsonPrimitive(it.code) })
             "response" -> {
@@ -533,6 +546,18 @@ class WalletTestPlanRunner(
         }
         check(posted.status.value in 200..299) { "DC API response submission failed: ${posted.status}" }
         return outcome
+    }
+
+    private suspend fun stillWaitingFor(
+        created: CreateTestResponse, interaction: TestRunResult.BrowserApiRequest,
+    ): Boolean {
+        val current = conformance.getTestRun(created.id)
+        if (current.id != created.id || current.name != created.name || current.error != null ||
+            current.getBrowserApiRequests().singleOrNull() != interaction
+        ) return false
+        val info = conformance.getTestRunInfo(created.id)
+        return info.id == created.id && info.testId == created.id && info.testName == created.name &&
+            info.status == "WAITING"
     }
 
     /**

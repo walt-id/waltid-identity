@@ -9,6 +9,7 @@ import id.walt.wallet2.handlers.PreviewPresentationRequest
 import id.walt.wallet2.handlers.PreviewPresentationResult
 import id.walt.wallet2.handlers.RejectPresentationRequest
 import id.walt.wallet2.handlers.WalletPresentationHandler
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
 import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedRequestObjectPolicy
@@ -70,6 +71,16 @@ class WalletHolderInteraction(
                 WalletPresentationHandler.discardPreview(wallet, preview.handle)
             }
         }
+    }
+
+    /** The rejected object cannot supply any claims, including a return address. */
+    internal suspend fun reviewRequestType(
+        testId: String, failure: DcApiRequestObjectTypeException,
+    ): DcApiWalletOutcome {
+        val error = OID4VPErrorCode.INVALID_REQUEST
+        if (!prompt.notifyVerifier(testId, "dc_api.jwt", error)) return DcApiWalletOutcome.HolderInteractionRequired
+        currentCoroutineContext().ensureActive()
+        return DcApiWalletOutcome.Fulfilled(DcApiWallet.buildErrorResponse(failure.protocol, error))
     }
 
     /** Only the SDK's complete discovery result can authorize asking about an unmet requirement. */

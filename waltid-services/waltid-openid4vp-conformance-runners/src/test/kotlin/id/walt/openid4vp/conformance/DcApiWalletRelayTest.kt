@@ -17,7 +17,9 @@ import id.walt.openid4vp.conformance.adapter.DcApiWalletOutcome
 import id.walt.openid4vp.conformance.adapter.DcApiWalletOutcome.Fulfilled
 import id.walt.openid4vp.conformance.adapter.WalletHolderInteraction
 import id.walt.openid4vp.conformance.fixtures.IssuerTestPki
+import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.httpdata.CreateTestResponse
+import id.walt.openid4vp.conformance.testplans.httpdata.TestRunInfo
 import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletCredentialFixture
@@ -39,7 +41,12 @@ import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
@@ -73,6 +80,7 @@ internal class SignedDcApiFixture(fixture: DcApiFixture) {
 
     fun signedRequest(
         data: JsonObject, origin: String? = "https://suite.example", signer: ECDSASigner = ECDSASigner(key),
+        type: String? = "oauth-authz-req+jwt",
     ): JsonObject {
         val payload = buildJsonObject {
             // Pre-registered clients supply encryption metadata through their registration.
@@ -82,12 +90,15 @@ internal class SignedDcApiFixture(fixture: DcApiFixture) {
             if (origin != null) put("expected_origins", buildJsonArray { add(origin) })
         }
         val header = JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.keyID)
-            .type(JOSEObjectType("oauth-authz-req+jwt")).build()
+            .type(type?.let(::JOSEObjectType)).build()
         val jwt = JWSObject(header, Payload(payload.toString())).apply { sign(signer) }.serialize()
         return buildJsonObject { put("request", jwt) }
     }
 
-    fun multisignedRequest(data: JsonObject, origin: String = "https://suite.example", validSecond: Boolean = true): JsonObject {
+    fun multisignedRequest(
+        data: JsonObject, origin: String = "https://suite.example", validSecond: Boolean = true,
+        type: String? = "oauth-authz-req+jwt",
+    ): JsonObject {
         val payload = buildJsonObject {
             (data - "client_metadata" - "expected_origins").forEach { (name, value) -> put(name, value) }
             put("aud", "https://self-issued.me/v2")
@@ -98,7 +109,7 @@ internal class SignedDcApiFixture(fixture: DcApiFixture) {
         val other = ECKeyGenerator(Curve.P_256).generate()
         fun sign(clientId: String, signer: ECDSASigner) {
             val header = JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.keyID)
-                .type(JOSEObjectType("oauth-authz-req+jwt")).customParam("client_id", clientId).build()
+                .type(type?.let(::JOSEObjectType)).customParam("client_id", clientId).build()
             request.sign(header, signer)
         }
         sign("verifier1", ECDSASigner(other))
@@ -138,7 +149,8 @@ class DcApiWalletRelayTest {
     ) =
         WalletTestPlanRunner(Oid4vpWalletVariantPlan(
             WalletVariant("sd_jwt_vc", "x509_hash", "request_uri_signed", "dc_api.jwt", "haip"),
-            "https://wallet.example", "suite.example", 443), client, "suite.example", 443, present, holder = holder)
+            "https://wallet.example", "suite.example", 443), client, "suite.example", 443, present,
+            conformance = ConformanceInterface("suite.example", 443, client), holder = holder)
 
     @Test
     fun realWallet2PresentationIsEncryptedAndRelayedUnchangedWithConfiguredOrigin() = runTest {
@@ -368,6 +380,79 @@ class DcApiWalletRelayTest {
             )) {
                 val run = interaction(protocol = signed, data = payload)
                 assertEquals(DcApiWalletOutcome.LocalAbort, relay.deliverDcApiRequest(created, run, "request_uri_signed"))
+            }
+        }
+    }
+
+    @Test
+    fun onlyAHolderDecisionOnTheSameWaitingInteractionCanReportARejectedRequestType() = runTest {
+        val fixture = DcApiFixture()
+        val signing = SignedDcApiFixture(fixture)
+        val wallet = Wallet("example")
+        val driver = DcApiWalletConformanceDriver(wallet, signing.trust, reportFixtureRequestErrors = true)
+        var notify = false
+        var prompts = 0
+        val holder = WalletHolderInteraction(wallet, signing.trust) { testId, mode, error ->
+            assertEquals(created.id, testId)
+            assertEquals("dc_api.jwt", mode)
+            assertEquals(OID4VPErrorCode.INVALID_REQUEST, error)
+            prompts++
+            notify
+        }
+        var current = interaction()
+        var status = "WAITING"
+        val posts = mutableListOf<String>()
+        HttpClient(MockEngine { request ->
+            val body = when (request.url.encodedPath) {
+                "/api/runner/id" -> Json.encodeToString(current)
+                "/api/info/id" -> Json.encodeToString(TestRunInfo(
+                    "id", "id", current.name, JsonObject(emptyMap()), current.created, JsonObject(emptyMap()),
+                    owner = TestRunInfo.Owner("local", "test"), planId = "plan", status = status, result = null, version = "5.3.4",
+                ))
+                else -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals(endpoint, request.url.toString())
+                    posts += (request.body as TextContent).text
+                    "{}"
+                }
+            }
+            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        }) { install(ContentNegotiation) { json() } }.use { client ->
+            val relay = runner(client, holder, driver::present)
+            val unattended = runner(client, present = driver::present)
+            for ((defect, type) in listOf("missing" to null, "invalid" to "other")) {
+                val test = created.copy(name = "oid4vp-1final-wallet-negative-test-$defect-request-object-typ")
+                for ((protocol, method, data) in listOf(
+                    Triple(signed, "request_uri_signed", signing.signedRequest(fixture.data, type = type)),
+                    Triple(multisigned, "request_uri_multisigned", signing.multisignedRequest(fixture.data, type = type)),
+                )) {
+                    val run = interaction(protocol = protocol, data = data).copy(name = test.name)
+                    val other = created.copy(name = test.name.replace(defect, if (type == null) "invalid" else "missing"))
+                    val waiting = DcApiWalletOutcome.HolderInteractionRequired
+                    val unresolved = DcApiWalletOutcome.UnresolvedPreview
+                    prompts = 0
+                    notify = false
+                    assertEquals(unresolved, relay.deliverDcApiRequest(other, run.copy(name = other.name), method))
+                    assertEquals(waiting, unattended.deliverDcApiRequest(test, run, method))
+                    assertEquals(0, prompts)
+                    assertEquals(waiting, relay.deliverDcApiRequest(test, run, method))
+                    assertEquals(1, prompts)
+                    notify = true
+                    current = run.copy(id = "different")
+                    assertEquals(unresolved, relay.deliverDcApiRequest(test, run, method))
+                    current = interaction(endpoint.dropLast(1) + "0", protocol, data).copy(name = test.name)
+                    assertEquals(unresolved, relay.deliverDcApiRequest(test, run, method))
+                    current = run
+                    status = "INTERRUPTED"
+                    assertEquals(unresolved, relay.deliverDcApiRequest(test, run, method))
+                    assertTrue(posts.isEmpty())
+                    status = "WAITING"
+                    val response = assertIs<Fulfilled>(relay.deliverDcApiRequest(test, run, method)).response
+                    assertEquals(protocol, response.protocol)
+                    assertEquals(buildJsonObject { put("error", "invalid_request") }, response.data)
+                    assertEquals(DcApiWallet.encodeResponse(response), posts.single())
+                    posts.clear()
+                }
             }
         }
     }

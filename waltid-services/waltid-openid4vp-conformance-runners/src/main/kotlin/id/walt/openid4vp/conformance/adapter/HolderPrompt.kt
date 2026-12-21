@@ -14,7 +14,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 
-/** One decision for one verified Wallet2 request. No credentials or request URLs leave the wallet. */
+/** One decision for one Wallet2 interaction. No credentials or request URLs reach the prompt. */
 fun interface HolderPrompt {
     suspend fun notifyVerifier(testId: String, responseMode: String, error: OID4VPErrorCode): Boolean
 
@@ -34,7 +34,7 @@ fun interface HolderPrompt {
             require(socket.isAbsolute && socket.parent != null) { "Use an absolute holder socket path" }
             return HolderPrompt { testId, mode, error ->
                 val supported = when (mode) {
-                    "dc_api.jwt" -> error == OID4VPErrorCode.ACCESS_DENIED
+                    "dc_api.jwt" -> error == OID4VPErrorCode.ACCESS_DENIED || error == OID4VPErrorCode.INVALID_REQUEST
                     "direct_post.jwt" -> error == OID4VPErrorCode.INVALID_REQUEST || error == OID4VPErrorCode.INVALID_TRANSACTION_DATA
                     else -> false
                 }

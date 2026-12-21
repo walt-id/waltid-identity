@@ -10,6 +10,7 @@ import tempfile
 
 REASONS = {
     ("dc_api.jwt", "access_denied"): "The wallet cannot satisfy a required credential or claim.",
+    ("dc_api.jwt", "invalid_request"): "The signed request has a missing or invalid type. No claims were trusted.",
     ("direct_post.jwt", "invalid_request"): "The request is missing a nonce.",
     ("direct_post.jwt", "invalid_transaction_data"): "The transaction data is unsupported.",
 }
