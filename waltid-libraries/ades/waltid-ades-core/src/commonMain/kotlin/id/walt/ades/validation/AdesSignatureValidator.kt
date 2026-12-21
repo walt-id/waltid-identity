@@ -12,7 +12,7 @@ import kotlin.time.Instant
  * EN 319 102-1 processes can run. Format-specific checks are reported through [checks]; FAILED checks flagged as
  * format failures make the signature TOTAL-FAILED/FORMAT_FAILURE.
  */
-class SignatureEvidence(
+data class SignatureEvidence(
     val signatureId: String,
     val checks: List<ValidationCheck>,
     val signingCertificate: X509Certificate?,
