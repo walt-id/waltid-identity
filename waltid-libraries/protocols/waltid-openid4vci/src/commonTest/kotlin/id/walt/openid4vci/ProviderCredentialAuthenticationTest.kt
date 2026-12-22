@@ -226,7 +226,7 @@ class ProviderCredentialAuthenticationTest {
         })
         val issuer = buildOAuth2Provider(config)
         // The session already carries evidence that a newer node stored.
-        val code = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+        val code = issuer.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
             clientId = CLIENT,
             session = DefaultSession(subject = "offer", customAttributes = mapOf("walt_client_attestation" to newer.toString())),
         )).code
