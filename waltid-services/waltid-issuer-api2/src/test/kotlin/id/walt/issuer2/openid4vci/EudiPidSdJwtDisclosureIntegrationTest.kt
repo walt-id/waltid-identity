@@ -64,6 +64,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -165,8 +166,13 @@ class EudiPidSdJwtDisclosureIntegrationTest {
                 listOf(ClaimsQuery(pathStrings = listOf("place_of_birth", "country"))) to buildJsonObject {
                     put("place_of_birth", JsonObject(data.getValue("place_of_birth").jsonObject.filterKeys { it == "country" }))
                 },
-                listOf(ClaimsQuery(path = listOf(JsonPrimitive("nationalities"), JsonPrimitive(1)))) to buildJsonObject {
-                    put("nationalities", JsonArray(listOf(data.getValue("nationalities").jsonArray[1])))
+                listOf(
+                    ClaimsQuery(
+                        path = listOf(JsonPrimitive("nationalities"), JsonNull),
+                        values = listOf(JsonPrimitive("CH")),
+                    ),
+                ) to buildJsonObject {
+                    put("nationalities", JsonArray(listOf(JsonPrimitive("CH"))))
                 },
             )
             val transactionDataTypes = TransactionDataTypeRegistry(emptySet())
@@ -212,9 +218,9 @@ class EudiPidSdJwtDisclosureIntegrationTest {
                     contentType(ContentType.Application.Json)
                     setBody(DcApiWallet.encodeResponse(response))
                 }
-                assertTrue(accepted.status.isSuccess(), accepted.bodyAsText())
                 val result = http.get("$verifierBase/${created.sessionId}/info").body<Verification2Session>()
-                assertEquals(Verification2Session.VerificationSessionStatus.SUCCESSFUL, result.status)
+                assertTrue(accepted.status.isSuccess(), "$claims: ${accepted.bodyAsText()} (${result.failure?.reason})")
+                assertEquals(Verification2Session.VerificationSessionStatus.SUCCESSFUL, result.status, claims.toString())
                 val received = assertNotNull(result.presentedCredentials).getValue("pid").single().credentialData
                 assertEquals(expected, JsonObject(received.filterKeys { it in privateClaims }), claims.toString())
                 assertEquals(reviewed, received)
