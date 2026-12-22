@@ -51,7 +51,8 @@ class PresentationRequestValidatorTest {
 
     @Test
     fun unsupportedOrMalformedTransactionDataReturnsProtocolError() {
-        for (invalid in listOf(transactionData("unsupported"), "{".encodeToByteArray().encodeToBase64Url())) {
+        val invalidUtf8 = byteArrayOf(0xff.toByte()).encodeToBase64Url()
+        for (invalid in listOf(transactionData("unsupported"), "{".encodeToByteArray().encodeToBase64Url(), invalidUtf8)) {
             val result = validate(
                 request(transactionData = listOf(invalid)),
                 transactionDataTypes = TransactionDataTypeRegistry("payment"),
@@ -64,9 +65,14 @@ class PresentationRequestValidatorTest {
     }
 
     @Test
-    fun transactionValidationPropagatesCancellationAndFatalErrors() {
+    fun transactionValidationPropagatesLocalFailures() {
         val request = request(transactionData = listOf(transactionData("payment")))
-        for (failure in listOf(CancellationException("cancelled"), AssertionError("registry failed"))) {
+        val failures = listOf(
+            CancellationException("cancelled"),
+            IllegalStateException("registry unavailable"),
+            AssertionError("registry failed"),
+        )
+        for (failure in failures) {
             val types = object : Set<String> by emptySet<String>() {
                 override fun contains(element: String): Boolean = throw failure
             }

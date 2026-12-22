@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, request } from "node:http";
@@ -188,7 +189,7 @@ test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
     ]);
   });
 
-  await t.test("omits only the d-you mdoc PID certificate profile in forwarded verification requests", async () => {
+  await t.test("applies authenticated default d-you PID trust and omits only the sandbox mdoc certificate profile", async () => {
     const mdocPid = { id: "pid", format: "mso_mdoc", meta: { doctype_value: "eu.europa.ec.eudi.pid.1" } };
     const sdJwtPid = { id: "sd-pid", format: "dc+sd-jwt", meta: { vct_values: ["urn:eudi:pid:de:1"] } };
     const mdl = { id: "mdl", format: "mso_mdoc", meta: { doctype_value: "org.iso.18013.5.1.mDL" } };
@@ -218,6 +219,30 @@ test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
       assert.equal(response.status, 200);
       return JSON.parse(captured.at(-1)).core_flow.policies;
     }
+
+    for (const credential of [mdocPid, sdJwtPid]) {
+      for (const legacy of [false, true]) {
+        const actual = await forward("d-you", [credential], undefined, legacy);
+        const [signature, trust, status] = actual.vc_policies;
+        assert.equal(signature, "signature");
+        assert.equal(status, "credential-status");
+        assert.equal(trust.policy, "etsi-trust-list");
+        assert.deepEqual(trust.trustLists, ["https://trustlists-sandbox.eudi-wallet.gov.de/pid-provider.jwt"]);
+        assert.equal(trust.expectedEntityType, "PID_PROVIDER");
+        assert.equal(trust.expectedServiceType, "http://uri.etsi.org/19602/SvcType/PID/Issuance");
+        assert.equal(trust.requireAuthenticated, true);
+        assert.equal(trust.validateSignatures, true);
+        assert.equal(trust.trustedSourceSignerCertificates.length, 1);
+        const signer = new X509Certificate(trust.trustedSourceSignerCertificates[0]);
+        assert.equal(signer.fingerprint256.replaceAll(":", "").toLowerCase(),
+          "56a70ff70cc47b4e91216b8da7b93ffacad34883cded5d881dea8e73d1982f56");
+        if (credential === mdocPid) assert.deepEqual(actual.vp_policies.mso_mdoc, defaultMdocChecks);
+        else assert.equal(actual.vp_policies, undefined);
+      }
+    }
+    assert.equal(await forward("d-you", [mdocPid, mdl], undefined), undefined);
+    assert.equal(await forward("d-you", [mdl], undefined), undefined);
+    assert.equal(await forward("eudi-reference-wallet", [mdocPid], undefined), undefined);
 
     const defaults = await forward("d-you", [mdocPid, sdJwtPid], scopedPolicies);
     assert.deepEqual(defaults.vp_policies.mso_mdoc, defaultMdocChecks);

@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.issuer2.repository.IssuerStorageJson
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
@@ -13,7 +14,7 @@ class ConfiguredPreAuthorizedCodeRepository : PreAuthorizedCodeRepository {
     private val records = ConfiguredPersistence(
         "issuer2_pre_authorized_codes", defaultExpiration = 5.minutes,
         encoding = { Json.encodeToString(DefaultPreAuthorizedCodeRecord.serializer(), it) },
-        decoding = { Json.decodeFromString(DefaultPreAuthorizedCodeRecord.serializer(), it) },
+        decoding = { IssuerStorageJson.decodeFromString(DefaultPreAuthorizedCodeRecord.serializer(), it) },
     )
 
     override suspend fun save(record: PreAuthorizedCodeRecord) {

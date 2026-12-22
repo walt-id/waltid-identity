@@ -739,6 +739,11 @@ object AuthorizationRequestResolver {
     ): ResolvedAuthorizationRequest.AuthenticatedRequestObject {
         val encodedPayload = request.string("payload")
         val signatures = request["signatures"] as? JsonArray
+        // A.3.2.2 uses the general JWS serialization. Neither the envelope nor a
+        // signature entry may carry unsigned copies of recognized request parameters.
+        require(request.keys.none { it in requestParameters || it in flattenedJwsMembers }) {
+            "Misplaced parameter in multisigned JWS envelope"
+        }
         require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
         val payload = requestPayloadObject(encodedPayload.decodeFromBase64Url(), multisigned = true)
         validateCommonRequestObjectClaims(payload, DEFAULT_REQUEST_OBJECT_AUDIENCE)
@@ -747,9 +752,8 @@ object AuthorizationRequestResolver {
         for (entry in signatures) {
             try {
                 require(entry is JsonObject) { "Expected a JWS signature object" }
-                val unprotected = entry["header"]
-                require(unprotected == null || (unprotected is JsonObject && unprotected.isEmpty())) {
-                    "Unprotected JWS headers are not supported"
+                require("header" !in entry && entry.keys.none { it in requestParameters }) {
+                    "Unprotected JWS headers and unsigned request parameters are not supported"
                 }
                 val compact = entry.compactSignature(encodedPayload)
                 val header = try {
@@ -757,7 +761,7 @@ object AuthorizationRequestResolver {
                 } catch (e: CharacterCodingException) {
                     throw IllegalArgumentException("Invalid UTF-8 in the JWS header", e)
                 }
-                requireRequestObjectType((header["typ"] as? JsonPrimitive)?.contentOrNull, isUnsigned = false)
+                requireRequestObjectType(if ("typ" in header) header.string("typ") else null, isUnsigned = false)
                 if ("kid" in header) header.string("kid")
                 require(header.keys.none { it in sharedParameters }) { "Shared parameters must be in the JWS payload" }
                 val claims = buildJsonObject {
@@ -783,6 +787,8 @@ object AuthorizationRequestResolver {
         "response_type", "response_mode", "client_metadata", "nonce", "dcql_query", "expected_origins",
         "transaction_data", "request", "request_uri", "aud", "exp", "nbf",
     )
+    private val requestParameters = signerParameters + sharedParameters
+    private val flattenedJwsMembers = setOf("protected", "header", "signature")
 
     private suspend fun resolveSignedRequestObject(
         requestObject: String,

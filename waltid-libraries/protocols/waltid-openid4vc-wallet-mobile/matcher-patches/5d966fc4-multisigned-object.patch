@@ -29,10 +29,36 @@ diff --git a/CredentialProvider/wasm/matcher-rs/src/openid4vp.rs b/CredentialPro
 +            };
 +        }
 +    }
-@@ -200 +210 @@
+@@ -167 +177,9 @@
+-            let data_json = parse_protocol_request_data(pr)?;
++            let parsed = parse_protocol_request_data(pr);
++            // The WASM entry point unwraps errors. Decline malformed multisigned
++            // requests without reporting a credential or falling back to another protocol.
++            if pr.protocol == "openid4vp-v1-multisigned"
++                && !matches!(&parsed, Ok(data) if data.dcql_query.is_some())
++            {
++                return Ok(());
++            }
++            let data_json = parsed?;
+@@ -200 +218 @@
 -        assert_eq!(data.request, "test");
 +        assert_eq!(data.request, JsonValue::String("test".into()));
-@@ -222,0 +233,15 @@
+@@ -222,0 +241,30 @@
++    }
++
++    #[test]
++    fn malformed_multisigned_requests_finish_without_entries() {
++        use crate::test_utils::{FakeCredman, create_registry_blob};
++
++        for data in [r#""{\"request\":\"{}\"}""#, r#"{"request":{"payload":"e30"}}"#] {
++            let mut credman = FakeCredman::new();
++            credman.credentials_blob = create_registry_blob(include_str!("../testdata/registry.json"));
++            credman.request_json = format!(
++                r#"{{"requests":[{{"protocol":"openid4vp-v1-multisigned","data":{data}}}]}}"#
++            );
++            openid4vp_main(&mut credman).unwrap();
++            assert!(credman.entry_sets.is_empty() && credman.standalone_entries.is_empty());
++        }
 +    }
 +
 +    #[test]
