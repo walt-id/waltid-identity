@@ -18,6 +18,11 @@ object VerificationSessionCreateOpenApi {
         description = """
             Creates a new verification session with a DCQL query specifying which credentials and claims are required, along with optional verification policies.
             
+            Registration certificates in `core_flow.verifier_info` are checked before a session is stored.
+            Every credential type and claim alternative must be permitted within each certificate's `credential_ids` scope.
+            Invalid certificates, invalid scopes and unregistered requests return a structured HTTP 400 error.
+            Wallets still authenticate the verifier and validate registrar trust and registration status.
+
             **Use Cases:**
             - Request identity credentials from wallet holders
             - Verify specific claims from verifiable credentials
@@ -160,7 +165,7 @@ object VerificationSessionCreateOpenApi {
                 }
             }
             HttpStatusCode.BadRequest to {
-                description = "Invalid request - malformed DCQL query or invalid policy configuration"
+                description = "Invalid request - malformed DCQL query, invalid policy configuration, or failed registration-certificate pre-check"
             }
             HttpStatusCode.Unauthorized to {
                 description = "Authentication required"
