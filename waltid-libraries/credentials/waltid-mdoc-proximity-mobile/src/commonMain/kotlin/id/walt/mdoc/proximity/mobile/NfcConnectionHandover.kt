@@ -1,21 +1,25 @@
 package id.walt.mdoc.proximity.mobile
 
-import kotlinx.io.bytestring.ByteString
+import id.walt.mdoc.proximity.ProximityError
+import id.walt.mdoc.proximity.ProximityException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.io.bytestring.ByteString
 import kotlin.concurrent.Volatile
 
-/** Exact conventional NFC Connection Handover result used by the session transcript. */
-internal sealed interface NfcConnectionHandover {
-    public val handoverSelect: ByteString
+/** Exact transcript bytes and the host's acknowledgement of this Handover Select. */
+internal sealed class NfcConnectionHandover {
+    public abstract val handoverSelect: ByteString
+    internal val selectDelivery = CompletableDeferred<Result<Unit>>()
 
-    public data class Static(
+    public class Static(
         override val handoverSelect: ByteString,
-    ) : NfcConnectionHandover
+    ) : NfcConnectionHandover()
 
-    public data class Negotiated(
+    public class Negotiated(
         override val handoverSelect: ByteString,
         public val handoverRequest: ByteString,
-    ) : NfcConnectionHandover
+    ) : NfcConnectionHandover()
 }
 
 /** Conventional NFC engagement mode. The negotiated callback receives exact Hr and returns exact Hs. */
@@ -23,7 +27,7 @@ internal sealed interface NfcEngagementConfiguration {
     public data class Static(public val handoverSelect: ByteString) : NfcEngagementConfiguration
 
     public class Negotiated(
-        public val select: suspend (handoverRequest: ByteString) -> ByteString,
+        public val select: suspend (handoverRequest: ByteString) -> NfcConnectionHandover.Negotiated,
     ) : NfcEngagementConfiguration
 }
 
@@ -366,7 +370,7 @@ internal class NfcEngagementApduProcessor(
     private var selectedFile: SelectedFile? = null
     private var selectedFileBytes: ByteArray = byteArrayOf()
     private var readCoverage: BooleanArray = booleanArrayOf()
-    private var staticHandoverReported: Boolean = false
+    private var handover: NfcConnectionHandover? = null
     private var negotiatedPhase: NegotiatedPhase? = null
     private var writeBuffer: MutableList<Byte>? = null
 
@@ -378,6 +382,17 @@ internal class NfcEngagementApduProcessor(
     @Volatile
     internal var handoverStarted: Boolean = false
         private set
+
+    // Coverage belongs to the selected file. Delivery belongs to the handover across file selections.
+    internal val handoverSelectDelivered: Boolean
+        get() = handover?.selectDelivery?.isCompleted == true
+
+    internal val pendingSelectDelivery: CompletableDeferred<Result<Unit>>?
+        get() = handover?.selectDelivery?.takeIf { delivery ->
+            delivery.isActive && selectedFile == SelectedFile.NDEF &&
+                (configuration is NfcEngagementConfiguration.Static || negotiatedPhase == NegotiatedPhase.COMPLETE) &&
+                readCoverage.all { it }
+        }
 
     init {
         if (configuration is NfcEngagementConfiguration.Static) {
@@ -426,12 +441,7 @@ internal class NfcEngagementApduProcessor(
     /** Invalidates all per-field state. A new field interaction starts from application selection. */
     public fun deactivate() {
         applicationSelected = false
-        selectedFile = null
-        selectedFileBytes = byteArrayOf()
-        readCoverage = booleanArrayOf()
-        staticHandoverReported = false
-        negotiatedPhase = null
-        writeBuffer = null
+        resetApplicationTransaction()
     }
 
     private suspend fun select(command: NfcCommandApdu): ByteArray {
@@ -476,12 +486,13 @@ internal class NfcEngagementApduProcessor(
         for (index in offset until end) readCoverage[index] = true
         val bytes = selectedFileBytes.copyOfRange(offset, end)
         if (file == SelectedFile.NDEF && configuration is NfcEngagementConfiguration.Static &&
-            !staticHandoverReported && readCoverage.all { it }
+            handover == null && readCoverage.all { it }
         ) {
-            staticHandoverReported = true
             handoverStarted = true
             beforeHandover()
-            onHandover(NfcConnectionHandover.Static(configuration.handoverSelect))
+            val selected = NfcConnectionHandover.Static(configuration.handoverSelect)
+            handover = selected
+            onHandover(selected)
         }
         return NfcResponseApdu(ByteString(bytes), NfcStatusWord.SUCCESS).encode()
     }
@@ -537,11 +548,14 @@ internal class NfcEngagementApduProcessor(
                 val exactRequest = ByteString(encodedNdef)
                 val negotiated = configuration as? NfcEngagementConfiguration.Negotiated
                     ?: error("Negotiated handover configuration is required")
-                val exactSelect = negotiated.select(exactRequest)
-                NfcHandoverCodec.validateSelect(exactSelect.toByteArray(), limits)
+                clearHandover()
+                val selected = negotiated.select(exactRequest)
+                handover = selected
+                val exactSelect = selected.handoverSelect.toByteArray()
+                NfcHandoverCodec.validateSelect(exactSelect, limits)
                 negotiatedPhase = NegotiatedPhase.COMPLETE
-                onHandover(NfcConnectionHandover.Negotiated(exactSelect, exactRequest))
-                exactSelect.toByteArray()
+                onHandover(selected)
+                exactSelect
             }
             else -> error("No NDEF write is expected in the current negotiated-handover phase")
         }
@@ -584,9 +598,20 @@ internal class NfcEngagementApduProcessor(
         selectedFile = null
         selectedFileBytes = byteArrayOf()
         readCoverage = booleanArrayOf()
-        staticHandoverReported = false
+        clearHandover()
         negotiatedPhase = null
         writeBuffer = null
+    }
+
+    private fun clearHandover() {
+        val delivery = handover?.selectDelivery ?: return
+        handover = null
+        if (delivery.isActive) {
+            val error = ProximityError.Transport(
+                "nfc_engagement_deactivated", "NFC engagement ended before Handover Select delivery",
+            )
+            delivery.complete(Result.failure(ProximityException(error)))
+        }
     }
 
     private fun withNlen(message: ByteArray): ByteArray {
