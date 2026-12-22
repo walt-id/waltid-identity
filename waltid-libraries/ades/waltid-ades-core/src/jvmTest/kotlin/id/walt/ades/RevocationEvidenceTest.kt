@@ -382,6 +382,31 @@ class RevocationEvidenceTest {
     }
 
     @Test
+    fun timestampCmsSuppliesTheOnlyTsaRevocationRecord() = runTest {
+        val bytes = "CMS-only TSA status".encodeToByteArray()
+        pki.tsaClock = { pki.now }
+        val baseline = ValidationData(certificates = listOf(pki.issuingCa.certificate),
+            crls = listOf(X509Crl(pki.crl(pki.root))))
+        val collected = ValidationDataCollector(pki.transport, anchors)
+            .collect(listOf(pki.tsa.certificate), baseline.copy()).required
+        val records = listOf(
+            ValidationData(crls = listOf(X509Crl(pki.crl(pki.issuingCa)))),
+            ValidationData(ocsps = collected.ocsps),
+        )
+        assertTrue(records[1].ocsps.isNotEmpty())
+        for (record in records) {
+            for (embedded in listOf(false, true)) {
+                pki.timestampValidationData = if (embedded) record else ValidationData()
+                val token = Rfc3161TimestampClient(pki.tsaUrl, pki.transport)
+                    .timestamp(AdesDigestAlgorithm.SHA256, AdesDigestAlgorithm.SHA256.digest(bytes))
+                val chain = CertificateChainValidator(ValidationDataResolver(baseline.copy(), null, anchors), AdesValidationPolicy(anchors))
+                val result = TimestampValidator(chain).validate(TimestampEvidence(TimestampType.SIGNATURE, token, bytes))
+                assertEquals(embedded, result.passed, result.toString())
+            }
+        }
+    }
+
+    @Test
     fun timestampValidationRejectsTsaEvidenceStaleBeforeItsControlTime() = runTest {
         val bytes = "timestamp freshness".encodeToByteArray()
         pki.tsaClock = { pki.now }
