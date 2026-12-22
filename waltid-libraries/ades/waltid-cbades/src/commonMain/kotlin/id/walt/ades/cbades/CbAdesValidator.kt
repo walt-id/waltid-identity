@@ -16,13 +16,16 @@ import id.walt.ades.validation.AdesLevel
 import id.walt.ades.validation.AdesSignatureValidator
 import id.walt.ades.validation.AdesValidationPolicy
 import id.walt.ades.validation.CheckStatus
+import id.walt.ades.validation.CertificateChainValidator
 import id.walt.ades.validation.DocumentValidationResult
 import id.walt.ades.validation.SignatureEvidence
 import id.walt.ades.validation.SignatureValidationResult
 import id.walt.ades.validation.TimestampEvidence
 import id.walt.ades.validation.TimestampType
+import id.walt.ades.validation.TimestampValidator
 import id.walt.ades.validation.ValidationCheck
 import id.walt.ades.validation.ValidationData
+import id.walt.ades.validation.ValidationDataResolver
 import id.walt.ades.x509.X509Certificate
 import id.walt.ades.x509.AttributeCertificateHolder
 import kotlin.coroutines.cancellation.CancellationException
@@ -64,35 +67,49 @@ class CbAdesValidator(
             val id = if (message is CoseMessage.Sign) "signer-${i + 1}" else "signature"
             val payload = resolvePayload(message.payload, layer.signerProtected, detachedPayload)
             val evidence = evidenceFor(id, layer, message, payload)
-            listOf(validateEvidence(evidence, layer.headers)) + counterSignatureResults(id, layer.headers, message, layer, payload)
+            val signatures = listOf(evidence to layer.headers) + counterSignatureEvidence(id, layer.headers, message, layer, payload)
+            signatures.map { (item, headers) ->
+                validateEvidence(item, headers, signatures.map { it.first }.filter { it.signatureId.startsWith("${item.signatureId}/") })
+            }
         }
         return DocumentValidationResult("CB-AdES", results, docChecks)
     }
 
-    private suspend fun validateEvidence(evidence: SignatureEvidence, headers: CoseHeaders): SignatureValidationResult {
+    private suspend fun validateEvidence(evidence: SignatureEvidence, headers: CoseHeaders, countersignatures: List<SignatureEvidence>): SignatureValidationResult {
         val result = engine.validate(evidence)
         val structuralLevel = evidence.level
         // A successful policy may use network or caller-supplied evidence. Neither establishes that the
         // document contains the long-term material, or that an archive timestamp protects that material.
-        val embeddedEngine = AdesSignatureValidator(AdesValidationPolicy(
-            trustAnchors = policy.trustAnchors, validationTime = result.validationTime,
+        fun embeddedPolicy(time: Instant) = AdesValidationPolicy(
+            trustAnchors = policy.trustAnchors, validationTime = time, strictTimestamps = true,
             revocationFreshness = policy.revocationFreshness, forbiddenDigests = policy.forbiddenDigests,
-        ))
-        suspend fun validatesEmbedded(data: ValidationData, archives: List<TimestampEvidence> = emptyList()): Boolean {
-            if (evidence.signingCertificate !in data.certificates) return false
-            val embedded = embeddedEngine.validate(evidence.copy(certificates = data.certificates, crls = data.crls,
-                ocsps = data.ocsps, archiveTimestamps = archives))
-            return embedded.isValid && embedded.timestamps.any { it.type == TimestampType.SIGNATURE && it.passed } &&
-                (archives.isEmpty() || embedded.timestamps.any { it.type == TimestampType.ARCHIVE && it.passed })
+        )
+        suspend fun validatesEmbedded(data: ValidationData, time: Instant, archives: List<TimestampEvidence> = emptyList()): Boolean {
+            val validator = AdesSignatureValidator(embeddedPolicy(time))
+            return (listOf(evidence.copy(archiveTimestamps = archives)) + countersignatures).all { item ->
+                if (item.signingCertificate !in data.certificates) return@all false
+                val embedded = validator.validate(item.copy(certificates = data.certificates, crls = data.crls, ocsps = data.ocsps))
+                embedded.isValid && embedded.timestamps.all { it.passed }
+            }
         }
+        val embeddedData = CbAdesExtraction.embeddedValidationData(headers)
         val level = when {
             !result.isValid || structuralLevel == null -> null
             result.timestamps.none { it.type == TimestampType.SIGNATURE && it.passed } -> AdesLevel.B_B
-            structuralLevel >= AdesLevel.B_LT && validatesEmbedded(CbAdesExtraction.embeddedValidationData(headers)) -> {
+            structuralLevel >= AdesLevel.B_LT && validatesEmbedded(embeddedData, result.validationTime) -> {
+                // The current archive token may use later embedded status; its predecessors must use the covered prefix.
+                val timestampValidator = TimestampValidator(CertificateChainValidator(
+                    ValidationDataResolver(embeddedData.copy(), null, policy.trustAnchors), embeddedPolicy(result.validationTime)))
                 val archived = headers.uHeaders.indices.any { index ->
-                    val archives = evidence.archiveTimestamps.filter { it.description == "arcTst[$index]" }
-                    archives.isNotEmpty() && validatesEmbedded(
-                        CbAdesExtraction.embeddedValidationData(headers.withUHeaders(headers.uHeaders.take(index))), archives)
+                    val prefix = headers.withUHeaders(headers.uHeaders.take(index))
+                    if (CbAdesExtraction.counterSignatureCount(prefix) != countersignatures.size) return@any false
+                    evidence.archiveTimestamps.filter { it.description == "arcTst[$index]" }.any candidate@{ token ->
+                        if (!timestampValidator.validate(token).passed) return@candidate false
+                        val preceding = evidence.archiveTimestamps.takeWhile { it.description != token.description }
+                        // Cut off the available bytes, not the policy evaluation clock. Timestamp ordering
+                        // and accuracy are evaluated by the shared validation engine.
+                        validatesEmbedded(CbAdesExtraction.embeddedValidationData(prefix), result.validationTime, preceding)
+                    }
                 }
                 if (archived) AdesLevel.B_LTA else AdesLevel.B_LT
             }
@@ -244,7 +261,7 @@ class CbAdesValidator(
         return null
     }
 
-    private suspend fun counterSignatureResults(
+    private suspend fun counterSignatureEvidence(
         parentId: String,
         parentHeaders: CoseHeaders,
         message: CoseMessage,
@@ -252,8 +269,8 @@ class CbAdesValidator(
         payload: ResolvedPayload,
         targetFieldsOverride: List<ByteArray>? = null,
         inheritedValidationData: ValidationData = ValidationData(),
-    ): List<SignatureValidationResult> {
-        val out = mutableListOf<SignatureValidationResult>()
+    ): List<Pair<SignatureEvidence, CoseHeaders>> {
+        val out = mutableListOf<Pair<SignatureEvidence, CoseHeaders>>()
         val enclosingData = CbAdesExtraction.embeddedValidationData(parentHeaders).also { it.addAll(inheritedValidationData) }
         var n = 0
         val targetFields = targetFieldsOverride ?: when (message) {
@@ -262,9 +279,9 @@ class CbAdesValidator(
         }
         for (el in parentHeaders.uHeaders) {
             if (el.label == CbAdesLabels.COUNTER_SIGNATURE0) {
-                out += engine.validate(SignatureEvidence("$parentId/countersignature0-${++n}",
+                out += SignatureEvidence("$parentId/countersignature0-${++n}",
                     listOf(ValidationCheck("format:countersignature0", CheckStatus.WARNING, "abbreviated countersignatures carry no signer identification", "RFC 9338 3.2")),
-                    null, null, false))
+                    null, null, false) to parentHeaders
                 continue
             }
             if (el.label != CbAdesLabels.COUNTER_SIGNATURE) continue
@@ -279,8 +296,7 @@ class CbAdesValidator(
                 val valid = cert != null && alg != null && AdesCrypto.verify(cert, alg, tbs, cs.signature)
                 checks += ValidationCheck("info:countersignature-context", CheckStatus.INFO,
                     "Countersign_structure context ${CoseStructures.counterSignatureContext(targetFields)}", "RFC 9338 3.3")
-                out += validateEvidence(
-                    SignatureEvidence(
+                out += SignatureEvidence(
                         id, checks, cert, alg, valid,
                         signatureConstraintsError = cert?.let { checkAttributeHolders(cs.headers.protectedMap, it, checks) },
                         claimedSigningTime = CbAdesComponents.iat(cs.headers.protectedMap)?.let { Instant.fromEpochSeconds(it) },
@@ -289,10 +305,8 @@ class CbAdesValidator(
                             t.map { TimestampEvidence(TimestampType.SIGNATURE, it, cs.signature, "sigTst[$i]") }
                         },
                         level = detectLevel(cs.headers, mutableListOf()),
-                    ),
-                    cs.headers,
-                )
-                out += counterSignatureResults(id, cs.headers, message, layer, payload, listOf(cs.headers.protectedBytes, cs.signature), enclosingData)
+                    ) to cs.headers
+                out += counterSignatureEvidence(id, cs.headers, message, layer, payload, listOf(cs.headers.protectedBytes, cs.signature), enclosingData)
             }
         }
         return out
@@ -385,7 +399,7 @@ class CbAdesValidator(
             protected[CbAdesLabels.X5T]?.let { add("x5t" to it) }
             protected[CbAdesLabels.X5TS]?.asArray?.firstOrNull()?.let { add("x5ts[0]" to it) }
         }
-        val candidates = (chain + embedded.certificates).distinct()
+        val candidates = (chain + embedded.certificates + policy.additionalValidationData.certificates).distinct()
         var cert = chain.firstOrNull()
         for ((name, ref) in references) {
             val alg = CbAdesComponents.hashAlg(ref.asArray?.getOrNull(0))
