@@ -282,7 +282,9 @@ class SelfIssuedIdTokenCrypto2Test {
 
     @Test
     fun `direct post with a redirect cannot produce an ID token`() = runTest {
-        val key = JWKKey.generate(KeyType.secp256r1)
+        val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(KeyId("direct-post-redirect"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY))
+        )
         for (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
             val request = combinedRequest("urn:ietf:params:oauth:jwk-thumbprint").copy(
                 responseMode = mode,
