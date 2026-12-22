@@ -1,6 +1,8 @@
 package id.walt.ades.test
 
 import id.walt.ades.crypto.AdesSigningCredentials
+import id.walt.ades.tsp.Rfc3161TimestampClient
+import id.walt.ades.tsp.TimestampSource
 import id.walt.ades.transport.AdesTransport
 import id.walt.ades.transport.AdesTransportException
 import id.walt.ades.validation.ValidationData
@@ -66,6 +68,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder
 import org.bouncycastle.tsp.TSPAlgorithms
 import org.bouncycastle.tsp.TimeStampRequest
+import org.bouncycastle.tsp.TimeStampRequestGenerator
 import org.bouncycastle.tsp.TimeStampResponseGenerator
 import org.bouncycastle.tsp.TimeStampTokenGenerator
 import org.bouncycastle.util.CollectionStore
@@ -236,6 +239,13 @@ class TestPki(
         }
         val basic = builder.build(JcaContentSignerBuilder(sigAlg()).build(ocspResponder.keyPair.private), arrayOf(ocspResponder.holder), Date.from(produced.toJavaInstant()))
         return OCSPRespBuilder().build(OCSPRespBuilder.SUCCESSFUL, basic).encoded
+    }
+
+    /** Custom RFC 3161 source, including the permitted certReq=false case. */
+    fun timestampSource(authority: TestEntity = tsa, includeCertificate: Boolean = true) = TimestampSource { algorithm, digest ->
+        val request = TimeStampRequestGenerator().apply { setCertReq(includeCertificate) }
+            .generate(ASN1ObjectIdentifier(algorithm.oid), digest)
+        Rfc3161TimestampClient.parseResponse(timestamp(request.encoded, authority))
     }
 
     private fun timestamp(body: ByteArray, authority: TestEntity): ByteArray {
