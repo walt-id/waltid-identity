@@ -90,10 +90,9 @@ class JadesAugmenter(
         if (target < AdesLevel.B_LT) return current()
 
         val hasArchive = items.any { it.name == JadesHeaders.ARC_TST }
-        val hasLtData = items.any { it.name in setOf(JadesHeaders.X_VALS, JadesHeaders.R_VALS, JadesHeaders.ANY_VAL_DATA) }
         val signer = signingCertificate(current(), options)
 
-        if (!hasLtData && !hasArchive) {
+        if (!hasArchive) {
             val collector = collector()
             // Signing certificate path -> xVals / rVals
             var existing = existingData(current())
@@ -120,14 +119,23 @@ class JadesAugmenter(
                 }
             }
         }
-        if (target < AdesLevel.B_LTA) return current()
-
         // TS 119 182-1 Table 1 m): all validation material must be present before a new arcTst
+        // The same completeness requirement applies to a partially populated B-LT input.
         val collector = collector()
         var existing = existingData(current())
-        val targets = (listOf(signer) + JadesComponents.allTimestampTokens(current()).mapNotNull { tsaOf(it, existing) }).distinct()
+        val signatures = JadesComponents.signatureTree(current())
+        val countersigners = signatures.drop(1).map {
+            requireNotNull(SigningCertificateResolver.resolve(it.protectedHeader, existing.certificates).certificate) {
+                "Countersigner certificate not found"
+            }
+        }
+        val timestampSigners = signatures.flatMap(JadesComponents::allTimestampTokens).map {
+            requireNotNull(tsaOf(it, existing)) { "Timestamp signer certificate not found" }
+        }
+        val targets = (listOf(signer) + countersigners + timestampSigners).distinct()
         val missing = collector.collect(targets, existing).requireComplete().newComparedTo(existing)
         JadesComponents.validationVals(missing)?.let { items += component(JadesHeaders.ANY_VAL_DATA, it) }
+        if (target < AdesLevel.B_LTA) return current()
 
         val canonAlg = if (incorporation == EtsiUIncorporation.CLEAR) JadesHeaders.CANON_JCS else null
         val signedData = SignedDataProcessor.process(document, signature, detachedPayload, resolver)
@@ -164,11 +172,13 @@ class JadesAugmenter(
 
     /** Validation material already present anywhere in the signature, including inside time-stamp tokens. */
     private fun existingData(signature: JadesSignature): ValidationData {
-        val data = JadesComponents.embeddedValidationData(signature)
-        JadesComponents.allTimestampTokens(signature).forEach { t ->
-            runCatching { TimeStampToken(t) }.getOrNull()?.let { token ->
-                token.certificates.forEach(data::add)
-                token.cms.crls.forEach(data::add)
+        val data = ValidationData()
+        JadesComponents.signatureTree(signature).forEach { node ->
+            data.addAll(JadesComponents.embeddedValidationData(node))
+            JadesComponents.allTimestampTokens(node).forEach { t ->
+                runCatching { TimeStampToken(t) }.getOrNull()?.let { token ->
+                    data.addAll(token.cms)
+                }
             }
         }
         return data
