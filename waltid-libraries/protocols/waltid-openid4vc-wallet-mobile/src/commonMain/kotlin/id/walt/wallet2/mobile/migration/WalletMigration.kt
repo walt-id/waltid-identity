@@ -124,7 +124,8 @@ internal class WalletMigration(
                 val profile = inventory.issuerFor(ref)
                 val display = MigrationItem("$documentId/reference-$index", ref.credentialIdentifier,
                     profile?.issuerName ?: (ref.issuerName as? JsonPrimitive)?.contentOrNull,
-                    if (profile != null) MigrationAction.RequestFromIssuer else MigrationAction.Unavailable)
+                    if (profile != null) MigrationAction.RequestFromIssuer else MigrationAction.Unavailable,
+                    credentialName = profile?.credentialName)
                 add(JournalItem(display, ref))
             }
             document.nonDeviceBoundCredentials.forEachIndexed { index, value ->
@@ -578,10 +579,10 @@ internal class WalletMigration(
     }
 
     private fun distinguish(items: List<MigrationItem>): List<MigrationItem> {
-        val totals = items.groupingBy { it.credentialType }.eachCount()
+        val totals = items.groupingBy { it.credentialName ?: it.credentialType }.eachCount()
         val seen = mutableMapOf<String, Int>()
         return items.map { item ->
-            val type = item.credentialType
+            val type = item.credentialName ?: item.credentialType
             if (totals[type] == 1) item else {
                 val number = (seen[type] ?: 0) + 1
                 seen[type] = number

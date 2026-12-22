@@ -111,8 +111,12 @@ class WalletMigrationJourneyTest {
             assertFailsWith<IllegalArgumentException> { conflict.restore(emptySet(), true) }
             assertEquals(listOf(item), first.retainedHistory.portableHistory())
             val beforePurge = first.previewMigrationImport(document(item), password)
+            val exportBeforePurge = first.reviewMigrationExport()
             first.purgeTransactionHistory()
             assertFailsWith<IllegalArgumentException> { beforePurge.restore(emptySet(), true) }
+            val output = Buffer()
+            assertFailsWith<IllegalArgumentException> { exportBeforePurge.export(emptySet(), password, output) }
+            assertEquals(0L, output.size)
             assertEquals(0, first.reviewMigrationExport().historyCount)
             first.close()
             first = Wallet.open(context, firstConfig)
@@ -177,12 +181,22 @@ class WalletMigrationJourneyTest {
                 .nonDeviceBoundCredentials.single()
             val bothFile = Buffer()
             both.export(passes.mapTo(mutableSetOf()) { it.id }, password, bothFile)
-            val isolated = Wallet.open(context, config())
+            val localProfiles = get("/profiles").jsonArray.map { profile ->
+                val fields = profile.jsonObject
+                val local = if (fields["credentialType"] == JsonPrimitive(passes.first().credentialType))
+                    JsonObject(fields + ("credentialName" to JsonPrimitive("Local pass"))) else fields
+                Json.decodeFromJsonElement<MigrationCredentialProfile>(local)
+            }
+            val isolated = Wallet.open(context, config(trusted = localProfiles))
             try {
                 val choices = isolated.previewMigrationImport(bothFile, password)
                 val second = choices.items.single { it.action == MigrationAction.RestoreFromFile && it.reviewNumber == 2 }
                 assertEquals(passes.last().validUntil, second.validUntil)
+                assertEquals("Local pass", second.credentialName)
                 choices.restore(setOf(second.id), false)
+                val metadata = checkNotNull(isolated.credentials().single().metadataJson)
+                val display = Json.parseToJsonElement(metadata).jsonObject.getValue("credentialDisplay").jsonArray.single().jsonObject
+                assertEquals(JsonPrimitive("Local pass"), display["name"])
                 val saved = isolated.reviewMigrationExport()
                 val single = Buffer()
                 saved.export(setOf(saved.items.single().id), password, single)
@@ -275,6 +289,7 @@ class WalletMigrationJourneyTest {
             assertEquals(3, export.items.size)
             val visitor = export.items.single { it.action == MigrationAction.RestoreFromFile }
             assertEquals("urn:example:migration:visitor", visitor.credentialType)
+            assertEquals("Visitor pass", visitor.credentialName)
             val withoutValues = Buffer()
             export.export(emptySet(), password, withoutValues)
             val references = destination.previewMigrationImport(withoutValues, password)
@@ -328,6 +343,7 @@ class WalletMigrationJourneyTest {
             recoverInterruptedHostDeliveries()
             // Onboarding opens the importer before creating a new signing identity.
             val preview = review()
+            assertEquals(setOf("Visitor pass", "Test PID", "Staff badge"), preview.items.map { it.credentialName }.toSet())
             val selection = preview.items.mapTo(mutableSetOf()) { it.id }
             val saved = preview.restore(selection, true)
             assertEquals(1, saved.items.count { it.disposition == MigrationDisposition.Restored })
@@ -342,6 +358,7 @@ class WalletMigrationJourneyTest {
             assertIs<SigningIdentityOperationResult.Active>(destination.signingIdentity.initialize())
             var restore = destination.pendingMigrationRestores().single()
             val pid = assertIs<MigrationReissuanceStep.VisitIssuer>(restore.nextReissuance())
+            assertEquals("Test PID", pid.item.credentialName)
             assertEquals("urn:eudi:pid:wal1874:test", pid.item.credentialType)
             assertEquals(fixture + "/service/pid", pid.begin())
             destination.close()

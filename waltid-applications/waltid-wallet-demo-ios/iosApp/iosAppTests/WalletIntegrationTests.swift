@@ -38,6 +38,7 @@ final class WalletIntegrationTests: XCTestCase {
                 XCTAssertEqual(review.historyCount, 1) // The public reference file contains one deletion.
             }
             let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
+            XCTAssertEqual(transferable.credentialName, "Visitor pass")
             XCTAssertFalse(String(describing: review).contains(transferable.id))
             XCTAssertFalse(String(describing: transferable).contains(transferable.id))
             XCTAssertNotNil(transferable.validUntil)
@@ -53,6 +54,7 @@ final class WalletIntegrationTests: XCTestCase {
             }
             let issuer = try XCTUnwrap(profiles.first { $0.issuerType == .PIDProvider })
             XCTAssertEqual(visit.item.credentialType, issuer.credentialType)
+            XCTAssertEqual(visit.item.credentialName, "Test PID")
             XCTAssertFalse(String(describing: receipt).contains(receipt.id))
             XCTAssertFalse(String(describing: visit).contains(receipt.id))
             let service = try await visit.begin()

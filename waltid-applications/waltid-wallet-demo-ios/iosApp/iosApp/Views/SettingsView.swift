@@ -88,7 +88,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier(WalletAccessibilityID.settingsResetConfirm)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes the wallet’s local keys, credentials, and wallet PIN. Saved key backups remain. Restoring a key does not restore credentials.")
+            Text("Resetting deletes local keys, credentials, transaction history, pending issuer requests and your wallet PIN. Key backups and exported files remain. To restore eligible credentials and history from a file, choose Import wallet data during setup.")
         }
         .confirmationDialog("Change signing protection?", isPresented: signingProtectionConfirmationPresented, titleVisibility: .visible) {
             Button("Create new wallet", role: .destructive, action: viewModel.confirmSigningProtectionChange)

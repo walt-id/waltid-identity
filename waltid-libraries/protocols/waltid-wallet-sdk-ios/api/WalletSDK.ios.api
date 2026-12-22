@@ -436,6 +436,7 @@ final public class IOSNfcHostBridge : @unchecked Sendable {
     public func capability() async -> WalletSDK.IOSNfcHostBridgeAvailability
     public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void) async -> WalletSDK.IOSNfcHostBridgePreparation
     public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void, tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool) async -> WalletSDK.IOSNfcHostBridgePreparation
+    public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void, tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool, canCompleteHandoverOnFieldLoss: @escaping @Sendable () async -> Bool) async -> WalletSDK.IOSNfcHostBridgePreparation
 }
 public enum IOSNfcHostBridgeAvailability : Sendable, Equatable {
     case available
@@ -801,7 +802,8 @@ public struct MigrationCredentialProfile : Codable, Sendable {
     public let issuerType: WalletSDK.MigrationCredentialProfile.IssuerType
     public let supplyPointURL: URL
     public let permitsValueTransfer: Bool
-    public init(authority: WalletSDK.CredentialReceiptAuthority, credentialType: String, issuerName: String, identifierScheme: String, identifier: String, issuerType: WalletSDK.MigrationCredentialProfile.IssuerType, supplyPointURL: URL, permitsValueTransfer: Bool = false)
+    public let credentialName: String?
+    public init(authority: WalletSDK.CredentialReceiptAuthority, credentialType: String, issuerName: String, identifierScheme: String, identifier: String, issuerType: WalletSDK.MigrationCredentialProfile.IssuerType, supplyPointURL: URL, permitsValueTransfer: Bool = false, credentialName: String? = nil)
 }
 public struct MigrationExportReview : Sendable {
     public var items: [WalletSDK.MigrationItem] { get }
@@ -834,6 +836,7 @@ public struct MigrationItem : Decodable, Identifiable, Sendable, CustomStringCon
     }
     public let id: String
     public let credentialType: String
+    public let credentialName: String?
     public let issuer: String?
     public let action: WalletSDK.MigrationItem.Action
     public let validFrom: Int64?

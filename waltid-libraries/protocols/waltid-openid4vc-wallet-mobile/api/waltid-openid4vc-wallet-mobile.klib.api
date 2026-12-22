@@ -3747,10 +3747,12 @@ final class id.walt.wallet2.mobile.issuance/WalletProviderConfig { // id.walt.wa
 }
 
 final class id.walt.wallet2.mobile.migration/MigrationCredentialProfile { // id.walt.wallet2.mobile.migration/MigrationCredentialProfile|null[0]
-    constructor <init>(id.walt.wallet2.issuance/CredentialReceiptAuthority, kotlin/String, kotlin/String, kotlin/String, kotlin/String, id.walt.wallet2.mobile.migration/MigrationIssuerType, kotlin/String, kotlin/Boolean = ...) // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.<init>|<init>(id.walt.wallet2.issuance.CredentialReceiptAuthority;kotlin.String;kotlin.String;kotlin.String;kotlin.String;id.walt.wallet2.mobile.migration.MigrationIssuerType;kotlin.String;kotlin.Boolean){}[0]
+    constructor <init>(id.walt.wallet2.issuance/CredentialReceiptAuthority, kotlin/String, kotlin/String, kotlin/String, kotlin/String, id.walt.wallet2.mobile.migration/MigrationIssuerType, kotlin/String, kotlin/Boolean = ..., kotlin/String? = ...) // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.<init>|<init>(id.walt.wallet2.issuance.CredentialReceiptAuthority;kotlin.String;kotlin.String;kotlin.String;kotlin.String;id.walt.wallet2.mobile.migration.MigrationIssuerType;kotlin.String;kotlin.Boolean;kotlin.String?){}[0]
 
     final val authority // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.authority|{}authority[0]
         final fun <get-authority>(): id.walt.wallet2.issuance/CredentialReceiptAuthority // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.authority.<get-authority>|<get-authority>(){}[0]
+    final val credentialName // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.credentialName|{}credentialName[0]
+        final fun <get-credentialName>(): kotlin/String? // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.credentialName.<get-credentialName>|<get-credentialName>(){}[0]
     final val credentialType // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.credentialType|{}credentialType[0]
         final fun <get-credentialType>(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.credentialType.<get-credentialType>|<get-credentialType>(){}[0]
     final val identifier // id.walt.wallet2.mobile.migration/MigrationCredentialProfile.identifier|{}identifier[0]
@@ -3826,6 +3828,8 @@ final class id.walt.wallet2.mobile.migration/MigrationImportReview { // id.walt.
 final class id.walt.wallet2.mobile.migration/MigrationItem { // id.walt.wallet2.mobile.migration/MigrationItem|null[0]
     final val action // id.walt.wallet2.mobile.migration/MigrationItem.action|{}action[0]
         final fun <get-action>(): id.walt.wallet2.mobile.migration/MigrationAction // id.walt.wallet2.mobile.migration/MigrationItem.action.<get-action>|<get-action>(){}[0]
+    final val credentialName // id.walt.wallet2.mobile.migration/MigrationItem.credentialName|{}credentialName[0]
+        final fun <get-credentialName>(): kotlin/String? // id.walt.wallet2.mobile.migration/MigrationItem.credentialName.<get-credentialName>|<get-credentialName>(){}[0]
     final val credentialType // id.walt.wallet2.mobile.migration/MigrationItem.credentialType|{}credentialType[0]
         final fun <get-credentialType>(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationItem.credentialType.<get-credentialType>|<get-credentialType>(){}[0]
     final val id // id.walt.wallet2.mobile.migration/MigrationItem.id|{}id[0]
@@ -3846,6 +3850,7 @@ final class id.walt.wallet2.mobile.migration/MigrationItem { // id.walt.wallet2.
     final fun component5(): kotlin/Long? // id.walt.wallet2.mobile.migration/MigrationItem.component5|component5(){}[0]
     final fun component6(): kotlin/Long? // id.walt.wallet2.mobile.migration/MigrationItem.component6|component6(){}[0]
     final fun component7(): kotlin/Int? // id.walt.wallet2.mobile.migration/MigrationItem.component7|component7(){}[0]
+    final fun component8(): kotlin/String? // id.walt.wallet2.mobile.migration/MigrationItem.component8|component8(){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.migration/MigrationItem.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.migration/MigrationItem.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationItem.toString|toString(){}[0]

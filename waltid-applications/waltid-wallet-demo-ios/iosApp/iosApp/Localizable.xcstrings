@@ -1,6 +1,46 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Credentials and transactions already in this wallet will be skipped.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nachweise und Transaktionen, die bereits in dieser Wallet sind, werden übersprungen."
+          }
+        }
+      }
+    },
+    "Importing this file again won’t repeat completed requests. If you deleted a reissued credential, ask the issuer for a replacement.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim erneuten Import dieser Datei werden abgeschlossene Anfragen nicht wiederholt. Wenn du einen neu ausgestellten Nachweis gelöscht hast, fordere beim Aussteller Ersatz an."
+          }
+        }
+      }
+    },
+    "Use 16–128 UTF-8 bytes. You entered %lld.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwende 16–128 UTF-8-Bytes. Du hast %lld eingegeben."
+          }
+        }
+      }
+    },
+    "Resetting deletes local keys, credentials, transaction history, pending issuer requests and your wallet PIN. Key backups and exported files remain. To restore eligible credentials and history from a file, choose Import wallet data during setup.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Zurücksetzen werden lokale Schlüssel, Nachweise, der Transaktionsverlauf, ausstehende Ausstelleranfragen und deine Wallet-PIN gelöscht. Schlüsselsicherungen und exportierte Dateien bleiben erhalten. Wähle bei der Einrichtung „Wallet-Daten importieren“, um übertragbare Nachweise und den Verlauf aus einer Datei wiederherzustellen."
+          }
+        }
+      }
+    },
     "Use a unique passphrase of 16–128 UTF-8 bytes. Some characters use more than one byte.": {
       "localizations": {
         "de": {

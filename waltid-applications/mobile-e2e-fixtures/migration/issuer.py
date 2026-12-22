@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
 
 TYPES = {"pass": "urn:example:migration:visitor", "pid": "urn:eudi:pid:wal1874:test", "badge": "urn:example:migration:staff"}
+NAMES = {"pid": "Test PID", "badge": "Staff badge", "pass": "Visitor pass"}
 
 
 class MigrationIssuer(Issuer):
@@ -50,7 +51,7 @@ class MigrationIssuer(Issuer):
     def profiles(self):
         return [{"authority": {"type": "sd-jwt-vc", "credentialIssuer": self.url, "signedIssuer": self.url,
                                "publicJwk": encoded(self.jwk).decode()},
-                 "credentialType": value, "issuerName": "Migration Test Issuer", "identifierScheme": "urn:example:test-issuers",
+                 "credentialType": value, "credentialName": NAMES[key], "issuerName": "Migration Test Issuer", "identifierScheme": "urn:example:test-issuers",
                  "identifier": "wal1874", "issuerType": "PIDProvider" if key == "pid" else "NonQEAAProvider",
                  "supplyPointURL": self.url + "/service/" + key, "permitsValueTransfer": key == "pass"} for key, value in TYPES.items()]
 
@@ -58,7 +59,7 @@ class MigrationIssuer(Issuer):
         configs = {}
         for name, value in TYPES.items():
             config = {"format": "dc+sd-jwt", "vct": value, "scope": name, "credential_signing_alg_values_supported": ["ES256"],
-                      "credential_metadata": {"display": [{"name": {"pid": "Test PID", "badge": "Staff badge", "pass": "Visitor pass"}[name]}]}}
+                      "credential_metadata": {"display": [{"name": NAMES[name]}]}}
             if name != "pass":
                 config.update(cryptographic_binding_methods_supported=["jwk"], proof_types_supported={"jwt": {"proof_signing_alg_values_supported": ["ES256"]}})
             configs[name] = config

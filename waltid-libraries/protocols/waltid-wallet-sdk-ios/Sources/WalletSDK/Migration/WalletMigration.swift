@@ -28,6 +28,8 @@ public struct MigrationCredentialProfile: Codable, Sendable {
     public let supplyPointURL: URL
     /// Whether the holder may include the signed values of an eligible unbound credential.
     public let permitsValueTransfer: Bool
+    /// Local display name for the credential type. Never included in the exported document.
+    public let credentialName: String?
 
     /// Registers a credential type and its issuer using information provisioned by the host.
     ///
@@ -40,9 +42,10 @@ public struct MigrationCredentialProfile: Codable, Sendable {
     ///   - issuerType: Legal role used in the exported descriptor.
     ///   - supplyPointURL: Issuer service the holder can visit to request a new credential.
     ///   - permitsValueTransfer: Permits the holder to include eligible unbound credential values during export. Defaults to false.
+    ///   - credentialName: Optional display name from the local issuer registration.
     public init(authority: CredentialReceiptAuthority, credentialType: String, issuerName: String,
                 identifierScheme: String, identifier: String, issuerType: IssuerType,
-                supplyPointURL: URL, permitsValueTransfer: Bool = false) {
+                supplyPointURL: URL, permitsValueTransfer: Bool = false, credentialName: String? = nil) {
         self.authority = authority.fields
         self.credentialType = credentialType
         self.issuerName = issuerName
@@ -51,6 +54,7 @@ public struct MigrationCredentialProfile: Codable, Sendable {
         self.issuerType = issuerType
         self.supplyPointURL = supplyPointURL
         self.permitsValueTransfer = permitsValueTransfer
+        self.credentialName = credentialName
     }
 }
 
@@ -70,8 +74,10 @@ public struct MigrationItem: Decodable, Identifiable, Sendable, CustomStringConv
     }
     /// The identifier to use when selecting this review entry.
     public let id: String
-    /// The credential type shown to the holder.
+    /// The signed credential type identifier.
     public let credentialType: String
+    /// The local display name, if supplied by this wallet's issuer registration.
+    public let credentialName: String?
     /// The issuer shown in review when the wallet has issuer information.
     public let issuer: String?
     /// The operation the host can offer for this item.
@@ -80,7 +86,7 @@ public struct MigrationItem: Decodable, Identifiable, Sendable, CustomStringConv
     public let validFrom: Int64?
     /// Verified expiry in Unix seconds, when supplied.
     public let validUntil: Int64?
-    /// One-based position among items of the same type when multiple are present.
+    /// One-based position among items with the same displayed name or fallback type.
     public let reviewNumber: Int?
 }
 

@@ -54,6 +54,9 @@
     <string name="migration_skipped">Übersprungen</string>
     <string name="migration_conflict">Konflikt</string>
     <string name="migration_reissued">Neu ausgestellt</string>
+    <string name="migration_duplicates">Nachweise und Transaktionen, die bereits in dieser Wallet sind, werden übersprungen.</string>
+    <string name="migration_reissued_note">Beim erneuten Import dieser Datei werden abgeschlossene Anfragen nicht wiederholt. Wenn du einen neu ausgestellten Nachweis gelöscht hast, fordere beim Aussteller Ersatz an.</string>
+    <string name="migration_password_length">Verwende 16–128 UTF-8-Bytes. Du hast %1$d eingegeben.</string>
     <string name="migration_create_identity">Richte den Signaturschlüssel ein, um Nachweise anzufordern.</string>
     <string name="migration_resume_deferred">Ausstellung fortsetzen</string>
     <string name="migration_password_rules">Verwende eine eindeutige Passphrase mit 16–128 UTF-8-Bytes. Einige Zeichen benötigen mehr als ein Byte.</string>

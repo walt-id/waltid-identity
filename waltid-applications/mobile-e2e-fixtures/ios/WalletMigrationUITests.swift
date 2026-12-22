@@ -84,6 +84,7 @@ final class WalletMigrationUITests: XCTestCase {
         try tap("wallet.onboardingImport")
         try openReview(passphrase: passphrase)
         XCTAssertFalse(element("wallet.migrationApply").isEnabled)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "already in this wallet")).firstMatch.exists)
         capture("migration-authenticated-review")
         try toggle("wallet.migrationItem.urn:example:migration:visitor")
         leaveOnboarding()
