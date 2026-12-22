@@ -67,7 +67,8 @@ Verifier status policies read Token Status List references from the signed JWT c
 references from the nested VC. A wrapped JWT VC does not lose its outer status reference.
 Every authenticated W3C list use checks the signed validity window and declared list ID, including
 cache hits. String and array purposes are matched against the reference. The explicit
-`revoked-status-list` policy uses these same checks for StatusList2021.
+`revoked-status-list` policy uses these same checks for every revocation entry in a
+`credentialStatus` object or array, detecting Bitstring Status List or StatusList2021 per entry.
 
 The explicit `credential-status` policy also supports legacy
 [RevocationList2020](https://w3c-ccg.github.io/vc-status-rl-2020/) with implicit

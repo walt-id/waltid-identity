@@ -62,6 +62,8 @@ import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
+import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRedemptionState
+import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeStatus
 import id.walt.openid4vci.repository.refresh.DefaultRefreshTokenRecord
 import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.requests.token.DefaultAccessTokenRequest
@@ -519,10 +521,24 @@ class ConfiguredRedisRepositoryTest {
             assertFalse(authorizationCodeRepository.consume(pending, null, pending.retainUntil))
 
             preAuthorizedCodeRepository.save(preAuthorizedCode)
+            val attempted = PreAuthorizedCodeRedemptionState(1, PreAuthorizedCodeStatus.ACTIVE)
+            assertTrue(preAuthorizedCodeRepository.compareAndSetRedemptionState(preAuthorizedCode, attempted))
             val restartedPreAuthorizedCodeRepository = ConfiguredPreAuthorizedCodeRepository()
-            assertEquals(preAuthorizedCode, restartedPreAuthorizedCodeRepository.get(preAuthorizedCode.code))
-            assertEquals(preAuthorizedCode, restartedPreAuthorizedCodeRepository.consume(preAuthorizedCode.code))
+            val reloaded = assertNotNull(restartedPreAuthorizedCodeRepository.get(preAuthorizedCode.code))
+            assertEquals(preAuthorizedCode.copy(redemptionState = attempted), reloaded)
+            val locked = attempted.copy(failedAttempts = 2, status = PreAuthorizedCodeStatus.LOCKED)
+            val (didLock, didConsume) = coroutineScope {
+                val lock = async(Dispatchers.IO) {
+                    preAuthorizedCodeRepository.compareAndSetRedemptionState(reloaded, locked)
+                }
+                val consume = async(Dispatchers.IO) { restartedPreAuthorizedCodeRepository.consume(reloaded.code) }
+                lock.await() to (consume.await() != null)
+            }
+            assertTrue(didLock xor didConsume)
             assertNull(preAuthorizedCodeRepository.get(preAuthorizedCode.code))
+            assertNull(ConfiguredPreAuthorizedCodeRepository().consume(preAuthorizedCode.code))
+            val terminal = restartedPreAuthorizedCodeRepository.getForRedemption(preAuthorizedCode.code)
+            assertEquals(if (didLock) preAuthorizedCode.copy(redemptionState = locked) else null, terminal)
 
             parRepository.save(pushedAuthorizationRequest)
             assertEquals(
@@ -541,7 +557,6 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(rotatedRefreshToken, refreshTokenRepository.get(rotatedRefreshToken.tokenSignature))
         } finally {
             sessionRepository.remove(session.sessionId)
-            preAuthorizedCodeRepository.consume(preAuthorizedCode.code)
             parRepository.consume(pushedAuthorizationRequest.requestId, Clock.System.now())
         }
     }
