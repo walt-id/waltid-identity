@@ -1,4 +1,5 @@
 import type { WalletId } from "~/utils/walletCatalog";
+import type { DcqlClaimPath } from "~/utils/dcqlFromIssuerMetadata";
 
 export interface IssuerCredentialDisplay {
   name?: string
@@ -16,7 +17,7 @@ export interface IssuerCredentialClaimDisplay {
 }
 
 export interface IssuerCredentialClaim {
-  path?: string[]
+  path?: DcqlClaimPath
   mandatory?: boolean
   display?: IssuerCredentialClaimDisplay[]
 }

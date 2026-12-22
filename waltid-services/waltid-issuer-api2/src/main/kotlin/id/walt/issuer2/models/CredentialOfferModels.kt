@@ -47,7 +47,7 @@ data class CredentialOfferCreateRequest(
     val authMethod: AuthenticationMethod,
     val issuerStateMode: IssuerStateMode? = null,
     val valueMode: CredentialOfferValueMode = CredentialOfferValueMode.BY_REFERENCE,
-    val expiresInSeconds: Long = DEFAULT_ISSUANCE_SESSION_LIFETIME.inWholeSeconds,
+    val expiresInSeconds: Long? = null,
     val txCode: TxCode? = null,
     val txCodeValue: String? = null,
     val runtimeOverrides: CredentialOfferRuntimeOverrides? = null,
@@ -59,7 +59,8 @@ data class CredentialOfferCreateRequest(
             "Deferred AUTHORIZED offers require issuerStateMode INCLUDE"
         }
         requireOfferInput(profileId.isNotBlank()) { "profileId must not be blank" }
-        requireOfferInput(expiresInSeconds == -1L || expiresInSeconds > 0) {
+        requireOfferInput(authMethod != AuthenticationMethod.AUTHORIZED ||
+                expiresInSeconds == null || expiresInSeconds == -1L || expiresInSeconds > 0) {
             "expiresInSeconds must be positive, or -1 for no expiry"
         }
         requireOfferInput(txCode == null || authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
@@ -109,7 +110,7 @@ data class MultiCredentialOfferCreateRequest(
     val authMethod: AuthenticationMethod,
     val issuerStateMode: IssuerStateMode? = null,
     val valueMode: CredentialOfferValueMode = CredentialOfferValueMode.BY_REFERENCE,
-    val expiresInSeconds: Long = DEFAULT_ISSUANCE_SESSION_LIFETIME.inWholeSeconds,
+    val expiresInSeconds: Long? = null,
     val txCode: TxCode? = null,
     val txCodeValue: String? = null,
     val sessionId: String? = null,
@@ -120,7 +121,8 @@ data class MultiCredentialOfferCreateRequest(
             "Deferred AUTHORIZED offers require issuerStateMode INCLUDE"
         }
         requireOfferInput(credentials.isNotEmpty()) { "credentials must not be empty" }
-        requireOfferInput(expiresInSeconds == -1L || expiresInSeconds > 0) {
+        requireOfferInput(authMethod != AuthenticationMethod.AUTHORIZED ||
+                expiresInSeconds == null || expiresInSeconds == -1L || expiresInSeconds > 0) {
             "expiresInSeconds must be positive, or -1 for no expiry"
         }
         requireOfferInput(txCode == null || authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
