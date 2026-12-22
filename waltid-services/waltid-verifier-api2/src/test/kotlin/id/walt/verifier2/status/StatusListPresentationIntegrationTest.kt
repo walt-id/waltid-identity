@@ -36,12 +36,16 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.*
 import io.ktor.http.Url
+import io.ktor.server.application.Application
+import io.ktor.server.routing.routing
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 
@@ -55,6 +59,61 @@ class StatusListPresentationIntegrationTest {
     @Test
     fun separateStatusSigningLeafUnderTheCredentialAuthority() = runPresentations(IssuanceProfile.TENANT) {
         error("Private observer failure must not change the wallet response")
+    }
+
+    @Test
+    fun observerSeesPersistedStatusRejectionAtCallbackEntry() {
+        val repository = InMemoryVerificationSessionRepository()
+        val observations = ConcurrentLinkedQueue<Pair<AuthenticatedStatusRejection, Verification2Session?>>()
+        presentRevokedCredential(repository) { decision ->
+            // Read the store's independent snapshot before returning control to the verifier.
+            val stored = runBlocking { repository.get(decision.sessionId)?.session }
+            observations.add(decision to stored)
+        }
+        val (decision, snapshot) = observations.single()
+        val stored = assertNotNull(snapshot)
+        assertEquals(decision.presentationId, stored.presentationId)
+        assertEquals(Verification2Session.VerificationSessionStatus.FAILED, stored.status)
+        val failure = assertIs<SessionFailure.VcPolicyViolations>(stored.failure)
+        assertEquals(listOf("credential-status"), failure.violations.map { it.policy.id })
+        assertEquals(failure.violations, assertNotNull(stored.policyResults).vcPolicies.filterNot { it.success })
+    }
+
+    @Test
+    fun failedCredentialPolicyWriteDoesNotPublishStatusRejection() {
+        val store = InMemoryVerificationSessionRepository()
+        val writeAttempted = AtomicBoolean()
+        val repository = object : VerificationSessionRepository by store {
+            override suspend fun compareAndSet(
+                sessionId: String, expectedVersion: Long, session: Verification2Session,
+            ): VerificationSessionSnapshot {
+                if (session.status == Verification2Session.VerificationSessionStatus.FAILED &&
+                    session.failure is SessionFailure.VcPolicyViolations &&
+                    session.policyResults?.vcPolicies?.any { it.policy.id == "credential-status" && !it.success } == true
+                ) {
+                    writeAttempted.set(true)
+                    throw SocketTimeoutException("Credential policy write timed out")
+                }
+                return store.compareAndSet(sessionId, expectedVersion, session)
+            }
+        }
+        val rejections = ConcurrentLinkedQueue<AuthenticatedStatusRejection>()
+        presentRevokedCredential(repository, writeFails = true) { rejections.add(it) }
+        assertTrue(writeAttempted.get(), "The credential-policy-results write was never attempted")
+        assertTrue(rejections.isEmpty(), "A failed write must not produce authenticated rejection evidence")
+    }
+
+    private fun presentRevokedCredential(
+        repository: VerificationSessionRepository, writeFails: Boolean = false, observer: StatusDecisionObserver,
+    ) = withPresentations(
+        IssuanceProfile.TENANT,
+        listOf(Presentation(CredentialFormat.DC_SD_JWT, ListFormat.JWT, accepted = false, revoked = true)),
+        module = {
+            configurePlugins()
+            routing { Verifier2Service.run { registerVerifierRoutes(repository) { observer } } }
+        },
+    ) { http, fixture, case, credential ->
+        present(http, fixture, case, credential, writeFails = writeFails)
     }
 
     @Test
@@ -105,9 +164,49 @@ class StatusListPresentationIntegrationTest {
     )
 
     private fun runPresentations(profile: IssuanceProfile, observerFailure: () -> Nothing) {
-        val fixture = StatusPresentationFixture(profile)
         val rejections = ConcurrentLinkedQueue<AuthenticatedStatusRejection>()
         val firstRequest = AtomicBoolean(true)
+        withPresentations(
+            profile,
+            listOf(
+                Presentation(CredentialFormat.DC_SD_JWT, ListFormat.JWT, accepted = true),
+                Presentation(CredentialFormat.DC_SD_JWT, ListFormat.CWT, accepted = false),
+                Presentation(CredentialFormat.MSO_MDOC, ListFormat.CWT, accepted = true),
+                Presentation(CredentialFormat.MSO_MDOC, ListFormat.JWT, accepted = false),
+                Presentation(CredentialFormat.DC_SD_JWT, ListFormat.JWT, accepted = false, revoked = true),
+                Presentation(CredentialFormat.MSO_MDOC, ListFormat.CWT, accepted = false, revoked = true),
+                // The same-key control from the support case is allowed only in the tenant setup.
+                Presentation(CredentialFormat.DC_SD_JWT, ListFormat.JWT, accepted = profile == IssuanceProfile.TENANT, useIssuer = true),
+            ),
+            module = {
+                verifierModuleWithStatusObserver {
+                    // The initial valid presentation must succeed even if observer creation fails.
+                    if (firstRequest.getAndSet(false)) observerFailure()
+                    StatusDecisionObserver { decision ->
+                        rejections.add(decision)
+                        observerFailure()
+                    }
+                }
+            },
+        ) { http, fixture, case, credential ->
+            val session = present(http, fixture, case, credential)
+            if (case.revoked) {
+                assertEquals(AuthenticatedStatusRejection(
+                    session.id, assertNotNull(session.presentationId), "identity", 0,
+                    AuthenticatedStatusRejection.Mechanism.STATUS_LIST,
+                ), rejections.poll())
+                // The same credential and token must pass when the verifier asks for the revoked value.
+                present(http, fixture, case.copy(accepted = true), credential, expectedValue = 1u)
+            }
+            assertTrue(rejections.isEmpty(), "Only a disallowed authenticated revocation should be reported")
+        }
+    }
+
+    private fun withPresentations(
+        profile: IssuanceProfile, cases: List<Presentation>, module: Application.() -> Unit,
+        verify: suspend (HttpClient, StatusPresentationFixture, Presentation, DigitalCredential) -> Unit,
+    ) {
+        val fixture = StatusPresentationFixture(profile)
         E2ETest("127.0.0.1", 0, failEarly = false).testBlock(
             features = listOf(OSSVerifier2FeatureCatalog),
             preload = {
@@ -121,16 +220,7 @@ class StatusListPresentationIntegrationTest {
                 ))
             },
             init = {},
-            module = {
-                verifierModuleWithStatusObserver {
-                    // The initial valid presentation must succeed even if observer creation fails.
-                    if (firstRequest.getAndSet(false)) observerFailure()
-                    StatusDecisionObserver { decision ->
-                        rejections.add(decision)
-                        observerFailure()
-                    }
-                }
-            },
+            module = module,
         ) {
             useBoundVerifierAddress()
             val lists = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -150,16 +240,6 @@ class StatusListPresentationIntegrationTest {
                     ports = AllowList(whitelist = listOf(local.port)),
                 )
                 WebDataFetcherManager.appendConfiguration(fetcher, previous.copy(url = requestUrl))
-                val cases = listOf(
-                    Presentation(CredentialFormat.DC_SD_JWT, ListFormat.JWT, accepted = true),
-                    Presentation(CredentialFormat.DC_SD_JWT, ListFormat.CWT, accepted = false),
-                    Presentation(CredentialFormat.MSO_MDOC, ListFormat.CWT, accepted = true),
-                    Presentation(CredentialFormat.MSO_MDOC, ListFormat.JWT, accepted = false),
-                    Presentation(CredentialFormat.DC_SD_JWT, ListFormat.JWT, accepted = false, revoked = true),
-                    Presentation(CredentialFormat.MSO_MDOC, ListFormat.CWT, accepted = false, revoked = true),
-                    // The same-key control from the support case is allowed only in the tenant setup.
-                    Presentation(CredentialFormat.DC_SD_JWT, ListFormat.JWT, accepted = profile == IssuanceProfile.TENANT, useIssuer = true),
-                )
                 for ((index, case) in cases.withIndex()) test("$profile $case") {
                     val path = "/list/$index"
                     val uri = "http://127.0.0.1:${lists.address.port}$path"
@@ -173,16 +253,7 @@ class StatusListPresentationIntegrationTest {
                         exchange.responseBody.use { it.write(token) }
                     }
                     val credential = if (case.format == CredentialFormat.MSO_MDOC) fixture.mdoc(uri) else fixture.sdJwt(uri)
-                    val session = present(http, fixture, case, credential)
-                    if (case.revoked) {
-                        assertEquals(AuthenticatedStatusRejection(
-                            session.id, assertNotNull(session.presentationId), "identity", 0,
-                            AuthenticatedStatusRejection.Mechanism.STATUS_LIST,
-                        ), rejections.poll())
-                        // The same credential and token must pass when the verifier asks for the revoked value.
-                        present(http, fixture, case.copy(accepted = true), credential, expectedValue = 1u)
-                    }
-                    assertTrue(rejections.isEmpty(), "Only a disallowed authenticated revocation should be reported")
+                    verify(http, fixture, case, credential)
                     val expectedType = if (case.format == CredentialFormat.MSO_MDOC) ListFormat.CWT else ListFormat.JWT
                     assertEquals(expectedType.mediaType, requestedType.get(), "Status list request Accept header")
                 }
@@ -198,7 +269,7 @@ class StatusListPresentationIntegrationTest {
 
     private suspend fun present(
         http: HttpClient, fixture: StatusPresentationFixture, case: Presentation, credential: DigitalCredential,
-        expectedValue: UInt = 0u,
+        expectedValue: UInt = 0u, writeFails: Boolean = false,
     ): Verification2Session {
         val isMdoc = case.format == CredentialFormat.MSO_MDOC
         val profile = fixture.profile
@@ -233,6 +304,12 @@ class StatusListPresentationIntegrationTest {
         ).getOrThrow()
 
         val session = http.get(path).body<Verification2Session>()
+        if (writeFails) {
+            assertFalse(session.failure is SessionFailure.VcPolicyViolations)
+            assertEquals(503, sent.httpStatus)
+            assertEquals("temporarily_unavailable", sent.verifierResponse?.jsonObject?.get("error")?.jsonPrimitive?.content)
+            return session
+        }
         val failedPresentationPolicies = session.presentationValidationResults.orEmpty().values
             .flatMap { results -> results.filterValues { it.errors.isNotEmpty() }.keys }
         val policies = assertNotNull(session.policyResults, "Presentation policies failed: $failedPresentationPolicies")
