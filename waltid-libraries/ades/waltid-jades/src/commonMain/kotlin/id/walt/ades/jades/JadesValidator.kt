@@ -149,7 +149,11 @@ class JadesValidator(
         signedData.hashMismatches.forEach { checks += ValidationCheck("signed-data:hashV", CheckStatus.FAILED, it, "TS 119 182-1 5.2.8.3.3") }
 
         val embeddedProblems = mutableListOf<String>()
-        val embedded = JadesComponents.embeddedValidationData(signature, embeddedProblems).also { it.addAll(enclosingValidationData) }
+        val embedded = JadesComponents.embeddedValidationData(signature, embeddedProblems).also { data ->
+            // Records within cSig are document evidence for the parent as well as the child.
+            JadesComponents.signatureTree(signature).drop(1).forEach { data.addAll(JadesComponents.embeddedValidationData(it)) }
+            data.addAll(enclosingValidationData)
+        }
         embeddedProblems.forEach { warn("validation-data", it, "TS 119 182-1 5.3.5") }
 
         val identified = SigningCertificateResolver.resolve(header, embedded.certificates + policy.additionalValidationData.certificates + policy.trustAnchors)
