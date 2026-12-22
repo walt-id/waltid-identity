@@ -23,6 +23,7 @@ import id.walt.ades.validation.Indication
 import id.walt.ades.validation.SubIndication
 import id.walt.ades.validation.ValidationData
 import id.walt.ades.validation.ValidationDataCollector
+import id.walt.ades.validation.TimestampType
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -75,6 +76,34 @@ class CbAdesTest {
         val token = source.timestamp(AdesDigestAlgorithm.SHA256, AdesDigestAlgorithm.SHA256.digest(input))
         return message.withHeaders(message.headers.appendUHeader(UHeaderElement.of(CbAdesLabels.ARC_TST,
             CbAdesComponents.tstContainer(listOf(token)))))
+    }
+
+    @Test
+    fun digestOnlySignersAreEmbeddedBeforeReturningLongTermLevels() = runTest {
+        val parameters = CbAdesSignatureParameters(certificatePlacement = CertificatePlacement.NONE,
+            certificateDigests = AdesDigestAlgorithm.SHA256)
+        val offline = CbAdesValidator(AdesValidationPolicy(context.trustAnchors))
+        for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+            offline.validate(signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = level, certificatePlacement = parameters.certificatePlacement, certificateDigests = parameters.certificateDigests)).encode()).assertPassed(level)
+            val bt = signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = AdesLevel.B_T, certificatePlacement = parameters.certificatePlacement, certificateDigests = parameters.certificateDigests))
+            val supplied = CbAdesSigner(CbAdesSigningContext(timestampSource = context.timestampSource,
+                transport = pki.transport, trustAnchors = context.trustAnchors,
+                additionalValidationData = ValidationData(certificates = pki.credentials().certificateChain)))
+            offline.validate(supplied.augment(bt, level).encode()).assertPassed(level)
+            assertFailsWith<IllegalArgumentException> { signer.augment(bt, level) }
+        }
+    }
+
+    @Test
+    fun aNewArchiveAuthorityIsCompletedBeforeReturningTheDocument() = runTest {
+        val lt = signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = AdesLevel.B_LT))
+        val other = CbAdesSigner(CbAdesSigningContext(timestampSource = Rfc3161TimestampClient(pki.tsa2Url, pki.transport),
+            transport = pki.transport, trustAnchors = context.trustAnchors))
+        val lta = other.augment(lt, AdesLevel.B_LTA) as CoseMessage.Sign1
+        val result = CbAdesValidator(AdesValidationPolicy(context.trustAnchors)).validate(lta.encode())
+        result.assertPassed(AdesLevel.B_LTA)
+        assertTrue(result.signatures.single().timestamps.all { it.passed })
+        assertEquals(CbAdesLabels.VAL_DATA, lta.headers.uHeaders.last().label)
     }
 
     @Test
@@ -268,8 +297,8 @@ class CbAdesTest {
         val again = signer.augment(msg, AdesLevel.B_LTA) as CoseMessage.Sign
         again.signers.forEach { s ->
             val labels = s.headers.uHeaders.map { it.label }
-            // a second valData is only added when material for the first arcTst is missing (5.3.5.2 step 1)
-            assertTrue(labels == listOf(1, 2, 3, 2, 3) || labels == listOf(1, 2, 3, 3), labels.toString())
+            // The new archive authority's own status follows its arcTst; earlier material stays covered.
+            assertTrue(labels == listOf(1, 2, 3, 2, 3, 2) || labels == listOf(1, 2, 3, 2, 3) || labels == listOf(1, 2, 3, 3), labels.toString())
         }
         validator.validate(again.encode()).assertPassed(AdesLevel.B_LTA)
     }
@@ -303,6 +332,45 @@ class CbAdesTest {
         val multi = signer.signSign(payload, listOf(pki.credentials() to CbAdesSignatureParameters(), pki.credentials(pki.secondSigner) to CbAdesSignatureParameters()))
         val withCs = signer.counterSign(signer.counterSign(multi, SignatureLocation.Signer(0), pki.credentials(pki.secondSigner)), SignatureLocation.Signer(1), pki.credentials())
         validator.validate(withCs.encode()).assertPassed()
+    }
+
+    @Test
+    fun independentlyArchivedCountersignaturesValidateTheirOwnArchive() = runTest {
+        val offline = CbAdesValidator(AdesValidationPolicy(context.trustAnchors))
+        for (sign1 in listOf(true, false)) {
+            val base = if (sign1) signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = AdesLevel.B_LT))
+                else signer.signSign(payload, listOf(pki.credentials() to CbAdesSignatureParameters(level = AdesLevel.B_LT)))
+            val location = if (sign1) SignatureLocation.Sign1 else SignatureLocation.Signer(0)
+            val tree = signer.counterSign(base, location, pki.credentials(pki.secondSigner))
+            val layer = tree.layer(location)
+            val element = layer.headers.uHeaders.last()
+            val child = CbAdesExtraction.counterSignatures(element).single()
+            val sigToken = context.timestampSource!!.timestamp(AdesDigestAlgorithm.SHA256,
+                AdesDigestAlgorithm.SHA256.digest(child.signature))
+            val available = CbAdesExtraction.embeddedValidationData(layer.headers)
+            val childData = ValidationDataCollector(pki.transport, context.trustAnchors)
+                .collect(listOf(pki.secondSigner.certificate, pki.tsa.certificate, pki.tsa2.certificate), available).requireComplete()
+            val headers = child.headers.appendUHeader(UHeaderElement.of(CbAdesLabels.SIG_TST, CbAdesComponents.tstContainer(listOf(sigToken))))
+                .appendUHeader(UHeaderElement.of(CbAdesLabels.VAL_DATA, CbAdesComponents.valData(childData)!!))
+            // Construct the expected ETSI archive input independently, including RFC 9338 V2 other_fields.
+            val items = mutableListOf((if (sign1) "CounterSignatureV2" else "CounterSignature").cbor(),
+                (if (sign1) layer.bodyProtected else layer.signProtected!!).cbor(), ByteArray(0).cbor(),
+                (if (sign1) payload else layer.signature).cbor())
+            if (sign1) items += CborItem.Array(listOf(layer.signature.cbor()))
+            items += child.signature.cbor()
+            items += headers.uHeaders.map { it.encoded.cbor() }
+            val imprint = Cbor.encode(Cbor.encode(CborItem.Array(items)).cbor())
+            val archive = context.archiveTimestampSource!!.timestamp(AdesDigestAlgorithm.SHA256, AdesDigestAlgorithm.SHA256.digest(imprint))
+            val archived = child.withHeaders(headers.appendUHeader(UHeaderElement.of(CbAdesLabels.ARC_TST, CbAdesComponents.tstContainer(listOf(archive)))))
+            val imported = tree.replaceHeaders(location, layer.headers.withUHeaders(layer.headers.uHeaders.dropLast(1) +
+                UHeaderElement.of(CbAdesLabels.COUNTER_SIGNATURE, archived.toCbor())))
+            val result = offline.validate(imported.encode())
+            result.assertPassed()
+            assertEquals(AdesLevel.B_LT, result.signatures[0].level, result.describe())
+            val childResult = result.signatures[1]
+            assertEquals(AdesLevel.B_LTA, childResult.level, result.describe())
+            assertTrue(childResult.timestamps.single { it.type == TimestampType.ARCHIVE }.passed, result.describe())
+        }
     }
 
     @Test
