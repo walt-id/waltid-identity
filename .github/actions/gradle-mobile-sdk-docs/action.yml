@@ -37,13 +37,13 @@ runs:
       shell: bash
       run: |
         ./gradlew \
-          :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml \
-          :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml \
+          :waltid-libraries:protocols:dokkaGeneratePublicationHtml \
           -PenableAndroidBuild=true \
           -PenableIosBuild=true \
           --no-daemon \
           --console=plain \
           --warning-mode=summary
+        python3 docs/mobile-sdk-api/prepare-kotlin.py waltid-libraries/protocols/build/dokka/html
 
     # Fallback when the caller did not restore a framework artifact. One worker:
     # concurrent device/simulator links swap heavily on the hosted runner.

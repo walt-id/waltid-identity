@@ -14,6 +14,7 @@ kotlin {
 
 
 dependencies {
+    implementation(identityLibs.nimbus.jose.jwt)
     api(project(":waltid-libraries:waltid-library-commons"))
 
     api(project(":waltid-libraries:web:waltid-web-data-fetching"))

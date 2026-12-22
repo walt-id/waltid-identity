@@ -1,6 +1,24 @@
 import Foundation
 import WalletSDK
 
+private extension PresentationRequestAuthentication {
+    func reviewRequester(_ metadata: VerifierMetadata?) -> (requester: SharingRequester?, evidence: SharingRequestEvidence) {
+        let authentication: SharingRequestEvidence.Authentication = switch self {
+        case .authenticated: .signatureVerified
+        case .unauthenticated: .unauthenticated
+        }
+        guard let metadata else { return (nil, SharingRequestEvidence(authentication: authentication)) }
+        let requester = SharingRequester(display: metadata.display, website: metadata.clientURI.flatMap { URL(string: $0) }, details: [
+            SharingDetail(label: "Client URI", value: metadata.clientURI, linkURI: metadata.clientURI),
+            SharingDetail(label: "Privacy policy", value: metadata.policyURI, linkURI: metadata.policyURI),
+            SharingDetail(label: "Terms of service", value: metadata.termsOfServiceURI, linkURI: metadata.termsOfServiceURI),
+        ])
+        guard requester.hasContent else { return (nil, SharingRequestEvidence(authentication: authentication)) }
+        return (requester, SharingRequestEvidence(authentication: authentication,
+            metadataSource: metadata.fromRegistration ? .registration : .requester))
+    }
+}
+
 /// Maps a normal OpenID4VP preview onto the shared review model.
 ///
 /// The dependency direction matters more than the mapping does: the protocol preview is translated
@@ -17,19 +35,21 @@ public extension PresentationPreview {
     }
 }
 
-public extension PresentationRequestInfo {
+public extension PresentationRequest {
     /// The request concepts of a normal OpenID4VP presentation request.
     func sharingRequest() -> SharingRequest {
-        SharingRequest(
-            requester: verifierMetadata?.sharingRequester(verifiedOrigin: nil),
+        let identity = requestAuthentication.reviewRequester(verifierMetadata)
+        return SharingRequest(
+            requester: identity.requester,
+            requestEvidence: identity.evidence,
             // Plain OpenID4VP has no reader authentication concept, so no reader-trust section is
             // offered rather than one reporting an absent reader.
             readerTrust: nil,
             responseProtection: responseEncryption.sharingResponseProtection(mechanism: .jwe),
+            responseDestination: responseURI,
             transactionData: CredentialDisplayNormalizer.transactionDataGroups(for: transactionData),
             technicalDetails: [
                 SharingDetail(label: "Client ID", value: clientID),
-                SharingDetail(label: "Response URI", value: responseURI?.absoluteString),
                 SharingDetail(label: "State", value: state),
                 SharingDetail(label: "Nonce", value: nonce),
             ]
@@ -37,20 +57,22 @@ public extension PresentationRequestInfo {
     }
 }
 
-public extension PresentationRequestContext {
+public extension PartialPresentationRequest {
     /// The request concepts of an OpenID4VP request the wallet refuses to satisfy.
     ///
     /// A rejected request still deserves a review surface: the user has to see who asked before
     /// deciding whether to notify them.
     func sharingRequest() -> SharingRequest {
-        SharingRequest(
-            requester: verifierMetadata?.sharingRequester(verifiedOrigin: nil),
+        let identity = requestAuthentication.reviewRequester(verifierMetadata)
+        return SharingRequest(
+            requester: identity.requester,
+            requestEvidence: identity.evidence,
             readerTrust: nil,
             responseProtection: responseEncryption.sharingResponseProtection(mechanism: .jwe),
+            responseDestination: responseURI,
             transactionData: [],
             technicalDetails: [
                 SharingDetail(label: "Client ID", value: clientID),
-                SharingDetail(label: "Response URI", value: responseURI?.absoluteString),
                 SharingDetail(label: "State", value: state),
                 SharingDetail(label: "Nonce", value: nonce),
             ]
@@ -66,9 +88,9 @@ public extension PresentationRequestContext {
 public extension AnnexCPresentationPreview {
     /// The review the user is shown for this Annex C presentation request.
     func sharingReview() -> SharingReviewModel {
-        SharingReviewModel(
+        try SharingReviewModel(
             request: SharingRequest(
-                // Annex C proves an origin and nothing else about the caller, so the origin both
+                // The platform authenticates the website origin before consent. The origin both
                 // heads the section and stays labelled as the verified fact it is.
                 requester: SharingRequester(
                     fallbackName: verifiedOrigin,
@@ -94,12 +116,7 @@ public extension AnnexCPresentationPreview {
                 ]
             ),
             credentialOptions: credentialOptions,
-            // Annex C requests every listed document, so each requested document is its own
-            // requirement and Share stays disabled until one credential is chosen for each.
-            credentialRequirements: credentialOptions
-                .map(\.queryID)
-                .distinctPreservingOrder()
-                .map { PresentationCredentialRequirement(options: [[$0]]) }
+            credentialRequirements: credentialRequirements
         )
     }
 
@@ -125,23 +142,6 @@ public extension ReaderTrust {
     }
 }
 
-private extension VerifierMetadata {
-    /// The requester identity a verifier's self-asserted metadata supports.
-    func sharingRequester(verifiedOrigin: String?) -> SharingRequester? {
-        let requester = SharingRequester(
-            display: display,
-            fallbackName: verifiedOrigin,
-            verifiedOrigin: verifiedOrigin,
-            details: [
-                SharingDetail(label: "Client URI", value: clientURI, linkURI: clientURI),
-                SharingDetail(label: "Privacy policy", value: policyURI, linkURI: policyURI),
-                SharingDetail(label: "Terms of service", value: termsOfServiceURI, linkURI: termsOfServiceURI),
-            ]
-        )
-        return requester.hasContent ? requester : nil
-    }
-}
-
 private extension PresentationResponseEncryption {
     /// The response protection this encryption requirement describes.
     func sharingResponseProtection(mechanism: SharingEncryptionMechanism) -> SharingResponseProtection {
@@ -157,13 +157,5 @@ private extension PresentationResponseEncryption {
                 verifierKeyThumbprint: details.verifierKeyThumbprint
             )
         }
-    }
-}
-
-private extension Array where Element: Hashable {
-    /// Deduplicates while keeping request order, so requirements read in the order asked.
-    func distinctPreservingOrder() -> [Element] {
-        var seen: Set<Element> = []
-        return filter { seen.insert($0).inserted }
     }
 }

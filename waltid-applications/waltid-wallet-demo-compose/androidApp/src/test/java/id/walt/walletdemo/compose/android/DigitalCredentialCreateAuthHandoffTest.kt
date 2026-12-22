@@ -61,6 +61,17 @@ class DigitalCredentialCreateAuthHandoffTest {
         assertTrue(delivered.isEmpty())
     }
 
+    @Test fun retiredHostLeavesItsCallbackOnlyForTheOwningWallet() {
+        DigitalCredentialCreateAuthHandoff.register(context, "one", "expected", "openid://", "first") { delivered += it }
+        DigitalCredentialCreateAuthHandoff.detach("one")
+        val callback = "openid://?code=once&state=expected"
+        assertTrue(deliver(callback))
+        assertNull(OrphanAuthorizationCallback.take("other"))
+        assertEquals("one" to callback, OrphanAuthorizationCallback.take("first"))
+        assertTrue(delivered.isEmpty())
+        assertNull(OrphanAuthorizationCallback.take("first"))
+    }
+
     @Test fun oldOwnerCleanupPreservesNewerRegistration() {
         register()
         register("two", "second")

@@ -2,22 +2,14 @@
 
 Optional Kotlin Multiplatform adapter for an existing Enterprise KMS. The base mobile SDK does not depend on it.
 
-```kotlin
-val custodian = EnterpriseIdentityKeyCustodian(
-    httpClient = authenticatedClient,
-    kmsResourceUrl = Url("https://enterprise.example/v1/org.kms"),
-)
-val signingIdentity = SigningIdentityConfiguration(keyCustodians = listOf(custodian))
-```
+Register `EnterpriseIdentityKeyCustodian` with a stable ID for the exact account and HTTPS KMS
+resource. The host supplies authentication, TLS, timeouts and permission `ES_KMS_IMPORT_KEY_JWK`.
+Keep request and response bodies out of logs. The adapter refuses redirects. Close it separately
+from the host-owned HTTP client.
 
-After creating the wallet with this identity configuration, select an option from
-`wallet.signingIdentity.custodyOptions(identityId)` and pass it to `copyToCustody(option)`.
-The destination receives an additional private-key copy. The SDK checks the returned public key,
-retains local signing, and records the destination reference separately from recovery status.
+`copyToCustody` sends the private signing key after destination selection. The wallet keeps local
+signing and records the reference after checking the returned public key. If the result is uncertain,
+check the destination for the same logical ID and public key before retrying. Custody alone supplies
+neither a portable recovery record nor remote signing.
 
-The host supplies authentication, TLS, timeouts and permissions (`ES_KMS_IMPORT_KEY_JWK`). Do not log
-request or response bodies. Redirects are refused. Imports use the stable logical key ID and reject
-a different existing key. Close the adapter when finished; the original HTTP client remains host-owned.
-
-The API does not store a portable recovery record or configure remote signing. See the
-[identity lifecycle guide](../waltid-openid4vc-wallet-mobile/docs/identity-recovery.md) for policy and assurance limits.
+See [Backup and Recovery](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery) for Kotlin and Swift examples.

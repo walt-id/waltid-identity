@@ -29,7 +29,9 @@ import kotlinx.serialization.json.*
 public class EnterpriseIdentityKeyCustodian(
     httpClient: HttpClient,
     private val kmsResourceUrl: Url,
-    override val id: String = "enterprise-kms",
+    /** Stable custody ID. Use a different ID for each KMS resource and account. */
+    override val id: String,
+    /** Human-readable destination shown when the holder selects a custodian. */
     override val displayName: String = "Enterprise KMS",
 ) : IdentityKeyCustodian, AutoCloseable {
     init {

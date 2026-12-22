@@ -6,25 +6,21 @@ import kotlinx.serialization.cbor.ByteString
 import kotlinx.serialization.cbor.CborObjectAsArray
 
 /**
- * Represents the `Handover` structure for a `SessionTranscript` when using a
- * Digital Credentials API (DCAPI) for engagement and presentation.
+ * Digital Credentials API handover for the authenticated session transcript.
  *
- * This structure is a key component for ensuring the integrity and context of the
- * mdoc presentation by binding it to the specific transaction. It is encoded as a
- * CBOR array.
- *
- * @param type The type of handover, indicating the protocol context.
- * @param dcapiInfoHash The SHA-256 hash of the CBOR-encoded `DCAPIInfo` or `OpenID4VPDCAPIHandoverInfo` structure. This binds the session to the specific request parameters like origin, nonce, and public keys.
+ * @constructor Match the label to the protocol and supply the SHA-256 digest of that protocol’s CBOR
+ *   handover information.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @CborObjectAsArray
 data class DCAPIHandover(
+    /** Protocol label in the first position of the handover array. */
     val type: HandoverType,
     /**
-     * `dcapiInfoHash` shall contain the SHA-256 hash of the
-     * CBOR encoded [DCAPIInfo] structure.
-     * */
+     * SHA-256 bytes of the CBOR information selected by the label. Preserve the request inputs when
+     * reconstructing the digest.
+     */
     @ByteString
     val dcapiInfoHash: ByteArray,
 ) {
@@ -38,15 +34,16 @@ data class DCAPIHandover(
     @Suppress("EnumEntryName")
     @Serializable
     enum class HandoverType {
+        /**
+         * OpenID4VP through the Digital Credentials API. Hash the origin, nonce and optional key thumbprint
+         * as specified by [OpenID4VP 1.0, Appendix B.2.6.2](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.6.2).
+         */
         OpenID4VPDCAPIHandover,
+        /** ISO/IEC TS 18013-7 Annex C. The wallet binds the supplied encryption information and origin. */
         dcapi
     }
 
-    /**
-     * Note: `equals` and `hashCode` are manually overridden because the default implementation for a
-     * `data class` uses reference equality for `ByteArray` properties. This override ensures
-     * content-based equality for the hash.
-     */
+    /** Compares the protocol label and digest bytes. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false
@@ -59,6 +56,7 @@ data class DCAPIHandover(
         return true
     }
 
+    /** Uses the label and the digest contents. Keep the array unchanged. */
     override fun hashCode(): Int {
         var result = type.hashCode()
         result = 31 * result + dcapiInfoHash.contentHashCode()

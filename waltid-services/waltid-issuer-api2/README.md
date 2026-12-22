@@ -531,7 +531,7 @@ Failure events carry the protocol error directly on the event envelope:
   "session": { "sessionId": "..." } }
 ```
 
-`error` and `error_description` are the OAuth or OpenID4VCI error returned to the wallet. The event catalogue does not define a second error taxonomy such as `tx_code_validation_failed`; consumers use the specification error and description for diagnosis. For terminal credential failures the object is stored on the session and can be read from `GET /issuer2/sessions/{sessionId}`. Retryable credential proof and nonce failures publish it only on the event because the session remains usable.
+`error` and `error_description` are the OAuth or OpenID4VCI error returned to the wallet. The event catalogue does not define a second error taxonomy such as `tx_code_validation_failed`; consumers use the specification error and description for diagnosis. For terminal credential failures and permanent pre-authorized grant lockout, the object is stored on the session and can be read from `GET /issuer2/sessions/{sessionId}`. Retryable credential proof and nonce failures publish it only on the event because the session remains usable.
 
 ### Ordering and delivery
 
@@ -539,7 +539,7 @@ Events raised while handling a single request are published to SSE and enqueued 
 
 On successful credential issuance the session is persisted as `SUCCESSFUL` before the credential success event and `issuance_status_changed` are published. A terminal credential failure is persisted as `UNSUCCESSFUL` before the credential failure event and `issuance_status_changed` are published. The status event carries `status`, `statusReason`, and `isClosed`.
 
-Only terminal credential endpoint failures conclude a session. Earlier stages and retryable credential proof or nonce failures leave it usable. An incorrect `tx_code`, for example, does not consume the pre-authorized code, so the wallet can retry and complete the same session.
+A wrong `tx_code` leaves the session active while attempts remain. At the limit, issuer2 closes the session as `UNSUCCESSFUL` and stops serving the offer by reference. The token failure event precedes `issuance_status_changed` for that request. The holder needs a new offer.
 
 Published session payloads redact issuer signing key material (`issuerKey.type = "redacted"`). Credential data may still be present; use trusted webhook receivers and avoid exposing event payloads in public logs or screenshots.
 
@@ -615,6 +615,29 @@ recovering the original offer session. Pre-authorized offers are unchanged.
 including recovery of the original offer session and support for runtime overrides.
 Defaults for reference/value mode, expiry, and transaction codes are shared by both request forms.
 
+Issuer2 uses the OpenID4VCI library defaults of 300 seconds for both the default and maximum
+pre-authorized code lifetime and five incorrect transaction code attempts per grant. These values
+are issuer settings. Override them in `issuer-service.conf`:
+
+```hocon
+preAuthorizedCode {
+  defaultLifetimeSeconds = 120
+  maxLifetimeSeconds = 300
+  maxFailedTxCodeAttempts = 3
+}
+```
+
+If the request omits `expiresInSeconds`, the issuer uses `defaultLifetimeSeconds`. A request can choose a
+positive lifetime up to `maxLifetimeSeconds`. The default cannot exceed the maximum.
+A pre-authorized code can be redeemed once before its deadline. Issuer2 gives the offer and initial
+issuance session that same deadline. At token exchange, issuer2 bounds access tokens for
+immediate pre-authorized issuance by the session deadline, including when refreshing a token.
+For deferred issuance the separately configured deferred deadline starts at token issuance.
+
+The failed attempt budget is per grant and persists until the original expiry. Deployment rate limits
+can also restrict request volume across grants. Authorized offers have their own lifetime and accept
+`-1` for no expiry. The authorization code issued later still has its own expiry and can be used once.
+
 ### Sessions, authorization and proof copies
 
 Public session reads and webhook/SSE snapshots depend on original selection count:
@@ -668,7 +691,8 @@ DPoP requests and requests authenticated with client attestation (including atte
 refreshes) before the promoted replica serves them. Take the former primary out of service.
 From its last possible proof acceptance, allow for the longer of the configured DPoP and
 attestation proof lifetimes, including allowed future issuance times and clock skew. Reopen
-traffic after the last second in which any issuer replica could still accept either proof.
+proof-protected traffic after the last second in which any issuer replica could still accept either proof,
+once the [grant recovery requirements](#authorization-code-recovery-and-rollout) are also met.
 See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
@@ -899,7 +923,7 @@ At the deadline, the token endpoint returns HTTP 400
 `invalid_grant` and the wallet must start a fresh authorization. Shortening the lifetime
 also limits outstanding codes. Increasing it preserves their original expiry.
 
-New issuance sessions default to 600 seconds. On an issuer-created offer, `expiresInSeconds`
+New authorization-code issuance sessions default to 600 seconds. On an issuer-created offer, `expiresInSeconds`
 sets the lifetime of the session created for that offer. Pre-authorized offers use that session directly.
 
 For an immediate authorization-code offer, set `"issuerStateMode": "INCLUDE"` when the offer’s
@@ -957,6 +981,44 @@ with `client_id` and the returned `request_uri`. References expire after 90 seco
 The wallet can reopen a valid URI before completing login. Each visit has its own login state and expires at the earlier of the issuance session expiry and ten minutes after that visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
 The first approval or explicit denial consumes the reference across all visits.
 Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
+
+By default, if a wallet skips required PAR, presents an expired or consumed `request_uri`,
+or uses another client's reference, `/authorize` returns a local HTTP 400 OAuth error.
+
+An operator can opt into error redirects by provisioning callbacks in `issuer-service.conf`.
+
+```hocon
+enforcePushedAuthorizationRequests = true
+registeredParErrorCallbacks {
+  "example-wallet" = "https://wallet.example/callback"
+}
+```
+
+For these redirects, set the external provider's exact issuer and public signing keys in
+`authentication-service.conf` alongside the existing OAuth client settings.
+
+```hocon
+idTokenTrust {
+  issuer = "https://idp.example/realms/issuer"
+  jwks = ${EXTERNAL_ID_TOKEN_PUBLIC_JWKS}
+}
+```
+
+Supply the provider's public JWK Set as a JSON string from a trusted source. Use RS256
+signing keys of at least 2048 bits. Include both public keys with distinct key IDs during
+rotation and reload the configuration. The token must identify the configured client as
+its sole audience. Missing trust settings or invalid tokens keep the error local.
+
+An exact match for the presented client ID and callback starts external login. The issuer
+stores only a terminal error for up to five minutes. It cannot issue credentials or an
+authorization code from that login. After successful authentication the issuer checks
+the current registration again and returns the original error with HTTP 303.
+
+A direct request rejected for missing PAR retains its single original `state` if supplied.
+A rejected PAR reference never supplies wallet state. A wrong-client visit leaves the
+original PAR pending and can use only the visiting client's own registration. Missing
+authentication configuration, ambiguous parameters or failed verification keep the
+error local. Use absolute HTTPS URIs without user info, queries or fragments.
 
 When upgrading replicas that share Redis, stop the old replicas from writing PARs and
 drain them from authorization, callback, and session traffic. Before accepting browser
@@ -1025,6 +1087,42 @@ OAuth errors, and explicitly configured anonymous pre-authorized requests remain
 
 Attestation challenges are separate from credential proof `c_nonce` values from `/nonce`;
 neither can substitute for the other.
+
+## Authorization code recovery and rollout
+
+When a wallet repeats a redeemed authorization code with its original client and proof
+bindings, Issuer2 returns `400 invalid_grant` and revokes the grant for that code.
+Credential requests, deferred polling and notifications using its access tokens then
+return `401 invalid_token`. Refreshing the grant returns `400 invalid_grant`. If a
+wallet loses the original token response, start a fresh authorization to obtain a new code.
+
+A Redis or Redis Cluster promotion can restore an earlier pending or active grant. A wallet
+can still hold a valid access or refresh token after the proof replay window closes.
+Before serving traffic from a promoted node, fence the former primary and confirm that
+the promoted store retained every acknowledged grant transition. If that cannot be
+confirmed, keep authorization, token, credential, deferred and notification endpoints
+closed for the affected issuers. On the new authoritative store, invalidate every
+potentially affected grant, including pending codes. If the affected set is unknown,
+clear the affected issuer’s entire `issuer2_authorization_grants:<issuer-hash>` namespace
+across all primary shards. Verify the invalidation is durable on eligible promotion
+targets before reopening traffic. Configure automatic promotion to enforce this check before
+it routes issuer traffic to the new primary. Wallets with invalidated grants must authorize again.
+
+The upgrade changes how Issuer2 looks up authorization codes. Choose a rollout based
+on whether wallets holding an unredeemed code can restart authorization.
+
+1. **Wallets can restart authorization.** Take all old replicas out of traffic and
+   switch directly to the new version. Wallets holding an old code must start a
+   fresh authorization to obtain a new code.
+2. **Wallets should be able to finish their current authorization.** Pause issuance
+   of new authorization codes on all old replicas. Keep their token endpoint available
+   for the full configured code lifetime after the last code was issued, so wallets
+   can redeem their codes before they expire. Then take the old replicas out of
+   traffic and switch to the new version.
+
+For either option, resume issuer traffic only on upgraded replicas. Neither option
+requires a database migration. Tokens issued before the upgrade keep their existing
+expiry and sender bindings.
 
 ## Retrying a refresh after a lost response
 

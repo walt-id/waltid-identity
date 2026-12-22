@@ -1,8 +1,8 @@
 package id.walt.webdatafetching
 
-enum class WebDataFetcherId {
+enum class WebDataFetcherId(val directConnection: Boolean = false) {
     DATA_FUNCTIONS,
-    WELL_KNOWN_KEY_RESOLVER,
+    WELL_KNOWN_KEY_RESOLVER(directConnection = true),
     SCHEMA_POLICY,
     WEBHOOK_POLICY,
     WEBHOOK_POLICY2,
@@ -20,5 +20,8 @@ enum class WebDataFetcherId {
     WALLET_API_HTTP_CLIENT,
     WALLET2_ISSUANCE_HANDLER,
     WALLET2_PAYMENT_METADATA,
-    TRUST_DECISION_RESOLVE
+    TRUST_DECISION_RESOLVE,
+    STATUS_POLICY(directConnection = true),
+    STATUS_POLICY2(directConnection = true),
+    JWKS_KEY_PROVIDER(directConnection = true)
 }

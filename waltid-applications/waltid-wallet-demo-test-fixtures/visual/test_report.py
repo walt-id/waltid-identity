@@ -27,12 +27,14 @@ class NativeReceiptTests(unittest.TestCase):
         self.case = {"status": "passed"}
         self.run = {"runId": "current-run", "sha": "a" * 40, "fingerprint": "b" * 64}
         self.result = {**self.run, "schemaVersion": 1, "id": "test.screen", "renderer": "swiftui",
+            "runtime": (report.ROOT / ".github/ci/ios-simulator-version").read_text().strip(),
             "kind": "deterministic", "test": "testScreen", "mode": "verify", "compared": True, "result": "passed",
             "baselineDigest": report.digest(self.baseline), "actualDigest": report.digest(self.actual),
             "actual_file_path": str(self.actual), "viewport": [2, 3], "scale": 1, "timezone": "UTC"}
 
     def status(self, **changes):
-        return report.assess_native(self.state, self.case, {**self.result, **changes}, self.baseline, self.run, {})[0]
+        config = {"runtime": report.CATALOGUE["renderers"]["swiftui"]["configuration"]["runtime"]}
+        return report.assess_native(self.state, self.case, {**self.result, **changes}, self.baseline, self.run, config)[0]
 
     def test_valid_comparison_is_accepted(self):
         self.assertEqual(self.status(), "passed")
@@ -78,8 +80,8 @@ class NativeReceiptTests(unittest.TestCase):
     def test_wrong_actual_digest_is_invalid(self):
         self.assertEqual(self.status(actualDigest="c" * 64), "invalid")
 
-    def test_wrong_viewport_density_or_timezone_is_invalid(self):
-        for change in ({"viewport": [3, 2]}, {"scale": 2}, {"timezone": "Europe/Vienna"}):
+    def test_wrong_capture_environment_is_invalid(self):
+        for change in ({"viewport": [3, 2]}, {"scale": 2}, {"timezone": "Europe/Vienna"}, {"runtime": "0.0"}):
             with self.subTest(change=change):
                 self.assertEqual(self.status(**change), "invalid")
 

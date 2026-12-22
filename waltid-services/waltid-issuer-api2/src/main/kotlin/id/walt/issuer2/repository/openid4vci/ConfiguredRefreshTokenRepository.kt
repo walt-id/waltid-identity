@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.issuer2.repository.IssuerStorageJson
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.openid4vci.Client
@@ -29,7 +30,7 @@ class ConfiguredRefreshTokenRepository internal constructor(
     private val records = ConfiguredPersistence(
         "issuer2_refresh_tokens", defaultExpiration = 1.days,
         encoding = { Json.encodeToString(StoredRefreshTokenRecord.serializer(), it) },
-        decoding = { Json.decodeFromString(StoredRefreshTokenRecord.serializer(), it) },
+        decoding = { IssuerStorageJson.decodeFromString(StoredRefreshTokenRecord.serializer(), it) },
         config = config,
     )
 
@@ -77,6 +78,7 @@ private data class StoredRefreshTokenRecord(
     val expiresAt: Long,
     val grantedAuthorizationDetails: List<AuthorizationDetail>? = null,
     val dpopJwkThumbprint: String? = null,
+    val authorizationGrantId: String? = null,
 )
 
 @Serializable
@@ -126,6 +128,7 @@ private fun RefreshTokenRecord.toStoredRecord(): StoredRefreshTokenRecord =
         expiresAt = expiresAt.toEpochMilliseconds(),
         grantedAuthorizationDetails = grantedAuthorizationDetails,
         dpopJwkThumbprint = dpopJwkThumbprint,
+        authorizationGrantId = authorizationGrantId,
     )
 
 private fun StoredRefreshTokenRecord.toLibraryRecord(): DefaultRefreshTokenRecord =
@@ -141,6 +144,7 @@ private fun StoredRefreshTokenRecord.toLibraryRecord(): DefaultRefreshTokenRecor
         expiresAt = Instant.fromEpochMilliseconds(expiresAt),
         grantedAuthorizationDetails = grantedAuthorizationDetails,
         dpopJwkThumbprint = dpopJwkThumbprint,
+        authorizationGrantId = authorizationGrantId,
     )
 
 private fun AccessTokenRequest.toStoredRequest(): StoredAccessTokenRequest =

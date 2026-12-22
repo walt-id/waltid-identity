@@ -54,9 +54,10 @@ public sealed interface NfcMdocEngagementProfile {
     /**
      * Provisional second-edition NFC Engagement v2 behavior pinned to the selected source contract.
      *
-     * @property maximumCommandDataLength Maximum command data accepted by the holder NFCv2 application.
+     * @constructor Set the provisional NFCv2 application command limit separately from session message limits.
      */
     public data class ProvisionalV2(
+        /** Maximum command data bytes the holder advertises. */
         public val maximumCommandDataLength: NfcV2MaximumCommandDataLength,
     ) : NfcMdocEngagementProfile
 }
@@ -69,28 +70,35 @@ public sealed interface NfcMdocEngagementScope {
     /**
      * NFC is the only engagement path.
      *
-     * @property profile NFC handover profile exposed for the session.
+     * @constructor Select the NFC handover to offer without a QR fallback.
      */
-    public data class NfcOnly(public val profile: NfcMdocEngagementProfile) : NfcMdocEngagementScope
+    public data class NfcOnly(
+        /** Handover profile exposed to the reader. */
+        public val profile: NfcMdocEngagementProfile,
+    ) : NfcMdocEngagementScope
 
     /**
      * QR and NFC are prepared together and race through one shared NFC host session.
      *
-     * @property profile NFC handover profile exposed for the NFC path.
+     * @constructor Select the NFC handover alongside an independent QR offer.
      */
-    public data class QrAndNfc(public val profile: NfcMdocEngagementProfile) : NfcMdocEngagementScope
+    public data class QrAndNfc(
+        /** Handover profile used only on the NFC route. */
+        public val profile: NfcMdocEngagementProfile,
+    ) : NfcMdocEngagementScope
 }
 
 /**
  * Complete common NFC protocol configuration; platform session details remain in the adapter.
  *
- * @property scope Engagement paths prepared for the session.
- * @property conventionalRetrieval Conventional NFC retrieval offered through conventional NFC handover.
- * @property qrRetrieval Conventional NFC retrieval offered through QR. NFCv2 same-channel retrieval is independent.
+ * @constructor Use matching conventional limits across routes. QR-only hosting needs QR retrieval. NFCv2 excludes conventional handover retrieval.
  */
 public data class NfcMdocEngagementConfiguration(
+    /** Paths to arm on the shared NFC host. */
     public val scope: NfcMdocEngagementScope,
+    /** Optional conventional retrieval via NFC handover. */
     public val conventionalRetrieval: DeviceRetrievalMethod.Nfc? = null,
+    /** Optional conventional retrieval advertised via QR, independent of NFCv2. */
     public val qrRetrieval: DeviceRetrievalMethod.Nfc? = null,
 ) {
     init {
@@ -115,6 +123,8 @@ public data class NfcMdocEngagementConfiguration(
  *
  * QR-capable scopes let the same prepared source advertise conventional NFC retrieval without
  * arming a second HCE/CardSession router.
+ *
+ * @constructor Supply one platform host and session providers for the selected routes. Use an independent QR key for distinct Wi-Fi endpoints.
  */
 public class NfcMdocEngagementSource(
     configuration: NfcMdocEngagementConfiguration,
@@ -362,14 +372,15 @@ public class NfcMdocEngagementSource(
                             readerSelectedAlternates.unavailable,
                         )
                         applicationSelection.completeConventionalHandover(selectedTransports)
+                        val negotiated = NfcConnectionHandover.Negotiated(exactSelect, exactRequest)
                         handover.complete(
                             CompletedNfcEngagement.Conventional(
-                                NfcConnectionHandover.Negotiated(exactSelect, exactRequest),
+                                negotiated,
                                 selectedTransports,
                                 exactDeviceEngagement,
                             )
                         )
-                        exactSelect
+                        negotiated
                     },
                     onFailure = { failure -> handover.completeExceptionally(failure) },
                     limits = ndefLimits,
@@ -888,8 +899,12 @@ private class PreparedNfcMdocEngagement(
     private suspend fun awaitNfcConnection(): MdocEngagedConnection {
         val engaged = when (val completed = handover.await()) {
             is CompletedNfcEngagement.Conventional -> {
-                val winner = transportCoordinator.awaitWinner(completed.selected)
                 val exact = completed.handover
+                // A negotiated alternate can be ready before the reader finishes fetching Hs.
+                if (completed.selected.transports.any { it.kind != ProximityTransportKind.NFC }) {
+                    exact.selectDelivery.await().getOrThrow()
+                }
+                val winner = transportCoordinator.awaitWinner(completed.selected)
                 MdocEngagedConnection(
                     eDeviceKey = eDeviceKey,
                     engagementMode = MdocEngagementMode.Nfc,

@@ -1,0 +1,414 @@
+name: Mobile Wallet SDK release
+run-name: Mobile Wallet SDK ${{ inputs.operation }} ${{ inputs.version || inputs.candidate_run }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [prepare, publish]
+        description: Prepare a public candidate or publish an approved candidate
+      version:
+        type: string
+        description: 'Prepare only. Unused evaluation alpha version'
+      revision:
+        type: string
+        description: 'Prepare only. Reviewed full Identity SHA'
+      candidate_run:
+        type: string
+        description: 'Publish only. Successful preparation run ID'
+      inventory_sha256:
+        type: string
+        description: 'Publish only. Approved candidate.json SHA-256'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  REVISION: ${{ inputs.revision }}
+  CANDIDATE_RUN: ${{ inputs.candidate_run }}
+  APPROVAL: ${{ inputs.inventory_sha256 }}
+
+# Keep publication serialized through both public installs and tagging.
+concurrency:
+  group: mobile-wallet-${{ inputs.operation == 'publish' && 'publish' || github.run_id }}
+  queue: max
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require one complete operation on the default branch
+        env:
+          OPERATION: ${{ inputs.operation }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+          python3 scripts/mobile-wallet/candidate.py dispatch
+      - name: Require an unused version and a source commit on main
+        if: inputs.operation == 'prepare'
+        run: |
+          git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+          git merge-base --is-ancestor "$REVISION" "$GITHUB_SHA"
+          source=$(git ls-remote --refs origin "refs/tags/mobile-wallet/$VERSION")
+          swift=$(git ls-remote --refs https://github.com/walt-id/waltid-wallet-sdk-ios.git \
+            "refs/tags/$VERSION" "refs/tags/walletcore-$VERSION")
+          test -z "$source$swift"
+      - name: Require the distribution transition and release environment
+        if: inputs.operation == 'publish'
+        env:
+          ENABLED: ${{ vars.MOBILE_WALLET_RELEASES_ENABLED }}
+        run: test "$ENABLED" = true
+
+  approve-candidate:
+    name: Approve sharing ${{ inputs.version }} from ${{ inputs.revision }}
+    needs: dispatch
+    if: inputs.operation == 'prepare'
+    environment: mobile-wallet-candidate
+    permissions:
+      actions: read
+    runs-on: ubuntu-24.04
+    steps:
+      # GitHub can create a missing environment without any protection rules.
+      - name: Require independent approval for this candidate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[];
+              .state == "approved" and .user.login and
+              .user.login != env.GITHUB_ACTOR and .user.login != env.GITHUB_TRIGGERING_ACTOR and
+              any(.environments[]; .name == "mobile-wallet-candidate")
+            )' >/dev/null || {
+              echo "::error::Missing independent approval for mobile-wallet-candidate."
+              exit 1
+            }
+
+  mobile-build:
+    needs: approve-candidate
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - &checkout-mobile-source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - &verify-mobile-source
+        name: Require the reviewed source commit
+        run: test "$(git rev-parse HEAD)" = "$REVISION"
+      - &setup-mobile-java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - &setup-mobile-android
+        uses: android-actions/setup-android@v3
+        with:
+          # setup-android v3 needs the single macOS archive last shipped with tools 21.
+          cmdline-tools-version: '15641748'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build once and retain only versioned files
+        run: |
+          bundle="$RUNNER_TEMP/candidate"
+          python3 scripts/mobile-wallet/stage.py --revision "$REVISION" --version "$VERSION" --output "$bundle"
+          cp LICENSE NOTICE.md THIRD-PARTY-NOTICE.md "$bundle/"
+          cp -R build-logic/src/main/resources/license-texts "$bundle/LICENSES"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-maven
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          compression-level: 0
+
+  mobile-apple:
+    needs: approve-candidate
+    runs-on: xcode-27
+    timeout-minutes: 210
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - *checkout-mobile-source
+      - *verify-mobile-source
+      - *setup-mobile-java
+      - *setup-mobile-android
+      - name: Generate the distribution commit, binary and API sites and qualify the Swift consumer
+        run: |
+          bash scripts/mobile-wallet/prepare-apple.sh "$VERSION" "$REVISION" \
+            "$RUNNER_TEMP/apple" walt-id/waltid-wallet-sdk-ios
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-apple
+          path: ${{ runner.temp }}/apple/
+          if-no-files-found: error
+          compression-level: 0
+
+  mobile-consumers:
+    needs: mobile-build
+    uses: ./.github/workflows/mobile-maven-consumers.yml
+    with:
+      version: ${{ inputs.version }}
+      revision: ${{ inputs.revision }}
+
+  mobile-preflight:
+    needs: [mobile-build, mobile-consumers, mobile-apple]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-apple
+          path: candidate/apple
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-candidate'
+          path: candidate/evidence
+      - *setup-mobile-java
+      - name: Record public stable and dynamic selections for approval
+        run: |
+          ./gradlew -p scripts/mobile-wallet/qualification --refresh-dependencies checkMavenSelection \
+            -Preport="$PWD/candidate/evidence/maven-selection.txt"
+      - name: Verify the packages and retain the original indexes and approval record
+        run: |
+          python3 scripts/mobile-wallet/maven.py preflight candidate --version "$VERSION" --revision "$REVISION"
+          python3 scripts/mobile-wallet/candidate.py seal
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-record
+          path: |
+            candidate/candidate.json
+            candidate/release-indexes.json
+            candidate/evidence/
+          if-no-files-found: error
+
+  mobile-publish:
+    needs: dispatch
+    if: inputs.operation == 'publish'
+    runs-on: ubuntu-24.04
+    environment: mobile-wallet-release
+    timeout-minutes: 240
+    concurrency:
+      group: release-pipeline
+      queue: max
+    outputs:
+      version: ${{ steps.verified.outputs.version }}
+      revision: ${{ steps.verified.outputs.revision }}
+      swift_commit: ${{ steps.verified.outputs.swift_commit }}
+      package_digest: ${{ steps.verified.outputs.package_digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-apple
+          path: candidate/apple
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-record
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Verify the approved preparation run and all retained files
+        id: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" |
+            python3 scripts/mobile-wallet/candidate.py verify
+      - *setup-mobile-java
+      - name: Compare public Maven selections before writing
+        env:
+          PHASE: before
+        run: &compare-maven-selection |
+          ./gradlew -p scripts/mobile-wallet/qualification --refresh-dependencies checkMavenSelection \
+            -Preport="$RUNNER_TEMP/selection-$PHASE.txt"
+          diff -u candidate/evidence/maven-selection.txt "$RUNNER_TEMP/selection-$PHASE.txt"
+      - name: Check both destinations before writing
+        env:
+          VERSION: ${{ steps.verified.outputs.version }}
+          REVISION: ${{ steps.verified.outputs.revision }}
+          MAVEN_ACCESS: ${{ secrets.MAVEN_USERNAME != '' && secrets.MAVEN_PASSWORD != '' }}
+        run: |
+          test "$MAVEN_ACCESS" = true
+          source=$(git ls-remote --refs origin "refs/tags/mobile-wallet/$VERSION")
+          source=${source%%[[:space:]]*}
+          [[ -z "$source" || "$source" == "$REVISION" ]]
+          python3 scripts/mobile-wallet/maven.py resume candidate --version "$VERSION" --revision "$REVISION"
+      - name: Request distribution access for WalletCore
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MOBILE_WALLET_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MOBILE_WALLET_APP_PRIVATE_KEY }}
+          owner: walt-id
+          repositories: waltid-wallet-sdk-ios
+          permission-contents: write
+      - uses: actions/checkout@v6
+        with:
+          repository: walt-id/waltid-wallet-sdk-ios
+          ref: main
+          fetch-depth: 0
+          path: distribution
+          token: ${{ steps.app.outputs.token }}
+      - name: Publish the approved distribution commit and immutable binary, references and record
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 scripts/mobile-wallet/swift_release.py binary
+      - name: Publish the reviewed Maven files
+        id: maven
+        env:
+          VERSION: ${{ steps.verified.outputs.version }}
+          REVISION: ${{ steps.verified.outputs.revision }}
+          DIGEST: ${{ steps.verified.outputs.maven_digest }}
+          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+        run: python3 scripts/mobile-wallet/maven.py publish candidate --version "$VERSION" --revision "$REVISION" --approve "$DIGEST"
+      - name: Verify public files and indexes without credentials
+        env:
+          VERSION: ${{ steps.verified.outputs.version }}
+          REVISION: ${{ steps.verified.outputs.revision }}
+        run: python3 scripts/mobile-wallet/maven.py check candidate --version "$VERSION" --revision "$REVISION"
+      - name: Compare public Maven selections after publication
+        # A failed upload or readback may already have changed the public index.
+        if: "!cancelled() && (steps.maven.outcome == 'success' || steps.maven.outcome == 'failure')"
+        env:
+          PHASE: after
+        run: *compare-maven-selection
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.verified.outcome == 'success'
+        with:
+          name: maven-selections-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/selection-*.txt
+          if-no-files-found: warn
+
+  mobile-public-install:
+    needs: mobile-publish
+    uses: ./.github/workflows/mobile-maven-consumers.yml
+    with:
+      version: ${{ needs.mobile-publish.outputs.version }}
+      revision: ${{ needs.mobile-publish.outputs.revision }}
+      candidate_run: ${{ inputs.candidate_run }}
+
+  swift-public-install:
+    needs: mobile-publish
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      PACKAGE_DIGEST: ${{ needs.mobile-publish.outputs.package_digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.mobile-publish.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: walt-id/waltid-wallet-sdk-ios
+          ref: ${{ needs.mobile-publish.outputs.swift_commit }}
+          path: distribution
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-apple
+          path: ${{ runner.temp }}/apple
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Install the public binary at the approved package commit
+        run: |
+          out="$RUNNER_TEMP/apple"
+          echo "$PACKAGE_DIGEST  $out/package.json" | shasum -a 256 -c -
+          bash scripts/mobile-wallet/qualification/swift.sh "$out" "$PWD/distribution" walt-id/waltid-wallet-sdk-ios public
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swift-public-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apple/public-*.json
+          if-no-files-found: error
+
+  swift-tag:
+    needs: [mobile-public-install, swift-public-install]
+    runs-on: ubuntu-24.04
+    environment: mobile-wallet-release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-record
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Request distribution access for the version tag
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MOBILE_WALLET_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MOBILE_WALLET_APP_PRIVATE_KEY }}
+          owner: walt-id
+          repositories: waltid-wallet-sdk-ios
+          permission-contents: write
+      - name: Tag only the verified SwiftPM commit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 scripts/mobile-wallet/swift_release.py swift-tag
+
+  swift-resolve:
+    needs: [swift-tag, mobile-publish]
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      VERSION: ${{ needs.mobile-publish.outputs.version }}
+      COMMIT: ${{ needs.mobile-publish.outputs.swift_commit }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Resolve the exact SwiftPM version in a fresh external package
+        run: bash scripts/mobile-wallet/qualification/resolve.sh "$VERSION" "$COMMIT"
+
+  source-tag:
+    needs: swift-resolve
+    runs-on: ubuntu-24.04
+    environment: mobile-wallet-release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-record
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Preserve the approved Identity revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/mobile-wallet/swift_release.py source-tag

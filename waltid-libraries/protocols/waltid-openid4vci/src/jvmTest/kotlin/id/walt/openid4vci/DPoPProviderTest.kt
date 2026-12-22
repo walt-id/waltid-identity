@@ -1,5 +1,7 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
@@ -227,7 +229,7 @@ class DPoPProviderTest {
         assertNull(accessIssuer.lastClaims[JwtPayloadClaims.CONFIRMATION])
 
         required = true
-        val preAuthorizedCode = config.preAuthorizedCodeIssuer.issue(
+        val preAuthorizedCode = provider.requirePreAuthorizedCodeIssuer().issue(
             PreAuthorizedCodeIssueRequest(scopes = setOf("credential"), session = DefaultSession(subject = "wallet")),
         ).code
         val grants = listOf(
@@ -264,10 +266,10 @@ class DPoPProviderTest {
         val provider = buildOAuth2Provider(config)
         val session = DefaultSession(subject = "wallet")
         val now = Clock.System.now()
-        config.authorizationCodeRepository.save(DefaultAuthorizationCodeRecord(
+        config.authorizationCodeRepository.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
             code = "legacy", clientId = CLIENT_ID, redirectUri = REDIRECT_URI, grantedScopes = emptySet(),
             grantedAudience = emptySet(), session = session, issuedAt = now, expiresAt = now + 1.minutes, pkceBinding = PkceBinding.NotUsed,
-        ))
+        )))
         val response = provider.exchange(authorizationCodeForm("legacy"))
         assertTokenError(OAuthErrorCodes.INVALID_GRANT, response)
         assertEquals(JsonPrimitive("Restart authorization for this code"), response.payload["error_description"])
@@ -449,7 +451,7 @@ class DPoPProviderTest {
         val walletKey = JWKKey.generate(KeyType.secp256r1)
 
         suspend fun newGrant(): Map<String, List<String>> {
-            val code = config.preAuthorizedCodeIssuer.issue(
+            val code = provider.requirePreAuthorizedCodeIssuer().issue(
                 PreAuthorizedCodeIssueRequest(
                     scopes = setOf("credential"),
                     audience = setOf(ISSUER),
@@ -481,10 +483,11 @@ class DPoPProviderTest {
         val config = createTestConfig(dpopProofVerifier = DPoPProofVerifier {
             throw IllegalStateException("test DPoP diagnostic")
         })
-        val code = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+        val provider = buildOAuth2Provider(config)
+        val code = provider.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
             scopes = setOf("credential"), audience = setOf(ISSUER), session = DefaultSession(subject = "subject"),
         )).code
-        val result = buildOAuth2Provider(config).createAccessTokenRequest(
+        val result = provider.createAccessTokenRequest(
             parameters = mapOf("grant_type" to listOf(GrantType.PreAuthorizedCode.value), "pre-authorized_code" to listOf(code)),
             headers = mapOf(DPoPConstants.HEADER_NAME to listOf("proof")), tokenEndpointUri = TOKEN_ENDPOINT_URI,
         )

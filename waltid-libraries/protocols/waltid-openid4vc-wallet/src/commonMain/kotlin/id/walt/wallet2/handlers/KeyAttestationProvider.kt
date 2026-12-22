@@ -20,14 +20,23 @@ interface KeyAttestationProvider {
     /** Public verification capability for the JWT returned by [attest]. Issuer trust is independent. */
     val verificationKey: Key
 
-    /** The provider must only assert properties it can substantiate for [request.proofKey]. */
+    /** The provider must only assert properties it can substantiate for `request.proofKey`. */
     suspend fun attest(request: KeyAttestationRequest): String
 }
 
+/**
+ * Inputs for one signed key attestation. A nonce retry or signing retry can request new evidence.
+ *
+ * @constructor Describe the public proof key and the issuer requirements the provider must satisfy.
+ */
 data class KeyAttestationRequest(
+    /** Exact credential issuer identifier, including any tenant path. */
     val credentialIssuer: String,
+    /** Public JWK to attest. Verify control and requested properties independently. */
     val proofKey: EncodedKey.Jwk,
+    /** Fresh issuer challenge for this proof, when required. */
     val nonce: String?,
+    /** Issuer constraints. Reject requests for assurances the provider cannot establish. */
     val requirements: KeyAttestationsRequired,
     /** Wallet OAuth client id. The provider stores it as the unit subject, not the issuer URL. */
     val clientId: String? = null,
