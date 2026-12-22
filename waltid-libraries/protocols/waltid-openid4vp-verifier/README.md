@@ -294,6 +294,15 @@ When `core_flow.verifier_info` includes a `registration_cert`, session creation 
 DCQL query against its registered credential permissions before signing or storing the request.
 Both OSS and Enterprise use this check. No registration certificate means no additional check.
 
+Use this item in `core_flow.verifier_info`:
+
+```json
+{"format": "registration_cert", "data": "{registrationJwtBase64url}"}
+```
+
+A generic `jwt` item does not enable this permission check. ETSI TS 119 472-2 RO-14 excludes
+`credential_ids` from the registration item; scoped certificates below are general OpenID4VP behavior.
+
 The certificate can be a compact `rc-wrp+jwt` or its Base64url encoding. Its structure and
 signature must be valid. Every requested credential type and claim alternative must be
 registered, including optional alternatives. `credential_ids` scopes each certificate to
@@ -302,6 +311,14 @@ uses the equivalent mdoc query for the same check.
 
 A rejected request returns HTTP 400 with the service's JSON error fields, including
 `id: "RegistrationPreflightException"`, `code: "400"`, `message` and `errorId`.
-No verification session is stored. The pre-check is an operator configuration check;
+No verification session is stored. For example:
+
+```json
+{"id": "RegistrationPreflightException", "code": "400", "message": "Credential query exceeds the registration certificate's permissions", "errorId": "{errorId}"}
+```
+
+Enterprise checks the request after service defaults are merged. Reusing an existing open session ID
+returns its original session without replacing its query; use a fresh ID for a different request.
+The pre-check is an operator configuration check;
 the wallet still authenticates the verifier and validates registrar trust, identity,
 validity and status before disclosure.
