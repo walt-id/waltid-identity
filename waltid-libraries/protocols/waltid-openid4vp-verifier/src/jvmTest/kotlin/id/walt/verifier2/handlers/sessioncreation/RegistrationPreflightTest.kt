@@ -1,6 +1,10 @@
 package id.walt.verifier2.handlers.sessioncreation
 
 import id.walt.crypto2.jose.JwsAlgorithm
+import id.walt.crypto2.jose.InvalidJwsSignatureException
+import id.walt.iso18013.annexc.protocol.AnnexCRequestResponse
+import id.walt.mdoc.objects.deviceretrieval.DeviceRequest
+import id.walt.registration.RegistrationCertificate
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialQuery
@@ -20,6 +24,7 @@ import id.walt.verifier2.data.Verification2Session.VerificationSessionRedirects
 import io.ktor.http.Url
 import id.walt.verifier2.data.VerificationSessionSetup
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -103,8 +108,10 @@ class RegistrationPreflightTest {
         val token = registrationToken(registeredAgeQuery)
         val parts = token.split('.')
         val signature = parts[2].decodeFromBase64Url().also { it[0] = (it[0].toInt() xor 1).toByte() }
-        val invalidSignature = "${parts[0]}.${parts[1]}.${Base64.UrlSafe.encode(signature)}"
-        assertFailsWith<RegistrationPreflightException> { create(setup(invalidSignature)) }
+        val invalidSignature = "${parts[0]}.${parts[1]}.${Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(signature)}"
+        RegistrationCertificate.parse(invalidSignature)
+        val rejected = assertFailsWith<RegistrationPreflightException> { create(setup(invalidSignature)) }
+        assertEquals(InvalidJwsSignatureException::class, rejected.cause!!::class)
         assertFailsWith<RegistrationPreflightException> { create(setup(token, null)) }
         // Existing sessions without a registration certificate are unchanged.
         assertNotNull(create(setup(null)))
@@ -115,7 +122,7 @@ class RegistrationPreflightTest {
     @Test
     fun `requestedElements checks preserve internal document type identifiers`() = runTest {
         val mdl = CredentialQuery("mdl", CredentialFormat.MSO_MDOC, meta = MsoMdocMeta("org.iso.18013.5.1.mDL"),
-            claims = listOf(ClaimsQuery(pathStrings = listOf("org.iso.18013.5.1", "age_over_18"))))
+            claims = listOf(ClaimsQuery(pathStrings = listOf("org.iso.18013.5.1", "age_over_18")).copy(intentToRetain = false)))
         val token = registrationToken(mdl)
         val setup = DcApiAnnexCFlowSetup(
             coreFlow = GeneralFlowConfig(requestedElements = mapOf("org.iso.18013.5.1.mDL" to mapOf("org.iso.18013.5.1" to listOf("age_over_18"))),
@@ -123,6 +130,17 @@ class RegistrationPreflightTest {
             expectedOrigins = listOf("https://operator.example"),
         )
         setup.requireRegisteredRequest()
+        for (signed in listOf(false, true)) {
+            val signing = DcApiAnnexCFlowSetup.SIGNED_MDL_EXAMPLE.core
+            val session = VerificationSessionCreator.createVerificationSession(
+                setup.copy(coreFlow = setup.coreFlow.copy(signedRequest = signed)),
+                clientId = if (signed) signing.clientId else null, urlPrefix = null, urlHost = setup.origin,
+                key = if (signed) signing.key!!.key else null, x5c = if (signed) signing.x5c else null,
+            )
+            val response = Json.decodeFromJsonElement(AnnexCRequestResponse.serializer(), session.data!!)
+            val deviceRequest = DeviceRequest.decodeFromBase64Url(response.data.deviceRequest)
+            assertEquals(false, deviceRequest.docRequests.single().itemsRequest.value.namespaces.getValue("org.iso.18013.5.1").entries.single { it.key == "age_over_18" }.value)
+        }
         assertFailsWith<RegistrationPreflightException> {
             setup.copy(coreFlow = setup.coreFlow.copy(requestedElements = mapOf("other" to mapOf("org.iso.18013.5.1" to listOf("age_over_18"))))).requireRegisteredRequest()
         }
