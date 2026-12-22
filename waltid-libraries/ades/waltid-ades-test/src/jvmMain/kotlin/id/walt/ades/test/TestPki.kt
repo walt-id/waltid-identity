@@ -3,6 +3,7 @@ package id.walt.ades.test
 import id.walt.ades.crypto.AdesSigningCredentials
 import id.walt.ades.transport.AdesTransport
 import id.walt.ades.transport.AdesTransportException
+import id.walt.ades.validation.ValidationData
 import id.walt.ades.x509.X509Certificate as AdesCertificate
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.EcCurve
@@ -27,6 +28,8 @@ import kotlin.time.Instant
 import kotlin.time.toJavaInstant
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.DERNull
+import org.bouncycastle.asn1.cms.CMSObjectIdentifiers
+import org.bouncycastle.asn1.ocsp.OCSPResponse
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.AccessDescription
@@ -47,6 +50,7 @@ import org.bouncycastle.asn1.x509.KeyPurposeId
 import org.bouncycastle.asn1.x509.KeyUsage as BcKeyUsage
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.cert.X509CertificateHolder
+import org.bouncycastle.cert.X509CRLHolder
 import org.bouncycastle.cert.X509v2CRLBuilder
 import org.bouncycastle.cert.X509v3CertificateBuilder
 import org.bouncycastle.cert.jcajce.JcaCertStore
@@ -64,6 +68,7 @@ import org.bouncycastle.tsp.TSPAlgorithms
 import org.bouncycastle.tsp.TimeStampRequest
 import org.bouncycastle.tsp.TimeStampResponseGenerator
 import org.bouncycastle.tsp.TimeStampTokenGenerator
+import org.bouncycastle.util.CollectionStore
 
 /** One issued certificate with its key pair. */
 class TestEntity(val name: String, val keyPair: KeyPair, val holder: X509CertificateHolder) {
@@ -112,6 +117,9 @@ class TestPki(
     fun revoke(entity: TestEntity, at: Instant) {
         revoked[entity.holder.serialNumber] = at
     }
+
+    /** Validation records carried inside the CMS time-stamp token. */
+    var timestampValidationData = ValidationData()
 
     val requests = mutableListOf<String>()
 
@@ -236,6 +244,9 @@ class TestPki(
             .generateCertificate(authority.der.inputStream()) as X509Certificate)
         val gen = TimeStampTokenGenerator(signerInfo, JcaDigestCalculatorProviderBuilder().build().get(AlgorithmIdentifier(NISTObjectIdentifiers.id_sha256)), ASN1ObjectIdentifier("1.2.3.4.1"))
         gen.addCertificates(JcaCertStore(listOf(CertificateFactory.getInstance("X.509").generateCertificate(authority.der.inputStream()))))
+        gen.addCRLs(CollectionStore(timestampValidationData.crls.map { X509CRLHolder(it.encoded) }))
+        gen.addOtherRevocationInfo(CMSObjectIdentifiers.id_ri_ocsp_response,
+            CollectionStore(timestampValidationData.ocsps.map { OCSPResponse.getInstance(it.encoded) }))
         // Preserve subsecond times so ordering tests do not depend on the current fraction of a second.
         gen.setResolution(TimeStampTokenGenerator.R_MICROSECONDS)
         tsaAccuracySeconds?.let(gen::setAccuracySeconds)
