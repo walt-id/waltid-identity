@@ -278,7 +278,9 @@ The explicit W3C policies accept `credentialStatus` as an object or a nonempty a
 64 entries. Use `w3c` for one purpose or `w3c-list` for one or more Bitstring Status List purposes.
 When the claim is present, every requested purpose must appear. A single rule applies to every
 entry with that purpose. If you supply several rules for the same purpose, provide one per
-matching entry in declaration order. Every match must pass its configured type and value checks.
+matching entry in declaration order. Custom purpose identifiers are case-sensitive. Every match
+must pass its configured type and value checks. Bitstring Status List entries can include a
+`statusReference` URL or an array of URLs. The verifier does not fetch these informational links.
 
 **Example (W3C StatusList2021):**
 ```json

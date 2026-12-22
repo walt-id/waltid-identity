@@ -46,6 +46,8 @@ object StatusPolicyImplementation {
     private val limits = CredentialStatusLimits()
     private val credentialFetcher = CredentialFetcher(httpClient, Clock.System::now, limits)
 
+    private val statusList2021Purposes = setOf("revocation", "suspension")
+    private val bitstringPurposes = statusList2021Purposes + setOf("refresh", "message")
     private val w3cEntryExtractor = W3CEntryExtractor()
 
     private val mdocEntryExtractor = MDocEntryExtractor()
@@ -181,12 +183,26 @@ object StatusPolicyImplementation {
         require(entries.size <= limit) { "Too many status references in one credential" }
         return entries.map { entry ->
             require(entry is JsonObject) { "Each credentialStatus entry must be an object" }
-            w3cEntryContentParser.parse(entry)
+            w3cEntryContentParser.parse(entry.forStatusCheck())
         }
     }
 
+    private fun JsonObject.forStatusCheck(): JsonObject {
+        val references = this["statusReference"] as? JsonArray ?: return this
+        if (this["type"] != JsonPrimitive(Values.BITSTRING_STATUS_LIST_ENTRY)) return this
+        require(references.isNotEmpty() && references.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }) {
+            "statusReference must contain URL strings"
+        }
+        // Informational links are never fetched. Keep the released scalar W3CEntry model.
+        return JsonObject(this - "statusReference")
+    }
+
+    // Published configurations use names like "Revocation". Custom identifiers must match exactly.
+    private fun purposeKey(purpose: String): String =
+        purpose.lowercase().takeIf { it in bitstringPurposes } ?: purpose
+
     private fun List<W3CEntry>.forPurpose(purpose: String): List<W3CEntry> =
-        filter { it.purpose.equals(purpose, ignoreCase = true) }.also {
+        filter { purposeKey(it.purpose) == purpose }.also {
             require(it.isNotEmpty()) { "No credentialStatus entry for purpose $purpose" }
         }
 
@@ -194,7 +210,7 @@ object StatusPolicyImplementation {
         entries: List<W3CEntry>,
         attributes: List<W3CStatusPolicyAttribute>,
     ): List<Pair<W3CEntry, W3CStatusPolicyAttribute>> =
-        attributes.groupBy { it.purpose.lowercase() }.flatMap { (purpose, rules) ->
+        attributes.groupBy { purposeKey(it.purpose) }.flatMap { (purpose, rules) ->
             val matches = entries.forPurpose(purpose)
             // Repeated rules for one purpose previously paired with entries in declaration order.
             require(rules.size == 1 || rules.size == matches.size) {
@@ -261,10 +277,7 @@ object StatusPolicyImplementation {
         }
         for (parsed in entries.orEmpty()) {
             val type = parsed.detectedListType()
-            val purposes = when (type) {
-                Values.BITSTRING_STATUS_LIST -> setOf("revocation", "suspension", "refresh", "message")
-                else -> setOf("revocation", "suspension")
-            }
+            val purposes = if (type == Values.BITSTRING_STATUS_LIST) bitstringPurposes else statusList2021Purposes
             require(parsed.purpose in purposes) {
                 "Unsupported credential status purpose: ${parsed.purpose}"
             }

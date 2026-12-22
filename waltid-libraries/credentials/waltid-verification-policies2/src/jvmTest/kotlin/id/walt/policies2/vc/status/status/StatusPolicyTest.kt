@@ -31,14 +31,17 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import java.util.stream.Stream
 import kotlin.test.assertEquals
@@ -176,6 +179,78 @@ class StatusPolicyTest {
         val unsupported = JsonObject(clear.jsonObject + ("type" to JsonPrimitive("UnknownEntry")))
         val failure = policy.verify(credential(JsonArray(listOf(clear, unsupported))))
         assertTrue(failure.exceptionOrNull()?.message.orEmpty().contains("Unsupported credential status type"))
+    }
+
+    @ParameterizedTest
+    @CsvSource("0, 1, true", "1, 0, false")
+    fun `custom purposes keep their own values in either entry order`(
+        upperIndex: String, lowerIndex: String, valid: Boolean,
+    ) = runTest {
+        val upper = "https://issuer.example/Code"
+        val lower = "https://issuer.example/code"
+        val rules = listOf(revocation.copy(purpose = upper, value = 1u), revocation.copy(purpose = lower))
+        val policy = StatusPolicy(W3CStatusPolicyListArguments(rules))
+        StatusListTestServer("application/vc+jwt").use { endpoint ->
+            val issuer = StatusTestIssuer.create(endpoint.uri)
+            endpoint.body = issuer.w3cList(value = 1u, purposes = listOf(upper, lower)).encodeToByteArray()
+            // The signed list sets index 0 to one and leaves index 1 clear.
+            val indices = mapOf(upper to upperIndex, lower to lowerIndex)
+            for ((first, second) in listOf(lower to upper, upper to lower)) {
+                val other = buildJsonObject {
+                    put("type", "BitstringStatusListEntry")
+                    put("statusPurpose", second)
+                    put("statusListIndex", indices.getValue(second))
+                    put("statusListCredential", endpoint.uri)
+                }
+                val vc = issuer.w3cCredential(
+                    purpose = first, index = JsonPrimitive(indices.getValue(first)), extraEntries = listOf(other),
+                )
+                val result = policy.verify(vc)
+                if (valid) result.getOrThrow()
+                else assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Status validation failed"))
+            }
+        }
+    }
+
+    @Test
+    fun `a single custom rule requires the exact purpose while built-in names accept published spelling`() = runTest {
+        val clear = holder("unrevoked").getValue("credentialStatus")
+        StatusPolicy(revocation.copy(purpose = "Revocation")).verify(credential(clear)).getOrThrow()
+        StatusListTestServer("application/vc+jwt").use { endpoint ->
+            val issuer = StatusTestIssuer.create(endpoint.uri)
+            val lower = "https://issuer.example/code"
+            endpoint.body = issuer.w3cList(purpose = lower).encodeToByteArray()
+            val rule = revocation.copy(purpose = "https://issuer.example/Code")
+            val result = StatusPolicy(rule).verify(issuer.w3cCredential(purpose = lower))
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("No credentialStatus entry"))
+            assertEquals(0, endpoint.requests.get())
+        }
+    }
+
+    @Test
+    fun `status reference URLs are informational for selected and sibling entries`() = runTest {
+        StatusListTestServer("application/vc+jwt").use { endpoint ->
+            val issuer = StatusTestIssuer.create(endpoint.uri)
+            endpoint.body = issuer.w3cList(purposes = listOf("revocation", "message")).encodeToByteArray()
+            val urls = JsonArray(listOf(JsonPrimitive("https://example.org/a"), JsonPrimitive("https://example.org/b")))
+            val policy = StatusPolicy(revocation.copy(purpose = "message"))
+            for (reference in listOf(urls.first(), urls)) {
+                val message = buildJsonObject {
+                    put("type", "BitstringStatusListEntry")
+                    put("statusPurpose", "message")
+                    put("statusListIndex", "1")
+                    put("statusListCredential", endpoint.uri)
+                    put("statusReference", reference)
+                }
+                val vc = issuer.w3cCredential(extraEntries = listOf(message))
+                RevocationPolicy().verify(vc).getOrThrow()
+                policy.verify(vc).getOrThrow()
+            }
+            assertEquals(4, endpoint.requests.get())
+            val malformed = issuer.w3cCredential(reference = JsonArray(listOf(urls.first(), JsonNull)))
+            assertTrue(RevocationPolicy().verify(malformed).isFailure)
+            assertEquals(4, endpoint.requests.get())
+        }
     }
 
     @Test
