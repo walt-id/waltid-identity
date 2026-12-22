@@ -4,8 +4,14 @@ import id.walt.openid4vp.clientidprefix.ClientIdError
 import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome.LocalRejection
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.wallet2.handlers.PresentCredentialRequest
+import id.waltid.openid4vp.wallet.ConflictingPresentationDestinationsException
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.InvalidTransactionDataException
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.MissingNonceException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.InvalidRequestObjectTypeException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.RequestObjectClientIdMismatchException
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.ResponseDestinationMismatchException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.SignedAuthorizationRequestValidationException
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver.UnsignedAuthorizationRequestNotAllowedException
 import io.ktor.client.HttpClient
@@ -30,7 +36,9 @@ internal fun presentationUrl(query: String) = "openid4vp://authorize?$query"
 
 internal sealed interface HttpWalletOutcome {
     enum class LocalRejection : HttpWalletOutcome {
-        INVALID_SIGNATURE, UNSUPPORTED_PREFIX, UNSIGNED_NOT_ALLOWED, REDIRECT_HOST_MISMATCH, OTHER
+        INVALID_SIGNATURE, INVALID_TYPE, MISSING_TYPE, CLIENT_ID_MISMATCH, UNSUPPORTED_PREFIX, UNSIGNED_NOT_ALLOWED,
+        MISSING_NONCE, INVALID_TRANSACTION_DATA, CONFLICTING_DESTINATIONS, DESTINATION_MISMATCH,
+        REDIRECT_HOST_MISMATCH, OTHER
     }
     class Transmission(val result: WalletPresentResult) : HttpWalletOutcome
 }
@@ -54,6 +62,13 @@ class VpWalletHttpObserver(private val adapterPort: Int = ConformanceConfig.WALL
             // Only explicit request validation failures qualify. A missing trust source, bad input
             // to the HTTP API, generic IllegalArgumentException or storage error says nothing here.
             outcome = when (cause) {
+                is MissingNonceException -> LocalRejection.MISSING_NONCE
+                is InvalidTransactionDataException -> LocalRejection.INVALID_TRANSACTION_DATA
+                is ConflictingPresentationDestinationsException -> LocalRejection.CONFLICTING_DESTINATIONS
+                is ResponseDestinationMismatchException -> LocalRejection.DESTINATION_MISMATCH
+                is InvalidRequestObjectTypeException ->
+                    if (cause.missing) LocalRejection.MISSING_TYPE else LocalRejection.INVALID_TYPE
+                is RequestObjectClientIdMismatchException -> LocalRejection.CLIENT_ID_MISMATCH
                 is UnsafePresentationErrorResponseException -> LocalRejection.OTHER
                 is UnsignedAuthorizationRequestNotAllowedException -> LocalRejection.UNSIGNED_NOT_ALLOWED
                 is SignedAuthorizationRequestValidationException -> when (cause.clientIdError) {

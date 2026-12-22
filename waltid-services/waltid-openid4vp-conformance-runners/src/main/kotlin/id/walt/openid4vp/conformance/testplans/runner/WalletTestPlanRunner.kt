@@ -5,6 +5,7 @@ import id.walt.openid4vp.conformance.adapter.DcApiWalletOutcome
 import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome
 import id.walt.openid4vp.conformance.adapter.HttpWalletOutcome.LocalRejection
 import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
+import id.walt.openid4vp.conformance.adapter.WalletHolderInteraction
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.FullPlanAttempts
 import id.walt.openid4vp.conformance.testplans.consoleId
@@ -41,6 +42,7 @@ import io.ktor.http.Url
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
 import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.UnsupportedDcApiProtocolException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
@@ -68,6 +70,7 @@ class WalletTestPlanRunner(
     private val conformance: ConformanceInterface = ConformanceInterface(conformanceHost, conformancePort),
     private val reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
     private val httpWallet: VpWalletHttpObserver = VpWalletHttpObserver(),
+    private val holder: WalletHolderInteraction? = null,
 ) {
 
     /**
@@ -252,6 +255,19 @@ class WalletTestPlanRunner(
         var localRejection = false
         var dcApiResponse: DcApiCredentialResponse? = null
 
+        suspend fun blocked(id: String, reason: String): TestPlanResult {
+            val suite = cancelAndObserve(id, testPlanId, moduleId)
+            return TestPlanResult(
+                testName = "${testPlan.producerId}/$moduleId",
+                conformanceTestId = id,
+                conformanceStatus = suite?.status,
+                conformanceResult = suite?.result,
+                walletStatus = observedWalletStatus,
+                expectedWalletStatus = expectedWalletStatus(moduleId),
+                blockerReason = reason,
+            )
+        }
+
         try {
             // Create test instance for this module (same API as verifier tests)
             val createTestUrl = conformance.buildCreateTestUrl(testPlanId, module.testModule, module.variant)
@@ -275,24 +291,18 @@ class WalletTestPlanRunner(
                 )
                 dcApiResponse = when (outcome) {
                     is DcApiWalletOutcome.Fulfilled -> outcome.response
-                    DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.UnresolvedPreview -> {
+                    DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.HolderInteractionRequired,
+                    DcApiWalletOutcome.UnresolvedPreview -> {
                         if (outcome == DcApiWalletOutcome.LocalAbort) {
                             observedWalletStatus = "ABORTED"
                             attempts?.observedWallet(observedWalletStatus)
                             walletBlocker = "Wallet2 aborted locally. A real platform interaction and rejection evidence are required"
+                        } else if (outcome == DcApiWalletOutcome.HolderInteractionRequired) {
+                            walletBlocker = "Wallet2 DC API requires holder interaction before replying"
                         } else {
                             walletBlocker = "Wallet2 DC API preview returned no typed decision or platform response"
                         }
-                        val suite = cancelAndObserve(testId, testPlanId, moduleId)
-                        return TestPlanResult(
-                            testName = "${testPlan.producerId}/$moduleId",
-                            conformanceTestId = testId,
-                            conformanceStatus = suite?.status,
-                            conformanceResult = suite?.result,
-                            walletStatus = observedWalletStatus,
-                            expectedWalletStatus = expectedWalletStatus(moduleId),
-                            blockerReason = walletBlocker,
-                        )
+                        return blocked(testId, walletBlocker)
                     }
                 }
                 observedWalletStatus = "DELIVERED"
@@ -308,7 +318,17 @@ class WalletTestPlanRunner(
                 println("   Delivering authorization request to the wallet")
 
                 attempts?.dispatch()
-                val outcome = httpWallet.deliver(conformanceHttp, requestUrl)
+                val review = holder?.takeIf {
+                    testPlan.isHAIP && testPlan.axisValues["response_mode"] == "direct_post.jwt" && it.handlesHttp(moduleId)
+                }
+                val outcome = if (review != null) {
+                    check(createTestResponse.name == moduleId)
+                    requireSuiteOrigin(createTestResponse.url)
+                    val base = Url(createTestResponse.url)
+                    check(base.encodedQuery.isEmpty() && base.fragment.isEmpty())
+                    review.reviewHttp(createTestResponse, target.encodedQuery)
+                        ?: return blocked(testId, "No holder-authorized Wallet2 refusal was sent")
+                } else httpWallet.deliver(conformanceHttp, requestUrl)
                 val transmission = (outcome as? HttpWalletOutcome.Transmission)?.result
                 localRejection = outcome is LocalRejection
                 observedWalletStatus = when {
@@ -469,16 +489,40 @@ class WalletTestPlanRunner(
         require(data.isNotEmpty()) { "Empty DC API request" }
         when (requestMethod) {
             "request_uri_signed" -> require((data["request"] as? JsonPrimitive)?.let { it.isString && it.content.isNotBlank() } == true)
+            "request_uri_multisigned" -> require(data["request"] is JsonObject)
             "request_uri_unsigned" -> require("request" !in data)
         }
-        val outcome = present(protocol, data, origin)
+        val haipDcApi = testPlan.isHAIP && testPlan.axisValues["response_mode"] == "dc_api.jwt"
+        var typeError: DcApiRequestObjectTypeException? = null
+        val preview = try {
+            present(protocol, data, origin)
+        } catch (e: DcApiRequestObjectTypeException) {
+            val defect = if (e.missing) "missing" else "invalid"
+            if (!haipDcApi || data.keys != setOf("request") ||
+                created.name != "oid4vp-1final-wallet-negative-test-$defect-request-object-typ" ||
+                e.protocol.value != protocol || e.origin != origin
+            ) return DcApiWalletOutcome.UnresolvedPreview
+            typeError = e
+            DcApiWalletOutcome.HolderInteractionRequired
+        }
+        val outcome = if (holder != null && haipDcApi && preview == DcApiWalletOutcome.HolderInteractionRequired) {
+            val decision = if (typeError != null) {
+                holder.reviewRequestType(created.id, typeError)
+            } else {
+                holder.reviewDcApi(created, preview, protocol, data, origin)
+            }
+            if (decision is DcApiWalletOutcome.Fulfilled && !stillWaitingFor(created, interaction)) {
+                return DcApiWalletOutcome.UnresolvedPreview
+            }
+            decision
+        } else preview
         val response = when (outcome) {
-            DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.UnresolvedPreview -> return outcome
+            DcApiWalletOutcome.LocalAbort, DcApiWalletOutcome.HolderInteractionRequired,
+            DcApiWalletOutcome.UnresolvedPreview -> return outcome
             is DcApiWalletOutcome.Fulfilled -> outcome.response
         }
         check(response.protocol == protocol) { "DC API response protocol does not match the request" }
-        // Wallet2 returns a single error code or a compact encrypted response. Never construct an
-        // error from a failed preview, failed selection, or exception at the simulated boundary.
+        // Only relay the SDK's error-only or encrypted response through the original platform interaction.
         when (response.data.keys.singleOrNull()) {
             "error" -> check(OID4VPErrorCode.entries.any { response.data["error"] == JsonPrimitive(it.code) })
             "response" -> {
@@ -494,6 +538,18 @@ class WalletTestPlanRunner(
         }
         check(posted.status.value in 200..299) { "DC API response submission failed: ${posted.status}" }
         return outcome
+    }
+
+    private suspend fun stillWaitingFor(
+        created: CreateTestResponse, interaction: TestRunResult.BrowserApiRequest,
+    ): Boolean {
+        val current = conformance.getTestRun(created.id)
+        if (current.id != created.id || current.name != created.name || current.error != null ||
+            current.getBrowserApiRequests().singleOrNull() != interaction
+        ) return false
+        val info = conformance.getTestRunInfo(created.id)
+        return info.id == created.id && info.testId == created.id && info.testName == created.name &&
+            info.status == "WAITING"
     }
 
     /**
@@ -639,14 +695,20 @@ internal fun WalletTestPlan.matchesHttpRejection(moduleId: String, local: LocalR
     if (local == null && !isHAIP) return true
     return when (moduleId) {
         "oid4vp-1final-wallet-negative-test-invalid-request-object-signature" -> local == LocalRejection.INVALID_SIGNATURE
+        "oid4vp-1final-wallet-negative-test-invalid-request-object-typ" -> local == LocalRejection.INVALID_TYPE
+        "oid4vp-1final-wallet-negative-test-missing-request-object-typ" -> local == LocalRejection.MISSING_TYPE
+        "oid4vp-1final-wallet-negative-test-mismatched-client-id" -> local == LocalRejection.CLIENT_ID_MISMATCH
         "oid4vp-1final-wallet-negative-test-invalid-client-id-prefix" ->
             local == if (requiresSignedRequest) LocalRejection.UNSUPPORTED_PREFIX else LocalRejection.UNSIGNED_NOT_ALLOWED
+        "oid4vp-1final-wallet-negative-test-missing-nonce" -> local == null || local == LocalRejection.MISSING_NONCE
+        "oid4vp-1final-wallet-negative-test-unknown-transaction-data-type" -> local == null || local == LocalRejection.INVALID_TRANSACTION_DATA
         // The suite copies response_uri into redirect_uri. X.509 SAN DNS checks that host
         // during authentication, before Wallet2 checks for two destinations.
         "oid4vp-1final-wallet-negative-test-redirect-uri-with-direct-post" ->
-            local == null ||
+            local == null || local == LocalRejection.CONFLICTING_DESTINATIONS ||
                 (local == LocalRejection.REDIRECT_HOST_MISMATCH && !isHAIP && requiresSignedRequest &&
                     axisValues["client_id_prefix"] == "x509_san_dns")
+        "oid4vp-1final-wallet-negative-test-response-uri-not-client-id" -> local == null || local == LocalRejection.DESTINATION_MISMATCH
         // A local failure cannot establish a disclosure decision or qualify an unknown module.
         else -> local == null
     }

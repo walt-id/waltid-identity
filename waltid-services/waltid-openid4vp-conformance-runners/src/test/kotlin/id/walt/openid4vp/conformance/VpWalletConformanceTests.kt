@@ -9,6 +9,8 @@ import id.walt.did.dids.DidService
 import id.walt.openid4vp.conformance.adapter.VpWalletConformanceAdapter
 import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
 import id.walt.openid4vp.conformance.adapter.DcApiWalletConformanceDriver
+import id.walt.openid4vp.conformance.adapter.HolderPrompt
+import id.walt.openid4vp.conformance.adapter.WalletHolderInteraction
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
@@ -187,11 +189,21 @@ class VpWalletConformanceTests {
             try {
                 adapter.start(adapterHttp)
                 val results = mutableListOf<TestPlanResult>()
-                val dcApiDriver = if (dcApi) DcApiWalletConformanceDriver(
-                    requireNotNull(OSSWallet2Service.resolver.resolveWallet(walletId)),
+                val prompt = HolderPrompt.fromEnvironment()
+                val fixture = if (dcApi || prompt != null) {
+                    requireNotNull(OSSWallet2Service.resolver.resolveWallet(walletId))
+                } else null
+                val trust by lazy {
                     ClientIdTrustConfiguration(x509TrustAnchors = InMemoryTrustStore(listOf(
                         X509CertificateUtil.parseCertificatePem(TestKeyMaterial.CREDENTIAL_ISSUER_CA_PEM),
-                    ))),
+                    )))
+                }
+                val holder = prompt?.let { WalletHolderInteraction(requireNotNull(fixture), trust, it) }
+                val dcApiDriver = if (dcApi) DcApiWalletConformanceDriver(
+                    requireNotNull(fixture), trust,
+                    // This isolated wallet holds only provisioned fixtures. Exercise SDK request errors
+                    // without returning holder-dependent decisions or simulating a browser rejection.
+                    reportFixtureRequestErrors = true,
                 ) else null
                 val plans = if (dcApi) Oid4vpWalletVariantPlan.dcApiHaip(
                     ConformanceConfig.WALLET_ADAPTER_URL, conformanceHost, conformancePort,
@@ -208,7 +220,7 @@ class VpWalletConformanceTests {
                     println("=".repeat(80))
                     val planResults = runCatching {
                         WalletTestPlanRunner(plan, adapterHttp, conformanceHost, conformancePort,
-                            dcApiPresent = dcApiDriver?.let { it::present }, httpWallet = httpWallet).test()
+                            dcApiPresent = dcApiDriver?.let { it::present }, httpWallet = httpWallet, holder = holder).test()
                     }.getOrElse { error ->
                         if (error is CancellationException) throw error
                         println("Plan ${plan.name} failed: ${error.safeConformanceFailure()}")

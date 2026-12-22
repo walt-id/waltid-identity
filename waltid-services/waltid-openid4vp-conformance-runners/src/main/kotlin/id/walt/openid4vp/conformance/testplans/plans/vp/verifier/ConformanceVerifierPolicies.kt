@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.verifier
 
 import id.walt.policies2.vc.VCPolicyList
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
@@ -16,7 +17,8 @@ internal enum class RevocationCheck(val module: String, private val requiredEvid
         session: Verification2Session,
         expectedSessionId: String,
         expectedQueryId: String?,
-    ): String {
+        decision: AuthenticatedStatusRejection? = null,
+    ): String? {
         if (session.id != expectedSessionId || session.status != Verification2Session.VerificationSessionStatus.FAILED) {
             return "Verifier did not report a rejection for this session"
         }
@@ -28,9 +30,14 @@ internal enum class RevocationCheck(val module: String, private val requiredEvid
             return "Verifier did not isolate a status policy rejection for the requested credential"
         }
 
-        // Verifier2 redacts the cause before storing the session. Even StatusVerificationError covers
-        // invalid signatures and claims. Only a typed decision from this evaluation could clear the gate.
-        return "Verifier rejected the credential under its status policy without evidence of $requiredEvidence"
+        // A redacted violation alone can also mean failed retrieval, authorization or signature checks.
+        if (decision == null || decision.sessionId != session.id || decision.presentationId.isBlank() ||
+            decision.presentationId != session.presentationId || decision.queryId != violation.queryId ||
+            decision.credentialIndex != violation.credentialIndex || decision.mechanism.name != name
+        ) {
+            return "Verifier rejected the credential under its status policy without evidence of $requiredEvidence"
+        }
+        return null
     }
 }
 

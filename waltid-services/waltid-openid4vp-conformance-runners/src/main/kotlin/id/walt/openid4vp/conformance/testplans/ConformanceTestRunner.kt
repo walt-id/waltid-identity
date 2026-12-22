@@ -13,12 +13,13 @@ import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierStatusEvidence
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner
 import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.OSSVerifier2ServiceConfig
 import id.walt.verifier2.verifierModule
-import io.ktor.server.application.*
+import id.walt.verifier2.verifierModuleWithStatusObserver
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlin.test.assertNotNull
 import kotlin.time.Duration
@@ -51,6 +52,7 @@ class ConformanceTestRunner(
     fun run() {
         val localVerifierHost = "127.0.0.1"
         val localVerifierPort = 7003
+        val statusEvidence = if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN) VerifierStatusEvidence() else null
 
         E2ETest(localVerifierHost, localVerifierPort, failEarly = true, loglevelOption = "error").testBlock(
             timeout = timeout,
@@ -70,7 +72,10 @@ class ConformanceTestRunner(
                     updateResolversForMethods()
                 }
             },
-            module = Application::verifierModule
+            module = {
+                if (statusEvidence == null) verifierModule()
+                else verifierModuleWithStatusObserver(observerFactory = statusEvidence::observer)
+            },
         ) {
             val http = conformanceHttpClient()
 
@@ -87,7 +92,9 @@ class ConformanceTestRunner(
                 val planName = plan.name
                 println("\nRunning verifier plan: $planName")
                 val planResults = runCatching {
-                    TestPlanRunner(plan.config, http, conformanceHost, conformancePort, planName).test()
+                    TestPlanRunner(
+                        plan.config, http, conformanceHost, conformancePort, planName, statusEvidence = statusEvidence,
+                    ).test()
                 }.getOrElse { error ->
                     println("Plan $planName failed: ${error.safeConformanceFailure()}")
                     listOf(error.failedPlan(planName))

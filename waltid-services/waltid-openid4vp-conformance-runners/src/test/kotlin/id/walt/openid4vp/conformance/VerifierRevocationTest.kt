@@ -8,6 +8,8 @@ import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.RevocationCheck.STATUS_LIST
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierStatusEvidence
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
 import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus.FAILED
@@ -25,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
 
@@ -41,28 +44,36 @@ class VerifierRevocationTest {
             val valid = issuer.list(value = 0u)
             val revoked = issuer.list(value = 1u)
             server.body = valid.encodeToByteArray()
-            val accepted = verify(issuer)
+            val observed = mutableListOf<AuthenticatedStatusRejection>()
+            val accepted = verify(issuer, observed = observed)
+            assertEquals(emptyList(), observed)
             assertEquals(SUCCESSFUL, accepted.status)
             assertNull(accepted.failure)
             assertEquals(1, server.requests.get())
 
-            suspend fun unresolved(uri: String = server.uri): String {
-                val session = verify(issuer, uri)
+            suspend fun redactedViolation(uri: String = server.uri, expectRevoked: Boolean = false): String {
+                observed.clear()
+                val session = verify(issuer, uri, observed = observed)
+                if (expectRevoked) {
+                    assertNull(STATUS_LIST.failureReason(session, session.id, "pid", observed.single()))
+                } else {
+                    assertEquals(emptyList(), observed)
+                }
                 assertEquals(FAILED, session.status)
                 val violation = assertIs<SessionFailure.VcPolicyViolations>(session.failure).violations.single()
                 assertEquals("credential-status", violation.policy.id)
                 assertNull(violation.result)
-                assertContains(STATUS_LIST.failureReason(session, session.id, "pid"), "without evidence")
+                assertContains(assertNotNull(STATUS_LIST.failureReason(session, session.id, "pid")), "without evidence")
                 return Json.encodeToString(violation)
             }
 
             server.body = revoked.encodeToByteArray()
-            val rejection = unresolved()
+            val rejection = redactedViolation(expectRevoked = true)
             // Same revoked payload with a signature over the clear list.
             server.body = (revoked.substringBeforeLast('.') + "." + valid.substringAfterLast('.')).encodeToByteArray()
-            assertEquals(rejection, unresolved())
+            assertEquals(rejection, redactedViolation())
             assertEquals(3, server.requests.get())
-            assertEquals(rejection, unresolved(server.uri.substringBeforeLast('/') + "/missing"))
+            assertEquals(rejection, redactedViolation(server.uri.substringBeforeLast('/') + "/missing"))
         }
     }
 
@@ -72,17 +83,66 @@ class VerifierRevocationTest {
             val issuer = StatusTestIssuer.create(server.uri)
             server.body = issuer.list(value = 1u).encodeToByteArray()
             val session = verify(issuer)
-            assertContains(STATUS_LIST.failureReason(session, "another-session", "pid"), "this session")
-            assertContains(STATUS_LIST.failureReason(session, session.id, "another-query"), "requested credential")
+            assertContains(assertNotNull(STATUS_LIST.failureReason(session, "another-session", "pid")), "this session")
+            assertContains(assertNotNull(STATUS_LIST.failureReason(session, session.id, "another-query")), "requested credential")
             val failure = assertIs<SessionFailure.VcPolicyViolations>(session.failure)
             val other = failure.violations.single().copy(credentialIndex = 1)
             val mixed = session.copy(failure = failure.copy(violations = listOf(other)))
-            assertContains(STATUS_LIST.failureReason(mixed, session.id, "pid"), "requested credential")
+            assertContains(assertNotNull(STATUS_LIST.failureReason(mixed, session.id, "pid")), "requested credential")
             val denied = verify(issuer, wrongNonce = true)
             assertIs<SessionFailure.PresentationValidation>(denied.failure)
-            assertContains(STATUS_LIST.failureReason(denied, denied.id, "pid"), "requested credential")
+            assertContains(assertNotNull(STATUS_LIST.failureReason(denied, denied.id, "pid")), "requested credential")
             assertEquals(1, server.requests.get())
         }
+    }
+
+    @Test
+    fun `only the authenticated revocation for this submission and mechanism can confirm rejection`() = runTest {
+        withStatusListServer("application/statuslist+jwt") { server ->
+            val issuer = StatusTestIssuer.create(server.uri)
+            server.body = issuer.list(value = 1u).encodeToByteArray()
+            val observed = mutableListOf<AuthenticatedStatusRejection>()
+            val session = verify(issuer, observed = observed)
+            val decision = observed.single()
+            assertNull(STATUS_LIST.failureReason(session, session.id, "pid", decision))
+            for (other in listOf(
+                decision.copy(sessionId = "another-session"),
+                decision.copy(presentationId = "other"),
+                decision.copy(presentationId = ""),
+                decision.copy(queryId = "other"),
+                decision.copy(credentialIndex = 1),
+                decision.copy(mechanism = AuthenticatedStatusRejection.Mechanism.IDENTIFIER_LIST),
+            )) {
+                assertNotNull(STATUS_LIST.failureReason(session, session.id, "pid", other))
+            }
+            assertNotNull(STATUS_LIST.failureReason(session.copy(presentationId = null), session.id, "pid", decision))
+        }
+    }
+
+    @Test
+    fun `the runner discards late duplicate and unrelated status decisions`() {
+        val evidence = VerifierStatusEvidence()
+        val decision = AuthenticatedStatusRejection(
+            "session", "presentation", "pid", 0, AuthenticatedStatusRejection.Mechanism.STATUS_LIST,
+        )
+        assertNull(evidence.observer())
+        evidence.begin("cancelled", "session")
+        val stale = assertNotNull(evidence.observer())
+        assertNull(evidence.finish("cancelled"))
+        evidence.begin("retry", "session")
+        stale.onRejected(decision)
+        val current = assertNotNull(evidence.observer())
+        current.onRejected(decision.copy(sessionId = "other"))
+        assertNull(evidence.finish("retry"))
+        evidence.begin("ambiguous", "session")
+        repeat(2) { assertNotNull(evidence.observer()).onRejected(decision) }
+        assertNull(evidence.finish("ambiguous"))
+        evidence.begin("next", "session")
+        assertNotNull(evidence.observer()).onRejected(decision)
+        assertNull(evidence.finish("wrong"))
+        assertEquals(decision, evidence.finish("next"))
+        assertNull(evidence.finish("next"))
+        assertNull(evidence.observer())
     }
 
     @Suppress("DEPRECATION") // The runner supplies its request signing key inline, like OSSVerifier2Manager.
@@ -90,11 +150,13 @@ class VerifierRevocationTest {
         issuer: StatusTestIssuer,
         uri: String = issuer.uri,
         wrongNonce: Boolean = false,
+        observed: MutableList<AuthenticatedStatusRejection>? = null,
     ): Verification2Session {
         val session = VerificationSessionCreator.createVerificationSession(
             setup, clientId = setup.core.clientId, key = setup.core.key?.key, x5c = setup.core.x5c,
             urlPrefix = "https://verifier.example", urlHost = "https://suite.example/authorize",
         )
+        session.presentationId = "submission"
         val holder = JWKKey.generate(KeyType.secp256r1)
         val holderJwk = holder.getPublicKey().exportJWKObject()
         val credential = issuer.sign(buildJsonObject {
@@ -127,7 +189,8 @@ class VerifierRevocationTest {
                 updateSessionCallback = { s, _, block -> s.block() },
                 failSessionCallback = { s, event, update -> update(s, event) { status = FAILED } },
             )
-        } catch (_: PresentationRejectionException) {
+        } catch (e: PresentationRejectionException) {
+            observed?.addAll(e.statusRejections)
             assertEquals(FAILED, session.status)
         }
         return Json.decodeFromString(Json.encodeToString(session.publicView()))

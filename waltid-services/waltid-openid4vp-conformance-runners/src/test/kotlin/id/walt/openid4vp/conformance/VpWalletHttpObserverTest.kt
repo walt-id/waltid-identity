@@ -96,10 +96,9 @@ class VpWalletHttpObserverTest {
                     }.buildString()
                     return observer.deliver(client, url)
                 }
-                // Wallet2 currently raises a generic validation error for these inputs.
-                assertNull(deliver("JWT"))
-                assertNull(deliver(null))
-                assertNull(deliver("oauth-authz-req+jwt", outer = "other"))
+                assertEquals(LocalRejection.INVALID_TYPE, deliver("JWT"))
+                assertEquals(LocalRejection.MISSING_TYPE, deliver(null))
+                assertEquals(LocalRejection.CLIENT_ID_MISMATCH, deliver("oauth-authz-req+jwt", outer = "other"))
                 assertEquals(LocalRejection.UNSUPPORTED_PREFIX, deliver("oauth-authz-req+jwt"))
                 assertEquals(0, callbacks.get())
                 val sent = assertIs<HttpWalletOutcome.Transmission>(observer.deliver(client, "$endpoint?fixture=success"))
