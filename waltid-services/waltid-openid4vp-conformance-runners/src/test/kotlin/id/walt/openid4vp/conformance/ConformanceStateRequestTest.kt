@@ -22,7 +22,7 @@ import kotlin.test.assertFailsWith
 class ConformanceStateRequestTest {
     @Test
     fun transientHttpFailuresRecoverBeforeReadingWaitingState() = runTest {
-        for (status in listOf(429, 502, 503, 504)) {
+        for (status in listOf(429, 502, 503, 504, 522, 525)) {
             var requests = 0
             HttpClient(MockEngine { request ->
                 assertEquals(HttpMethod.Get, request.method)
@@ -32,6 +32,30 @@ class ConformanceStateRequestTest {
                 else respond("""{"status":"WAITING"}""")
             }).use { client ->
                 assertEquals("""{"status":"WAITING"}""", client.getConformanceState("https://suite.example/api/info/test", "Read test status").bodyAsText())
+                assertEquals(3, requests)
+            }
+        }
+    }
+
+    @Test
+    fun issuerMetadataReadsRetry522ButStillFailWhenTheTunnelStaysUnavailable() = runTest {
+        for (recovers in listOf(false, true)) {
+            var requests = 0
+            HttpClient(MockEngine {
+                requests++
+                if (recovers && requests == 3) respond("{\"credential_issuer\":\"https://issuer.example\"}")
+                else respond("private gateway response", HttpStatusCode.fromValue(522))
+            }).use { client ->
+                val url = "https://issuer.example/.well-known/openid-credential-issuer/openid4vci"
+                if (recovers) {
+                    assertEquals("{\"credential_issuer\":\"https://issuer.example\"}",
+                        client.getConformanceState(url, "Read issuer metadata").bodyAsText())
+                } else {
+                    val error = assertFailsWith<ConformanceStateRequestException> {
+                        client.getConformanceState(url, "Read issuer metadata")
+                    }
+                    assertEquals("Read issuer metadata: HTTP 522", error.safeConformanceFailure())
+                }
                 assertEquals(3, requests)
             }
         }
