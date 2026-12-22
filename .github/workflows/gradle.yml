@@ -84,6 +84,9 @@ jobs:
       # from test klogging.conf; this file is loaded first and keeps CI at INFO+.
       KLOGGING_CONFIG_PATH: ${{ github.workspace }}/waltid-identity/.github/ci/klogging.conf
       JUNIT_TIMEOUT_DEFAULT: 10m
+      # Docker interface changes abort Chromium navigations with ERR_NETWORK_CHANGED.
+      # Keep the JVM login flows in Firefox; live conformance jobs still use Chromium.
+      PLAYWRIGHT_BROWSER: firefox
     strategy:
       matrix:
         os: [ ubuntu-22.04 ]
