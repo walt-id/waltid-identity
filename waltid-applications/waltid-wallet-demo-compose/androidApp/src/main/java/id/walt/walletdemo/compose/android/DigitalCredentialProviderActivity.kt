@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.android
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
@@ -8,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import id.walt.walletdemo.compose.ui.WalletDemoSharingReviewScreen
+import id.walt.walletdemo.compose.ui.WalletProviderRequestErrorScreen
 import id.walt.walletdemo.compose.ui.WalletProviderStatusScreen
 
 /** Credential Manager owns the result; navigation and request work belong to a retained model. */
@@ -26,7 +28,14 @@ class DigitalCredentialProviderActivity : FragmentActivity() {
                 model.takeResult()?.let { setResult(it.code, it.data); finish() }
             }
             val owner = model.reviewController
-            if (owner != null && model.failure == null) {
+            val error = model.requestError
+            if (error != null) {
+                WalletProviderRequestErrorScreen(
+                    origin = error.origin, enabled = !model.submitting,
+                    onNotifyVerifier = { error.notifyVerifier(this) },
+                    onDismiss = model::cancel, onBackAtRoot = model::back,
+                )
+            } else if (owner != null && model.failure == null) {
                 WalletDemoSharingReviewScreen(
                     review = owner.review, controller = owner, title = model.title,
                     credentialStatuses = model.credentialStatuses, statusReviewNotice = model.statusReviewNotice,
@@ -39,6 +48,11 @@ class DigitalCredentialProviderActivity : FragmentActivity() {
                 message = model.failure, enabled = !model.submitting, onClose = model::cancel, onDismiss = model::back,
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        model.onRequestReplaced()
     }
 
     override fun onDestroy() {
