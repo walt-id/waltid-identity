@@ -12,6 +12,8 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.utils.io.ByteChannel
+import java.net.SocketException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
@@ -69,6 +71,19 @@ class ConformanceStateRequestTest {
             respond("[]")
         }).use { client ->
             assertEquals("[]", client.getConformanceState("https://suite.example/api/log/test", "Read test log").bodyAsText())
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test
+    fun socketFailureWhileReadingTheBodyRetriesTheReadOnlyRequest() = runTest {
+        var requests = 0
+        HttpClient(MockEngine {
+            if (++requests == 1) {
+                respond(ByteChannel().apply { cancel(SocketException("connection reset")) })
+            } else respond("[]")
+        }).use { client ->
+            assertEquals("[]", client.getConformanceState("https://suite.example/api/info/test", "Read test status").bodyAsText())
             assertEquals(2, requests)
         }
     }
