@@ -360,17 +360,22 @@ internal object CbAdesExtraction {
         out += requireNotNull(identifySigningCertificate(headers, embedded, mutableListOf())) {
             "Signing certificate not found or does not match its reference"
         }
+        fun addTimestampSigner(token: ByteArray) {
+            out += requireNotNull(TimeStampToken(token).findSigner(embedded.certificates)) {
+                "Timestamp signer certificate not found"
+            }
+        }
         for (el in headers.uHeaders) {
             when (el.label) {
                 CbAdesLabels.SIG_TST, CbAdesLabels.ARC_TST, CbAdesLabels.SIG_R_TST, CbAdesLabels.RFS_TST ->
-                    CbAdesComponents.parseTstContainer(el.value)?.forEach { tok -> runCatching { TimeStampToken(tok).let { t -> t.findSigner(embedded.certificates)?.let(out::add) } } }
+                    CbAdesComponents.parseTstContainer(el.value)?.forEach(::addTimestampSigner)
 
                 CbAdesLabels.COUNTER_SIGNATURE -> counterSignatures(el).forEach { cs ->
                     out += certificatesRequiringValidation(cs.headers, embedded)
                 }
             }
         }
-        CbAdesComponents.parseTstContainer(headers.protected(CbAdesLabels.ADO_TST))?.forEach { tok -> runCatching { TimeStampToken(tok).findSigner(embedded.certificates)?.let(out::add) } }
+        CbAdesComponents.parseTstContainer(headers.protected(CbAdesLabels.ADO_TST))?.forEach(::addTimestampSigner)
         return out.distinct()
     }
 
