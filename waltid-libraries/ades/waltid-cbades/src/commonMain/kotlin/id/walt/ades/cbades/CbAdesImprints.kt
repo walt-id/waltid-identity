@@ -98,6 +98,26 @@ object CbAdesImprints {
         items += externalAad.cbor()
         items += payload.cbor()
         items += signature.cbor()
+        return archiveImprint(items, precedingUHeaders, mode)
+    }
+
+    /** Counter-signature arcTst: TS 119 152-1 5.3.5.3, including RFC 9338 other_fields for V2. */
+    fun counterArcTst(
+        targetFields: List<ByteArray>,
+        externalAad: ByteArray,
+        signature: ByteArray,
+        precedingUHeaders: List<UHeaderElement>,
+        mode: ArcTstImprintMode = ArcTstImprintMode.BSTR_WRAPPED,
+    ): ByteArray {
+        require(targetFields.size >= 2) { "Countersignature target needs at least two bstr fields" }
+        val items = mutableListOf(CoseStructures.counterSignatureContext(targetFields).cbor(),
+            targetFields[0].cbor(), externalAad.cbor(), targetFields[1].cbor())
+        if (targetFields.size > 2) items += CborItem.Array(targetFields.drop(2).map { it.cbor() })
+        items += signature.cbor()
+        return archiveImprint(items, precedingUHeaders, mode)
+    }
+
+    private fun archiveImprint(items: MutableList<CborItem>, precedingUHeaders: List<UHeaderElement>, mode: ArcTstImprintMode): ByteArray {
         if (precedingUHeaders.isEmpty()) items += ByteArray(0).cbor() else precedingUHeaders.forEach { items += it.encoded.cbor() }
         val array = Cbor.encode(CborItem.Array(items))
         return if (mode == ArcTstImprintMode.ARRAY) array else Cbor.encode(array.cbor())
