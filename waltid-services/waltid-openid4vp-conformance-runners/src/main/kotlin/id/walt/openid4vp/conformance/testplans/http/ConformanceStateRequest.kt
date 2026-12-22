@@ -13,7 +13,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.io.IOException
 
-/** Only for reading suite state: even GET credential-offer delivery has side effects. */
+/** Gateway failures observed on the hosted suite and its CI tunnels. */
+internal val conformanceGatewayStatuses = setOf(502, 503, 504, 522, 525)
+
+/** Only for reading suite state or issuer metadata: even GET credential-offer delivery has side effects. */
 internal suspend fun HttpClient.getConformanceState(path: String, operation: String): HttpResponse {
     for (attempt in 1..3) {
         val failure = try {
@@ -23,7 +26,7 @@ internal suspend fun HttpClient.getConformanceState(path: String, operation: Str
             }
             if (response.status.isSuccess()) return response
             val failure = ConformanceStateRequestException(operation, "HTTP ${response.status.value}")
-            if (response.status.value !in setOf(429, 502, 503, 504)) throw failure
+            if (response.status.value != 429 && response.status.value !in conformanceGatewayStatuses) throw failure
             failure
         } catch (e: CancellationException) {
             throw e
