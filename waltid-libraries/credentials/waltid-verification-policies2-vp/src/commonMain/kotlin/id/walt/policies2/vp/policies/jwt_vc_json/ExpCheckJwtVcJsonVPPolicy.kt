@@ -56,7 +56,7 @@ class ExpCheckJwtVcJsonVPPolicy(
         presentationRequire(now <= exp + clockSkewSeconds.seconds, W3CPresentationValidationError.PRESENTATION_EXPIRED) {
             "VP JWT is expired: exp=$expSeconds, now=${now.epochSeconds}, skew=${clockSkewSeconds}s"
         }
-        log.trace { "VP JWT exp=$expSeconds is valid (now=${now.epochSeconds}, skew=${clockSkewSeconds}s)" }
+        log.trace { "VP JWT exp check passed" }
         return success()
     }
 }

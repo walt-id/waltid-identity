@@ -50,7 +50,6 @@ class DeviceKeyAuthMdocVpPolicy : MdocVPPolicy() {
 
                 deviceSignedNamespaces.entries.forEach { (namespace, deviceSignedItems) ->
                     val isNamespaceFullAuthorized = keyAuthorization.namespaces?.contains(namespace) == true
-                    log.trace { "Is full namespace authorized for $namespace: $isNamespaceFullAuthorized" }
 
                     deviceSignedItems.entries.forEach { deviceSignedItem ->
                         val elementIdentifier = deviceSignedItem.key

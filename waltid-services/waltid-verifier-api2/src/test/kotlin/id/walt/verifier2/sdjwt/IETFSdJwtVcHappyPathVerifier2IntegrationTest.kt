@@ -23,6 +23,8 @@ import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.OSSVerifier2ServiceConfig
+import id.walt.verifier2.VerifierLogCapture
+import id.walt.verifier2.assertOmits
 import id.walt.verifier2.data.SameDeviceFlowSetup
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
@@ -33,6 +35,7 @@ import id.walt.verifier2.events.Verifier2WebhookRecorder
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
 import id.walt.verifier2.verifierModule
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
+import io.klogging.Level
 import io.ktor.client.call.body
 import io.ktor.client.request.header
 import io.ktor.client.request.get
@@ -279,17 +282,22 @@ class IETFSdJwtVcHappyPathVerifier2IntegrationTest {
                 selectCredentialsForQuery(query, listOf(walletCredential))
             }
 
-            val presentationResult = testAndReturn("Present with wallet") {
-                WalletPresentFunctionality2.walletPresentHandling(
-                    holderKey = holderKey,
-                    holderDid = holderDid,
-                    presentationRequestUrl = bootstrapUrl!!,
-                    selectCredentialsForQuery = selectCallback,
-                    holderPoliciesToRun = null,
-                    runPolicies = null,
-                    transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
-                )
+            val (presentationResult, logs) = VerifierLogCapture.record {
+                testAndReturn("Present with wallet") {
+                    WalletPresentFunctionality2.walletPresentHandling(
+                        holderKey = holderKey,
+                        holderDid = holderDid,
+                        presentationRequestUrl = bootstrapUrl!!,
+                        selectCredentialsForQuery = selectCallback,
+                        holderPoliciesToRun = null,
+                        runPolicies = null,
+                        transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
+                    )
+                }
             }
+            logs.assertOmits(requireNotNull(walletCredential.signedWithDisclosures).substringBefore('~'), "John", "Doe")
+            assertTrue(logs.any { it.level == Level.TRACE && it.logger.endsWith("SdHashCheckSdJwtVPPolicy") })
+            assertTrue(logs.any { it.level == Level.DEBUG && "handleDirectPost phases" in it.message })
 
             println("Presentation result: $presentationResult")
 

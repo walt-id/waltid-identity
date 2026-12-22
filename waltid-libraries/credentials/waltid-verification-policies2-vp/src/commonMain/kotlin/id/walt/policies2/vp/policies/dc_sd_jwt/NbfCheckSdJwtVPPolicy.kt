@@ -57,7 +57,7 @@ class NbfCheckSdJwtVPPolicy(
         presentationRequire(now + clockSkewSeconds.seconds >= nbf, DcSdJwtPresentationValidationError.SD_JWT_NOT_YET_VALID) {
             "SD-JWT credential is not yet valid: nbf=$nbfSeconds, now=${now.epochSeconds}, skew=${clockSkewSeconds}s"
         }
-        log.trace { "SD-JWT nbf=$nbfSeconds is valid (now=${now.epochSeconds}, skew=${clockSkewSeconds}s)" }
+        log.trace { "SD-JWT nbf check passed" }
         return success()
     }
 }

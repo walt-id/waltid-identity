@@ -495,7 +495,6 @@ object VerificationSessionCreator {
              */
             expectedOrigins = if (isDcApi) origins else null,
         )
-        log.trace { "Constructed AuthorizationRequest: $authorizationRequest" }
 
         val now = Clock.System.now()
         val expiration = setup.core.expirationDate
