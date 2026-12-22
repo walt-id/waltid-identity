@@ -188,6 +188,7 @@ val prepareConformanceTruststore = tasks.register("prepareConformanceTruststore"
 }
 
 tasks.withType<Test>().configureEach {
+    inputs.property("playwrightBrowser", selectedPlaywrightBrowser())
     dependsOn(prepareConformanceTruststore)
     systemProperty(
         "javax.net.ssl.trustStore",
