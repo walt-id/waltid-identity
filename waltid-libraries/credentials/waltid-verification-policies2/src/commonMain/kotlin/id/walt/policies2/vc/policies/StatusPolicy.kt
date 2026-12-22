@@ -41,15 +41,17 @@ class StatusPolicy(
         }
         val pidTrust = trust.filterIsInstance<VerifiedStatusSignerTrust.PidProvider>()
         if (pidTrust.isNotEmpty()) {
-            return verifyWithAttributes(credential, argument, PidRevocationServiceAuthorizer { chain, explicitAnchor ->
+            val pidAuthorizer = PidRevocationServiceAuthorizer { chain, explicitAnchor ->
                 pidTrust.any { it.verifyRevocationChain(chain, explicitAnchor) }
-            })
+            }
+            return verifyWithAttributes(credential, argument, pidAuthorizer)
         }
         val delegates = trust.filterIsInstance<VerifiedStatusSignerTrust.IssuingCa>()
             .map { it.certificate }.distinct().map(::delegatedStatusSignerAuthorizer)
         if (delegates.isEmpty()) return verifyWithAttributes(credential, argument, configured)
-        return verifyWithAttributes(credential, argument) { request ->
+        val ietfAuthorizer = StatusListSignerAuthorizer { request ->
             configured?.authorize(request) == true || delegates.any { it.authorize(request) }
         }
+        return verifyWithAttributes(credential, argument, ietfAuthorizer, configured)
     }
 }

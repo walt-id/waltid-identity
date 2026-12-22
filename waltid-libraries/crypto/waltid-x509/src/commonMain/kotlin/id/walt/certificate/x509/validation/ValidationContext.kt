@@ -36,6 +36,8 @@ class ValidationContext(
     private val issuerSelector = IssuerSelector(cryptoRuntime, issuerSignatureValidator)
     private val issuerSelections = mutableMapOf<ByteString, IssuerSelection>()
 
+    internal var verifiedLeafIssuer: X509Certificate? = null
+
     private val variableMap = mutableMapOf<String, Any>()
 
     /**
