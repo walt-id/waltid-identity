@@ -161,6 +161,48 @@ class JadesTest {
     }
 
     @Test
+    fun certificateOnlyLongTermDataIsCompletedOrRejected() = runTest {
+        val bt = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_T))
+        val document = JadesDocument.parse(bt)
+        val signature = document.signatures.single()
+        val certificates = EtsiUComponent.create(JadesHeaders.X_VALS, JadesComponents.xVals(pki.credentials().certificateChain),
+            EtsiUIncorporation.BASE64URL)
+        val partial = document.withSignature(0, signature.withEtsiU(signature.etsiU + certificates)).serialize()
+        val unavailable = JadesAugmenter(tsa, ValidationDataCollector(null, listOf(pki.root.certificate)))
+        assertFailsWith<IllegalStateException> { unavailable.augment(partial, AdesLevel.B_LT) }
+        val completed = JadesAugmenter(tsa, collector).augment(partial, AdesLevel.B_LT)
+        assertPassed(JadesValidator(offline).validate(completed), AdesLevel.B_LT)
+        assertEquals(certificates.encoded, JadesDocument.parse(completed).signatures.single().components(JadesHeaders.X_VALS).single().encoded)
+    }
+
+    @Test
+    fun archivalIncludesTheFullCountersignatureTree() = runTest {
+        val parent = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_LT))
+        val direct = signer(pki.secondSigner).counterSign(parent, JadesSignatureParameters(level = AdesLevel.B_T))
+        val doc = JadesDocument.parse(direct)
+        val root = doc.signatures.single()
+        val counter = JadesDocument.parse(root.components(JadesHeaders.C_SIG).single().value)
+        val third = pki.issue("CN=Nested JAdES signer", pki.issuingCa, withRevocationInfo = true)
+        val nested = signer(third).counterSign(counter.serialize(), JadesSignatureParameters(level = AdesLevel.B_T))
+        val tree = doc.withSignature(0, root.withEtsiU(root.etsiU.map {
+            if (it.name == JadesHeaders.C_SIG) EtsiUComponent.create(it.name,
+                JadesEncoding.parseObject(nested), EtsiUIncorporation.BASE64URL) else it
+        })).serialize()
+        for ((input, count) in listOf(direct to 2, tree to 3)) {
+            val before = pki.requests.size
+            assertFailsWith<IllegalStateException> {
+                JadesAugmenter(tsa, ValidationDataCollector(null, listOf(pki.root.certificate))).augment(input, AdesLevel.B_LTA)
+            }
+            assertEquals(before, pki.requests.size, "Incomplete countersigner evidence must stop before timestamping")
+            val augmented = JadesAugmenter(tsa, collector).augment(input, AdesLevel.B_LTA)
+            val result = JadesValidator(offline).validate(augmented)
+            assertPassed(result)
+            assertEquals(count, result.signatures.size)
+            assertEquals(AdesLevel.B_LTA, result.signatures.first().level)
+        }
+    }
+
+    @Test
     fun detachedPayloadWithoutSigD() = runTest {
         val jws = signer().sign(payload, JadesSignatureParameters(detached = true, level = AdesLevel.B_LTA))
         assertTrue(JadesDocument.parse(jws).isDetached)
@@ -286,6 +328,9 @@ class JadesTest {
         assertEquals(SubIndication.NO_SIGNING_CERTIFICATE_FOUND, JadesValidator(online).validate(jws).subIndication)
         val withCert = AdesValidationPolicy(trustAnchors = listOf(pki.root.certificate, pki.signer.certificate), transport = pki.transport)
         assertPassed(JadesValidator(withCert).validate(jws))
+        val supplied = AdesValidationPolicy(trustAnchors = listOf(pki.root.certificate), transport = pki.transport,
+            additionalValidationData = ValidationData(certificates = pki.credentials().certificateChain))
+        assertPassed(JadesValidator(supplied).validate(jws))
         // augmentation with the certificate passed explicitly embeds it in xVals
         val lt = JadesSigner(pki.credentials(), tsa, collector).augment(jws, AdesLevel.B_LT)
         assertPassed(JadesValidator(offline).validate(lt), AdesLevel.B_LT)
