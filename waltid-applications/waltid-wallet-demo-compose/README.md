@@ -90,6 +90,13 @@ Invalid selections, reader policy and signing requirements still apply, includin
 approval for supported payments. The demo permits anonymous or untrusted Annex C readers and
 rejects invalid signatures.
 
+If a signed or multisigned OpenID4VP request has a missing or invalid `typ` header, the wallet
+can offer **Notify verifier** and **Dismiss**. Check the origin supplied by Credential Manager.
+The wallet could not authenticate the request. **Notify verifier** returns only `invalid_request`
+through Credential Manager. The caller can link this reply to the request. **Dismiss** cancels
+the request, while **Back** returns to the picker. Neither sends a protocol response.
+**Skip wallet review** never approves an error reply.
+
 Create shows a receipt before returning to the caller. Saved credentials, pending work and failures
 remain distinct; **Refresh** reads retained state, while a pending action resumes only when the SDK
 reports it is safe. **Done** acknowledges the provider result. An issuance acknowledgment is not proof

@@ -2,14 +2,17 @@ package id.walt.walletdemo.compose.android
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialProvider
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialProviderInput
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialPreview
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
@@ -27,7 +30,9 @@ import id.walt.walletdemo.compose.logic.openAndroidDemoWallet
 import id.walt.walletdemo.compose.logic.toDemoClaimReview
 import id.walt.walletdemo.compose.logic.toDemoStatuses
 import id.walt.walletdemo.compose.logic.toSharingReview
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -35,8 +40,16 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.lang.ref.WeakReference
+import kotlin.time.Duration.Companion.minutes
 
 internal class DigitalCredentialProviderModel(context: Context) : DigitalCredentialActivityModel() {
+    class RequestError(val origin: String, val notifyVerifier: (FragmentActivity) -> Unit)
+
+    private var requestReplaced = false
+    var requestError by mutableStateOf<RequestError?>(null)
+        private set
     var credentialStatuses by mutableStateOf(WalletDemoCredentialStatuses(readState = WalletDemoStatusReadState.Loading))
         private set
     var statusReviewNotice by mutableStateOf<String?>(null)
@@ -87,7 +100,11 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
             return
         }
 
-        val preview = input.previewOpenId4Vp(wallet)
+        val preview = previewOpenId4Vp(
+            input.protocol,
+            preview = { input.previewOpenId4Vp(wallet) },
+            errorResponse = { input.errorResponse(wallet, it) },
+        ) ?: return
         currentCoroutineContext().ensureActive()
         if (result != null || released) return
         title = "Share digital credential?"
@@ -115,6 +132,45 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
         currentCoroutineContext().ensureActive()
         if (result != null || released) return
         submitResponse(prepared.submit)
+    }
+
+    fun onRequestReplaced() {
+        // The original input can still be waiting for wallet bootstrap or preview.
+        requestReplaced = true
+        if (requestError != null) finish()
+    }
+
+    suspend fun previewOpenId4Vp(
+        protocol: String,
+        preview: suspend () -> DigitalCredentialPreview,
+        errorResponse: suspend (String) -> Intent,
+    ): DigitalCredentialPreview? = try {
+        preview()
+    } catch (error: DcApiRequestObjectTypeException) {
+        // Only the platform origin is authenticated. Never use claims from the failed request,
+        // including its expiry, or infer permission from the normal sharing preview setting.
+        if (error.protocol.value != protocol) throw error
+        currentCoroutineContext().ensureActive()
+        if (requestReplaced) finish()
+        if (result == null && !released) {
+            val approved = CompletableDeferred<WeakReference<FragmentActivity>>()
+            // Match the wallet's preview lifetime, including time the device spends asleep.
+            val lifetime = 10.minutes
+            val deadline = SystemClock.elapsedRealtime() + lifetime.inWholeMilliseconds
+            requestError = RequestError(error.origin) { approved.complete(WeakReference(it)) }
+            try {
+                val host = withTimeoutOrNull(lifetime) { approved.await() }?.get()
+                if (host == null || host !== interactionActivity() || host.isFinishing || host.isDestroyed ||
+                    SystemClock.elapsedRealtime() >= deadline) {
+                    back()
+                } else if (result == null && !released) {
+                    submitResponse { deliver { errorResponse("invalid_request") } }
+                }
+            } finally {
+                requestError = null
+            }
+        }
+        null
     }
 
     private fun showReview() {
@@ -179,10 +235,13 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
 
     fun back() { if (!submitting) finish() }
 
-    private suspend fun deliver(input: AndroidDigitalCredentialProviderInput, response: DigitalCredentialResponse) {
+    private suspend fun deliver(input: AndroidDigitalCredentialProviderInput, response: DigitalCredentialResponse) =
+        deliver { input.response(response) }
+
+    private suspend fun deliver(encode: suspend () -> Intent) {
         currentCoroutineContext().ensureActive()
         try {
-            finish(input.response(response))
+            finish(encode())
         } catch (cause: Exception) {
             if (cause is CancellationException) throw cause
             // AndroidX can write a large response outside the intent. Never reuse the partial result.

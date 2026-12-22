@@ -17,6 +17,7 @@
     <string name="share_notify">Notify verifier</string>
     <string name="share_dismiss">Dismiss</string>
     <string name="share_notify_notice">You can notify the verifier or dismiss the request without sending a response.</string>
+    <string name="share_invalid_request_notice">The request has a missing or invalid type. You can tell the requester above that the request is invalid without sharing credentials. Dismiss to send nothing.</string>
     <string name="share_retention_unknown">Retention not specified</string>
     <string name="share_keep">intends to keep</string>
     <string name="share_no_keep">does not intend to keep</string>

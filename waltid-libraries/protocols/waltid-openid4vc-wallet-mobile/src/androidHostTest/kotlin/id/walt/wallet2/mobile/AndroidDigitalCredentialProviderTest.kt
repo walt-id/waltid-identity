@@ -14,6 +14,9 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.provider.PendingIntentHandler
 import androidx.credentials.registry.provider.RegistryManager
+import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialProvider
 import id.walt.wallet2.mobile.digitalcredentials.MatcherCredentialSelection
@@ -21,6 +24,7 @@ import id.walt.wallet2.mobile.digitalcredentials.MatcherSelectedRequest
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.nativeAppOrigin
 import id.walt.wallet2.mobile.presentation.PresentationSelection
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -31,9 +35,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -161,6 +169,71 @@ class AndroidDigitalCredentialProviderTest {
     @Test
     fun multisignedProviderResponsesRefusalsAndDismissalsStayWithTheirSelection() =
         checkProviderReplies(providerMdoc, multisigned = true)
+
+    @Test
+    @OptIn(ExperimentalDigitalCredentialApi::class)
+    fun signedTypeErrorsAllowOnePlatformReplyOrDismissalWithoutAPreview() = runTest {
+        val caller = Signature(byteArrayOf(1, 2, 3, 4))
+        val origin = nativeAppOrigin(caller.toByteArray())
+        val (wallet, request) = WalletDigitalCredentialPresentationTest().registeredMdocRequest(providerMdoc)
+        try {
+            val verifiers = List(2) { JWKKey.generate(KeyType.Ed25519) }
+            val claims = buildJsonObject {
+                put("response_type", "vp_token")
+                put("response_mode", "dc_api.jwt")
+                put("nonce", "n")
+                put("expected_origins", buildJsonArray { add(JsonPrimitive(origin)) })
+                put("dcql_query", Json.parseToJsonElement(request.dataJson).jsonObject.getValue("dcql_query"))
+            }
+
+            suspend fun checkReply(protocol: String, jws: String, missing: Boolean) {
+                fun input() = AndroidDigitalCredentialProvider.parse(
+                    providerIntent(
+                        requestJson = """{"protocol":"$protocol","data":{"request":$jws}}""",
+                        packageName = "id.walt.caller",
+                        signingInfo = signingInfo(caller),
+                        selectedCredentialSet = selectedCredentialSetExtras(
+                            credentials = listOf(request.selectedRegistryEntryIds.single() to null),
+                        ),
+                    ),
+                    """{"apps":[]}""",
+                )
+                val selected = input()
+                val error = assertFailsWith<DcApiRequestObjectTypeException> { selected.previewOpenId4Vp(wallet) }
+                assertEquals(missing, error.missing)
+                assertEquals(origin, error.origin)
+                assertEquals(protocol, error.protocol.value)
+                val result = selected.errorResponse(wallet, "invalid_request")
+                val reply = assertNotNull(PendingIntentHandler.retrieveGetCredentialResponse(result))
+                assertEquals(
+                    Json.parseToJsonElement("""{"protocol":"$protocol","data":{"error":"invalid_request"}}"""),
+                    Json.parseToJsonElement(assertIs<DigitalCredential>(reply.credential).credentialJson),
+                )
+                assertFailsWith<IllegalStateException> { selected.errorResponse(wallet, "invalid_request") }
+
+                val dismissed = input()
+                assertFailsWith<DcApiRequestObjectTypeException> { dismissed.previewOpenId4Vp(wallet) }
+                dismissed.discard()
+                assertFailsWith<IllegalStateException> { dismissed.errorResponse(wallet, "invalid_request") }
+            }
+
+            val singlePayload = JsonObject(claims + ("client_id" to JsonPrimitive("verifier"))).toString().encodeToByteArray()
+            val sharedPayload = claims.toString().encodeToByteArray()
+            for (typ in listOf(null, "JWT")) {
+                val header = buildJsonObject { typ?.let { put("typ", it) } }
+                val compact = verifiers.first().signJws(singlePayload, header)
+                checkReply(DigitalCredentialProtocols.OPENID4VP_SIGNED, JsonPrimitive(compact).toString(), typ == null)
+
+                val signatures = verifiers.mapIndexed { index, key ->
+                    val headers = header + ("client_id" to JsonPrimitive("verifier-$index"))
+                    val (encodedHeader, _, signature) = key.signJws(sharedPayload, headers).split('.')
+                    """{"protected":"$encodedHeader","signature":"$signature"}"""
+                }
+                val multi = """{"payload":"${sharedPayload.encodeToBase64Url()}","signatures":[${signatures.joinToString()}]}"""
+                checkReply(DigitalCredentialProtocols.OPENID4VP_MULTISIGNED, multi, typ == null)
+            }
+        } finally { wallet.close() }
+    }
 
     @OptIn(ExperimentalDigitalCredentialApi::class)
     private fun checkProviderReplies(

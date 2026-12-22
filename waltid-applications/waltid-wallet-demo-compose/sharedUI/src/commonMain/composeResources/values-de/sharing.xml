@@ -17,6 +17,7 @@
     <string name="share_notify">Prüfende Stelle benachrichtigen</string>
     <string name="share_dismiss">Schließen</string>
     <string name="share_notify_notice">Sie können die prüfende Stelle benachrichtigen oder die Anfrage ohne Antwort schließen.</string>
+    <string name="share_invalid_request_notice">Der Anfragetyp fehlt oder ist ungültig. Sie können der oben genannten Stelle melden, dass die Anfrage ungültig ist, ohne Nachweise zu teilen. Beim Schließen wird keine Antwort gesendet.</string>
     <string name="share_retention_unknown">Keine Angabe zur Speicherung</string>
     <string name="share_keep">Speicherung beabsichtigt</string>
     <string name="share_no_keep">keine Speicherung beabsichtigt</string>
