@@ -7,8 +7,6 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.policies2.vc.policies.AuthenticatedStatusRejection.Mechanism
 import id.walt.policies2.vc.policies.status.validator.MsoIdentifierListValidator
-import id.walt.policies2.vc.policies.status.Values
-
 import id.walt.policies2.vc.policies.status.bit.BitValueReaderFactory
 import id.walt.policies2.vc.policies.status.content.CwtParser
 import id.walt.policies2.vc.policies.status.content.JsonElementParser
@@ -38,8 +36,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
 import kotlinx.serialization.serializer
 
@@ -51,6 +47,8 @@ object StatusPolicyImplementation {
     private val limits = CredentialStatusLimits()
     private val credentialFetcher = CredentialFetcher(httpClient, Clock.System::now, limits)
 
+    private val statusList2021Purposes = setOf("revocation", "suspension")
+    private val bitstringPurposes = statusList2021Purposes + setOf("refresh", "message")
     private val w3cEntryExtractor = W3CEntryExtractor()
 
     private val mdocEntryExtractor = MDocEntryExtractor()
@@ -59,9 +57,6 @@ object StatusPolicyImplementation {
 
     private val w3cEntryContentParser =
         JsonElementParser(serializer<W3CEntry>())
-
-    private val w3cListEntryContentParser =
-        JsonElementParser(serializer<List<W3CEntry>>())
 
     private val ietfEntryContentParser =
         JsonElementParser(serializer<IETFEntry>())
@@ -120,7 +115,7 @@ object StatusPolicyImplementation {
         signerAuthorizer: StatusListSignerAuthorizer?,
         onRejected: (Mechanism) -> Unit,
     ): Result<JsonElement> {
-        val statusEntry = try {
+        try {
             if (data is MdocsCredential && attributes is IETFStatusPolicyAttribute) {
                 mdocEntryExtractor.extractIdentifierList(data)?.let { entry ->
                     val status = requireNotNull(data.documentMso.status)
@@ -142,80 +137,110 @@ object StatusPolicyImplementation {
                     available
                 }
                     .map { available -> JsonObject(mapOf("policy_available" to JsonPrimitive(available))) }
-                is IETFStatusPolicyAttribute -> ietfEntryExtractor.extract(data)
-                is W3CStatusPolicyAttribute, is W3CStatusPolicyListArguments -> w3cEntryExtractor.extract(data)
+                is IETFStatusPolicyAttribute -> ietfEntryExtractor.extract(data)?.let {
+                    return processIETF(it, attributes, data, signerAuthorizer, onRejected).map { JsonObject(emptyMap()) }
+                }
+                is W3CStatusPolicyAttribute -> return verifyW3C(data, signerAuthorizer) { entries ->
+                    matchW3C(entries, listOf(attributes))
+                }
+                is W3CStatusPolicyListArguments -> return verifyW3C(data, signerAuthorizer) { entries ->
+                    matchW3C(entries, attributes.list)
+                }
             }
         } catch (error: IllegalArgumentException) {
             return Result.failure(error)
         }
-        if (statusEntry != null) return processStatusEntry(statusEntry, attributes, data, signerAuthorizer, onRejected)
-        return if (signerAuthorizer is PidRevocationServiceAuthorizer) {
+        return unavailable(signerAuthorizer)
+    }
+
+    private fun unavailable(signerAuthorizer: StatusListSignerAuthorizer?): Result<JsonElement> =
+        if (signerAuthorizer is PidRevocationServiceAuthorizer) {
             Result.failure(IllegalArgumentException("The PID status policy requires a status-list reference"))
         } else {
             Result.success(JsonObject(mapOf("policy_available" to JsonPrimitive(false))))
         }
+
+    internal suspend fun verifyRevocation(
+        credential: DigitalCredential,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+    ): Result<JsonElement> = verifyW3C(credential, signerAuthorizer) { entries ->
+        entries.forPurpose("revocation").map { entry ->
+            entry to W3CStatusPolicyAttribute(purpose = "revocation", type = entry.detectedListType())
+        }
     }
 
-    private suspend fun processStatusEntry(
-        data: JsonElement,
-        args: StatusPolicyArgument,
+    private suspend fun verifyW3C(
         credential: DigitalCredential,
         signerAuthorizer: StatusListSignerAuthorizer?,
-        onRejected: (Mechanism) -> Unit,
-    ) =
-        when (args) {
-            is AutoStatusPolicyAttribute -> error("Automatic status checking resolves arguments before validation")
-            is IETFStatusPolicyAttribute -> processIETF(data, args, credential, signerAuthorizer, onRejected)
-            is W3CStatusPolicyAttribute -> processW3C(data, args, credential, signerAuthorizer)
-            is W3CStatusPolicyListArguments -> processListW3C(data, args, credential, signerAuthorizer)
-        }.fold(onSuccess = {
-            Result.success(JsonObject(emptyMap()))
-        }, onFailure = {
-            Result.failure(it)
-        })
-
-    private suspend fun processW3C(
-        data: JsonElement,
-        attribute: W3CStatusPolicyAttribute,
-        credential: DigitalCredential,
-        signerAuthorizer: StatusListSignerAuthorizer?,
-    ): Result<Unit> = runStatusCheck {
-        val statusEntry = w3cEntryContentParser.parse(data)
-        w3cStatusValidator.validate(statusEntry, attribute, credential, signerAuthorizer).getOrThrow()
+        select: (List<W3CEntry>) -> List<Pair<W3CEntry, W3CStatusPolicyAttribute>>,
+    ): Result<JsonElement> = runStatusCheck {
+        val status = w3cEntryExtractor.extract(credential)
+            ?: return@runStatusCheck unavailable(signerAuthorizer).getOrThrow()
+        val entries = parseW3CEntries(status, limits.maxReferencesPerCredential)
+        val checks = select(entries)
+        require(checks.isNotEmpty()) { "No W3C status checks configured" }
+        for ((entry, attribute) in checks) {
+            w3cStatusValidator.validate(entry, attribute, credential, signerAuthorizer).getOrThrow()
+        }
+        JsonObject(emptyMap())
     }
 
-    private suspend fun processListW3C(
-        data: JsonElement,
-        attribute: W3CStatusPolicyListArguments,
-        credential: DigitalCredential,
-        signerAuthorizer: StatusListSignerAuthorizer?,
-    ): Result<Unit> =
-        runStatusCheck {
-            val statusEntries = w3cListEntryContentParser.parse(data)
-            //check the arguments list is less or equal to entry list
-            require(statusEntries.size >= attribute.list.size) { "Arguments list size mismatch: ${statusEntries.size} expecting ${attribute.list.size}" }
-            //match each argument with its corresponding entry
-            val sortedEntries = statusEntries.sortedBy { it.purpose }
-            val sortedAttributes = attribute.list.sortedBy { it.purpose }
-            val validationResults: List<Result<Unit>> = sortedEntries.zip(sortedAttributes) { entry, attr ->
-                w3cStatusValidator.validate(entry, attr, credential, signerAuthorizer)
-            }
-            require(validationResults.isNotEmpty()) { emptyResultMessage(attribute) }
-            require(validationResults.none { it.isFailure }) { failResultMessage(validationResults) }
+    private fun parseW3CEntries(status: JsonElement, limit: Int): List<W3CEntry> {
+        val entries = if (status is JsonArray) status else listOf(status)
+        require(entries.isNotEmpty()) { "credentialStatus must not be empty" }
+        require(entries.size <= limit) { "Too many status references in one credential" }
+        return entries.map { entry ->
+            require(entry is JsonObject) { "Each credentialStatus entry must be an object" }
+            w3cEntryContentParser.parse(entry.forStatusCheck())
+        }
+    }
+
+    private fun JsonObject.forStatusCheck(): JsonObject {
+        val references = this["statusReference"] as? JsonArray ?: return this
+        if (this["type"] != JsonPrimitive(Values.BITSTRING_STATUS_LIST_ENTRY)) return this
+        require(references.isNotEmpty() && references.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }) {
+            "statusReference must contain URL strings"
+        }
+        // Informational links are never fetched. Keep the released scalar W3CEntry model.
+        return JsonObject(this - "statusReference")
+    }
+
+    // Only the published Verifier2 policy arguments have aliases. Issuer purposes are exact identifiers.
+    private fun W3CStatusPolicyAttribute.configuredPurpose(): String = when (purpose) {
+        "Revocation" -> "revocation"
+        "Suspension" -> "suspension"
+        else -> purpose
+    }
+
+    private fun List<W3CEntry>.forPurpose(purpose: String): List<W3CEntry> =
+        filter { it.purpose == purpose }.also {
+            require(it.isNotEmpty()) { "No credentialStatus entry for purpose $purpose" }
         }
 
-    private fun failResultMessage(validationResults: List<Result<Unit>>) =
-        validationResults.filter { it.isFailure }.map { it.exceptionOrNull()?.message ?: "Unknown validation error" }
-            .let {
-                "Verification failed: ${it.joinToString("\n")}"
+    private fun matchW3C(
+        entries: List<W3CEntry>,
+        attributes: List<W3CStatusPolicyAttribute>,
+    ): List<Pair<W3CEntry, W3CStatusPolicyAttribute>> =
+        attributes.groupBy { it.configuredPurpose() }.flatMap { (purpose, rules) ->
+            val matches = entries.forPurpose(purpose)
+            // Repeated rules for one purpose previously paired with entries in declaration order.
+            require(rules.size == 1 || rules.size == matches.size) {
+                "Expected one rule or one per credentialStatus entry for purpose $purpose"
             }
-
-    private fun emptyResultMessage(attribute: W3CStatusPolicyListArguments) =
-        if (attribute.list.isEmpty()) {
-            "Verification failed: Attribute list is empty."
-        } else {
-            "Verification failed: No matching status entries found for attributes, or status entries list is empty/shorter."
+            matches.mapIndexed { index, entry ->
+                val rule = rules.singleOrNull() ?: rules[index]
+                val type = if (entry.type == Values.REVOCATION_LIST_2020_ENTRY) Values.REVOCATION_LIST_2020
+                    else entry.detectedListType()
+                require(type.equals(rule.type, ignoreCase = true)) { "Type validation failed: expected ${rule.type}" }
+                entry to rule
+            }
         }
+
+    private fun W3CEntry.detectedListType(): String = when (type) {
+        Values.BITSTRING_STATUS_LIST_ENTRY -> Values.BITSTRING_STATUS_LIST
+        Values.STATUS_LIST_2021_ENTRY -> Values.STATUS_LIST_2021
+        else -> throw IllegalArgumentException("Unsupported credential status type")
+    }
 
     private suspend fun processIETF(
         data: JsonElement,
@@ -255,13 +280,8 @@ object StatusPolicyImplementation {
             "The PID status policy requires a status-list reference"
         }
         val w3c = w3cEntryExtractor.extract(credential)
-        val w3cReferences = when (w3c) {
-            null -> 0
-            is JsonArray -> w3c.size
-            else -> 1
-        }
         val remaining = limits.maxReferencesPerCredential - (if (ietf == null) 0 else 1)
-        require(w3cReferences <= remaining) { "Too many status references in one credential" }
+        val entries = w3c?.let { parseW3CEntries(it, remaining) }
         ietf?.let {
             val declarations = it as? JsonObject
             val mechanisms = declarations?.keys.orEmpty()
@@ -270,27 +290,15 @@ object StatusPolicyImplementation {
             }
             processIETF(it, IETFStatusPolicyAttribute(args.value, args.values), credential, signerAuthorizer, onRejected).getOrThrow()
         }
-        w3c?.let { status ->
-            val entries = if (status is JsonArray) status.toList() else listOf(status)
-            require(entries.isNotEmpty()) { "credentialStatus must not be empty" }
-            for (entry in entries) {
-                val parsed = w3cEntryContentParser.parse(entry)
-                val type = when (parsed.type) {
-                    Values.BITSTRING_STATUS_LIST_ENTRY -> Values.BITSTRING_STATUS_LIST
-                    Values.STATUS_LIST_2021_ENTRY -> Values.STATUS_LIST_2021
-                    else -> error("Unsupported credential status type: ${parsed.type}")
-                }
-                val purposes = when (type) {
-                    Values.BITSTRING_STATUS_LIST -> setOf("revocation", "suspension", "refresh", "message")
-                    else -> setOf("revocation", "suspension")
-                }
-                require(parsed.purpose in purposes) {
-                    "Unsupported credential status purpose: ${parsed.purpose}"
-                }
-                w3cStatusValidator.validate(parsed,
-                    W3CStatusPolicyAttribute(args.value, args.values, parsed.purpose, type),
-                    credential, signerAuthorizer).getOrThrow()
+        for (parsed in entries.orEmpty()) {
+            val type = parsed.detectedListType()
+            val purposes = if (type == Values.BITSTRING_STATUS_LIST) bitstringPurposes else statusList2021Purposes
+            require(parsed.purpose in purposes) {
+                "Unsupported credential status purpose: ${parsed.purpose}"
             }
+            w3cStatusValidator.validate(parsed,
+                W3CStatusPolicyAttribute(args.value, args.values, parsed.purpose, type),
+                credential, signerAuthorizer).getOrThrow()
         }
         return ietf != null || w3c != null
     }

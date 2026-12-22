@@ -375,7 +375,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
             assertFalse(uncorrelated.results.specificVcPolicies.getValue("pid").single().success)
             assertTrue(uncorrelated.statusRejections.isEmpty())
 
-            val second = verify(listOf(revoked), presentationId = "second")
+            val second = verify(listOf(revoked), presentationId = "second", status = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)))
             assertFalse(second.results.specificVcPolicies.getValue("pid").single().success)
             assertEquals(AuthenticatedStatusRejection("session", "second", "pid", 0, Mechanism.STATUS_LIST),
                 second.statusRejections.single())
