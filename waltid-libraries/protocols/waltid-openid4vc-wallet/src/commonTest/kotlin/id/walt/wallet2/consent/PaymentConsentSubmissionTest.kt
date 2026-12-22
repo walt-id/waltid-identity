@@ -97,7 +97,8 @@ class PaymentConsentSubmissionTest {
                 responseUri = "https://verifier.example/callback", responseMode = OpenID4VPResponseMode.DIRECT_POST)
             val handle = WalletPresentationHandler.rememberPreviewedAuthorizationRequest(wallet,
                 WalletPresentationHandler.PreviewedPresentation.Ready(Url("openid4vp://request"),
-                    ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request)), fixture.issuerKey.id.value))
+                    ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request)), fixture.issuerKey.id.value,
+                    transactionDataRegistry = registry))
             return SubmitPresentationRequest(handle, selections)
         }
         suspend fun submit(request: SubmitPresentationRequest, accepted: TransactionDataTypeRegistry = registry) = WalletPresentationHandler.submitPresentation(
