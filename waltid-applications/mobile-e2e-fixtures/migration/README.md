@@ -12,13 +12,26 @@ python3 -m venv /tmp/wallet-migration-venv
 /tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/issuer.py --profiles /tmp/wallet-migration-profiles.json --wrpac-anchor /tmp/wallet-history-ca.pem
 ```
 
-In another terminal select the test Android emulator in `ANDROID_SERIAL`, forward the fixture, and install the preview debug host. For each iOS project open its `iosApp` scheme in Debug and set the **WALLET_MIGRATION_PROFILES** launch environment variable to the **contents** of the generated public JSON file. Set **WALLET_TEST_HTTP_ORIGIN** to `http://localhost:18740` in each Debug launch environment so the SDK accepts this exact loopback issuer. The native project consumes the release WalletCore framework.
+In another terminal, set `ANDROID_SERIAL` to the test emulator and install the preview build. Use the fixture’s transaction-data profiles so wallet startup works without access to the public demo backend.
 
 ```sh
 adb reverse tcp:18740 tcp:18740
-./gradlew -PenableAndroidBuild=true -PwalletMigrationProfilesFile=/tmp/wallet-migration-profiles.json -PwalletHistoryTestCaFile=/tmp/wallet-history-ca.pem :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
+./gradlew -PenableAndroidBuild=true \
+  -PwalletMigrationProfilesFile=/tmp/wallet-migration-profiles.json \
+  -PwalletHistoryTestCaFile=/tmp/wallet-history-ca.pem \
+  -PtransactionDataProfiles.url=http://localhost:18740/transaction-data-profiles \
+  :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
 ./gradlew -PenableIosBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework
 ```
+
+For both iOS projects, open the `iosApp` scheme in Debug. The native app uses the release WalletCore framework. Set these launch environment variables in each scheme.
+
+| Variable | Value |
+| --- | --- |
+| `WALLET_MIGRATION_PROFILES` | Contents of `/tmp/wallet-migration-profiles.json` |
+| `WALLET_HISTORY_TEST_CA_PEM` | Contents of `/tmp/wallet-history-ca.pem` |
+| `WALLET_TEST_HTTP_ORIGIN` | `http://localhost:18740` |
+| `TRANSACTION_DATA_PROFILES_URL` | `http://localhost:18740/transaction-data-profiles` |
 
 Use `waltid-applications/waltid-wallet-demo-compose/iosApp/iosApp.xcodeproj` for Compose iOS and `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp.xcodeproj` for native SwiftUI. Use the same build on both sides. Start each installation with a fresh wallet ID, database and key namespace. Choose **No Wallet Provider** for this loopback issuer. Give the source a signing identity. On the destination, you can import before finishing signing-key setup. Use simulator clones or separate test app installations to keep source and destination independent.
 
@@ -42,7 +55,7 @@ For a selected restore request, use **Visit issuer**, follow **Open credential o
 
 ## Transaction history and reporting
 
-Use the preview Android build with `-PwalletHistoryTestCaFile=/tmp/wallet-history-ca.pem` alongside the migration profile property. For both debug iOS schemes set the launch environment variable `WALLET_HISTORY_TEST_CA_PEM` to the contents of the public PEM file produced by the same issuer process. The generated CA authenticates this disposable verifier. Each fixture restart requires provisioning the new CA.
+The generated CA authenticates the test verifier. If you restart the fixture, update the Android build and both iOS schemes with the new profiles and CA.
 
 With the issuer still running, exercise the signed-request dashboard in each real iOS demo. Set `SIMULATOR_UDID` to a booted disposable iPhone and run the following from Identity. The UI test configures the loopback issuer and trust anchor, deselects birth date, checks which fields the verifier received, cancels the receipt handoff and verifies erasure after restarting.
 
@@ -61,21 +74,26 @@ done
 
 ## Automated wallet journey
 
-With port 18740 free and an Android emulator selected, the wrapper starts a fresh fixture, forwards the device and cleans up both resources. The connected wallet-mobile CI phase runs the same test.
+Select the emulator in `ANDROID_SERIAL`. If you used the manual setup, stop the issuer and remove its forwarding rule with `adb reverse --remove tcp:18740`. The wrapper starts one issuer for both tests and removes its forwarding rule when it exits.
 
-```sh
-/tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py -- ./gradlew -PenableAndroidBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.migrationFixture=true -Pandroid.testInstrumentationRunnerArguments.class=id.walt.wallet2.mobile.test.WalletMigrationJourneyTest
-```
-
-To run the source-to-onboarding journey locally in one invocation, use the same isolated preview emulator and the same wrapper. The first Gradle command below issues the three credential types and publishes the encrypted file to the ephemeral fixture. The second opens it through Android Files, cancels a review, selects the credentials and history, visits both issuers, reopens the wallet, verifies that repeat import leaves the issuance count unchanged, and presents the restored disclosure.
+The SDK test saves three credential types in an encrypted file. The preview app imports it through Android Files, completes reissuance and checks that a second import issues nothing. It then presents the restored PID. If the share sheet fails to open, the report must stay `Prepared`. The test retries the same receipt, checks that cancellation is saved and finishes the deferred issuance.
 
 ```sh
 /tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py -- \
-  sh -ec './gradlew -PenableAndroidBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.migrationFixture=true -Pandroid.testInstrumentationRunnerArguments.class=id.walt.wallet2.mobile.test.WalletMigrationJourneyTest
-  ./gradlew -PenableAndroidBuild=true "-PwalletMigrationProfilesFile=$WALLET_MIGRATION_PROFILES_FILE" :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedPreviewDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.migrationUi=true -Pandroid.testInstrumentationRunnerArguments.class=id.walt.walletdemo.compose.android.WalletMigrationUiTest'
+  sh -ec './gradlew -PenableAndroidBuild=true \
+    :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:connectedAndroidDeviceTest \
+    -Pandroid.testInstrumentationRunnerArguments.migrationFixture=true \
+    -Pandroid.testInstrumentationRunnerArguments.class=id.walt.wallet2.mobile.test.WalletMigrationJourneyTest
+  ./gradlew -PenableAndroidBuild=true \
+    "-PwalletMigrationProfilesFile=$WALLET_MIGRATION_PROFILES_FILE" \
+    "-PwalletHistoryTestCaFile=$WALLET_HISTORY_TEST_CA_FILE" \
+    -PtransactionDataProfiles.url=http://localhost:18740/transaction-data-profiles \
+    :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedPreviewDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.migrationUi=true \
+    -Pandroid.testInstrumentationRunnerArguments.class=id.walt.walletdemo.compose.android.WalletMigrationUiTest'
 ```
 
-For cross-platform testing, keep the manual fixture running and use the Gradle command directly. The journey produces a synthetic encrypted file for Swift. Run `iosAppTests/WalletIntegrationTests/testMigrationKotlinFileRoundTrip` in the native iOS project with `WALLET_MIGRATION_INTEROP=1` in the **test runner** environment. Rerun the Android test with `-Pandroid.testInstrumentationRunnerArguments.migrationReadSwift=true` to authenticate the new Swift export. The in-memory interop endpoints accept a bounded encrypted sample. They disappear when the fixture exits. Both iOS projects also run `iosAppUITests/WalletMigrationUITests/testOnboardingSelectionAndSettingsResume` with the same test-runner environment and file. The tests cover fresh onboarding, cancellation, per-item and history consent, and pending work after relaunch.
+For an SDK-only run, keep the manual fixture and port forwarding active and run the first `./gradlew` command directly. This also produces the encrypted sample for Swift. Run `iosAppTests/WalletIntegrationTests/testMigrationKotlinFileRoundTrip` in the native iOS project with `WALLET_MIGRATION_INTEROP=1` in the **test runner** environment. Rerun that Gradle command with `-Pandroid.testInstrumentationRunnerArguments.migrationReadSwift=true` to authenticate the new Swift export. The in-memory interop endpoints accept a bounded encrypted sample. They disappear when the fixture exits. Both iOS projects also run `iosAppUITests/WalletMigrationUITests/testOnboardingSelectionAndSettingsResume` with the same test-runner environment and file. The tests cover fresh onboarding, cancellation, per-item and history consent, and pending work after relaunch.
 
 ### iOS simulator suites
 

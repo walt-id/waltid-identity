@@ -9,6 +9,9 @@ import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.walletdemo.compose.logic.openAndroidDemoWallet
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -195,7 +198,11 @@ class WalletMigrationUiTest {
             assertFalse(device.hasObject(By.res("history.delete")))
             assertFalse(device.hasObject(cards))
             WalletGalleryEvidence.capture(device, "android-history-report")
-            tagged("history.signedData").click()
+            with(WalletComposeE2EHelper) { device.scrollDown() }
+            fun storedReport() = runBlocking {
+                val wallet = openAndroidDemoWallet(context, demoWalletConfig()).wallet
+                try { wallet.historyPage(type = "DPAReport").entries.single() } finally { wallet.close() }
+            }
             val attempts = mutableListOf<String>()
             val chooser = object : Instrumentation.ActivityMonitor() {
                 override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
@@ -211,6 +218,7 @@ class WalletMigrationUiTest {
             try {
                 tagged("history.shareReceipt").click()
                 assertTrue(device.wait(Until.hasObject(By.textContains("Couldn’t share the receipt")), 5_000))
+                assertEquals(HistoryOutcome.Prepared, storedReport().outcome)
                 tagged("history.shareReceipt").click()
                 assertTrue(device.wait(Until.gone(By.res("history.shareReceipt")), 5_000))
                 assertTrue(attempts.size == 2 && attempts.first() == attempts.last())
@@ -225,6 +233,7 @@ class WalletMigrationUiTest {
             tagged("history.filter")
             WalletGalleryEvidence.capture(device, "android-history-return")
             assertTrue(device.wait(Until.hasObject(By.textContains("Report cancelled")), 10_000))
+            assertEquals(HistoryOutcome.Cancelled, storedReport().outcome)
             firstTransaction("Sharing")
             WalletGalleryEvidence.capture(device, "android-history-filtered")
             requireNotNull(device.wait(Until.findObject(By.textContains("Shared identity details")), 10_000)).click()
@@ -265,7 +274,7 @@ class WalletMigrationUiTest {
             assertTrue(device.wait(Until.gone(pendingId), 10_000))
             assertEquals(beforeMixed.getValue("/deferred").jsonPrimitive.int + 1, requests().getValue("/deferred").jsonPrimitive.int)
             WalletComposeE2EHelper.launchAndUnlock(context, device, initializeSigningIdentity = false)
-            assertTrue(device.wait(Until.hasObject(cards), WalletComposeE2EHelper.WALLET_READY_TIMEOUT))
+            assertTrue(device.wait(Until.hasObject(cards), 15_000))
             assertEquals(2, device.findObjects(cards).size)
             assertFalse(device.hasObject(pendingId))
             WalletGalleryEvidence.capture(device, "android-history-saved")

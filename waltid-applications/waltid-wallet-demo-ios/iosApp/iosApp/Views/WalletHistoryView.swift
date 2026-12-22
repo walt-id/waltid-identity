@@ -404,8 +404,7 @@ private struct HistoryEventScreen: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        WalletReviewScaffold(showsActions: record != nil) {
-            if let message { Text(message).foregroundStyle(.red) }
+        WalletReviewScaffold(showsActions: record != nil || message != nil) {
             if let receipt {
                 HistoryReviewContent(detail: receipt.review.detail, provenance: nil)
                 DisclosureGroup("Show signed data") { Text(receipt.review.signedJSON).font(.caption.monospaced()) }
@@ -419,6 +418,7 @@ private struct HistoryEventScreen: View {
                 }
             } else if message == nil { ProgressView() }
         } actions: {
+            if let message { Text(message).foregroundStyle(.red) }
             if let receipt {
                 WalletActions(primary: handedOff ? nil : WalletAction("Share signed receipt",
                     identifier: "history.shareReceipt") {

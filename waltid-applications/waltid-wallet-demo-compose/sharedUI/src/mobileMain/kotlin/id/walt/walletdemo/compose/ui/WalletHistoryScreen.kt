@@ -301,7 +301,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         pages.SaveableStateProvider(visible) {
             ReviewScaffold(modifier = edgeBack, header = {
                 HistoryHeader(title, route.size > 1, busy, if (signed == null || handedOff) ::leavePage else null)
-            }, actions = when {
+            }, feedback = error?.let { message -> { Text(message, color = MaterialTheme.colorScheme.error) } }, actions = when {
                 signed != null -> ({
                     WalletActions(
                         primary = if (handedOff) null else WalletAction("Share signed receipt", { action {
@@ -335,7 +335,6 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 })
                 else -> null
             }) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 when {
                     review != null -> {
                         HistoryReviewContent(review.detail, provenance = null)
