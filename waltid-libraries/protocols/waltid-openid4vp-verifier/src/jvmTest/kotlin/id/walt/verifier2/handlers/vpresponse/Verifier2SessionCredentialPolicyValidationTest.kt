@@ -20,6 +20,7 @@ import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.signatures.SdJwtCredentialSignature
 import id.walt.credentials.status.MsoStatusTestIssuer
 import id.walt.credentials.status.StatusListTestServer
+import id.walt.credentials.status.StatusTestIssuer
 import id.walt.credentials.trust.IssuerTrustMaterial
 import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.crypto2.CryptoRuntime
@@ -44,10 +45,13 @@ import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.TrustRegistryServiceResolver
+import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
 import id.walt.policies2.vc.policies.VicalPolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.policies2.vc.policies.status.model.W3CStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.policies2.vc.policies.status.signature.delegatedStatusSignerAuthorizer
 import id.walt.verifier2.data.Verification2Session
 import id.walt.vical.CertificateInfo
 import id.walt.vical.Vical
@@ -330,10 +334,56 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     if (withEku) extensionExtendedKeyUsage { addKeyUsage("1.3.6.1.5.5.7.3.45") }
                 }
                 serveStatus(server, "$base/$path", statusKey, certificate)
+                if (withEku) {
+                    val bitstringUri = "$base/bitstring"
+                    val fixture = StatusTestIssuer.create(bitstringUri)
+                    val claims = Json.parseToJsonElement(
+                        CompactJws.decodeUnverified(fixture.w3cList()).payload.decodeToString(),
+                    ).jsonObject
+                    val vc = claims.getValue("vc").jsonObject
+                    val issuer = JsonPrimitive("https://status.example")
+                    val payload = JsonObject(claims + mapOf(
+                        "iss" to issuer,
+                        "vc" to JsonObject(vc + ("issuer" to issuer)),
+                    ))
+                    serveSignedStatus(server, bitstringUri, statusKey, certificate, "vc+jwt", payload)
+                }
             }
             server.start()
 
             val trusted = X509TrustPolicy(listOf(ca.encodedPem, otherCa.encodedPem))
+            val bitstringUri = "$base/bitstring"
+            // Prove the X.509 authorizer would accept this W3C signer if routed to it.
+            val x509Authorizer = delegatedStatusSignerAuthorizer(ca.encodedPem)
+            val configuredW3cAuthority = PolicyExecutionContext(mapOf(
+                PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to StatusListSignerAuthorizer { request ->
+                    request.statusListUri == bitstringUri && x509Authorizer.authorize(request)
+                },
+            ))
+            val explicitW3c = StatusPolicy(W3CStatusPolicyAttribute(value = 0u, purpose = "revocation", type = "BitstringStatusList"))
+            val explicitIetf = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
+            val automatic = StatusPolicy()
+            for (ietfUri in listOf(null, "$base/active")) {
+                val (_, w3cStatusCredential) = x5cJwtUnderRoot(caKey, ietfUri, w3c = true, w3cStatusUri = bitstringUri)
+                val evidence = mutableListOf<VerifiedStatusSignerTrust>()
+                trusted.verifyWithStatusSignerTrust(
+                    w3cStatusCredential, PolicyExecutionContext.Empty, true, evidence::add,
+                ).getOrThrow()
+                assertEquals(1, evidence.size)
+                if (ietfUri != null) {
+                    explicitIetf.verifyWithStatusSignerTrust(
+                        w3cStatusCredential, PolicyExecutionContext.Empty, evidence,
+                    ).getOrThrow()
+                    assertFalse(automatic.verify(w3cStatusCredential, configuredW3cAuthority).isSuccess)
+                }
+                for ((mode, policy) in listOf("explicit W3C" to explicitW3c, "automatic" to automatic)) {
+                    val denied = policy.verifyWithStatusSignerTrust(
+                        w3cStatusCredential, PolicyExecutionContext.Empty, evidence,
+                    )
+                    assertFalse(denied.isSuccess, "$mode let IETF signer trust authorize W3C (IETF entry: ${ietfUri != null})")
+                    policy.verifyWithStatusSignerTrust(w3cStatusCredential, configuredW3cAuthority, evidence).getOrThrow()
+                }
+            }
             val credentialLeaf = CompactJws.decodeUnverified(requireNotNull(credential.signed))
                 .protectedHeader.getValue("x5c").jsonArray.single().jsonPrimitive.content
             val pinned = X509TrustPolicy(listOf(credentialLeaf, ca.encodedPem))
@@ -671,25 +721,32 @@ class Verifier2SessionCredentialPolicyValidationTest {
     private suspend fun serveStatus(
         server: HttpServer, uri: String, statusKey: Key, statusLeaf: X509Certificate, includeExpiry: Boolean = true,
     ) {
+        val payload = buildJsonObject {
+            put("sub", uri)
+            put("iat", Clock.System.now().epochSeconds)
+            if (includeExpiry) put("exp", Clock.System.now().epochSeconds + 600)
+            putJsonObject("status_list") {
+                put("bits", 1)
+                put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
+            }
+        }
+        serveSignedStatus(server, uri, statusKey, statusLeaf, "statuslist+jwt", payload)
+    }
+
+    private suspend fun serveSignedStatus(
+        server: HttpServer, uri: String, statusKey: Key, statusLeaf: X509Certificate, type: String, payload: JsonObject,
+    ) {
         val token = CompactJws.sign(
-            payload = buildJsonObject {
-                put("sub", uri)
-                put("iat", kotlin.time.Clock.System.now().epochSeconds)
-                if (includeExpiry) put("exp", kotlin.time.Clock.System.now().epochSeconds + 600)
-                putJsonObject("status_list") {
-                    put("bits", 1)
-                    put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
-                }
-            }.toString().encodeToByteArray(),
+            payload = payload.toString().encodeToByteArray(),
             key = statusKey,
             algorithm = JwsAlgorithm.ES256,
             protectedHeader = buildJsonObject {
-                put("typ", "statuslist+jwt")
+                put("typ", type)
                 putJsonArray("x5c") { add(Base64.encode(statusLeaf.encodedDer.toByteArray())) }
             },
         ).encodeToByteArray()
         server.createContext(java.net.URI(uri).path) { exchange ->
-            exchange.responseHeaders.add("Content-Type", "application/statuslist+jwt")
+            exchange.responseHeaders.add("Content-Type", "application/$type")
             exchange.sendResponseHeaders(200, token.size.toLong())
             exchange.responseBody.use { it.write(token) }
         }
@@ -711,6 +768,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
         signerKey: Key? = null,
         invalidSignature: Boolean = false,
         w3c: Boolean = false,
+        w3cStatusUri: String? = null,
     ): Pair<X509Certificate, DigitalCredential> {
         val issuerKey = rootKey ?: generateKey("root-key")
         val issuerSignatureAlgorithm = if (issuerKey.spec is KeySpec.Rsa) {
@@ -735,6 +793,15 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     putJsonArray("@context") { add("https://www.w3.org/2018/credentials/v1") }
                     putJsonArray("type") { add("VerifiableCredential") }
                     put("issuer", "https://issuer.example")
+                    w3cStatusUri?.let { uri ->
+                        putJsonObject("credentialStatus") {
+                            put("id", "$uri#0")
+                            put("type", "BitstringStatusListEntry")
+                            put("statusPurpose", "revocation")
+                            put("statusListIndex", "0")
+                            put("statusListCredential", uri)
+                        }
+                    }
                 }
             } else {
                 put("vct", vct)
