@@ -26,7 +26,12 @@ def prepare(root, version):
             original = path.read_text()
             updated = original
             for host, prefix in (("sdk.docs.walt.id", "wallet-mobile/"), ("ios-sdk.docs.walt.id", "documentation/")):
-                updated = updated.replace(f"https://{host}/{prefix}", f"https://{host}/{version}/{prefix}")
+                source = f"https://{host}/{prefix}"
+                target = f"https://{host}/{version}/{prefix}"
+                updated = updated.replace(source, target)
+                if path.suffix == ".json":
+                    # DocC can escape slashes in identifiers and URLs but leave reference keys unescaped.
+                    updated = updated.replace(source.replace("/", r"\/"), target.replace("/", r"\/"))
             if updated != original:
                 path.write_text(updated)
 

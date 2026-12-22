@@ -1,5 +1,6 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.exportPublicJwkObject
 import id.walt.crypto2.keys.*
@@ -8,11 +9,13 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
 import id.walt.openid4vci.attestation.VerifiedAttestationStatus
 import id.walt.openid4vci.attestation.AttestationStatusPolicy
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.*
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.deferred.DeferredAttestationLifetimeValidator
+import id.walt.openid4vci.deferred.DeferredCredentialRequestResult
 import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialEndpointHandler
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
@@ -119,7 +122,7 @@ class ProviderCredentialAuthenticationTest {
                 mapOf("grant_type" to listOf(GrantType.AuthorizationCode.value), "client_id" to listOf(CLIENT),
                     "code" to listOf(response.response.code), "redirect_uri" to listOf(CALLBACK))
             } else {
-                val issued = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+                val issued = tokenProvider.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
                     clientId = if (anonymous) null else CLIENT, scopes = setOf("openid"), session = DefaultSession(subject = "offer"),
                 ))
                 mapOf("grant_type" to listOf(GrantType.PreAuthorizedCode.value), "pre-authorized_code" to listOf(issued.code)) +
@@ -164,7 +167,7 @@ class ProviderCredentialAuthenticationTest {
             }
         })
         val issuer = buildOAuth2Provider(config)
-        val code = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+        val code = issuer.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
             clientId = CLIENT,
             session = DefaultSession(subject = "offer"),
         )).code
@@ -205,6 +208,57 @@ class ProviderCredentialAuthenticationTest {
             assertEquals(initialClaims.verifiedClientAuthentication(), claims.verifiedClientAuthentication())
             assertNull(claims.verifiedClientAttestation())
         }
+    }
+
+    @Test
+    fun evidenceFromANewerVersionIsAcceptedAtRefreshAndDeferredCollectionAndStaysBoundToItsKey() = runTest {
+        val wia = evidence().copy(trust = AttestationTrustMatch("TRUSTED", entityId = "wallet-provider"))
+        val added = "addedLater" to buildJsonObject { put("a", 1) }
+        fun JsonObject.withAdded(name: String) = JsonObject(this + (name to JsonObject(getValue(name).jsonObject + added)))
+        val newer = JsonObject(Json.encodeToJsonElement(wia).jsonObject + added)
+            .withAdded("lifetime").withAdded("status").withAdded("trust")
+        val signedClaims = mutableListOf<Map<String, Any?>>()
+        val config = createTestConfig(accessTokenIssuer = object : AccessTokenIssuer {
+            override suspend fun issue(claims: Map<String, Any?>): String {
+                signedClaims += claims
+                return "issued-${signedClaims.size}"
+            }
+        })
+        val issuer = buildOAuth2Provider(config)
+        // The session already carries evidence that a newer node stored.
+        val code = issuer.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
+            clientId = CLIENT,
+            session = DefaultSession(subject = "offer", customAttributes = mapOf("walt_client_attestation" to newer.toString())),
+        )).code
+        suspend fun token(client: AuthenticatedClient, vararg parameters: Pair<String, String>): AccessTokenResponseResult {
+            val request = assertIs<AccessTokenRequestResult.Success>(issuer.createAccessTokenRequest(
+                parameters.associate { (name, value) -> name to listOf(value) } + ("client_id" to listOf(CLIENT)),
+            )).request
+            return issuer.createAccessTokenResponse(request.withIssuer(ISSUER).withAuthenticatedClient(client))
+        }
+        val initial = assertIs<AccessTokenResponseResult.Success>(token(
+            AuthenticatedClient(CLIENT, ClientAuthenticationMethods.PRIVATE_KEY_JWT),
+            "grant_type" to GrantType.PreAuthorizedCode.value, "pre-authorized_code" to code,
+        ))
+        val refreshToken = assertNotNull(initial.response.refreshToken)
+        suspend fun refresh(attestation: VerifiedClientAttestation) = token(
+            AuthenticatedClient(CLIENT, ClientAuthenticationMethods.ATTEST_JWT_CLIENT_AUTH, attestation = attestation),
+            "grant_type" to GrantType.RefreshToken.value, "refresh_token" to refreshToken,
+        )
+
+        val mismatch = assertIs<AccessTokenResponseResult.Failure>(refresh(evidence())).error
+        assertEquals("invalid_grant", mismatch.error)
+        assertEquals("Client attestation key mismatch for refresh token", mismatch.description)
+        assertIs<AccessTokenResponseResult.Success>(refresh(wia))
+
+        val claims = credentialClaims(signedClaims.last())
+        assertEquals(newer, claims["walt_client_attestation"])
+        // A transaction accepted on this node keeps the evidence that a newer node put in the access token.
+        assertEquals(wia, accept(provider(claims)).clientAttestation)
+        val deferred = assertIs<DeferredCredentialRequestResult.Success>(provider(claims).createDeferredCredentialRequest(
+            mapOf("transaction_id" to listOf("transaction")), TOKEN_CONTEXT,
+        ))
+        assertEquals("transaction", deferred.request.transactionId)
     }
 
     private fun provider(
