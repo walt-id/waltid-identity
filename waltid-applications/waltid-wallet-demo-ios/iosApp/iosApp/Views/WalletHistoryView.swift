@@ -421,11 +421,10 @@ private struct HistoryEventScreen: View {
         } actions: {
             if let receipt {
                 WalletActions(primary: handedOff ? nil : WalletAction("Share signed receipt",
-                    identifier: "history.shareReceipt") { act {
-                        try await wallet.recordReportHandoff(reportID: receipt.reportID, handoff: .started)
+                    identifier: "history.shareReceipt") {
                         message = nil
                         sharing = true
-                    } },
+                    },
                     secondary: WalletAction(handedOff ? "I cancelled sharing" : "Cancel report",
                         identifier: "history.cancelReport") { cancelReport(receipt) })
             } else if let record {
@@ -475,7 +474,13 @@ private struct HistoryEventScreen: View {
                         handedOff = false
                         message = "Couldn’t share the receipt. Try again."
                     } else if !completed { cancelReport(receipt) }
-                }.onAppear { handedOff = true }
+                }.onAppear {
+                    handedOff = true
+                    Task {
+                        do { try await wallet.recordReportHandoff(reportID: receipt.reportID, handoff: .started) }
+                        catch { message = historyError(error) }
+                    }
+                }
             }
         }
     }

@@ -16,4 +16,5 @@ internal actual fun rememberReceiptShare(): (String, onCancel: () -> Unit, onFai
         if (error != null) failed() else if (!completed) cancelled()
     }
     presenter.presentViewController(sheet, animated = true, completion = null)
+    check(sheet.presentingViewController != null)
 }

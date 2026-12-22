@@ -250,10 +250,18 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     val signed = receipt?.takeIf { visible == "receipt" }
     val review = remember(signed) { signed?.review() }
     var handedOff by remember(signed) { mutableStateOf(false) }
+    var shareCancelled by remember(signed) { mutableStateOf(false) }
     fun cancelReport() = action {
         requireNotNull(wallet).recordReportHandoff(requireNotNull(signed).reportId, ReportHandoff.Cancelled)
         refresh++
         if (receipt == signed && route.lastOrNull() == "receipt") back()
+    }
+    // The system can dismiss the sheet while the launch is still being recorded.
+    LaunchedEffect(shareCancelled, busy) {
+        if (shareCancelled && !busy) {
+            shareCancelled = false
+            cancelReport()
+        }
     }
     fun leavePage() = if (signed != null && !handedOff) cancelReport() else back()
     if (visible != null) WalletReviewHost(!busy, {
@@ -297,14 +305,22 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 signed != null -> ({
                     WalletActions(
                         primary = if (handedOff) null else WalletAction("Share signed receipt", { action {
-                            requireNotNull(wallet).recordReportHandoff(signed.reportId, ReportHandoff.Started)
-                            refresh++
                             error = null
-                            share(signed.jws, ::cancelReport) {
+                            fun failed() {
                                 handedOff = false
                                 error = "Couldn’t share the receipt. Try again."
                             }
+                            try {
+                                share(signed.jws, { shareCancelled = true }, ::failed)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                failed()
+                                return@action
+                            }
                             handedOff = true
+                            requireNotNull(wallet).recordReportHandoff(signed.reportId, ReportHandoff.Started)
+                            refresh++
                         } }, !busy, "history.shareReceipt"),
                         secondary = WalletAction(if (handedOff) "I cancelled sharing" else "Cancel report",
                             ::cancelReport, !busy, "history.cancelReport"),

@@ -82,27 +82,36 @@ internal class PresentationHistory(
     suspend fun begin() = writer.record(event)
 
     override suspend fun prepared(request: ResolvedAuthorizationRequest, vpToken: String,
-                                  selection: Map<String, List<DcqlMatcher.DcqlMatchResult>>) {
+                                  selection: Map<String, List<DcqlMatcher.DcqlMatchResult>>) =
+        recordResponse(request, vpToken, selection)
+
+    // A separate send supplies the signed response without the wallet's original selection.
+    suspend fun recordResponse(
+        request: ResolvedAuthorizationRequest,
+        vpToken: String,
+        selection: Map<String, List<DcqlMatcher.DcqlMatchResult>>? = null,
+    ) {
         val vp = Json.parseToJsonElement(vpToken).jsonObject
         val emitted = mutableListOf<HistoryClaim>()
         val inherent = mutableListOf<HistoryClaim>()
         val selected = mutableListOf<HistoryClaim>()
         val requested = mutableListOf<HistoryClaim>()
         for (query in request.authorizationRequest.dcqlQuery?.credentials.orEmpty()) {
-            val matches = selection[query.id].orEmpty()
+            val matches = selection?.let { it[query.id].orEmpty() }
             val values = vp[query.id]?.jsonArray
             if (values == null) {
                 requested += query.historyPaths().values
                 continue
             }
-            check(values.size == matches.size) { "Presentation does not match the selected credential count" }
-            for ((token, match) in values.zip(matches)) {
+            check(matches == null || values.size == matches.size) { "Presentation does not match the selected credential count" }
+            for ((index, token) in values.withIndex()) {
+                val match = matches?.get(index)
                 val paths = when (query.format) {
                     CredentialFormat.DC_SD_JWT -> {
                         val sd = SDJwt.parse(token.jsonPrimitive.content)
                         val payload = sd.fullPayload
                         val type = payload.getValue("vct")
-                        check(type is JsonPrimitive && type.isString && type == match.credential.data["vct"]) {
+                        check(type is JsonPrimitive && type.isString && (match == null || type == match.credential.data["vct"])) {
                             "Presentation credential type differs from selection"
                         }
                         val fields = subjectPaths(type.content, payload)
@@ -136,7 +145,7 @@ internal class PresentationHistory(
                     else -> query.historyPaths()
                 }
                 requested += paths.values
-                match.selectedDisclosures?.keys.orEmpty().mapNotNullTo(selected) { key ->
+                match?.selectedDisclosures?.keys.orEmpty().mapNotNullTo(selected) { key ->
                     paths[key]?.copy(acceptedTypes = emptyList())
                 }
             }

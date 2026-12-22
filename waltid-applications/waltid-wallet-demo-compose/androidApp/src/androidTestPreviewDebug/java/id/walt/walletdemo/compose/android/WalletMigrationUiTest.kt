@@ -1,7 +1,11 @@
 package id.walt.walletdemo.compose.android
 
+import android.app.Instrumentation
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.Intent
 import android.provider.MediaStore
+import androidx.core.content.IntentCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
@@ -191,6 +195,30 @@ class WalletMigrationUiTest {
             assertFalse(device.hasObject(By.res("history.delete")))
             assertFalse(device.hasObject(cards))
             WalletGalleryEvidence.capture(device, "android-history-report")
+            tagged("history.signedData").click()
+            val attempts = mutableListOf<String>()
+            val chooser = object : Instrumentation.ActivityMonitor() {
+                override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                    if (intent.action == Intent.ACTION_CHOOSER) {
+                        val send = requireNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java))
+                        attempts += requireNotNull(send.getStringExtra(Intent.EXTRA_TEXT))
+                        if (attempts.size == 1) throw ActivityNotFoundException()
+                    }
+                    return null
+                }
+            }
+            instrumentation.addMonitor(chooser)
+            try {
+                tagged("history.shareReceipt").click()
+                assertTrue(device.wait(Until.hasObject(By.textContains("Couldn’t share the receipt")), 5_000))
+                tagged("history.shareReceipt").click()
+                assertTrue(device.wait(Until.gone(By.res("history.shareReceipt")), 5_000))
+                assertTrue(attempts.size == 2 && attempts.first() == attempts.last())
+                device.pressBack()
+            } finally {
+                instrumentation.removeMonitor(chooser)
+            }
+            assertTrue(device.wait(Until.hasObject(By.text("I cancelled sharing")), 5_000))
             tagged("history.cancelReport").click()
             tagged("history.prepareReport")
             tagged("history.back").click()

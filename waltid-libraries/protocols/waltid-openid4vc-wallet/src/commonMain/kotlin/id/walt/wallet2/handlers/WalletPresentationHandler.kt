@@ -1893,12 +1893,14 @@ object WalletPresentationHandler {
             transactionDataTypeRegistry = transactionDataTypeRegistry,
             resolveAuthorizationRequest = resolveAuthorizationRequest,
         ).resolved
+        val evidence = wallet.history?.let { PresentationHistory(it, resolvedAuthorizationRequest) }
+        evidence?.recordResponse(resolvedAuthorizationRequest, request.vpToken)
         return WalletPresentFunctionality2.sendAuthorizationResponse(
             authorizationRequest = resolvedAuthorizationRequest.authorizationRequest,
             vpToken = request.vpToken,
             idToken = request.idToken,
             clientMetadata = resolvedAuthorizationRequest.effectiveClientMetadata,
-        ).getOrThrow()
+        ).getOrThrow().also { evidence?.finish(it) }
     }
 
     /**
