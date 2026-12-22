@@ -265,7 +265,7 @@ class WalletMigrationUiTest {
             assertTrue(device.wait(Until.gone(pendingId), 10_000))
             assertEquals(beforeMixed.getValue("/deferred").jsonPrimitive.int + 1, requests().getValue("/deferred").jsonPrimitive.int)
             WalletComposeE2EHelper.launchAndUnlock(context, device, initializeSigningIdentity = false)
-            assertTrue(device.wait(Until.hasObject(cards), 15_000))
+            assertTrue(device.wait(Until.hasObject(cards), WalletComposeE2EHelper.WALLET_READY_TIMEOUT))
             assertEquals(2, device.findObjects(cards).size)
             assertFalse(device.hasObject(pendingId))
             WalletGalleryEvidence.capture(device, "android-history-saved")
