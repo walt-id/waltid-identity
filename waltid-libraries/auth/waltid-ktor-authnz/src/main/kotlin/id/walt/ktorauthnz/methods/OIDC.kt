@@ -272,8 +272,8 @@ object OIDC : AuthenticationMethod("oidc") {
 
                 // No account for this issuer + subject yet: provision one, with a new id - never the IdP's `sub`, which
                 // another IdP could also use, and which need not have the store's id format. Its details are the login's
-                // claims: those of the ID token, which is signed for this login, and the userinfo claims it lacks.
-                val loginClaims = JsonObject(userInfo + idTokenPayload)
+                // claims, with the email and its verification from one source (see oidcLoginClaims).
+                val loginClaims = oidcLoginClaims(idTokenPayload, userInfo)
                 val accountId = accountFor(session, identifier) { registerAccount(details = loginClaims) { identifier(it) } }
 
                 val authContext = authContext(call)

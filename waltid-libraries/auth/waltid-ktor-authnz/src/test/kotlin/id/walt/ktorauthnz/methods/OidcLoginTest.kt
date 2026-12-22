@@ -281,6 +281,20 @@ class OidcLoginTest {
     }
 
     @Test
+    fun `a new account's email comes with the verification of its own source`() = oidcTest {
+        var registered: RegisteredAccount? = null
+        KtorAuthnzManager.onAccountRegistered = { registered = it }
+        idp.idTokenClaims = buildJsonObject { put("email_verified", true) }
+        idp.userInfo = buildJsonObject { put("sub", idp.subject); put("email", "a@x.example"); put("email_verified", false) }
+
+        login()
+
+        val details = assertNotNull(registered?.details)
+        assertEquals("a@x.example", details["email"]?.jsonPrimitive?.content)
+        assertEquals(false, details["email_verified"]?.jsonPrimitive?.boolean, "the ID token's flag is not about userinfo's address")
+    }
+
+    @Test
     fun `the IdP may omit sid`() = oidcTest {
         idp.sid = null
         assertEquals(AuthSessionStatus.SUCCESS, login().status)

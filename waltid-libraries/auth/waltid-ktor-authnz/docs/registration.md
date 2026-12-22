@@ -20,7 +20,14 @@ install(KtorAuthnz) {
 }
 ```
 
-The login identifiers and their data are stored before the hook runs; failing the hook fails the registration.
+The login identifiers and their data are stored before the hook runs; failing the hook fails the registration. Once
+the registration writes, cancelling the request does not stop it: the writes and the hook run to their end, so the hook
+should bound its own waits.
+
+An OIDC account's details are the login's claims: those of the ID token, and the userinfo claims it lacks. `email` and
+`email_verified` come from one source, the ID token if it has an `email` claim, else userinfo; if the other source says
+`email_verified: false` for the same address or for none, `email_verified` is `false`; if the source of the address sends
+no flag, the other source's flag for the same address counts (`oidcLoginClaims`).
 
 ## Sign-up routes
 

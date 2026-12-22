@@ -38,6 +38,10 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.testing.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -197,5 +201,25 @@ class SignUpTest {
         }
         assertNull(accounts.lookupAccountUuid(EmailIdentifier("fresh@example.com")))
         assertEquals(existing, accounts.lookupAccountUuid(UsernameIdentifier("taken")))
+    }
+
+    /** A cancelled request must not leave an account whose hook never ran, e.g. one without its profile. */
+    @Test
+    fun `a registration cancelled during its hook still completes`() = runBlocking {
+        KtorAuthnzManager.accountStore = accounts
+        val hookStarted = CompletableDeferred<Unit>()
+        var hookFinished = false
+        KtorAuthnzManager.onAccountRegistered = {
+            hookStarted.complete(Unit)
+            delay(200) // the caller is cancelled meanwhile
+            hookFinished = true
+        }
+
+        val registration = launch { registerAccount(accountId = "cancelled-during-hook") { identifier(UsernameIdentifier("cancelled")) } }
+        hookStarted.await()
+        registration.cancelAndJoin()
+
+        assertTrue(hookFinished, "the hook ran to its end")
+        assertEquals("cancelled-during-hook", accounts.lookupAccountUuid(UsernameIdentifier("cancelled")))
     }
 }

@@ -1,5 +1,7 @@
 package id.walt.ktorauthnz.accounts
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import id.walt.ktorauthnz.KtorAuthnzManager
 import id.walt.ktorauthnz.accounts.identifiers.methods.AccountIdentifier
@@ -76,7 +78,8 @@ data class RegisteredAccount(
     val identifiers: List<AccountIdentifier>,
     /**
      * What else is known: the fields of a sign-up form, or the claims of an OIDC login (name, email, ...) - those of its
-     * ID token, and the userinfo claims the ID token lacks.
+     * ID token, and the userinfo claims the ID token lacks, with `email` and `email_verified` from one source
+     * ([id.walt.ktorauthnz.methods.oidcLoginClaims]).
      */
     val details: JsonObject?,
 )
@@ -86,6 +89,10 @@ data class RegisteredAccount(
  * Refuses (409, [AccountExistsException]) if one of the identifiers belongs to an account already - before writing
  * anything. Then runs the application's `onAccountRegistered` hook (e.g. to create a profile from [details]) and emits
  * [AuthnzEvent.AccountRegistered].
+ *
+ * Once it writes, the caller's cancellation does not stop it part-way: the account's identifiers, its stored data and the
+ * hook's work come into being together, so that no later login finds a half-made account. The hook should therefore
+ * bound its own waits.
  *
  * All registrations go through here: sign-up routes, new OIDC identities, and `registerUnknownAccounts`.
  */
@@ -100,11 +107,13 @@ suspend fun registerAccount(
     val store = KtorAuthnzManager.accountStore
     account.identifiers.firstOrNull { store.lookupAccountUuid(it) != null }?.let { throw AccountExistsException(it.accountIdentifierName) }
 
-    account.identifiers.forEach { store.addAccountIdentifierToAccount(accountId, it) }
-    // Hashed here (passwords), so that no store keeps them in the clear.
-    account.identifierData.forEach { (identifier, method, data) -> store.addAccountIdentifierStoredData(identifier, method, data.transformSavable()) }
-    account.accountData.forEach { (method, data) -> store.addAccountStoredData(accountId, method, data.transformSavable()) }
-    KtorAuthnzManager.onAccountRegistered?.invoke(RegisteredAccount(accountId, account.identifiers.toList(), details))
+    withContext(NonCancellable) {
+        account.identifiers.forEach { store.addAccountIdentifierToAccount(accountId, it) }
+        // Hashed here (passwords), so that no store keeps them in the clear.
+        account.identifierData.forEach { (identifier, method, data) -> store.addAccountIdentifierStoredData(identifier, method, data.transformSavable()) }
+        account.accountData.forEach { (method, data) -> store.addAccountStoredData(accountId, method, data.transformSavable()) }
+        KtorAuthnzManager.onAccountRegistered?.invoke(RegisteredAccount(accountId, account.identifiers.toList(), details))
+    }
     AuthnzEvents.emit(AuthnzEvent.AccountRegistered(accountId, account.identifiers.map { it.accountIdentifierName }))
     return accountId
 }
