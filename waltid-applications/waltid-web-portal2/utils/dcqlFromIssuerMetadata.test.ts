@@ -196,6 +196,7 @@ const legacyPidPaths = [
 
 for (const { label, vct, paths, birthId } of [
   { label: "current metadata", vct: "urn:eudi:pid:1", paths: pidPaths, birthId: "birthdate" },
+  { label: "German PID metadata", vct: "urn:eudi:pid:de:1", paths: pidPaths, birthId: "birthdate" },
   {
     label: "legacy claim names",
     vct: "urn:eudi:pid:1",
@@ -231,8 +232,45 @@ for (const { label, vct, paths, birthId } of [
   });
 }
 
+test("PID nationality metadata preserves explicit array selectors and excludes invalid paths", () => {
+  for (const [path, expectedPath, expectedLabel] of [
+    [["nationalities", null], ["nationalities", null], "All nationalities"],
+    [["nationalities", 0], ["nationalities", 0], "Nationality"],
+    [["nationality", 1], ["nationalities", 1], "Nationality"],
+  ] as const) {
+    const configuration = {
+      format: "dc+sd-jwt",
+      vct: "urn:eudi:pid:1",
+      credential_metadata: { claims: [{ path: [...path], display: [{ name: "Nationality" }] }] },
+    };
+    const options = claimsFromIssuerMetadata(configuration);
+    assert.equal(options[0]?.label, expectedLabel);
+    assert.deepEqual(dcqlFromIssuerMetadata("pid", configuration, options).claims, [{ path: expectedPath }]);
+  }
+
+  const configuration = {
+    format: "dc+sd-jwt",
+    vct: "urn:eudi:pid:1",
+    credential_metadata: {
+      claims: [
+        { path: ["nationalities", -1] },
+        { path: ["nationalities", 0.5] },
+        { path: ["nationalities", ""] },
+        { path: [null] },
+        { path: [0] },
+        { path: ["family_name"] },
+        { path: ["constructor"] },
+      ],
+    },
+  };
+  const options = claimsFromIssuerMetadata(configuration);
+  const paths = [["family_name"], ["constructor"]];
+  assert.deepEqual(options.map((claim) => claim.path), paths);
+  assert.deepEqual(dcqlFromIssuerMetadata("pid", configuration, options).claims.map((claim) => claim.path), paths);
+});
+
 test("custom SD-JWT VCTs retain their advertised paths and defaults", () => {
-  const paths = [["birth_date"], ["resident_city"]];
+  const paths = [["birth_date"], ["resident_city"], ["nationalities"]];
   for (const [id, vct] of [
     ["custom-pid", "urn:eudi:pid:10"],
     ["urn:eudi:pid:1", "urn:eudi:pid:10"],
@@ -245,7 +283,7 @@ test("custom SD-JWT VCTs retain their advertised paths and defaults", () => {
     };
     const query = dcqlFromIssuerMetadata(id, configuration, claimsFromIssuerMetadata(configuration));
     assert.deepEqual(query.claims.map((claim) => claim.path), paths, vct);
-    assert.deepEqual(defaultSelectedClaimIds(configuration, id), ["birth_date", "resident_city"], vct);
+    assert.deepEqual(defaultSelectedClaimIds(configuration, id), ["birth_date", "resident_city", "nationalities"], vct);
   }
 });
 

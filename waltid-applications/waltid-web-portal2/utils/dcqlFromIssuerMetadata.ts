@@ -4,8 +4,10 @@ const GERMAN_PID_VCT = "urn:eudi:pid:de:1";
 const LEGACY_DEMO_PID_VCT = "https://issuer2.demo.walt.id/openid4vci/urn:eudi:pid:1";
 export const PID_CONFIGURATION_IDS = [PID_DOCTYPE, PID_VCT] as const;
 
+export type DcqlClaimPath = Array<string | number | null>;
+
 interface IssuerCredentialClaim {
-  path?: string[];
+  path?: DcqlClaimPath;
   display?: Array<{ name?: string; locale?: string }>;
 }
 
@@ -25,21 +27,23 @@ export interface IssuerMetadataForDcql {
 export interface MetadataClaimOption {
   id: string;
   label: string;
-  path: string[];
+  path: DcqlClaimPath;
 }
 
 export interface DcqlCredentialQuery {
   id: string;
   format: string;
   meta: Record<string, unknown>;
-  claims: Array<{ path: Array<string | null> }>;
+  claims: Array<{ path: DcqlClaimPath }>;
 }
 
 /** OpenID4VP §6.1: credential query ids are alphanumeric, `_`, or `-`. */
 const DCQL_IDENTIFIER = /^[A-Za-z0-9_-]+$/;
 
-function claimId(path: string[]): string {
-  return path.join(".");
+function claimId(path: DcqlClaimPath): string {
+  return path.every((segment) => typeof segment === "string")
+    ? path.join(".")
+    : JSON.stringify(path);
 }
 
 export function dcqlCredentialQueryId(configurationId: string): string {
@@ -49,11 +53,11 @@ export function dcqlCredentialQueryId(configurationId: string): string {
   return DCQL_IDENTIFIER.test(sanitized) ? sanitized : "credential";
 }
 
-function claimLabel(claim: IssuerCredentialClaim, path: string[]): string {
+function claimLabel(claim: IssuerCredentialClaim, path: DcqlClaimPath): string {
   const named = claim.display?.find((entry) => entry.name?.trim())?.name?.trim();
   if (named) return named;
   const last = path[path.length - 1];
-  return last ? last.replaceAll("_", " ") : claimId(path);
+  return typeof last === "string" ? last.replaceAll("_", " ") : claimId(path);
 }
 
 export function isPidConfiguration(
@@ -87,11 +91,9 @@ export const SD_JWT_PID_DEFAULT_CLAIM_NAMES = new Set([
   "birthdate",
 ]);
 
-const SD_JWT_PID_CLAIM_PATHS: Record<string, Array<string | null>> = {
+const SD_JWT_PID_CLAIM_PATHS: Record<string, string[]> = {
   birth_date: ["birthdate"],
   birthdate: ["birthdate"],
-  nationality: ["nationalities", null],
-  nationalities: ["nationalities", null],
   resident_address: ["address", "formatted"],
   resident_country: ["address", "country"],
   resident_state: ["address", "region"],
@@ -116,10 +118,14 @@ const SD_JWT_PID_CLAIM_PATHS: Record<string, Array<string | null>> = {
 };
 
 /** Map a PID claim path onto the SD-JWT rulebook name. mdoc paths stay unchanged. */
-export function sdJwtPidClaimPath(path: string[]): Array<string | null> {
-  if (path[0] === "birth_place") return ["place_of_birth", ...path.slice(1)];
-  if (path.length === 1) {
-    const mapped = SD_JWT_PID_CLAIM_PATHS[path[0] ?? ""];
+export function sdJwtPidClaimPath(path: DcqlClaimPath): DcqlClaimPath {
+  const first = path[0];
+  if (first === "birth_place") return ["place_of_birth", ...path.slice(1)];
+  if (first === "nationality" || first === "nationalities") {
+    return ["nationalities", ...(path.length === 1 ? [null] : path.slice(1))];
+  }
+  if (path.length === 1 && typeof first === "string" && Object.hasOwn(SD_JWT_PID_CLAIM_PATHS, first)) {
+    const mapped = SD_JWT_PID_CLAIM_PATHS[first];
     if (mapped) return mapped;
   }
   return path;
@@ -168,15 +174,21 @@ export function claimsFromIssuerMetadata(
   const sdJwtPid = configuration?.format === "dc+sd-jwt" && isPidConfiguration(configuration);
   const options: MetadataClaimOption[] = [];
   for (const claim of claims) {
-    const path = (claim.path ?? []).filter(
-      (segment): segment is string => typeof segment === "string" && segment.length > 0,
-    );
-    if (path.length === 0) continue;
+    const path = claim.path;
+    if (!Array.isArray(path) || typeof path[0] !== "string" || !path.every((segment) =>
+      (typeof segment === "string" && segment.length > 0) ||
+      segment === null ||
+      (typeof segment === "number" && Number.isSafeInteger(segment) && segment >= 0),
+    )) continue;
+    if (configuration?.format === "mso_mdoc" &&
+      (path.length !== 2 || path.some((segment) => typeof segment !== "string"))) continue;
+
+    const queryPath = sdJwtPid ? sdJwtPidClaimPath(path) : path;
+    const allNationalities = sdJwtPid && queryPath.length === 2 &&
+      queryPath[0] === "nationalities" && queryPath[1] === null;
     options.push({
       id: claimId(path),
-      label: sdJwtPid && path.length === 1 && sdJwtPidClaimPath(path)[0] === "nationalities"
-        ? "All nationalities"
-        : claimLabel(claim, path),
+      label: allNationalities ? "All nationalities" : claimLabel(claim, path),
       path,
     });
   }
@@ -244,9 +256,8 @@ export function annexCRequestedElements(
 
   const namespaceToElements: Record<string, string[]> = {};
   for (const claim of selectedClaims) {
-    if (claim.path.length < 2) continue;
-    const namespace = claim.path[0]!;
-    const elementId = claim.path[1]!;
+    const [namespace, elementId] = claim.path;
+    if (typeof namespace !== "string" || typeof elementId !== "string") continue;
     const elements = namespaceToElements[namespace] ?? [];
     if (!elements.includes(elementId)) elements.push(elementId);
     namespaceToElements[namespace] = elements;
