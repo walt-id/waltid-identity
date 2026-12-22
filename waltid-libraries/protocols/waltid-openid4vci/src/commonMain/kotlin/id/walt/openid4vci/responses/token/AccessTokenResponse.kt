@@ -99,7 +99,7 @@ sealed class AccessTokenResponseResult {
     data class Failure(
         val request: AccessTokenRequest,
         val error: OAuthError,
-        /** Library outcome for the embedding issuer. HTTP responses serialize [error]. */
+        /** Library outcome for the embedding issuer. HTTP responses serialize `error`. */
         val grantFailure: TokenGrantFailure? = null,
     ) : AccessTokenResponseResult()
 
