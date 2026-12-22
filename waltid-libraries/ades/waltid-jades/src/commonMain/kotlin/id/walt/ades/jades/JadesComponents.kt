@@ -1,5 +1,6 @@
 package id.walt.ades.jades
 
+import id.walt.ades.tsp.TimeStampToken
 import id.walt.ades.validation.ValidationData
 import id.walt.ades.x509.OcspResponse
 import id.walt.ades.x509.X509Certificate
@@ -81,7 +82,7 @@ internal object JadesComponents {
             }
         } ?: emptyList()
 
-    /** All validation material embedded in a signature (x5c, xVals, rVals, tstVD, anyValData, axVals, arVals). */
+    /** All validation material embedded in a signature (x5c, xVals, rVals, tstVD, anyValData, axVals, arVals and timestamp CMS records). */
     fun embeddedValidationData(signature: JadesSignature, problems: MutableList<String> = mutableListOf()): ValidationData {
         val data = ValidationData()
         certificateChain(signature.protectedHeader, problems).forEach(data::add)
@@ -89,6 +90,13 @@ internal object JadesComponents {
             JadesHeaders.X_VALS, JadesHeaders.AX_VALS -> readCertificates(c.value, problems).forEach(data::add)
             JadesHeaders.R_VALS, JadesHeaders.AR_VALS -> readRevocation(c.value, data, problems)
             JadesHeaders.TST_VD, JadesHeaders.ANY_VAL_DATA -> readValidationVals(c.value, data, problems)
+        }
+        allTimestampTokens(signature).forEach { bytes ->
+            try {
+                data.addAll(TimeStampToken(bytes).cms)
+            } catch (e: IllegalArgumentException) {
+                problems += "invalid timestamp token: ${e.message}"
+            }
         }
         return data
     }
@@ -101,10 +109,19 @@ internal object JadesComponents {
     }
 
     /** The signature and every countersignature whose evidence must be collected before archival. */
-    fun signatureTree(signature: JadesSignature): List<JadesSignature> = buildList {
+    fun signatureTree(signature: JadesSignature, skipMalformedCountersignatures: Boolean = false): List<JadesSignature> = buildList {
         add(signature)
-        signature.etsiU.filter { it.name == JadesHeaders.C_SIG }.forEach { counter ->
-            JadesDocument.parse(counter.value).signatures.forEach { addAll(signatureTree(it)) }
+        for (counter in signature.etsiU.filter { it.name == JadesHeaders.C_SIG }) {
+            val children = try {
+                JadesDocument.parse(counter.value).signatures.also { signatures ->
+                    signatures.forEach { it.protectedHeader }
+                }
+            } catch (e: IllegalArgumentException) {
+                if (!skipMalformedCountersignatures) throw e
+                // Validation reports this child through its existing format:cSig/protected-header path.
+                continue
+            }
+            children.forEach { addAll(signatureTree(it, skipMalformedCountersignatures)) }
         }
     }
 }
