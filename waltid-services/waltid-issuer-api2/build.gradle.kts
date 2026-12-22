@@ -141,6 +141,10 @@ val installPlaywrightBrowsers = tasks.register<JavaExec>("installPlaywrightBrows
     args(playwrightInstallArgs())
 }
 
+tasks.withType<Test>().configureEach {
+    inputs.property("playwrightBrowser", selectedPlaywrightBrowser())
+}
+
 tasks.test {
     inputs.file(layout.projectDirectory.file("config/issuer2-profiles.conf"))
         .withPropertyName("issuer2ServiceProfiles")
