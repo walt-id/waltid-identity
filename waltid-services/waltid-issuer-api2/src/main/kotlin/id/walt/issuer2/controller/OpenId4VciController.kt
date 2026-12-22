@@ -1,5 +1,6 @@
 package id.walt.issuer2.controller
 
+import id.walt.commons.web.plugins.navigationOnlyRoute
 import id.walt.commons.web.plugins.publicCorsRoute
 import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
 import id.walt.issuer2.config.Issuer2EndpointPaths
@@ -185,7 +186,7 @@ class OpenId4VciController(
                     call.respond(HttpStatusCode.fromValue(response.status), response.payload)
                 }
 
-                get(Issuer2EndpointPaths.AUTHORIZE, OpenId4VciRoutesDocs.authorize()) {
+                navigationOnlyRoute(Issuer2EndpointPaths.AUTHORIZE).get(OpenId4VciRoutesDocs.authorize()) {
                     val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                     val response = protocolService.processAuthorizeRequest(
                         parameters = call.parameters.toMap(),
@@ -206,7 +207,9 @@ class OpenId4VciController(
 
             if (Issuer2RouteSurface.EXTERNAL_LOGIN in surfaces) {
                 val authOAuthInterceptor = createRouteScopedPlugin("issuer2AuthOAuthInterceptor") {
-                    onCallRespond { call ->
+                    onCallRespond { call, body ->
+                        // Rejected by the navigation-only CORS policy: no login was started, so do not record one.
+                        if (body == HttpStatusCode.Forbidden) return@onCallRespond
                         val authorizationRequestEnvelope = call.parameters["internalAuthReq"]
                             ?: return@onCallRespond
                         if (call.attributes.contains(externalLoginIntercepted)) return@onCallRespond
@@ -224,14 +227,19 @@ class OpenId4VciController(
                     }
                 }
 
-                authenticate("auth-oauth") {
+                // CORS must wrap authentication, which would otherwise answer first.
+                navigationOnlyRoute(Issuer2EndpointPaths.EXTERNAL_LOGIN).authenticate("auth-oauth") {
                     install(authOAuthInterceptor)
 
-                    get(Issuer2EndpointPaths.EXTERNAL_LOGIN, OpenId4VciRoutesDocs.externalLogin()) {
+                    get(OpenId4VciRoutesDocs.externalLogin()) {
                         // Ktor OAuth redirects to the configured external authorization server.
                     }
+                }
 
-                    get(Issuer2EndpointPaths.EXTERNAL_CALLBACK, OpenId4VciRoutesDocs.externalOAuthCallback()) {
+                navigationOnlyRoute(Issuer2EndpointPaths.EXTERNAL_CALLBACK).authenticate("auth-oauth") {
+                    install(authOAuthInterceptor)
+
+                    get(OpenId4VciRoutesDocs.externalOAuthCallback()) {
                         val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                         val principal = call.principal<OAuthAccessTokenResponse.OAuth2>()
                         val idToken = principal?.extraParameters?.get("id_token")

@@ -20,15 +20,18 @@ import io.ktor.util.AttributeKey
 
 private const val ANY_ORIGIN = "*"
 
-/** Response headers exposed on public routes. Present only when those routes accept any origin. */
-private val publicCorsExposedHeaders = AttributeKey<Set<String>>("PublicCorsExposedHeaders")
+/** Present only after [configureCors], so that hosts with their own CORS setup keep it. */
+private val routeCorsPolicy = AttributeKey<RouteCorsPolicy>("RouteCorsPolicy")
+
+private class RouteCorsPolicy(val publicRoutesAllowAnyOrigin: Boolean, val exposedHeaders: Set<String>)
 
 /**
  * Use the startup-loaded web configuration for all API2 browser access. Call this before registering routes.
  *
  * Every route accepts only same-origin requests and the exact origins in `corsAllowedOrigins`, unless it is
  * registered through [publicCorsRoute]. Those routes also accept any origin, without credentials, when there is no
- * web configuration, or when `corsAllowedOrigins` is empty or contains `"*"`.
+ * web configuration, or when `corsAllowedOrigins` is empty or contains `"*"`. Routes registered through
+ * [navigationOnlyRoute] never accept another origin.
  */
 fun Application.configureCors(exposedHeaders: Set<String> = emptySet()) {
     // Embedded service modules can run without ServiceMain; they get the same defaults there.
@@ -49,7 +52,7 @@ fun Application.configureCors(exposedHeaders: Set<String> = emptySet()) {
             allowApiRequests(exposedHeaders)
         }
     }
-    if (publicRoutesAllowAnyOrigin) attributes.put(publicCorsExposedHeaders, exposedHeaders)
+    attributes.put(routeCorsPolicy, RouteCorsPolicy(publicRoutesAllowAnyOrigin, exposedHeaders))
 }
 
 /**
@@ -59,13 +62,29 @@ fun Application.configureCors(exposedHeaders: Set<String> = emptySet()) {
  * configuration lists only exact origins, or when the host application did not call [configureCors].
  */
 fun Route.publicCorsRoute(path: String): Route = route(path) {
-    val exposedHeaders = application.attributes.getOrNull(publicCorsExposedHeaders)
+    val policy = application.attributes.getOrNull(routeCorsPolicy)
     // Registering the same path twice reuses its node, which already has the policy.
-    if (exposedHeaders != null && (this as RoutingNode).pluginOrNull(CORS) == null) {
+    if (policy?.publicRoutesAllowAnyOrigin == true && (this as RoutingNode).pluginOrNull(CORS) == null) {
         install(CORS) {
             anyHost()
-            allowApiRequests(exposedHeaders)
+            allowApiRequests(policy.exposedHeaders)
         }
+    }
+}
+
+/**
+ * Returns the route at [path] for endpoints that browsers reach only by navigation, such as the OAuth authorization
+ * endpoint, which must not support CORS (RFC 9700, section 2.6).
+ *
+ * It overrides the policy of its parent route and ignores `corsAllowedOrigins`: cross-origin script requests are
+ * rejected without CORS headers. Links and redirects carry no `Origin` header and are unaffected. It is a plain
+ * [route] when the host application did not call [configureCors].
+ *
+ * Put `authenticate` inside this route, not around it. Outer route checks run first.
+ */
+fun Route.navigationOnlyRoute(path: String): Route = route(path) {
+    if (routeCorsPolicy in application.attributes && (this as RoutingNode).pluginOrNull(CORS) == null) {
+        install(CORS) // No allowed origins.
     }
 }
 

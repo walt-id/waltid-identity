@@ -1,6 +1,7 @@
 package id.walt.issuer2.web.plugins
 
 import id.walt.commons.config.ConfigManager
+import id.walt.commons.config.list.WebConfig
 import id.walt.issuer2.testsupport.apiClient
 import id.walt.issuer2.testsupport.installIssuer2WithConfigFiles
 import io.ktor.client.request.get
@@ -12,6 +13,7 @@ import io.ktor.server.testing.testApplication
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 class Issuer2CorsTest {
@@ -56,5 +58,46 @@ class Issuer2CorsTest {
         val offers = preflight("/issuer2/credential-offers")
         assertEquals(HttpStatusCode.Forbidden, offers.status)
         assertNull(offers.headers[HttpHeaders.AccessControlAllowOrigin])
+    }
+
+    @Test
+    fun `authorization endpoints never grant CORS and stay navigable`() {
+        for (web in listOf(WebConfig(), WebConfig(corsAllowedOrigins = listOf(origin)))) {
+            testApplication {
+                installIssuer2WithConfigFiles(configureAuthenticationConfig = { it.copy(clientSecret = "synthetic") }, configureServiceConfig = { service ->
+                    if (ConfigManager.registeredConfigurations.none { it.id == "web" }) {
+                        ConfigManager.registerConfig("web", WebConfig::class)
+                    }
+                    ConfigManager.loadedConfigurations["web" to WebConfig::class] = web
+                    service
+                })
+                val client = apiClient()
+                val allowed = if (web.corsAllowedOrigins.isEmpty()) "*" else origin
+                assertEquals(allowed, client.get("/openid4vci/jwks") { header(HttpHeaders.Origin, origin) }
+                    .headers[HttpHeaders.AccessControlAllowOrigin])
+
+                for (path in listOf(
+                    "/openid4vci/authorize",
+                    "/openid4vci/external_login/request",
+                    "/openid4vci/external/oauth/callback",
+                )) {
+                    val navigation = client.get(path)
+                    assertNotEquals(HttpStatusCode.Forbidden, navigation.status, path)
+                    assertNotEquals(HttpStatusCode.NotFound, navigation.status, path)
+                    assertNull(navigation.headers[HttpHeaders.AccessControlAllowOrigin], path)
+
+                    val scripted = client.get(path) { header(HttpHeaders.Origin, origin) }
+                    val preflight = client.options(path) {
+                        header(HttpHeaders.Origin, origin)
+                        header(HttpHeaders.AccessControlRequestMethod, "GET")
+                    }
+                    for (rejected in listOf(scripted, preflight)) {
+                        assertEquals(HttpStatusCode.Forbidden, rejected.status, path)
+                        assertNull(rejected.headers[HttpHeaders.AccessControlAllowOrigin], path)
+                    }
+                }
+            }
+            ConfigManager.preclear()
+        }
     }
 }

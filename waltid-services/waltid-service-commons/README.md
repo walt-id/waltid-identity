@@ -53,10 +53,13 @@ dependencies {
 
 # Browser origins for API2 services
 
-Issuer2, Verifier2 and Wallet2 read their browser access rules from `config/web.conf`. Routes fall into two groups:
+Issuer2, Verifier2 and Wallet2 read their browser access rules from `config/web.conf`. Routes fall into three groups:
 
 - **Public routes** serve wallets and verifiers on any site: the Issuer2 metadata, `/openid4vci/...`, CRL and credential
   card routes, and the Verifier2 `/verification-session/{id}/request` and `/response` routes. Wallet2 has none.
+- **Navigation-only routes** are the Issuer2 `/authorize`, `/external_login/...` and `/external/oauth/callback`
+  endpoints under `/openid4vci`. Browsers reach them by redirect, so they never allow another origin, even a listed one
+  ([RFC 9700, section 2.6](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.6)).
 - **All other routes** expose or change wallet data, sessions and configuration.
 
 | `corsAllowedOrigins` | Public routes | All other routes |
@@ -79,7 +82,8 @@ include the scheme and any non-default port. Partial wildcards such as `https://
 embedded credentials are not allowed. Requests without an `Origin` header are unaffected. CORS only limits browsers; it
 does not replace authentication.
 
-New routes are restricted unless they are registered through `publicCorsRoute(path)`.
+New routes are restricted unless they are registered through `publicCorsRoute(path)`. Register browser redirect endpoints
+through `navigationOnlyRoute(path)`.
 
 **Upgrading:** an empty list used to block other origins on every route. It now opens the public routes. To keep them
 restricted, list the exact origins you trust and leave out `"*"`. If no other origin should have access, list the

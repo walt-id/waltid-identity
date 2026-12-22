@@ -58,6 +58,20 @@ class CorsConfigurationTest {
     }
 
     @Test
+    fun `navigation-only route under a public route never grants CORS`() {
+        for (origins in listOf("[]", """["*", "https://ui.example"]""", """["https://ui.example"]""")) {
+            corsTest("corsAllowedOrigins = $origins") {
+                assertEquals(HttpStatusCode.OK, client.get("/public/navigate").status)
+                val response = client.get("/public/navigate") { header(HttpHeaders.Origin, "https://ui.example") }
+                for (rejected in listOf(response, preflight("/public/navigate", "https://ui.example"))) {
+                    assertEquals(HttpStatusCode.Forbidden, rejected.status)
+                    assertNull(rejected.headers[HttpHeaders.AccessControlAllowOrigin])
+                }
+            }
+        }
+    }
+
+    @Test
     fun `credentials with any origin fail startup even with exposed headers`() {
         for (origins in listOf("[]", """["*"]""", """["*", "https://ui.example"]""")) {
             assertFailsWith<IllegalArgumentException> {
@@ -199,6 +213,7 @@ class CorsConfigurationTest {
                 routing {
                     get("/") { call.respondText("ok") }
                     publicCorsRoute("/public").get { call.respondText("ok") }
+                    publicCorsRoute("/public").navigationOnlyRoute("/navigate").get { call.respondText("ok") }
                 }
             }
             assertions()
