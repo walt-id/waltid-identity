@@ -203,7 +203,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver: CredentialPresentationKeyResolver? = null,
         clock: Clock = Clock.System,
     ): String {
-        require(!authorizationRequest.hasForbiddenDirectPostRedirect()) { "A direct post request must omit redirect_uri" }
+        authorizationRequest.requireNoDirectPostRedirect()
         requireCurrentPresentationReview()
         val transactions = decodeList(authorizationRequest.transactionData.orEmpty())
         val paymentQueries = buildSet {
@@ -436,8 +436,8 @@ object WalletPresentFunctionality2 {
      * and carries `error`, optional `error_description`, and the request's `state` (when
      * present). For `direct_post` and `direct_post.jwt`, the rejection is transmitted to the
      * verifier's `response_uri`. For `direct_post.jwt` the wallet encrypts the complete error and
-     * fails locally if it cannot encrypt. Pass [ResolvedAuthorizationRequest.requestWithEffectiveMetadata]
-     * after checking the destination when the verifier has registered metadata.
+     * fails locally if it cannot encrypt. Use the overload taking [ResolvedAuthorizationRequest]
+     * to retain the verified destination and registered metadata.
      */
     suspend fun walletRejectHandling(
         authorizationRequest: AuthorizationRequest,

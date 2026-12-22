@@ -188,6 +188,8 @@ class WalletPresentationErrorReportingE2eTest {
                             )
                         }
                         assertTrue(failure.message.orEmpty().contains("redirect_uri"))
+                        // Editing the returned preview must not change the retained refusal's response mode.
+                        invalid.resolvedAuthorizationRequest.authorizationRequest.responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT
                     }
                     assertEquals(before, posts.size, "Preview must not report errors before consent")
                     val result = WalletPresentationHandler.rejectPresentation(wallet, RejectPresentationRequest(invalid.handle))
