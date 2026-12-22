@@ -3,6 +3,7 @@ package id.walt.openid4vp.conformance.testplans
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.http.IssuerInterface
+import id.walt.openid4vp.conformance.testplans.http.getConformanceState
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.*
 import id.walt.openid4vp.conformance.testplans.runner.IssuerTestPlanRunner
@@ -213,13 +214,8 @@ class IssuerConformanceTestRunner(
 
     private suspend fun fetchIssuerMetadata(http: HttpClient): JsonObject {
         val metadataUrl = buildIssuerMetadataUrl(credentialIssuerUrl)
-        val response = http.get(metadataUrl)
+        val response = http.getConformanceState(metadataUrl, "Read issuer metadata")
         val responseBody = response.bodyAsText()
-
-        require(response.status.value in 200..299) {
-            "Issuer metadata endpoint returned ${response.status} for $metadataUrl. " +
-                    "Body: ${responseBody.take(1_000)}"
-        }
 
         val metadata = runCatching {
             Json.parseToJsonElement(responseBody) as? JsonObject
