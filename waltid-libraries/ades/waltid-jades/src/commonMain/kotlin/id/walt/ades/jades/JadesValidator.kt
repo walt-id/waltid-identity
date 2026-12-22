@@ -151,7 +151,8 @@ class JadesValidator(
         val embeddedProblems = mutableListOf<String>()
         val embedded = JadesComponents.embeddedValidationData(signature, embeddedProblems).also { data ->
             // Records within cSig are document evidence for the parent as well as the child.
-            JadesComponents.signatureTree(signature).drop(1).forEach { data.addAll(JadesComponents.embeddedValidationData(it)) }
+            JadesComponents.signatureTree(signature, skipMalformedCountersignatures = true).drop(1)
+                .forEach { data.addAll(JadesComponents.embeddedValidationData(it)) }
             data.addAll(enclosingValidationData)
         }
         embeddedProblems.forEach { warn("validation-data", it, "TS 119 182-1 5.3.5") }
@@ -212,7 +213,7 @@ class JadesValidator(
         }
 
         // Level detection (6.3 Table 1)
-        val hasLtData = signature.etsiU.any { it.name in setOf(JadesHeaders.X_VALS, JadesHeaders.R_VALS, JadesHeaders.ANY_VAL_DATA) }
+        val hasLtData = embedded.crls.isNotEmpty() || embedded.ocsps.isNotEmpty()
         var level = AdesLevel.B_B
         if (sigTs.isNotEmpty()) {
             level = AdesLevel.B_T
@@ -244,7 +245,22 @@ class JadesValidator(
             archiveTimestamps = arcTs,
             level = level,
         )
-        val results = mutableListOf(AdesSignatureValidator(policy).validate(evidence))
+        val result = AdesSignatureValidator(policy).validate(evidence)
+        // A caller or online lookup may complete validation without completing the embedded LT material.
+        val complete = if (level >= AdesLevel.B_LT && signer in embedded.certificates) {
+            val embeddedPolicy = AdesValidationPolicy(trustAnchors = policy.trustAnchors,
+                validationTime = result.validationTime, strictTimestamps = true,
+                revocationFreshness = policy.revocationFreshness, forbiddenDigests = policy.forbiddenDigests)
+            val embeddedResult = AdesSignatureValidator(embeddedPolicy).validate(evidence)
+            embeddedResult.isValid && embeddedResult.timestamps.all { it.passed }
+        } else false
+        val validatedLevel = when {
+            !result.isValid -> null
+            result.timestamps.none { it.type == TimestampType.SIGNATURE && it.passed } -> AdesLevel.B_B
+            !complete -> AdesLevel.B_T
+            else -> level
+        }
+        val results = mutableListOf(result.copy(level = validatedLevel, structuralLevel = level))
 
         // Counter signatures (5.3.2): JWS whose payload is the JWS Signature Value of this signature
         signature.etsiU.forEachIndexed { index, item ->
