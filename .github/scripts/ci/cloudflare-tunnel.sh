@@ -22,15 +22,16 @@ record_comment=waltid-ci-tunnel
 log() { printf '%s\n' "$*" >&2; }
 
 # wait_routed <url> <tries> <pid> succeeds once the edge routes the URL to our cloudflared. 530 or no answer
-# means it does not yet; anything else (502 included, as the origin may only start later in the job) means
-# it does. DNS goes over DoH so a lookup made before the record exists is not cached by the runner.
+# means it does not yet; 2xx-4xx or 502 (the origin may only start later in the job) means
+# it does. Other 5xx responses, notably 522 and 525, do not establish tunnel readiness.
+# DNS goes over DoH so a lookup made before the record exists is not cached by the runner.
 wait_routed() {
   local url=$1 tries=$2 pid=$3 code=000 i
   for ((i = 0; i < tries; i++)); do
     kill -0 "$pid" 2>/dev/null || { log 'cloudflared exited.'; return 1; }
     code=$(curl --silent --output /dev/null --write-out '%{http_code}' --doh-url https://1.1.1.1/dns-query \
       --connect-timeout 5 --max-time 10 "$url/" || true)
-    [[ $code != 000 && $code != 530 ]] && return 0
+    [[ $code =~ ^[234][0-9][0-9]$ || $code == 502 ]] && return 0
     sleep 5
   done
   log "$url did not route to the tunnel (last status $code)."
