@@ -99,4 +99,12 @@ internal object JadesComponents {
             signature.etsiU.filter { it.name == JadesHeaders.SIG_TST || it.name == JadesHeaders.ARC_TST }.map { it.value }
         return containers.flatMap { readTstContainer(it).tokens.filterNotNull() }
     }
+
+    /** The signature and every countersignature whose evidence must be collected before archival. */
+    fun signatureTree(signature: JadesSignature): List<JadesSignature> = buildList {
+        add(signature)
+        signature.etsiU.filter { it.name == JadesHeaders.C_SIG }.forEach { counter ->
+            JadesDocument.parse(counter.value).signatures.forEach { addAll(signatureTree(it)) }
+        }
+    }
 }
