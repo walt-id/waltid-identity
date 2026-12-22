@@ -751,8 +751,9 @@ object WalletPresentationHandler {
     }
 
     /**
-     * Like [previewDcApiPresentation], but lets the adapter offer a request-only protocol error
-     * after platform origin validation. Never sends a reply or makes a decision for the holder.
+     * Like [previewDcApiPresentation], with outcomes for a missing nonce, invalid transaction data
+     * or an unmet requirement after complete, unrestricted discovery. Authentication failures,
+     * wallet failures and ambiguous selection can still throw. The holder decides whether to reply.
      */
     suspend fun previewDcApiPresentationOutcome(
         wallet: Wallet,
