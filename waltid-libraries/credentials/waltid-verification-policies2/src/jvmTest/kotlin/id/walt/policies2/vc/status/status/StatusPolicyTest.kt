@@ -15,6 +15,7 @@ import id.walt.policies2.vc.policies.status.model.IETFEntry
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import kotlinx.serialization.json.decodeFromJsonElement
 import id.walt.policies2.vc.VCPolicyList
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
 import id.walt.policies2.vc.policies.RevocationPolicy
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.PolicyExecutionContext
@@ -131,6 +132,20 @@ class StatusPolicyTest {
         for (policy in listOf(StatusPolicy(revocation), list, RevocationPolicy())) {
             val result = policy.verify(credential(entries))
             assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Status validation failed"), policy.id)
+        }
+    }
+
+    @Test
+    fun `a W3C revocation does not report a token or identifier list rejection`() = runTest {
+        val entries = JsonArray(listOf("unrevoked", "revoked").map { holder(it).getValue("credentialStatus") })
+        val credential = credential(entries)
+        for (policy in listOf(StatusPolicy(), StatusPolicy(revocation))) {
+            val rejections = mutableListOf<AuthenticatedStatusRejection.Mechanism>()
+            val result = policy.verifyAndReportRevocation(credential, PolicyExecutionContext.Empty, emptyList()) {
+                rejections += it
+            }
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Status validation failed"))
+            assertTrue(rejections.isEmpty())
         }
     }
 
