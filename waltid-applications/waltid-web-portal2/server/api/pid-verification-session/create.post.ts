@@ -1,5 +1,5 @@
 import { createError, defineEventHandler, readBody } from "h3";
-import { applyDyouPidCertificatePolicy } from "../../../utils/dyouPidVerification";
+import { applyDyouPidVerificationPolicies } from "../../../utils/dyouPidVerification";
 import {
   injectPidMaterial,
   loadPidMaterial,
@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
 
   const { materialId: rawMaterialId, ...payload } = body;
   const prepared = rawMaterialId === "german-eudi-wallet"
-    ? applyDyouPidCertificatePolicy(payload)
+    ? applyDyouPidVerificationPolicies(payload)
     : payload;
   const injected = rawMaterialId
     ? injectPidMaterial(prepared, loadPidMaterial(parsePidMaterialId(rawMaterialId)))
