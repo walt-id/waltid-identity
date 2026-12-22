@@ -177,7 +177,7 @@ class CbAdesValidator(
         formatChecks(headers, checks, isCounterSignature = false, attached = message.payload != null)
 
         val embedded = CbAdesExtraction.embeddedValidationData(headers)
-        val signingCert = identifySigningCertificate(headers, embedded, checks)
+        val signingCert = CbAdesExtraction.identifySigningCertificate(headers, embedded, checks, policy.additionalValidationData.certificates)
         val algorithm = algorithm(protected, checks)
 
         val valueValid = if (signingCert != null && algorithm != null && payload.forSignature != null) {
@@ -198,22 +198,9 @@ class CbAdesValidator(
             tokens.map { TimestampEvidence(TimestampType.SIGNATURE, it, CbAdesImprints.sigTst(layer.signature), "sigTst[$index]") }
         }
 
-        val arcTs = CbAdesExtraction.uHeaderTokens(headers, CbAdesLabels.ARC_TST).flatMap { (index, tokens) ->
-            tokens.map { tok ->
-                val covered = payload.forTimestamps?.let { p ->
-                    val preceding = headers.uHeaders.take(index)
-                    val modes = ArcTstImprintMode.entries.map { it to CbAdesImprints.arcTst(layer.isSign1, layer.bodyProtected, layer.signProtected, externalAad, p, layer.signature, preceding, it) }
-                    val chosen = runCatching {
-                        val tst = TimeStampToken(tok).tstInfo
-                        modes.firstOrNull { (_, input) -> tst.messageImprintAlgorithm.digest(input).contentEquals(tst.messageImprint) }
-                    }.getOrNull()
-                    if (chosen?.first == ArcTstImprintMode.ARRAY) {
-                        checks += ValidationCheck("info:arcTst-imprint", CheckStatus.INFO, "arcTst uHeaders[$index] imprint computed over the CBOR array without the step 12 bstr wrapping", "TS 119 152-1 5.3.5.3")
-                    }
-                    (chosen ?: modes.first()).second
-                }
-                TimestampEvidence(TimestampType.ARCHIVE, tok, covered, "arcTst[$index]")
-            }
+        val arcTs = archiveTimestamps(headers, checks) { index, mode ->
+            payload.forTimestamps?.let { p -> CbAdesImprints.arcTst(layer.isSign1, layer.bodyProtected,
+                layer.signProtected, externalAad, p, layer.signature, headers.uHeaders.take(index), mode) }
         }
 
         val level = detectLevel(headers, checks)
@@ -237,6 +224,25 @@ class CbAdesValidator(
             archiveTimestamps = arcTs,
             level = level,
         )
+    }
+
+    private suspend fun archiveTimestamps(
+        headers: CoseHeaders,
+        checks: MutableList<ValidationCheck>,
+        imprint: (Int, ArcTstImprintMode) -> ByteArray?,
+    ): List<TimestampEvidence> = CbAdesExtraction.uHeaderTokens(headers, CbAdesLabels.ARC_TST).flatMap { (index, tokens) ->
+        tokens.map { token ->
+            val modes = ArcTstImprintMode.entries.mapNotNull { mode -> imprint(index, mode)?.let { mode to it } }
+            val info = try { TimeStampToken(token).tstInfo } catch (_: IllegalArgumentException) { null }
+            val chosen = info?.let { tst -> modes.firstOrNull { (_, input) ->
+                tst.messageImprintAlgorithm.digest(input).contentEquals(tst.messageImprint)
+            } }
+            if (chosen?.first == ArcTstImprintMode.ARRAY) {
+                checks += ValidationCheck("info:arcTst-imprint", CheckStatus.INFO,
+                    "arcTst uHeaders[$index] imprint computed over the CBOR array without the step 12 bstr wrapping", "TS 119 152-1 5.3.5.3")
+            }
+            TimestampEvidence(TimestampType.ARCHIVE, token, (chosen ?: modes.firstOrNull())?.second, "arcTst[$index]")
+        }
     }
 
     private suspend fun checkAttributeHolders(protected: CborItem.Map, signer: X509Certificate, checks: MutableList<ValidationCheck>): String? {
@@ -290,7 +296,7 @@ class CbAdesValidator(
                 val checks = mutableListOf<ValidationCheck>()
                 formatChecks(cs.headers, checks, isCounterSignature = true, attached = true)
                 val embedded = CbAdesExtraction.embeddedValidationData(cs.headers).also { it.addAll(enclosingData) }
-                val cert = identifySigningCertificate(cs.headers, embedded, checks)
+                val cert = CbAdesExtraction.identifySigningCertificate(cs.headers, embedded, checks, policy.additionalValidationData.certificates)
                 val alg = algorithm(cs.headers.protectedMap, checks)
                 val tbs = CoseStructures.counterSignatureToBeSigned(targetFields, cs.headers.protectedBytes, externalAad)
                 val valid = cert != null && alg != null && AdesCrypto.verify(cert, alg, tbs, cs.signature)
@@ -303,6 +309,9 @@ class CbAdesValidator(
                         certificates = embedded.certificates, crls = embedded.crls, ocsps = embedded.ocsps,
                         signatureTimestamps = CbAdesExtraction.uHeaderTokens(cs.headers, CbAdesLabels.SIG_TST).flatMap { (i, t) ->
                             t.map { TimestampEvidence(TimestampType.SIGNATURE, it, cs.signature, "sigTst[$i]") }
+                        },
+                        archiveTimestamps = archiveTimestamps(cs.headers, checks) { index, mode ->
+                            CbAdesImprints.counterArcTst(targetFields, externalAad, cs.signature, cs.headers.uHeaders.take(index), mode)
                         },
                         level = detectLevel(cs.headers, mutableListOf()),
                     ) to cs.headers
@@ -387,49 +396,6 @@ class CbAdesValidator(
         labels.filterNotNull().filter { it !in CbAdesLabels.UHEADER_LABELS }.forEach {
             checks += ValidationCheck("format:uheaders-unknown", CheckStatus.INFO, "uHeaders element with label $it is not processed", "$ref 5.3.1")
         }
-    }
-
-    private suspend fun identifySigningCertificate(headers: CoseHeaders, embedded: ValidationData, checks: MutableList<ValidationCheck>): X509Certificate? {
-        val protected = headers.protectedMap
-        val chain = runCatching { CbAdesExtraction.signingCertificateCandidates(headers) }.getOrElse {
-            checks += ValidationCheck("format:x5chain", CheckStatus.FAILED, "x5chain cannot be decoded: ${it.message}", "RFC 9360 2")
-            return null
-        }
-        val references = buildList {
-            protected[CbAdesLabels.X5T]?.let { add("x5t" to it) }
-            protected[CbAdesLabels.X5TS]?.asArray?.firstOrNull()?.let { add("x5ts[0]" to it) }
-        }
-        val candidates = (chain + embedded.certificates + policy.additionalValidationData.certificates).distinct()
-        var cert = chain.firstOrNull()
-        for ((name, ref) in references) {
-            val alg = CbAdesComponents.hashAlg(ref.asArray?.getOrNull(0))
-            val value = ref.asArray?.getOrNull(1)?.asBytes
-            if (alg == null || value == null) {
-                checks += ValidationCheck("format:$name", CheckStatus.FAILED, "$name is not a valid COSE_CertHash", "RFC 9360 2")
-                return null
-            }
-            val match = cert?.takeIf { alg.digest(it.encoded).contentEquals(value) }
-                ?: if (cert == null) candidates.firstOrNull { alg.digest(it.encoded).contentEquals(value) } else null
-            if (match == null) {
-                checks += ValidationCheck("cert:$name", CheckStatus.FAILED, "$name (${alg.displayName}) does not match the signing certificate", "TS 119 152-1 5.1.7/5.2.2")
-                return null
-            }
-            checks += ValidationCheck("cert:$name", CheckStatus.PASSED, "$name matches ${match.subject}", "TS 119 152-1 5.2.2")
-            cert = match
-        }
-        protected[CbAdesLabels.X5TS]?.asArray?.drop(1)?.forEachIndexed { i, r ->
-            val alg = CbAdesComponents.hashAlg(r.asArray?.getOrNull(0))
-            val v = r.asArray?.getOrNull(1)?.asBytes
-            if (alg != null && v != null && candidates.none { alg.digest(it.encoded).contentEquals(v) }) {
-                checks += ValidationCheck("cert:x5ts", CheckStatus.WARNING, "x5ts[${i + 1}] references a certificate not present in the signature", "TS 119 152-1 5.2.2")
-            }
-        }
-        protected[CbAdesLabels.KID]?.asBytes?.let { kid ->
-            if (cert != null && !kid.contentEquals(cert.issuerSerial())) checks += ValidationCheck("cert:kid", CheckStatus.WARNING, "kid is not the IssuerSerial of the signing certificate (hint only)", "TS 119 152-1 5.1.4")
-        }
-        if (cert == null) checks += ValidationCheck("cert:signing-certificate", CheckStatus.FAILED, "signing certificate not found", "EN 319 102-1 5.2.3")
-        else checks += ValidationCheck("cert:signing-certificate", CheckStatus.PASSED, "signing certificate ${cert.subject}", "EN 319 102-1 5.2.3")
-        return cert
     }
 
     private fun algorithm(protected: CborItem.Map, checks: MutableList<ValidationCheck>): AdesSignatureAlgorithm? {
