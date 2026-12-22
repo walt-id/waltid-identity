@@ -74,7 +74,10 @@ class NewAccount internal constructor() {
 data class RegisteredAccount(
     val accountId: String,
     val identifiers: List<AccountIdentifier>,
-    /** What else is known: the fields of a sign-up form, or the claims of an OIDC identity (name, email, ...). */
+    /**
+     * What else is known: the fields of a sign-up form, or the claims of an OIDC login (name, email, ...) - those of its
+     * ID token, and the userinfo claims the ID token lacks.
+     */
     val details: JsonObject?,
 )
 
