@@ -40,6 +40,13 @@ class ValidationData(
         certSet += other.certSet; crlSet += other.crlSet; ocspSet += other.ocspSet
     }
 
+    /** Certificate/status records carried by a CMS object, including an RFC 3161 token. */
+    fun addAll(cms: CmsSignedData) {
+        cms.certificates.forEach(::add)
+        cms.crls.forEach(::add)
+        cms.ocspResponses.forEach { bytes -> runCatching { OcspResponse(bytes) }.getOrNull()?.let(::add) }
+    }
+
     fun contains(certificate: X509Certificate) = certificate in certSet
     fun contains(crl: X509Crl) = crl in crlSet
     fun contains(ocsp: OcspResponse) = ocsp in ocspSet
