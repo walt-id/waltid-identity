@@ -164,7 +164,7 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
                     SystemClock.elapsedRealtime() >= deadline) {
                     back()
                 } else if (result == null && !released) {
-                    submitResponse { finish(errorResponse("invalid_request")) }
+                    submitResponse { deliver { errorResponse("invalid_request") } }
                 }
             } finally {
                 requestError = null
@@ -235,10 +235,13 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
 
     fun back() { if (!submitting) finish() }
 
-    private suspend fun deliver(input: AndroidDigitalCredentialProviderInput, response: DigitalCredentialResponse) {
+    private suspend fun deliver(input: AndroidDigitalCredentialProviderInput, response: DigitalCredentialResponse) =
+        deliver { input.response(response) }
+
+    private suspend fun deliver(encode: suspend () -> Intent) {
         currentCoroutineContext().ensureActive()
         try {
-            finish(input.response(response))
+            finish(encode())
         } catch (cause: Exception) {
             if (cause is CancellationException) throw cause
             // AndroidX can write a large response outside the intent. Never reuse the partial result.

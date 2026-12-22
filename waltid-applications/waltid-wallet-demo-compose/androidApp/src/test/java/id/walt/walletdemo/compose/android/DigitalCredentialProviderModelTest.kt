@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -32,11 +33,16 @@ import kotlin.time.Duration.Companion.minutes
 @Config(sdk = [35])
 @OptIn(ExperimentalCoroutinesApi::class)
 class DigitalCredentialProviderModelTest {
-    private val host = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+    private val hostController = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+    private val host = hostController.get()
     private val model = DigitalCredentialProviderModel(RuntimeEnvironment.getApplication()).apply { attach(host) }
     private val replies = mutableListOf<String>()
     private val platformResult = Intent()
     private val protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED
+
+    @After fun tearDown() {
+        hostController.pause().stop().destroy()
+    }
 
     private suspend fun typeError(): DcApiRequestObjectTypeException {
         val key = JWKKey.generate(KeyType.Ed25519)
@@ -67,6 +73,27 @@ class DigitalCredentialProviderModelTest {
         assertSame(platformResult, model.takeResult()?.data)
         assertNull(model.requestError)
         assertNull(model.takeResult())
+    }
+
+    @Test fun anEncodingFailureDoesNotExposeDetailsOrRetryTheReply() = runTest {
+        val error = typeError()
+        launch {
+            model.previewOpenId4Vp(protocol, { throw error }) {
+                replies += it
+                throw IllegalStateException("Internal provider detail")
+            }
+        }
+        runCurrent()
+        val request = assertNotNull(model.requestError)
+        request.notifyVerifier(host)
+        runCurrent()
+        request.notifyVerifier(host)
+        runCurrent()
+        assertEquals(listOf("invalid_request"), replies)
+        assertEquals("Delivery is uncertain. Check with the requester before starting another request.", model.failure)
+        assertNull(model.requestError)
+        assertNull(model.takeResult())
+        assertFalse(model.submitting)
     }
 
     @Test fun explicitDismissalCancelsTheCallersRequestWithoutAProtocolReply() = runTest {
@@ -118,11 +145,16 @@ class DigitalCredentialProviderModelTest {
     @Test fun aDetachedHostCannotApproveAfterRotation() = runTest {
         val request = prompt()
         model.detach(host)
-        model.attach(Robolectric.buildActivity(FragmentActivity::class.java).setup().get())
-        request.notifyVerifier(host)
-        runCurrent()
-        assertTrue(replies.isEmpty())
-        assertEquals(Activity.RESULT_CANCELED, model.takeResult()?.code)
+        val replacement = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        try {
+            model.attach(replacement.get())
+            request.notifyVerifier(host)
+            runCurrent()
+            assertTrue(replies.isEmpty())
+            assertEquals(Activity.RESULT_CANCELED, model.takeResult()?.code)
+        } finally {
+            replacement.pause().stop().destroy()
+        }
     }
 
     @Test fun aLateTapCannotReviveAnExpiredRequest() = runTest {
