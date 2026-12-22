@@ -146,7 +146,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         detachedPayload: ByteArray? = null,
     ): CoseMessage {
         val layer = message.layer(location)
-        val (protectedMap, _) = buildHeaders(credentials, parameters.copyForCounterSignature(), null)
+        val (protectedMap, unsigned) = buildHeaders(credentials, parameters.copyForCounterSignature(), null)
         val csProtected = Cbor.encode(protectedMap)
 
         if (nestedPath.isEmpty()) {
@@ -154,7 +154,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
                 is CoseMessage.Sign1 -> listOf(layer.bodyProtected, message.payload ?: detachedPayload ?: error("payload required"), layer.signature)
                 is CoseMessage.Sign -> listOf(layer.signProtected!!, layer.signature)
             }
-            val cs = CoseSignatureLayer(CoseHeaders(csProtected, CborItem.Map(emptyList())), credentials.sign(CoseStructures.counterSignatureToBeSigned(target, csProtected, context.externalAad)))
+            val cs = CoseSignatureLayer(CoseHeaders(csProtected, uHeadersMap(unsigned)), credentials.sign(CoseStructures.counterSignatureToBeSigned(target, csProtected, context.externalAad)))
             return message.replaceHeaders(location, layer.headers.appendUHeader(UHeaderElement.of(CbAdesLabels.COUNTER_SIGNATURE, cs.toCbor())))
         }
 
@@ -165,7 +165,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
             val target = CoseSignatureLayer.parse(element.value!!)
             val updatedTarget = if (path.size == 1) {
                 val tbs = CoseStructures.counterSignatureToBeSigned(listOf(target.headers.protectedBytes, target.signature), csProtected, context.externalAad)
-                val cs = CoseSignatureLayer(CoseHeaders(csProtected, CborItem.Map(emptyList())), credentials.sign(tbs))
+                val cs = CoseSignatureLayer(CoseHeaders(csProtected, uHeadersMap(unsigned)), credentials.sign(tbs))
                 target.withHeaders(target.headers.appendUHeader(UHeaderElement.of(CbAdesLabels.COUNTER_SIGNATURE, cs.toCbor())))
             } else target.withHeaders(addTo(target.headers, path.drop(1)))
             val newElements = headers.uHeaders.toMutableList().also { it[elementIndex] = UHeaderElement.of(CbAdesLabels.COUNTER_SIGNATURE, updatedTarget.toCbor()) }
@@ -322,15 +322,23 @@ internal object CbAdesExtraction {
                 CbAdesLabels.X5CHAIN -> CbAdesComponents.parseX5chain(el.value)?.forEach(data::add)
                 CbAdesLabels.VAL_DATA -> data.addAll(CbAdesComponents.parseValData(el.value!!))
                 CbAdesLabels.SIG_TST, CbAdesLabels.ARC_TST, CbAdesLabels.SIG_R_TST, CbAdesLabels.RFS_TST ->
-                    CbAdesComponents.parseTstContainer(el.value)?.forEach { tok -> runCatching { TimeStampToken(tok).certificates.forEach(data::add) } }
+                    CbAdesComponents.parseTstContainer(el.value)?.forEach { tok -> runCatching { data.addAll(TimeStampToken(tok).cms) } }
 
                 CbAdesLabels.COUNTER_SIGNATURE -> counterSignatures(el).forEach { cs ->
                     data.addAll(embeddedValidationData(cs.headers))
                 }
             }
         }
-        CbAdesComponents.parseTstContainer(headers.protected(CbAdesLabels.ADO_TST))?.forEach { tok -> runCatching { TimeStampToken(tok).certificates.forEach(data::add) } }
+        CbAdesComponents.parseTstContainer(headers.protected(CbAdesLabels.ADO_TST))?.forEach { tok -> runCatching { data.addAll(TimeStampToken(tok).cms) } }
         return data
+    }
+
+    fun counterSignatureCount(headers: CoseHeaders): Int = headers.uHeaders.sumOf { element ->
+        when (element.label) {
+            CbAdesLabels.COUNTER_SIGNATURE0 -> 1
+            CbAdesLabels.COUNTER_SIGNATURE -> counterSignatures(element).sumOf { 1 + counterSignatureCount(it.headers) }
+            else -> 0
+        }
     }
 
     fun counterSignatures(el: UHeaderElement): List<CoseSignatureLayer> {
