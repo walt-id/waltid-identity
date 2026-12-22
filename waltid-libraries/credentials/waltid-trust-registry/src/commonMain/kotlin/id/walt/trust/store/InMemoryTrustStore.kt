@@ -47,7 +47,24 @@ class InMemoryTrustStore : TrustStore {
         entities: List<TrustedEntity>,
         services: List<TrustedService>,
         identities: List<ServiceIdentity>
-    ) = mutex.withLock {
+    ) = mutex.withLock { replaceLocked(source, entities, services, identities) }
+
+    override suspend fun replaceSourceDataIf(
+        source: TrustSource,
+        entities: List<TrustedEntity>,
+        services: List<TrustedService>,
+        identities: List<ServiceIdentity>,
+        accept: (stored: TrustSource?) -> Boolean
+    ): Boolean = mutex.withLock {
+        accept(sources[source.sourceId]).also { if (it) replaceLocked(source, entities, services, identities) }
+    }
+
+    private fun replaceLocked(
+        source: TrustSource,
+        entities: List<TrustedEntity>,
+        services: List<TrustedService>,
+        identities: List<ServiceIdentity>
+    ) {
         val sourceId = source.sourceId
 
         // Remove existing data for this source (removeIf is JVM-only; use iterator-based removal for KMP)

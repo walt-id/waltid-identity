@@ -4,6 +4,7 @@ import kotlinx.io.bytestring.ByteString
 import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,13 +59,17 @@ class FakeProximityConnection internal constructor(
 class FakePreparedTransport(
     override val connectionMethod: DeviceRetrievalMethod,
     private val connection: ProximityConnection,
+    private val connectionReady: Deferred<Unit>? = null,
 ) : PreparedTransport {
     override val kind: ProximityTransportKind = connection.kind
     private val mutex = Mutex()
     private var terminal = false
-    override suspend fun awaitConnection(): ProximityConnection = mutex.withLock {
-        check(!terminal) { "Fake prepared transport is closed" }
-        connection
+    override suspend fun awaitConnection(): ProximityConnection {
+        connectionReady?.await()
+        return mutex.withLock {
+            check(!terminal) { "Fake prepared transport is closed" }
+            connection
+        }
     }
     override suspend fun close(reason: ProximityCloseReason) {
         val closeConnection = mutex.withLock {
@@ -78,12 +83,13 @@ class FakeTransportProvider(
     private val method: DeviceRetrievalMethod,
     private val connection: ProximityConnection,
     private val availability: ProximityCapability = ProximityCapability(true, true, true, sessionSelected = true),
+    private val connectionReady: Deferred<Unit>? = null,
 ) : ReaderSelectedTransportProvider {
     override val kind: ProximityTransportKind = connection.kind
     override suspend fun capability(context: EngagementContext): ProximityCapability = availability
     override suspend fun prepare(context: EngagementContext, sessionScope: CoroutineScope): PreparedTransport {
         check(availability.mayPrepare) { "Fake transport is unavailable" }
-        return FakePreparedTransport(method, connection)
+        return FakePreparedTransport(method, connection, connectionReady)
     }
 
     override fun acceptsReaderOffer(offer: ReaderSelectedTransportOffer): Boolean =

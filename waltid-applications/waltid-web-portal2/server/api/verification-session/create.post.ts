@@ -1,7 +1,7 @@
 import { parsePaymentJson } from "~/utils/ts12Payment";
 import { createError, defineEventHandler, readRawBody } from "h3";
 import { applyVerificationPolicy, walletForVerification } from "../../../utils/verificationRouting";
-import { applyDyouPidCertificatePolicy } from "../../../utils/dyouPidVerification";
+import { applyDyouPidVerificationPolicies } from "../../../utils/dyouPidVerification";
 import { forwardJson, httpError, readJsonObject } from "../../utils/forwardJson";
 import {
   injectPidMaterial,
@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
   try {
     wallet = walletForVerification(payload);
     prepared = applyVerificationPolicy(payload, wallet);
-    if (wallet.id === "d-you") prepared = applyDyouPidCertificatePolicy(prepared);
+    if (wallet.id === "d-you") prepared = applyDyouPidVerificationPolicies(prepared);
   } catch (error) {
     httpError(error);
   }

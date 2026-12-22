@@ -372,14 +372,15 @@ public class NfcMdocEngagementSource(
                             readerSelectedAlternates.unavailable,
                         )
                         applicationSelection.completeConventionalHandover(selectedTransports)
+                        val negotiated = NfcConnectionHandover.Negotiated(exactSelect, exactRequest)
                         handover.complete(
                             CompletedNfcEngagement.Conventional(
-                                NfcConnectionHandover.Negotiated(exactSelect, exactRequest),
+                                negotiated,
                                 selectedTransports,
                                 exactDeviceEngagement,
                             )
                         )
-                        exactSelect
+                        negotiated
                     },
                     onFailure = { failure -> handover.completeExceptionally(failure) },
                     limits = ndefLimits,
@@ -898,8 +899,12 @@ private class PreparedNfcMdocEngagement(
     private suspend fun awaitNfcConnection(): MdocEngagedConnection {
         val engaged = when (val completed = handover.await()) {
             is CompletedNfcEngagement.Conventional -> {
-                val winner = transportCoordinator.awaitWinner(completed.selected)
                 val exact = completed.handover
+                // A negotiated alternate can be ready before the reader finishes fetching Hs.
+                if (completed.selected.transports.any { it.kind != ProximityTransportKind.NFC }) {
+                    exact.selectDelivery.await().getOrThrow()
+                }
+                val winner = transportCoordinator.awaitWinner(completed.selected)
                 MdocEngagedConnection(
                     eDeviceKey = eDeviceKey,
                     engagementMode = MdocEngagementMode.Nfc,
