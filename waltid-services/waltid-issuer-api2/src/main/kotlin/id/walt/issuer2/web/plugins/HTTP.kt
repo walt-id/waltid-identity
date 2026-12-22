@@ -8,10 +8,8 @@ import io.ktor.server.plugins.forwardedheaders.*
 
 fun Application.configureHTTP() {
     install(Compression)
-    configureCors {
-        exposeHeader(ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE)
-        // Allowed browser origins come from corsAllowedOrigins in web.conf (default: any origin).
-    }
+    // Trusted browser origins come from corsAllowedOrigins in web.conf. Protocol routes accept any origin by default.
+    configureCors(exposedHeaders = setOf(ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE))
     install(ForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
     install(XForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
 }

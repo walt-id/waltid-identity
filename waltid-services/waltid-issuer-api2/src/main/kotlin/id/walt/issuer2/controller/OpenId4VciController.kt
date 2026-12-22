@@ -1,5 +1,6 @@
 package id.walt.issuer2.controller
 
+import id.walt.commons.web.plugins.publicCorsRoute
 import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
 import id.walt.issuer2.config.Issuer2EndpointPaths
 import id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs
@@ -111,10 +112,7 @@ class OpenId4VciController(
     fun register(route: Route, surfaces: Set<Issuer2RouteSurface> = Issuer2RouteSurface.all) {
         require(surfaces.isNotEmpty()) { "At least one issuer route surface must be registered" }
         if (Issuer2RouteSurface.METADATA in surfaces) {
-            route.get(
-                ".well-known/openid-credential-issuer/openid4vci",
-                OpenId4VciRoutesDocs.credentialIssuerMetadata()
-            ) {
+            route.publicCorsRoute(".well-known/openid-credential-issuer/openid4vci").get(OpenId4VciRoutesDocs.credentialIssuerMetadata()) {
                 call.response.headers.append(HttpHeaders.Vary, HttpHeaders.Accept)
                 val signedContentType = call.requestedSignedCredentialIssuerMetadataContentType()
                 if (signedContentType == null) {
@@ -127,29 +125,26 @@ class OpenId4VciController(
                 }
             }
 
-            route.get(
-                ".well-known/oauth-authorization-server/openid4vci",
-                OpenId4VciRoutesDocs.authorizationServerMetadata()
-            ) {
+            route.publicCorsRoute(".well-known/oauth-authorization-server/openid4vci").get(OpenId4VciRoutesDocs.authorizationServerMetadata()) {
                 call.respond(metadataService.getAuthorizationServerDiscoveryMetadata())
             }
 
-            route.get(".well-known/jwt-vc-issuer/openid4vci", OpenId4VciRoutesDocs.jwtVcIssuerMetadata()) {
+            route.publicCorsRoute(".well-known/jwt-vc-issuer/openid4vci").get(OpenId4VciRoutesDocs.jwtVcIssuerMetadata()) {
                 call.respond(metadataService.getJwtVcIssuerMetadata())
             }
 
-            route.get(".well-known/vct/{type}", OpenId4VciRoutesDocs.vctTypeMetadata()) {
+            route.publicCorsRoute(".well-known/vct/{type}").get(OpenId4VciRoutesDocs.vctTypeMetadata()) {
                 val credentialType = requireNotNull(call.parameters["type"]) { "Missing VCT type" }
                 call.respondBytes(metadataService.getPublishedTypeMetadata(credentialType).bytes(), ContentType.Application.Json)
             }
 
-            route.get("openid4vci/{type}", OpenId4VciRoutesDocs.vctTypeMetadata()) {
+            route.publicCorsRoute("openid4vci/{type}").get(OpenId4VciRoutesDocs.vctTypeMetadata()) {
                 val credentialType = requireNotNull(call.parameters["type"]) { "Missing VCT type" }
                 call.respondBytes(metadataService.getPublishedTypeMetadata(credentialType).bytes(), ContentType.Application.Json)
             }
         }
 
-        route.route("openid4vci", { tags = listOf(OpenId4VciRoutesDocs.OPENID4VCI_TAG) }) {
+        route.publicCorsRoute("openid4vci").route({ tags = listOf(OpenId4VciRoutesDocs.OPENID4VCI_TAG) }) {
             if (Issuer2RouteSurface.METADATA in surfaces) get(Issuer2EndpointPaths.JWKS, OpenId4VciRoutesDocs.jwks()) {
                 call.respond(metadataService.listJwks())
             }

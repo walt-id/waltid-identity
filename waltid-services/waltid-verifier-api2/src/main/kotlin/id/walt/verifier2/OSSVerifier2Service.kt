@@ -14,6 +14,7 @@ import id.walt.commons.config.ConfigManager
 import id.walt.commons.fetchBinaryFile
 import id.walt.commons.web.WebException
 import id.walt.commons.web.plugins.httpJson
+import id.walt.commons.web.plugins.publicCorsRoute
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
 import id.walt.ktornotifications.WebhookNotifier
 import id.walt.ktornotifications.KtorNotifications.notifySessionUpdate
@@ -340,8 +341,7 @@ object Verifier2Service {
             if (Verifier2RouteSurface.CLIENT in surfaces) route("{$VERIFICATION_SESSION}", {
                 tags("Client endpoints")
             }) {
-                get(
-                    "request",
+                publicCorsRoute("request").get(
                     {
                         summary = "Wallets lookup the AuthorizationRequest here"
                         request { pathParameter<String>(VERIFICATION_SESSION) }
@@ -357,7 +357,7 @@ object Verifier2Service {
                     )
                 }
 
-                post("request", {
+                publicCorsRoute("request").post({
                         summary = "Wallets POST to the request URI (request_uri_method=post), optionally sending wallet_nonce"
                         request {
                             pathParameter<String>(VERIFICATION_SESSION)
@@ -376,11 +376,10 @@ object Verifier2Service {
                     )
                 }
 
-                route("") {
+                publicCorsRoute("response").route("") {
                     install(DoubleReceive)
 
                     post<String>(
-                        "response",
                         {
                             summary = "Wallets respond to an AuthorizationRequest here"
                             request {

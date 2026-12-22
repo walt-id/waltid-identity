@@ -18,10 +18,10 @@ data class WebConfig(
     val humanReadableResultEncoding: Boolean = false,
 
     /**
-     * Exact HTTP(S) browser origins allowed to call the API, such as `https://wallet.example:8443`.
-     * Empty or `["*"]` allows any origin, without credentials.
+     * Exact HTTP(S) browser origins allowed to call every route, such as `https://wallet.example:8443`.
+     * When empty or containing `"*"`, any other origin may call the public protocol routes, without credentials.
      */
     val corsAllowedOrigins: List<String> = emptyList(),
-    /** Send credentialed CORS responses to the listed origins. Requires exact origins in [corsAllowedOrigins]. */
+    /** Send credentialed CORS responses to the listed origins. Requires [corsAllowedOrigins] to list only exact origins. */
     val corsAllowCredentials: Boolean = false,
 )

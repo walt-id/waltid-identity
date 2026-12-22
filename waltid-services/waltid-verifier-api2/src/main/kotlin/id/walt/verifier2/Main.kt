@@ -68,7 +68,7 @@ fun Application.verifierModule(withPlugins: Boolean = true) {
 
 fun Application.configureHTTP() {
     install(Compression)
-    // Allowed browser origins come from corsAllowedOrigins in web.conf (default: any origin).
+    // Trusted browser origins come from corsAllowedOrigins in web.conf. Wallet-facing routes accept any origin by default.
     configureCors()
     install(ForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
     install(XForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy

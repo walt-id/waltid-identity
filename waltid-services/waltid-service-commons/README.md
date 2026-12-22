@@ -53,20 +53,37 @@ dependencies {
 
 # Browser origins for API2 services
 
-Issuer2, Verifier2 and Wallet2 allow cross-origin browser requests from any origin, without credentials, when
-`config/web.conf` is missing or `corsAllowedOrigins` is empty or `["*"]`. To restrict access, list exact origins in
-each service's `config/web.conf`:
+Issuer2, Verifier2 and Wallet2 read their browser access rules from `config/web.conf`. Routes fall into two groups:
+
+- **Public routes** serve wallets and verifiers on any site: the Issuer2 metadata, `/openid4vci/...`, CRL and credential
+  card routes, and the Verifier2 `/verification-session/{id}/request` and `/response` routes. Wallet2 has none.
+- **All other routes** expose or change wallet data, sessions and configuration.
+
+| `corsAllowedOrigins` | Public routes | All other routes |
+|---|---|---|
+| missing, `[]` or `["*"]` | any origin, without credentials | same origin only |
+| `["*", "https://portal.example"]` | any origin, without credentials | same origin and the listed origins |
+| `["https://portal.example"]` | same origin and the listed origins | same origin and the listed origins |
+
+A frontend hosted on another origin, such as a wallet UI or an issuer portal, must therefore be listed on each service it
+calls:
 
 ```hocon
-corsAllowedOrigins = ["https://wallet.example", "http://localhost:3000"]
+corsAllowedOrigins = ["*", "https://portal.example", "http://localhost:3000"]
 corsAllowCredentials = false
 ```
 
-Set `corsAllowCredentials = true` only when an allowlisted browser application needs cookies or other browser-managed
-credentials. It requires exact origins: the service fails to start if it is combined with an empty or `["*"]` list.
-Origins must include the scheme and any non-default port. Partial wildcards such as `https://*.example`, `null`
-origins, URL paths and embedded credentials are not allowed, and `"*"` cannot be mixed with exact origins. Same-origin
-requests and requests without an `Origin` header are unaffected.
+Set `corsAllowCredentials = true` only when a listed browser application needs cookies or other browser-managed
+credentials. The service fails to start if it is combined with an empty list or a list containing `"*"`. Origins must
+include the scheme and any non-default port. Partial wildcards such as `https://*.example`, `null` origins, URL paths and
+embedded credentials are not allowed. Requests without an `Origin` header are unaffected. CORS only limits browsers; it
+does not replace authentication.
+
+New routes are restricted unless they are registered through `publicCorsRoute(path)`.
+
+**Upgrading:** an empty list used to block other origins on every route. It now opens the public routes. To keep them
+restricted, list the exact origins you trust and leave out `"*"`. If no other origin should have access, list the
+service's own public origin.
 
 These settings apply to API2 services; Enterprise keeps its own CORS configuration.
 

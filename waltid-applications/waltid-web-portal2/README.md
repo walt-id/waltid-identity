@@ -109,6 +109,8 @@ NUXT_PID_EUDI_REF_X5C=
 NUXT_PID_EUDI_REF_CLIENT_ID=
 ```
 
+Portal2 calls the issuer and verifier management routes from the browser. Add its origin to `corsAllowedOrigins` in the `web.conf` of both services, for example `["*", "http://localhost:3000"]`. Docker Compose already does this.
+
 For signed PID wallet requests in Simple and Advanced mode, Portal2 loads the verifier signing material server-side from the `NUXT_PID_*` variables:
 
 - `NUXT_PID_*_KEY_JWK`: raw JWK or `{ "type": "jwk", "jwk": ... }`

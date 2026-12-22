@@ -292,6 +292,9 @@ The host talks to `http://localhost:7006` by default. Override the base URL with
 (docker does this from `WALLET_API2_PUBLIC_URL`) or in the browser with
 `localStorage.setItem("waltid.wallet2.baseUrl", "https://your-wallet-api2")`.
 
+wallet-api2 accepts browser requests only from its own origin and the origins in `corsAllowedOrigins` in its `web.conf`.
+Docker Compose lists the web wallet. For the Gradle host, add the dev server's origin there.
+
 Rebrand the built UI by editing `branding.json` or setting `WALLET_BRAND_APP_TITLE` / `WALLET_BRAND_PRIMARY` (and the other `WALLET_BRAND_*` colour variables) on the compose service. See [Whitelabel branding](#whitelabel-branding).
 
 A production static bundle is:
