@@ -24,6 +24,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation as ServerCon
 import io.ktor.server.testing.ApplicationTestBuilder
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import java.nio.file.Path
 
 fun ApplicationTestBuilder.installIssuer2WithConfigFiles(
     credentialProofKeyAcceptance: CredentialProofKeyAcceptance? = null,
@@ -33,9 +34,10 @@ fun ApplicationTestBuilder.installIssuer2WithConfigFiles(
     configureAuthenticationConfig: (AuthenticationServiceConfig) -> AuthenticationServiceConfig = { it },
     preAuthorizedCodeRepository: PreAuthorizedCodeRepository? = null,
     credentialProofKeyCommitment: CredentialProofKeyCommitment? = null,
+    profilesFile: Path? = null,
     configureServiceConfig: (Issuer2ServiceConfig) -> Issuer2ServiceConfig = { it },
 ) {
-    loadIssuer2ConfigFiles()
+    loadIssuer2ConfigFiles(profilesFile = profilesFile)
     val authenticationConfig = ConfigManager.getConfig<AuthenticationServiceConfig>()
     ConfigManager.loadedConfigurations["authentication-service" to AuthenticationServiceConfig::class] =
         configureAuthenticationConfig(authenticationConfig)
