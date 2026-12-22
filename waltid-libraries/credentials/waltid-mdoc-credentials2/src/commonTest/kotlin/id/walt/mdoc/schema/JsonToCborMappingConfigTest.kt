@@ -6,6 +6,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborArray
 import kotlinx.serialization.cbor.CborBoolean
 import kotlinx.serialization.cbor.CborByteString
+import kotlinx.serialization.cbor.CborFloat
 import kotlinx.serialization.cbor.CborInteger
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborNull
@@ -60,4 +61,32 @@ class JsonToCborMappingConfigTest {
         val bytes = JsonStringToCborMappingConfig(StringToCborTypeConversion.BASE64_STRING_TO_BYTE_STRING)
         assertFailsWith<IllegalArgumentException> { bytes.executeMapping(JsonPrimitive("%%%")) }
     }
+    @Test
+    fun `explicit datetime mapping keeps whole seconds and UTC`() {
+        val config = Json.decodeFromString<JsonElementToCborMappingConfig>(
+            """{"type":"string","conversionType":"stringToTDate"}"""
+        )
+        assertEquals(CborString("2026-01-02T03:04:05Z", 0u),
+            config.executeMapping(JsonPrimitive("2026-01-02T04:04:05.987654321+01:00")))
+    }
+
+    @Test
+    fun `unconfigured nested children retain historical text and numeric values`() {
+        val config = Json.decodeFromString<JsonElementToCborMappingConfig>("""{
+            "type":"object","entriesConfigMap":{
+                "tagged":{"type":"string","conversionType":"stringToFullDate"}
+            }}""")
+        val mapped = config.executeMapping(Json.parseToJsonElement("""{
+            "tagged":"2026-01-02", "plain":"2026-01-02",
+            "nested":{"values":["2026-01-02",1.234567890123,true,null]}
+        }"""))
+        assertEquals(CborMap(mapOf(
+            CborString("tagged") to CborString("2026-01-02", 1004u),
+            CborString("plain") to CborString("2026-01-02"),
+            CborString("nested") to CborMap(mapOf(CborString("values") to CborArray(listOf(
+                CborString("2026-01-02"), CborFloat(1.234567890123.toFloat().toDouble()), CborBoolean(true), CborNull(),
+            )))),
+        )), mapped)
+    }
+
 }

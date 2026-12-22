@@ -135,10 +135,10 @@ public class NfcHostApduRouter internal constructor(
             selectedApplication = selection
             onApplicationSelected(selection)
         }
-        val delivery = if (!success || !carriesResponse) null else when (application) {
-            NfcHostApplication.RETRIEVAL -> retrievalConnection.delivery
-            NfcHostApplication.NFC_V2 -> nfcV2Connection.delivery
-            NfcHostApplication.ENGAGEMENT -> null
+        val delivery = if (!success) null else when (application) {
+            NfcHostApplication.RETRIEVAL -> retrievalConnection.delivery.takeIf { carriesResponse }
+            NfcHostApplication.NFC_V2 -> nfcV2Connection.delivery.takeIf { carriesResponse }
+            NfcHostApplication.ENGAGEMENT -> engagement?.pendingSelectDelivery
         }
         NfcHostResponse(response, delivery)
     }
@@ -164,6 +164,20 @@ public class NfcHostApduRouter internal constructor(
             selectedApplication = null
             engagement?.deactivate()
             true
+        } finally {
+            processMutex.unlock()
+        }
+    }
+
+    /**
+     * Whether the host has delivered the complete Handover Select for a non-NFC bearer.
+     */
+    public suspend fun canCompleteHandoverOnFieldLoss(): Boolean {
+        if (!processMutex.tryLock()) return false
+        return try {
+            !deactivated && selectedApplication == NfcHostApplication.ENGAGEMENT &&
+                engagement?.handoverSelectDelivered == true &&
+                (retrieval == null || !canSelectApplication(NfcHostApplication.RETRIEVAL))
         } finally {
             processMutex.unlock()
         }

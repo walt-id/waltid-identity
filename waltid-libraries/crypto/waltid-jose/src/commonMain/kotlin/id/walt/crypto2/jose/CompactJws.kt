@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlin.text.CharacterCodingException
 import kotlin.io.encoding.Base64
 
 data class VerifiedJws(
@@ -107,7 +108,12 @@ object CompactJws {
         val parts = compactJws.split('.')
         require(parts.size == 3) { "Expected three compact JWT segments" }
         val decoder = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
-        return json.parseToJsonElement(decoder.decode(parts[index]).decodeToString(throwOnInvalidSequence = true)).jsonObject
+        val text = try {
+            decoder.decode(parts[index]).decodeToString(throwOnInvalidSequence = true)
+        } catch (failure: CharacterCodingException) {
+            throw IllegalArgumentException("Invalid UTF-8 in compact JWT JSON segment", failure)
+        }
+        return json.parseToJsonElement(text).jsonObject
     }
 
     suspend fun verify(

@@ -85,6 +85,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Base64
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
 import kotlin.test.assertContentEquals
@@ -180,6 +181,26 @@ class Issuer2CredentialOfferEndpointTest {
                 setBody(body)
             }
             assertEquals(HttpStatusCode.BadRequest, response.status, "$body: ${response.bodyAsText()}")
+        }
+    }
+
+    @Test
+    fun rejectsUnboundedPreAuthorizedOffersForBothRequestFormats() = testApplication {
+        installIssuer2WithConfigFiles()
+        val client = apiClient()
+        val selectors = listOf(
+            """"profileId":"$OPEN_BADGE_PROFILE_ID"""",
+            """"credentials":[{"profileId":"$OPEN_BADGE_PROFILE_ID"}]""",
+        )
+        for (selector in selectors) {
+            for (lifetime in listOf(-1, 301)) {
+                val response = client.post("/issuer2/credential-offers") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{$selector,"authMethod":"PRE_AUTHORIZED","expiresInSeconds":$lifetime}""")
+                }
+                assertEquals(HttpStatusCode.BadRequest, response.status, response.bodyAsText())
+                assertTrue(response.bodyAsText().contains("Pre-authorized code lifetime"))
+            }
         }
     }
 
@@ -390,6 +411,48 @@ class Issuer2CredentialOfferEndpointTest {
         assertEquals(IssuanceSessionStatus.ACTIVE, session.status)
         assertEquals(response.expiresAt, session.expiresAt.toEpochMilliseconds())
         assertEquals(response.resolveOffer(client), session.credentialOffer)
+    }
+
+    @Test
+    fun shouldCreateUrlSafeInvitationsWith256RandomBits() = testApplication {
+        withInvitationModule { module, sessions ->
+            val invitation = module.credentialOfferService.createPreAuthorizedInvitation(
+                profileId = OPEN_BADGE_PROFILE_ID,
+                overrides = CredentialOfferRuntimeOverrides(),
+                sessionId = null,
+                validitySeconds = 3600,
+                invitationEndpoint = "http://localhost/invitations",
+            )
+            val uri = Url(assertNotNull(CredentialOfferParser.parseCredentialOfferUrl(invitation.credentialOffer).credentialOfferUri))
+            val secret = assertNotNull(uri.parameters["invitation"])
+            assertEquals(32, Base64.getUrlDecoder().decode(secret).size)
+            assertTrue(secret.matches(Regex("[A-Za-z0-9_-]{43}")))
+            val session = assertNotNull(sessions.get(invitation.offerId))
+            assertEquals(secret, session.preAuthorizedInvitationId)
+            assertEquals(invitation, module.credentialOfferService.preAuthorizedInvitation(session, "http://localhost/invitations"))
+            assertNotNull(module.credentialOfferService.resolvePreAuthorizedInvitation(invitation.offerId, secret, 300))
+        }
+    }
+
+    @Test
+    fun shouldResolvePersistedLegacyUuidInvitations() = testApplication {
+        withInvitationModule { module, sessions ->
+            val invitation = module.credentialOfferService.createPreAuthorizedInvitation(
+                profileId = OPEN_BADGE_PROFILE_ID,
+                overrides = CredentialOfferRuntimeOverrides(),
+                sessionId = null,
+                validitySeconds = 3600,
+                invitationEndpoint = "http://localhost/invitations",
+            )
+            val legacySecret = "b1dc12e8-4bc8-4b4a-b6a0-9ba182592bd6"
+            sessions.save(assertNotNull(sessions.get(invitation.offerId)).copy(preAuthorizedInvitationId = legacySecret))
+            val restored = assertNotNull(sessions.get(invitation.offerId))
+            val restoredInvitation = assertNotNull(module.credentialOfferService.preAuthorizedInvitation(restored, "http://localhost/invitations"))
+            val uri = Url(assertNotNull(CredentialOfferParser.parseCredentialOfferUrl(restoredInvitation.credentialOffer).credentialOfferUri))
+            assertEquals(legacySecret, uri.parameters["invitation"])
+            val offer = assertNotNull(module.credentialOfferService.resolvePreAuthorizedInvitation(invitation.offerId, legacySecret, 300))
+            assertEquals(offer, module.credentialOfferService.resolvePreAuthorizedInvitation(invitation.offerId, legacySecret, 300))
+        }
     }
 
     @Test
@@ -843,7 +906,7 @@ class Issuer2CredentialOfferEndpointTest {
         val response = client.createCredentialOffer(
             CredentialOfferCreateRequest(
                 profileId = PROFILE_ID,
-                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                authMethod = AuthenticationMethod.AUTHORIZED,
                 expiresInSeconds = -1L,
             )
         )
@@ -972,7 +1035,8 @@ class Issuer2CredentialOfferEndpointTest {
         val response = client.createCredentialOffer(
             CredentialOfferCreateRequest(
                 profileId = profile.profileId,
-                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                authMethod = AuthenticationMethod.AUTHORIZED,
+                issuerStateMode = IssuerStateMode.INCLUDE,
                 expiresInSeconds = -1L,
                 runtimeOverrides = runtimeOverridesForConfiguredProfile(profile.profileId),
             )
@@ -1113,6 +1177,24 @@ class Issuer2CredentialOfferEndpointTest {
         } finally {
             notificationServer.stopServer()
         }
+    }
+
+    private suspend fun ApplicationTestBuilder.withInvitationModule(
+        test: suspend (Issuer2Module, ConfiguredIssuanceSessionRepository) -> Unit,
+    ) {
+        val sessions = ConfiguredIssuanceSessionRepository()
+        lateinit var module: Issuer2Module
+        installIssuer2WithConfigFiles {
+            module = Issuer2Module(
+                serviceConfig = ConfigManager.getConfig(),
+                metadataConfig = ConfigManager.getConfig(),
+                profilesConfig = ConfigManager.getConfig(),
+                issuanceSessionRepository = sessions,
+            )
+            monitor.subscribe(ApplicationStopped) { module.close() }
+        }
+        startApplication()
+        test(module, sessions)
     }
 
     private fun ApplicationTestBuilder.installIssuer2WithConfigFiles(

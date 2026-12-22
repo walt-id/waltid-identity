@@ -1,3 +1,5 @@
+import { isPidConfiguration, type IssuerMetadataForDcql } from "./dcqlFromIssuerMetadata.ts";
+
 export const WALLET_IDS = [
   "walt-id",
   "eudi-reference-wallet",
@@ -78,6 +80,16 @@ export const WALLETS: readonly WalletDefinition[] = [
     verification: { signed: true, encrypted: true },
   },
 ];
+
+/** The German sandbox grants our issuer an EAA role, but no PID-provider entitlement. */
+export function canIssueCredential(
+  wallet: WalletDefinition,
+  configuration?: IssuerMetadataForDcql,
+  configurationId?: string,
+): boolean {
+  return wallet.issuance &&
+    (wallet.id !== "d-you" || !isPidConfiguration(configuration, configurationId));
+}
 
 export function isWalletId(value: unknown): value is WalletId {
   return typeof value === "string" && (WALLET_IDS as readonly string[]).includes(value);

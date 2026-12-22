@@ -142,6 +142,12 @@ val installPlaywrightBrowsers = tasks.register<JavaExec>("installPlaywrightBrows
 }
 
 tasks.test {
+    inputs.file(layout.projectDirectory.file("config/issuer2-profiles.conf"))
+        .withPropertyName("issuer2ServiceProfiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(layout.projectDirectory.file("../../docker-compose/issuer-api2/config/issuer2-profiles.conf"))
+        .withPropertyName("issuer2ComposeProfiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     dependsOn(installPlaywrightBrowsers)
     useJUnitPlatform {
         excludeTags("redis", "live-payment")

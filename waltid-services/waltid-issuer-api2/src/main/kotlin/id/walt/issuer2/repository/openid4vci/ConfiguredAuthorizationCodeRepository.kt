@@ -1,6 +1,7 @@
 package id.walt.issuer2.repository.openid4vci
 
 import id.walt.commons.persistence.ConfiguredPersistence
+import id.walt.issuer2.repository.IssuerStorageJson
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.commons.util.ShaUtils
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
@@ -20,7 +21,7 @@ class ConfiguredAuthorizationCodeRepository internal constructor(
         "issuer2_authorization_grants:" + ShaUtils.calculateSha256Base64Url(issuer),
         defaultExpiration = 5.minutes,
         encoding = { Json.encodeToString(AuthorizationGrant.serializer(), it) },
-        decoding = { Json.decodeFromString(AuthorizationGrant.serializer(), it) },
+        decoding = { IssuerStorageJson.decodeFromString(AuthorizationGrant.serializer(), it) },
         config = config,
     )
 
