@@ -144,12 +144,28 @@ public final class IOSNfcHostBridge: @unchecked Sendable {
         deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void,
         tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool
     ) async -> IOSNfcHostBridgePreparation {
+        await prepare(
+            process: process, deactivate: deactivate, tryResetAfterFieldLoss: tryResetAfterFieldLoss,
+            canCompleteHandoverOnFieldLoss: { false }
+        )
+    }
+
+    /// Let the shared router distinguish a fully read handover from a premature disconnect.
+    public func prepare(
+        process: @escaping @Sendable (Data) async throws -> IOSNfcHostReply,
+        deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void,
+        tryResetAfterFieldLoss: @escaping @Sendable () async -> Bool,
+        canCompleteHandoverOnFieldLoss: @escaping @Sendable () async -> Bool
+    ) async -> IOSNfcHostBridgePreparation {
         if case let .unavailable(reason) = await capability() {
             return .unavailable(reason)
         }
         do {
             let session = try await coordinator.prepare(
-                router: ClosureNfcHostApduRouter(processClosure: process, deactivateClosure: deactivate, reset: tryResetAfterFieldLoss)
+                router: ClosureNfcHostApduRouter(
+                    processClosure: process, deactivateClosure: deactivate,
+                    reset: tryResetAfterFieldLoss, canCompleteHandover: canCompleteHandoverOnFieldLoss
+                )
             )
             return .ready(session)
         } catch let failure as CardSessionNfcHostError {
@@ -190,10 +206,12 @@ protocol IOSNfcHostApduRouting: Sendable {
     func process(_ command: Data) async throws -> IOSNfcHostReply
     func deactivate(reason: IOSNfcHostBridgeCloseReason) async
     func tryResetAfterFieldLoss() async -> Bool
+    func canCompleteHandoverOnFieldLoss() async -> Bool
 }
 
 extension IOSNfcHostApduRouting {
     func tryResetAfterFieldLoss() async -> Bool { false }
+    func canCompleteHandoverOnFieldLoss() async -> Bool { false }
 }
 
 /// Synchronous observation prevents a background notification from overtaking stream delivery.
@@ -225,8 +243,10 @@ private struct ClosureNfcHostApduRouter: IOSNfcHostApduRouting, @unchecked Senda
     let deactivateClosure: @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
 
     let reset: @Sendable () async -> Bool
+    let canCompleteHandover: @Sendable () async -> Bool
 
     func tryResetAfterFieldLoss() async -> Bool { await reset() }
+    func canCompleteHandoverOnFieldLoss() async -> Bool { await canCompleteHandover() }
 
     func process(_ command: Data) async throws -> IOSNfcHostReply {
         try await processClosure(command)
