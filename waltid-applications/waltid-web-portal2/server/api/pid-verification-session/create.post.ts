@@ -1,4 +1,5 @@
 import { createError, defineEventHandler, readBody } from "h3";
+import { applyDyouPidVerificationPolicies } from "../../../utils/dyouPidVerification";
 import {
   injectPidMaterial,
   loadPidMaterial,
@@ -22,8 +23,11 @@ export default defineEventHandler(async (event) => {
   }
 
   const { materialId: rawMaterialId, ...payload } = body;
+  const prepared = rawMaterialId === "german-eudi-wallet"
+    ? applyDyouPidVerificationPolicies(payload)
+    : payload;
   const injected = rawMaterialId
-    ? injectPidMaterial(payload, loadPidMaterial(parsePidMaterialId(rawMaterialId)))
+    ? injectPidMaterial(prepared, loadPidMaterial(parsePidMaterialId(rawMaterialId)))
     : stripClientSecrets(payload);
 
   const target = `${resolveVerifierForwardTarget()}/verification-session/create`;

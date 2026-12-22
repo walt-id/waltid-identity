@@ -279,9 +279,8 @@ actor IOSCardSessionCore {
                     }
                 case .readerDeselected:
                     if await resumeAfterIdleFieldLoss(cardSession) { continue }
-                    let completed = waitingForReaderDeselection && !apduInFlight && !responseContinuationExpected
-                    await finish(reason: completed ? .completed : .peerDisconnected,
-                                 emulationStatus: completed ? .success : .failure, invalidate: true)
+                    let reason = await reasonForReaderDeselection()
+                    await finish(reason: reason, emulationStatus: status(for: reason), invalidate: true)
                     return
                 case let .sessionInvalidated(reason):
                     await finish(
@@ -307,6 +306,13 @@ actor IOSCardSessionCore {
               await session.isEmulationInProgress(), !closed, !successfulCloseRequested,
               await router.tryResetAfterFieldLoss() else { return false }
         return !closed && !successfulCloseRequested
+    }
+
+    private func reasonForReaderDeselection() async -> IOSNfcHostBridgeCloseReason {
+        guard !apduInFlight, !responseContinuationExpected else { return .peerDisconnected }
+        if waitingForReaderDeselection { return .completed }
+        // The reader can leave the field after reading Handover Select, before Bluetooth connects.
+        return await router.canCompleteHandoverOnFieldLoss() ? .handoverCompleted : .peerDisconnected
     }
 
     private func startProcessing(apdu: any IOSNfcCardSessionAPDU) -> Bool {
