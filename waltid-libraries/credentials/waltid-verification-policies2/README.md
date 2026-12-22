@@ -274,6 +274,12 @@ Checks credential status using W3C or IETF status list formats.
 
 **Use case:** Verify credential hasn't been revoked or suspended.
 
+The explicit W3C policies accept `credentialStatus` as an object or a nonempty array of up to
+64 entries. Use `w3c` for one purpose or `w3c-list` for one or more Bitstring Status List purposes.
+When the claim is present, every requested purpose must appear. A single rule applies to every
+entry with that purpose. If you supply several rules for the same purpose, provide one per
+matching entry in declaration order. Every match must pass its configured type and value checks.
+
 **Example (W3C StatusList2021):**
 ```json
 {
@@ -330,9 +336,9 @@ equal to the referenced URI, and must not be expired.
 ---
 
 ### `revoked-status-list`
-Checks revocation status using W3C StatusList2021 format.
-
-**Use case:** Quick revocation check for StatusList2021 credentials.
+Checks every `revocation` entry for a clear value (`0`). The policy infers Bitstring Status List or
+StatusList2021 from each entry in the object or array. It skips an absent `credentialStatus` and
+rejects a present claim with no revocation entry. Use `credential-status` to check suspension too.
 
 **Example:**
 ```json

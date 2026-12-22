@@ -5,6 +5,7 @@ package id.walt.policies2.vc.status.status
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborMap
 import id.walt.credentials.CredentialParser
+import id.walt.credentials.status.CredentialStatusLimits
 import id.walt.credentials.status.MsoStatusTestIssuer
 import id.walt.credentials.status.StatusListTestServer
 import id.walt.mdoc.objects.mso.Status
@@ -13,6 +14,7 @@ import id.walt.policies2.vc.policies.status.model.IETFEntry
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import kotlinx.serialization.json.decodeFromJsonElement
 import id.walt.policies2.vc.VCPolicyList
+import id.walt.policies2.vc.policies.RevocationPolicy
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.policies2.vc.policies.PolicyServiceKey
@@ -23,7 +25,12 @@ import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -65,6 +72,78 @@ class StatusPolicyTest {
         assertEquals(expected = context.valid, actual = result.isSuccess, message = result.exceptionOrNull()?.message)
         assertEquals(expected = !context.valid, actual = result.isFailure, message = result.exceptionOrNull()?.message)
         context.exception?.run { assertTrue(actual = result.exceptionOrNull()!!.localizedMessage.contains(this)) }
+    }
+
+    private val revocation = W3CStatusPolicyAttribute(purpose = "revocation", type = "BitstringStatusList")
+    private val suspension = revocation.copy(purpose = "suspension")
+
+    private fun holder(name: String, group: String = "bitstringstatuslist") =
+        server.credentials.getValue(group).single { it.id == "$group-$name" }.data.holderCredential
+
+    private suspend fun credential(status: JsonElement?) = CredentialParser.parseOnly(
+        JsonObject((holder("unrevoked") - "credentialStatus") +
+            if (status == null) emptyMap() else mapOf("credentialStatus" to status)).toString()
+    )
+
+    @Test
+    fun `explicit w3c accepts an array`() = runTest {
+        val clear = holder("unrevoked").getValue("credentialStatus")
+        StatusPolicy(revocation).verify(credential(JsonArray(listOf(clear)))).getOrThrow()
+    }
+
+    @Test
+    fun `w3c-list accepts an object`() = runTest {
+        val clear = holder("unrevoked").getValue("credentialStatus")
+        StatusPolicy(W3CStatusPolicyListArguments(listOf(revocation))).verify(credential(clear)).getOrThrow()
+    }
+
+    @Test
+    fun `revocation infers the list type for each reference`() = runTest {
+        val clear = holder("unrevoked").getValue("credentialStatus")
+        val legacy = holder("unrevoked.waltid", "statuslist2021").getValue("credentialStatus")
+        val policy = RevocationPolicy()
+        policy.verify(credential(clear)).getOrThrow()
+        policy.verify(credential(JsonArray(listOf(legacy, clear)))).getOrThrow()
+        val wrongType = StatusPolicy(revocation).verify(credential(legacy))
+        assertTrue(wrongType.exceptionOrNull()?.message.orEmpty().contains("Type validation failed"))
+    }
+
+    @Test
+    fun `requested purposes select entries independently of position and unrelated failures`() = runTest {
+        val entries = holder("multi-status-first-not-valid").getValue("credentialStatus").jsonArray
+        val policy = StatusPolicy(W3CStatusPolicyListArguments(listOf(suspension)))
+        policy.verify(credential(entries)).getOrThrow()
+        val suspended = holder("multi-status-last-not-valid").getValue("credentialStatus").jsonArray
+        RevocationPolicy().verify(credential(JsonArray(suspended.reversed()))).getOrThrow()
+        val both = StatusPolicy(W3CStatusPolicyListArguments(listOf(revocation, suspension)))
+        val missing = both.verify(credential(JsonArray(listOf(entries.last(), entries.last()))))
+        assertTrue(missing.exceptionOrNull()?.message.orEmpty().contains("revocation"))
+    }
+
+    @Test
+    fun `a clear first match cannot hide a revoked second match`() = runTest {
+        val entries = JsonArray(listOf("unrevoked", "revoked").map { holder(it).getValue("credentialStatus") })
+        val list = StatusPolicy(W3CStatusPolicyListArguments(listOf(revocation)))
+        for (policy in listOf(StatusPolicy(revocation), list, RevocationPolicy())) {
+            val result = policy.verify(credential(entries))
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Status validation failed"), policy.id)
+        }
+    }
+
+    @Test
+    fun `present invalid references fail while an absent claim remains unavailable`() = runTest {
+        val clear = holder("unrevoked").getValue("credentialStatus")
+        val limit = CredentialStatusLimits().maxReferencesPerCredential
+        val policy = RevocationPolicy()
+        assertEquals(JsonPrimitive(false), policy.verify(credential(null)).getOrThrow().jsonObject["policy_available"])
+        for (invalid in listOf(JsonNull, JsonArray(emptyList()), JsonArray(listOf(clear, JsonNull)))) {
+            assertTrue(policy.verify(credential(invalid)).isFailure)
+        }
+        val unsupported = JsonObject(clear.jsonObject + ("type" to JsonPrimitive("UnknownEntry")))
+        val failure = policy.verify(credential(JsonArray(listOf(clear, unsupported))))
+        assertTrue(failure.exceptionOrNull()?.message.orEmpty().contains("Unsupported credential status type"))
+        val tooMany = policy.verify(credential(JsonArray(List(limit + 1) { clear })))
+        assertEquals("Too many status references in one credential", tooMany.exceptionOrNull()?.message)
     }
 
     @Test
