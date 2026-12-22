@@ -189,6 +189,10 @@ class HolderProtocolEngineTest {
     fun unsignedReaderAndDeviceMac() = readerExchange(mac = true, expected = ReaderVerdict.VERIFIED)
 
     @Test
+    fun verifiedDocumentSurvivesDisconnectAfterResponse() =
+        readerExchange(mac = true, expected = ReaderVerdict.VERIFIED, disconnectAfterResponse = true)
+
+    @Test
     fun unrelatedRootCannotTrustPresentation() = readerExchange(mac = false, wrongRoot = true, expected = ReaderVerdict.UNTRUSTED)
 
     @Test
@@ -275,6 +279,7 @@ class HolderProtocolEngineTest {
         fault: Fault? = null,
         decline: Boolean = false,
         requireSecondDocument: Boolean = false,
+        disconnectAfterResponse: Boolean = false,
     ) = realDispatcherTest {
         val signing = setOf(KeyUsage.SIGN, KeyUsage.VERIFY)
         val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
@@ -432,11 +437,19 @@ class HolderProtocolEngineTest {
             val ready = holder.state.filterIsInstance<MdocHolderSessionState.EngagementReady>().first()
             val bytes = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(ready.qrPayload!!.removePrefix("mdoc:"))
             transport.connect()
-            reader.run(bytes, MdocSessionHandover.Qr, loop.reader)
+            val connection = if (disconnectAfterResponse) object : ProximityConnection by loop.reader {
+                override suspend fun receive(): ByteString? = loop.reader.receive()?.also {
+                    loop.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
+                }
+            } else loop.reader
+            reader.run(bytes, MdocSessionHandover.Qr, connection)
         }
         val holderResult = holder.run()
-        if (decline) assertIs<MdocHolderSessionResult.Declined>(holderResult)
-        else assertIs<MdocHolderSessionResult.Completed>(holderResult)
+        when {
+            disconnectAfterResponse -> assertEquals("peer_disconnected", assertIs<MdocHolderSessionResult.Failed>(holderResult).error.code)
+            decline -> assertIs<MdocHolderSessionResult.Declined>(holderResult)
+            else -> assertIs<MdocHolderSessionResult.Completed>(holderResult)
+        }
         val result = exchange.await()
         assertEquals(expected, result.verdict, result.failedCheck)
         assertFalse(result.revocationChecked)

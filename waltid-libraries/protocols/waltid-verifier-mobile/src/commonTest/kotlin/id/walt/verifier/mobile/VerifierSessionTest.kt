@@ -43,7 +43,7 @@ class VerifierSessionTest {
         emptyList(), Engagement.QR,
     )
 
-    private enum class Termination(val walletStatus: UInt) {
+    private enum class Termination(val errorStatus: UInt) {
         BY_HOLDER(10u),
         BY_READER(10u),
         WRITE_FAILURE(12u),
@@ -77,7 +77,12 @@ class VerifierSessionTest {
     }
 
     @Test
-    fun encryptedHolderErrorSurvivesBestEffortTermination() = runTest {
+    fun encryptedHolderErrorSurvivesBestEffortTermination() = checkTermination { it.errorStatus }
+
+    @Test
+    fun successfulDeviceResponseSurvivesBestEffortTermination() = checkTermination { 0u }
+
+    private fun checkTermination(statusFor: (Termination) -> UInt) = runTest {
         withContext(Dispatchers.Default) {
             val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
             try {
@@ -91,6 +96,7 @@ class VerifierSessionTest {
                     MdocSessionCapabilities.forSession(profile, key, emptySet()),
                 ).engagement.encodedCopy()
                 for (termination in Termination.entries) {
+                    val walletStatus = statusFor(termination)
                     val loop = FakeProximityLoopback.create()
                     val reader = ReaderConnection(loop.reader, termination)
                     val verifier = MobileVerifier(TestRadio(reader))
@@ -102,24 +108,38 @@ class VerifierSessionTest {
                         val transcript = MdocSessionHandover.Qr.createTranscript(ByteString(exact), ByteString(first.eReaderKey.serialized))
                         val cipher = MdocSessionCipher.establishForHolder(key, first.eReaderKey.value, MdocCryptoHelper.buildSessionTranscriptBytes(transcript))
                         try {
-                            val response = coseCompliantCbor.encodeToByteArray(DeviceResponse(version = "1.0", status = termination.walletStatus))
+                            val response = coseCompliantCbor.encodeToByteArray(DeviceResponse(version = "1.0", status = walletStatus))
                             val status = if (termination == Termination.BY_HOLDER) 20u else null
                             loop.holder.send(ByteString(coseCompliantCbor.encodeToByteArray(SessionData(cipher.encrypt(response), status))))
                             if (termination == Termination.CANCEL_DURING_WRITE) {
                                 assertEquals(20u, reader.attempted.await().status)
                                 session.close()
                                 assertEquals(VerificationPhase.CANCELLED, session.state.value.phase)
+                                assertEquals(ProximityCloseReason.CANCELLED, reader.awaitClosed())
                                 continue
                             }
-                            val state = session.state.first { it.phase == VerificationPhase.FAILED }
+                            val state = session.state.first {
+                                it.phase in setOf(VerificationPhase.COMPLETED, VerificationPhase.FAILED, VerificationPhase.CANCELLED)
+                            }
                             if (termination == Termination.BY_HOLDER) {
                                 assertFalse(reader.attempted.isCompleted)
                             } else {
                                 assertEquals(20u, reader.attempted.getCompleted().status)
                             }
-                            assertEquals(VerificationFailure.PEER_RESPONSE, state.failure, termination.name)
-                            assertEquals("Wallet returned DeviceResponse status ${termination.walletStatus}", state.message)
-                            assertNull(state.result)
+                            if (walletStatus == 0u) {
+                                assertEquals(VerificationPhase.COMPLETED, state.phase, termination.name)
+                                assertNull(state.failure)
+                                // A decoded empty response still evaluates the requested fields.
+                                val result = assertNotNull(state.result)
+                                assertEquals(VerificationVerdict.DECLINED, result.verdict)
+                                assertEquals("missing", result.documents.single().elements.single().source)
+                            } else {
+                                assertEquals(VerificationPhase.FAILED, state.phase, termination.name)
+                                assertEquals(VerificationFailure.PEER_RESPONSE, state.failure, termination.name)
+                                assertEquals("Wallet returned DeviceResponse status $walletStatus", state.message)
+                                assertNull(state.result)
+                            }
+                            assertEquals(ProximityCloseReason.COMPLETED, reader.awaitClosed(), termination.name)
                         } finally { cipher.close() }
                     } finally { verifier.close() }
                 }
