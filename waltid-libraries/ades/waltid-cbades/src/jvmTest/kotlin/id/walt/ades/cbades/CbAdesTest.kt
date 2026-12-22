@@ -95,6 +95,29 @@ class CbAdesTest {
     }
 
     @Test
+    fun existingTimestampAuthoritiesMustBeKnownBeforeCollectingLongTermEvidence() = runTest {
+        val unknown = CbAdesSigner(CbAdesSigningContext(timestampSource = pki.timestampSource(pki.tsa2, includeCertificate = false)))
+        val signatureOnly = unknown.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = AdesLevel.B_T))
+        val content = unknown.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(contentTimestamp = true))
+        val contentAndSignature = signer.augment(content, AdesLevel.B_T)
+        val supplied = CbAdesSigner(CbAdesSigningContext(timestampSource = context.timestampSource,
+            transport = pki.transport, trustAnchors = context.trustAnchors,
+            additionalValidationData = ValidationData(certificates = listOf(pki.tsa2.certificate))))
+        val offline = CbAdesValidator(AdesValidationPolicy(context.trustAnchors, strictTimestamps = true))
+        for (input in listOf(signatureOnly, contentAndSignature)) {
+            for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+                val before = pki.requests.size
+                val failure = assertFailsWith<IllegalArgumentException> { signer.augment(input, level) }
+                assertEquals("Timestamp signer certificate not found", failure.message)
+                assertEquals(before, pki.requests.size, "Missing earlier TSA evidence must stop before requesting an archive")
+                val result = offline.validate(supplied.augment(input, level).encode())
+                result.assertPassed(level)
+                assertTrue(result.signatures.single().timestamps.all { it.passed }, result.describe())
+            }
+        }
+    }
+
+    @Test
     fun aNewArchiveAuthorityIsCompletedBeforeReturningTheDocument() = runTest {
         val lt = signer.signSign1(payload, pki.credentials(), CbAdesSignatureParameters(level = AdesLevel.B_LT))
         val other = CbAdesSigner(CbAdesSigningContext(timestampSource = Rfc3161TimestampClient(pki.tsa2Url, pki.transport),
