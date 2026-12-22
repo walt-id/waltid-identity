@@ -92,7 +92,8 @@ class JadesAugmenter(
         val hasArchive = items.any { it.name == JadesHeaders.ARC_TST }
         val signer = signingCertificate(current(), options)
 
-        if (!hasArchive) {
+        val hasLtData = items.any { it.name in setOf(JadesHeaders.X_VALS, JadesHeaders.R_VALS, JadesHeaders.ANY_VAL_DATA, JadesHeaders.TST_VD) }
+        if (!hasArchive && !hasLtData) {
             val collector = collector()
             // Signing certificate path -> xVals / rVals
             var existing = existingData(current())
