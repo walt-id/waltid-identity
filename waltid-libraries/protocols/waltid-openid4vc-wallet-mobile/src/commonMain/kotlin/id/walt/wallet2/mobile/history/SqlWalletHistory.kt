@@ -118,8 +118,7 @@ internal class SqlWalletHistory(
     }
 
     private fun portable(document: JsonObject): JsonObject {
-        if (document["walletHistoryVersion"] != JsonPrimitive(1)) return document
-        val facts = document.walletHistoryFacts() ?: return JsonObject(document - "walletHistory")
+        val facts = document.walletHistoryFacts() ?: return document
         val type = document.getValue("walletHistoryKind").jsonPrimitive.content
         return buildJsonObject {
             document.forEach { (key, value) -> if (key != "walletHistory") put(key, value) }

@@ -11,6 +11,7 @@ import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletKeyStore
 import id.walt.wallet2.history.*
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.ProximityRequestProcessorTest
 import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.WalletWriter
 import id.walt.wallet2.mobile.migration.WalletMigration
@@ -36,8 +37,7 @@ class SqlHistoryTest {
          "listOfClaimsRequested":[{"credentialIdentifier":"urn:example:id","claims":["age_over_18"]}],
          "listOfClaimsPresented":[{"credentialIdentifier":"urn:example:id","claims":["age_over_18"]}]}
     """).jsonObject
-        val signer = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(GenerateSoftwareKeyRequest(
-            KeyId("receipt"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)))
+        val signer = receiptKey()
         withDatabase { database ->
             val store = SqlWalletHistory(database.walletPersistenceQueries, "test", ByteArray(32))
             val envelope = setOf("transactionIdentifier", "time", "transactionType", "transactionResult")
@@ -128,6 +128,51 @@ class SqlHistoryTest {
             }
             assertTrue(afterPurge.page(null, null, 20).entries.isEmpty())
             afterPurge.close()
+        }
+    }
+
+    private suspend fun receiptKey() = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(GenerateSoftwareKeyRequest(
+        KeyId("receipt"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)))
+
+    @Test fun nearbySendRemainsReportableWithoutReaderConfirmation() = runTest {
+        val events = ProximityRequestProcessorTest().sentHistory()
+        withDatabase { db ->
+            fun open() = SqlWalletHistory(db.walletPersistenceQueries, "nearby", ByteArray(32))
+            val store = open()
+            events.forEach { store.record(it) }
+            store.close()
+            val reopened = open()
+            val entry = reopened.page(null, null, 1).entries.single()
+            assertEquals(entry, reopened.get(events.last().id))
+            val facts = assertNotNull(entry.facts)
+            assertEquals(HistoryOutcome.DeliveryUnconfirmed, facts.outcome)
+            assertEquals("given_name", facts.constructed.single().path.last())
+            assertTrue(facts.disclosed.isEmpty())
+            validateMigrationHistory(reopened.portableHistory())
+            val key = receiptKey()
+            val receipt = WalletReceiptSigner.sign(entry, key)
+            assertEquals(entry.id, WalletReceiptSigner.verify(receipt.jws, key)["transactionIdentifier"]?.jsonPrimitive?.content)
+            reopened.close()
+        }
+    }
+
+    @Test fun anUnfamiliarKindSurvivesTransferAndRepeatImport() = runTest {
+        val source = WalletHistoryEvent(type = "FutureEvent", facts = HistoryFacts(HistoryOutcome.Completed))
+        val original = JsonObject(source.portable() + ("walletHistory" to buildJsonObject { put("evidence", "keep") }))
+        validateMigrationHistory(listOf(original))
+        withDatabase { db ->
+            val first = SqlWalletHistory(db.walletPersistenceQueries, "first", ByteArray(32))
+            first.appendPortable(original, imported = true)
+            val exported = first.portableHistory().single()
+            assertEquals(original, exported)
+            first.close()
+            withDatabase { other ->
+                val second = SqlWalletHistory(other.walletPersistenceQueries, "second", ByteArray(32))
+                second.appendPortable(exported, imported = true)
+                assertEquals(SqlWalletHistory.Merge.AlreadyPresent, second.appendPortable(original, imported = true))
+                assertEquals("OtherTransaction", second.get(source.id)?.type)
+                second.close()
+            }
         }
     }
 

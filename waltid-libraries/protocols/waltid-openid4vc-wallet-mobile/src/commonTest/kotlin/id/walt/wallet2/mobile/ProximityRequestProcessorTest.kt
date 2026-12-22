@@ -1534,7 +1534,8 @@ class ProximityRequestProcessorTest {
             val transactions = events.map { it.facts }
             assertEquals(2, transactions.size)
             assertEquals(returned.map { it.value.elementIdentifier }.toSet(),
-                transactions.first().disclosed.map { it.path.last() }.toSet())
+                transactions.first().constructed.map { it.path.last() }.toSet())
+            assertTrue(transactions.first().disclosed.isEmpty())
             assertEquals(HistoryOutcome.DeliveryUnconfirmed, transactions.first().outcome)
             assertTrue(transactions.last().disclosed.isEmpty())
             assertEquals(HistoryOutcome.Failed, transactions.last().outcome)
@@ -2089,6 +2090,11 @@ class ProximityRequestProcessorTest {
         val unsatisfiedRequest: ProximityUnsatisfiedRequest?,
         val priorResponses: List<DeviceResponse> = emptyList(),
     )
+
+    internal suspend fun sentHistory() = withFixture { fixture ->
+        wireExchange(fixture, requestWithNames("given_name"))
+        fixture.observed
+    }
 
     private suspend fun wireExchange(
         fixture: Fixture,

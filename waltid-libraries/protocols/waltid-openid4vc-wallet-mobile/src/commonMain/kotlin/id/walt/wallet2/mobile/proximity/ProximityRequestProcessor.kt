@@ -104,7 +104,7 @@ internal class ProximityRequestProcessor(
 
     override suspend fun responseSent(context: MdocHolderRequestContext) = updateHistory(context.exchange) {
         it.copy(facts = it.facts.copy(outcome = HistoryOutcome.DeliveryUnconfirmed, reason = HistoryReason.DeliveryUnknown,
-            operation = "Nearby response sent", disclosed = it.facts.constructed))
+            operation = "Nearby response sent"))
     }
 
     override suspend fun prepare(context: MdocHolderRequestContext): MdocRequestPreparation = try {
