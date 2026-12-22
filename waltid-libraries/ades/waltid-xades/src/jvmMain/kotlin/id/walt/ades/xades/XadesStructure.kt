@@ -108,9 +108,7 @@ internal class XadesSignatureElement(val element: Element) {
             }
         }
         for (token in allTimestampTokens()) {
-            token.certificates.forEach(data::add)
-            token.cms.crls.forEach(data::add)
-            token.cms.ocspResponses.forEach { o -> runCatching { OcspResponse(o) }.getOrNull()?.let(data::add) }
+            data.addAll(token.cms)
         }
         data.ocsps.flatMap { it.certificates }.forEach(data::add)
         return data
