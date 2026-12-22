@@ -13,6 +13,7 @@ import id.walt.ades.validation.SignatureValidationResult
 import id.walt.ades.validation.TimestampEvidence
 import id.walt.ades.validation.TimestampType
 import id.walt.ades.validation.ValidationCheck
+import id.walt.ades.validation.ValidationData
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -66,6 +67,7 @@ class JadesValidator(
         detachedPayload: ByteArray?,
         resolver: DetachedContentResolver,
         initialChecks: List<ValidationCheck>,
+        enclosingValidationData: ValidationData = ValidationData(),
     ): List<SignatureValidationResult> {
         val checks = initialChecks.toMutableList()
         fun fail(check: String, message: String, ref: String) {
@@ -147,10 +149,10 @@ class JadesValidator(
         signedData.hashMismatches.forEach { checks += ValidationCheck("signed-data:hashV", CheckStatus.FAILED, it, "TS 119 182-1 5.2.8.3.3") }
 
         val embeddedProblems = mutableListOf<String>()
-        val embedded = JadesComponents.embeddedValidationData(signature, embeddedProblems)
+        val embedded = JadesComponents.embeddedValidationData(signature, embeddedProblems).also { it.addAll(enclosingValidationData) }
         embeddedProblems.forEach { warn("validation-data", it, "TS 119 182-1 5.3.5") }
 
-        val identified = SigningCertificateResolver.resolve(header, embedded.certificates + policy.trustAnchors)
+        val identified = SigningCertificateResolver.resolve(header, embedded.certificates + policy.additionalValidationData.certificates + policy.trustAnchors)
         identified.problems.forEach { checks += ValidationCheck("x509:signing-certificate-reference", CheckStatus.FAILED, it, "EN 319 102-1 5.2.3") }
         identified.warnings.forEach { checks += ValidationCheck("x509:signing-certificate-reference", CheckStatus.WARNING, it, "TS 119 182-1 5.1.4") }
         val signer = identified.certificate
@@ -258,7 +260,7 @@ class JadesValidator(
                 }
             }
             counter.signatures.forEachIndexed { j, cs ->
-                results += validateSignature(counter, cs, if (counter.signatures.size > 1) "$csId-$j" else csId, signature.signatureValue, resolver, extra)
+                results += validateSignature(counter, cs, if (counter.signatures.size > 1) "$csId-$j" else csId, signature.signatureValue, resolver, extra, embedded)
             }
         }
         return results
