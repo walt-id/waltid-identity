@@ -17,6 +17,7 @@ import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -237,8 +238,14 @@ public object AndroidDigitalCredentialProvider {
         require(protocol in supportedProtocols) {
             "The selected Digital Credentials protocol is not supported: $protocol"
         }
-        val data = protocolRequests[selectedIndex]["data"] as? JsonObject
-            ?: throw IllegalArgumentException("Digital credential request data must be an object")
+        val selected = protocolRequests[selectedIndex]["data"]
+        val data = if (protocol == DigitalCredentialProtocols.OPENID4VP_MULTISIGNED) {
+            // The matcher also accepts Android callers serializing either layer as a JSON string.
+            val envelope = selected.multisignedObject()
+            JsonObject(envelope + ("request" to envelope["request"].multisignedObject()))
+        } else {
+            requireNotNull(selected as? JsonObject) { "Digital credential request data must be an object" }
+        }
         require(selection.registryEntryIds.isNotEmpty()) {
             "Credential Manager reported a selection with no registry entries"
         }
@@ -248,6 +255,11 @@ public object AndroidDigitalCredentialProvider {
             verifiedOrigin = verifiedOrigin,
             selectedRegistryEntryIds = selection.registryEntryIds,
         )
+    }
+
+    private fun JsonElement?.multisignedObject(): JsonObject {
+        val value = if (this is JsonPrimitive && isString) Json.parseToJsonElement(content) else this
+        return requireNotNull(value as? JsonObject) { "Expected a multisigned request object" }
     }
 
     /**
@@ -343,6 +355,7 @@ public object AndroidDigitalCredentialProvider {
     private val supportedProtocols = setOf(
         DigitalCredentialProtocols.OPENID4VP_UNSIGNED,
         DigitalCredentialProtocols.OPENID4VP_SIGNED,
+        DigitalCredentialProtocols.OPENID4VP_MULTISIGNED,
         DigitalCredentialProtocols.ISO_MDOC_ANNEX_C,
     )
 

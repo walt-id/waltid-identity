@@ -555,6 +555,15 @@ class WalletDigitalCredentialPresentationTest {
      */
     @Test
     fun aSignedEncryptedRequestAuthenticatesTheClientAndReturnsOnlyAJwe() = runTest {
+        checkSignedEncryptedResponse(DigitalCredentialProtocols.OPENID4VP_SIGNED)
+    }
+
+    @Test
+    fun aMultisignedEncryptedRequestAuthenticatesTheClientAndReturnsOnlyAJwe() = runTest {
+        checkSignedEncryptedResponse(DigitalCredentialProtocols.OPENID4VP_MULTISIGNED)
+    }
+
+    private suspend fun checkSignedEncryptedResponse(protocol: String) {
         val verifierKey = JWKKey.generate(KeyType.Ed25519)
         val encryptionMetadata = ClientMetadata.fromJson(ENCRYPTION_CLIENT_METADATA).getOrThrow()
         val trust = ClientIdTrustConfiguration(
@@ -571,9 +580,10 @@ class WalletDigitalCredentialPresentationTest {
         val fixture = walletFixture(sdJwtCredential(), clientIdTrustConfiguration = trust)
         val preview = fixture.wallet.previewDigitalCredentialPresentation(
             dcApiRequest(
-                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+                protocol = protocol,
                 data = signedRequestObject(
                     key = verifierKey,
+                    multisigned = protocol == DigitalCredentialProtocols.OPENID4VP_MULTISIGNED,
                     unsignedPayload = Json.parseToJsonElement(
                         sdJwtQuery(responseMode = "dc_api.jwt"),
                     ).jsonObject,
@@ -582,7 +592,7 @@ class WalletDigitalCredentialPresentationTest {
             )
         )
 
-        assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, preview.protocol)
+        assertEquals(protocol, preview.protocol)
         assertEquals("verifier2", preview.request.clientId)
         assertEquals("dc_api.jwt", preview.request.responseMode)
         assertEquals(DigitalCredentialReaderAuthentication.NotApplicable, preview.readerAuthentication)
@@ -593,7 +603,7 @@ class WalletDigitalCredentialPresentationTest {
         )
         val response = fixture.wallet.submitDigitalCredentialPresentation(review)
 
-        assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, response.protocol)
+        assertEquals(protocol, response.protocol)
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         assertEquals(setOf("response"), data.keys)
         val jwe = assertNotNull(data["response"]?.jsonPrimitive?.content)
@@ -1148,11 +1158,33 @@ class WalletDigitalCredentialPresentationTest {
     // Fixtures
     // -----------------------------------------------------------------------------------------
 
-    /** Reuse the signed mdoc and the actual registry selection in the Android intent round trip. */
-    internal suspend fun registeredMdocRequest(): Pair<Wallet, DigitalCredentialRequest> {
-        val key = signingKey("platform-holder")
-        val fixture = walletFixtureWithKeys(listOf(key), arrayOf(mdocCredential(holderKey = key)))
+    internal class ProviderMdoc(val holder: Crypto2Key, val credential: StoredCredential)
+
+    internal suspend fun issueProviderMdoc(): ProviderMdoc {
+        val holder = signingKey("platform-holder")
+        return ProviderMdoc(holder, mdocCredential(holderKey = holder))
+    }
+
+    internal suspend fun registeredMdocRequest(mdoc: ProviderMdoc): Pair<Wallet, DigitalCredentialRequest> {
+        val fixture = walletFixtureWithKeys(listOf(mdoc.holder), arrayOf(mdoc.credential))
         return fixture.wallet to dcApiRequest(mdocQuery(), listOf(fixture.registryEntryId("mdl-1")))
+    }
+
+    internal suspend fun registeredMultisignedMdocRequest(mdoc: ProviderMdoc, origin: String): Pair<Wallet, DigitalCredentialRequest> {
+        val verifier = JWKKey.generate(KeyType.Ed25519)
+        val formats = mapOf("mso_mdoc" to buildJsonObject {
+            put("deviceauth_alg_values", buildJsonArray { add(JsonPrimitive(-7)) })
+        })
+        val fixture = walletFixtureWithKeys(
+            listOf(mdoc.holder), arrayOf(mdoc.credential),
+            clientIdTrustConfiguration = registeredVerifier(verifier, formats),
+        )
+        return fixture.wallet to DigitalCredentialRequest(
+            protocol = DigitalCredentialProtocols.OPENID4VP_MULTISIGNED,
+            dataJson = signedRequestObject(verifier, Json.parseToJsonElement(mdocQuery()).jsonObject, multisigned = true, origin = origin),
+            verifiedOrigin = origin,
+            selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1")),
+        )
     }
 
     private class Fixture(
@@ -1287,20 +1319,34 @@ class WalletDigitalCredentialPresentationTest {
     private suspend fun signedRequestObject(
         key: JWKKey,
         unsignedPayload: JsonObject,
+        multisigned: Boolean = false,
+        origin: String = "https://verifier.example",
     ): String {
         val payload = buildJsonObject {
             unsignedPayload.forEach { (name, value) ->
                 if (name != "client_id") put(name, value)
             }
-            put("client_id", "verifier2")
+            if (!multisigned) put("client_id", "verifier2")
             put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
-            put("expected_origins", buildJsonArray { add(JsonPrimitive("https://verifier.example")) })
+            put("expected_origins", buildJsonArray { add(JsonPrimitive(origin)) })
         }
-        val requestObject = key.signJws(
-            payload.toString().encodeToByteArray(),
-            mapOf("typ" to JsonPrimitive("oauth-authz-req+jwt")),
-        )
-        return buildJsonObject { put("request", JsonPrimitive(requestObject)) }.toString()
+        val requestObject = key.signJws(payload.toString().encodeToByteArray(), buildJsonObject {
+            put("typ", "oauth-authz-req+jwt")
+            if (multisigned) put("client_id", "verifier2")
+        })
+        if (!multisigned) return buildJsonObject { put("request", JsonPrimitive(requestObject)) }.toString()
+        val (header, encodedPayload, signature) = requestObject.split('.')
+        return buildJsonObject {
+            put("request", buildJsonObject {
+                put("payload", encodedPayload)
+                put("signatures", buildJsonArray {
+                    add(buildJsonObject {
+                        put("protected", header)
+                        put("signature", signature)
+                    })
+                })
+            })
+        }.toString()
     }
 
     private fun sdJwtQuery(

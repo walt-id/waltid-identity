@@ -21,6 +21,7 @@ import id.walt.wallet2.mobile.digitalcredentials.MatcherSelectedRequest
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.nativeAppOrigin
 import id.walt.wallet2.mobile.presentation.PresentationSelection
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,6 +31,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.runner.RunWith
@@ -146,16 +148,38 @@ class AndroidDigitalCredentialProviderTest {
         )
     }
 
-    @OptIn(ExperimentalDigitalCredentialApi::class)
+    private companion object {
+        // Issue once so Robolectric's provider resets cannot change the certificate encoding.
+        // Each delivery test still registers the mdoc in a fresh wallet.
+        val providerMdoc by lazy { runBlocking { WalletDigitalCredentialPresentationTest().issueProviderMdoc() } }
+    }
+
     @Test
-    fun repliesStayWithTheirSelectedRequestEvenWhenBothOfferTheSameProtocol() = runTest {
-        val (wallet, request) = WalletDigitalCredentialPresentationTest().registeredMdocRequest()
+    fun repliesStayWithTheirSelectedRequestEvenWhenBothOfferTheSameProtocol() =
+        checkProviderReplies(providerMdoc, multisigned = false)
+
+    @Test
+    fun multisignedProviderResponsesRefusalsAndDismissalsStayWithTheirSelection() =
+        checkProviderReplies(providerMdoc, multisigned = true)
+
+    @OptIn(ExperimentalDigitalCredentialApi::class)
+    private fun checkProviderReplies(
+        mdoc: WalletDigitalCredentialPresentationTest.ProviderMdoc,
+        multisigned: Boolean,
+    ) = runTest {
+        val signature = Signature(byteArrayOf(1, 2, 3, 4))
+        val fixture = WalletDigitalCredentialPresentationTest()
+        val (wallet, request) = if (multisigned) {
+            fixture.registeredMultisignedMdocRequest(mdoc, nativeAppOrigin(signature.toByteArray()))
+        } else {
+            fixture.registeredMdocRequest(mdoc)
+        }
         val deliveries = mutableListOf<String>()
         fun input(id: String) = AndroidDigitalCredentialProvider.parse(
             providerIntent(
                 requestJson = """{"protocol":"${request.protocol}","data":${request.dataJson}}""",
                 packageName = "id.walt.caller",
-                signingInfo = signingInfo(Signature(byteArrayOf(1, 2, 3, 4))),
+                signingInfo = signingInfo(signature),
                 selectedCredentialSet = selectedCredentialSetExtras(credentials = listOf(request.selectedRegistryEntryIds.single() to null)),
                 receiver = object : ResultReceiver(null) {
                     override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
@@ -480,22 +504,40 @@ class AndroidDigitalCredentialProviderTest {
         assertEquals(listOf("signed-entry"), request.selectedRegistryEntryIds)
     }
 
-    /**
-     * A selected multisigned alternative fails, and specifically does not fall through to the unsigned
-     * sibling, which would answer a request the user never saw.
-     */
     @Test
-    fun rejectsASelectedMultisignedAlternativeInsteadOfSwitchingToTheUnsignedSibling() {
+    fun keepsTheSelectedMultisignedRequestAndOriginInEveryMatcherEncoding() {
+        val jws = """{"payload":"YQ","signatures":[{"protected":"Yg","signature":"Yw"}]}"""
+        val envelope = """{"request":$jws}"""
+        for (data in listOf(envelope, JsonPrimitive(envelope).toString(), """{"request":${JsonPrimitive(jws)}}""")) {
+            val request = AndroidDigitalCredentialProvider.resolveSelectedProtocolRequest(
+                requestJson = """
+                    {"requests":[
+                      {"protocol":"openid4vp-v1-unsigned","data":{"nonce":"n"}},
+                      {"protocol":"openid4vp-v1-multisigned","data":$data}
+                    ]}
+                """.trimIndent(),
+                verifiedOrigin = "https://verifier.example",
+                selection = openId4VpSelection(requestIndex = 1, registryEntryIds = listOf("multi-entry")),
+            )
+            assertEquals(DigitalCredentialProtocols.OPENID4VP_MULTISIGNED, request.protocol)
+            assertEquals(envelope, request.dataJson)
+            assertEquals("https://verifier.example", request.verifiedOrigin)
+            assertEquals(listOf("multi-entry"), request.selectedRegistryEntryIds)
+        }
+    }
+
+    @Test
+    fun rejectsMalformedMultisignedDataWithoutSwitchingToTheUnsignedSibling() {
         assertFailsWith<IllegalArgumentException> {
             AndroidDigitalCredentialProvider.resolveSelectedProtocolRequest(
                 requestJson = """
                     {"requests":[
-                      {"protocol":"openid4vp-v1-multisigned","data":{"request":{}}},
+                      {"protocol":"openid4vp-v1-multisigned","data":{"request":[]}},
                       {"protocol":"openid4vp-v1-unsigned","data":{"nonce":"n"}}
                     ]}
                 """.trimIndent(),
                 verifiedOrigin = "https://verifier.example",
-                selection = openId4VpSelection(requestIndex = 0, registryEntryIds = listOf("signed-entry")),
+                selection = openId4VpSelection(requestIndex = 0, registryEntryIds = listOf("multi-entry")),
             )
         }
     }
@@ -576,14 +618,13 @@ class AndroidDigitalCredentialProviderTest {
         }
     }
 
-    /** Multisigned stays unsupported: an envelope offering only that must fail closed. */
     @Test
     fun rejectsAnEnvelopeThatOffersOnlyUnsupportedProtocols() {
         assertFailsWith<IllegalArgumentException> {
             AndroidDigitalCredentialProvider.resolveSelectedProtocolRequest(
                 requestJson = """
                     {"requests":[
-                      {"protocol":"openid4vp-v1-multisigned","data":{"request":{}}}
+                      {"protocol":"openid4vp-v2-multisigned","data":{"request":{}}}
                     ]}
                 """.trimIndent(),
                 verifiedOrigin = "https://verifier.example",

@@ -590,8 +590,8 @@ public class Wallet internal constructor(
      * request, [DigitalCredentialRequestInfo.clientId] is the authenticated Request
      * Object client identifier after signature verification using the verifier trust settings in
      * [WalletConfiguration.presentation].
-     * Unsigned (`openid4vp-v1-unsigned`) and signed (`openid4vp-v1-signed`) Digital Credentials
-     * requests are accepted. Multisigned is unsupported. Retain the preview on this handle for at
+     * Unsigned, signed compact and multisigned JWS JSON requests are accepted. The platform
+     * determines which protocols it can deliver. Retain the preview on this handle for at
      * most ten minutes. It can be evicted earlier. Discard it on dismissal. After process loss or
      * reopening, ask the requester to start again.
      */
