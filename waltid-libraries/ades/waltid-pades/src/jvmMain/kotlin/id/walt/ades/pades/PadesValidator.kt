@@ -19,7 +19,6 @@ import id.walt.ades.validation.TimestampValidator
 import id.walt.ades.validation.ValidationCheck
 import id.walt.ades.validation.ValidationData
 import id.walt.ades.validation.ValidationDataResolver
-import id.walt.ades.x509.OcspResponse
 import id.walt.ades.x509.X509Certificate
 import org.apache.pdfbox.cos.COSName
 
@@ -104,12 +103,8 @@ class PadesValidator(
 
     private fun validationPool(inspection: PdfInspection, field: PdfSignatureField?): ValidationData {
         val pool = inspection.dss.toValidationData().also { it.addAll(policy.additionalValidationData) }
-        field?.cms?.let { cms ->
-            cms.certificates.forEach(pool::add)
-            cms.crls.forEach(pool::add)
-            cms.ocspResponses.forEach { runCatching { OcspResponse(it) }.onSuccess(pool::add) }
-        }
-        field?.timestampToken?.certificates?.forEach(pool::add)
+        field?.cms?.let(pool::addAll)
+        field?.timestampToken?.cms?.let(pool::addAll)
         return pool
     }
 
