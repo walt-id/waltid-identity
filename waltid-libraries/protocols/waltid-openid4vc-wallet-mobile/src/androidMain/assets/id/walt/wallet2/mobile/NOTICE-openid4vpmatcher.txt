@@ -18,8 +18,8 @@ Provenance
                        matcher-patches/5d966fc4-multisigned-object.patch
   Built artifact       target/wasm32-unknown-unknown/release/presentation.wasm (built here, not
                        published upstream)
-  Size                 119427 bytes
-  SHA-256              7c707f6c010ec965a3100ef08fbea2e47707d17b306883f02b84a82e2abb46b0
+  Size                 120698 bytes
+  SHA-256              fc6444c862ebca9d6ac564cd719157ff3f54d129e2c52bca4834619dbba3e5cd
   Matcher sources      CredentialProvider/wasm/matcher-rs/src/ (Rust 2024, nightly -Z build-std)
   Toolchain            rustc 1.99.0-nightly (12c36e253 2026-08-10), target wasm32-unknown-unknown
 

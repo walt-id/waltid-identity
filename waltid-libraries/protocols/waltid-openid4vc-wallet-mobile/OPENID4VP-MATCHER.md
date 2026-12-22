@@ -44,8 +44,8 @@ Upstream models that field as a string and cannot parse this object form.
 | Upstream path | `CredentialProvider/wasm/matcher-rs` |
 | Source modifications | `matcher-patches/5d966fc4-deduplicate-vct-ancestors.patch` and `matcher-patches/5d966fc4-multisigned-object.patch` |
 | Built artifact | `target/wasm32-unknown-unknown/release/presentation.wasm`, built here |
-| Size | 119,427 bytes |
-| SHA-256 | `7c707f6c010ec965a3100ef08fbea2e47707d17b306883f02b84a82e2abb46b0` |
+| Size | 120,698 bytes |
+| SHA-256 | `fc6444c862ebca9d6ac564cd719157ff3f54d129e2c52bca4834619dbba3e5cd` |
 | Toolchain | `rustc 1.99.0-nightly (12c36e253 2026-08-10)`, target `wasm32-unknown-unknown` |
 | License | Apache-2.0 |
 
@@ -92,7 +92,9 @@ against AndroidX's matcher was performed, so this is not a closed list:
   `DigitalCredentialSharingE2ETest.surfacesForMultisignedRequests` exercises the object form in
   the picker. The matcher also accepts Android callers encoding `data` or `data.request` as a JSON
   string. The provider normalizes those wrappers while preserving the original signed segments.
-  The wallet authenticates the selected request before exposing a presentation preview.
+  If both layers are strings, the matcher returns no entries. A malformed multisigned request
+  cannot trigger fallback to another protocol. The wallet authenticates the selected request
+  before exposing a presentation preview.
 - **Host imports.** The matcher imports its host functions from module `credman`, whereas AndroidX's C
   matcher imports the set-based ones from `credman_v2` and `credman_v5`. Google Play services resolves
   both, but a future GMS that stops aliasing `credman` for those would break this binary and not

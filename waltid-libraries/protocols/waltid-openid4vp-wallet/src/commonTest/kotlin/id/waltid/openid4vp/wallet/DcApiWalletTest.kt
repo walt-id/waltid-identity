@@ -250,6 +250,32 @@ class DcApiWalletTest {
     }
 
     @Test
+    fun `multisigned requests reject misplaced parameters while accepting unrelated extensions`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val trust = signedRequest(key).second
+        val payload = multisignedPayload().toString()
+        val signature = multiSignature(key, "verifier2", payload)
+        val jws = multisignedData(payload, listOf(signature)).getValue("request").jsonObject
+        suspend fun resolve(request: JsonObject) = DcApiWallet.resolveRequest(
+            "openid4vp-v1-multisigned", buildJsonObject { put("request", request) }, "https://verifier.example", trust,
+        )
+
+        assertEquals("verifier2", resolve(JsonObject(jws + ("extension" to JsonPrimitive(true)))).authorizationRequest.clientId)
+        for (field in listOf("client_id", "nonce", "protected", "signature", "header")) {
+            assertFailsWith<IllegalArgumentException>(field) { resolve(JsonObject(jws + (field to JsonPrimitive("extra")))) }
+        }
+        val unsignedIdentity = JsonObject(signature + ("client_id" to JsonPrimitive("other")))
+        val emptyHeader = JsonObject(signature + ("header" to buildJsonObject {}))
+        for (invalid in listOf(unsignedIdentity, emptyHeader)) {
+            assertFailsWith<IllegalArgumentException> {
+                resolve(JsonObject(jws + ("signatures" to JsonArray(listOf(invalid)))))
+            }
+            val mixed = JsonObject(jws + ("signatures" to JsonArray(listOf(invalid, signature))))
+            assertEquals("verifier2", resolve(mixed).authorizationRequest.clientId)
+        }
+    }
+
+    @Test
     fun `multisigned request enforces parameter placement type audience and time`() = runTest {
         val key = JWKKey.generate(KeyType.Ed25519)
         val trust = signedRequest(key).second
