@@ -2,14 +2,11 @@ package id.walt.walletdemo.compose.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -18,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationError
 import id.walt.walletdemo.compose.logic.toSharingRequest
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
+import id.walt.walletdemo.compose.ui.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun PresentationErrorSection(
@@ -41,7 +40,7 @@ internal fun PresentationErrorSection(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            SharingRequestSections(error.toSharingRequest())
+            SharingRequestSections(error.toSharingRequest(), reportingError = true)
             Text(error.message, style = MaterialTheme.typography.bodyMedium)
             Text(
                 "OpenID4VP error: ${error.errorCode}",
@@ -49,26 +48,16 @@ internal fun PresentationErrorSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "You can notify the verifier or dismiss the request without sending a response.",
+                stringResource(Res.string.share_notify_notice),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onNotifyVerifier,
-                    enabled = enabled,
-                    modifier = Modifier.testTag(WalletUiTestTags.PresentationErrorNotifyButton),
-                ) {
-                    Text("Notify verifier")
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    enabled = enabled,
-                    modifier = Modifier.testTag(WalletUiTestTags.PresentationErrorDismissButton),
-                ) {
-                    Text("Dismiss")
-                }
-            }
+            WalletActions(
+                primary = WalletAction(stringResource(Res.string.share_notify), onNotifyVerifier, enabled,
+                    WalletUiTestTags.PresentationErrorNotifyButton),
+                secondary = WalletAction(stringResource(Res.string.share_dismiss), onDismiss, enabled,
+                    WalletUiTestTags.PresentationErrorDismissButton),
+            )
         }
     }
 }

@@ -1,5 +1,6 @@
 const PID_DOCTYPE = "eu.europa.ec.eudi.pid.1";
 const PID_VCT = "urn:eudi:pid:1";
+const GERMAN_PID_VCT = "urn:eudi:pid:de:1";
 const LEGACY_DEMO_PID_VCT = "https://issuer2.demo.walt.id/openid4vci/urn:eudi:pid:1";
 export const PID_CONFIGURATION_IDS = [PID_DOCTYPE, PID_VCT] as const;
 
@@ -60,7 +61,8 @@ export function isPidConfiguration(
   configurationId?: string,
 ): boolean {
   if (configuration?.format === "dc+sd-jwt" || configuration?.vct !== undefined) {
-    return configuration.vct === PID_VCT || configuration.vct === LEGACY_DEMO_PID_VCT;
+    return configuration.vct === PID_VCT || configuration.vct === GERMAN_PID_VCT ||
+      configuration.vct === LEGACY_DEMO_PID_VCT;
   }
   return configuration?.doctype === PID_DOCTYPE || PID_CONFIGURATION_IDS.some((id) => id === configurationId);
 }

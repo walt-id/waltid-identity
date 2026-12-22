@@ -1,0 +1,86 @@
+{
+  "content": {
+    "type": "received",
+    "credentials": [
+      {
+        "id": "6b52d82b-72df-4404-a889-7f269d809cbb",
+        "credential": {
+          "type": "vc-sd_jwt",
+          "dmtype": "sdjwtvcdm",
+          "disclosables": {},
+          "signedWithDisclosures": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImRjK3NkLWp3dCJ9.eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwidmN0IjoiaWRlbnRpdHkiLCJpYXQiOjE3MDAwMDAwMDAsImdpdmVuX25hbWUiOiJBZGEifQ.3gpxVcE-QTLl9D24Mg9Pi3p_t5F67pvL0m3zL_9Y-AJs-PQv8gKYphO3ua8KtraECLsoQ21HLHyJwKSrzago_Q~",
+          "credentialData": {
+            "iss": "https://issuer.example",
+            "vct": "identity",
+            "iat": 1700000000,
+            "given_name": "Ada"
+          },
+          "originalCredentialData": {
+            "iss": "https://issuer.example",
+            "vct": "identity",
+            "iat": 1700000000,
+            "given_name": "Ada"
+          },
+          "issuer": "https://issuer.example",
+          "subject": null,
+          "signature": {
+            "type": "signature-sd_jwt",
+            "signature": "3gpxVcE-QTLl9D24Mg9Pi3p_t5F67pvL0m3zL_9Y-AJs-PQv8gKYphO3ua8KtraECLsoQ21HLHyJwKSrzago_Q",
+            "jwtHeader": {
+              "alg": "ES256",
+              "typ": "dc+sd-jwt"
+            }
+          },
+          "signed": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImRjK3NkLWp3dCJ9.eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwidmN0IjoiaWRlbnRpdHkiLCJpYXQiOjE3MDAwMDAwMDAsImdpdmVuX25hbWUiOiJBZGEifQ.3gpxVcE-QTLl9D24Mg9Pi3p_t5F67pvL0m3zL_9Y-AJs-PQv8gKYphO3ua8KtraECLsoQ21HLHyJwKSrzago_Q"
+        },
+        "label": "Released credential",
+        "addedAt": "2026-12-13T00:35:50.499260Z",
+        "metadata": {
+          "custom": "retained"
+        }
+      },
+      {
+        "id": "b6c57dfa-e3f8-4f13-9a5d-26b3afd800e3",
+        "credential": {
+          "type": "vc-sd_jwt",
+          "dmtype": "sdjwtvcdm",
+          "disclosables": {},
+          "signedWithDisclosures": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImRjK3NkLWp3dCJ9.eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwidmN0IjoiaWRlbnRpdHkiLCJpYXQiOjE3MDAwMDAwMDAsImdpdmVuX25hbWUiOiJBZGEifQ.3gpxVcE-QTLl9D24Mg9Pi3p_t5F67pvL0m3zL_9Y-AJs-PQv8gKYphO3ua8KtraECLsoQ21HLHyJwKSrzago_Q~",
+          "credentialData": {
+            "iss": "https://issuer.example",
+            "vct": "identity",
+            "iat": 1700000000,
+            "given_name": "Ada"
+          },
+          "originalCredentialData": {
+            "iss": "https://issuer.example",
+            "vct": "identity",
+            "iat": 1700000000,
+            "given_name": "Ada"
+          },
+          "issuer": "https://issuer.example",
+          "subject": null,
+          "signature": {
+            "type": "signature-sd_jwt",
+            "signature": "3gpxVcE-QTLl9D24Mg9Pi3p_t5F67pvL0m3zL_9Y-AJs-PQv8gKYphO3ua8KtraECLsoQ21HLHyJwKSrzago_Q",
+            "jwtHeader": {
+              "alg": "ES256",
+              "typ": "dc+sd-jwt"
+            }
+          },
+          "signed": "eyJhbGciOiJFUzI1NiIsInR5cCI6ImRjK3NkLWp3dCJ9.eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIiwidmN0IjoiaWRlbnRpdHkiLCJpYXQiOjE3MDAwMDAwMDAsImdpdmVuX25hbWUiOiJBZGEifQ.3gpxVcE-QTLl9D24Mg9Pi3p_t5F67pvL0m3zL_9Y-AJs-PQv8gKYphO3ua8KtraECLsoQ21HLHyJwKSrzago_Q"
+        },
+        "label": "Released credential",
+        "addedAt": "2026-12-13T00:35:50.510667Z",
+        "metadata": {
+          "custom": "retained"
+        }
+      }
+    ]
+  },
+  "public": {
+    "id": "released-handle",
+    "credentialConfigurationId": "identity"
+  },
+  "sessionId": "released-session"
+}

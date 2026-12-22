@@ -155,15 +155,12 @@ object Verifier2Service {
         }
 
         try {
-            // publicView() keeps the ephemeral decryption keys and internal policy detail out of
-            // the notification payload.
-            val publicSession = updated.publicView()
-            Verifier2SessionUpdate(publicSession.id, event, publicSession)
-                .toKtorSessionUpdate()
-                .notifySessionUpdate(
-                    publicSession.id, notificationConfig, sessionOwner = publicSession.id,
-                    sessionGeneration = webhookGeneration,
-                )
+            val update = Verifier2SessionUpdate(updated.id, event, updated)
+            val publicUpdate = update.toPublicUpdate()
+            publicUpdate.notifySessionUpdate(
+                updated.id, notificationConfig, sessionOwner = updated.id,
+                sessionGeneration = webhookGeneration,
+            ) { update.toWebhookUpdate(publicUpdate) }
         } catch (exception: WebhookDestinationNotAllowedException) {
             log.warn { "Could not deliver verification session notification for ${updated.id}: ${exception.message}" }
         } catch (exception: Exception) {

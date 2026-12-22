@@ -36,6 +36,7 @@ import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerif
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
+import id.walt.openid4vci.resolvers.RegisteredRedirectUri
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandlers
@@ -195,6 +196,7 @@ data class OpenId4VciModule(
             } ?: JwtRefreshTokenVerifier(verificationKeyResolver)
             val attestationTrustEvaluator = createAttestationTrustEvaluator(config)
             val pkceServiceConfig = PkceServiceConfig(requirePkce = { config.requirePkce })
+            val validatedCallbacks = config.registeredParErrorCallbacks.toMap()
             val provider = buildOAuth2Provider(
                 OAuth2ProviderConfig(
 
@@ -223,6 +225,12 @@ data class OpenId4VciModule(
 
                     pushedAuthorizationConfig = PushedAuthorizationConfig(
                         repository = parRepository,
+                        registeredRedirectUriResolver = { clientId ->
+                            // A revoked registration must stop working even during an existing error login.
+                            validatedCallbacks[clientId]
+                                ?.takeIf { it == config.registeredParErrorCallbacks[clientId] }
+                                ?.let { RegisteredRedirectUri(it, config.openId4VciBaseUrl()) }
+                        },
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(

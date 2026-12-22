@@ -24,17 +24,15 @@ import id.walt.policies2.vc.policies.status.reader.W3CStatusValueReader
 import id.walt.policies2.vc.policies.status.reader.format.CwtFormatMatcher
 import id.walt.policies2.vc.policies.status.reader.format.JwtFormatMatcher
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
+import id.walt.policies2.vc.policies.status.signature.PidRevocationServiceAuthorizer
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import id.walt.policies2.vc.policies.status.validator.W3CStatusValidator
-import id.walt.webdatafetching.ssrf.installPrivateNetworkGuard
-import io.ktor.client.*
-import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.serialization.kotlinx.json.*
+import id.walt.webdatafetching.WebDataFetcher
+import id.walt.webdatafetching.WebDataFetcherId
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborString
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -45,13 +43,9 @@ import kotlin.time.Clock
 import kotlinx.serialization.serializer
 
 object StatusPolicyImplementation {
-    private val httpClient = HttpClient {
-        followRedirects = false
-        installPrivateNetworkGuard()
-        install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true })
-        }
-    }
+    // Status list URLs come from the credential being verified, so they are attacker-controlled.
+    // WebDataFetcher installs the private-network guard, a response size cap, and timeouts.
+    private val httpClient = WebDataFetcher(WebDataFetcherId.STATUS_POLICY2).httpClient
 
     private val limits = CredentialStatusLimits()
     private val credentialFetcher = CredentialFetcher(httpClient, Clock.System::now, limits)
@@ -132,7 +126,13 @@ object StatusPolicyImplementation {
                 }
             }
             when (attributes) {
-                is AutoStatusPolicyAttribute -> return runStatusCheck { verifyAutomatically(data, attributes, signerAuthorizer) }
+                is AutoStatusPolicyAttribute -> return runStatusCheck {
+                    val available = verifyAutomatically(data, attributes, signerAuthorizer)
+                    require(available || signerAuthorizer !is PidRevocationServiceAuthorizer) {
+                        "The PID status policy requires a status-list reference"
+                    }
+                    available
+                }
                     .map { available -> JsonObject(mapOf("policy_available" to JsonPrimitive(available))) }
                 is IETFStatusPolicyAttribute -> ietfEntryExtractor.extract(data)
                 is W3CStatusPolicyAttribute, is W3CStatusPolicyListArguments -> w3cEntryExtractor.extract(data)
@@ -140,9 +140,12 @@ object StatusPolicyImplementation {
         } catch (error: IllegalArgumentException) {
             return Result.failure(error)
         }
-        return statusEntry?.let {
-            processStatusEntry(it, attributes, data, signerAuthorizer)
-        } ?: Result.success(JsonObject(mapOf("policy_available" to JsonPrimitive(false))))
+        if (statusEntry != null) return processStatusEntry(statusEntry, attributes, data, signerAuthorizer)
+        return if (signerAuthorizer is PidRevocationServiceAuthorizer) {
+            Result.failure(IllegalArgumentException("The PID status policy requires a status-list reference"))
+        } else {
+            Result.success(JsonObject(mapOf("policy_available" to JsonPrimitive(false))))
+        }
     }
 
     private suspend fun processStatusEntry(
@@ -235,6 +238,9 @@ object StatusPolicyImplementation {
             return true
         }
         val ietf = ietfEntryExtractor.extract(credential)
+        require(ietf != null || signerAuthorizer !is PidRevocationServiceAuthorizer) {
+            "The PID status policy requires a status-list reference"
+        }
         val w3c = w3cEntryExtractor.extract(credential)
         val w3cReferences = when (w3c) {
             null -> 0

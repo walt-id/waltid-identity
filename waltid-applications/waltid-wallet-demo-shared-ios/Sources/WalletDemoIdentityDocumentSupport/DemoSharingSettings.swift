@@ -35,7 +35,7 @@ public enum WalletDemoProximityTransportProfile: String, CaseIterable, Identifia
     public var configuration: ProximityConfiguration {
         switch self {
         case .defaultProfile, .bluetooth, .wifiAware:
-            let retrieval = ProximityRetrievalOptions(
+            let retrieval = try! ProximityRetrievalOptions(
                 bluetoothLowEnergy: self == .wifiAware ? nil : .init(),
                 nfc: self == .defaultProfile ? .init() : nil,
                 wifiAware: self != .bluetooth
@@ -70,13 +70,8 @@ public enum WalletDemoProximityTransportProfile: String, CaseIterable, Identifia
     }
 }
 
-/// Demo UX preference for whether DC API / Identity Document presentations show the wallet preview.
-///
-/// Stored in the App Group so the host Settings toggle and the provider extension read the same
-/// value. A missing key is on: that is the existing presentation path.
+/// Persistent preferences for nearby sharing.
 public enum DemoSharingSettings {
-    public static let showDcApiPresentationPreviewKey =
-        "id.walt.walletdemo.sharing.showDcApiPresentationPreview"
     public static let proximityTransportProfileKey =
         "id.walt.walletdemo.sharing.proximityTransportProfile"
     public static let proximityApprovalModeKey =
@@ -89,22 +84,6 @@ public enum DemoSharingSettings {
 
     public static func setProximityApprovalMode(_ mode: WalletDemoProximityApprovalMode, appGroupIdentifier: String) {
         UserDefaults(suiteName: appGroupIdentifier)?.set(mode.rawValue, forKey: proximityApprovalModeKey)
-    }
-
-    public static func showDcApiPresentationPreview(appGroupIdentifier: String) -> Bool {
-        let defaults = UserDefaults(suiteName: appGroupIdentifier)
-        guard defaults?.object(forKey: showDcApiPresentationPreviewKey) != nil else {
-            return true
-        }
-        return defaults?.bool(forKey: showDcApiPresentationPreviewKey) ?? true
-    }
-
-    public static func setShowDcApiPresentationPreview(
-        _ enabled: Bool,
-        appGroupIdentifier: String
-    ) {
-        UserDefaults(suiteName: appGroupIdentifier)?
-            .set(enabled, forKey: showDcApiPresentationPreviewKey)
     }
 
     public static func proximityTransportProfile(

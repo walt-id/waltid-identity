@@ -11,6 +11,7 @@ data class RefreshTokenGenerationRequest(
     val expiresAt: Instant,
     val sessionId: String?,
     val issuedAt: Instant = Clock.System.now(),
+    val authorizationGrantId: String? = null,
 )
 
 interface RefreshTokenIssuer {

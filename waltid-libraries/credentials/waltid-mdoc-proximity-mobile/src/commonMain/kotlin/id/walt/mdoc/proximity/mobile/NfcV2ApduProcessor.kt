@@ -24,9 +24,12 @@ import kotlinx.serialization.encodeToByteArray
 /**
  * Holder SELECT-response maximum command-data size for the provisional NFCv2 application.
  *
- * @property value Number of command-data bytes, in the inclusive range `1..65536`.
+ * @constructor Choose the command-data capacity advertised in the SELECT response.
  */
-public data class NfcV2MaximumCommandDataLength(public val value: Int) {
+public data class NfcV2MaximumCommandDataLength(
+    /** Number of bytes, from 1 through 65,536. */
+    public val value: Int,
+) {
     init {
         require(value in 1..NfcCommandApdu.MAX_RESPONSE_DATA_LENGTH) {
             "NFCv2 maximum command data length must be in 1..65536"

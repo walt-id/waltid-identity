@@ -73,6 +73,8 @@ internal data class W3cPolicyHttpCase(
     val notBeforeOffset: Long? = -10,
     val expirationOffset: Long? = 3600,
     val sameDevice: Boolean = false,
+    val sessionId: String? = null,
+    val checkSession: ((Verification2Session) -> Unit)? = null,
 )
 
 /** Runs real service startup and signed wallet HTTP presentations against the configured policies. */
@@ -116,6 +118,7 @@ internal fun runW3cPolicyHttpCases(cases: List<W3cPolicyHttpCase>, port: Int = 0
         try {
             for (case in cases) testAndReturn(case.name) {
                 val core = GeneralFlowConfig(
+                    sessionId = case.sessionId,
                     dcqlQuery = DcqlQuery(listOf(CredentialQuery("credential", CredentialFormat.JWT_VC_JSON,
                         meta = JwtVcJsonMeta(typeValues = listOf(listOf("VerifiableCredential")))))),
                     policies = case.policies, notifications = webhook?.notifications(),
@@ -124,7 +127,7 @@ internal fun runW3cPolicyHttpCases(cases: List<W3cPolicyHttpCase>, port: Int = 0
                     redirects = Verification2Session.VerificationSessionRedirects(successRedirectUri = Url("https://example.com/success")))
                     else CrossDeviceFlowSetup(core = core)
                 val created = http.post("/verification-session/create") { setBody(setup) }.body<VerificationSessionCreationResponse>()
-                if (case.sameDevice) SseNotifier.getSseFlow(created.sessionId)
+                if (case.sameDevice || case.checkSession != null) SseNotifier.getSseFlow(created.sessionId)
                 val uri = Url(requireNotNull(created.bootstrapAuthorizationRequestUrl).toString()).parameters["request_uri"]!!
                 val request = http.get(uri).body<JsonObject>()
                 val now = Clock.System.now().epochSeconds
@@ -156,6 +159,15 @@ internal fun runW3cPolicyHttpCases(cases: List<W3cPolicyHttpCase>, port: Int = 0
                 val session = Json.decodeFromJsonElement<Verification2Session>(sessionJson)
                 assertEquals(if (case.accepted) Verification2Session.VerificationSessionStatus.SUCCESSFUL else Verification2Session.VerificationSessionStatus.FAILED, session.status)
                 assertEquals(case.accepted, assertNotNull(session.policyResults).overallSuccess)
+                case.checkSession?.let { check ->
+                    val event = SseNotifier.getSseFlow(created.sessionId).replayCache.last {
+                        it.event == SessionEvent.credential_policy_results_available.name
+                    }
+                    val streamed = Json.decodeFromJsonElement<Verification2Session>(event.session)
+                    assertEquals(Json.encodeToJsonElement(session.policyResults), Json.encodeToJsonElement(streamed.policyResults))
+                    assertEquals(Json.encodeToJsonElement(session.failure), Json.encodeToJsonElement(streamed.failure))
+                    check(session)
+                }
                 if (case.sameDevice && !case.accepted) {
                     assertIs<SessionFailure.VcPolicyViolations>(session.failure)
                     assertNotNull(session.statusReason)

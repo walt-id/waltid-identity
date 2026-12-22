@@ -26,6 +26,8 @@ object VerificationSessionCreateOpenApi {
             
             **Important Notes:**
             - Returns both bootstrap and full authorization request URLs for wallet interaction
+            - The webhook VC policy sends the credential body and a UTF-8 percent-encoded X-Verification-Session-Id header to its configured URL. Decode the ID once.
+            - A non-2xx JSON policy response is reported in the configured session callback's matching policy result. The denial also appears in failure.violations when failure.type is vc_policy_violations. If the session retention limit omits the provider body, result_truncated is true and the failed result retains a bounded error and credential attribution.
             - Supports multiple verification policies including signature, revocation, status list, and VICAL validation
             - DCQL query allows requesting specific claims from credentials using JSON path notation
             - Sessions expire after 10 minutes if unused and are retained for 10 years by default
@@ -109,7 +111,10 @@ object VerificationSessionCreateOpenApi {
 
                 example("[openid4vp-http][sd-jwt pid]") { value = CrossDeviceFlowSetup.EXAMPLE_SDJWT_PID }
                 example("[openid4vp-http][iso pid]") { value = CrossDeviceFlowSetup.EXAMPLE_EUDI_PID }
-                example("[openid4vp-http][sd-jwt or iso pid]") { value = CrossDeviceFlowSetup.EXAMPLE_SDJWT_OR_ISO_PID }
+                example("[openid4vp-http][sd-jwt or iso pid]") {
+                    description = "Requests an issuer-provided age_over_18 claim. The standard demo SD-JWT PID omits this claim."
+                    value = CrossDeviceFlowSetup.EXAMPLE_SDJWT_OR_ISO_PID
+                }
                 example("[openid4vp-http][iso mdl & photo-id]") { value = CrossDeviceFlowSetup.EXAMPLE_MDL_OR_PHOTOID }
                 example("[openid4vp-http][iso mdl] credential status for TokenStatusList") {
                     value = Verifier2OpenApiExamples.openid4vpHttpMdocCredentialStatusTokenStatusList

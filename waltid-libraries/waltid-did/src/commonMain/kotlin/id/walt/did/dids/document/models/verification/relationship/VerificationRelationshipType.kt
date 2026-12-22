@@ -12,21 +12,27 @@ import kotlin.js.JsExport
 @JsExport
 @Serializable
 enum class VerificationRelationshipType {
+    /** The controller authorizes assertions, such as signing credentials. */
     @SerialName("assertionMethod")
     AssertionMethod,
 
+    /** The controller authorizes authentication, such as proving control in a challenge. */
     @SerialName("authentication")
     Authentication,
 
+    /** The controller authorizes delegation of a capability to another party. */
     @SerialName("capabilityDelegation")
     CapabilityDelegation,
 
+    /** The controller authorizes exercising a capability. */
     @SerialName("capabilityInvocation")
     CapabilityInvocation,
 
+    /** The controller authorizes establishing shared secrets with a peer. */
     @SerialName("keyAgreement")
     KeyAgreement;
 
+    /** Returns the exact DID document property name for this relationship. */
     override fun toString(): String {
         return when (this) {
             AssertionMethod -> "assertionMethod"
