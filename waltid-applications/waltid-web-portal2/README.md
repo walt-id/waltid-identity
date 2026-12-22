@@ -133,11 +133,15 @@ NUXT_ES_DYOU_ISSUER_TARGET=
 
 Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kubernetes secret. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
 
+### German sandbox interoperability
+
+For d-you, Portal2 offers the PID credential types for verification only. The German sandbox requires a PID-provider entitlement that the demo issuer does not have. Other advertised credentials can still be issued. Default d-you PID-only requests authenticate the German sandbox PID provider list using its independently published list-signing certificate. Verifier2 uses the provider’s issuance and revocation services to authorize separate status-list signing CAs, while retaining signature and credential-status checks for both mdoc and SD-JWT PID. Explicit credential policies remain configurable. Update the pinned public certificate when the sandbox list signer rotates. For d-you PID-only presentation requests that contain an mdoc PID, Portal2 omits `mso_mdoc/certificate_profile` because the sandbox signing certificate currently lacks mandatory ETSI PID profile extensions. The other default VP checks and the configured credential policies remain in effect. Restore the certificate-profile check once the sandbox supplies a compliant certificate.
+
 ### Batch and deferred issuance in Simple view
 
 Select a credential card and choose **Issue**. **Quantity** defaults to **Single**. For QR / deep link delivery, choose **Batch** when the issuer advertises a batch size greater than one and the credential and wallet support holder-bound copies. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
 
-For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code, choose the count in the wallet if it offers that choice. EUDI Reference Wallet and d-you apply their own key policies. The portal offers d-you batches for the mdoc PID and German SD-JWT PID when advertised. The Enterprise demo provisioning script configures batch support on both issuers.
+For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code, choose the count in the wallet if it offers that choice. EUDI Reference Wallet and d-you apply their own key policies. The Enterprise demo provisioning script configures batch support on both issuers.
 
 For QR / deep link delivery, **Collection** defaults to **Deferred** for a supported wallet when the issuer advertises a deferred endpoint. Otherwise it defaults to **Instant**. Choose **Instant** to issue immediately. For **Deferred**, keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect after its polling interval. Either timing works with a single credential or a batch.
 

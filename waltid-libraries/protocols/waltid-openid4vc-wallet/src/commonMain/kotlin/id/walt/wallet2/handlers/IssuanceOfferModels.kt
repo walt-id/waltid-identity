@@ -9,6 +9,7 @@ import id.waltid.openid4vci.wallet.metadata.ResolvedCredentialIssuerMetadata
 import io.ktor.http.Headers
 import io.ktor.http.Url
 import kotlin.jvm.JvmInline
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -55,12 +56,16 @@ value class IssuancePreviewHandle(
  *
  * @constructor Supply exactly one offer URL or inline object.
  */
+@OptIn(ExperimentalVersionOverloading::class, kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class ResolveOfferRequest(
     /** Credential offer URL, possibly containing a redeemable code. Leave absent for inline input. */
     override val offerUrl: Url? = null,
     /** Complete inline offer object. Leave absent when passing a URL. */
-    override val offerJson: JsonObject? = null
+    override val offerJson: JsonObject? = null,
+    /** Include the discovered authorization server in the HTTP preview. */
+    @IntroducedAt("2")
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val includeAuthorizationServerIssuer: Boolean = false,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -138,6 +143,7 @@ data class WalletOfferPreviewResult(
  *
  * @constructor Collect the summary and resolved metadata for a stateless caller.
  */
+@OptIn(ExperimentalVersionOverloading::class)
 data class WalletOfferResolution(
     /** Resolved grant and endpoints. Protect any included pre-authorized code. */
     val summary: ResolveOfferResult,
@@ -147,6 +153,10 @@ data class WalletOfferResolution(
     val offeredCredentials: List<OfferedCredentialResolver.ResolvedCredentialOffer>,
     /** Required transaction-code hints. Null means no separate code is requested. */
     val transactionCode: TxCode?,
+    /** Authorization server discovered for this preview when requested. */
+    @IntroducedAt("2") val authorizationServerIssuer: String? = null,
+    /** Whether this server advertises issuer identification in its response. */
+    @IntroducedAt("2") val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 /**
