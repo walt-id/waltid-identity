@@ -1,9 +1,7 @@
 package id.walt.trust.fetcher
 
 import io.ktor.client.*
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
-import io.ktor.http.*
+import kotlinx.coroutines.CancellationException
 
 actual object SourceFetcher {
 
@@ -16,25 +14,11 @@ actual object SourceFetcher {
         }
 
         return try {
-            HttpClient().use { client ->
-                val response = client.get(validatedUrl.parsedUrl)
-                if (response.status.isSuccess()) {
-                    FetchResult(
-                        success = true,
-                        content = response.bodyAsText(),
-                        contentType = response.contentType()?.toString(),
-                        statusCode = response.status.value
-                    )
-                } else {
-                    FetchResult(
-                        success = false,
-                        statusCode = response.status.value,
-                        error = "HTTP ${response.status.value}: ${response.status.description}"
-                    )
-                }
-            }
+            HttpClient().use { client -> SourceFetcherCommon.get(client, validatedUrl.parsedUrl, config) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            FetchResult(success = false, error = e.message ?: "Unknown error")
+            FetchResult(success = false, error = SourceFetcherCommon.errorText(e))
         }
     }
 

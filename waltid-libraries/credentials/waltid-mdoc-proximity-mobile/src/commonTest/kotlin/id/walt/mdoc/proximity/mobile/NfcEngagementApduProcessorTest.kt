@@ -75,7 +75,7 @@ class NfcEngagementApduProcessorTest {
         val processor = NfcEngagementApduProcessor(
             NfcEngagementConfiguration.Negotiated { exactRequest ->
                 assertContentEquals(handoverRequest, exactRequest.toByteArray())
-                ByteString(handoverSelect)
+                NfcConnectionHandover.Negotiated(ByteString(handoverSelect), exactRequest)
             },
             onHandover = completed::add,
         )
@@ -108,7 +108,7 @@ class NfcEngagementApduProcessorTest {
     fun `negotiated multi-command write must be sequential and exact length`() = runTest {
         val handoverRequest = handoverMessage("Hr")
         val processor = NfcEngagementApduProcessor(
-            NfcEngagementConfiguration.Negotiated { ByteString(handoverMessage("Hs")) },
+            NfcEngagementConfiguration.Negotiated { error("The incomplete request must not select a bearer") },
         )
         processor.process(selectAid(MdocNfcAid.NDEF_APPLICATION))
         processor.process(selectFile(0xe104))
@@ -127,7 +127,7 @@ class NfcEngagementApduProcessorTest {
     fun `application reselection discards an incomplete negotiated transaction`() = runTest {
         val handoverRequest = handoverMessage("Hr")
         val processor = NfcEngagementApduProcessor(
-            NfcEngagementConfiguration.Negotiated { ByteString(handoverMessage("Hs")) },
+            NfcEngagementConfiguration.Negotiated { error("The discarded request must not select a bearer") },
         )
         processor.process(selectAid(MdocNfcAid.NDEF_APPLICATION))
         processor.process(selectFile(0xe104))
