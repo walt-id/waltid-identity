@@ -4,9 +4,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import id.walt.wallet2.mobile.ProximityReaderPolicy
-import id.walt.wallet2.mobile.ProximityReaderTrustImportKind
-import id.walt.wallet2.mobile.ProximityReaderTrustImportPreview
+import id.walt.wallet2.mobile.proximity.ProximityReaderPolicy
+import id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustImportKind
+import id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustImportPreview
 import id.walt.walletdemo.compose.ui.components.*
 import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -63,6 +63,14 @@ internal fun ReaderTrustImportReview(
                 WalletSection(provider.providerName) {
                     SettingsDetailRow(stringResource(Res.string.reader_trust_provider_id), provider.providerId)
                     SettingsDetailRow(stringResource(Res.string.reader_trust_type), provider.type)
+                    SettingsNotice(stringResource(Res.string.reader_trust_check_provider))
+                    provider.providerRootFingerprints.forEach { fingerprint ->
+                        SettingsDetailRow(stringResource(Res.string.reader_trust_provider_root), fingerprint)
+                    }
+                    SettingsDetailRow(stringResource(Res.string.reader_trust_signer_policies),
+                        provider.acceptedSignerCertificatePolicyOids.sorted().joinToString())
+                    SettingsDetailRow(stringResource(Res.string.reader_trust_accepted_types),
+                        provider.acceptedTypes.sorted().joinToString())
                     SettingsDetailRow(stringResource(Res.string.reader_trust_issued)) { WalletInstantText(provider.issuedAt) }
                     SettingsDetailRow(stringResource(Res.string.reader_trust_next_update)) {
                         provider.nextUpdate?.let { WalletInstantText(it) } ?: Text(stringResource(Res.string.reader_trust_unspecified))

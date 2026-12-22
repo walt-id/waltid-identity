@@ -4,6 +4,7 @@ import id.walt.credentials.status.EvaluatedCredentialStatus
 import id.walt.credentials.status.CheckFailure
 import id.walt.credentials.status.certificateDeadline
 import id.walt.credentials.status.CredentialStatusException
+import id.walt.credentials.status.code
 import id.walt.credentials.status.authenticateStatusList
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
@@ -14,6 +15,7 @@ import id.walt.credentials.status.StatusListRepresentation
 import id.walt.credentials.status.StatusProtocol
 import id.walt.policies2.vc.policies.status.CredentialFetcher
 import id.walt.policies2.vc.policies.status.StatusListContent
+import id.walt.policies2.vc.policies.status.StatusListHttpException
 import id.walt.policies2.vc.policies.status.model.IETFEntry
 import id.walt.policies2.vc.policies.status.model.StatusContent
 import id.walt.policies2.vc.policies.status.model.StatusEntry
@@ -25,7 +27,13 @@ import id.walt.policies2.vc.policies.status.runStatusCheck
 import id.walt.policies2.vc.policies.status.signature.PidRevocationServiceAuthorizer
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.webdatafetching.config.url.UrlNotAllowedException
+import id.walt.webdatafetching.ssrf.BlockedAddressException
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -93,7 +101,7 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
             requiresJwt -> fetcher.fetch(entry.uri, StatusListRepresentation.TOKEN_JWT)
             effectiveProfile != null -> fetcher.fetch(entry.uri, effectiveProfile)
             else -> fetcher.fetch(entry.uri)
-        }.getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
+        }.getOrElse { throw it.asStatusRetrievalError() }
 
         // A freshly served list may become valid during retrieval. Check at full precision after fetching it.
         val evaluatedAt = now()
@@ -139,4 +147,18 @@ internal fun StatusPolicyAttribute.requireAllowed(value: UInt) {
     if (value !in allowedValues) {
         throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
     }
+}
+
+internal fun Throwable.asStatusRetrievalError(): StatusRetrievalError {
+    for (cause in generateSequence(this) { it.cause }) {
+        when (cause) {
+            is CancellationException -> throw cause
+            is CredentialStatusException -> return StatusRetrievalError(cause.reason.code)
+            is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException ->
+                return StatusRetrievalError("Status-list request timed out")
+            is BlockedAddressException, is UrlNotAllowedException -> return StatusRetrievalError("Status-list destination is blocked")
+            is StatusListHttpException -> return StatusRetrievalError("Status-list endpoint returned unexpected status: ${cause.status}")
+        }
+    }
+    return StatusRetrievalError("Status credential download error")
 }

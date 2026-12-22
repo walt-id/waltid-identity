@@ -52,53 +52,29 @@ class ItbWalletDriver internal constructor(
             error("This interaction requires the demo app")
     }
 
-    private suspend fun receive(offer: ItbWalletInteraction.Offer): List<String> {
-        val offerUrl = Url(offer.url.toString())
-        val resolved = WalletIssuanceHandler.resolveOffer(ResolveOfferRequest(offerUrl = offerUrl))
-        val result = if (resolved.grantType == "authorization_code") {
-            val authorization = WalletIssuanceHandler.generateAuthorizationUrl(
-                wallet, GenerateAuthorizationUrlRequest(offerUrl = offerUrl, redirectUri = redirectUri),
-            )
-            val callback = authorize(authorization.authorizationUrl, redirectUri)
-            require(callback.protocol == redirectUri.protocol && callback.host == redirectUri.host) {
-                "Unexpected authorization callback destination"
+    private suspend fun receive(offer: ItbWalletInteraction.Offer): List<String> =
+        WalletIssuanceSessionService(wallet, httpClient = client).use { sessions ->
+            // The generic redirect is shared. Let the session check the actual launch issuer,
+            // redirect, state and code before it can dispatch the token request.
+            val session = sessions.start(WalletIssuanceSessionRequest(offerUrl = Url(offer.url.toString()), redirectUri = redirectUri))
+            val outcome = when (session.offer.grant) {
+                WalletIssuanceGrant.AUTHORIZATION_CODE -> {
+                    val launch = sessions.beginAuthorization(session.id)
+                    val callback = authorize(Url(launch.url), redirectUri)
+                    sessions.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback.toString()))
+                }
+                WalletIssuanceGrant.PRE_AUTHORIZED_CODE -> {
+                    require(session.offer.transactionCode == null || !offer.transactionCode.isNullOrBlank()) {
+                        "The deployed offer requires its transaction code"
+                    }
+                    sessions.continuePreAuthorized(session.id, offer.transactionCode)
+                }
             }
-            require(callback.parameters.getAll("state") == listOf(authorization.state)) {
-                "Authorization callback state does not match the wallet request"
+            check(outcome is WalletIssuanceOutcome.Stored && outcome.credentialIds.isNotEmpty()) {
+                "The wallet did not store the issued credential"
             }
-            require(callback.parameters["error"] == null) { "Issuer rejected authorization" }
-            val code = callback.parameters.getAll("code")?.singleOrNull()
-                ?: error("Authorization callback has no unique code")
-            WalletIssuanceHandler.receiveCredentialAuthCode(
-                wallet,
-                ReceiveAuthorizedCredentialRequest(
-                    code = code, codeVerifier = authorization.codeVerifier,
-                    credentialIssuer = authorization.credentialIssuerBaseUrl,
-                    credentialEndpoint = resolved.credentialEndpoint,
-                    credentialConfigurationId = authorization.credentialConfigurationId,
-                    nonceEndpoint = authorization.nonceEndpoint, redirectUri = redirectUri,
-                    // The deployed reference issuer requires DPoP for authorization-code tokens.
-                    useDpop = true,
-                ),
-                httpClient = client,
-            )
-        } else {
-            require(resolved.grantType == "pre-authorized_code") {
-                "The deployed offer has an unsupported grant"
-            }
-            require(!resolved.txCodeRequired || !offer.transactionCode.isNullOrBlank()) {
-                "The deployed offer requires its transaction code"
-            }
-            WalletIssuanceHandler.receiveCredential(
-                wallet, ReceiveCredentialRequest(offerUrl = offerUrl, txCode = offer.transactionCode),
-                httpClient = client,
-            )
+            outcome.credentialIds
         }
-        check(result.credentialIds.isNotEmpty() && result.deferredTransactionIds.isEmpty()) {
-            "The wallet did not store the issued credential"
-        }
-        return result.credentialIds
-    }
 
     private suspend fun present(interaction: ItbWalletInteraction.Presentation) {
         val preview = WalletPresentationHandler.previewPresentationWithTrust(

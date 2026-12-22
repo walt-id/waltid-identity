@@ -1,5 +1,5 @@
 # ``CredentialMsoStatus/init(from:)``
 
-Decodes the supported ISO profile's one-bit revocation result.
+Decodes the revocation result from an MSO status list or identifier list.
 
 - Parameter decoder: Decoder positioned at the MSO status code.

@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-class StatusCredentialTestServer {
+class StatusCredentialTestServer(private val cacheControl: String? = null) {
 
     private lateinit var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>
     private lateinit var baseUrl: String
@@ -89,6 +89,7 @@ class StatusCredentialTestServer {
                 val id = call.parameters.getOrFail("id")
                 val statusCredential = getStatusCredentialContent(credentials.values.flatten(), id)
                 requireNotNull(statusCredential)
+                cacheControl?.let { call.response.header(io.ktor.http.HttpHeaders.CacheControl, it) }
                 call.respond<String>(statusCredential)
             }
         }

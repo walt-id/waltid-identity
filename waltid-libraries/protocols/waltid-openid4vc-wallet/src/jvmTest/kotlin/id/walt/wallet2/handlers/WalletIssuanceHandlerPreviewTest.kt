@@ -17,6 +17,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.pluginOrNull
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
@@ -32,8 +34,27 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class WalletIssuanceHandlerPreviewTest {
+
+    @Test
+    fun defaultIssuanceTransportKeepsHttpLoggingOff() {
+        newIssuanceFetcher().use { fetcher ->
+            assertNull(fetcher.httpClient.pluginOrNull(Logging), "Even header logging exposes the credential offer URL")
+        }
+    }
+
+    @Test
+    fun rejectedCredentialRedirectKeepsBothAddressesPrivate() = runTest {
+        val request = FetchCredentialRequest(Url("$ISSUER/credential?private=original"), "token", "pid")
+        HttpClient(MockEngine {
+            respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, "https://other.example/?private=redirect"))
+        }) { followRedirects = false }.use { client ->
+            val failure = assertFailsWith<IllegalStateException> { requestCredential(request, client) }
+            assertEquals("Cross-origin redirect is not supported for wallet POST requests", failure.message)
+        }
+    }
 
     @Test
     fun credentialCountCallbackRunsBeforeBatchPersistence() = runTest {
@@ -49,7 +70,7 @@ class WalletIssuanceHandlerPreviewTest {
                         "$ISSUER/.well-known/openid-credential-issuer" -> respondJson(ISSUER_METADATA.replace("\"credential_endpoint\"", "\"batch_credential_issuance\":{\"batch_size\":2},\"credential_endpoint\"")
                             .replace("\"format\": \"jwt_vc_json\"", "\"format\": \"dc+sd-jwt\", \"vct\":\"identity\", \"cryptographic_binding_methods_supported\":[\"jwk\"], \"proof_types_supported\":{\"jwt\":{\"proof_signing_alg_values_supported\":[\"ES256\"]}}"))
                         "$ISSUER/.well-known/oauth-authorization-server" -> respondJson(AUTHORIZATION_SERVER_METADATA)
-                        "$ISSUER/token" -> respondJson("""{"access_token":"token","token_type":"bearer"}""")
+                        "$ISSUER/token" -> respondJson(grantedToken("token", type = "bearer", configurations = listOf("pid")))
                         "$ISSUER/credential" -> respondJson(
                             """{"credentials":[{"credential":${Json.encodeToString(credentials[0])}},{"credential":${Json.encodeToString(credentials[1])}}]}"""
                         )
@@ -379,7 +400,7 @@ class WalletIssuanceHandlerPreviewTest {
                         OFFER_URL -> respondJson(CREDENTIAL_OFFER)
                         "$ISSUER/.well-known/openid-credential-issuer" -> respondJson(ISSUER_METADATA)
                         "$ISSUER/.well-known/oauth-authorization-server" -> respondJson(AUTHORIZATION_SERVER_METADATA)
-                        "$ISSUER/token" -> respondJson("""{"access_token":"token","token_type":"Bearer"}""")
+                        "$ISSUER/token" -> respondJson(grantedToken("token", configurations = listOf("pid")))
                         "$ISSUER/credential" -> respondJson("""{"transaction_id":"deferred-1","interval":5}""", HttpStatusCode.Accepted)
                         else -> error("Unexpected request: ${request.method.value} ${request.url}")
                     }

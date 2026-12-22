@@ -44,6 +44,19 @@ class AuthorizationResponseParserTest {
     }
 
     @Test
+    fun ignoresExtensionsButProtectsRegisteredParametersAndRejectsAmbiguousControls() {
+        fun parse(uri: String) = AuthorizationResponseParser.parseAuthorizationResponse(uri, "expected", redirect)
+        val valid = "$redirect&state=expected&code=ok"
+        assertEquals("ok", parse("$valid&session_state=opaque&provider_hint=5").code)
+        for (invalid in listOf(
+            "$valid&tenant=changed", valid.replace("tenant=one", "other=one"),
+            "$valid&error=access_denied", "$valid&%73tate", "$valid&code", "$valid#",
+            valid.replace("code=ok", "code="), valid.replace("code=ok", "error="),
+            valid.replace(":/oauth", "://localhost/oauth"),
+        )) assertFailsWith<IllegalArgumentException> { parse(invalid) }
+    }
+
+    @Test
     fun rejectsFragmentCallbacks() {
         assertFailsWith<IllegalArgumentException> {
             AuthorizationResponseParser.parseAuthorizationResponse(

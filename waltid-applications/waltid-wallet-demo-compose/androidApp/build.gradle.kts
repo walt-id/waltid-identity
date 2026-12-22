@@ -44,10 +44,6 @@ android {
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "ATTESTATION_BASE_URL", "\"${providers.gradleProperty("attestation.baseUrl").getOrElse("")}\"")
-        buildConfigField("String", "ATTESTATION_ATTESTER_PATH", "\"${providers.gradleProperty("attestation.attesterPath").getOrElse("")}\"")
-        buildConfigField("String", "ATTESTATION_BEARER_TOKEN", "\"${providers.gradleProperty("attestation.bearerToken").getOrElse("")}\"")
-        buildConfigField("String", "ATTESTATION_HOST_HEADER", "\"${providers.gradleProperty("attestation.hostHeader").getOrElse("")}\"")
         for ((field, property) in mapOf(
             "WALLET_PROVIDER_DISPLAY_NAME" to "walletProvider.displayName",
             "WALLET_PROVIDER_BASE_URL" to "walletProvider.baseUrl",

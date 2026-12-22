@@ -253,6 +253,8 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, value, status=200, content_type="application/json", cache="no-store"):
         body = value if isinstance(value, bytes) else encoded(value)
         self.send_response(status)
+        # This HTTP/1.0 fixture closes every reply. Do not pool the socket for a one-shot POST.
+        self.send_header("Connection", "close")
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", cache)
         self.send_header("Content-Length", str(len(body)))

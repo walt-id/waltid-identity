@@ -156,6 +156,45 @@ class AuthorizationRequestBuilderTest {
         }
     }
 
+    @Test
+    fun credentialScopesIdentifyTheIssuerOnlyWhenServersAreDeclared() {
+        val issuer = "https://issuer.example/tenant"
+        for (declared in listOf(false, true)) for (scope in listOf(null, "pid")) {
+            val locations = if (declared) listOf(issuer) else null
+            val direct = builder.buildAuthorizationRequestForCredentialConfigurations("$endpoint?tenant=x", listOf("pid"),
+                scope = scope, credentialIssuerLocations = locations)
+            val par = builder.buildPushedAuthorizationRequestStateForCredentialConfigurations(listOf("pid"),
+                scope = scope, credentialIssuerLocations = locations)
+            val expected = issuer.takeIf { declared && scope != null }
+            val query = Url(direct.url).parameters
+            assertEquals("x", query["tenant"])
+            assertEquals(expected?.let { listOf(it) }, query.getAll("resource"))
+            assertEquals(expected, par.parameters["resource"])
+            assertEquals(scope, par.parameters["scope"])
+            assertEquals(scope == null, "authorization_details" in par.parameters)
+        }
+    }
+
+    @Test
+    fun rejectsAnEndpointResourceBeforeBuildingADirectOrPushedRequest() {
+        val issuer = listOf("https://issuer.example/tenant")
+        val conflicting = "$endpoint?%72esource=other"
+        assertFailsWith<IllegalArgumentException> {
+            builder.buildAuthorizationRequestForCredentialConfigurations(conflicting, listOf("pid"),
+                scope = "pid", credentialIssuerLocations = issuer)
+        }
+        for (authorization in listOf(true, false)) {
+            val metadata = AuthorizationServerMetadata(issuer = "https://auth.example.com", responseTypesSupported = setOf("code"),
+                tokenEndpoint = "https://auth.example.com/token",
+                authorizationEndpoint = if (authorization) conflicting else endpoint,
+                pushedAuthorizationRequestEndpoint = if (authorization) endpoint else conflicting)
+            assertFailsWith<IllegalArgumentException> {
+                builder.buildPushedAuthorizationRequestStateForCredentialConfigurations(listOf("pid"),
+                    scope = "pid", metadata = metadata, credentialIssuerLocations = issuer)
+            }
+        }
+    }
+
     private fun authorizationDetail(params: Parameters) =
         authorizationDetail(params["authorization_details"]!!)
 

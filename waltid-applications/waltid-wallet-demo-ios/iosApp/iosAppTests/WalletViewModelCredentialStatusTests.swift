@@ -99,7 +99,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
     }
 
     func testExplicitReviewRefreshPreservesSelectionAndWaitsForItsRenderedAssessment() async throws {
-        let client = MockWalletClient(paymentTransaction: false)
+        let client = MockWalletClient(paymentTransaction: .none)
         let model = try await reviewModel(client, walletID: "status-review-completion-test")
         let barrier = StatusRefreshBarrier()
         defer {
@@ -109,7 +109,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         }
         await client.setStatusRefreshResults([], waitFor: { await barrier.wait() })
         let preview = try XCTUnwrap(model.presentationPreview)
-        let credentialID = try XCTUnwrap(preview.credentialOptions.first?.credentialID)
+        let credentialID = try XCTUnwrap(preview.credentialOptions.first?.credential.id)
         let credentials = model.selectedPresentationCredentialOptions
         let disclosures = model.selectedPresentationDisclosureOptions
         let initialCalls = await client.statusRefreshCalls
@@ -117,14 +117,14 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         model.checkPresentationCredentialStatus(credentialID, handle: preview.previewHandle, navigationKey: model.presentationNavigationResetKey)
         XCTAssertEqual(model.presentationStatusRefresh?.phase, .checking)
         try await waitUntil { await barrier.started }
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         var submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty)
         await barrier.resume()
         try await waitUntil { model.presentationStatusRefresh?.phase == .awaitingRender }
         XCTAssertEqual(model.selectedPresentationCredentialOptions, credentials)
         XCTAssertEqual(model.selectedPresentationDisclosureOptions, disclosures)
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty, "Refresh completion cannot bypass the rendered-result acknowledgement")
         model.presentationStatusRefreshRendered(UUID())
@@ -133,12 +133,12 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         XCTAssertNil(model.presentationStatusRefresh)
         submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty, "Refresh does not automatically submit")
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         try await waitUntil { await client.submittedPaymentConsentRevisions.count == 1 }
     }
 
     func testUnownedStatusWorkDoesNotBecomeANewSubmissionPrecondition() async throws {
-        let client = MockWalletClient(paymentTransaction: false)
+        let client = MockWalletClient(paymentTransaction: .none)
         let model = try await reviewModel(client, walletID: "status-unowned-refresh-test")
         let barrier = StatusRefreshBarrier()
         defer {
@@ -147,17 +147,17 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
             Task { await barrier.resume() }
         }
         await client.setStatusRefreshResults([], waitFor: { await barrier.wait() })
-        model.checkCredentialStatuses(ids: [try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credentialID)])
+        model.checkCredentialStatuses(ids: [try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credential.id)])
         try await waitUntil { await barrier.started }
         XCTAssertTrue(model.checkingCredentialStatuses)
         XCTAssertNil(model.presentationStatusRefresh)
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         try await waitUntil { await client.submittedPaymentConsentRevisions.count == 1 }
         await barrier.resume()
     }
 
     func testFailedReviewRefreshRetainsEvidenceAndSettingsReportUntilErrorIsDisplayed() async throws {
-        let client = MockWalletClient(paymentTransaction: false)
+        let client = MockWalletClient(paymentTransaction: .none)
         let model = try await reviewModel(client, walletID: "status-review-failure-test")
         defer {
             model.handleApplicationEnteredBackground()
@@ -168,7 +168,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         model.credentialStatusSummary = report
         await client.setStatusRefreshResults([], fails: true)
         let preview = try XCTUnwrap(model.presentationPreview)
-        model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credentialID),
+        model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credential.id),
             handle: preview.previewHandle, navigationKey: model.presentationNavigationResetKey)
         try await waitUntil { model.presentationStatusRefresh?.phase == .awaitingRender }
         XCTAssertEqual(model.credentialStatuses, previous)
@@ -181,7 +181,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
 
     func testReviewDisposalReplacementBackgroundAndLockIgnoreLateRefreshCompletion() async throws {
         for exit in ["dispose", "replace", "background", "lock"] {
-            let client = MockWalletClient(paymentTransaction: false)
+            let client = MockWalletClient(paymentTransaction: .none)
             let walletID = "status-review-close-\(exit)-test"
             let model = try await reviewModel(client, walletID: walletID)
             let barrier = StatusRefreshBarrier()
@@ -193,9 +193,9 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
             await client.setStatusRefreshResults([], waitFor: { await barrier.wait() })
             let preview = try XCTUnwrap(model.presentationPreview)
             let key = model.presentationNavigationResetKey
-            model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credentialID), handle: preview.previewHandle, navigationKey: key)
+            model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credential.id), handle: preview.previewHandle, navigationKey: key)
             try await waitUntil { await barrier.started }
-            model.releasePresentationStatusRefresh(handle: PresentationPreviewHandle(value: "foreign"), navigationKey: key)
+            model.releasePresentationStatusRefresh(handle: try! PresentationPreviewHandle(value: "foreign"), navigationKey: key)
             XCTAssertNotNil(model.presentationStatusRefresh)
             switch exit {
             case "dispose": model.releasePresentationStatusRefresh(handle: preview.previewHandle, navigationKey: key)
@@ -229,7 +229,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         model.presentationRequestUrl = "openid4vp://mock"
         model.previewPresentation()
         try await waitUntil { model.presentationReviewEnabled && model.paymentReview.canConfirm }
-        let credentialID = try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credentialID)
+        let credentialID = try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credential.id)
         let clear = try WalletVisualFixtures().credentialStatus("clear")
         await client.setCredentialStatusSnapshot(CredentialStatusSnapshot(evaluatedAt: Date(), credentials: [
             .init(credentialID: credentialID, storeIndex: 0, value: clear),
@@ -380,10 +380,17 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         try await waitUntil { await client.statusRefreshCalls == 4 && !model.checkingCredentialStatuses }
     }
 
-    private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
+    private func waitUntil(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: @MainActor () async -> Bool
+    ) async throws {
         let deadline = Date().addingTimeInterval(5)
         while !(await condition()) {
-            guard Date() < deadline else { XCTFail("Status work did not reach its expected state"); return }
+            guard Date() < deadline else {
+                XCTFail("Status work did not reach its expected state", file: file, line: line)
+                return
+            }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
     }

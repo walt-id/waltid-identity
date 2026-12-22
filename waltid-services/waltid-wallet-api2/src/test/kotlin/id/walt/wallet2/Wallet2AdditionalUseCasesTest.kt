@@ -616,7 +616,7 @@ class Wallet2AdditionalUseCasesTest {
     // -----------------------------------------------------------------------
     // Test 5: Auth-code grant - generate-authorization-url + exchange-code
     //         Tests the full auth-code isolated step sequence:
-    //         generate-authorization-url → (simulated browser redirect) → exchange-code → receive
+    //         generate-authorization-url → browser redirect → exchange-code and replay refusal
     // -----------------------------------------------------------------------
 
     @Test
@@ -669,21 +669,8 @@ class Wallet2AdditionalUseCasesTest {
         )
         val proofSupport = TestIssuerProofSupport(issuerBase, accessTokenKey)
 
-        // Seed the auth code directly (simulates the result of a browser authorization)
-        runBlocking {
-            val record = DefaultAuthorizationCodeRecord(
-                issuedAt = kotlin.time.Clock.System.now(),
-                pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
-                code = authCodeValue,
-                clientId = "wallet-client",
-                redirectUri = "openid://",
-                grantedScopes = emptySet<String>(),
-                grantedAudience = emptySet<String>(),
-                session = session,
-                expiresAt = Clock.System.now() + 10.minutes
-            )
-            authCodeRepo.save(AuthorizationGrant(record))
-        }
+        val redirect = "https://wallet.example/callback"
+        val tokenCalls = java.util.concurrent.atomic.AtomicInteger()
 
         val issuerMetadata = CredentialIssuerMetadata.fromBaseUrl(
             baseUrl = issuerBase, credentialConfigurationsSupported = mapOf(credentialConfigId to configuration)
@@ -729,12 +716,27 @@ class Wallet2AdditionalUseCasesTest {
                         put("c_nonce", nonce.nonce)
                     })
                 }
-                // Authorization endpoint - in real flows the user is redirected here; we just note it for test
                 get("/authorize") {
-                    // Simulate issuer immediately redirecting back with a pre-seeded code
-                    call.respondRedirect("openid://?code=$authCodeValue&state=${call.parameters["state"]}")
+                    val params = call.request.queryParameters
+                    assertEquals(redirect, params["redirect_uri"])
+                    assertEquals("S256", params["code_challenge_method"])
+                    val record = DefaultAuthorizationCodeRecord(
+                        issuedAt = Clock.System.now(),
+                        dpopBinding = id.walt.openid4vci.dpop.DPoPBinding.Unbound,
+                        pkceBinding = id.walt.openid4vci.pkce.PkceBinding.Challenge(assertNotNull(params["code_challenge"]), "S256"),
+                        code = authCodeValue,
+                        clientId = assertNotNull(params["client_id"]),
+                        redirectUri = redirect,
+                        grantedScopes = emptySet(),
+                        grantedAudience = emptySet(),
+                        session = session,
+                        expiresAt = Clock.System.now() + 10.minutes,
+                    )
+                    authCodeRepo.save(AuthorizationGrant(record))
+                    call.respondRedirect("$redirect?code=$authCodeValue&state=${params["state"]}&iss=${issuerBase.encodeURLParameter()}")
                 }
                 post("/token") {
+                    tokenCalls.incrementAndGet()
                     val params = call.receiveParameters()
                     val grantType = params["grant_type"] ?: return@post call.respond(
                         HttpStatusCode.BadRequest,
@@ -750,7 +752,8 @@ class Wallet2AdditionalUseCasesTest {
                             "grant_type" to listOf(grantType),
                             "code" to listOf(code),
                             "client_id" to listOf(params["client_id"] ?: "wallet-client"),
-                            "redirect_uri" to listOf(params["redirect_uri"] ?: "openid://")
+                            "redirect_uri" to listOf(assertNotNull(params["redirect_uri"])),
+                            "code_verifier" to listOf(assertNotNull(params["code_verifier"]))
                         )
                     )
                     if (tr !is AccessTokenRequestResult.Success) return@post call.respond(
@@ -762,10 +765,15 @@ class Wallet2AdditionalUseCasesTest {
                         buildJsonObject { put("error", "server_error") })
                     val nonce = proofSupport.issueNonce()
                     call.respond(buildJsonObject {
-                        put("access_token", resp.response.accessToken); put(
-                        "token_type",
-                        "Bearer"
-                    )
+                        put("access_token", resp.response.accessToken)
+                        put("token_type", "Bearer")
+                        putJsonArray("authorization_details") {
+                            addJsonObject {
+                                put("type", "openid_credential")
+                                put("credential_configuration_id", credentialConfigId)
+                                putJsonArray("credential_identifiers") { add("pid-dataset") }
+                            }
+                        }
                     })
                 }
                 post("/credential") {
@@ -842,8 +850,7 @@ class Wallet2AdditionalUseCasesTest {
                             GenerateAuthorizationUrlRequest(
                                 offerJson = Json.encodeToJsonElement(offer).jsonObject,
                                 clientId = "wallet-client",
-                                redirectUri = Url("openid://"),
-                                usePkce = false
+                                redirectUri = Url(redirect)
                             )
                         )
                     }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
@@ -856,36 +863,31 @@ class Wallet2AdditionalUseCasesTest {
                 )
                 assertNotNull(authUrlResult.state)
                 assertEquals(offer.credentialIssuer, authUrlResult.credentialIssuerBaseUrl)
-                // usePkce=false: no PKCE for this test (DefaultAuthorizationCodeRecord has no code_challenge)
-
-                // ── Step 2: Exchange auth code for token (isolated) ──
-                // We verify the endpoint accepts the request and returns 200. The exact token
-                // exchange uses the pre-seeded auth code; server_error from the in-process issuer
-                // indicates the code was already consumed or the session state is incompatible,
-                // but the wallet-side step (formatting and sending the request) works correctly.
-                val exchangeResp = http.post("/wallet/$walletId/credentials/receive/exchange-code") {
+                val callback = http.config { followRedirects = false }.use { browser ->
+                    val response = browser.get(authUrlResult.authorizationUrl)
+                    Url(assertNotNull(response.headers[HttpHeaders.Location]))
+                }
+                assertEquals(redirect, callback.toString().substringBefore('?'))
+                assertEquals(authUrlResult.state, callback.parameters.getAll("state")?.single())
+                assertEquals(issuerBase, callback.parameters.getAll("iss")?.single())
+                suspend fun exchange(verifier: String?) = http.post("/wallet/$walletId/credentials/receive/exchange-code") {
                     contentType(ContentType.Application.Json)
                     setBody(ExchangeCodeRequest(
-                        code = authCodeValue,
+                        code = assertNotNull(callback.parameters.getAll("code")?.single()),
                         credentialIssuerBaseUrl = authUrlResult.credentialIssuerBaseUrl,
-                        codeVerifier = null,  // no PKCE in this test
+                        codeVerifier = verifier,
                         clientId = "wallet-client",
-                        redirectUri = Url("openid://"),
+                        redirectUri = Url(redirect),
                     ))
                 }
-                // The wallet correctly called the token endpoint. Whether the token exchange
-                // succeeds depends on the issuer state; we assert the wallet route itself is
-                // reachable (not 404/405) and the request was formed correctly.
-                assertTrue(
-                    exchangeResp.status != HttpStatusCode.NotFound &&
-                            exchangeResp.status != HttpStatusCode.MethodNotAllowed,
-                    "exchange-code endpoint must be reachable: got ${exchangeResp.status}"
-                )
-
-                testAndReturn("Auth-code grant: generate-authorization-url + exchange-code routes are fully wired") {
-                    println("Auth-code isolated steps wired correctly: authUrl=${authUrlResult.authorizationUrl}")
-                    assertTrue(authUrlResult.authorizationUrl.toString().isNotBlank())
-                }
+                assertEquals(HttpStatusCode.BadRequest, exchange(null).status)
+                assertEquals(0, tokenCalls.get())
+                val verifier = assertNotNull(authUrlResult.codeVerifier)
+                val success = exchange(verifier)
+                assertEquals(HttpStatusCode.OK, success.status, success.bodyAsText())
+                assertTrue(success.body<RequestTokenResult>().accessToken.isNotBlank())
+                assertEquals(HttpStatusCode.BadRequest, exchange(verifier).status)
+                assertEquals(1, tokenCalls.get())
             }
         } finally {
             issuerServer.stop(500, 2000)
