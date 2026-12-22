@@ -32,7 +32,7 @@ export interface DcqlCredentialQuery {
   id: string;
   format: string;
   meta: Record<string, unknown>;
-  claims: Array<{ path: string[] }>;
+  claims: Array<{ path: Array<string | null> }>;
 }
 
 /** OpenID4VP §6.1: credential query ids are alphanumeric, `_`, or `-`. */
@@ -87,11 +87,11 @@ export const SD_JWT_PID_DEFAULT_CLAIM_NAMES = new Set([
   "birthdate",
 ]);
 
-const SD_JWT_PID_CLAIM_PATHS: Record<string, string[]> = {
+const SD_JWT_PID_CLAIM_PATHS: Record<string, Array<string | null>> = {
   birth_date: ["birthdate"],
   birthdate: ["birthdate"],
-  nationality: ["nationalities"],
-  nationalities: ["nationalities"],
+  nationality: ["nationalities", null],
+  nationalities: ["nationalities", null],
   resident_address: ["address", "formatted"],
   resident_country: ["address", "country"],
   resident_state: ["address", "region"],
@@ -116,7 +116,7 @@ const SD_JWT_PID_CLAIM_PATHS: Record<string, string[]> = {
 };
 
 /** Map a PID claim path onto the SD-JWT rulebook name. mdoc paths stay unchanged. */
-export function sdJwtPidClaimPath(path: string[]): string[] {
+export function sdJwtPidClaimPath(path: string[]): Array<string | null> {
   if (path[0] === "birth_place") return ["place_of_birth", ...path.slice(1)];
   if (path.length === 1) {
     const mapped = SD_JWT_PID_CLAIM_PATHS[path[0] ?? ""];
@@ -154,7 +154,7 @@ export function defaultSelectedClaimIds(
     const path = sdJwtPid ? sdJwtPidClaimPath(claim.path) : claim.path;
     const name = path[path.length - 1];
     const names = sdJwtPid ? SD_JWT_PID_DEFAULT_CLAIM_NAMES : DEFAULT_PID_CLAIM_NAMES;
-    return name !== undefined && names.has(name);
+    return typeof name === "string" && names.has(name);
   });
   return defaults.length > 0
     ? defaults.map((claim) => claim.id)
@@ -165,6 +165,7 @@ export function claimsFromIssuerMetadata(
   configuration?: IssuerMetadataForDcql,
 ): MetadataClaimOption[] {
   const claims = configuration?.credential_metadata?.claims ?? [];
+  const sdJwtPid = configuration?.format === "dc+sd-jwt" && isPidConfiguration(configuration);
   const options: MetadataClaimOption[] = [];
   for (const claim of claims) {
     const path = (claim.path ?? []).filter(
@@ -173,7 +174,9 @@ export function claimsFromIssuerMetadata(
     if (path.length === 0) continue;
     options.push({
       id: claimId(path),
-      label: claimLabel(claim, path),
+      label: sdJwtPid && path.length === 1 && sdJwtPidClaimPath(path)[0] === "nationalities"
+        ? "All nationalities"
+        : claimLabel(claim, path),
       path,
     });
   }

@@ -188,10 +188,10 @@ test("mDL claims absent from the demo credential remain selectable but unchecked
 });
 
 const pidPaths = [
-  ["family_name"], ["given_name"], ["birthdate"], ["address", "locality"], ["place_of_birth", "country"],
+  ["family_name"], ["given_name"], ["birthdate"], ["address", "locality"], ["place_of_birth", "country"], ["nationalities"],
 ];
 const legacyPidPaths = [
-  ["family_name"], ["given_name"], ["birth_date"], ["resident_city"], ["birth_place", "country"],
+  ["family_name"], ["given_name"], ["birth_date"], ["resident_city"], ["birth_place", "country"], ["nationality"],
 ];
 
 for (const { label, vct, paths, birthId } of [
@@ -213,12 +213,21 @@ for (const { label, vct, paths, birthId } of [
     const configuration = {
       format: "dc+sd-jwt",
       vct,
-      credential_metadata: { claims: paths.map((path) => ({ path })) },
+      credential_metadata: {
+        claims: paths.map((path) => ({
+          path,
+          display: path[0] === "nationalities" || path[0] === "nationality"
+            ? [{ name: "Nationality", locale: "en" }]
+            : undefined,
+        })),
+      },
     };
     assert.deepEqual(defaultSelectedClaimIds(configuration, "pid-sd-jwt"), ["family_name", "given_name", birthId]);
-    const query = dcqlFromIssuerMetadata("pid-sd-jwt", configuration, claimsFromIssuerMetadata(configuration));
+    const options = claimsFromIssuerMetadata(configuration);
+    assert.equal(options.at(-1)?.label, "All nationalities");
+    const query = dcqlFromIssuerMetadata("pid-sd-jwt", configuration, options);
     assert.deepEqual(query.meta, { vct_values: [vct] });
-    assert.deepEqual(query.claims.map((claim) => claim.path), pidPaths);
+    assert.deepEqual(query.claims.map((claim) => claim.path), [...pidPaths.slice(0, -1), ["nationalities", null]]);
   });
 }
 

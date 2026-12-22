@@ -166,6 +166,9 @@ class EudiPidSdJwtDisclosureIntegrationTest {
                 listOf(ClaimsQuery(pathStrings = listOf("place_of_birth", "country"))) to buildJsonObject {
                     put("place_of_birth", JsonObject(data.getValue("place_of_birth").jsonObject.filterKeys { it == "country" }))
                 },
+                listOf(ClaimsQuery(path = listOf(JsonPrimitive("nationalities"), JsonNull))) to buildJsonObject {
+                    put("nationalities", data.getValue("nationalities"))
+                },
                 listOf(
                     ClaimsQuery(
                         path = listOf(JsonPrimitive("nationalities"), JsonNull),
