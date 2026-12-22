@@ -17,6 +17,7 @@ import id.walt.ades.validation.Indication
 import id.walt.ades.validation.SubIndication
 import id.walt.ades.validation.ValidationData
 import id.walt.ades.validation.ValidationDataCollector
+import id.walt.ades.x509.X509Crl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -199,6 +200,38 @@ class JadesTest {
             assertPassed(result)
             assertEquals(count, result.signatures.size)
             assertEquals(AdesLevel.B_LTA, result.signatures.first().level)
+        }
+    }
+
+    @Test
+    fun aLongTermChildProvidesEmbeddedEvidenceToItsTimestampedParent() = runTest {
+        val parent = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_T))
+        val tree = signer(pki.secondSigner).counterSign(parent, JadesSignatureParameters(level = AdesLevel.B_LT))
+        for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+            val augmented = JadesAugmenter(tsa, collector).augment(tree, level)
+            val result = JadesValidator(offline).validate(augmented)
+            assertPassed(result)
+            assertEquals(2, result.signatures.size)
+            assertEquals(level, result.signatures.first().level)
+            assertEquals(AdesLevel.B_LT, result.signatures.last().level)
+        }
+    }
+
+    @Test
+    fun partialLongTermComponentsRemainUniqueDuringCompletionAndRefresh() = runTest {
+        val bt = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_T))
+        val doc = JadesDocument.parse(bt)
+        val onlySigner = EtsiUComponent.create(JadesHeaders.X_VALS, JadesComponents.xVals(listOf(pki.signer.certificate)), EtsiUIncorporation.BASE64URL)
+        val oldCrl = EtsiUComponent.create(JadesHeaders.R_VALS,
+            JadesComponents.rVals(listOf(X509Crl(pki.crl(pki.issuingCa, pki.now - 30.minutes))), emptyList()), EtsiUIncorporation.BASE64URL)
+        val partial = doc.withSignature(0, doc.signatures.single().withEtsiU(doc.signatures.single().etsiU + listOf(onlySigner, oldCrl))).serialize()
+        for (level in listOf(AdesLevel.B_LT, AdesLevel.B_LTA)) {
+            val completed = JadesAugmenter(tsa, collector).augment(partial, level)
+            val signature = JadesDocument.parse(completed).signatures.single()
+            assertEquals(onlySigner.encoded, signature.components(JadesHeaders.X_VALS).single().encoded)
+            assertEquals(oldCrl.encoded, signature.components(JadesHeaders.R_VALS).single().encoded)
+            assertTrue(signature.components(JadesHeaders.ANY_VAL_DATA).isNotEmpty())
+            assertPassed(JadesValidator(offline).validate(completed), level)
         }
     }
 
