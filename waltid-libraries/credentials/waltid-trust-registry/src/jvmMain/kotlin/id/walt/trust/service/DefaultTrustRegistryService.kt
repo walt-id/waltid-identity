@@ -2,6 +2,7 @@ package id.walt.trust.service
 
 import id.walt.trust.fetcher.SourceFetcher
 import id.walt.trust.fetcher.SourceFormat
+import id.walt.trust.fetcher.SourceUrlRedaction
 import id.walt.trust.model.*
 import id.walt.trust.parser.TrustListXml
 import id.walt.trust.parser.lote.LoteJsonParser
@@ -352,13 +353,61 @@ class DefaultTrustRegistryService(
         val config = configuredSources[sourceId]
             ?: return RefreshResult(sourceId, success = false, error = "Source not configured: $sourceId")
 
-        val fetchResult = SourceFetcher.fetch(config.url)
-        if (!fetchResult.success || fetchResult.content == null) {
-            return RefreshResult(sourceId, success = false, error = fetchResult.error ?: "Fetch failed")
-        }
-
-        return loadSourceFromContent(sourceId, fetchResult.content, config.url, config.options)
+        return refreshSourceFromUrl(sourceId, config.url, config.options)
     }
+
+    /**
+     * Fetches [url] and loads it as the next version of the stored source [sourceId].
+     *
+     * Unlike [loadSourceFromUrl], which replaces the source with whatever it is given, a refresh never goes back in
+     * time: a list older than the stored one is refused with [SourceLoadErrorCode.SOURCE_NOT_NEWER], and the stored
+     * list stays. A list is older when its sequence number is lower or, if either list has no numeric sequence
+     * number, when it was issued earlier. The comparison is made against the source stored at the moment of the
+     * write, in the same [TrustStore.replaceSourceDataIf], so a concurrent refresh cannot slip in between.
+     *
+     * With [skipUnchanged], content identical to what the stored source was loaded from, from the same URL and
+     * admitted under the same acceptance policy, trusted signer certificates and [LOADER_VERSION], is not stored again,
+     * and the result is [RefreshResult.unchanged]. It is still parsed and admitted at the current time, as any load
+     * is: admission depends on the time, through the validity of the signer's certificates, so a list whose signer
+     * expired since it was stored fails as a load would, and the stored list stays. Any difference, or a source
+     * stored before these were recorded, is stored again.
+     *
+     * A caller that read the stored source to decide on the refresh passes it as [replacing]: the refresh then stores
+     * nothing, with [SourceLoadErrorCode.SOURCE_CHANGED], when the stored source is no longer that one, for example
+     * because it was loaded again from another URL or with other trusted signers, or another refresh stored a list.
+     *
+     * The URL and [options] are registered for [refreshSource] only once a list was admitted, as stored or unchanged.
+     */
+    suspend fun refreshSourceFromUrl(
+        sourceId: String,
+        url: String,
+        options: SourceLoadOptions,
+        skipUnchanged: Boolean = false,
+        replacing: TrustSource? = null
+    ): RefreshResult {
+        log.info { "Refreshing trust source $sourceId from ${SourceUrlRedaction.describe(url)}" }
+        val fetchResult = SourceFetcher.fetch(url)
+        if (!fetchResult.success || fetchResult.content == null) {
+            return RefreshResult(
+                sourceId = sourceId,
+                success = false,
+                error = fetchResult.error ?: "Failed to fetch from ${SourceUrlRedaction.describe(url)}",
+                errorCode = SourceLoadErrorCode.FETCH_FAILED
+            )
+        }
+        return refreshSourceFromFetchedContent(sourceId, fetchResult.content, url, options, skipUnchanged, replacing)
+    }
+
+    internal suspend fun refreshSourceFromFetchedContent(
+        sourceId: String,
+        content: String,
+        url: String,
+        options: SourceLoadOptions,
+        skipUnchanged: Boolean,
+        replacing: TrustSource? = null
+    ): RefreshResult = loadSourceFromContentInternal(
+        sourceId, content, options, refreshUrl = url, refresh = RefreshCondition(replacing, skipUnchanged)
+    )
 
     override suspend fun loadSourceFromContent(
         sourceId: String,
@@ -372,17 +421,18 @@ class DefaultTrustRegistryService(
         url: String,
         options: SourceLoadOptions
     ): RefreshResult {
-        log.info { "Loading trust source from URL: $url" }
+        log.info { "Loading trust source $sourceId from ${SourceUrlRedaction.describe(url)}" }
         val fetchResult = SourceFetcher.fetch(url)
         if (!fetchResult.success || fetchResult.content == null) {
             return RefreshResult(
                 sourceId = sourceId,
                 success = false,
-                error = fetchResult.error ?: "Failed to fetch from $url",
+                error = fetchResult.error ?: "Failed to fetch from ${SourceUrlRedaction.describe(url)}",
                 errorCode = SourceLoadErrorCode.FETCH_FAILED
             )
         }
 
+        // Registered only once admitted and stored: a rejected load must not change what refreshSource fetches.
         return loadSourceFromContentInternal(sourceId, fetchResult.content, options, refreshUrl = url)
     }
 
@@ -421,7 +471,8 @@ class DefaultTrustRegistryService(
         content: String,
         options: SourceLoadOptions,
         refreshUrl: String? = null,
-        sourceUrl: String? = refreshUrl
+        sourceUrl: String? = refreshUrl,
+        refresh: RefreshCondition? = null
     ): RefreshResult {
         val document = content.removePrefix("\uFEFF")
         val signedEnvelope = CompactJwsValidator.isCompactJws(document)
@@ -493,7 +544,8 @@ class DefaultTrustRegistryService(
             )
         }
 
-        return try {
+        // Only parsing and admission are a failure of the list. A store failure propagates as itself.
+        val (parsed, finalAssurance) = try {
             val sourceContent = envelope.content
             val format = SourceFetcher.detectFormat(null, sourceContent)
             val xml = if (!signedEnvelope && format == SourceFormat.XML) TrustListXml(sourceContent) else null
@@ -579,43 +631,10 @@ class DefaultTrustRegistryService(
                 )
             }
 
-            val freshness = evaluateFreshness(parsed.source, now())
-            val sourceWithFreshness = parsed.source.copy(
-                assurance = finalAssurance,
-                freshnessState = freshness
-            )
-
-            // Store everything atomically to prevent partial state on failure. The subject key comes from the
-            // certificate itself, replacing whatever a parser or the list put there.
-            store.replaceSourceData(
-                source = sourceWithFreshness,
-                entities = parsed.entities,
-                services = parsed.services,
-                identities = parsed.identities.map { identity ->
-                    identity.copy(
-                        canonicalSubjectSha256Hex = identity.certificateDerBase64?.let(CanonicalSubjectHash::ofCertificate)
-                    )
-                }
-            )
-
-            if (refreshUrl != null) {
-                registerSource(sourceId, refreshUrl, parsed.source.sourceFamily, options)
-            }
-
-            log.info { "Loaded source $sourceId: ${parsed.entities.size} entities, ${parsed.services.size} services, ${parsed.identities.size} identities" }
-
-            RefreshResult(
-                sourceId = sourceId,
-                success = true,
-                entitiesLoaded = parsed.entities.size,
-                servicesLoaded = parsed.services.size,
-                identitiesLoaded = parsed.identities.size,
-                pointersLoaded = parsed.source.metadata["pointerCount"]?.toIntOrNull() ?: 0,
-                assurance = finalAssurance
-            )
+            parsed to finalAssurance
         } catch (e: Exception) {
             log.error(e) { "Failed to parse source: $sourceId" }
-            RefreshResult(
+            return RefreshResult(
                 sourceId = sourceId,
                 success = false,
                 error = e.message ?: "Parse error",
@@ -626,6 +645,94 @@ class DefaultTrustRegistryService(
                     details = e.message
                 )
             )
+        }
+
+        val contentHash = contentSha256(content)
+        val admissionHash = admissionSha256(options)
+
+        // Admitted just now, so only the write is saved: the same bytes from the same URL, admitted under the same
+        // options and loader version, would store what is stored.
+        if (refresh != null && refresh.skipUnchanged && refreshUrl != null) {
+            val stored = store.getSource(sourceId)
+            if (stored != null && stored.sourceUrl == refreshUrl &&
+                stored.metadata[CONTENT_SHA256_METADATA_KEY] == contentHash &&
+                stored.metadata[ADMISSION_SHA256_METADATA_KEY] == admissionHash
+            ) {
+                if (refresh.replacing != null && !isSameRevision(stored, refresh.replacing)) {
+                    return sourceChanged(sourceId, finalAssurance)
+                }
+                log.info { "Trust source $sourceId is unchanged at ${SourceUrlRedaction.describe(refreshUrl)}" }
+                registerSource(sourceId, refreshUrl, stored.sourceFamily, options)
+                return RefreshResult(sourceId = sourceId, success = true, assurance = stored.assurance, unchanged = true)
+            }
+        }
+
+        val freshness = evaluateFreshness(parsed.source, now())
+        val sourceWithFreshness = parsed.source.copy(
+            assurance = finalAssurance,
+            freshnessState = freshness,
+            metadata = parsed.source.metadata +
+                (CONTENT_SHA256_METADATA_KEY to contentHash) +
+                (ADMISSION_SHA256_METADATA_KEY to admissionHash)
+        )
+        // The subject key comes from the certificate itself, replacing whatever a parser or the list put there.
+        val identities = parsed.identities.map { identity ->
+            identity.copy(canonicalSubjectSha256Hex = identity.certificateDerBase64?.let(CanonicalSubjectHash::ofCertificate))
+        }
+
+        // Store everything atomically to prevent partial state on failure. A refresh also decides against the
+        // source stored at that moment, in the same write.
+        if (refresh == null) {
+            store.replaceSourceData(sourceWithFreshness, parsed.entities, parsed.services, identities)
+        } else {
+            var refusal: RefreshResult? = null
+            val written = store.replaceSourceDataIf(sourceWithFreshness, parsed.entities, parsed.services, identities) { stored ->
+                refusal = refresh.refusal(sourceWithFreshness, stored, finalAssurance)
+                refusal == null
+            }
+            if (!written) {
+                val result = refusal ?: sourceChanged(sourceId, finalAssurance)
+                log.warn { "Trust source $sourceId was not refreshed: ${result.error}" }
+                return result
+            }
+        }
+
+        if (refreshUrl != null) {
+            registerSource(sourceId, refreshUrl, parsed.source.sourceFamily, options)
+        }
+
+        log.info { "Loaded source $sourceId: ${parsed.entities.size} entities, ${parsed.services.size} services, ${parsed.identities.size} identities" }
+
+        return RefreshResult(
+            sourceId = sourceId,
+            success = true,
+            entitiesLoaded = parsed.entities.size,
+            servicesLoaded = parsed.services.size,
+            identitiesLoaded = parsed.identities.size,
+            pointersLoaded = parsed.source.metadata["pointerCount"]?.toIntOrNull() ?: 0,
+            assurance = finalAssurance
+        )
+    }
+
+    /**
+     * What a refresh requires of the source stored when it writes, and whether it may leave an unchanged list as
+     * stored.
+     */
+    private data class RefreshCondition(val replacing: TrustSource?, val skipUnchanged: Boolean = false) {
+        /** Why [candidate] must not replace [stored], or null when it may. */
+        fun refusal(candidate: TrustSource, stored: TrustSource?, assurance: SourceAssurance): RefreshResult? = when {
+            replacing != null && (stored == null || !isSameRevision(stored, replacing)) ->
+                sourceChanged(candidate.sourceId, assurance)
+            stored != null && isOlder(candidate, stored) -> RefreshResult(
+                sourceId = candidate.sourceId,
+                success = false,
+                error = "The fetched list (sequence ${candidate.sequenceNumber}, issued " +
+                    "${candidate.issueDate}) is older than the stored one (sequence " +
+                    "${stored.sequenceNumber}, issued ${stored.issueDate}); the stored list was kept",
+                errorCode = SourceLoadErrorCode.SOURCE_NOT_NEWER,
+                assurance = assurance
+            )
+            else -> null
         }
     }
 
@@ -886,7 +993,71 @@ class DefaultTrustRegistryService(
         }
     }
 
+    private fun contentSha256(content: String): String = HashUtils.sha256Hex(content.encodeToByteArray())
+
+    /**
+     * SHA-256 (hex) of what admitted a list and shaped what was stored, besides its content: the [LOADER_VERSION], the
+     * acceptance policy and the trusted signer certificates, each by its SHA-256 and in sorted order, so that listing
+     * them differently is not a change.
+     */
+    private fun admissionSha256(options: SourceLoadOptions): String {
+        val signers = options.trustedSignerCertificates
+            .map { computeCertificateSha256(it) ?: contentSha256(it.trim()) }
+            .sorted()
+        return contentSha256(
+            "loader=$LOADER_VERSION;policy=${options.acceptancePolicy.name};signers=${signers.joinToString(",")}"
+        )
+    }
+
     companion object {
+        /** [TrustSource.metadata] key for the SHA-256 (hex) of the content the source was loaded from. */
+        const val CONTENT_SHA256_METADATA_KEY = "contentSha256"
+
+        /**
+         * [TrustSource.metadata] key for the SHA-256 (hex) of the acceptance policy and trusted signer certificates
+         * the source was admitted under. An unchanged refresh reuses a load only when this matches too.
+         */
+        const val ADMISSION_SHA256_METADATA_KEY = "admissionSha256"
+
+        /**
+         * Raise it whenever parsing or admission changes what a load stores, for example a parser fix or a stricter
+         * check: [ADMISSION_SHA256_METADATA_KEY] includes it, so every stored list is stored again at its next
+         * refresh, even when its content did not change.
+         */
+        const val LOADER_VERSION = 1
+
+        /**
+         * Whether [stored] is still the load [expected] was read from: the same URL, content, admission settings and
+         * list version. A load from another URL, with other trusted signers or of another list differs.
+         */
+        internal fun isSameRevision(stored: TrustSource, expected: TrustSource): Boolean =
+            stored.sourceUrl == expected.sourceUrl &&
+                stored.metadata[CONTENT_SHA256_METADATA_KEY] == expected.metadata[CONTENT_SHA256_METADATA_KEY] &&
+                stored.metadata[ADMISSION_SHA256_METADATA_KEY] == expected.metadata[ADMISSION_SHA256_METADATA_KEY] &&
+                stored.sequenceNumber == expected.sequenceNumber &&
+                stored.issueDate == expected.issueDate
+
+        private fun sourceChanged(sourceId: String, assurance: SourceAssurance? = null) = RefreshResult(
+            sourceId = sourceId,
+            success = false,
+            error = "The stored source changed while this refresh ran; nothing was stored",
+            errorCode = SourceLoadErrorCode.SOURCE_CHANGED,
+            assurance = assurance
+        )
+
+        /**
+         * Whether [candidate] is an older issue of the list than [stored]: a lower sequence number when both have a
+         * numeric one, otherwise an earlier issue date when both have one. Lists that cannot be ordered are not older.
+         */
+        internal fun isOlder(candidate: TrustSource, stored: TrustSource): Boolean {
+            val candidateSequence = candidate.sequenceNumber?.trim()?.toBigIntegerOrNull()
+            val storedSequence = stored.sequenceNumber?.trim()?.toBigIntegerOrNull()
+            if (candidateSequence != null && storedSequence != null) return candidateSequence < storedSequence
+            val candidateIssued = candidate.issueDate ?: return false
+            val storedIssued = stored.issueDate ?: return false
+            return candidateIssued < storedIssued
+        }
+
         private val WHITESPACE = "\\s".toRegex()
 
         private val TRUSTED_STATUSES = setOf(
