@@ -49,6 +49,9 @@ import id.walt.verifier2.InMemoryVerificationSessionRepository
 import id.walt.verifier2.OSSVerifier2ServiceConfig
 import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.Verifier2Service
+import id.walt.verifier.openid.models.authorization.VerifierInfoItem
+import id.walt.verifier.openid.models.credentials.AttestationFormat
+import id.walt.verifier2.handlers.sessioncreation.registrationToken
 import id.walt.verifier2.data.ExternalReaderDeviceResponse
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.SessionEvent
@@ -625,6 +628,39 @@ class ExternalReaderVerificationTest {
         }
         assertEquals(HttpStatusCode.OK, accepted.status)
         assertEquals(1, repository.size)
+    }
+
+    @Test
+    fun `registration pre-check rejects an external response before storing a session`() = testApplication {
+        startup()
+        val repository = InMemoryVerificationSessionRepository()
+        routes(repository)
+        val http = createClient { install(ClientContentNegotiation) { json() } }
+        val requested = CredentialQuery("mdl", CredentialFormat.MSO_MDOC,
+            meta = MsoMdocMeta("org.iso.18013.5.1.mDL"),
+            claims = listOf(ClaimsQuery(pathStrings = listOf("org.iso.18013.5.1", "family_name"))))
+        val submission = fixture()
+        for (claim in listOf("age_over_18", "family_name")) {
+            val permission = requested.copy(claims = listOf(ClaimsQuery(pathStrings = listOf("org.iso.18013.5.1", claim))))
+            val token = registrationToken(permission)
+            val response = http.post(ENDPOINT) {
+                contentType(ContentType.Application.Json)
+                setBody(submission.copy(core = GeneralFlowConfig(dcqlQuery = DcqlQuery(listOf(requested)),
+                    verifierInfo = listOf(VerifierInfoItem(AttestationFormat.REGISTRATION_CERT, token)))))
+            }
+            if (claim == "age_over_18") {
+                assertEquals(HttpStatusCode.BadRequest, response.status)
+                val error = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+                assertEquals("RegistrationPreflightException", error.getValue("id").jsonPrimitive.content)
+                assertEquals("400", error.getValue("code").jsonPrimitive.content)
+                assertEquals(0, repository.size)
+            } else {
+                assertEquals(HttpStatusCode.OK, response.status)
+                val session = response.body<Verification2Session>()
+                assertEquals(VerificationSessionStatus.SUCCESSFUL, session.status)
+                assertEquals(1, repository.size)
+            }
+        }
     }
 
     @Test
