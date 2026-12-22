@@ -162,7 +162,7 @@ class TimestampValidator(
         val token = runCatching { TimeStampToken(bytes) }.getOrElse {
             return TimestampValidationResult(evidence.type, Indication.FAILED, SubIndication.FORMAT_FAILURE, null, null, listOf("invalid time-stamp token: ${it.message}"))
         }
-        token.certificates.forEach(chainValidator.resolver.pool::add)
+        chainValidator.resolver.pool.addAll(token.cms)
         val v = try {
             token.verify(data = evidence.coveredData, additionalCertificates = chainValidator.resolver.pool.certificates)
         } catch (e: RuntimeException) {
