@@ -247,9 +247,14 @@ class SessionUsageHttpTest {
             .body<VerificationSessionCreationResponse>().sessionId
         val request = http.get("/verification-session/$id/request").body<AuthorizationRequest>()
         val body = listOf("vp_token" to """{"credential":["not-a-credential"]}""", "state" to requireNotNull(request.state)).formUrlEncode()
-        assertEquals(HttpStatusCode.BadRequest, http.post("/verification-session/$id/response") {
-            contentType(ContentType.Application.FormUrlEncoded); setBody(body)
-        }.status)
+        val (response, logs) = VerifierLogCapture.record {
+            http.post("/verification-session/$id/response") {
+                contentType(ContentType.Application.FormUrlEncoded); setBody(body)
+            }
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        logs.assertOmits("not-a-credential")
+        assertTrue(logs.any { it.level == Level.WARN && "could not parse presentation" in it.message && "exception=" in it.message })
         assertEquals(Verification2Session.VerificationSessionStatus.FAILED, stored(id).status)
         assertEquals(HttpStatusCode.Conflict, http.post("/verification-session/$id/response") {
             contentType(ContentType.Application.FormUrlEncoded); setBody(body)

@@ -1,9 +1,24 @@
 package id.walt.verifier2
 
+import id.walt.commons.testing.E2ETest
 import io.klogging.events.LogEvent
 import io.klogging.sending.EventSender
+import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.client.plugins.logging.Logging
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.assertFalse
+
+// The E2E client logs full requests and responses by default, independently of the service.
+internal fun E2ETest.verifierTestClient() = testHttpClient {
+    install(Logging) { level = LogLevel.NONE }
+}
+
+// E2ETest prints each successful return value, including the full session in the final summary.
+internal suspend fun <T> E2ETest.testWithPrivateResult(name: String, block: suspend () -> T): T {
+    val result = runCatching { block() }
+    addTestResult(name, result.map { Unit })
+    return result.getOrThrow()
+}
 
 internal object VerifierLogCapture : EventSender {
     @Volatile

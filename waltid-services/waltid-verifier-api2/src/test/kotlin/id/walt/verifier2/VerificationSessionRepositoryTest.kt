@@ -12,6 +12,7 @@ import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.VerificationSessionUsage
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.Verification2Session
+import io.klogging.Level
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -551,10 +552,14 @@ class VerificationSessionRepositoryTest {
                 }
             }
         }
-        val response = client.post("/response") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            setBody("error=access_denied")
+        val (response, logs) = VerifierLogCapture.record {
+            client.post("/response") {
+                contentType(ContentType.Application.FormUrlEncoded)
+                setBody("error=access_denied")
+            }
         }
+        logs.assertOmits("PRIVATE database failure")
+        assertTrue(logs.any { it.level == Level.WARN && "errorId=$errorId" in it.message })
         assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
         assertEquals(
             Json.parseToJsonElement("""{"error":"temporarily_unavailable","error_description":"Verification temporarily unavailable"}"""),

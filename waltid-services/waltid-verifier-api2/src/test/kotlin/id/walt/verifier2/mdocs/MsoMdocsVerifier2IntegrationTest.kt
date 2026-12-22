@@ -23,7 +23,9 @@ import id.walt.verifier2.data.*
 import id.walt.verifier2.events.Verifier2WebhookRecorder
 import id.walt.verifier2.useBoundVerifierAddress
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
+import id.walt.verifier2.testWithPrivateResult
 import id.walt.verifier2.verifierModule
+import id.walt.verifier2.verifierTestClient
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import io.ktor.client.call.*
 import io.ktor.client.request.*
@@ -217,15 +219,14 @@ class MsoMdocsVerifier2IntegrationTest {
             module = Application::verifierModule
         ) {
             useBoundVerifierAddress()
-            val http = testHttpClient()
+            val http = verifierTestClient()
 
             // Create the verification session
-            val verificationSessionResponse = testAndReturn("Create verification session") {
+            val verificationSessionResponse = testWithPrivateResult("Create verification session") {
                 http.post("/verification-session/create") {
                     setBody(verificationSessionSetup(webhook.notifications()))
                 }.body<VerificationSessionCreationResponse>()
             }
-            println("Verification Session Response: $verificationSessionResponse")
 
             // Check verification session
             test("Check Verification Session Response") {
@@ -237,7 +238,7 @@ class MsoMdocsVerifier2IntegrationTest {
             val sessionId = verificationSessionResponse.sessionId
 
             // View created session
-            val info1 = testAndReturn("View created session") {
+            val info1 = testWithPrivateResult("View created session") {
                 http.get("/verification-session/$sessionId/info")
                     .body<Verification2Session>()
             }
@@ -269,7 +270,7 @@ class MsoMdocsVerifier2IntegrationTest {
                 )
             }
 
-            val presentationResult = testAndReturn("Present with wallet") {
+            val presentationResult = testWithPrivateResult("Present with wallet") {
                 WalletPresentFunctionality2.walletPresentHandling(
                     holderKey = holderKey,
                     holderDid = null, // No DID required for mso_mdoc
@@ -282,8 +283,6 @@ class MsoMdocsVerifier2IntegrationTest {
                 )
             }
 
-            println("Presentation result: $presentationResult")
-
             // Check presentation result by wallet
             test("Verify presentation result") {
                 assertTrue { presentationResult.isSuccess }
@@ -294,7 +293,7 @@ class MsoMdocsVerifier2IntegrationTest {
             }
 
             // View session that was presented to
-            val info2 = testAndReturn("View presented session") {
+            val info2 = testWithPrivateResult("View presented session") {
                 http.get("/verification-session/$sessionId/info")
                     .body<Verification2Session>()
             }
