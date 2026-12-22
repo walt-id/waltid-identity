@@ -27,13 +27,13 @@ requests:
 
 The pull request template contains a Definition of Done checklist. A pull request is ready to merge when:
 
-- new or changed behaviour has tests at the right levels (unit, integration, conformance, UI end-to-end, mobile device or performance), or the pull request explains why not;
+- new or changed behaviour has tests at the planned levels. For ticketed work, record any revised plan and rationale on the ticket. For unticketed work, explain coverage changes in the PR’s Tests section.
 - CI passes on the latest commit, or each failing job is explained;
 - every new `@Disabled` or `@Ignore` names the issue that tracks re-enabling it;
-- any breaking change to the HTTP API, a protocol, or a published library API is described under **Breaking** and labelled `breaking-change`;
+- any breaking change to the HTTP API, a protocol, or a published library API or ABI is described under **Breaking** and labelled `breaking-change`;
 - documentation is updated where behaviour changes.
 
-Changes that need manual QA by the walt.id team get a QA report on their ticket before they are closed.
+Before moving a `qa-needed` ticket to Done, attach a QA report with a **Pass** or **Pass with issues** verdict. A **Fail** requires a fix and re-test.
 
 ## Any contributions you make will be under the Apache 2 License
 
