@@ -8,6 +8,7 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.status.CredentialStatusLimits
 import id.walt.credentials.status.MsoStatusTestIssuer
 import id.walt.credentials.status.StatusListTestServer
+import id.walt.credentials.status.StatusTestIssuer
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.policies.status.model.IETFEntry
@@ -131,19 +132,50 @@ class StatusPolicyTest {
     }
 
     @Test
+    fun `repeated rules pair by declaration order and require one rule per match`() = runTest {
+        val clear = holder("unrevoked").getValue("credentialStatus")
+        val custom = holder("custom-valid").getValue("credentialStatus")
+        val policy = StatusPolicy(W3CStatusPolicyListArguments(listOf(revocation, revocation.copy(values = listOf(3u)))))
+        policy.verify(credential(JsonArray(listOf(clear, custom)))).getOrThrow()
+        val reversed = policy.verify(credential(JsonArray(listOf(custom, clear))))
+        assertTrue(reversed.exceptionOrNull()?.message.orEmpty().contains("Status validation failed"))
+        val extra = policy.verify(credential(JsonArray(listOf(clear, custom, clear))))
+        assertTrue(extra.exceptionOrNull()?.message.orEmpty().contains("one per credentialStatus entry"))
+    }
+
+    @Test
+    fun `explicit policies preflight the signed array before any lookup`() = runTest {
+        StatusListTestServer("application/vc+jwt").use { endpoint ->
+            val issuer = StatusTestIssuer.create(endpoint.uri)
+            endpoint.body = issuer.w3cList().encodeToByteArray()
+            val policy = Json.decodeFromString<VCPolicyList>("""["revoked-status-list"]""").policies.single()
+            val single = issuer.w3cCredential()
+            val both = StatusPolicy(W3CStatusPolicyListArguments(listOf(revocation, suspension)))
+            assertTrue(both.verify(single).isFailure)
+            assertTrue(policy.verify(issuer.w3cCredential(extraEntries = listOf(JsonNull))).isFailure)
+            val limit = CredentialStatusLimits().maxReferencesPerCredential
+            val others = List(limit) { holder("refresh").getValue("credentialStatus") }
+            val tooMany = policy.verify(issuer.w3cCredential(extraEntries = others))
+            assertEquals("Too many status references in one credential", tooMany.exceptionOrNull()?.message)
+            assertEquals(0, endpoint.requests.get())
+
+            policy.verify(single).getOrThrow()
+            policy.verify(issuer.w3cCredential(extraEntries = others.dropLast(1))).getOrThrow()
+            assertEquals(2, endpoint.requests.get())
+        }
+    }
+
+    @Test
     fun `present invalid references fail while an absent claim remains unavailable`() = runTest {
         val clear = holder("unrevoked").getValue("credentialStatus")
-        val limit = CredentialStatusLimits().maxReferencesPerCredential
         val policy = RevocationPolicy()
         assertEquals(JsonPrimitive(false), policy.verify(credential(null)).getOrThrow().jsonObject["policy_available"])
-        for (invalid in listOf(JsonNull, JsonArray(emptyList()), JsonArray(listOf(clear, JsonNull)))) {
+        for (invalid in listOf(JsonNull, JsonArray(emptyList()))) {
             assertTrue(policy.verify(credential(invalid)).isFailure)
         }
         val unsupported = JsonObject(clear.jsonObject + ("type" to JsonPrimitive("UnknownEntry")))
         val failure = policy.verify(credential(JsonArray(listOf(clear, unsupported))))
         assertTrue(failure.exceptionOrNull()?.message.orEmpty().contains("Unsupported credential status type"))
-        val tooMany = policy.verify(credential(JsonArray(List(limit + 1) { clear })))
-        assertEquals("Too many status references in one credential", tooMany.exceptionOrNull()?.message)
     }
 
     @Test
