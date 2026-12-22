@@ -16,10 +16,11 @@ class CloudflareTunnelReadinessTest(unittest.TestCase):
             counter.write_text("0")
             commands = r'''
 curl() {
-  local count=$(<"$COUNTER")
+  local count
+  count=$(<"$COUNTER")
   printf '%s' "$((count + 1))" > "$COUNTER"
   local values=($STATUSES)
-  printf '%s' "${values[count]:-${values[-1]}}"
+  printf '%s' "${values[count]}"
 }
 sleep() { :; }
 wait_routed https://tunnel.example 12 $$
@@ -32,7 +33,7 @@ wait_routed https://tunnel.example 12 $$
     def test_gateway_errors_do_not_report_a_ready_tunnel(self):
         for status in ("000", "500", "503", "504", "521", "522", "525", "530"):
             with self.subTest(status=status):
-                self.assertEqual((1, 12), self.probe([status]))
+                self.assertEqual((1, 12), self.probe([status] * 12))
 
     def test_waits_until_traffic_reaches_the_tunnel(self):
         for status in ("200", "302", "404", "502"):

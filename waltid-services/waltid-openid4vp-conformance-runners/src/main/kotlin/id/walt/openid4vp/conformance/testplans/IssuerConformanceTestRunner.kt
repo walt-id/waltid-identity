@@ -10,10 +10,9 @@ import id.walt.openid4vp.conformance.testplans.runner.IssuerTestPlanRunner
 import id.walt.openid4vp.conformance.utils.JsonUtils.lenientJson
 import io.ktor.client.*
 import io.ktor.client.plugins.contentnegotiation.*
-import io.ktor.client.request.*
 import io.ktor.client.statement.*
-import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -78,7 +77,7 @@ class IssuerConformanceTestRunner(
                 assertNotNull(conformanceVersion)
                 println("✅ Conformance server version $conformanceVersion available!")
 
-                val metadata = fetchIssuerMetadata(metadataHttp)
+                val metadata = metadataHttp.fetchIssuerMetadata(credentialIssuerUrl)
                 runMatrix(metadata, conformance)
             } finally {
                 metadataHttp.close()
@@ -212,25 +211,6 @@ class IssuerConformanceTestRunner(
         }
     }
 
-    private suspend fun fetchIssuerMetadata(http: HttpClient): JsonObject {
-        val metadataUrl = buildIssuerMetadataUrl(credentialIssuerUrl)
-        val response = http.getConformanceState(metadataUrl, "Read issuer metadata")
-        val responseBody = response.bodyAsText()
-
-        val metadata = runCatching {
-            Json.parseToJsonElement(responseBody) as? JsonObject
-                ?: error("Metadata response is not a JSON object")
-        }.getOrElse {
-            error(
-                "Issuer metadata endpoint returned ${response.status} for $metadataUrl, but the body was not a JSON object. " +
-                        "Content-Type: ${response.headers[HttpHeaders.ContentType] ?: "<none>"}. " +
-                        "Body: ${responseBody.take(1_000)}"
-            )
-        }
-        println("✅ Issuer metadata endpoint responding: $metadataUrl")
-        return metadata
-    }
-
     private data class ResolvedCredentialConfigurationIds(
         val sdJwt: String?,
         val mdoc: String?,
@@ -268,12 +248,6 @@ class IssuerConformanceTestRunner(
         else -> null
     }?.let { id -> if (variant.credentialProofType == "attestation") "$id.attestation" else id }
 
-    private fun buildIssuerMetadataUrl(issuerUrl: String): String {
-        val issuerUri = URI.create(issuerUrl)
-        val issuerPath = issuerUri.path.trimStart('/')
-        return "${issuerUri.scheme}://${issuerUri.authority}/.well-known/openid-credential-issuer/$issuerPath"
-    }
-
     /**
      * Extract the base URL (scheme + authority) from the credential issuer URL.
      * Example: "https://example.com/openid4vci" -> "https://example.com"
@@ -283,6 +257,18 @@ class IssuerConformanceTestRunner(
         return "${uri.scheme}://${uri.authority}"
     }
 
+}
+
+internal suspend fun HttpClient.fetchIssuerMetadata(issuerUrl: String): JsonObject {
+    val issuer = URI.create(issuerUrl)
+    val metadataUrl = "${issuer.scheme}://${issuer.rawAuthority}/.well-known/openid-credential-issuer${issuer.rawPath}"
+    val body = getConformanceState(metadataUrl, "Read issuer metadata").bodyAsText()
+    val metadata = try {
+        Json.parseToJsonElement(body) as? JsonObject
+    } catch (_: SerializationException) {
+        null
+    }
+    return metadata ?: error("Issuer metadata response was not a JSON object")
 }
 
 internal fun issuerResultsToTestPlanResults(results: List<IssuerVariantRunResult>): List<TestPlanResult> =
