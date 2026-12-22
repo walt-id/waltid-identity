@@ -629,6 +629,9 @@ object WalletIssuanceHandler {
             resolvedIssuerMetadata = resolved.resolvedIssuerMetadata,
             offeredCredentials = resolved.offeredCredentials,
             transactionCode = resolved.preAuthorizedGrant?.txCode,
+            authorizationServerIssuer = resolved.authorizationServerMetadata.issuer.takeIf { request.includeAuthorizationServerIssuer },
+            authorizationResponseIssParameterSupported = request.includeAuthorizationServerIssuer &&
+                resolved.authorizationServerMetadata.authorizationResponseIssParameterSupported == true,
         )
     }
 
@@ -1342,12 +1345,14 @@ object WalletIssuanceHandler {
             wallet = wallet,
             request = GenerateBatchAuthorizationUrlRequest(offerUrl = request.offerUrl, offerJson = request.offerJson,
                 clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce,
-                useDpop = request.useDpop, rawRedirectUri = request.rawRedirectUri),
+                useDpop = request.useDpop, rawRedirectUri = request.rawRedirectUri,
+                includeAuthorizationServerIssuer = request.includeAuthorizationServerIssuer),
             attestationAssembler = attestationAssembler, httpClient = httpClient,
             selection = if (request.useScope) AuthorizationSelection.SCOPE else AuthorizationSelection.DETAILS,
         )
         return GenerateAuthorizationUrlResult(result.authorizationUrl, result.state, result.codeVerifier,
-            result.credentialConfigurationIds.single(), result.credentialIssuerBaseUrl, result.nonceEndpoint)
+            result.credentialConfigurationIds.single(), result.credentialIssuerBaseUrl, result.nonceEndpoint,
+            result.authorizationServerIssuer, result.authorizationResponseIssParameterSupported)
     }
 
     private suspend fun buildAuthorizationUrl(
@@ -1446,7 +1451,11 @@ object WalletIssuanceHandler {
                 scope, sender, asResolution.headers[CLIENT_ATTESTATION_CHALLENGE], asResolution.headers[DPOP_NONCE_HEADER],
             ))
         }
-        return result
+        if (!request.includeAuthorizationServerIssuer) return result
+        return result.copy(
+            authorizationServerIssuer = asMetadata.issuer,
+            authorizationResponseIssParameterSupported = asMetadata.authorizationResponseIssParameterSupported == true,
+        )
     }
 
     /**
