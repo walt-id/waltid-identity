@@ -5,6 +5,7 @@ import id.walt.dcql.models.DcqlQuery
 import id.walt.errors.ClientRequestException
 import id.walt.registration.RegistrationCertificate
 import id.walt.verifier.openid.models.credentials.AttestationFormat
+import id.walt.verifier2.data.DcApiAnnexCFlowSetup
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.data.buildRequestedElementsDcqlQuery
 import kotlinx.coroutines.CancellationException
@@ -40,7 +41,11 @@ suspend fun VerificationSessionSetup.requireRegisteredRequest() {
         try {
             val credentials = query.credentials.filter { it.id in ids }.mapIndexed { index, credential ->
                 // Annex C requestedElements uses document types as internal IDs, not OpenID4VP query IDs.
-                if (core.dcqlQuery == null) credential.copy(id = "registration_$index") else credential
+                val generated = if (this is DcApiAnnexCFlowSetup) {
+                    // Our Annex C DeviceRequest builder marks every requested element as not retained.
+                    credential.copy(claims = credential.claims?.map { it.copy(intentToRetain = false) })
+                } else credential
+                if (core.dcqlQuery == null) generated.copy(id = "registration_$index") else generated
             }
             certificate.requireAuthorizedRequest(DcqlQuery(credentials))
         } catch (failure: IllegalArgumentException) {
