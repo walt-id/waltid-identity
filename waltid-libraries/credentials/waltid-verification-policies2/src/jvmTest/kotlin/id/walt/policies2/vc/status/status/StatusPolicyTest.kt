@@ -182,12 +182,15 @@ class StatusPolicyTest {
     }
 
     @ParameterizedTest
-    @CsvSource("0, 1, true", "1, 0, false")
-    fun `custom purposes keep their own values in either entry order`(
-        upperIndex: String, lowerIndex: String, valid: Boolean,
+    @CsvSource(
+        "https://issuer.example/Code, https://issuer.example/code, 0, 1, true",
+        "https://issuer.example/Code, https://issuer.example/code, 1, 0, false",
+        "Message, message, 0, 1, true",
+        "Message, message, 1, 0, false",
+    )
+    fun `case-sensitive purposes keep their own values in either entry order`(
+        upper: String, lower: String, upperIndex: String, lowerIndex: String, valid: Boolean,
     ) = runTest {
-        val upper = "https://issuer.example/Code"
-        val lower = "https://issuer.example/code"
         val rules = listOf(revocation.copy(purpose = upper, value = 1u), revocation.copy(purpose = lower))
         val policy = StatusPolicy(W3CStatusPolicyListArguments(rules))
         StatusListTestServer("application/vc+jwt").use { endpoint ->
@@ -212,10 +215,29 @@ class StatusPolicyTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource("Revocation, revocation", "Suspension, suspension")
+    fun `published configuration aliases match lowercase issuer purposes`(alias: String, purpose: String) = runTest {
+        StatusListTestServer("application/vc+jwt").use { endpoint ->
+            val issuer = StatusTestIssuer.create(endpoint.uri)
+            endpoint.body = issuer.w3cList(purpose = purpose).encodeToByteArray()
+            StatusPolicy(revocation.copy(purpose = alias)).verify(issuer.w3cCredential(purpose = purpose)).getOrThrow()
+        }
+    }
+
     @Test
-    fun `a single custom rule requires the exact purpose while built-in names accept published spelling`() = runTest {
-        val clear = holder("unrevoked").getValue("credentialStatus")
-        StatusPolicy(revocation.copy(purpose = "Revocation")).verify(credential(clear)).getOrThrow()
+    fun `revocation shortcut requires the exact issuer purpose`() = runTest {
+        StatusListTestServer("application/vc+jwt").use { endpoint ->
+            val issuer = StatusTestIssuer.create(endpoint.uri)
+            endpoint.body = issuer.w3cList(purpose = "Revocation").encodeToByteArray()
+            val result = RevocationPolicy().verify(issuer.w3cCredential(purpose = "Revocation"))
+            assertEquals("No credentialStatus entry for purpose revocation", result.exceptionOrNull()?.message)
+            assertEquals(0, endpoint.requests.get())
+        }
+    }
+
+    @Test
+    fun `a single custom rule requires the exact purpose`() = runTest {
         StatusListTestServer("application/vc+jwt").use { endpoint ->
             val issuer = StatusTestIssuer.create(endpoint.uri)
             val lower = "https://issuer.example/code"

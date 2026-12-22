@@ -197,12 +197,15 @@ object StatusPolicyImplementation {
         return JsonObject(this - "statusReference")
     }
 
-    // Published configurations use names like "Revocation". Custom identifiers must match exactly.
-    private fun purposeKey(purpose: String): String =
-        purpose.lowercase().takeIf { it in bitstringPurposes } ?: purpose
+    // Only the published Verifier2 policy arguments have aliases. Issuer purposes are exact identifiers.
+    private fun W3CStatusPolicyAttribute.configuredPurpose(): String = when (purpose) {
+        "Revocation" -> "revocation"
+        "Suspension" -> "suspension"
+        else -> purpose
+    }
 
     private fun List<W3CEntry>.forPurpose(purpose: String): List<W3CEntry> =
-        filter { purposeKey(it.purpose) == purpose }.also {
+        filter { it.purpose == purpose }.also {
             require(it.isNotEmpty()) { "No credentialStatus entry for purpose $purpose" }
         }
 
@@ -210,7 +213,7 @@ object StatusPolicyImplementation {
         entries: List<W3CEntry>,
         attributes: List<W3CStatusPolicyAttribute>,
     ): List<Pair<W3CEntry, W3CStatusPolicyAttribute>> =
-        attributes.groupBy { purposeKey(it.purpose) }.flatMap { (purpose, rules) ->
+        attributes.groupBy { it.configuredPurpose() }.flatMap { (purpose, rules) ->
             val matches = entries.forPurpose(purpose)
             // Repeated rules for one purpose previously paired with entries in declaration order.
             require(rules.size == 1 || rules.size == matches.size) {
