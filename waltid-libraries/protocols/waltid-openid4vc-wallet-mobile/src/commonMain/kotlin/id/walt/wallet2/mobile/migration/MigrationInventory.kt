@@ -41,7 +41,7 @@ internal fun MigrationCredentialProfile.valueItem(record: StoredCredential, id: 
     val claims = sd.originalCredentialData ?: sd.credentialData
     fun time(key: String) = (claims[key] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.toLong()
     return MigrationItem(id, credentialType, issuerName, MigrationAction.RestoreFromFile,
-        validFrom = time("nbf") ?: time("iat"), validUntil = time("exp"))
+        validFrom = time("nbf") ?: time("iat"), validUntil = time("exp"), credentialName = credentialName)
 }
 
 internal class MigrationInventory(
@@ -55,8 +55,9 @@ internal class MigrationInventory(
     }.values.associate { group ->
         val profile = group.first()
         require(group.all {
-            it.descriptor() == profile.descriptor() && it.permitsValueTransfer == profile.permitsValueTransfer
-        }) { "Overlapping issuer keys must share the same migration descriptor and transfer policy" }
+            it.descriptor() == profile.descriptor() && it.permitsValueTransfer == profile.permitsValueTransfer &&
+                it.credentialName == profile.credentialName
+        }) { "Overlapping issuer keys must share the same migration descriptor, credential name and transfer policy" }
         profile to CredentialReceiptTrust(group.map { it.authority })
     }
 
@@ -70,7 +71,7 @@ internal class MigrationInventory(
         val reference = profile.descriptor()
         val value = record.originalValue()?.takeIf { verified != null && transferable(record, profile) }?.let { PortableCredential(record.credential.format, it) }
         val item = if (value != null) profile.valueItem(record, record.id)
-            else MigrationItem(record.id, type, profile.issuerName, MigrationAction.RequestFromIssuer)
+            else MigrationItem(record.id, type, profile.issuerName, MigrationAction.RequestFromIssuer, credentialName = profile.credentialName)
         return Entry(item, reference, value)
     }
 
@@ -83,7 +84,13 @@ internal class MigrationInventory(
         val stored = StoredCredential("migration-" + migrationDigest(value.credential), parsed)
         val verified = authenticate(stored) ?: return null
         if (stored.originalValue() != value.credential || !transferable(stored, verified.profile)) return null
-        return verified.takeIf { receiptTrust?.permitsRegistration(it.stored) != false }
+        if (receiptTrust?.permitsRegistration(verified.stored) == false) return null
+        val name = verified.profile.credentialName ?: return verified
+        val metadata = buildJsonObject {
+            putJsonArray("credentialDisplay") { addJsonObject { put("name", name) } }
+            putJsonArray("issuerDisplay") { addJsonObject { put("name", verified.profile.issuerName) } }
+        }
+        return Verified(verified.profile, verified.stored.copy(metadata = metadata))
     }
 
     suspend fun authenticatesIssuedCredential(record: StoredCredential, reference: CredentialInfo): Boolean {

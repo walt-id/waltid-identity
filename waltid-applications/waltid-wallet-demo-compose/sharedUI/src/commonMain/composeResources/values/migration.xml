@@ -54,6 +54,9 @@
     <string name="migration_skipped">Skipped</string>
     <string name="migration_conflict">Conflict</string>
     <string name="migration_reissued">Reissued</string>
+    <string name="migration_duplicates">Credentials and transactions already in this wallet will be skipped.</string>
+    <string name="migration_reissued_note">Importing this file again won’t repeat completed requests. If you deleted a reissued credential, ask the issuer for a replacement.</string>
+    <string name="migration_password_length">Use 16–128 UTF-8 bytes. You entered %1$d.</string>
     <string name="migration_create_identity">Finish setting up the signing key to request credentials.</string>
     <string name="migration_resume_deferred">Resume issuance</string>
     <string name="migration_password_rules">Use a unique passphrase of 16–128 UTF-8 bytes. Some characters use more than one byte.</string>

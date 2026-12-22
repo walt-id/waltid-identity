@@ -801,7 +801,8 @@ public struct MigrationCredentialProfile : Codable, Sendable {
     public let issuerType: WalletSDK.MigrationCredentialProfile.IssuerType
     public let supplyPointURL: URL
     public let permitsValueTransfer: Bool
-    public init(authority: WalletSDK.CredentialReceiptAuthority, credentialType: String, issuerName: String, identifierScheme: String, identifier: String, issuerType: WalletSDK.MigrationCredentialProfile.IssuerType, supplyPointURL: URL, permitsValueTransfer: Bool = false)
+    public let credentialName: String?
+    public init(authority: WalletSDK.CredentialReceiptAuthority, credentialType: String, issuerName: String, identifierScheme: String, identifier: String, issuerType: WalletSDK.MigrationCredentialProfile.IssuerType, supplyPointURL: URL, permitsValueTransfer: Bool = false, credentialName: String? = nil)
 }
 public struct MigrationExportReview : Sendable {
     public var items: [WalletSDK.MigrationItem] { get }
@@ -834,6 +835,7 @@ public struct MigrationItem : Decodable, Identifiable, Sendable, CustomStringCon
     }
     public let id: String
     public let credentialType: String
+    public let credentialName: String?
     public let issuer: String?
     public let action: WalletSDK.MigrationItem.Action
     public let validFrom: Int64?

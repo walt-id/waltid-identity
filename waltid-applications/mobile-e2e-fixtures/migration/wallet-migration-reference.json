@@ -9,6 +9,7 @@
         "publicJwk": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"LrdRc9DIJJ70FozMA0NcQn3MehXPZUErJwSjT-2A8Mg\",\"y\":\"epuj4yyKH_skA7WVEIS1M5skWAsa3c1d_fCU9jvdL3g\"}"
       },
       "credentialType": "urn:example:migration:visitor",
+      "credentialName": "Visitor pass",
       "issuerName": "Migration Test Issuer",
       "identifierScheme": "urn:example:test-issuers",
       "identifier": "wal1874",
@@ -24,6 +25,7 @@
         "publicJwk": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"LrdRc9DIJJ70FozMA0NcQn3MehXPZUErJwSjT-2A8Mg\",\"y\":\"epuj4yyKH_skA7WVEIS1M5skWAsa3c1d_fCU9jvdL3g\"}"
       },
       "credentialType": "urn:eudi:pid:wal1874:test",
+      "credentialName": "Test PID",
       "issuerName": "Migration Test Issuer",
       "identifierScheme": "urn:example:test-issuers",
       "identifier": "wal1874",
@@ -39,6 +41,7 @@
         "publicJwk": "{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"LrdRc9DIJJ70FozMA0NcQn3MehXPZUErJwSjT-2A8Mg\",\"y\":\"epuj4yyKH_skA7WVEIS1M5skWAsa3c1d_fCU9jvdL3g\"}"
       },
       "credentialType": "urn:example:migration:staff",
+      "credentialName": "Staff badge",
       "issuerName": "Migration Test Issuer",
       "identifierScheme": "urn:example:test-issuers",
       "identifier": "wal1874",

@@ -55,6 +55,8 @@ struct WalletMigrationView: View {
     @State private var offer = ""
     @State private var operation: Task<Void, Never>?
 
+    private var validExportPassphrase: Bool { (16...128).contains(passphrase.utf8.count) }
+
     var body: some View {
         Form {
             if let receipt = restore {
@@ -64,6 +66,10 @@ struct WalletMigrationView: View {
                             itemTitle(entry.item)
                             Text(label(entry.disposition)).foregroundStyle(.secondary)
                         }
+                    }
+                    if receipt.items.contains(where: { $0.disposition == .reissued }) {
+                        Text("Importing this file again won’t repeat completed requests. If you deleted a reissued credential, ask the issuer for a replacement.")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                     if let count = receipt.history?.added { Text(Self.historyLabel(count)) }
                     if let count = receipt.history?.suppressed, count > 0 { Text("Previously deleted transactions skipped: \(count)") }
@@ -90,6 +96,9 @@ struct WalletMigrationView: View {
                         Text("Use a unique passphrase of 16–128 UTF-8 bytes. Some characters use more than one byte.")
                             .font(.footnote).foregroundStyle(.secondary)
                         passwordInput(.passphrase, creating: true)
+                        if !passphrase.isEmpty && !validExportPassphrase {
+                            Text("Use 16–128 UTF-8 bytes. You entered \(passphrase.utf8.count).").foregroundStyle(.red)
+                        }
                         passwordInput(.confirmation, creating: true)
                         if !confirmation.isEmpty && !confirmation.utf8.elementsEqual(passphrase.utf8) { Text("Enter the same passphrase in both fields.").foregroundStyle(.red) }
                     }.disabled(!hasCredentials && !includeHistory)
@@ -97,6 +106,9 @@ struct WalletMigrationView: View {
                     Text("No eligible credentials or history to export.")
                 }
             } else if let review {
+                if review.historyCount > 0 || review.items.contains(where: { $0.action == .restoreFromFile }) {
+                    Text("Credentials and transactions already in this wallet will be skipped.").font(.footnote).foregroundStyle(.secondary)
+                }
                 if !review.items.isEmpty { Section { choices(review.items, exporting: false) } }
                 if review.historyCount == 0 && review.items.allSatisfy({ $0.action == .unavailable }) {
                     Text("This file has no credentials or history this wallet can restore.")
@@ -186,7 +198,7 @@ struct WalletMigrationView: View {
             WalletFooter {
                 Text("Values: \(selected.count) · References: \(eligible - selected.count) · Transactions: \(count)").font(.subheadline)
                 WalletActions(primary: WalletAction(String(localized: "Save encrypted file"),
-                    enabled: (eligible > 0 || count > 0) && (16...128).contains(passphrase.utf8.count) && passphrase.utf8.elementsEqual(confirmation.utf8)) {
+                    enabled: (eligible > 0 || count > 0) && validExportPassphrase && passphrase.utf8.elementsEqual(confirmation.utf8)) {
                     run { try await stage(export) }
                 })
             }
@@ -195,10 +207,13 @@ struct WalletMigrationView: View {
 
     private func passwordInput(_ field: PassphraseField, creating: Bool) -> some View {
         let confirming = field == .confirmation
+        let showNext = creating && !confirming
         let label: LocalizedStringKey = confirming ? "Confirm passphrase" : "Passphrase"
         return SecureField(label, text: confirming ? $confirmation : $passphrase)
             .textContentType(creating ? .newPassword : .password)
             .focused($focusedField, equals: field)
+            .submitLabel(showNext ? .next : .done)
+            .onSubmit { focusedField = showNext ? .confirmation : nil }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .onTapGesture { focusedField = field }
@@ -211,7 +226,7 @@ struct WalletMigrationView: View {
         case .visitIssuer(let visit):
             if onboarding { Text("Finish setting up the signing key to request credentials.") }
             else {
-                Text([visit.item.issuer, visit.item.credentialType].compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                Text([visit.item.issuer, title(visit.item)].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 Button("Visit issuer") { run {
                     openURL(try await visit.begin())
                 } }
@@ -229,7 +244,7 @@ struct WalletMigrationView: View {
             } }.disabled(onboarding)
         case .awaitingIssuance: Text("Return to issuance to finish the pending request.")
         case .unavailable(let item, let canPostpone):
-            Text("\(item.credentialType) is unavailable. The request will stay pending.")
+            Text("\(title(item)) is unavailable. The request will stay pending.")
             if canPostpone, let restore {
                 Button("Continue without this PID") { run {
                     offer = ""
@@ -241,16 +256,20 @@ struct WalletMigrationView: View {
         }
     }
 
+    private func title(_ item: MigrationItem) -> String {
+        (item.credentialName ?? item.credentialType) + (item.reviewNumber.map { " · #\($0)" } ?? "")
+    }
+
     @ViewBuilder private func itemTitle(_ item: MigrationItem) -> some View {
-        if let number = item.reviewNumber {
-            Text("\(item.credentialType) · #\(number)")
+        Text(title(item))
+        if item.reviewNumber != nil {
             if let start = item.validFrom {
                 Text("From \(Date(timeIntervalSince1970: TimeInterval(start)).formatted())").font(.footnote)
             }
             if let end = item.validUntil {
                 Text("Until \(Date(timeIntervalSince1970: TimeInterval(end)).formatted())").font(.footnote)
             }
-        } else { Text(item.credentialType) }
+        }
     }
 
     private func choices(_ items: [MigrationItem], exporting: Bool) -> some View {

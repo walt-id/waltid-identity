@@ -1,3 +1,4 @@
 <resources>
     <string name="setup_key_recovery">Signaturschlüssel wiederherstellen</string>
+    <string name="settings_reset_description">Beim Zurücksetzen werden lokale Schlüssel, Nachweise, der Transaktionsverlauf, ausstehende Ausstelleranfragen und deine Wallet-PIN gelöscht. Schlüsselsicherungen und exportierte Dateien bleiben erhalten. Wähle bei der Einrichtung „Wallet-Daten importieren“, um übertragbare Nachweise und den Verlauf aus einer Datei wiederherzustellen.</string>
 </resources>

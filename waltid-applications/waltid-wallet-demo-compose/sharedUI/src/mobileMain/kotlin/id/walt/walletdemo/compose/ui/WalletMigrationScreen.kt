@@ -2,6 +2,7 @@ package id.walt.walletdemo.compose.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -12,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import id.walt.wallet2.mobile.Wallet
@@ -100,6 +103,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
     val eligible = items.count { it.action != MigrationAction.Unavailable }
     val count = ex?.historyCount ?: imp?.historyCount ?: 0
     val withHistory = count > 0 && history
+    val validPassword = ex != null && validExportPassphrase(passphrase)
     val hasContent = withHistory || (if (ex != null) eligible > 0 else selected.isNotEmpty())
     val reviewing = ex != null || imp != null
     val included = if (withHistory) count else 0
@@ -148,7 +152,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                     try { ex.export(selected.toSet(), chars, buffer, includeHistory = withHistory) }
                     finally { chars.fill(0.toChar()) }
                     picker.save(buffer.readByteArray())
-                } }, !busy && hasContent && validExportPassphrase(passphrase) && passphrase == confirmation))
+                } }, !busy && hasContent && validPassword && passphrase == confirmation))
             }
         }),
     ) {
@@ -168,9 +172,12 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                     }
                     ListItem(headlineContent = { Text(it.item.reviewTitle()) }, supportingContent = { Text(stringResource(label)) })
                 }
+                if (result.items.any { it.disposition == MigrationDisposition.Reissued }) {
+                    Text(stringResource(Res.string.migration_reissued_note), style = MaterialTheme.typography.bodySmall)
+                }
                 when (val next = step) {
                     is MigrationReissuanceStep.VisitIssuer -> if (onboarding) Text(stringResource(Res.string.migration_create_identity)) else {
-                        Text(listOfNotNull(next.item.issuer, next.item.credentialType).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
+                        Text(listOfNotNull(next.item.issuer, next.item.reviewTitle()).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
                         TextButton(onClick = { runAction { uriHandler.openUri(next.begin()) } }) { Text(stringResource(Res.string.migration_visit)) }
                         OutlinedTextField(offer, { offer = it }, label = { Text(stringResource(Res.string.migration_offer)) }, singleLine = true)
                         WalletActions(primary = WalletAction(stringResource(Res.string.migration_review), {
@@ -183,7 +190,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                         { onDeferred(next.continuationId.value) }, !onboarding && !busy))
                     is MigrationReissuanceStep.AwaitingIssuance -> Text(stringResource(Res.string.migration_pending))
                     is MigrationReissuanceStep.Unavailable -> {
-                        Text(stringResource(Res.string.migration_waiting, next.item.credentialType))
+                        Text(stringResource(Res.string.migration_waiting, next.item.reviewTitle()))
                         if (next.canPostpone) TextButton(onClick = { runAction {
                             offer = ""
                             step = result.postponeUnavailable(next.item.id)
@@ -196,6 +203,9 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
             }
             reviewing -> {
                 if (ex != null && eligible > 0) Text(stringResource(Res.string.migration_include))
+                if (imp != null && (items.any { it.action == MigrationAction.RestoreFromFile } || count > 0)) {
+                    Text(stringResource(Res.string.migration_duplicates), style = MaterialTheme.typography.bodySmall)
+                }
                 if (items.isNotEmpty()) WalletSection {
                     items.forEachIndexed { index, item ->
                         if (index > 0) SettingsDivider()
@@ -225,9 +235,14 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                     Text(stringResource(if (imp != null) Res.string.migration_empty_import else Res.string.migration_empty_export))
                 } else if (ex != null) {
                     Text(stringResource(Res.string.migration_password_rules), style = MaterialTheme.typography.bodySmall)
-                    MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass), enabled = hasContent)
+                    MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass),
+                        error = if (passphrase.isNotEmpty() && !validPassword)
+                            stringResource(Res.string.migration_password_length, passphrase.encodeToByteArray().size) else null,
+                        imeAction = ImeAction.Next, enabled = hasContent)
                     MigrationPassword(confirmation, { confirmation = it }, stringResource(Res.string.migration_confirm),
-                        confirmation.isNotEmpty() && confirmation != passphrase, tag = "wallet.migrationConfirmation", enabled = hasContent)
+                        error = if (confirmation.isNotEmpty() && confirmation != passphrase)
+                            stringResource(Res.string.migration_mismatch) else null,
+                        tag = "wallet.migrationConfirmation", enabled = hasContent)
                 }
             }
             bytes != null -> {
@@ -247,9 +262,10 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
 
 @Composable
 private fun MigrationItem.reviewTitle(): String {
-    val number = reviewNumber ?: return credentialType
+    val title = credentialName ?: credentialType
+    val number = reviewNumber ?: return title
     val format = LocalWalletTimeFormatter.current
-    return listOfNotNull("$credentialType · #$number",
+    return listOfNotNull("$title · #$number",
         validFrom?.let { stringResource(Res.string.migration_from, format(Instant.fromEpochSeconds(it)).fullText) },
         validUntil?.let { stringResource(Res.string.migration_until, format(Instant.fromEpochSeconds(it)).fullText) },
     ).joinToString("\n")
@@ -265,12 +281,12 @@ internal fun WalletMigrationMenu(onboarding: Boolean, enabled: Boolean, onExport
 
 @Composable private fun MigrationPassword(
     value: String, update: (String) -> Unit, label: String,
-    mismatch: Boolean = false, tag: String = "wallet.migrationPassword", enabled: Boolean = true,
+    error: String? = null, imeAction: ImeAction = ImeAction.Done, tag: String = "wallet.migrationPassword", enabled: Boolean = true,
 ) {
     OutlinedTextField(value, update, Modifier.testTag(tag).fillMaxWidth(), label = { Text(label) }, singleLine = true,
-        enabled = enabled, visualTransformation = PasswordVisualTransformation(), isError = mismatch,
-        supportingText = if (mismatch) ({ Text(stringResource(Res.string.migration_mismatch)) }) else null,
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
+        enabled = enabled, visualTransformation = PasswordVisualTransformation(), isError = error != null,
+        supportingText = if (error != null) ({ Text(error) }) else null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction))
 }
 
 @Composable

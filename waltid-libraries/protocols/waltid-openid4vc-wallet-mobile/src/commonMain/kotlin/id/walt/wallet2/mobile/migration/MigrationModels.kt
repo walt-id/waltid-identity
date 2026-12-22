@@ -36,8 +36,11 @@ public class MigrationCredentialProfile(
     public val supplyPointURL: String,
     /** Whether an unbound credential may carry its original signed values. */
     public val permitsValueTransfer: Boolean = false,
+    /** Local display name for this credential type. Never included in the exported document. */
+    public val credentialName: String? = null,
 ) {
     init {
+        require(credentialName == null || credentialName.isNotBlank())
         require(listOf(credentialType, issuerName, identifierScheme, identifier).all(String::isNotBlank))
         require(supplyPointURL.none(Char::isWhitespace)) { "Issuer service URL contains whitespace" }
         val service = requireNotNull(parseUrl(supplyPointURL)) { "Invalid issuer service URL" }
@@ -75,8 +78,10 @@ public data class MigrationItem internal constructor(
     public val validFrom: Long? = null,
     /** Verified expiry in Unix seconds, when supplied. */
     public val validUntil: Long? = null,
-    /** One-based position among items of the same type, only when needed to distinguish them. */
+    /** One-based position among items with the same displayed name or fallback type. */
     public val reviewNumber: Int? = null,
+    /** Display name provided by the wallet's own issuer registration, when available. */
+    public val credentialName: String? = null,
 ) {
     /** Keep review tokens, issuer names and credential identifiers out of diagnostics. */
     override fun toString(): String = "MigrationItem(action=$action)"

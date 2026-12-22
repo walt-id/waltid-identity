@@ -1964,9 +1964,10 @@ public final class id/walt/wallet2/mobile/migration/MigrationAction$Companion {
 
 public final class id/walt/wallet2/mobile/migration/MigrationCredentialProfile {
 	public static final field Companion Lid/walt/wallet2/mobile/migration/MigrationCredentialProfile$Companion;
-	public fun <init> (Lid/walt/wallet2/issuance/CredentialReceiptAuthority;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/migration/MigrationIssuerType;Ljava/lang/String;Z)V
-	public synthetic fun <init> (Lid/walt/wallet2/issuance/CredentialReceiptAuthority;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/migration/MigrationIssuerType;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lid/walt/wallet2/issuance/CredentialReceiptAuthority;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/migration/MigrationIssuerType;Ljava/lang/String;ZLjava/lang/String;)V
+	public synthetic fun <init> (Lid/walt/wallet2/issuance/CredentialReceiptAuthority;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/migration/MigrationIssuerType;Ljava/lang/String;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAuthority ()Lid/walt/wallet2/issuance/CredentialReceiptAuthority;
+	public final fun getCredentialName ()Ljava/lang/String;
 	public final fun getCredentialType ()Ljava/lang/String;
 	public final fun getIdentifier ()Ljava/lang/String;
 	public final fun getIdentifierScheme ()Ljava/lang/String;
@@ -2066,8 +2067,10 @@ public final class id/walt/wallet2/mobile/migration/MigrationItem {
 	public final fun component5 ()Ljava/lang/Long;
 	public final fun component6 ()Ljava/lang/Long;
 	public final fun component7 ()Ljava/lang/Integer;
+	public final fun component8 ()Ljava/lang/String;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAction ()Lid/walt/wallet2/mobile/migration/MigrationAction;
+	public final fun getCredentialName ()Ljava/lang/String;
 	public final fun getCredentialType ()Ljava/lang/String;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getIssuer ()Ljava/lang/String;
