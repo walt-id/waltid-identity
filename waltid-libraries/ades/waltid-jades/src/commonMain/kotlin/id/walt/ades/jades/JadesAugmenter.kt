@@ -149,10 +149,9 @@ class JadesAugmenter(
 
         if (options.archiveTimestampValidationData) {
             existing = existingData(current())
-            tsaOf(token, existing)?.let { tsa ->
-                val data = collector.collect(listOf(tsa), existing).requireComplete().newComparedTo(existing)
-                JadesComponents.validationVals(data)?.let { items += component(JadesHeaders.TST_VD, it) }
-            }
+            val tsa = requireNotNull(tsaOf(token, existing)) { "Archive timestamp signer certificate not found" }
+            val data = collector.collect(listOf(tsa), existing).requireComplete().newComparedTo(existing)
+            JadesComponents.validationVals(data)?.let { items += component(JadesHeaders.TST_VD, it) }
         }
         return current()
     }
@@ -176,11 +175,6 @@ class JadesAugmenter(
         val data = ValidationData()
         JadesComponents.signatureTree(signature).forEach { node ->
             data.addAll(JadesComponents.embeddedValidationData(node))
-            JadesComponents.allTimestampTokens(node).forEach { t ->
-                runCatching { TimeStampToken(t) }.getOrNull()?.let { token ->
-                    data.addAll(token.cms)
-                }
-            }
         }
         return data
     }
