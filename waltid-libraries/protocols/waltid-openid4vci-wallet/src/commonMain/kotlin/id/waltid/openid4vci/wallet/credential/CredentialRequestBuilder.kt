@@ -6,10 +6,17 @@ import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-/** One dataset/configuration addressed by one Credential Request, regardless of instance count. */
+/**
+ * One [Credential Request](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2)
+ * can return multiple cards for this target. Match saved IDs to the target before counting copies.
+ *
+ * @constructor Pair the selected configuration with the dataset identified by the grant, when supplied.
+ */
 @Serializable
 data class CredentialIssuanceTarget(
+    /** Key in the credential issuer's supported configurations. */
     val credentialConfigurationId: String,
+    /** Issuer dataset ID from the token grant, or null for a configuration-only request. Keep this value private. */
     val credentialIdentifier: String? = null,
 )
 
@@ -46,7 +53,10 @@ object CredentialRequestBuilder {
         if ("openid_credential" !in authorizationServerMetadata.authorizationDetailsTypesSupported.orEmpty()) {
             // Partial scope lists could accidentally narrow away an accepted configuration.
             val scopes = configurations.map { it.scope?.takeIf(String::isNotBlank) ?: return emptyMap() }
-            return mapOf("scope" to scopes.distinct().joinToString(" "))
+            return buildMap {
+                put("scope", scopes.distinct().joinToString(" "))
+                if (!metadata.authorizationServers.isNullOrEmpty()) put("resource", metadata.credentialIssuer)
+            }
         }
         val details = buildJsonArray {
             configurationIds.distinct().forEach { configurationId ->
@@ -81,6 +91,27 @@ object CredentialRequestBuilder {
         require(count <= limit) { "Requested batch size $count exceeds issuer limit $limit" }
     }
 
+    /**
+     * Resolve dataset ownership across the full grant before narrowing it to a selection or retry.
+     * With no issuer context the caller is responsible for matching the grant to the intended issuer.
+     */
+    fun grantedDatasets(issuer: String?, details: List<AuthorizationDetail>): List<CredentialIssuanceTarget> {
+        val owners = mutableMapOf<String, String>()
+        for (detail in details) {
+            if (detail.type != "openid_credential" || (issuer != null && detail.locations?.contains(issuer) == false)) continue
+            val configuration = detail.credentialConfigurationId
+            require(configuration.isNotBlank()) { "Missing granted credential configuration" }
+            val identifiers = detail.credentialIdentifiers
+            require(!identifiers.isNullOrEmpty() && identifiers.none(String::isBlank)) { "Missing granted credential identifiers" }
+            for (id in identifiers) {
+                require(owners.getOrPut(id) { configuration } == configuration) {
+                    "A credential identifier maps to multiple configurations in this grant"
+                }
+            }
+        }
+        return owners.map { (id, configuration) -> CredentialIssuanceTarget(configuration, id) }
+    }
+
     /** Only selected and granted targets are returned; token identifiers are never discarded. */
     fun resolveTargets(
         metadata: CredentialIssuerMetadata,
@@ -91,18 +122,9 @@ object CredentialRequestBuilder {
         require(configurationIds.isNotEmpty()) { "At least one credential configuration must be selected" }
         require(configurationIds.distinct().size == configurationIds.size) { "Credential configurations must be selected once" }
         configurationIds.forEach { require(it in metadata.credentialConfigurationsSupported) { "Unknown credential configuration '$it'" } }
-        val details = authorizationDetails?.filter { it.type == "openid_credential" }
-        val targets = if (!details.isNullOrEmpty()) {
-            configurationIds.flatMap { configurationId ->
-                details.filter {
-                    it.credentialConfigurationId == configurationId &&
-                        it.locations?.contains(metadata.credentialIssuer) != false
-                }.flatMap { detail ->
-                    val identifiers = requireNotNull(detail.credentialIdentifiers) { "Token authorization details contain no credential identifiers" }
-                    require(identifiers.isNotEmpty() && identifiers.none(String::isBlank)) { "Token credential identifiers must not be empty" }
-                    identifiers.map { CredentialIssuanceTarget(configurationId, it) }
-                }
-            }.distinct()
+        val targets = if (authorizationDetails?.any { it.type == "openid_credential" } == true) {
+            val granted = grantedDatasets(metadata.credentialIssuer, authorizationDetails).groupBy { it.credentialConfigurationId }
+            configurationIds.flatMap { granted[it].orEmpty() }
         } else {
             val scopes = scope?.split(' ')?.filter(String::isNotBlank)?.toSet()
             configurationIds.filter { scopes == null || metadata.credentialConfigurationsSupported.getValue(it).scope in scopes }

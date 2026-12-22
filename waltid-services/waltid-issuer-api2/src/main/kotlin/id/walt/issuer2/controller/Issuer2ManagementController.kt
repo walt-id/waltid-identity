@@ -1,5 +1,8 @@
 package id.walt.issuer2.controller
 
+import id.walt.commons.web.plugins.humanizeRequestBodyError
+import io.ktor.server.plugins.BadRequestException
+import id.walt.commons.web.respondEventStream
 import id.walt.issuer2.controller.openapi.Issuer2ManagementRoutesDocs
 import id.walt.issuer2.domain.CredentialProfile
 import id.walt.issuer2.models.CredentialOfferCreateRequest
@@ -18,7 +21,6 @@ import io.github.smiley4.ktoropenapi.post
 import io.github.smiley4.ktoropenapi.route
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.callid.callId
 import id.walt.issuer2.models.DeferredOfferCompletion
 import id.walt.issuer2.service.DeferredOfferCompletionService
@@ -66,9 +68,8 @@ class Issuer2ManagementController(
                 val requestId = requireNotNull(call.callId) { "Missing call ID" }
                 val request = try {
                     call.receive<CredentialOfferRequestBody>()
-                } catch (ex: BadRequestException) {
-                    val validationMessage = ex.cause?.cause?.message ?: ex.cause?.message ?: ex.message
-                    throw BadRequestException("${ex.message}: $validationMessage")
+                } catch (cause: BadRequestException) {
+                    throw BadRequestException(humanizeRequestBodyError(cause)?.message ?: "Invalid credential offer request")
                 }
                 when (request) {
                     is CredentialOfferCreateRequest -> call.respond(
@@ -140,14 +141,17 @@ class Issuer2ManagementController(
             }
 
             route(Issuer2ManagementRoutesDocs.sessionEvents()) {
-                sse("sessions/{sessionId}/events") {
+                // Not `sse(...)`: look the session up before the stream starts, so an unknown one is a readable 404.
+                get("sessions/{sessionId}/events") {
                     val sessionId = requireNotNull(call.parameters["sessionId"]) { "Missing sessionId" }
                     sessionService.getSession(sessionId)
-                    val sseFlow = SseNotifier.getSseFlow(sessionId)
+                    call.respondEventStream {
+                        val sseFlow = SseNotifier.getSseFlow(sessionId)
 
-                    send("{}")
-                    sseFlow.collect { update ->
-                        send(Json.encodeToString(update))
+                        send("{}")
+                        sseFlow.collect { update ->
+                            send(Json.encodeToString(update))
+                        }
                     }
                 }
             }

@@ -1,5 +1,9 @@
 package id.walt.walletdemo.compose.android
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -10,13 +14,13 @@ import androidx.test.uiautomator.waitForStable
 import id.walt.mobile.test.backend.DemoPayment
 import id.walt.mobile.test.backend.DemoTestBackend
 import id.walt.mobile.test.backend.EudiTestBackend
+import id.walt.wallet2.mobile.Wallet
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.VERIFIER_POLLING_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertClaimValueVisibleAfterScrolling
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertTextVisibleAfterScrolling
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.clickByTag
-import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.credentialCardTags
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.dismissKeyboard
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.launchAndUnlock
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.relaunchAndUnlock
@@ -26,6 +30,8 @@ import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.setTextByTag
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForResource
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForResourceAfterScrolling
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForStatus
+import id.walt.walletdemo.compose.logic.openAndroidDemoWallet
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
@@ -78,9 +84,22 @@ class PublicDemoBackendE2ETest {
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
         launchAndUnlock(context, device)
+        val wallet = openAndroidDemoWallet(context, demoWalletConfig()).wallet
+        try {
+            verifyEudiIssuanceBeforeAndAfterRelaunch(context, device, wallet)
+        } finally {
+            wallet.close()
+        }
+    }
+
+    private suspend fun verifyEudiIssuanceBeforeAndAfterRelaunch(context: Context, device: UiDevice, wallet: Wallet) {
+        var previousIds = wallet.credentialSummaries().map { it.id }.toSet()
         repeat(2) { index ->
-            if (index == 1) relaunchAndUnlock(context, device)
-            val previousCards = device.credentialCardTags()
+            if (index == 1) {
+                relaunchAndUnlock(context, device)
+                assertEquals("Relaunch must retain every stored credential", previousIds,
+                    wallet.credentialSummaries().map { it.id }.toSet())
+            }
             val offer = EudiTestBackend.generateOffer()
             sendDeepLink(context, offer.offerUrl)
             assertReview(device, "wallet.offerAcceptButton")
@@ -91,12 +110,16 @@ class PublicDemoBackendE2ETest {
             assertTextVisibleAfterScrolling(device, listOf("Saved · 1"), "EUDI credential was not saved")
             clickByTag(device, "issuance-done")
             assertHome(device)
-            val added = device.credentialCardTags() - previousCards
+            val storedIds = wallet.credentialSummaries().map { it.id }.toSet()
+            assertTrue("Issuance must retain existing credentials", storedIds.containsAll(previousIds))
+            val added = storedIds - previousIds
+            previousIds = storedIds
             assertEquals("EUDI issuance must add exactly one stored credential", 1, added.size)
-            val card = added.single()
+            val credentialId = added.single()
+            val card = "wallet.credentialCard.$credentialId"
             assertNotNull(waitForResourceAfterScrolling(device, card, UI_ELEMENT_TIMEOUT))
             clickByTag(device, card)
-            assertEudiStatusRefresh(device, card.removePrefix("wallet.credentialCard."))
+            assertEudiStatusRefresh(device, credentialId)
             device.pressBack()
             assertHome(device)
         }
@@ -161,13 +184,13 @@ class PublicDemoBackendE2ETest {
     @Test
     fun receiveAndPresentAgainstPublicDemoIssuer2Verifier2() = runBlocking {
         val scenario = DemoTestBackend.presentationScenarios.first { it.id == "eudi-pid-mdoc" }
-        val offer = DemoTestBackend.createOffer(scenario)
-        WalletGalleryEvidence.request("issuance", offer.offerUrl)
-
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
 
+        awaitDemoNetwork(context)
+        val offer = DemoTestBackend.createOffer(scenario)
+        WalletGalleryEvidence.request("issuance", offer.offerUrl)
         launchAndUnlock(context, device)
 
         sendDeepLink(context, offer.offerUrl)
@@ -188,10 +211,12 @@ class PublicDemoBackendE2ETest {
 
         clickByTag(device, "issuance-done")
         assertHome(device)
+        awaitDemoNetwork(context)
         val session = DemoTestBackend.createVerifierSession(scenario)
         WalletGalleryEvidence.request("presentation", session.authorizationRequestUri)
         sendDeepLink(context, session.authorizationRequestUri)
         assertReview(device, "wallet.presentationSubmitButton")
+        WalletGalleryEvidence.capture(device, "initial-review")
         assertTextVisibleAfterScrolling(device, listOf("Information to share"), "Shared information section missing")
         captureHost(device, "requested-information")
         assertTextVisibleAfterScrolling(device, listOf("Given name", "Family name"), "Requested fields missing from consent")
@@ -277,6 +302,18 @@ class PublicDemoBackendE2ETest {
             expectedValues = listOf("ACME Corp"),
             message = "Payment merchant name missing",
         )
+    }
+
+    // A cold emulator can finish booting before it has a default route. Wait before
+    // the two session-creating POSTs so a failed request is never replayed.
+    private suspend fun awaitDemoNetwork(context: Context) {
+        val connectivity = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
+        val deadline = SystemClock.elapsedRealtime() + UI_ELEMENT_TIMEOUT
+        while (connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true) {
+            check(SystemClock.elapsedRealtime() < deadline) { "No validated network for the public demo" }
+            delay(250)
+        }
     }
 
     private fun assertReview(device: UiDevice, tag: String) {

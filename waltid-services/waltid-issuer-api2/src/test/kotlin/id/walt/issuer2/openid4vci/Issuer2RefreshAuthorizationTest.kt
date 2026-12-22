@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
@@ -100,7 +101,7 @@ class Issuer2RefreshAuthorizationTest {
 
         // Start at the persisted authorization-code boundary; no external login/browser is needed.
         val code = UUID.randomUUID().toString()
-        authorizationCodes.save(DefaultAuthorizationCodeRecord(
+        authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
             issuedAt = kotlin.time.Clock.System.now(),
             pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
             dpopBinding = DPoPBinding.Unbound,
@@ -108,7 +109,7 @@ class Issuer2RefreshAuthorizationTest {
             grantedScopes = setOf("openid", a.authorizationScope, b.authorizationScope), grantedAudience = emptySet(),
             session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)),
             expiresAt = session.expiresAt,
-        ))
+        )))
         val instanceKey = JWKKey.generate(KeyType.secp256r1)
         suspend fun token(parameters: Parameters): io.ktor.client.statement.HttpResponse {
             val headers = attestation.attestationAssembler.buildAttestationHeaders(

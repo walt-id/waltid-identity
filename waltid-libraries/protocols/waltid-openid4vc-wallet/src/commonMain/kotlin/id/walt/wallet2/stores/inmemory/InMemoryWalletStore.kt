@@ -12,12 +12,14 @@ import kotlinx.coroutines.flow.asFlow
  * All data is lost on process restart — no setup required.
  *
  * Stores live [Wallet] objects directly alongside their [WalletDescriptor].
- * The [WalletResolver] assembles [Wallet] instances from descriptors for
+ * The server’s `WalletResolver` assembles [Wallet] instances from descriptors for
  * persistent backends; for in-memory we keep the wallet object directly for
  * efficiency and expose it via [getWallet].
  *
  * For persistence, replace this with a [WalletStore] implementation backed
  * by Exposed/SQL or another datastore.
+ *
+ * @constructor Start an empty process-local wallet registry.
  */
 class InMemoryWalletStore : WalletStore {
 
@@ -35,7 +37,9 @@ class InMemoryWalletStore : WalletStore {
     }
 
     // Keep the old direct-access functions for callers in this module
+    /** Returns the live wallet by ID or null if absent. The caller shares the same mutable stores. */
     fun getWallet(walletId: String): Wallet? = wallets[walletId]
+    /** Registers the live wallet by ID, replacing any previous entry. Account membership is maintained separately. */
     fun putWallet(wallet: Wallet) { wallets[wallet.id] = wallet }
 
     override suspend fun loadDescriptor(walletId: String): WalletDescriptor? =

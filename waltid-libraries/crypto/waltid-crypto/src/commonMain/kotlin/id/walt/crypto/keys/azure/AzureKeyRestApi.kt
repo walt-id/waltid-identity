@@ -62,9 +62,6 @@ class AzureKeyRestApi(
     @Transient
     private lateinit var accessTokenExpiration: Instant
 
-    @Transient
-    private var cachedPublicKeyId: String? = null
-
     private fun updateKeyType() {
         _keyType = _publicKey?.key?.keyType
     }
@@ -72,7 +69,6 @@ class AzureKeyRestApi(
     @JsExport.Ignore
     suspend fun fetchAndUpdatePublicKey() {
         _publicKey = DirectSerializedKey(getPublicKeyFromAzureKms(keyIdUrl))
-        cachedPublicKeyId = null
     }
 
     @JsExport.Ignore
@@ -123,12 +119,7 @@ class AzureKeyRestApi(
     @JvmAsync
     @JsPromise
     @JsExport.Ignore
-    override suspend fun getKeyId(): String {
-        cachedPublicKeyId?.let { return it }
-        val publicKeyId = getPublicKey().getThumbprint()
-        cachedPublicKeyId = publicKeyId
-        return publicKeyId
-    }
+    override suspend fun getKeyId(): String = exportJWKObject().getValue("kid").jsonPrimitive.content
 
     @JvmBlocking
     @JvmAsync

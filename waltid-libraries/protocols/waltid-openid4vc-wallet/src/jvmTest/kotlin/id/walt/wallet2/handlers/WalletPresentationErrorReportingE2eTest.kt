@@ -14,6 +14,7 @@ import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.NoMeta
+import id.walt.errors.ClientRequestException
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
@@ -180,7 +181,7 @@ class WalletPresentationErrorReportingE2eTest {
                     val hasCompetingRedirect = "redirect_uri" in parameters
                     if (hasCompetingRedirect) {
                         assertTrue(invalid.error.message.contains("redirect_uri"))
-                        val failure = assertFailsWith<IllegalStateException> {
+                        val failure = assertFailsWith<ClientRequestException> {
                             WalletPresentationHandler.sendAuthorizationResponse(
                                 wallet, SendAuthorizationResponseRequest(url, vpToken = "{}"),
                                 clientIdTrustConfiguration = trust,

@@ -35,6 +35,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   checks: write
 
 jobs:
@@ -57,6 +58,7 @@ jobs:
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           ref: ${{ github.event.pull_request.head.ref || github.head_ref || github.ref_name }}
+          identity-sha: ${{ github.repository == 'walt-id/waltid-identity' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || '' }}
 
       - name: Configure gradle
         uses: ./waltid-identity/.github/actions/gradle-setup-action
@@ -133,6 +135,19 @@ jobs:
           retry_sdkmanager_install emulator
           retry_sdkmanager_install "system-images;android-${{ steps.android-device-phase.outputs.emulator_api_level }};${{ steps.android-device-phase.outputs.emulator_target }};x86_64"
 
+      - name: Find matching Android test evidence
+        id: evidence
+        if: github.repository == 'walt-id/waltid-identity' && github.event_name == 'pull_request' && github.workflow == 'Build and test' && github.event.pull_request.head.repo.full_name == github.repository && matrix.phase != 'dc-api-compose'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Before rotating either Google Services config, clear this public revision.
+          # Set a new revision after rotation to re-enable evidence reuse for app tests.
+          ANDROID_GOOGLE_SERVICES_CONFIG_REVISION: ${{ vars.ANDROID_GOOGLE_SERVICES_CONFIG_REVISION }}
+          PHASE: ${{ matrix.phase }}
+          API: ${{ steps.android-device-phase.outputs.emulator_api_level }}
+          TARGET: ${{ steps.android-device-phase.outputs.emulator_target }}
+        run: python3 waltid-identity/.github/scripts/mobile-ci/android_phase_evidence.py
+
       - name: Record selected DC API SDK identity
         if: matrix.phase == 'dc-api-compose'
         id: dc-api-sdk
@@ -174,7 +189,7 @@ jobs:
           echo "DC API AVD cache hit: ${{ steps.dc-api-avd-cache.outputs.cache-hit || 'false' }}"
 
       - name: Build Enterprise Android mobile test artifacts
-        if: matrix.phase == 'enterprise-mobile'
+        if: matrix.phase == 'enterprise-mobile' && steps.evidence.outputs.reuse != 'true'
         run: ./waltid-identity/.github/scripts/mobile-ci/prepare-enterprise-android-mobile-tests.sh
 
       - name: Prepare configured DC API AVD baseline
@@ -208,7 +223,7 @@ jobs:
           key: ${{ steps.dc-api-avd-cache.outputs.cache-primary-key }}
 
       - name: Run Android device tests
-        if: matrix.phase != 'dc-api-compose'
+        if: matrix.phase != 'dc-api-compose' && steps.evidence.outputs.reuse != 'true'
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
           api-level: ${{ steps.android-device-phase.outputs.emulator_api_level }}
@@ -240,7 +255,7 @@ jobs:
           script: ${{ steps.android-device-phase.outputs.script }}
 
       - name: Publish Android device test report
-        if: always() && steps.android-device-phase.outputs.report_paths != ''
+        if: always() && steps.evidence.outputs.reuse != 'true' && steps.android-device-phase.outputs.report_paths != ''
         uses: mikepenz/action-junit-report@v6
         with:
           update_check: true
@@ -253,9 +268,14 @@ jobs:
           require_tests: true
 
       - name: Upload Android device test reports
-        if: always() && steps.android-device-phase.outputs.artifact_paths != ''
+        id: reports
+        if: always() && steps.evidence.outputs.reuse != 'true' && steps.android-device-phase.outputs.artifact_paths != ''
         uses: actions/upload-artifact@v7
         with:
           name: android-device-test-reports-${{ matrix.phase }}
           path: ${{ steps.android-device-phase.outputs.artifact_paths }}
           retention-days: 30
+
+      - name: Validated Android phase ${{ steps.evidence.outputs.fingerprint }} with artifact ${{ steps.reports.outputs.artifact-id }}
+        if: success() && steps.evidence.outputs.fingerprint != '' && steps.evidence.outputs.reuse != 'true' && steps.reports.outputs.artifact-id != ''
+        run: echo "Fresh device test and report completed."

@@ -107,6 +107,8 @@ class TransactionDataHashCheckSdJwtVPPolicyTest {
 
         assertFalse(result.success)
         assertTrue(result.errors.any { it.message?.contains("transaction_data_hashes", ignoreCase = true) == true })
+        assertTrue(result.results.isEmpty())
+        assertTrue(result.errors.all { it.cause == null && "unexpected-hash" !in it.message.orEmpty() })
     }
 
     @Test

@@ -1,23 +1,30 @@
 package id.walt.trust.service
 
+import id.walt.trust.TestCertificates
 import id.walt.trust.model.AuthenticityState
-import id.walt.trust.model.SourceFamily
 import id.walt.trust.model.SourceAcceptancePolicy
+import id.walt.trust.model.SourceFamily
+import id.walt.trust.model.SourceLoadErrorCode
 import id.walt.trust.model.SourceLoadOptions
+import id.walt.trust.model.TrustListFormat
+import id.walt.trust.parser.LoteFixtures
+import id.walt.trust.parser.TslFixtures
+import id.walt.trust.signature.XmlDsigTestSigner
 import id.walt.trust.store.InMemoryTrustStore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/**
- * Integration tests for loading trust sources from URLs.
- * These tests require network access and are disabled by default.
- * Enable with: RUN_NETWORK_TESTS=true
- */
+/** Only the public endpoints require RUN_NETWORK_TESTS=true. */
+@ResourceLock(Resources.GLOBAL)
 class LoadFromUrlIntegrationTest {
 
     @Test
@@ -114,23 +121,119 @@ class LoadFromUrlIntegrationTest {
     }
 
     @Test
-    fun `interface compiles and methods are callable`() {
-        // This test ensures the API compiles correctly.
-        // Network tests are enabled via RUN_NETWORK_TESTS=true
-        val store = InMemoryTrustStore()
-        val service = DefaultTrustRegistryService(store)
-
-        // Verify the method signature exists
-        runBlocking {
-            val result = service.loadSourceFromUrl(
-                sourceId = "test",
-                url = "https://example.invalid", // intentionally invalid
-                options = SourceLoadOptions(acceptancePolicy = SourceAcceptancePolicy.ALLOW_UNVERIFIED)
+    fun `a source URL on uploaded content is stored without registering a refresh`() = runBlocking {
+        val json = LoteFixtures.normativeJson()
+        withTrustListServer(json, "application/json") { url ->
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            val result = service.loadSourceFromContent(
+                sourceId = "upload",
+                content = json,
+                sourceUrl = url,
+                options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED)
             )
-            // Expected to fail (can't connect), but proves the method works
-            assertTrue(!result.success, "Should fail to connect to invalid URL")
-            assertTrue(result.error != null, "Should have error message")
-            println("API test passed - error as expected: ${result.error}")
+            assertTrue(result.success, result.error)
+            assertEquals(url, service.listSources().first().sourceUrl)
+            assertFalse(service.refreshSource("upload").success)
+        }
+    }
+
+    @Test
+    fun `unsigned LoTE JSON without a content type requires explicit admission`() = runBlocking {
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+        val json = LoteFixtures.normativeJson().replace("Example wallet provider", "Österreich")
+        withTrustListServer("\uFEFF$json") { url ->
+            val rejected = service.loadSourceFromUrl("json", url, SourceLoadOptions())
+            assertEquals(SourceLoadErrorCode.SOURCE_NOT_ACCEPTED, rejected.errorCode)
+            assertTrue(service.listSources().toList().isEmpty())
+
+            val result = service.loadSourceFromUrl("json", url, SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED))
+            assertTrue(result.success, result.error)
+            assertEquals(TrustListFormat.ETSI_TS_119_602_JSON, service.listSources().first().format)
+            assertEquals("Österreich", service.listTrustedEntities().first().legalName)
+            assertEquals(AuthenticityState.UNVERIFIED, result.assurance?.authenticityState)
+        }
+    }
+
+    @Test
+    fun `authenticated XML is routed by document root even with misleading headers and names`() = runBlocking {
+        val signer = TestCertificates.createChain("XML Source Signer")
+        val options = SourceLoadOptions(
+            acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED,
+            trustedSignerCertificates = listOf(TestCertificates.pem(signer.root))
+        )
+        val documents = mapOf(
+            TrustListFormat.ETSI_TS_119_612_TRUST_LIST_XML to TslFixtures.nationalTsl,
+            TrustListFormat.ETSI_TS_119_612_LIST_OF_TRUST_LISTS_XML to TslFixtures.lotl,
+            TrustListFormat.ETSI_TS_119_602_XML to LoteFixtures.normativeXml()
+                .replace("Example operator", "TrustServiceStatusList Publisher")
+        )
+        for ((format, xml) in documents) {
+            val signed = XmlDsigTestSigner.signEnveloped(
+                xml, signer.root, signer.rootKeyPair.private, XmlDsigTestSigner.ECDSA_SHA256
+            )
+            withTrustListServer("\uFEFF$signed", "application/json") { url ->
+                val service = DefaultTrustRegistryService(InMemoryTrustStore())
+                val result = service.loadSourceFromUrl("xml", url, options)
+                assertTrue(result.success, "$format: ${result.error}")
+                assertEquals(format, service.listSources().first().format)
+                assertEquals(AuthenticityState.AUTHENTICATED, result.assurance?.authenticityState)
+                val isLotl = format == TrustListFormat.ETSI_TS_119_612_LIST_OF_TRUST_LISTS_XML
+                assertEquals(if (isLotl) 2 else 0, result.pointersLoaded)
+                assertEquals(if (isLotl) 0 else 1, result.entitiesLoaded)
+            }
+        }
+    }
+
+    @Test
+    fun `unsigned XML lists require explicit admission even when served as plain text`() = runBlocking {
+        for (xml in listOf(TslFixtures.nationalTsl, LoteFixtures.normativeXml())) {
+            withTrustListServer(xml, "text/plain") { url ->
+                val service = DefaultTrustRegistryService(InMemoryTrustStore())
+                val rejected = service.loadSourceFromUrl("xml", url, SourceLoadOptions())
+                assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, rejected.errorCode)
+                val accepted = service.loadSourceFromUrl("xml", url, SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED))
+                assertTrue(accepted.success, accepted.error)
+                assertEquals(AuthenticityState.UNVERIFIED, accepted.assurance?.authenticityState)
+                assertEquals(1, accepted.entitiesLoaded)
+            }
+        }
+    }
+
+    @Test
+    fun `unsupported responses cannot create a source even with verification disabled`() = runBlocking {
+        val service = DefaultTrustRegistryService(InMemoryTrustStore())
+        val options = SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNVERIFIED)
+        val unknown = listOf(
+            "", "-----BEGIN CERTIFICATE-----", "PK\u0003\u0004", "<html>TrustServiceStatusList</html>",
+            "e30..AA", "e30.e30.AA.AA.AA"
+        )
+        val malformed = listOf(
+            "<TrustServiceStatusList xmlns=\"urn:unrelated\"/>", "<ListOfTrustedEntities>",
+            """<TrustServiceStatusList xmlns="http://uri.etsi.org/02231/v2#"/>""",
+            TslFixtures.nationalTsl.replace("<TSLVersionIdentifier>6</TSLVersionIdentifier>", ""),
+            "[]", """{"error":"unauthorized"}""", """{"jwt":"e30.e30.AA"}""",
+            """{"payload":"e30","signatures":[]}""", """{"protected":"e30","payload":"e30","signature":"AA"}"""
+        )
+        suspend fun checkResponses(bodies: List<String>, expected: SourceLoadErrorCode) {
+            for (body in bodies) {
+                withTrustListServer(body, "application/octet-stream") { url ->
+                    val result = service.loadSourceFromUrl("invalid", url, options)
+                    assertEquals(expected, result.errorCode, body)
+                }
+            }
+        }
+        checkResponses(unknown, SourceLoadErrorCode.UNKNOWN_FORMAT)
+        checkResponses(malformed, SourceLoadErrorCode.PARSE_FAILED)
+        assertTrue(service.listSources().toList().isEmpty())
+    }
+
+    @Test
+    fun `HTTP error with a valid trust list body is a fetch failure`() = runBlocking {
+        withTrustListServer(LoteFixtures.normativeJson(), "application/json", status = 403) { url ->
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            val result = service.loadSourceFromUrl("error", url, SourceLoadOptions(SourceAcceptancePolicy.ALLOW_UNSIGNED))
+            assertEquals(SourceLoadErrorCode.FETCH_FAILED, result.errorCode)
+            assertTrue(service.listSources().toList().isEmpty())
         }
     }
 }

@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalCoroutinesApi::class)
+@file:OptIn(ExperimentalCoroutinesApi::class, ExperimentalSerializationApi::class)
 
 package id.walt.wallet2.status
 
@@ -12,6 +12,12 @@ import id.walt.credentials.status.CredentialStatusRefreshAction
 import id.walt.credentials.status.Observation
 import id.walt.credentials.status.StatusMeaning
 import id.walt.credentials.status.StatusTestIssuer
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusProtocol
+import id.walt.credentials.status.protocol
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
+import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.credentials.status.TokenStatus
 import id.walt.credentials.status.entries
 import id.walt.credentials.status.failure
@@ -24,6 +30,9 @@ import id.walt.credentials.formats.W3C11
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.webdatafetching.WebDataFetcherManager
+import id.walt.webdatafetching.WebDataFetchingConfiguration
+import id.walt.webdatafetching.config.RequestEngineConfiguration
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -33,9 +42,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -61,6 +73,58 @@ import kotlin.time.Duration
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 class WalletCredentialStatusServiceTest {
+    @Test
+    fun rejectedStatusProxyDoesNotKeepTheCallerAlive() {
+        val id = "wallet-credential-status"
+        val proxy = RequestEngineConfiguration.SocksProxyConfiguration("proxy.invalid", 1080)
+        val owner = Job()
+        try {
+            val settings = WebDataFetchingConfiguration(engine = RequestEngineConfiguration(proxy = proxy))
+            WebDataFetcherManager.appendConfiguration(id, settings)
+            val failure = assertFailsWith<IllegalArgumentException> {
+                WalletCredentialStatusService(Wallet("wallet"), parentScope = CoroutineScope(owner)).close()
+            }
+            assertTrue(id in failure.message.orEmpty())
+            owner.complete()
+            assertTrue(owner.isCompleted)
+        } finally {
+            owner.cancel()
+            WebDataFetcherManager.appendConfiguration(id, WebDataFetchingConfiguration.Default)
+        }
+    }
+
+    @Test
+    fun identifierListObservationSurvivesWalletServiceRestart() = runTest {
+        val issuer = MsoStatusTestIssuer.create()
+        val uri = "https://status.example/identifier-list"
+        val identifier = byteArrayOf(1, 2, 3)
+        val credential = StoredCredential("mdoc", issuer.credential(Status(identifierList =
+            Status.IdentifierListInfo(identifier, UniformResourceIdentifier(uri)))))
+        val store = Store().apply { addCredential(credential) }
+        var requests = 0
+        val body = issuer.identifierList(uri, listOf(identifier))
+        HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { requests++; respond(body, headers = headersOf(HttpHeaders.ContentType, "application/identifierlist+cwt")) }
+        })).use { client ->
+            fun service() = WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), client,
+                now = { issuer.at }, trustPolicyId = "iso-identifier-list", parentScope = backgroundScope)
+            service().use {
+                it.refresh(mode = CredentialStatusRefreshMode.FORCE)
+                assertEquals(StatusMeaning.REVOKED, it.snapshot().credentials.single().status.entries.single().meaning)
+            }
+            val persisted = assertNotNull(store.snapshots[credential.id])
+            store.snapshots[credential.id] = Json.decodeFromString(Json.encodeToString(persisted))
+            val before = requests
+            service().use {
+                val restored = it.snapshot().credentials.single().status.entries.single()
+                assertEquals(StatusMeaning.REVOKED, restored.meaning)
+                assertEquals(StatusProtocol.ISO_MSO_IDENTIFIER_LIST, restored.protocol)
+                assertEquals(before, requests, "Reopening must use persisted evidence without fetching")
+            }
+        }
+    }
+
     @Test
     fun defaultWalletReopensUnsupportedProofFailuresAndCanRefreshWithoutReissuing() = runTest {
         val issuer = StatusTestIssuer.create()
@@ -151,7 +215,7 @@ class WalletCredentialStatusServiceTest {
         assertFailsWith<IllegalArgumentException> { WalletCredentialStatusSnapshot(at + 1.seconds, listOf(first)) }
     }
 
-    private class Store : WalletCredentialStore, CredentialStatusSnapshotStore {
+    private open class Store : WalletCredentialStore, CredentialStatusSnapshotStore {
         val credentials = linkedMapOf<String, StoredCredential>()
         val snapshots = mutableMapOf<String, PersistedCredentialStatus>()
         var beforeSave: (suspend (PersistedCredentialStatus) -> Unit)? = null
@@ -376,6 +440,140 @@ class WalletCredentialStatusServiceTest {
             assertEquals(CredentialStatusKind.INVALID, presenting.readCredential("resident")!!.presentation.kind)
             assertEquals(2, requests, "Guard and credential reads only reconcile locally stored evidence")
         } finally { presenting.close(); refreshing.close(); client.close() }
+    }
+
+    @Test
+    fun anotherWritersClearRetiresTheReviewAndRequiresListRevalidation() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val store = Store().apply { addCredential(StoredCredential("resident", issuer.credential())) }
+        var at = Instant.fromEpochSeconds(1_800_000_000)
+        var restricted = false
+        var requests = 0
+        val client = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler {
+                requests++
+                respond(issuer.list(if (restricted) 1u else 0u, ttl = 600), headers = Headers.build {
+                    append(HttpHeaders.ContentType, "application/statuslist+jwt")
+                    append(HttpHeaders.CacheControl, if (restricted) "no-store" else "max-age=600")
+                })
+            }
+        }))
+        fun service() = WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), client,
+            now = { at }, trustPolicyId = "test-v1", parentScope = backgroundScope)
+        client.use {
+            service().use { presenting ->
+                presenting.refresh()
+                val clear = presenting.snapshot().credentials.single().presentation
+                assertEquals(CredentialStatusKind.CHECKED, clear.kind)
+                val guard = presenting.reviewGuard(setOf("resident"), mapOf("resident" to clear.advisoryRevision))
+                guard.check()
+                restricted = true
+                at += 1.seconds
+                service().use { other ->
+                    other.refresh(mode = CredentialStatusRefreshMode.FORCE)
+                    assertEquals(CredentialStatusKind.INVALID, other.snapshot().credentials.single().presentation.kind)
+                }
+                assertNull(assertNotNull(store.readCredentialStatusRecord("resident")).snapshot)
+                assertFailsWith<CredentialStatusReviewChangedException> { guard.check() }
+                assertEquals(CredentialStatusKind.NOT_CHECKED, presenting.readCredential("resident")!!.presentation.kind)
+                assertEquals(CredentialStatusKind.NOT_CHECKED, presenting.snapshot().credentials.single().presentation.kind)
+                assertEquals(2, requests)
+                presenting.refresh()
+                assertEquals(3, requests)
+                assertEquals(CredentialStatusKind.INVALID, presenting.snapshot().credentials.single().presentation.kind)
+                service().use { cold ->
+                    assertEquals(CredentialStatusKind.NOT_CHECKED, cold.snapshot().credentials.single().presentation.kind)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aClearedRowCannotJoinAListFetchStartedBeforeItsClear() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val credential = issuer.credential()
+        val store = Store().apply {
+            addCredential(StoredCredential("a", credential))
+            addCredential(StoredCredential("b", credential))
+        }
+        val waiting = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var requests = 0
+        val client = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler {
+                val order = ++requests
+                if (order == 2) { waiting.complete(Unit); resume.await() }
+                respond(issuer.list(if (order <= 2) 0u else 1u, ttl = 600), headers = Headers.build {
+                    append(HttpHeaders.ContentType, "application/statuslist+jwt")
+                    append(HttpHeaders.CacheControl, if (order <= 2) "max-age=600" else "no-store")
+                })
+            }
+        }))
+        fun service() = WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), client,
+            now = { Instant.fromEpochSeconds(1_800_000_000) }, trustPolicyId = "test-v1", parentScope = backgroundScope)
+        val a = setOf(WalletCredentialReference(0, "a"))
+        val b = setOf(WalletCredentialReference(0, "b"))
+        client.use {
+            service().use { foreground ->
+                foreground.refresh(b)
+                val older = async { foreground.refresh(a, CredentialStatusRefreshMode.FORCE) }
+                waiting.await()
+                service().use { writer -> writer.refresh(b, CredentialStatusRefreshMode.FORCE) }
+                val afterClear = async { foreground.refresh(b) }
+                runCurrent()
+                resume.complete(Unit)
+                older.await()
+                afterClear.await()
+                assertEquals(CredentialStatusKind.INVALID, foreground.readCredential("b")!!.presentation.kind)
+                assertNull(assertNotNull(store.readCredentialStatusRecord("b")).snapshot)
+                assertEquals(4, requests)
+            }
+        }
+    }
+
+    @Test
+    fun aPartialClearWinsEvenWhenAnotherRefreshAndSnapshotOverlapIt() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val sibling = buildJsonObject {
+            put("id", "${issuer.uri}#1")
+            put("type", "BitstringStatusListEntry")
+            put("statusPurpose", "revocation")
+            put("statusListIndex", "1")
+            put("statusListCredential", issuer.uri)
+        }
+        val credential = StoredCredential("resident", issuer.w3cCredential(extraEntries = listOf(sibling)))
+        val store = Store().apply { addCredential(credential) }
+        val waiting = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        var stall = false
+        val body = issuer.w3cList()
+        val client = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler {
+                if (stall) { waiting.complete(Unit); resume.await() }
+                respond(body, headers = headersOf(HttpHeaders.ContentType, "application/vc+jwt"))
+            }
+        }))
+        val service = WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), client,
+            now = { Instant.fromEpochSeconds(1_800_000_000) }, trustPolicyId = "test-v1", parentScope = backgroundScope)
+        try {
+            service.refresh()
+            val before = assertNotNull(store.readCredentialStatusRecord("resident"))
+            val snapshot = assertNotNull(before.snapshot)
+            assertEquals(listOf(StatusMeaning.CLEAR, StatusMeaning.CLEAR), snapshot.metadata.entries.map { it.meaning })
+            stall = true
+            val earlier = async { service.refresh(mode = CredentialStatusRefreshMode.FORCE) }
+            waiting.await()
+            val partial = CredentialStatusStoredRecord("other-writer",
+                snapshot.copy(metadata = CredentialStatus.references(snapshot.metadata.entries.take(1))))
+            assertTrue(store.compareAndSetCredentialStatus(credential, before, partial))
+            assertEquals(listOf(StatusMeaning.CLEAR, null), service.snapshot().credentials.single().status.entries.map { it.meaning })
+            resume.complete(Unit)
+            assertEquals(CredentialStatusRefreshOutcome.DEFERRED, earlier.await().single().outcome)
+            assertEquals(partial, store.readCredentialStatusRecord("resident"))
+        } finally { resume.complete(Unit); service.close(); client.close() }
     }
 
     @Test
@@ -668,6 +866,87 @@ class WalletCredentialStatusServiceTest {
     }
 
     @Test
+    fun pruningADeletedRecordDoesNotCancelItsSiblingOrRestoreItsEvidence() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val store = Store()
+        for (id in listOf("removed", "retained")) store.addCredential(StoredCredential(id, issuer.credential()))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val client = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler {
+                entered.complete(Unit)
+                release.await()
+                respond(issuer.list(), headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
+            }
+        }))
+        val service = WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), client,
+            now = { Instant.fromEpochSeconds(1_800_000_000) }, parentScope = backgroundScope)
+        try {
+            val work = async { service.refresh() }
+            entered.await()
+            store.removeCredential("removed")
+            assertEquals("retained", service.snapshot().credentials.single().reference.credentialId)
+            release.complete(Unit)
+            assertEquals(mapOf("removed" to CredentialStatusRefreshOutcome.REMOVED,
+                "retained" to CredentialStatusRefreshOutcome.COMPLETED),
+                work.await().associate { it.reference.credentialId to it.outcome })
+            assertEquals(setOf("retained"), store.snapshots.keys)
+            assertFailsWith<IllegalArgumentException> { service.refresh(setOf(WalletCredentialReference(0, "removed"))) }
+        } finally { release.complete(Unit); service.close(); client.close() }
+    }
+
+    @Test
+    fun removalBetweenSelectionAndAdmissionIsAnItemOutcome() = runTest {
+        lateinit var service: WalletCredentialStatusService
+        val issuer = StatusTestIssuer.create()
+        val store = object : Store() {
+            override suspend fun readCredentialStatusRecord(credentialId: String): CredentialStatusStoredRecord? {
+                if (credentialId == "b" && removeCredential("a")) service.snapshot()
+                return super.readCredentialStatusRecord(credentialId)
+            }
+        }
+        for (id in listOf("a", "b")) store.addCredential(StoredCredential(id, issuer.credential()))
+        val body = issuer.list()
+        val client = HttpClient(MockEngine { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt")) })
+        service = WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), client,
+            now = { Instant.fromEpochSeconds(1_800_000_000) }, parentScope = backgroundScope)
+        try {
+            assertEquals(listOf(CredentialStatusRefreshOutcome.REMOVED, CredentialStatusRefreshOutcome.COMPLETED),
+                service.refresh().map { it.outcome })
+            assertEquals(setOf("b"), store.snapshots.keys)
+        } finally { service.close(); client.close() }
+    }
+
+    @Test
+    fun statusPagesCanBeShortButCannotRepeatIds() = runTest {
+        var repeat = false
+        val store = object : Store(), CredentialStatusInventory {
+            override suspend fun statusPage(afterId: String?, limit: Int): List<CredentialStatusInput> =
+                when (if (repeat) null else afterId) {
+                    null -> listOf(CredentialStatusInput.Unreadable("a"))
+                    "a" -> listOf(CredentialStatusInput.Unreadable("b"))
+                    else -> emptyList()
+                }
+            override suspend fun readStatusInput(id: String) = error("Page already contains its inputs")
+            override suspend fun acknowledgeStatusNotice(credentialId: String, version: String) = error("No notices")
+            override suspend fun compareAndSetCredentialStatusAndNotice(
+                credential: StoredCredential, expected: CredentialStatusStoredRecord?, updated: CredentialStatusStoredRecord,
+                transition: (CredentialStatusNoticeState?) -> CredentialStatusNoticeState?,
+            ) = error("Unreadable rows cannot be refreshed")
+        }
+        WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), parentScope = backgroundScope).use { service ->
+            assertEquals(listOf("a", "b"), service.snapshot().credentials.map { it.reference.credentialId })
+            val results = service.refresh()
+            assertEquals(listOf("a", "b"), results.map { it.reference.credentialId })
+            assertTrue(results.all { it.status is CredentialStatus.DiscoveryFailed })
+            repeat = true
+            assertFailsWith<IllegalStateException> { service.snapshot() }
+            assertFailsWith<IllegalStateException> { service.refresh() }
+        }
+    }
+
+    @Test
     fun cancellingOneOwnerDoesNotCancelACoalescedRequestForAnother() = runTest {
         val issuer = StatusTestIssuer.create()
         val store = Store().apply { addCredential(StoredCredential("resident", issuer.credential())) }
@@ -692,6 +971,28 @@ class WalletCredentialStatusServiceTest {
             assertEquals(1, requests)
         } finally { service.close(); client.close() }
     }
+    @Test
+    fun observerSeesCredentialAddedDuringInitialReadWithoutAnotherNotification() = runTest {
+        val added = StoredCredential("new", StatusTestIssuer.create().credential())
+        lateinit var wallet: Wallet
+        val store = object : Store() {
+            override suspend fun listCredentials() = super.listCredentials().also {
+                // Commit after capturing the empty inventory, before returning it to the observer.
+                if (credentials.isEmpty()) wallet.addCredential(added)
+            }
+        }
+        wallet = Wallet("wallet", credentialStores = listOf(store))
+        val service = WalletCredentialStatusService(wallet, parentScope = backgroundScope)
+        wallet.attachCredentialStatusService(service)
+        val lastSnapshot = async { service.observe().last() }
+        try {
+            runCurrent()
+        } finally {
+            service.close()
+        }
+        assertEquals(listOf(added.id), lastSnapshot.await().credentials.map { it.reference.credentialId })
+    }
+
     @Test
     fun noStorePurgesTheManagedSnapshotAndClosingFinishesObservers() = runTest {
         val issuer = StatusTestIssuer.create()

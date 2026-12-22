@@ -10,43 +10,45 @@ import kotlinx.serialization.cbor.CborElement
 import org.kotlincrypto.random.CryptoRand
 
 /**
- * Represents a single data element attested to by the issuing authority.
+ * One issuer claim covered by a digest in the MSO under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) §9.1.2.5. Retain the original encoding for digest
+ * verification.
  *
- * This structure contains the actual data element (e.g., family name), a random value (salt),
- * and a digest ID that links it to a specific hash within the Mobile Security Object (MSO).
- * The combination of these elements allows a verifier to confirm that the data has not been
- * tampered with since it was issued.
- *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3 (Device retrieval mdoc response)
- * @see ISO/IEC 18013-5:xxxx(E), 9.1.2.5 (Message digest function)
- *
- * @property digestId A unique unsigned integer that maps this item to a specific digest in the MSO's `valueDigests` map for its namespace.
- * @property random A unique, unpredictable random value (salt) of at least 16 bytes. This ensures the final digest does not leak information about the content of `elementValue`.
- * @property elementIdentifier The identifier for the data element (e.g., "family_name").
- * @property elementValue The actual value of the data element. Its type can be any valid CBOR type, represented here as `Any`.
+ * @constructor Supply the original salt for a received item. Use create to generate a salt for a new item.
  */
 @Serializable
 data class IssuerSignedItem(
+    /** Digest ID unique within this namespace in the signed MSO. */
     @SerialName(PROP_DIGEST_ID)
     val digestId: UInt,
 
+    /**
+     * Unpredictable per-item salt of at least 16 bytes. The caller must meet this requirement and keep the
+     * array unchanged.
+     */
     @SerialName(PROP_RANDOM)
     @ByteString
     val random: ByteArray,
 
+    /** Element identifier within the issuer namespace. */
     @SerialName(PROP_ELEMENT_ID)
     val elementIdentifier: String,
 
+    /** CBOR value covered by the issuer digest, including any value tags. */
     @SerialName(PROP_ELEMENT_VALUE)
     val elementValue: CborElement
 ) {
 
+    /** Creates fresh issuer items for a document being issued. */
     companion object {
         internal const val PROP_DIGEST_ID = "digestID"
         internal const val PROP_RANDOM = "random"
         internal const val PROP_ELEMENT_ID = "elementIdentifier"
         internal const val PROP_ELEMENT_VALUE = "elementValue"
 
+        /**
+         * Generates a fresh 24-byte random salt. Assign a distinct digest ID for each item in the
+         * namespace.
+         */
         fun create(digestId: UInt, elementIdentifier: String, elementValue: CborElement): IssuerSignedItem {
             val randomSalt = CryptoRand.nextBytes(ByteArray(24)) // must be at least 16 bytes
 
@@ -56,6 +58,7 @@ data class IssuerSignedItem(
         }
     }
 
+    /** Compares all decoded fields, including the salt bytes. Equal items can have different CBOR encodings. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is IssuerSignedItem) return false
@@ -68,6 +71,10 @@ data class IssuerSignedItem(
         return true
     }
 
+    /**
+     * Includes the salt contents and decoded element fields. This hash is unsuitable for checking an MSO
+     * digest.
+     */
     override fun hashCode(): Int {
         var result = digestId.hashCode()
         result = 31 * result + random.contentHashCode()

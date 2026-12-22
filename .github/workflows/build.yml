@@ -37,7 +37,15 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: |
+            17
+            21
+      - name: Expose installed JDKs to Gradle
+        run: |
+          # The browser build configures the Java 17 plugtest module as well as Java 21 projects.
+          gradle_user_dir="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$gradle_user_dir"
+          printf '\norg.gradle.java.installations.paths=%s,%s\n' "$JAVA_HOME_17_X64" "$JAVA_HOME_21_X64" >> "$gradle_user_dir/gradle.properties"
       - uses: gradle/actions/setup-gradle@v5
       - uses: actions/setup-python@v6
         with:
@@ -142,6 +150,8 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts/ci -p 'test_*.py'
       - name: Test iOS CI helpers
         run: python3 -m unittest discover -s .github/scripts/mobile-ci -p 'test_*.py'
+      - name: Test mobile release guards without publishing
+        run: python3 -m unittest discover -s scripts/mobile-wallet
       - name: Test Swift facade parity gate
         run: scripts/test-mobile-swift-parity-gate.sh
       - name: Test physical controller without hardware
@@ -293,6 +303,10 @@ jobs:
       run-visual-compose: ${{ needs.macos-eligibility.outputs.run-visual-compose == 'true' }}
       run-visual-native: ${{ needs.macos-eligibility.outputs.run-visual-native == 'true' }}
   android-device-tests:
+    permissions:
+      actions: read
+      checks: write
+      contents: read
     uses: ./.github/workflows/android-device-tests.yml
     needs: android-eligibility
     if: ${{ needs.android-eligibility.outputs.should-run == 'true' }}

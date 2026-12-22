@@ -62,13 +62,16 @@ public struct ClaimGroup: Equatable, Identifiable {
     public let items: [ClaimItem]
     public let initiallyExpanded: Bool
     public let transactionType: String?
+    let authorizer: PresentationCredentialSelection?
 
-    public init(id: String, title: String, items: [ClaimItem], initiallyExpanded: Bool = true, transactionType: String? = nil) {
+    public init(id: String, title: String, items: [ClaimItem], initiallyExpanded: Bool = true, transactionType: String? = nil,
+                authorizer: PresentationCredentialSelection? = nil) {
         self.id = id
         self.title = title
         self.items = items
         self.initiallyExpanded = initiallyExpanded
         self.transactionType = transactionType
+        self.authorizer = authorizer
     }
 
 }

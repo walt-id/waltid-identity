@@ -1,5 +1,6 @@
 package id.walt.issuer2.notifications
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
@@ -52,6 +53,8 @@ import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertContains
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -236,7 +239,9 @@ class AuthorizationEventTest {
         assertEquals(session.sessionId, event.target)
         assertEquals(session.sessionId, event.session["sessionId"]?.jsonPrimitive?.content)
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, event.error)
-        assertEquals("Missing state in external authorization request", event.errorDescription)
+        // The external provider's authorization URL comes from configuration, not from the wallet: its parse
+        // failure is reported generically, with the errorId under which it is logged.
+        assertContains(event.errorDescription.orEmpty(), "Authorization request processing failed (errorId=")
     }
 
     @Test
@@ -370,7 +375,10 @@ class AuthorizationEventTest {
             assertEquals(sessionId, event.target)
             assertEquals(sessionId, event.session["sessionId"]?.jsonPrimitive?.content)
             assertEquals(OAuthErrorCodes.SERVER_ERROR, event.error)
-            assertEquals("Authorization code storage failed", event.errorDescription)
+            // The store's own message must reach neither the wallet nor the event.
+            assertFalse("secret-host" in event.errorDescription.orEmpty(), event.errorDescription)
+            assertFalse("secret-host" in response.parameters["error_description"].orEmpty())
+            assertContains(event.errorDescription.orEmpty(), "Authorization request processing failed (errorId=")
         }
     }
 
@@ -490,9 +498,10 @@ class AuthorizationEventTest {
                     }
                 },
                 authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
-                    override suspend fun save(record: AuthorizationCodeRecord) {
-                        codes.save(record)
-                        savedCodes += record
+                    override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                        val saved = codes.save(grant, expected)
+                        if (saved && expected == null) savedCodes += grant.record
+                        return saved
                     }
                 },
             )
@@ -535,10 +544,12 @@ class AuthorizationEventTest {
         val service = protocolService(
             pending,
             authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
-                override suspend fun save(record: AuthorizationCodeRecord) {
-                    savingCode.complete(Unit)
-                    resumeApproval.await()
-                    codes.save(record)
+                override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                    if (expected == null) {
+                        savingCode.complete(Unit)
+                        resumeApproval.await()
+                    }
+                    return codes.save(grant, expected)
                 }
             },
         )
@@ -1021,12 +1032,11 @@ class AuthorizationEventTest {
         }
     }
 
-    private object FailingAuthorizationCodeRepository : AuthorizationCodeRepository {
-        override suspend fun save(record: AuthorizationCodeRecord) {
-            error("Authorization code storage failed")
+    private object FailingAuthorizationCodeRepository : InMemoryAuthorizationCodeRepository() {
+        override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+            error("redis://secret-host:6379 Authorization code storage failed")
         }
 
-        override suspend fun consume(code: String): AuthorizationCodeRecord? = null
     }
 
     private companion object {

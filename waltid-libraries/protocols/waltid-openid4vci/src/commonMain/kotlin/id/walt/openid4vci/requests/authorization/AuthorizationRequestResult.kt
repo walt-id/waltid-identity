@@ -4,7 +4,22 @@ import id.walt.openid4vci.errors.OAuthError
 
 sealed class AuthorizationRequestResult {
     data class Success(val request: AuthorizationRequest) : AuthorizationRequestResult()
-    data class Failure(val error: OAuthError) : AuthorizationRequestResult()
+
+    @OptIn(ExperimentalVersionOverloading::class)
+    data class Failure(
+        val error: OAuthError,
+        @IntroducedAt("2") val reason: Reason = Reason.OTHER,
+        @IntroducedAt("2") val pendingError: PendingAuthorizationError? = null,
+    ) : AuthorizationRequestResult() {
+        /** The reason is internal to the issuer and is never part of the OAuth response. */
+        @kotlinx.serialization.Serializable
+        enum class Reason {
+            PAR_REQUIRED,
+            PAR_REQUEST_UNAVAILABLE,
+            PAR_CLIENT_MISMATCH,
+            OTHER,
+        }
+    }
 
     fun isSuccess(): Boolean = this is Success
 }

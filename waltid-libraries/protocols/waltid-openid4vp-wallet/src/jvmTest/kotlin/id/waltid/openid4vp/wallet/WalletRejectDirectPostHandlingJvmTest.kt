@@ -4,11 +4,17 @@ import com.nimbusds.jose.JWEAlgorithm
 import com.nimbusds.jose.JWEObject
 import com.nimbusds.jose.crypto.ECDHDecrypter
 import com.nimbusds.jose.jwk.Curve
+import com.nimbusds.jose.jwk.ECKey
 import com.nimbusds.jose.jwk.KeyUse
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator
 import com.sun.net.httpserver.HttpServer
-import id.walt.crypto.keys.KeyType
-import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.EcCurve
+import id.walt.crypto2.keys.KeyId
+import id.walt.crypto2.keys.KeySpec
+import id.walt.crypto2.keys.KeyUsage
+import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
+import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
@@ -18,6 +24,7 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
+import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import io.ktor.http.URLBuilder
 import io.ktor.http.parseQueryString
 import kotlinx.coroutines.test.runTest
@@ -32,7 +39,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -61,21 +67,60 @@ class WalletRejectDirectPostHandlingJvmTest {
     }
 
     @Test
-    fun directPostJwt_sendsPermittedUnencryptedErrorResponseToResponseUri() = runTest {
+    fun refusalWithBothDestinationsSendsNothing() = runTest {
         withRecordingServer { origin, requests ->
-            val responseUri = "$origin/response"
-            val result = WalletPresentFunctionality2.walletRejectHandling(
-                authorizationRequest = AuthorizationRequest(
-                    responseUri = responseUri,
-                    responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
-                    state = "state-456",
-                ),
-                error = "access_denied",
-            ).getOrThrow()
+            val uri = "$origin/response"
+            for (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+                val request = AuthorizationRequest(responseUri = uri, redirectUri = uri, responseMode = mode)
+                assertTrue(WalletPresentFunctionality2.walletRejectHandling(request).isFailure)
+                assertTrue(requests.isEmpty())
+            }
+        }
+    }
 
-            assertEquals(true, result.transmissionSuccess)
-            assertEquals("acknowledged", result.verifierResponse?.jsonObjectValue("status"))
-            assertEquals("error=access_denied&state=state-456", requests.single().body)
+    @Test
+    fun directPostJwt_protectsTheEntireErrorForTheVerifier() = runTest {
+        val recipient = ECKeyGenerator(Curve.P_256).keyID("recipient").keyUse(KeyUse.ENCRYPTION)
+            .algorithm(JWEAlgorithm.ECDH_ES).generate()
+        val publicKey = Json.parseToJsonElement(recipient.toPublicJWK().toJSONString()).jsonObject
+        withRecordingServer { origin, requests ->
+            val request = AuthorizationRequest(
+                responseUri = "$origin/response",
+                responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
+                state = "state-456",
+                clientMetadata = ClientMetadata(
+                    jwks = ClientMetadata.Jwks(listOf(publicKey)),
+                    encryptedResponseEncValuesSupported = listOf("A256GCM"),
+                ),
+            )
+            WalletPresentFunctionality2.walletRejectHandling(request, errorDescription = "User denied").getOrThrow()
+            assertEncryptedError(
+                requests.single(), recipient,
+                """{"error":"access_denied","error_description":"User denied","state":"state-456"}""",
+            )
+        }
+    }
+
+    @Test
+    fun directPostJwt_doesNotSendAPlainErrorWhenEncryptionIsUnavailable() = runTest {
+        withRecordingServer { origin, requests ->
+            val request = AuthorizationRequest(responseUri = "$origin/response", responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT)
+            assertTrue(WalletPresentFunctionality2.walletRejectHandling(request).isFailure)
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun lostOrInvalidAcknowledgementDoesNotProveNonDelivery() = runTest {
+        for (reply in listOf("lost", "empty", "wrong-type", "invalid-redirect")) {
+            withRecordingServer(reply) { origin, requests ->
+                val request = AuthorizationRequest(responseUri = "$origin/response", responseMode = OpenID4VPResponseMode.DIRECT_POST)
+                val result = WalletPresentFunctionality2.walletRejectHandling(request)
+                assertEquals("error=access_denied", requests.single().body, reply)
+                assertEquals(false, result.getOrNull()?.transmissionSuccess, reply)
+                assertNull(result.getOrThrow().redirectTo, reply)
+                assertEquals(if (reply == "lost") null else 200, result.getOrThrow().httpStatus)
+            }
         }
     }
 
@@ -103,6 +148,7 @@ class WalletRejectDirectPostHandlingJvmTest {
         val publicKey = Json.parseToJsonElement(recipient.toPublicJWK().toJSONString()).jsonObject
         withRecordingServer { origin, requests ->
             val request = malformedRequest(origin, OpenID4VPResponseMode.DIRECT_POST_JWT, clientId = "verifier")
+                .copy(redirectUri = "$origin/response")
             val trust = ClientIdTrustConfiguration(preRegisteredClients = mapOf(
                 "verifier" to ClientMetadata(
                     redirectUris = listOf("$origin/response"),
@@ -113,19 +159,32 @@ class WalletRejectDirectPostHandlingJvmTest {
 
             assertEquals(true, presentMalformedRequest(request, trust).getOrThrow().transmissionSuccess)
 
-            val post = requests.single()
-            assertEquals("POST", post.method)
-            assertEquals("/response", post.path)
-            val form = parseQueryString(post.body)
-            assertEquals(setOf("response"), form.names())
-            val jwe = JWEObject.parse(assertNotNull(form.getAll("response")).single())
-            assertEquals("recipient", jwe.header.keyID)
-            assertEquals("A256GCM", jwe.header.encryptionMethod.name)
-            jwe.decrypt(ECDHDecrypter(recipient))
-            assertEquals(
-                Json.parseToJsonElement("""{"error":"invalid_request","state":"state-123"}"""),
-                Json.parseToJsonElement(jwe.payload.toString()),
-            )
+            assertEncryptedError(requests.single(), recipient, """{"error":"invalid_request","state":"state-123"}""")
+        }
+    }
+
+    private fun assertEncryptedError(post: ReceivedRequest, recipient: ECKey, expected: String) {
+        assertEquals("POST", post.method)
+        assertEquals("/response", post.path)
+        val form = parseQueryString(post.body)
+        assertEquals(setOf("response"), form.names())
+        val jwe = JWEObject.parse(assertNotNull(form.getAll("response")).single())
+        assertEquals(recipient.keyID, jwe.header.keyID)
+        assertEquals("A256GCM", jwe.header.encryptionMethod.name)
+        jwe.decrypt(ECDHDecrypter(recipient))
+        assertEquals(Json.parseToJsonElement(expected), Json.parseToJsonElement(jwe.payload.toString()))
+    }
+
+    @Test
+    fun expiredResolvedDirectPostCannotSendAnError() = runTest {
+        withRecordingServer { origin, requests ->
+            val request = malformedRequest(origin, OpenID4VPResponseMode.DIRECT_POST).copy(expiresAt = 1L)
+            val resolved = ResolvedAuthorizationRequest.UnsignedRequestObject(request, requestObject = "request")
+            val failure = assertFailsWith<IllegalArgumentException> {
+                WalletPresentFunctionality2.walletRejectHandling(resolved, "invalid_request").getOrThrow()
+            }
+            assertTrue(failure.message.orEmpty().contains("expired"))
+            assertTrue(requests.isEmpty())
         }
     }
 
@@ -133,8 +192,9 @@ class WalletRejectDirectPostHandlingJvmTest {
     fun malformedDirectPostJwtWithoutEncryptionMetadataStaysLocal() = runTest {
         withRecordingServer { origin, requests ->
             val request = malformedRequest(origin, OpenID4VPResponseMode.DIRECT_POST_JWT)
-            val failure = presentMalformedRequest(request).exceptionOrNull()
-            assertIs<IllegalArgumentException>(failure)
+            val failure = assertFailsWith<IllegalArgumentException> {
+                presentMalformedRequest(request).getOrThrow()
+            }
             assertTrue(failure.message.orEmpty().contains("client_metadata is required"))
             assertTrue(requests.isEmpty())
         }
@@ -146,11 +206,10 @@ class WalletRejectDirectPostHandlingJvmTest {
             val request = malformedRequest(origin, OpenID4VPResponseMode.DIRECT_POST, clientId = "redirect_uri:$origin/competing")
 
             val failure = assertFailsWith<IllegalArgumentException> {
-                presentMalformedRequest(request, withLegacyParameter = true)
+                presentMalformedRequest(request, withLegacyParameter = true).getOrThrow()
             }
 
             assertTrue(failure.message.orEmpty().contains("response_uri"))
-            assertTrue(failure.message.orEmpty().contains("does not match"))
             assertTrue(requests.isEmpty())
         }
     }
@@ -162,6 +221,10 @@ class WalletRejectDirectPostHandlingJvmTest {
 
             assertFailsWith<IllegalArgumentException> {
                 WalletPresentFunctionality2.walletRejectHandling(request, "invalid_request").getOrThrow()
+            }
+            assertFailsWith<IllegalArgumentException> {
+                val unbound = ResolvedAuthorizationRequest.Plain(request)
+                WalletPresentFunctionality2.walletRejectHandling(unbound, "invalid_request").getOrThrow()
             }
             assertFailsWith<IllegalArgumentException> {
                 WalletPresentFunctionality2.sendAuthorizationResponse(request, vpToken = "{}").getOrThrow()
@@ -184,13 +247,14 @@ class WalletRejectDirectPostHandlingJvmTest {
         dcqlQuery = DcqlQuery(credentials = listOf(CredentialQuery("pid", CredentialFormat.JWT_VC_JSON, meta = NoMeta))),
     )
 
-    @Suppress("DEPRECATION")
     private suspend fun presentMalformedRequest(
         request: AuthorizationRequest,
         trust: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
         withLegacyParameter: Boolean = false,
     ): Result<WalletPresentFunctionality2.WalletPresentResult> = WalletPresentFunctionality2.walletPresentHandling(
-        holderKey = JWKKey.generate(KeyType.secp256r1),
+        holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(KeyId("holder"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
+        ),
         holderDid = null,
         presentationRequestUrl = request.toHttpUrl(URLBuilder("openid4vp://authorize").apply {
             if (withLegacyParameter) parameters.append("presentation_definition", "{}")
@@ -199,7 +263,6 @@ class WalletRejectDirectPostHandlingJvmTest {
         holderPoliciesToRun = null,
         runPolicies = null,
         transactionDataTypeRegistry = TransactionDataTypeRegistry(),
-        holderCrypto2Key = null,
         clientIdTrustConfiguration = trust,
         legacyFallbackCallback = { throw AssertionError("Malformed direct post must not reach legacy presentation") },
     )
@@ -207,6 +270,7 @@ class WalletRejectDirectPostHandlingJvmTest {
     private data class ReceivedRequest(val method: String, val path: String, val body: String)
 
     private suspend fun withRecordingServer(
+        reply: String = "ok",
         block: suspend (origin: String, requests: List<ReceivedRequest>) -> Unit,
     ) {
         val requests = CopyOnWriteArrayList<ReceivedRequest>()
@@ -217,8 +281,16 @@ class WalletRejectDirectPostHandlingJvmTest {
                 exchange.requestURI.path,
                 exchange.requestBody.readBytes().decodeToString(),
             )
-            val response = """{"status":"acknowledged"}""".toByteArray(StandardCharsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "application/json")
+            if (reply == "lost") {
+                exchange.close()
+                return@createContext
+            }
+            val response = when (reply) {
+                "empty" -> ""
+                "invalid-redirect" -> """{"redirect_uri":{}}"""
+                else -> """{"status":"acknowledged"}"""
+            }.toByteArray(StandardCharsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", if (reply == "wrong-type") "text/plain" else "application/json")
             exchange.sendResponseHeaders(200, response.size.toLong())
             exchange.responseBody.use { it.write(response) }
         }

@@ -3,7 +3,11 @@
 package id.walt.policies2.vc.policies.status.signature
 
 import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.X509CertificateTrustStore
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
+import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.cose.CoseCertHash
 import id.walt.cose.CoseHeaders
@@ -11,6 +15,7 @@ import id.walt.cose.coseCompliantCbor
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.status.msoStatusTrustPoint
+import id.walt.credentials.status.StatusProtocol
 import id.walt.credentials.keyresolver.JwtKeyResolutionSource
 import id.walt.credentials.keyresolver.ResolvedJwtVerificationKey
 import id.walt.credentials.signatures.CoseCredentialSignature
@@ -28,12 +33,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 
 suspend fun authorizeStatusListSigner(
     request: StatusListSignerAuthorizationRequest,
     authorizer: StatusListSignerAuthorizer?,
 ) {
+    if (authorizer is PidRevocationServiceAuthorizer) {
+        require(authorizer.authorize(request)) { "Status-list signer is not authorized by the PID provider's revocation service" }
+        return
+    }
     val referencedIssuer = referencedCredentialIssuer(request.referencedCredential)
     val directTrust = isDirectTrustAuthorized(request, referencedIssuer)
     val customAuthorized = authorizer?.authorize(request) == true
@@ -46,15 +56,48 @@ suspend fun authorizeStatusListSigner(
     }
 }
 
+/**
+ * Resolves the MSO's issuing CA out of band (for example from a configured VICAL).
+ * Both chains must validate under the same CA; trusting two unrelated roots is insufficient.
+ * Explicit MSO trust points are enforced by [authorizeMsoStatusListSigner] before this fallback.
+ */
+fun msoStatusListSignerAuthorizer(trustStore: X509CertificateTrustStore): StatusListSignerAuthorizer =
+    StatusListSignerAuthorizer { request ->
+        val mdoc = request.referencedCredential as? MdocsCredential ?: return@StatusListSignerAuthorizer false
+        val status = mdoc.documentMso.status ?: return@StatusListSignerAuthorizer false
+        if (request.statusListUri != status.statusList?.uri?.string &&
+            request.statusListUri != status.identifierList?.uri?.string
+        ) return@StatusListSignerAuthorizer false
+        val credentialChain = referencedCredentialCertificateChain(mdoc).map { encoded ->
+            requireNotNull(decodeCertificateDer(encoded)?.let(::parseCertificate)) { "Invalid MSO certificate chain" }
+        }
+        val leaf = credentialChain.firstOrNull() ?: return@StatusListSignerAuthorizer false
+        val statusChain = request.signer.certificateChain.map { encoded ->
+            requireNotNull(decodeCertificateDer(encoded)?.let(::parseCertificate)) { "Invalid status-list certificate chain" }
+        }
+        statusChain.isNotEmpty() && trustStore.findCertificateBySubjectDn(leaf.data.issuerDn).any { ca ->
+            signedBy(leaf, ca) &&
+                X509CertificateUtil.validateCertificateChain(credentialChain, ca).valid &&
+                X509CertificateUtil.validateCertificateChain(statusChain, ca).valid
+        }
+    }
+
 /** ISO/IEC DIS 18013-5:2025 §12.3.6.2: the MSO's explicit trust point, otherwise its issuing CA. */
 internal suspend fun authorizeMsoStatusListSigner(
     request: StatusListSignerAuthorizationRequest,
     authorizer: StatusListSignerAuthorizer?,
+    profile: StatusProtocol = StatusProtocol.ISO_MSO_STATUS_LIST,
 ) {
     val mdoc = request.referencedCredential as? MdocsCredential ?: error("MSO profile requires an mdoc")
-    val explicitBytes = mdoc.msoStatusTrustPoint()
+    if (authorizer is PidRevocationServiceAuthorizer) {
+        require(authorizer.authorize(request, mdoc.msoStatusTrustPoint(profile))) { "MSO signer must match the PID provider's revocation service and explicit trust point" }
+        return
+    }
+    val explicitBytes = mdoc.msoStatusTrustPoint(profile)
     val explicit = explicitBytes?.let { requireNotNull(parseCertificate(it)) { "Invalid MSO trust point" } }
-    val credentialChain = referencedCredentialCertificateChain(mdoc).mapNotNull { decodeCertificateDer(it)?.let(::parseCertificate) }
+    val credentialChain = referencedCredentialCertificateChain(mdoc).map {
+        requireNotNull(decodeCertificateDer(it)?.let(::parseCertificate)) { "Invalid MSO issuer certificate chain" }
+    }
     val anchor = explicit ?: credentialChain.getOrNull(1)
     if (anchor == null) {
         // A host may supply the IACA out of band. An explicit in-MSO certificate is never bypassed.
@@ -64,11 +107,13 @@ internal suspend fun authorizeMsoStatusListSigner(
         return
     }
     if (explicit == null) require(signedBy(credentialChain.first(), anchor)) { "MSO issuer certificate is not signed by its declared CA" }
-    val statusChain = request.signer.certificateChain.map { encoded ->
-        requireNotNull(decodeCertificateDer(encoded)?.let(::parseCertificate)) { "Invalid status-list certificate chain" }
-    }
-    require(statusChain.isNotEmpty()) { "MSO status-list certificate chain is required" }
-    require(X509CertificateUtil.validateCertificateChain(statusChain, anchor).valid) { "MSO status-list chain does not reach its authorized trust point" }
+    require(request.msoSignerChainsTo(anchor)) { "MSO status-list signer does not validate under its authorized trust point" }
+}
+
+private suspend fun StatusListSignerAuthorizationRequest.msoSignerChainsTo(anchor: X509Certificate): Boolean {
+    val chain = signer.certificateChain.map { decodeCertificateDer(it)?.let(::parseCertificate) ?: return false }
+    return chain.firstOrNull()?.isCurrentSigningLeaf() == true &&
+        X509CertificateUtil.validateCertificateChain(chain, anchor).valid
 }
 
 internal fun referencedCredentialIssuer(credential: DigitalCredential): String? =
@@ -90,13 +135,11 @@ internal suspend fun isDirectTrustAuthorized(
         delegatedStatusIssuer(request)
 
 internal suspend fun referencedCredentialCertificateChain(credential: DigitalCredential): List<String> {
+    if (credential is MdocsCredential) return credential.document.issuerSigned.getParsedIssuerAuthCrypto2().x5c
     when (val signature = credential.signature) {
         is JwtBasedSignature -> jwtCertificateChain(signature.jwtHeader)?.let { return it }
         is CoseCredentialSignature -> signature.x5cList?.x5c?.map { it.base64Der }?.takeIf { it.isNotEmpty() }?.let { return it }
         else -> Unit
-    }
-    if (credential is MdocsCredential) {
-        return runCatching { credential.document.issuerSigned.getParsedIssuerAuthCrypto2().x5c }.getOrDefault(emptyList())
     }
     return emptyList()
 }
@@ -213,14 +256,62 @@ private suspend fun delegatedStatusIssuer(request: StatusListSignerAuthorization
     val credentialChain = referencedCredentialCertificateChain(request.referencedCredential)
     val credentialLeaf = credentialChain.firstOrNull()?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return false
     val credentialCa = credentialChain.getOrNull(1)?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return false
-    val statusLeaf = request.signer.certificateChain.firstOrNull()?.let(::decodeCertificateDer)?.let(::parseCertificate)
-        ?: return false
-    if (statusLeaf.encodedDer == credentialLeaf.encodedDer) return false
+    val statusLeaf = request.delegatedStatusCertificate(credentialLeaf) ?: return false
+    return signedBy(credentialLeaf, credentialCa) && signedBy(statusLeaf, credentialCa)
+}
+
+/** Authorizes the status signer through the revocation service of the provider that issued the credential. */
+class PidRevocationServiceAuthorizer(
+    private val verifyRevocationChain: suspend (List<String>, String?) -> Boolean,
+) : StatusListSignerAuthorizer {
+    override suspend fun authorize(request: StatusListSignerAuthorizationRequest): Boolean = authorize(request, null)
+
+    internal suspend fun authorize(request: StatusListSignerAuthorizationRequest, explicitAnchor: ByteArray?): Boolean {
+        if (request.signer.source != JwtKeyResolutionSource.X5C) return false
+        val chain = request.signer.certificateChain.map { encoded ->
+            decodeCertificateDer(encoded)?.let(::parseCertificate) ?: return false
+        }
+        val leaf = chain.firstOrNull() ?: return false
+        if (!leaf.isCurrentSigningLeaf() ||
+            leaf.data.extensionExtendedKeyUsage?.keyPurposeIdList?.contains(OAUTH_STATUS_SIGNING_EKU) == false
+        ) return false
+        return verifyRevocationChain(chain.map { it.encodedPem }, explicitAnchor?.let(Base64::encode))
+    }
+}
+
+/** An issuer trust policy established this CA for the credential's leaf-only certificate chain. */
+fun delegatedStatusSignerAuthorizer(verifiedIssuingCa: String): StatusListSignerAuthorizer {
+    val ca = decodeCertificateDer(verifiedIssuingCa)?.let(::parseCertificate)
+    return StatusListSignerAuthorizer { request ->
+        if (ca == null || ca.data.extensionBasicConstraints?.cA != true ||
+            ca.data.extensionKeyUsage?.keyPurposeIdList?.contains(KeyUsage.keyCertSign) == false ||
+            request.signer.source != JwtKeyResolutionSource.X5C
+        ) return@StatusListSignerAuthorizer false
+        val leaf = referencedCredentialCertificateChain(request.referencedCredential).singleOrNull()
+            ?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return@StatusListSignerAuthorizer false
+        if (leaf.encodedDer == ca.encodedDer || !X509CertificateUtil.validateCertificateChain(listOf(leaf), ca).valid) {
+            return@StatusListSignerAuthorizer false
+        }
+        if (request.referencedCredential is MdocsCredential) return@StatusListSignerAuthorizer request.msoSignerChainsTo(ca)
+        if (request.referencedCredential.signature !is JwtBasedSignature) return@StatusListSignerAuthorizer false
+        val statusLeaf = request.delegatedStatusCertificate(leaf) ?: return@StatusListSignerAuthorizer false
+        X509CertificateUtil.validateCertificateChain(listOf(statusLeaf), ca).valid
+    }
+}
+
+private fun StatusListSignerAuthorizationRequest.delegatedStatusCertificate(credentialLeaf: X509Certificate): X509Certificate? {
+    val statusLeaf = signer.certificateChain.firstOrNull()?.let(::decodeCertificateDer)?.let(::parseCertificate) ?: return null
+    return statusLeaf.takeIf {
+        it.encodedDer != credentialLeaf.encodedDer && it.isCurrentSigningLeaf() &&
+            it.data.extensionExtendedKeyUsage?.keyPurposeIdList?.contains(OAUTH_STATUS_SIGNING_EKU) == true
+    }
+}
+
+private fun X509Certificate.isCurrentSigningLeaf(): Boolean {
     val now = Clock.System.now()
-    if (now < statusLeaf.data.validity.notBefore || now >= statusLeaf.data.validity.notAfter) return false
-    if (!signedBy(credentialLeaf, credentialCa) || !signedBy(statusLeaf, credentialCa)) return false
-    val purposes = statusLeaf.data.extensionExtendedKeyUsage?.keyPurposeIdList ?: return false
-    return OAUTH_STATUS_SIGNING_EKU in purposes
+    return data.extensionBasicConstraints?.cA != true &&
+        data.extensionKeyUsage?.keyPurposeIdList?.contains(KeyUsage.digitalSignature) != false &&
+        now >= data.validity.notBefore && now < data.validity.notAfter
 }
 
 internal fun embeddedKeyReference(
@@ -330,14 +421,18 @@ private suspend fun spkiDer(key: suspend () -> Key): ByteArray? = try {
     null
 }
 
-private suspend fun signedBy(certificate: X509Certificate, issuer: X509Certificate): Boolean = runCatching {
+private suspend fun signedBy(certificate: X509Certificate, issuer: X509Certificate): Boolean = try {
     val services = X509CertificateUtil.services
     services.signatureValidator.validateCertificateSignature(
         services.cryptoRuntime,
         issuer.data.subjectPublicKeyInfo,
         certificate,
     )
-}.getOrDefault(false)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
+}
 
 private fun parseCertificate(der: ByteArray): X509Certificate? =
     runCatching { X509CertificateUtil.parseCertificateDerEncoded(ByteString(der)) }.getOrNull()

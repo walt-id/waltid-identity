@@ -195,6 +195,7 @@ class OpenId4VciController(
                     val response = protocolService.processAuthorizeRequest(
                         parameters = call.parameters.toMap(),
                         requestId = requestId,
+                        externalLoginAvailable = Issuer2RouteSurface.EXTERNAL_LOGIN in surfaces,
                     )
                     response.redirectUri?.let { redirectUri ->
                         response.headers.filterKeys { it.lowercase() != "location" }
@@ -218,8 +219,7 @@ class OpenId4VciController(
                         val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                         try {
                             protocolService.processExternalLoginInterception(
-                                externalAuthorizationRequest = call.response.headers.allValues()
-                                    .toMap()["Location"]?.firstOrNull(),
+                                externalAuthorizationRequest = call.response.headers[HttpHeaders.Location],
                                 authorizationRequestEnvelope = authorizationRequestEnvelope,
                                 requestId = requestId,
                             )
@@ -245,14 +245,17 @@ class OpenId4VciController(
 
                         val response = protocolService.processExternalAuthorizationCallback(
                             authServerState = state,
-                            idToken = idToken,
+                            idToken = idToken?.takeIf { "error" !in parameters && parameters.getAll("code")?.size == 1 },
                             requestId = requestId,
                             accessDenied = isExternalAuthorizationDenial(parameters),
                         )
                         response.redirectUri?.let { redirectUri ->
                             response.headers.filterKeys { it.lowercase() != "location" }
                                 .forEach { (name, value) -> call.response.headers.append(name, value) }
-                            call.respondRedirect(redirectUri)
+                            if (response.status == HttpStatusCode.SeeOther.value) {
+                                call.response.headers.append(HttpHeaders.Location, redirectUri)
+                                call.respond(HttpStatusCode.SeeOther)
+                            } else call.respondRedirect(redirectUri)
                         } ?: run {
                             response.headers.forEach { (name, value) -> call.response.headers.append(name, value) }
                             call.respond(HttpStatusCode.fromValue(response.status), response.body ?: "")

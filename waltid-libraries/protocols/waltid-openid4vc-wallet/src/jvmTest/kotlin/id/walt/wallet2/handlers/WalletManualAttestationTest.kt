@@ -16,12 +16,12 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
-import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
 import io.ktor.serialization.kotlinx.json.json
@@ -76,7 +76,7 @@ class WalletManualAttestationTest {
         client("\"attest_jwt_client_auth\"") { request ->
             calls++
             assertManualRequest(request)
-            jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+            jsonResponse(BATCH_TEST_TOKEN)
         }.use {
             val wallets = listOf(Wallet("empty"), Wallet("unavailable", keyStores = listOf(unavailableStore)))
             for (wallet in wallets) for (authorizationCode in listOf(false, true)) for (detailed in listOf(false, true)) {
@@ -98,9 +98,9 @@ class WalletManualAttestationTest {
             val claims = Json.parseToJsonElement(proof.split('.')[1].decodeFromBase64Url().decodeToString()).jsonObject
             assertEquals("POST", claims["htm"]?.jsonPrimitive?.content)
             assertEquals("$issuer/token", claims["htu"]?.jsonPrimitive?.content)
-            jsonResponse("""{"access_token":"access","token_type":"DPoP"}""")
+            jsonResponse(grantedToken(type = "DPoP", configurations = listOf("identity")))
         }.use {
-            val token = WalletIssuanceHandler.exchangeCodeDetailed(wallet, authorized(), assembler, it, useDpop = true)
+            val token = WalletIssuanceHandler.exchangeCodeDetailed(wallet, launch(wallet, it), assembler, it, useDpop = true)
             assertEquals("DPoP", token.tokenType)
             assertEquals(1, calls)
         }
@@ -113,7 +113,7 @@ class WalletManualAttestationTest {
             client(methods) { request ->
                 tokenCalls++
                 assertManualRequest(request)
-                jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
+                jsonResponse(BATCH_TEST_TOKEN)
             }.use {
                 val result = exchange(wallet, authorizationCode, detailed, it, configuredAssembler)
                 assertEquals("access", result)
@@ -144,16 +144,16 @@ class WalletManualAttestationTest {
     fun noManualHeadersPreservePrivateKeyJwtAndAnonymousAccess() = runTest {
         val wallet = Wallet("alternatives", staticKey = JWKKey.generate(KeyType.secp256r1))
         client("\"private_key_jwt\"") { request ->
-            val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            val form = parseQueryString(request.body.toByteArray().decodeToString())
             assertNotNull(form["client_assertion"])
             assertNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION])
-            jsonResponse("""{"access_token":"private-key-access","token_type":"Bearer"}""")
+            jsonResponse(grantedToken("private-key-access", configurations = listOf("identity")))
         }.use {
             assertEquals("private-key-access", WalletIssuanceHandler.exchangeCode(wallet,
-                authorized().copy(tokenRequestHeaders = emptyMap()), httpClient = it).accessToken)
+                launch(wallet, it).copy(tokenRequestHeaders = emptyMap()), httpClient = it).accessToken)
         }
         client("\"attest_jwt_client_auth\"", anonymous = true) { request ->
-            val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            val form = parseQueryString(request.body.toByteArray().decodeToString())
             assertNull(form["client_id"])
             assertNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION])
             jsonResponse("""{"access_token":"anonymous-access","token_type":"Bearer"}""")
@@ -202,7 +202,7 @@ class WalletManualAttestationTest {
     }
 
     @Test
-    fun walletlessOverloadsForwardManualHeadersForBothGrants() = runTest {
+    fun walletlessOverloadsRetainManualPreAuthorizationButRejectUnboundBrowserCodes() = runTest {
         val calls = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val base = "http://127.0.0.1:${server.address.port}"
@@ -229,9 +229,9 @@ class WalletManualAttestationTest {
             val authorized = authorized().copy(credentialIssuerBaseUrl = base)
             assertEquals("access", WalletIssuanceHandler.requestToken(preAuthorized).accessToken)
             assertEquals("access", WalletIssuanceHandler.requestTokenDetailed(preAuthorized).accessToken)
-            assertEquals("access", WalletIssuanceHandler.exchangeCode(authorized).accessToken)
-            assertEquals("access", WalletIssuanceHandler.exchangeCodeDetailed(authorized).accessToken)
-            assertEquals(4, calls.get())
+            assertFailsWith<IllegalArgumentException> { WalletIssuanceHandler.exchangeCode(authorized) }
+            assertFailsWith<IllegalArgumentException> { WalletIssuanceHandler.exchangeCodeDetailed(authorized) }
+            assertEquals(2, calls.get())
         } finally {
             server.stop(0)
         }
@@ -271,10 +271,10 @@ class WalletManualAttestationTest {
         }
     }
 
-    private fun assertManualRequest(request: HttpRequestData) {
+    private suspend fun assertManualRequest(request: HttpRequestData) {
         assertEquals(listOf("manual-wia"), request.headers.getAll(ClientAttestationHeaders.HEADER_ATTESTATION))
         assertEquals(listOf("manual-pop"), request.headers.getAll(ClientAttestationHeaders.HEADER_ATTESTATION_POP))
-        val form = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+        val form = parseQueryString(request.body.toByteArray().decodeToString())
         assertEquals("manual-client", form["client_id"])
         assertNull(form["client_assertion"])
         assertNull(form["client_assertion_type"])
@@ -283,8 +283,8 @@ class WalletManualAttestationTest {
     private suspend fun exchange(wallet: Wallet, authorizationCode: Boolean, detailed: Boolean,
         client: HttpClient, configuredAssembler: ClientAttestationAssembler?): String =
         if (authorizationCode) {
-            if (detailed) WalletIssuanceHandler.exchangeCodeDetailed(wallet, authorized(), configuredAssembler, client).accessToken
-            else WalletIssuanceHandler.exchangeCode(wallet, authorized(), configuredAssembler, client).accessToken
+            if (detailed) WalletIssuanceHandler.exchangeCodeDetailed(wallet, launch(wallet, client), configuredAssembler, client).accessToken
+            else WalletIssuanceHandler.exchangeCode(wallet, launch(wallet, client), configuredAssembler, client).accessToken
         } else {
             if (detailed) WalletIssuanceHandler.requestTokenDetailed(wallet, preAuthorized(), configuredAssembler, client).accessToken
             else WalletIssuanceHandler.requestToken(wallet, preAuthorized(), configuredAssembler, client).accessToken
@@ -292,6 +292,9 @@ class WalletManualAttestationTest {
 
     private fun preAuthorized() = RequestTokenRequest(Url("$issuer/token"), "pre-code", credentialIssuer = issuer,
         clientId = "manual-client", tokenRequestHeaders = headers)
+    private suspend fun launch(wallet: Wallet, http: HttpClient) =
+        authorized().copy(codeVerifier = wallet.launchVerifier(http, issuer, clientId = "manual-client"))
+
     private fun authorized() = ExchangeCodeRequest("code", issuer, clientId = "manual-client", tokenRequestHeaders = headers)
 
     private fun client(methods: String, anonymous: Boolean = false, dpop: Boolean = false,

@@ -369,13 +369,15 @@ curl -s -X POST http://localhost:7005/wallet/$WALLET_ID/credentials/receive/reje
 #### Auth-code grant (isolated)
 
 ```bash
-# Step 1: Generate the authorization redirect URL (PKCE is recommended)
+# Generate a redirect with S256 PKCE on the wallet that will complete the exchange
 curl -s -X POST http://localhost:7005/wallet/$WALLET_ID/credentials/receive/authorization-url \
   -H "Content-Type: application/json" \
   -d "{\"offerUrl\":\"$OFFER_URL\",\"usePkce\":true}"
 # → {"authorizationUrl":"https://issuer.example.com/authorize?...","codeVerifier":"...","state":"...","credentialIssuerBaseUrl":"https://issuer.example.com"}
 
-# (User follows authorizationUrl in a browser, then is redirected back with ?code=...)
+# Open authorizationUrl. Verify the exact redirect, state and expected server.
+# Require one matching iss on a shared redirect. Complete on this wallet within ten minutes.
+# If you started login independently, exchange directly with the original server.
 
 # Step 2: Exchange the authorization code for an access token
 curl -s -X POST http://localhost:7005/wallet/$WALLET_ID/credentials/receive/exchange-code \
