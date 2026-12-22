@@ -15,6 +15,8 @@ import id.walt.ades.transport.AdesTransport
 import id.walt.ades.tsp.TimeStampToken
 import id.walt.ades.tsp.TimestampSource
 import id.walt.ades.validation.AdesLevel
+import id.walt.ades.validation.CheckStatus
+import id.walt.ades.validation.ValidationCheck
 import id.walt.ades.validation.ValidationData
 import id.walt.ades.validation.ValidationDataCollector
 import id.walt.ades.x509.X509Certificate
@@ -103,7 +105,7 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         val tbs = CoseStructures.sign1ToBeSigned(protectedBytes, context.externalAad, signedPayload.forSignature)
         val signature = credentials.sign(tbs)
         var message: CoseMessage = CoseMessage.Sign1(CoseHeaders(protectedBytes, uHeadersMap(unsigned)), payload, signature, tagged)
-        message = augmentLocation(message, SignatureLocation.Sign1, parameters.level, detachedPayload, documents)
+        message = augmentLocation(message, SignatureLocation.Sign1, parameters.level, detachedPayload, documents, credentials.certificateChain)
         return message as CoseMessage.Sign1
     }
 
@@ -126,8 +128,8 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
             CoseSignatureLayer(CoseHeaders(protectedBytes, uHeadersMap(unsigned)), cred.sign(tbs))
         }
         var message: CoseMessage = CoseMessage.Sign(CoseHeaders(bodyBytes, CborItem.Map(emptyList())), payload, layers, tagged)
-        signers.forEachIndexed { i, (_, params) ->
-            message = augmentLocation(message, SignatureLocation.Signer(i), params.level, detachedPayload, documents)
+        signers.forEachIndexed { i, (credentials, params) ->
+            message = augmentLocation(message, SignatureLocation.Signer(i), params.level, detachedPayload, documents, credentials.certificateChain)
         }
         return message as CoseMessage.Sign
     }
@@ -185,10 +187,10 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         return addArchiveTimestamp(message, location, detachedPayload, operationDocuments())
     }
 
-    private suspend fun addArchiveTimestamp(message: CoseMessage, location: SignatureLocation, detachedPayload: ByteArray?, documents: DocumentResolver?): CoseMessage {
+    private suspend fun addArchiveTimestamp(message: CoseMessage, location: SignatureLocation, detachedPayload: ByteArray?, documents: DocumentResolver?, signingCertificates: List<X509Certificate> = emptyList()): CoseMessage {
         // Renewal: refresh revocation data so the new arcTst protects current status information (5.3.5.2 step 1)
         val renewal = message.layer(location).headers.uHeaders.any { it.label == CbAdesLabels.ARC_TST }
-        var m = addValidationData(message, location, refreshRevocationData = renewal)
+        var m = addValidationData(message, location, refreshRevocationData = renewal, signingCertificates = signingCertificates)
         val layer = m.layer(location)
         val payload = payloadForImprints(m, layer, detachedPayload, documents)
         val input = CbAdesImprints.arcTst(layer.isSign1, layer.bodyProtected, layer.signProtected, context.externalAad, payload, layer.signature, layer.headers.uHeaders, context.arcTstImprintMode)
@@ -196,10 +198,11 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
         val source = if (previous > 0) context.archiveTimestampSource ?: tsa() else tsa()
         val token = source.timestamp(context.timestampDigest, context.timestampDigest.digest(input))
         m = m.replaceHeaders(location, layer.headers.appendUHeader(UHeaderElement.of(CbAdesLabels.ARC_TST, CbAdesComponents.tstContainer(listOf(token)))))
-        return m
+        // The new archive authority's own evidence follows its token; earlier evidence is already covered.
+        return addValidationData(m, location, signingCertificates = signingCertificates)
     }
 
-    private suspend fun augmentLocation(message: CoseMessage, location: SignatureLocation, targetLevel: AdesLevel, detachedPayload: ByteArray?, documents: DocumentResolver?): CoseMessage {
+    private suspend fun augmentLocation(message: CoseMessage, location: SignatureLocation, targetLevel: AdesLevel, detachedPayload: ByteArray?, documents: DocumentResolver?, signingCertificates: List<X509Certificate> = emptyList()): CoseMessage {
         var m = message
         val existing = m.layer(location).headers.uHeaders.mapNotNull { it.label }.toSet()
         if (targetLevel >= AdesLevel.B_T && CbAdesLabels.SIG_TST !in existing) {
@@ -208,18 +211,21 @@ class CbAdesSigner(private val context: CbAdesSigningContext = CbAdesSigningCont
             m = m.replaceHeaders(location, layer.headers.appendUHeader(UHeaderElement.of(CbAdesLabels.SIG_TST, CbAdesComponents.tstContainer(listOf(token)))))
         }
         if (targetLevel >= AdesLevel.B_LT && (CbAdesLabels.VAL_DATA !in existing || targetLevel == AdesLevel.B_LT)) {
-            m = addValidationData(m, location)
+            m = addValidationData(m, location, signingCertificates = signingCertificates)
         }
-        if (targetLevel == AdesLevel.B_LTA) m = addArchiveTimestamp(m, location, detachedPayload, documents)
+        if (targetLevel == AdesLevel.B_LTA) m = addArchiveTimestamp(m, location, detachedPayload, documents, signingCertificates)
         return m
     }
 
     /** Adds a valData element with the certificates and revocation data not yet present in the signature. */
-    suspend fun addValidationData(message: CoseMessage, location: SignatureLocation, refreshRevocationData: Boolean = false): CoseMessage {
+    suspend fun addValidationData(message: CoseMessage, location: SignatureLocation, refreshRevocationData: Boolean = false, signingCertificates: List<X509Certificate> = emptyList()): CoseMessage {
         val layer = message.layer(location)
         val embedded = CbAdesExtraction.embeddedValidationData(layer.headers)
-        val targets = CbAdesExtraction.certificatesRequiringValidation(layer.headers, embedded)
-        val available = embedded.copy().also { it.addAll(context.additionalValidationData) }
+        val available = embedded.copy().also {
+            it.addAll(context.additionalValidationData)
+            signingCertificates.forEach(it::add)
+        }
+        val targets = CbAdesExtraction.certificatesRequiringValidation(layer.headers, available)
         val collector = if (refreshRevocationData) ValidationDataCollector(context.transport, context.trustAnchors, reuseWindow = Duration.ZERO)
         else ValidationDataCollector(context.transport, context.trustAnchors)
         val collected = collector.collect(targets, available)
@@ -349,9 +355,11 @@ internal object CbAdesExtraction {
     }
 
     /** Signing certificate, counter-signers and TSA certificates (Table 14 requirement k). */
-    fun certificatesRequiringValidation(headers: CoseHeaders, embedded: ValidationData): List<X509Certificate> {
+    suspend fun certificatesRequiringValidation(headers: CoseHeaders, embedded: ValidationData): List<X509Certificate> {
         val out = mutableListOf<X509Certificate>()
-        signingCertificateCandidates(headers).firstOrNull()?.let(out::add)
+        out += requireNotNull(identifySigningCertificate(headers, embedded, mutableListOf())) {
+            "Signing certificate not found or does not match its reference"
+        }
         for (el in headers.uHeaders) {
             when (el.label) {
                 CbAdesLabels.SIG_TST, CbAdesLabels.ARC_TST, CbAdesLabels.SIG_R_TST, CbAdesLabels.RFS_TST ->
@@ -364,6 +372,49 @@ internal object CbAdesExtraction {
         }
         CbAdesComponents.parseTstContainer(headers.protected(CbAdesLabels.ADO_TST))?.forEach { tok -> runCatching { TimeStampToken(tok).findSigner(embedded.certificates)?.let(out::add) } }
         return out.distinct()
+    }
+
+    suspend fun identifySigningCertificate(headers: CoseHeaders, embedded: ValidationData, checks: MutableList<ValidationCheck>, additionalCertificates: List<X509Certificate> = emptyList()): X509Certificate? {
+        val protected = headers.protectedMap
+        val chain = runCatching { CbAdesExtraction.signingCertificateCandidates(headers) }.getOrElse {
+            checks += ValidationCheck("format:x5chain", CheckStatus.FAILED, "x5chain cannot be decoded: ${it.message}", "RFC 9360 2")
+            return null
+        }
+        val references = buildList {
+            protected[CbAdesLabels.X5T]?.let { add("x5t" to it) }
+            protected[CbAdesLabels.X5TS]?.asArray?.firstOrNull()?.let { add("x5ts[0]" to it) }
+        }
+        val candidates = (chain + embedded.certificates + additionalCertificates).distinct()
+        var cert = chain.firstOrNull()
+        for ((name, ref) in references) {
+            val alg = CbAdesComponents.hashAlg(ref.asArray?.getOrNull(0))
+            val value = ref.asArray?.getOrNull(1)?.asBytes
+            if (alg == null || value == null) {
+                checks += ValidationCheck("format:$name", CheckStatus.FAILED, "$name is not a valid COSE_CertHash", "RFC 9360 2")
+                return null
+            }
+            val match = cert?.takeIf { alg.digest(it.encoded).contentEquals(value) }
+                ?: if (cert == null) candidates.firstOrNull { alg.digest(it.encoded).contentEquals(value) } else null
+            if (match == null) {
+                checks += ValidationCheck("cert:$name", CheckStatus.FAILED, "$name (${alg.displayName}) does not match the signing certificate", "TS 119 152-1 5.1.7/5.2.2")
+                return null
+            }
+            checks += ValidationCheck("cert:$name", CheckStatus.PASSED, "$name matches ${match.subject}", "TS 119 152-1 5.2.2")
+            cert = match
+        }
+        protected[CbAdesLabels.X5TS]?.asArray?.drop(1)?.forEachIndexed { i, r ->
+            val alg = CbAdesComponents.hashAlg(r.asArray?.getOrNull(0))
+            val v = r.asArray?.getOrNull(1)?.asBytes
+            if (alg != null && v != null && candidates.none { alg.digest(it.encoded).contentEquals(v) }) {
+                checks += ValidationCheck("cert:x5ts", CheckStatus.WARNING, "x5ts[${i + 1}] references a certificate not present in the signature", "TS 119 152-1 5.2.2")
+            }
+        }
+        protected[CbAdesLabels.KID]?.asBytes?.let { kid ->
+            if (cert != null && !kid.contentEquals(cert.issuerSerial())) checks += ValidationCheck("cert:kid", CheckStatus.WARNING, "kid is not the IssuerSerial of the signing certificate (hint only)", "TS 119 152-1 5.1.4")
+        }
+        if (cert == null) checks += ValidationCheck("cert:signing-certificate", CheckStatus.FAILED, "signing certificate not found", "EN 319 102-1 5.2.3")
+        else checks += ValidationCheck("cert:signing-certificate", CheckStatus.PASSED, "signing certificate ${cert.subject}", "EN 319 102-1 5.2.3")
+        return cert
     }
 
     fun signingCertificateCandidates(headers: CoseHeaders): List<X509Certificate> =
