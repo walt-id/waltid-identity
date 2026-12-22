@@ -59,7 +59,7 @@ class WalletIssuanceHandlerAttestationRetryTest {
                                     ),
                                 )
                             } else {
-                                respondJson("""{"access_token":"access","token_type":"DPoP"}""")
+                                respondJson(grantedToken(type = "DPoP"))
                             }
                         }
                         else -> error("Unexpected request: ${request.method.value} ${request.url}")
@@ -71,10 +71,12 @@ class WalletIssuanceHandlerAttestationRetryTest {
             }
         }
 
+        val wallet = Wallet(id = "attestation-retry", staticKey = JWKKey.generate(KeyType.secp256r1))
         val result = WalletIssuanceHandler.exchangeCode(
-            wallet = Wallet(id = "attestation-retry", staticKey = JWKKey.generate(KeyType.secp256r1)),
+            wallet = wallet,
             request = ExchangeCodeRequest(
                 code = "auth-code",
+                codeVerifier = wallet.launchVerifier(client, ISSUER, "test-credential"),
                 credentialIssuerBaseUrl = ISSUER,
             ),
             attestationAssembler = ClientAttestationAssembler(provider),

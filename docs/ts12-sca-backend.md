@@ -7,7 +7,7 @@ a matching SD-JWT payment example with numeric amount and nested payee fields.
 Deploy the issuer2 service and its matching configuration together. The service
 and Docker configurations also publish English/German payment instructions through
 the existing VCT routes, using `sdJwtVcTypeMetadataConfiguration`. This supports
-the subsequent WAL-1417 wallet consent implementation without another metadata
+the wallet payment consent screen without another metadata
 service or a separate catalogue deployment.
 
 Before testing a wallet, check that:

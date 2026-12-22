@@ -108,7 +108,7 @@ object LicenseePolicies {
         "http://www.oracle.com/technetwork/licenses/upl-license-2927578.html" to "UPL-1.0",
     )
 
-    private val googleAndroidSdkVersions = mapOf(
+    private val googleAndroidSdkVersions = listOf(
         "com.google.android.gms:play-services-auth" to "21.1.1",
         "com.google.android.gms:play-services-auth-api-phone" to "18.0.2",
         "com.google.android.gms:play-services-auth-base" to "18.0.10",
@@ -120,6 +120,11 @@ object LicenseePolicies {
         "com.google.android.gms:play-services-tasks" to "18.4.1",
         "com.google.android.libraries.identity.googleid:googleid" to "1.2.0",
         "com.google.android.odml:image" to "1.0.0-beta1",
+        // A standalone wallet resolves the Credentials Registry dependencies without the demo app's upgrades.
+        "com.google.android.gms:play-services-identity-credentials" to "16.0.0-alpha08",
+        "com.google.android.gms:play-services-base" to "18.5.0",
+        "com.google.android.gms:play-services-basement" to "18.5.0",
+        "com.google.android.gms:play-services-tasks" to "18.2.0",
     )
 
     private val mlKitVersions = mapOf(
@@ -212,9 +217,6 @@ object LicenseePolicies {
             licensee.allowDependency(coordinate.substringBefore(':'), coordinate.substringAfter(':'), version) {
                 because("Existing Google Android SDK dependency. See https://developer.android.com/studio/terms.html.")
             }
-        }
-        licensee.allowDependency("com.google.android.gms", "play-services-identity-credentials", "16.0.0-alpha08") {
-            because("Existing Android release-variant SDK dependency. See https://developer.android.com/studio/terms.html.")
         }
         mlKitVersions.forEach { (coordinate, version) ->
             licensee.allowDependency(coordinate.substringBefore(':'), coordinate.substringAfter(':'), version) {

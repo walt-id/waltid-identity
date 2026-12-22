@@ -19,6 +19,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 @Composable
 internal actual fun PlatformFormPostEffect(
     html: String,
+    deliverBefore: kotlin.time.Instant?,
     onCompleted: () -> Unit,
     onFailed: (String) -> Unit,
 ) {
@@ -34,7 +35,9 @@ internal actual fun PlatformFormPostEffect(
                     onCompleted = { currentOnCompleted() },
                     onFailed = { currentOnFailed(it) },
                 )
-                loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                if (!deliveryExpired(deliverBefore, currentOnFailed)) {
+                    loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                }
             }
         },
         modifier = Modifier.size(1.dp).alpha(0f),

@@ -17,6 +17,9 @@ enum class PolicyServiceKey {
 
     /** Key for a status-list signer authorizer used by [StatusPolicy] and [RevocationPolicy]. */
     STATUS_LIST_SIGNER_AUTHORIZER,
+
+    /** Verifier-owned session ID for correlating credential policy requests. */
+    VERIFICATION_SESSION_ID,
 }
 
 /**
@@ -37,6 +40,8 @@ data class PolicyExecutionContext(
      */
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> getService(key: PolicyServiceKey): T? = services[key] as? T?
+
+    fun withVerificationSessionId(id: String) = copy(services = services + (PolicyServiceKey.VERIFICATION_SESSION_ID to id))
 
     companion object {
         /** An empty context with no registered services. */

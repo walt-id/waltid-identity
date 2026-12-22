@@ -8,9 +8,10 @@ import kotlinx.io.bytestring.ByteString
  * A trust store held in memory.
  *
  * Several certificates may share one subject DN (e.g. a CA key rollover); all of them are kept and
- * returned by [findCertificateBySubjectDn]. Certificates are identified by their SHA-256 fingerprint,
- * not their serial number: serial numbers are only unique per issuer, so two distinct CAs that happen
- * to use the same serial must not overwrite each other. Adding the same certificate twice is a no-op.
+ * returned by [findCertificateBySubjectDn]. The store identifies certificates by their SHA-256
+ * fingerprint so issuers can reuse the same serial number without overwriting each other.
+ *
+ * @constructor Starts with the supplied trust anchors, or an empty store. Only add independently trusted certificates.
  */
 class InMemoryTrustStore(trustedCertificates: List<X509Certificate> = emptyList()) : X509CertificateTrustStore {
 
@@ -22,12 +23,18 @@ class InMemoryTrustStore(trustedCertificates: List<X509Certificate> = emptyList(
         }
     }
 
+    /** Returns true when no trusted certificate has been added. */
     fun isEmpty(): Boolean = internalSubjectDnMap.isEmpty()
 
+    /**
+     * Returns all entries with this exact subject name string. An empty list means the store has no
+     * candidate.
+     */
     override fun findCertificateBySubjectDn(subjectDn: String): List<X509Certificate> =
         internalSubjectDnMap[subjectDn]?.values?.toList()
             ?: emptyList()
 
+    /** Adds an anchor for future lookups. Adding the same certificate again leaves a single entry. */
     fun addCertificate(cert: X509Certificate) {
         val certificatesForDn = internalSubjectDnMap.getOrPut(cert.data.subjectDn) { mutableMapOf() }
         certificatesForDn[cert.fingerprintSha256] = cert

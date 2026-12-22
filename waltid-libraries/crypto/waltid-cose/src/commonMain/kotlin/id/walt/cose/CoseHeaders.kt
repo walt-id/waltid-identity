@@ -17,13 +17,12 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * Represents COSE Header Parameters.
- * See: https://www.iana.org/assignments/cose/cose.xhtml#header-parameters
+ * Supported [COSE headers](https://www.iana.org/assignments/cose/cose.xhtml#header-parameters).
+ * Only the protected header bytes participate in the signature or MAC. Verify certificate
+ * paths and critical parameters under the applicable profile.
  *
- * **IMPORTANT**: For COSE compliance, properties **MUST** be declared in
- * ascending order of their integer `@CborLabel`. This class adheres to that rule.
- * The library relies on `kotlinx.serialization`'s behaviour of serializing properties
- * in their declaration order.
+ * @constructor Supply the headers for one bucket. Null fields are omitted. Keep declarations
+ * in label order for this encoder's deterministic output.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -32,7 +31,6 @@ data class CoseHeaders(
     @CborLabel(1) @SerialName("alg") val algorithm: Int? = null,
     /** 2: Critical headers to be understood */
     @CborLabel(2) @SerialName("crit") val criticalHeaders: List<Int>? = null,
-    //@CborLabel(2) @SerialName("crit") val criticalHeaders: String? = null,
     /** 3: Content type of the payload */
     @CborLabel(3) @SerialName("content type") val contentType: CoseContentType? = null,
     /** 4: Key identifier — per RFC 8152 §3.1, kid is application-defined; in practice it may
@@ -46,13 +44,7 @@ data class CoseHeaders(
     @CborLabel(10) @ByteString val kidContext: ByteArray? = null,
     /** 16: Content type of the complete COSE object (RFC 9596) */
     @CborLabel(16) @SerialName("typ") val type: CoseContentType? = null,
-    /** 32: An unordered bag of X.509 certificates (RFC 9360) */
-    //@CborLabel(32) val x5bag: List<ByteArray>? = null,
-    /**
-     * 33: An ordered chain of X.509 certificates (RFC 9360)
-     * = array (a list) of one or more X.509 certificates - each certificate in that list is a byte string
-     *
-     * */
+    /** Ordered X.509 certificate chain (label 33). Validate the chain against independent trust anchors. */
     @Serializable(CoseCertificateSerializer::class)
     @CborLabel(33) @SerialName("x5chain") val x5chain: List<CoseCertificate>? = null,
     /** 34: Hash of an X.509 certificate (RFC 9360): COSE_CertHash = [ hashAlg, hashValue ] */
@@ -61,6 +53,7 @@ data class CoseHeaders(
     /** 35: URI pointing to an X.509 certificate (RFC 9360) */
     @CborLabel(35) @SerialName("x5u") val x5u: String? = null,
 ) {
+    /** Compares represented headers, including byte contents. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is CoseHeaders) return false
@@ -80,6 +73,7 @@ data class CoseHeaders(
         return true
     }
 
+    /** Hashes header contents. Keep arrays unchanged while using headers as map keys. */
     override fun hashCode(): Int {
         var result = algorithm ?: 0
         result = 31 * result + (criticalHeaders?.hashCode() ?: 0)
@@ -103,15 +97,34 @@ data class CoseHeaders(
  */
 @Serializable(with = CoseContentTypeSerializer::class)
 sealed class CoseContentType {
-    data class AsInt(val value: Int) : CoseContentType()
-    data class AsString(val value: String) : CoseContentType()
+    /**
+     * Numeric representation of a COSE content type.
+     *
+     * @constructor Supply the integer identifier expected by the protocol.
+     */
+    data class AsInt(
+        /** Content format number. */
+        val value: Int,
+    ) : CoseContentType()
+    /**
+     * Text representation of a COSE content type.
+     *
+     * @constructor Supply the media type expected by the protocol.
+     */
+    data class AsString(
+        /** Content type text preserved as supplied. */
+        val value: String,
+    ) : CoseContentType()
 }
 
+/** Preserves the integer or text representation of a COSE content type. */
 @OptIn(ExperimentalSerializationApi::class)
 object CoseContentTypeSerializer : KSerializer<CoseContentType> {
+    /** Serial descriptor for the content type. The CBOR value can be text or an integer. */
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("CoseContentType", PrimitiveKind.STRING)
 
+    /** Writes the selected integer or text representation. */
     override fun serialize(encoder: Encoder, value: CoseContentType) {
         when (value) {
             is CoseContentType.AsInt -> encoder.encodeInt(value.value)
@@ -119,6 +132,7 @@ object CoseContentTypeSerializer : KSerializer<CoseContentType> {
         }
     }
 
+    /** Reads CBOR text or an integer. Other types fail decoding. */
     override fun deserialize(decoder: Decoder): CoseContentType {
         val element = decoder.decodeSerializableValue(CborElement.serializer())
 
@@ -130,13 +144,21 @@ object CoseContentTypeSerializer : KSerializer<CoseContentType> {
     }
 }
 
+/**
+ * Encoded X.509 certificate in a COSE header. Its presence alone conveys no trust.
+ *
+ * @constructor Pass DER certificate bytes. Preserve the original encoding.
+ */
 @OptIn(ExperimentalSerializationApi::class)
 data class CoseCertificate(
+    /** DER certificate bytes. Validate the certificate and its issuer before relying on it. */
     @ByteString val rawBytes: ByteArray
 ) {
+    /** Includes the entire certificate in hexadecimal. Avoid logging identifying certificate data. */
     override fun toString(): String = "(hex) ${rawBytes.toHexString()}"
 
     // Override equals/hashCode for ByteArray comparison
+    /** Compares the exact encoded certificate bytes. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false
@@ -144,16 +166,20 @@ data class CoseCertificate(
         return rawBytes.contentEquals(other.rawBytes)
     }
 
+    /** Hashes the certificate bytes for collection lookup. */
     override fun hashCode(): Int {
         return rawBytes.contentHashCode()
     }
 }
 
+/** Encodes certificate lists for the [COSE X.509 headers](https://www.rfc-editor.org/rfc/rfc9360.html#section-2). */
 @OptIn(ExperimentalSerializationApi::class)
 object CoseCertificateSerializer : KSerializer<List<CoseCertificate>> {
+    /** List descriptor. A single certificate can also appear as a byte string. */
     override val descriptor: SerialDescriptor =
         ListSerializer(ByteArraySerializer()).descriptor
 
+    /** Writes one certificate as a byte string and other counts as a CBOR array in input order. */
     override fun serialize(encoder: Encoder, value: List<CoseCertificate>) {
         if (value.size == 1) {
             encoder.encodeSerializableValue(CborElement.serializer(), CborByteString(value.first().rawBytes))
@@ -163,6 +189,7 @@ object CoseCertificateSerializer : KSerializer<List<CoseCertificate>> {
         }
     }
 
+    /** Reads a single certificate or an array of certificate byte strings. This step does not validate trust. */
     override fun deserialize(decoder: Decoder): List<CoseCertificate> {
         val element = decoder.decodeSerializableValue(CborElement.serializer())
 
@@ -184,37 +211,47 @@ object CoseCertificateSerializer : KSerializer<List<CoseCertificate>> {
  *
  * For ETSI TS 119 472-1 QEAA-6.6.2-03 / PuB-EAA-6.6.3-03 the digest algorithm SHALL be SHA-256,
  * whose COSE algorithm identifier is -16.
+ *
+ * @constructor Supply the numeric algorithm identifier and the digest of the DER certificate.
  */
 @OptIn(ExperimentalSerializationApi::class)
 data class CoseCertHash(
     /** COSE algorithm identifier of the hash (e.g. -16 for SHA-256). */
     val hashAlgorithm: Int,
+    /** Binary certificate digest for comparison with the chosen certificate. Verify trust separately. */
     val hashValue: ByteArray
 ) {
+    /** Compares the numeric algorithm and digest bytes. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is CoseCertHash) return false
         return hashAlgorithm == other.hashAlgorithm && hashValue.contentEquals(other.hashValue)
     }
 
+    /** Hashes the algorithm and digest bytes for collection lookup. */
     override fun hashCode(): Int = 31 * hashAlgorithm + hashValue.contentHashCode()
 
+    /** Well-known certificate digest identifiers. */
     companion object {
         /** COSE algorithm identifier for SHA-256 (RFC 9360 / IANA COSE algorithms). */
         const val SHA_256: Int = -16
     }
 }
 
+/** Reads and writes certificate thumbprints with numeric COSE algorithm identifiers. */
 @OptIn(ExperimentalSerializationApi::class)
 object CoseCertHashSerializer : KSerializer<CoseCertHash> {
+    /** Descriptor for the two-element certificate digest array. */
     override val descriptor: SerialDescriptor =
         ListSerializer(ByteArraySerializer()).descriptor
 
+    /** Writes the numeric algorithm followed by the binary digest. */
     override fun serialize(encoder: Encoder, value: CoseCertHash) {
         val arr = CborArray(listOf(CborInteger(value.hashAlgorithm.toLong()), CborByteString(value.hashValue)))
         encoder.encodeSerializableValue(CborElement.serializer(), arr)
     }
 
+    /** Reads the numeric algorithm and digest bytes. Unsupported array shapes or types can fail. */
     override fun deserialize(decoder: Decoder): CoseCertHash {
         val element = decoder.decodeSerializableValue(CborElement.serializer())
         require(element is CborArray && element.size == 2) { "x5t must be a 2-element [hashAlg, hashValue] array" }
@@ -237,14 +274,17 @@ object CoseCertHashSerializer : KSerializer<CoseCertHash> {
  */
 @OptIn(ExperimentalSerializationApi::class)
 object CoseKidSerializer : KSerializer<ByteArray?> {
+    /** Descriptor for the optional key identifier. */
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("CoseKid", PrimitiveKind.STRING)
 
+    /** Writes a CBOR byte string, or null when absent. */
     override fun serialize(encoder: Encoder, value: ByteArray?) {
         if (value == null) encoder.encodeNull()
         else encoder.encodeSerializableValue(CborElement.serializer(), CborByteString(value))
     }
 
+    /** Returns bytes directly, converts text to UTF-8 bytes and returns null for other CBOR types. */
     override fun deserialize(decoder: Decoder): ByteArray? {
         val element = decoder.decodeSerializableValue(CborElement.serializer())
         return when (element) {

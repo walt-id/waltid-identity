@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.asFlow
 
 /**
  * In-memory [id.walt.wallet2.data.WalletDidStore].
+ *
+ * @constructor Start an empty DID store for one wallet.
  */
 class InMemoryDidStore : WalletDidStore {
 

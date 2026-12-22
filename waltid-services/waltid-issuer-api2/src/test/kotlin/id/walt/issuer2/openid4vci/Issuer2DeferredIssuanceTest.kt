@@ -17,6 +17,7 @@ import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.routing
 import id.walt.issuer2.models.*
+import id.walt.issuer2.service.openid4vci.IssuedCredentialCommitment
 import id.walt.issuer2.testsupport.*
 import id.walt.openid4vci.deferred.DeferredIssuanceConfig
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
@@ -37,6 +38,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 
 class Issuer2DeferredIssuanceTest {
@@ -45,6 +47,7 @@ class Issuer2DeferredIssuanceTest {
 
     @Test fun pendingApprovalRefreshedTokenBatchAndConsumption() = testApplication {
         val attestation = createIssuer2ClientAttestationTestMaterial()
+        val commitments = AtomicInteger()
         val scenario = Issuer2CredentialScenarios.identitySdJwt
         val schema = Json.parseToJsonElement("""{
             "required":["iss","cnf","vct","vct#integrity"],
@@ -55,6 +58,10 @@ class Issuer2DeferredIssuanceTest {
                 ]}}
         }""").jsonObject
         installIssuer2WithConfigFiles(
+            credentialProofKeyCommitment = IssuedCredentialCommitment { _, _, _ ->
+                commitments.incrementAndGet()
+                true
+            },
             configureServiceConfig = {
                 it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig, batchCredentialIssuance = BatchCredentialIssuance(3), deferredIssuance = DeferredIssuanceConfig(17))
             },
@@ -98,6 +105,7 @@ class Issuer2DeferredIssuanceTest {
             setBody(buildJsonObject { put("transaction_id", id) })
         }
         assertEquals(HttpStatusCode.Accepted, poll().status)
+        assertEquals(0, commitments.get())
         val deadline = client.sessionJson(offer.offerId).getValue("expiresAt")
         val complete = "/issuer2/credential-offers/${offer.offerId}/deferred/complete"
         for (invalidClaims in listOf(
@@ -141,6 +149,7 @@ class Issuer2DeferredIssuanceTest {
         assertEquals(deadline, client.sessionJson(offer.offerId).getValue("expiresAt"))
         val polls = kotlinx.coroutines.coroutineScope { (1..4).map { async { poll(refreshed.access_token) } }.awaitAll() }
         val issued = polls.single { it.status == HttpStatusCode.OK }
+        assertEquals(1, commitments.get())
         val credentials = issued.body<JsonObject>().getValue("credentials").jsonArray
         assertEquals(2, credentials.size)
         credentials.forEach {
