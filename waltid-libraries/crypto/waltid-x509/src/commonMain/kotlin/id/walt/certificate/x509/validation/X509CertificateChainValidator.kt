@@ -34,6 +34,14 @@ class X509CertificateChainValidator(
         cryptoRuntime: CryptoRuntime,
         certificateChain: Collection<X509Certificate>,
         trustOverride: X509CertificateTrustStore? = null
+    ): ValidationResult = validateWithLeafIssuer(cryptoRuntime, certificateChain, trustOverride) {}
+
+    /** Supplies the cryptographically verified direct leaf issuer after successful chain validation. */
+    suspend fun validateWithLeafIssuer(
+        cryptoRuntime: CryptoRuntime,
+        certificateChain: Collection<X509Certificate>,
+        trustOverride: X509CertificateTrustStore?,
+        onVerifiedLeafIssuer: (X509Certificate) -> Unit,
     ): ValidationResult {
         val trustStoreToUse = trustOverride ?: trustStore
         val chain = X509CertificateChain.of(certificateChain)
@@ -58,6 +66,7 @@ class X509CertificateChainValidator(
                 }
             }
         }
+        if (context.valid) context.verifiedLeafIssuer?.let(onVerifiedLeafIssuer)
         return ValidationResult(
             context.valid,
             context.log
