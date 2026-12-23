@@ -48,6 +48,12 @@ Before launch, test account isolation and a complete receive-and-present flow, i
 
 With `auth` and `wallet2-persistence` enabled, Wallet2 stores account IDs, email identifiers, and password hashes in the same database as wallet ownership. Startup adds the account tables to an existing database and keeps each wallet linked to its original account ID. Older versions held logins only in memory, so the database contains no email or password hash to restore them. Registering the same email creates a new account ID, and the original wallets stay linked to the original ID.
 
+### Hosted demo reset
+
+The public demo at `wallet2.demo.walt.id` uses a [weekly SQLite reset](k8s/demo-reset/README.md).
+Use synthetic data only. The reset is separate from the application deployment and is not
+installed by Docker Compose, Helm or the development manifests.
+
 ## Request validation
 
 Wallet routes resolve exact wallet and resource IDs and enforce ownership when authentication is enabled. Unknown keys and DIDs return 404, including when setting a default. IDs are not treated as patterns or templates.
