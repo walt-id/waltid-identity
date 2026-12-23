@@ -25,6 +25,17 @@ and `ci:mobile` force every macOS lane. `ci:sdk-docs`, `ci:cacheless`, `ci:crypt
 `ci:conformance` (or the older `ci:issuer-conformance` alias), and `ci:android`
 force those specific lanes.
 
+## Network and browser reliability
+
+The JVM build runs login automation in Firefox. Live conformance jobs retain
+Chromium. Browser-backed test tasks include the selected browser in their cache
+inputs, so changing engines cannot reuse results from the other browser.
+
+Tunnel readiness rejects edge connection and TLS failures such as HTTP 522 and
+525. Read-only suite polling and issuer metadata requests retry transient transport
+failures for a total of at most three attempts. The helper never replays
+credential-offer delivery or protocol verdicts. Persistent failures still fail CI.
+
 ## Deferring live conformance
 
 Maintainers can use `ci:conformance-deferred` to postpone repeated live runs
