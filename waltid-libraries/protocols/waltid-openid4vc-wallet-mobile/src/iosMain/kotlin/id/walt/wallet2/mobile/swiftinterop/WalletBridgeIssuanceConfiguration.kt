@@ -27,6 +27,8 @@ public data class WalletBridgeIssuanceConfiguration(
     public val keyAttestationProviderResolver: WalletBridgeKeyAttestationProviderResolver? = null,
     /** Exact HTTP origins for controlled local tests. Empty requires HTTPS. */
     public val developmentHttpOrigins: List<String> = emptyList(),
+    /** Trusted migration profiles supplied by the native host. */
+    public val migrationProfilesJson: String? = null,
 )
 
 /** Trusted signer details returned after Swift verifies signed Credential Issuer Metadata. */
@@ -83,6 +85,7 @@ internal fun WalletBridgeIssuanceConfiguration.toIssuanceConfiguration(): Issuan
             }
         }
     },
+    migrationProfiles = migrationProfilesJson?.let { Json.decodeFromString<List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile>>(it) }.orEmpty(),
     receiptTrust = receiptAuthoritiesJson?.let { CredentialReceiptTrust(Json.decodeFromString<List<CredentialReceiptAuthority>>(it)) },
     metadataTrustResolver = issuerMetadataTrustResolver?.let { bridgeResolver ->
         CredentialIssuerMetadataTrustResolver { compactJwt, expectedCredentialIssuer ->

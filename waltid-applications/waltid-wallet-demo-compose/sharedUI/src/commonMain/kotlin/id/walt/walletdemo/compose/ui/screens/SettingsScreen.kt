@@ -40,6 +40,7 @@ internal enum class SettingsDestination(val title: StringResource) {
     WalletAccess(Res.string.settings_wallet_access),
     WalletProvider(Res.string.wallet_provider_settings),
     SigningKey(Res.string.settings_signing_key),
+    ImportExport(Res.string.migration_title),
     Technical(Res.string.settings_technical),
     Nearby(Res.string.settings_nearby),
     Connection(Res.string.settings_connection),
@@ -78,6 +79,7 @@ internal fun SettingsScreen(
     onUpdateProviderSession: suspend (String) -> Boolean = { false },
     onRepairProvider: suspend (WalletDemoProviderDraft) -> Boolean = { false },
 ) {
+    val migration = id.walt.walletdemo.compose.ui.LocalWalletMigration.current
     val currentState by rememberUpdatedState(state)
     val currentReaderPolicy by rememberUpdatedState(readerTrustPolicySummary)
     val currentClose by rememberUpdatedState(onClose)
@@ -102,7 +104,7 @@ internal fun SettingsScreen(
     val fillViewport = !LocalWalletSheet.current
     val pageSize = if (fillViewport) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
     val header: @Composable (SettingsDestination) -> Unit = { destination ->
-        if (showHeader && (destination != SettingsDestination.WalletAccess || currentState.access.pinChange == null))
+        if (showHeader && destination != SettingsDestination.ImportExport && (destination != SettingsDestination.WalletAccess || currentState.access.pinChange == null))
             WalletScreenHeader(stringResource(destination.title), leading = {
                 WalletHeaderButton(back, Modifier.testTag(WalletUiTestTags.SettingsBack)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.settings_back))
@@ -128,6 +130,10 @@ internal fun SettingsScreen(
                 NavEntry(destination) {
                     Column(pageSize.walletNavigationBackground().then(if (fillViewport) Modifier.safeDrawingPadding() else Modifier)) {
                         if (fillViewport) header(destination)
+                        if (destination == SettingsDestination.ImportExport) {
+                            migration?.invoke(null, back)
+                            return@NavEntry
+                        }
                         if (destination == SettingsDestination.WalletAccess) {
                             walletAccessContent?.invoke()
                             return@NavEntry
@@ -170,6 +176,12 @@ internal fun SettingsScreen(
                                                 { open(SettingsDestination.WalletProvider) }, Modifier.testTag("wallet.settings.provider"),
                                                 summary = currentState.walletProvider?.displayName ?: stringResource(Res.string.wallet_provider_repair),
                                                 icon = { SettingsSymbol(Res.drawable.settings_connection) })
+                                            SettingsDivider()
+                                        }
+                                        if (migration != null) {
+                                            WalletNavigationRow(stringResource(Res.string.migration_title), { open(SettingsDestination.ImportExport) },
+                                                Modifier.testTag("wallet.settingsMigration"), summary = stringResource(Res.string.migration_summary),
+                                                icon = { SettingsSymbol(Res.drawable.settings_transfer) })
                                             SettingsDivider()
                                         }
                                         WalletNavigationRow(stringResource(Res.string.credential_status_title),
@@ -227,6 +239,7 @@ internal fun SettingsScreen(
                                         }
                                     }
                                 }
+                                SettingsDestination.ImportExport -> Unit
                                 SettingsDestination.SigningKey -> {
                                     when (val details = currentState.identityDetails) {
                                         WalletDemoIdentityDetailsState.Loading -> CircularProgressIndicator()

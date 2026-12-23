@@ -234,6 +234,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     expectedConfiguration: CredentialConfiguration? = null,
     typeMetadataHttpClient: HttpClient? = null,
     credentialIssuer: String? = null,
+    issuanceSessionId: String? = null,
 ): List<StoredCredential> {
     require(rawCredentials.isNotEmpty()) { "Credential response contained no credentials" }
     require(!proofRequired || rawCredentials.size <= bindings.size) { "Issuer returned more credentials than requested" }
@@ -285,7 +286,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
         if (proofRequired) remaining.remove(match)
         val stored = StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), storedMetadata).withTypeMetadata(typeMetadataHttpClient)
         if (identities.isEmpty()) stored else withVerifiedIssuanceHolderKeyBinding(stored, match.material)
-    }
+    }.also { entries -> issuanceSessionId?.let { issuanceDelivery(it)?.validate(entries) } }
 }
 
 internal class InvalidIssuanceHolder(message: String) : IllegalArgumentException(message)
