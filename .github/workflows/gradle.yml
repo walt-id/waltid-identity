@@ -194,6 +194,8 @@ jobs:
         env:
           CI: "true"
           SKIP_LIVE_CONFORMANCE: "true"
+          # The Enterprise integration tests outgrow Gradle's 512 MB default when Kover instruments them.
+          TEST_MAX_HEAP_SIZE: "2g"
           # Already installed serially above; leaving this on would reintroduce the dpkg race.
           PLAYWRIGHT_INSTALL_WITH_DEPS: "false"
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
@@ -211,6 +213,7 @@ jobs:
         env:
           CI: "true"
           SKIP_LIVE_CONFORMANCE: "true"
+          TEST_MAX_HEAP_SIZE: "2g"
           PLAYWRIGHT_INSTALL_WITH_DEPS: "false"
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}

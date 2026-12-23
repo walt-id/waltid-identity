@@ -122,6 +122,8 @@ The merged reports are written to `build/reports/kover/` of the root build. The 
 - measures the `main` source set (for multiplatform modules, the JVM target) and instruments only
   `test`, `jvmTest` and the `Test` tasks that `check` depends on, so on-demand suites (live payment
   demo, browsers, conformance, other databases) neither run nor count;
+- instruments only walt.id classes; instrumenting dependencies as well slows the tests and can exhaust
+  their heap. Add new root packages to `instrumentedClasses` in the convention, or they report 0%;
 - leaves examples, demo apps, OpenAPI example modules and test harnesses out of the reports, as well
   as generated BuildConfig, SQLDelight and `$$serializer` classes;
 - does not add `koverVerify` to `check`: coverage is reported, not enforced.

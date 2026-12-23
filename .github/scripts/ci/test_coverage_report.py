@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -88,15 +90,17 @@ class CoverageReportTest(unittest.TestCase):
     def run_report(self, *extra: str) -> tuple[str, dict]:
         markdown = self.root / "summary.md"
         summary = self.root / "summary.json"
-        coverage_report.main([
-            "--report", str(self.root / "report.xml"),
-            "--source-root", f"identity={self.repo}",
-            "--changed-repo", "identity",
-            "--diff", str(self.root / "pr.diff"),
-            "--markdown-out", str(markdown),
-            "--json-out", str(summary),
-            *extra,
-        ])
+        # Captured so that the fixture's ::warning:: lines do not annotate the CI run.
+        with contextlib.redirect_stdout(io.StringIO()):
+            coverage_report.main([
+                "--report", str(self.root / "report.xml"),
+                "--source-root", f"identity={self.repo}",
+                "--changed-repo", "identity",
+                "--diff", str(self.root / "pr.diff"),
+                "--markdown-out", str(markdown),
+                "--json-out", str(summary),
+                *extra,
+            ])
         return markdown.read_text(encoding="utf-8"), json.loads(summary.read_text(encoding="utf-8"))
 
     def test_parse_diff_keeps_added_lines_of_the_new_file(self):
@@ -114,6 +118,20 @@ class CoverageReportTest(unittest.TestCase):
     def test_ambiguous_files_are_reported_not_measured(self):
         markdown, _ = self.run_report()
         self.assertIn("same package and name: `lib/src/main/kotlin/Shared.kt`", markdown)
+
+    def test_non_jvm_variants_do_not_hide_the_jvm_file(self):
+        # An iOS actual with the same package and name is not in the report, so Greeter.kt stays measurable.
+        ios = "lib/src/iosMain/kotlin/Greeter.kt"
+        write(self.repo, ios, "package id.walt.sample\n")
+        diff = DIFF + f"diff --git a/{ios} b/{ios}\n--- a/{ios}\n+++ b/{ios}\n@@ -2,0 +3,1 @@\n+fun hello() = 1\n"
+        (self.root / "pr.diff").write_text(diff, encoding="utf-8")
+        markdown, summary = self.run_report()
+        self.assertEqual(summary["changedLines"], {"covered": 1, "missed": 1, "percent": 50.0})
+        self.assertIn(f"Not in the report (not compiled for the JVM, or excluded): `{ios}`", markdown)
+
+    def test_parse_diff_does_not_split_on_unicode_separators(self):
+        diff = "+++ b/A.kt\n@@ -1,0 +1,2 @@\n+val a = \"x\u2028y\"\n+val b = 1\n"
+        self.assertEqual(coverage_report.parse_diff(diff), {"A.kt": {1, 2}})
 
     def test_modules_and_repository_totals(self):
         _, summary = self.run_report()

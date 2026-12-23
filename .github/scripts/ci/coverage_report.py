@@ -37,6 +37,8 @@ SOURCE_SUFFIXES = (".kt", ".java")
 SKIPPED_DIRS = {"build", ".gradle", ".git", ".kotlin", "node_modules", ".idea"}
 PACKAGE_RE = re.compile(r"^\s*package\s+([\w.`]+)", re.MULTILINE)
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+# Source sets that never compile for the JVM. They cannot appear in the report.
+NON_JVM_SOURCE_SET_RE = re.compile(r"^(js|wasm|web|native|apple|ios|macos|tvos|watchos|linux|mingw)(?![a-z])")
 MAX_LISTED_FILES = 25
 
 
@@ -70,6 +72,7 @@ class SourceFile:
     repo: str
     path: str  # relative to the repository root
     module: str  # module directory relative to the repository root
+    jvm: bool = True  # False for source sets such as jsMain and iosMain
 
 
 def parse_report(path: Path) -> dict[str, ReportFile]:
@@ -109,7 +112,7 @@ def report_key(path: Path, package: str) -> str:
 
 
 def scan_sources(repo: str, root: Path) -> dict[str, list[SourceFile]]:
-    """Maps report keys to the production source files that can produce them."""
+    """Maps report keys to the production source files with that package and name."""
     sources: dict[str, list[SourceFile]] = {}
     for directory, subdirs, names in os.walk(root):
         subdirs[:] = [d for d in subdirs if d not in SKIPPED_DIRS and not d.startswith(".")]
@@ -127,7 +130,8 @@ def scan_sources(repo: str, root: Path) -> dict[str, list[SourceFile]]:
             if is_test_source_set(source_set):
                 continue
             key = report_key(path, read_package(path))
-            sources.setdefault(key, []).append(SourceFile(repo, relative, module or "."))
+            sources.setdefault(key, []).append(
+                SourceFile(repo, relative, module or ".", jvm=not NON_JVM_SOURCE_SET_RE.match(source_set)))
     return sources
 
 
@@ -136,7 +140,8 @@ def parse_diff(text: str) -> dict[str, set[int]]:
     changed: dict[str, set[int]] = {}
     current: set[int] | None = None
     new_line = 0
-    for line in text.splitlines():
+    # Not splitlines(): it also splits on form feeds and Unicode separators, which would shift line numbers.
+    for line in text.split("\n"):
         if line.startswith("+++ "):
             target = line[4:].strip()
             if target == "/dev/null":
@@ -202,7 +207,7 @@ def analyse(
     repo_totals: dict[str, LineCounter] = {}
     modules: dict[tuple[str, str], LineCounter] = {}
     for key, entry in report.items():
-        candidates = sources.get(key, [])
+        candidates = [candidate for candidate in sources.get(key, []) if candidate.jvm]
         repos = {candidate.repo for candidate in candidates}
         modules_for_key = {(candidate.repo, candidate.module) for candidate in candidates}
         if len(modules_for_key) == 1:
@@ -221,7 +226,7 @@ def analyse(
     unmatched_changed: list[str] = []
     if diff is not None and changed_repo is not None:
         by_path = {
-            candidate.path: (key, len(candidates))
+            candidate.path: (key, candidate.jvm, sum(other.jvm for other in candidates))
             for key, candidates in sources.items()
             for candidate in candidates
             if candidate.repo == changed_repo
@@ -229,7 +234,10 @@ def analyse(
         for path, lines in sorted(diff.items()):
             if not path.endswith(SOURCE_SUFFIXES) or path not in by_path:
                 continue
-            key, candidate_count = by_path[path]
+            key, jvm, candidate_count = by_path[path]
+            if not jvm:
+                unmatched_changed.append(path)
+                continue
             if candidate_count > 1:
                 # Several source files share this package and name; the report merges them.
                 ambiguous.append(path)

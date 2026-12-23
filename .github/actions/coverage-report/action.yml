@@ -55,8 +55,16 @@ runs:
           fi
 
           if [[ "$COMPARE_WITH_MAIN" == true ]]; then
-            run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-summary&per_page=100" \
-              --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main")][0].workflow_run.id // empty' || true)"
+            # Newest first. Pull request runs upload the same artifact, so main's may not be on the first
+            # page. A fork's branch can also be called main; only this repository's own runs count.
+            run_id=""
+            for page in 1 2 3 4 5; do
+              found="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-summary&per_page=100&page=$page" \
+                --jq '"\(.artifacts | length) \([.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
+                  and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // "")"')" || break
+              run_id="${found#* }"
+              if [[ -n "$run_id" || "${found%% *}" -lt 100 ]]; then break; fi
+            done
             if [[ -n "$run_id" ]] && gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
                 --name coverage-summary --dir "$out/main"; then
               args+=(--baseline "$out/main/coverage-summary.json")

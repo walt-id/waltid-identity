@@ -41,6 +41,10 @@ class CoveragePluginTest {
         assertTrue(greeter.groupValues[2].toInt() > 0, report)
         assertFalse("Example.kt" in report, "Examples must not be reported:\n$report")
         assertFalse("BuildConfig" in report, "Generated BuildConfig must not be reported:\n$report")
+
+        // Instrumenting dependencies too exhausts the heap of large test suites.
+        val agentArguments = root.resolve("lib-examples/build/tmp/test/kover-agent.args").readLines()
+        assertTrue("include=id.walt.*" in agentArguments, agentArguments.joinToString("\n"))
     }
 
     private fun runner(root: File, vararg arguments: String) = GradleRunner.create()

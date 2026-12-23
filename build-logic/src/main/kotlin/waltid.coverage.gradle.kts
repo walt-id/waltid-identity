@@ -38,8 +38,20 @@ val excludedProjects = listOf(
     "*:waltid-integration-tests",
     "*:waltid-openid4vp-conformance-runners",
     "*:waltid-mobile-test-utils",
+    "*:waltid-ades-test",
     "*:waltid-enterprise-integration-tests",
     "*:waltid-license-test",
+)
+
+// The agent otherwise instruments every class the tests load, dependencies included. That exhausted
+// the heap of the Enterprise integration tests and slowed them down. Only our classes are reported.
+val instrumentedClasses = listOf(
+    "id.walt.*",
+    "id.waltid.*",
+    // CBOR serializer in waltid-mdoc-credentials
+    "cbor.*",
+    // waltid-java-compat, no package declaration
+    "JavaResult*",
 )
 
 fun taskName(dependency: Any?): String? = when (dependency) {
@@ -98,6 +110,7 @@ if (coverageEnabled) {
             // on. Suites run on request (live payment demo, browsers, conformance, other databases)
             // stay out of the report and are not started by it.
             instrumentation {
+                includedClasses.addAll(instrumentedClasses)
                 val target = project
                 disabledForTestTasks.addAll(target.provider {
                     val checked = checkDependencies[target.path].orEmpty()
