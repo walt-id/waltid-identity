@@ -39,7 +39,8 @@ class AndroidIssuanceRecoveryTest {
         val recovery = AndroidIssuanceRecovery()
         val account = recovery.account("one")
         val handle = Handle("in-memory")
-        val sdk = object : ProximityDemoWallet, DemoWallet by handle {
+        val sdk = object : MobileDemoWallet, DemoWallet by handle {
+            override suspend fun migrationWallet() = error("unused")
             override suspend fun proximityPresentationCapabilities(configuration: ProximityConfiguration) = error("unused")
             override suspend fun startProximityPresentation(configuration: ProximityConfiguration) = error("unused")
         }

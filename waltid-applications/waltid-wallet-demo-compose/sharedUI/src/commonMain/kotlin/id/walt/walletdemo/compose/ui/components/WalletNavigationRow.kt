@@ -20,12 +20,20 @@ internal fun WalletNavigationRow(
     enabled: Boolean = true,
 ) {
     ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = summary?.let { { Text(it) } },
+        // ListItem top-aligns both icons when supportingContent wraps.
+        headlineContent = {
+            Column {
+                Text(title)
+                if (summary != null) Text(summary, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
         leadingContent = icon,
         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             trailingIconColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)),
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        modifier = modifier.fillMaxWidth()
+            .heightIn(min = if (summary == null) 56.dp else 72.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     )
 }

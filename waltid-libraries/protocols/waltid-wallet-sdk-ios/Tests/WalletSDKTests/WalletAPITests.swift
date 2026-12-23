@@ -2,6 +2,24 @@ import XCTest
 @testable import WalletSDK
 
 final class WalletAPITests: XCTestCase {
+    func testMigrationBridgeRequiresOneStepWithItsMatchingHandle() throws {
+        func decode(_ json: String) throws -> MigrationStepData {
+            try JSONDecoder().decode(MigrationStepData.self, from: Data(json.utf8))
+        }
+        guard case .deferred(let continuation) = try decode(#"{"deferred":{"continuation":"deferred-id"}}"#),
+              case .awaiting(let session) = try decode(#"{"awaiting":{"session":"session-id"}}"#) else {
+            return XCTFail("Expected the retained issuance handles")
+        }
+        let blocked = #"{"unavailable":{"item":{"action":"RequestFromIssuer","credentialType":"PID","id":"p","reviewNumber":2},"canPostpone":true}}"#
+        guard case .unavailable(let item, let allowed) = try decode(blocked) else { return XCTFail("Expected pending PID") }
+        XCTAssertEqual(item.reviewNumber, 2)
+        XCTAssertTrue(allowed)
+        XCTAssertEqual(continuation.rawValue, "deferred-id")
+        XCTAssertEqual(session.rawValue, "session-id")
+        XCTAssertThrowsError(try decode(#"{"deferred":{"session":"session-id"}}"#))
+        XCTAssertThrowsError(try decode(#"{"complete":{},"awaiting":{"session":"session-id"}}"#))
+    }
+
     func testEmptyOfferFailsBeforeCrossingTheNativeBoundary() async throws {
         let bridge = FakeWalletCoreBridge()
         let wallet = Wallet(bridge: bridge)

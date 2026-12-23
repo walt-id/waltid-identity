@@ -125,9 +125,9 @@ class AndroidIssuanceRecovery {
         }
     }
 
-    internal fun regular(id: String, account: Account, delegate: ProximityDemoWallet, interaction: Interaction): ProximityDemoWallet {
+    internal fun regular(id: String, account: Account, delegate: MobileDemoWallet, interaction: Interaction): MobileDemoWallet {
         val entry = Entry(delegate, interaction)
-        return object : ProximityDemoWallet by delegate {
+        return object : MobileDemoWallet by delegate {
             override suspend fun listDeferredIssuance() = account.list(delegate)
             override suspend fun deliveryResults(sessionId: String) = account.results(delegate, sessionId)
             override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =

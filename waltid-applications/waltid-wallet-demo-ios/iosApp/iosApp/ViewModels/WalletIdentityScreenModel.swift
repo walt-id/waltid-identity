@@ -33,7 +33,7 @@ final class WalletIdentityScreenModel: ObservableObject {
     enum Step: Int, CaseIterable {
         case recovery, storage, approval, summary
         var title: String {
-            switch self { case .recovery: "Recovery"; case .storage: "Key storage"; case .approval: "Signing approval"; case .summary: "Signing key" }
+            switch self { case .recovery: String(localized: "Signing key recovery"); case .storage: "Key storage"; case .approval: "Signing approval"; case .summary: "Signing key" }
         }
         func choice(_ option: SetupOption) -> Selection? {
             switch self { case .recovery: option.recovery; case .storage: option.storage; case .approval: option.approval; case .summary: nil }
