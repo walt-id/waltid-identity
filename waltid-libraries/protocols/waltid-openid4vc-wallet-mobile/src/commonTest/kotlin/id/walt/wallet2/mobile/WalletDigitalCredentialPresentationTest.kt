@@ -47,6 +47,11 @@ import id.walt.wallet2.mobile.presentation.NativeScaPresentationAuthorizer
 import kotlinx.coroutines.CancellationException
 import id.walt.mdoc.objects.document.Document
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.openid4vp.clientidprefix.RegistrationCertificateTrust
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.registration.RegistrationCertificate
+import id.walt.registration.registrationFixture
 import id.walt.sdjwt.Crypto2AsyncJWTCryptoProvider
 import id.walt.sdjwt.Crypto2SdJwtKey
 import id.walt.sdjwt.SDField
@@ -104,6 +109,7 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -161,6 +167,60 @@ class WalletDigitalCredentialPresentationTest {
         assertNotNull(Json.parseToJsonElement(response.dataJson).jsonObject["vp_token"])
         fixture.wallet.previewDigitalCredentialPresentation(request)
         assertEquals(2, loads)
+    }
+
+    @Test
+    fun signedRegistrationAllowsPresentationAndRejectsOverAskingBeforeMatching() = runTest {
+        val registration = registrationFixture()
+        val verifierKey = JWKKey.generate(KeyType.Ed25519)
+        val trust = ClientIdTrustConfiguration(
+            preRegisteredClients = mapOf("verifier2" to ClientMetadata(jwks = ClientMetadata.Jwks(
+                listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId()))))),
+            registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(registration.root)),
+                subjects = mapOf("verifier2" to "registered-party")),
+        )
+        val query = Json.parseToJsonElement(sdJwtQuery()).jsonObject
+        val credential = query.getValue("dcql_query").jsonObject.getValue("credentials").jsonArray.single().jsonObject
+        val allowed = JsonObject(credential.filterKeys { it == "format" || it == "meta" } + ("claim" to credential.getValue("claims")))
+        val token = RegistrationCertificate.generate(JsonObject(registration.claims + ("credentials" to JsonArray(listOf(allowed)))),
+            registration.key, listOf(registration.leaf.encodedDer.toByteArray().encodeToBase64()))
+        val payload = JsonObject(query + ("verifier_info" to JsonArray(listOf(buildJsonObject {
+            put("format", "registration_cert"); put("data", token)
+        }))))
+        val fixture = walletFixture(sdJwtCredential(), sdJwtCredential("pid-2"), clientIdTrustConfiguration = trust)
+        val registryId = fixture.registryEntryId("pid-1")
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+            protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+            data = signedRequestObject(verifierKey, payload), selectedRegistryEntryIds = listOf(registryId),
+        ))
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(preview.credentialOptions.selections()))
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
+        assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, response.protocol)
+
+        fixture.forgetCredentialReads()
+        assertFailsWith<StaleRegistryEntryException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery(), selectedRegistryEntryIds = listOf("stale-entry")))
+        }
+        fixture.forgetCredentialReads()
+        val overAsking = Json.parseToJsonElement(payload.toString().replace("family_name", "given_name")).jsonObject
+        val error = assertFailsWith<IllegalArgumentException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+                data = signedRequestObject(verifierKey, overAsking),
+            ))
+        }
+        assertTrue(error.message.orEmpty().contains("registered credential permissions"))
+        assertTrue(fixture.credentialReads().isEmpty())
+
+        fixture.forgetCredentialReads()
+        val selectedError = assertFailsWith<IllegalArgumentException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+                data = signedRequestObject(verifierKey, overAsking), selectedRegistryEntryIds = listOf(registryId),
+            ))
+        }
+        assertTrue(selectedError.message.orEmpty().contains("registered credential permissions"))
+        assertEquals(setOf("pid-1"), fixture.credentialReads().toSet())
     }
 
     @Test
