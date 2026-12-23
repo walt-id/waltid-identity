@@ -266,8 +266,10 @@ class DcApiMdocVerifier2IntegrationTest {
                 }
             }
             val mdoc = dcApiResponse.data.getValue("vp_token").jsonObject.getValue("my_mdl").jsonArray.single()
+            val nonce = requestData.getValue("nonce").jsonPrimitive.content
+            assertTrue(logs.any { it.level == Level.TRACE && it.logger.endsWith("MdocCryptoHelper") })
             logs.assertOmits(
-                mdoc.jsonPrimitive.content, requestData.getValue("nonce").jsonPrimitive.content,
+                mdoc.jsonPrimitive.content, nonce, nonce.encodeToByteArray().toHexString(),
                 "family_name", "given_name", "DigestID=", "Signer key to be used",
             )
             assertTrue(logs.any { it.level == Level.TRACE && it.logger.endsWith("IssuerSignedDataMdocVpPolicy") })
