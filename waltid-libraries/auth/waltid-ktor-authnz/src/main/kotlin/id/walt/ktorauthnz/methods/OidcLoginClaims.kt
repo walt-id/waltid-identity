@@ -19,6 +19,9 @@ private const val EMAIL_VERIFIED = "email_verified"
  * `email_verified: false` for the same address or for no address, the pair is unverified. If the source of the address
  * sends no flag, the other source's flag for the same address counts. A provider that sends no flag still supplies its
  * address.
+ *
+ * The same address is the same mailbox: the same local part, letter for letter, which a mail server may tell apart by
+ * case, at the same domain, in any case (RFC 5321, 2.4).
  */
 fun oidcLoginClaims(idToken: JsonObject?, userInfo: JsonObject?): JsonObject {
     val fromIdToken = idToken.orEmpty()
@@ -31,7 +34,7 @@ fun oidcLoginClaims(idToken: JsonObject?, userInfo: JsonObject?): JsonObject {
 
     claims.remove(EMAIL_VERIFIED)
     val otherAddress = other.address()
-    val sameAddress = otherAddress != null && otherAddress.equals(address, ignoreCase = true)
+    val sameAddress = otherAddress != null && sameMailbox(otherAddress, address)
     val contradicted = other.verification() == false && (otherAddress == null || sameAddress)
     // The other source's flag also counts for the same address, where the source of the address sends none.
     val flag = if (contradicted) JsonPrimitive(false) else selected[EMAIL_VERIFIED] ?: other[EMAIL_VERIFIED]?.takeIf { sameAddress }
@@ -43,6 +46,13 @@ fun oidcLoginClaims(idToken: JsonObject?, userInfo: JsonObject?): JsonObject {
 fun OidcSessionAuthenticatedData.loginClaims(): JsonObject = oidcLoginClaims(idTokenClaims, userInfoClaims)
 
 private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
+
+/** The local parts exactly, the domains in any case; text without an `@` only exactly. */
+private fun sameMailbox(a: String, b: String): Boolean {
+    val at = a.lastIndexOf('@')
+    if (at < 0 || at != b.lastIndexOf('@')) return a == b
+    return a.regionMatches(0, b, 0, at) && a.substring(at).equals(b.substring(at), ignoreCase = true)
+}
 
 private fun JsonObject.address(): String? =
     (this[EMAIL] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }

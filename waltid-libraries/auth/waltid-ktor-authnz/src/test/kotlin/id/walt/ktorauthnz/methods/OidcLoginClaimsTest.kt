@@ -36,7 +36,7 @@ class OidcLoginClaimsTest {
     @Test
     fun aFalseFlagForTheSameAddressOrForNoneIsContradictoryEvidence() {
         assertEquals("a@x.example" to JsonPrimitive(false),
-            claims("""{"email": "a@x.example", "email_verified": true}""", """{"email": "A@x.example", "email_verified": false}""").pair())
+            claims("""{"email": "a@x.example", "email_verified": true}""", """{"email": "a@X.Example", "email_verified": false}""").pair())
         assertEquals("a@x.example" to JsonPrimitive(false),
             claims("""{"email": "a@x.example"}""", """{"email_verified": false}""").pair())
         assertEquals("a@x.example" to JsonPrimitive(false),
@@ -46,7 +46,7 @@ class OidcLoginClaimsTest {
     @Test
     fun theOtherSourcesFlagForTheSameAddressCountsWhereTheSourceOfTheAddressHasNone() {
         assertEquals("a@x.example" to JsonPrimitive(true),
-            claims("""{"email": "a@x.example"}""", """{"email": "A@x.example", "email_verified": true}""").pair())
+            claims("""{"email": "a@x.example"}""", """{"email": "a@X.Example", "email_verified": true}""").pair())
         assertEquals("a@x.example" to null,
             claims("""{"email": "a@x.example"}""", """{"email": "b@x.example", "email_verified": true}""").pair())
     }
@@ -55,6 +55,17 @@ class OidcLoginClaimsTest {
     fun aFalseFlagForAnotherAddressSaysNothingAboutTheSelectedOne() {
         assertEquals("t@x.example" to JsonPrimitive(true),
             claims("""{"email": "t@x.example", "email_verified": true}""", """{"email": "u@x.example", "email_verified": false}""").pair())
+    }
+
+    /** A mail server may tell local parts apart by case (RFC 5321, 2.4), so they are other mailboxes; domains are not. */
+    @Test
+    fun localPartsThatDifferOnlyInCaseAreOtherMailboxes() {
+        assertEquals("a@x.example" to null,
+            claims("""{"email": "a@x.example"}""", """{"email": "A@x.example", "email_verified": true}""").pair())
+        assertEquals("a@x.example" to JsonPrimitive(true),
+            claims("""{"email": "a@x.example", "email_verified": true}""", """{"email": "A@x.example", "email_verified": false}""").pair())
+        assertEquals("a@x.example" to null,
+            claims("""{"email": "a@x.example"}""", """{"email": "A@x.example", "email_verified": false}""").pair())
     }
 
     @Test
