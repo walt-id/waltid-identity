@@ -72,8 +72,12 @@ class WalletMigrationUiTest {
             chooseDocument()
             unlock(password)
             assertFalse(tagged("wallet.migrationApply").isEnabled)
-            assertTrue(device.hasObject(By.textContains("already in this wallet")))
-            assertTrue(device.hasObject(By.text("Visitor pass")))
+            WalletComposeE2EHelper.assertTextContainingVisibleAfterScrolling(
+                device, "already in this wallet", "Import review must explain how duplicates are handled"
+            )
+            WalletComposeE2EHelper.assertTextVisibleAfterScrolling(
+                device, listOf("Visitor pass"), "Import review must show the local credential name"
+            )
             tagged("wallet.migrationItem.urn:example:migration:visitor").click()
             tagged("wallet.migrationItem.urn:eudi:pid:wal1874:test").click()
             tagged("wallet.migrationItem.urn:example:migration:staff").click()
