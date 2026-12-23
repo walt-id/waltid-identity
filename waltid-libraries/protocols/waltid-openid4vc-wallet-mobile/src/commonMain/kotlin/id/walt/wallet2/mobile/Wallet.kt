@@ -96,6 +96,9 @@ import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
+import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.toPresentationResult
 import id.walt.wallet2.mobile.presentation.toPresentationPreviewResult
@@ -181,6 +184,17 @@ public class Wallet internal constructor(
     private val migrationStore: WalletMigration? = null,
     createSigningIdentityManager: ((WalletLifecycle, suspend () -> Unit) -> SigningIdentityManager)? = null,
 ) {
+    private val transactionProfilesMutex = Mutex()
+    private var loadedPresentation = presentation.takeIf { it.transactionDataProfilesLoader == null }
+
+    private suspend fun transactionPresentation(): PresentationConfiguration = transactionProfilesMutex.withLock {
+        loadedPresentation ?: PresentationConfiguration(
+            verifierTrust = presentation.verifierTrust,
+            transactionDataProfiles = requireNotNull(presentation.transactionDataProfilesLoader).invoke(),
+            paymentCredentialIssuers = presentation.paymentCredentialIssuers,
+        ).also { loadedPresentation = it }
+    }
+
     /** Platform entry point for opening persistent wallets. */
     public companion object {}
 
@@ -648,14 +662,17 @@ public class Wallet internal constructor(
                 // selection would silently widen the candidate set.
                 eligibleCredentialIds = selectedCredentialIds,
             ),
-            transactionDataTypeRegistry = presentation.transactionRegistry,
+            transactionDataTypeRegistry = { request ->
+                if (request.transactionData.isNullOrEmpty()) TransactionDataTypeRegistry()
+                else transactionPresentation().transactionRegistry
+            },
             clientIdTrustConfiguration = presentation.verifierTrust,
             onEvent = ::emitSessionEvent,
             pickerCoversDisclosure = entries.singleOrNull()?.let { entryId ->
                 { authorization, record, claims -> pickerCoversDisclosure(ownerId, entryId, authorization, record, claims, registrationProjection) }
             },
         )
-        result.toDigitalCredentialPreview(request.protocol, preferredLocales, presentation.transactionDataProfiles)
+        result.toDigitalCredentialPreview(request.protocol, preferredLocales, loadedPresentation?.transactionDataProfiles.orEmpty())
     }
 
     /**
@@ -677,7 +694,7 @@ public class Wallet internal constructor(
             wallet,
             SubmitDcApiPresentationRequest(requestId, selection.coreCredentials(), selection.coreDisclosures(), did = did),
             paymentConsentPolicy,
-        ), presentation.transactionDataProfiles)
+        ), loadedPresentation?.transactionDataProfiles.orEmpty())
     }
 
     /** Cancels a retained DC API review, including an in-flight native authorization. */
@@ -700,7 +717,7 @@ public class Wallet internal constructor(
         review: DigitalCredentialReview,
     ): DigitalCredentialResponse = withCredentialReads {
         WalletPresentationHandler.submitReviewedDcApiPresentation(
-            wallet, review.retained, presentation.transactionRegistry, scaAuthorizer, ::emitSessionEvent,
+            wallet, review.retained, (loadedPresentation?.transactionRegistry ?: TransactionDataTypeRegistry()), scaAuthorizer, ::emitSessionEvent,
         ).toDigitalCredentialResponse(review.requestId)
     }
 
@@ -816,13 +833,16 @@ public class Wallet internal constructor(
             request = PreviewPresentationRequest(
                 requestUrl = Url(requestUrl.trim()),
             ),
-            transactionDataTypeRegistry = presentation.transactionRegistry,
+            transactionDataTypeRegistry = { request ->
+                if (request.transactionData.isNullOrEmpty()) TransactionDataTypeRegistry()
+                else transactionPresentation().transactionRegistry
+            },
             clientIdTrustConfiguration = presentation.verifierTrust,
             onEvent = ::emitSessionEvent,
         )
 
         try {
-            result.toPresentationPreviewResult(preferredLocales, presentation.transactionDataProfiles)
+            result.toPresentationPreviewResult(preferredLocales, loadedPresentation?.transactionDataProfiles.orEmpty())
         } catch (failure: Throwable) {
             // No handle reached the caller, so it cannot discard this request itself.
             withContext(NonCancellable) { WalletPresentationHandler.discardPreview(wallet, result.handle) }
@@ -848,7 +868,7 @@ public class Wallet internal constructor(
     ): PresentationReview = withCredentialReads {
         PresentationReview(WalletPresentationHandler.retainPresentationReview(wallet,
             SubmitPresentationRequest(CorePresentationPreviewHandle(previewHandle.value), selection.coreCredentials(),
-                selection.coreDisclosures(), did = did), paymentConsentPolicy), presentation.transactionDataProfiles)
+                selection.coreDisclosures(), did = did), paymentConsentPolicy), loadedPresentation?.transactionDataProfiles.orEmpty())
     }
 
     /**
@@ -863,7 +883,7 @@ public class Wallet internal constructor(
      */
     public suspend fun submitPresentation(review: PresentationReview): PresentationResult = withCredentialReads {
         WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
-            presentation.transactionRegistry, scaAuthorizer, ::emitSessionEvent).toPresentationResult()
+            (loadedPresentation?.transactionRegistry ?: TransactionDataTypeRegistry()), scaAuthorizer, ::emitSessionEvent).toPresentationResult()
     }
 
     /** Dismisses the retained preview locally without sending a refusal. Use [rejectPresentation] to reply. */
@@ -1067,9 +1087,11 @@ public class Wallet internal constructor(
 
     private var localStoresCleared = false
 
-    private val paymentConsentPolicy = PaymentConsentPolicy(
-        PaymentConsentResolver(presentation.paymentCredentialIssuers, paymentMetadataHttpClient), preferredLocales,
-        mdocPaymentSigner = scaAuthorizer?.takeIf { presentation.transactionDataProfiles.any { it.allowMdoc } }?.let { it::mdocPaymentSigner },
+    private val paymentConsentResolver = PaymentConsentResolver(presentation.paymentCredentialIssuers, paymentMetadataHttpClient)
+
+    private val paymentConsentPolicy get() = PaymentConsentPolicy(
+        paymentConsentResolver, preferredLocales,
+        mdocPaymentSigner = scaAuthorizer?.takeIf { loadedPresentation?.transactionDataProfiles.orEmpty().any { it.allowMdoc } }?.let { it::mdocPaymentSigner },
     )
 
     private val eventStream = walletEventStream()

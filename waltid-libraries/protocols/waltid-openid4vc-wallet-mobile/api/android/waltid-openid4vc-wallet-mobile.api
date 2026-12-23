@@ -2298,10 +2298,13 @@ public final class id/walt/wallet2/mobile/presentation/PresentationClaimLocation
 
 public final class id/walt/wallet2/mobile/presentation/PresentationConfiguration {
 	public fun <init> ()V
-	public fun <init> (Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Ljava/util/List;Ljava/util/List;)V
 	public synthetic fun <init> (Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getPaymentCredentialIssuers ()Ljava/util/List;
 	public final fun getTransactionDataProfiles ()Ljava/util/List;
+	public final fun getTransactionDataProfilesLoader ()Lkotlin/jvm/functions/Function1;
 	public final fun getVerifierTrust ()Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;
 }
 

@@ -55,7 +55,7 @@ import kotlinx.coroutines.flow.map
 
 internal class SdkDemoWallet(
     private val wallet: Wallet,
-    private val warning: String? = null,
+    private val warning: () -> String? = { null },
     private val isIos: Boolean = false,
     private val onRegistrationRefreshed: suspend () -> Unit = {},
     private val preferredSigningProtection: WalletDemoSigningProtection = WalletDemoSigningProtection.Biometric,
@@ -246,7 +246,7 @@ internal class SdkDemoWallet(
                 did = result.did,
                 publicJwk = result.publicJwk,
                 signingProtection = result.authorization.toDemoSigningProtection(),
-                warning = warning,
+                warning = warning(),
             )
         }
 
