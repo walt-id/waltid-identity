@@ -27,7 +27,10 @@ should bound its own waits.
 An OIDC account's details are the login's claims: those of the ID token, and the userinfo claims it lacks. `email` and
 `email_verified` come from one source, the ID token if it has an `email` claim, else userinfo; if the other source says
 `email_verified: false` for the same address or for none, `email_verified` is `false`; if the source of the address sends
-no flag, the other source's flag for the same address counts (`oidcLoginClaims`).
+no flag, the other source's flag for the same address counts (`oidcLoginClaims`). The same address is the same mailbox:
+the same local part, letter for letter, at the same domain in any case (RFC 5321 §2.4), so `Ana@example.com` and
+`ana@example.com` are different addresses. The other source's flag says `false` as a boolean or as text in any case
+(`"False"`). A flag that counts is passed on as sent; only a contradiction replaces it with `false`.
 
 ## Sign-up routes
 
