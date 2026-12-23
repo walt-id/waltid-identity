@@ -12,6 +12,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 import id.walt.wallet2.mobile.issuance.IssuanceSessionId
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.migration.MigrationCredentialProfile
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import id.walt.wallet2.mobile.identity.*
@@ -58,7 +59,9 @@ internal class SdkDemoWallet(
     private val isIos: Boolean = false,
     private val onRegistrationRefreshed: suspend () -> Unit = {},
     private val preferredSigningProtection: WalletDemoSigningProtection = WalletDemoSigningProtection.Biometric,
-) : ProximityDemoWallet {
+) : MobileDemoWallet {
+    override suspend fun migrationWallet(): Wallet = wallet
+
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities =
@@ -519,10 +522,14 @@ suspend fun Wallet.acceptDemoOffer(
         .toDemoIssuanceOutcome()
 }
 
+internal fun DemoWalletConfig.migrationProfiles(): List<MigrationCredentialProfile> =
+    migrationProfilesJson?.let { kotlinx.serialization.json.Json.decodeFromString<List<MigrationCredentialProfile>>(it) }.orEmpty()
+
 internal fun DemoWalletConfig.issuanceConfiguration(preferences: WalletDemoProviderPreferences): IssuanceConfiguration {
     val demoAttesters = DemoKeyAttestationProviders()
     return IssuanceConfiguration(
         developmentHttpOrigins = developmentHttpOrigins,
+        migrationProfiles = migrationProfiles(),
         walletProvider = {
             preferences.providerForIssuance()?.let { provider ->
                 WalletProviderConfig(provider.baseUrl, provider.servicePath, bearerToken = { preferences.session(provider) })

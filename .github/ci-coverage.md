@@ -33,8 +33,8 @@ inputs, so changing engines cannot reuse results from the other browser.
 
 Tunnel readiness rejects edge connection and TLS failures such as HTTP 522 and
 525. Read-only suite polling and issuer metadata requests retry transient transport
-failures up to three times. Credential-offer delivery and protocol verdicts are
-not replayed by this read retry helper; persistent failures still fail CI.
+failures for a total of at most three attempts. The helper never replays
+credential-offer delivery or protocol verdicts. Persistent failures still fail CI.
 
 ## Deferring live conformance
 

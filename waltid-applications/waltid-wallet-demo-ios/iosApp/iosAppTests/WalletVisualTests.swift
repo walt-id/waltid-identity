@@ -305,11 +305,11 @@ final class WalletVisualTests: XCTestCase {
             List {
                 SigningKeySetupContent(options: plain, selected: selected, step: .summary,
                     requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in },
-                    providerRow: WalletProviderRow(store: providerStore, draft: .init(), edit: {}))
-                BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
+                    providerRow: WalletProviderRow(store: providerStore, draft: .init(), edit: {}), importRow: WalletImportRow(onImport: {}))
             }.navigationTitle("Set up your wallet").navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
+                        BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
                         WalletActions(primary: WalletAction("Create signing key", enabled: false, perform: {}),
                             secondary: WalletAction("Open Settings", perform: {}))
                     }
@@ -321,8 +321,10 @@ final class WalletVisualTests: XCTestCase {
         let options = try WalletVisualFixtures().keySetupOptions()
         let selected = try XCTUnwrap(options.first)
         try capture(NavigationView {
-            List { SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in },
-                providerRow: WalletProviderRow(store: providerStore, draft: draft, edit: {})) }
+            List {
+                SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in },
+                    providerRow: WalletProviderRow(store: providerStore, draft: draft, edit: {}), importRow: WalletImportRow(onImport: {}))
+            }
                 .navigationTitle(step == .summary ? "Set up your wallet" : step.title).navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
@@ -467,6 +469,13 @@ final class WalletVisualTests: XCTestCase {
         try capture(CredentialsTabView(viewModel: model, selectedDetailsID: .constant(nil), cards: cards,
             onOpenSettings: {}, onScan: {}, onShareNearby: {}),
             id: empty ? "wallet.home.empty" : "wallet.home.credential")
+    }
+
+    func testSettingsMigration() throws {
+        try capture(NavigationView {
+            Form { Section { WalletMigrationMenu(onboarding: false, onExport: {}, onImport: {}) } }
+                .navigationTitle("Import and export").navigationBarTitleDisplayMode(.inline)
+        }.navigationViewStyle(.stack), id: "settings.migration.default")
     }
 
     func testSettingsRoot() async throws {

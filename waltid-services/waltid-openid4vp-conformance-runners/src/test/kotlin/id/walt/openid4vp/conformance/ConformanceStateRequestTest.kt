@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.testplans.fetchIssuerMetadata
 import id.walt.openid4vp.conformance.testplans.http.ConformanceStateRequestException
 import id.walt.openid4vp.conformance.testplans.http.getConformanceState
 import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
@@ -13,10 +14,11 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.utils.io.ByteChannel
-import java.net.SocketException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
+import java.net.SocketException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -43,22 +45,52 @@ class ConformanceStateRequestTest {
     fun issuerMetadataReadsRetry522ButStillFailWhenTheTunnelStaysUnavailable() = runTest {
         for (recovers in listOf(false, true)) {
             var requests = 0
-            HttpClient(MockEngine {
+            HttpClient(MockEngine { request ->
+                assertEquals(HttpMethod.Get, request.method)
+                assertEquals("https://issuer.example/.well-known/openid-credential-issuer/openid4vci", request.url.toString())
                 requests++
                 if (recovers && requests == 3) respond("{\"credential_issuer\":\"https://issuer.example\"}")
                 else respond("private gateway response", HttpStatusCode.fromValue(522))
             }).use { client ->
-                val url = "https://issuer.example/.well-known/openid-credential-issuer/openid4vci"
+                val issuer = "https://issuer.example/openid4vci"
                 if (recovers) {
-                    assertEquals("{\"credential_issuer\":\"https://issuer.example\"}",
-                        client.getConformanceState(url, "Read issuer metadata").bodyAsText())
+                    assertEquals(JsonPrimitive("https://issuer.example"), client.fetchIssuerMetadata(issuer)["credential_issuer"])
                 } else {
                     val error = assertFailsWith<ConformanceStateRequestException> {
-                        client.getConformanceState(url, "Read issuer metadata")
+                        client.fetchIssuerMetadata(issuer)
                     }
                     assertEquals("Read issuer metadata: HTTP 522", error.safeConformanceFailure())
                 }
                 assertEquals(3, requests)
+            }
+        }
+    }
+
+    @Test
+    fun metadataDiscoveryPreservesEmptyAndEncodedIssuerPaths() = runTest {
+        for (path in listOf("", "/tenant%2Fone")) {
+            HttpClient(MockEngine { request ->
+                assertEquals("/.well-known/openid-credential-issuer$path", request.url.encodedPath)
+                respond("{}")
+            }).use { client ->
+                client.fetchIssuerMetadata("https://issuer.example$path")
+            }
+        }
+    }
+
+    @Test
+    fun invalidIssuerMetadataIsNeitherRetriedNorIncludedInTheError() = runTest {
+        for (body in listOf("private response", "[]")) {
+            var requests = 0
+            HttpClient(MockEngine {
+                requests++
+                respond(body)
+            }).use { client ->
+                val error = assertFailsWith<IllegalStateException> {
+                    client.fetchIssuerMetadata("https://issuer.example/openid4vci")
+                }
+                assertEquals("Issuer metadata response was not a JSON object", error.message)
+                assertEquals(1, requests)
             }
         }
     }
