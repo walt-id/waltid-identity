@@ -180,7 +180,8 @@ class JadesTest {
     fun archivalIncludesTheFullCountersignatureTree() = runTest {
         val parent = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_LT))
         val direct = signer(pki.secondSigner).counterSign(parent, JadesSignatureParameters(level = AdesLevel.B_T))
-        val doc = JadesDocument.parse(direct)
+        // Start the nested case with the direct countersigner already covered.
+        val doc = JadesDocument.parse(JadesAugmenter(tsa, collector).augment(direct, AdesLevel.B_LT))
         val root = doc.signatures.single()
         val counter = JadesDocument.parse(root.components(JadesHeaders.C_SIG).single().value)
         val third = pki.issue("CN=Nested JAdES signer", pki.issuingCa, withRevocationInfo = true)
@@ -195,12 +196,45 @@ class JadesTest {
                 JadesAugmenter(tsa, ValidationDataCollector(null, listOf(pki.root.certificate))).augment(input, AdesLevel.B_LTA)
             }
             assertEquals(before, pki.requests.size, "Incomplete countersigner evidence must stop before timestamping")
+            val lt = JadesAugmenter(tsa, collector).augment(input, AdesLevel.B_LT)
+            val completed = JadesDocument.parse(lt).signatures.single()
+            val added = completed.etsiU.last()
+            assertEquals(JadesHeaders.ANY_VAL_DATA, added.name)
+            val records = ValidationData()
+            JadesComponents.readValidationVals(added.value, records, mutableListOf())
+            assertTrue(records.ocsps.isNotEmpty())
+            val external = JadesValidator(AdesValidationPolicy(offline.trustAnchors, strictTimestamps = true,
+                additionalValidationData = ValidationData(ocsps = records.ocsps)))
+            assertPassed(external.validate(input), AdesLevel.B_T)
+            assertPassed(JadesValidator(offline).validate(lt), AdesLevel.B_LT)
+
             val augmented = JadesAugmenter(tsa, collector).augment(input, AdesLevel.B_LTA)
             val result = JadesValidator(offline).validate(augmented)
             assertPassed(result)
             assertEquals(count, result.signatures.size)
             assertEquals(AdesLevel.B_LTA, result.signatures.first().level)
         }
+    }
+
+    @Test
+    fun parentLtRequiresTheCountersignatureTimestampAuthorityStatus() = runTest {
+        val parent = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_LT))
+        val counterSigner = JadesSigner(pki.credentials(pki.secondSigner), pki.timestampSource(pki.tsa2), collector)
+        val tree = counterSigner.counterSign(parent, JadesSignatureParameters(level = AdesLevel.B_T))
+        val doc = JadesDocument.parse(tree)
+        val root = doc.signatures.single()
+        val existing = JadesComponents.embeddedValidationData(root)
+        val counterData = collector.collect(listOf(pki.secondSigner.certificate), existing).requireComplete().minus(existing)
+        val records = EtsiUComponent.create(JadesHeaders.ANY_VAL_DATA,
+            JadesComponents.validationVals(counterData)!!, EtsiUIncorporation.BASE64URL)
+        val withSigner = doc.withSignature(0, root.withEtsiU(root.etsiU + records)).serialize()
+        val tsaData = collector.collect(listOf(pki.tsa2.certificate), existing).requireComplete().minus(existing)
+        val external = JadesValidator(AdesValidationPolicy(offline.trustAnchors, strictTimestamps = true, additionalValidationData = tsaData))
+        val result = external.validate(withSigner)
+        assertPassed(result, AdesLevel.B_T)
+        assertTrue(result.signatures.last().timestamps.single().passed)
+        val completed = JadesAugmenter(tsa, collector).augment(withSigner, AdesLevel.B_LT)
+        assertPassed(JadesValidator(offline).validate(completed), AdesLevel.B_LT)
     }
 
     @Test
@@ -243,12 +277,15 @@ class JadesTest {
         val tree = signer(pki.secondSigner).counterSign(signer().sign(payload))
         val doc = JadesDocument.parse(tree)
         val root = doc.signatures.single()
-        val bad = EtsiUComponent.create(JadesHeaders.C_SIG, JsonPrimitive("not-a-JWS"), EtsiUIncorporation.BASE64URL)
-        val result = JadesValidator(online).validate(doc.withSignature(0, root.withEtsiU(root.etsiU + bad)).serialize())
-        assertEquals(3, result.signatures.size)
-        assertTrue(result.signatures.take(2).all { it.isValid }, result.describe())
-        assertEquals(SubIndication.FORMAT_FAILURE, result.signatures.last().subIndication)
-        assertTrue(result.signatures.last().checks.any { it.id == "format:cSig" && it.status == CheckStatus.FAILED })
+        val general = buildJsonObject { put("signatures", JsonArray(listOf(JsonPrimitive("not-an-object")))) }
+        for (value in listOf(JsonPrimitive("not-a-JWS"), general)) {
+            val bad = EtsiUComponent.create(JadesHeaders.C_SIG, value, EtsiUIncorporation.BASE64URL)
+            val result = JadesValidator(online).validate(doc.withSignature(0, root.withEtsiU(root.etsiU + bad)).serialize())
+            assertEquals(3, result.signatures.size)
+            assertTrue(result.signatures.take(2).all { it.isValid }, result.describe())
+            assertEquals(SubIndication.FORMAT_FAILURE, result.signatures.last().subIndication)
+            assertTrue(result.signatures.last().checks.any { it.id == "format:cSig" && it.status == CheckStatus.FAILED })
+        }
     }
 
     @Test
@@ -282,6 +319,65 @@ class JadesTest {
             JadesComponents.validationVals(ValidationData(crls = data.crls.take(1)))!!, EtsiUIncorporation.BASE64URL))).serialize()
         val callerCompleted = JadesValidator(AdesValidationPolicy(offline.trustAnchors, strictTimestamps = true, additionalValidationData = data))
         for (input in listOf(parent, incomplete)) assertPassed(callerCompleted.validate(input), AdesLevel.B_T)
+    }
+
+    @Test
+    fun archiveMustCoverSignerAndCountersignerStatus() = runTest {
+        val parent = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_LT))
+        val direct = signer(pki.secondSigner).counterSign(parent, JadesSignatureParameters(level = AdesLevel.B_T))
+        val tree = JadesAugmenter(tsa, collector).augment(direct, AdesLevel.B_LT)
+        for ((input, name) in listOf(parent to JadesHeaders.R_VALS, tree to JadesHeaders.ANY_VAL_DATA)) {
+            val doc = JadesDocument.parse(input)
+            val signature = doc.signatures.single()
+            val status = signature.components(name).single()
+            assertArchiveCoverage(doc, signature.etsiU - status, status)
+        }
+    }
+
+    private suspend fun assertArchiveCoverage(doc: JadesDocument, other: List<EtsiUComponent>, status: EtsiUComponent) {
+        val signature = doc.signatures.single()
+        val strict = JadesValidator(AdesValidationPolicy(offline.trustAnchors, strictTimestamps = true))
+        // Issue a fresh timestamp for each placement so both imprints verify.
+        for (covered in listOf(true, false)) {
+            val prefix = if (covered) other + status else other
+            val imprint = JadesImprints.archiveTimestampInput(doc.payloadSegment!!.encodeToByteArray(), signature, prefix, null)!!
+            val alg = AdesDigestAlgorithm.SHA256
+            val token = tsa.timestamp(alg, alg.digest(imprint))
+            val archive = EtsiUComponent.create(JadesHeaders.ARC_TST,
+                JadesComponents.tstContainer(listOf(token)), EtsiUIncorporation.BASE64URL)
+            val items = if (covered) prefix + archive else prefix + archive + status
+            val result = strict.validate(doc.withSignature(0, signature.withEtsiU(items)))
+            assertPassed(result, if (covered) AdesLevel.B_LTA else AdesLevel.B_LT)
+            assertEquals(AdesLevel.B_LTA, result.signatures.first().structuralLevel)
+            val timestamps = result.signatures.first().timestamps
+            assertEquals(2 + other.count { it.name == JadesHeaders.ARC_TST }, timestamps.count { it.passed })
+        }
+    }
+
+    @Test
+    fun archiveAuthorityStatusCanFollowTheArchiveButMustBeEmbeddedForLta() = runTest {
+        val lt = signer().sign(payload, JadesSignatureParameters(level = AdesLevel.B_LT))
+        val augmenter = JadesAugmenter(pki.timestampSource(pki.tsa2), collector)
+        val archived = augmenter.augment(lt, AdesLevel.B_LTA, options = JadesAugmentationOptions(archiveTimestampValidationData = false))
+        val doc = JadesDocument.parse(archived)
+        val root = doc.signatures.single()
+        val existing = JadesComponents.embeddedValidationData(root)
+        val added = collector.collect(listOf(pki.tsa2.certificate), existing).requireComplete().minus(existing)
+        assertTrue(added.ocsps.isNotEmpty())
+        val external = JadesValidator(AdesValidationPolicy(offline.trustAnchors, strictTimestamps = true, additionalValidationData = added))
+        val result = external.validate(doc)
+        assertPassed(result, AdesLevel.B_LT)
+        assertEquals(AdesLevel.B_LTA, result.signatures.single().structuralLevel)
+        assertEquals(2, result.signatures.single().timestamps.count { it.passed })
+
+        val status = EtsiUComponent.create(JadesHeaders.TST_VD, JadesComponents.validationVals(added)!!, EtsiUIncorporation.BASE64URL)
+        val strict = JadesValidator(AdesValidationPolicy(offline.trustAnchors, strictTimestamps = true))
+        assertPassed(strict.validate(doc.withSignature(0, root.withEtsiU(root.etsiU + status))), AdesLevel.B_LTA)
+
+        // A new countersignature needs a renewal. The old TSA's status must now precede that renewal.
+        val tree = signer(pki.secondSigner).counterSign(archived, JadesSignatureParameters(level = AdesLevel.B_LT))
+        val renewed = JadesDocument.parse(tree)
+        assertArchiveCoverage(renewed, renewed.signatures.single().etsiU, status)
     }
 
     @Test

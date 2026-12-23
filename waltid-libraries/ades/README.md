@@ -35,8 +35,10 @@ B-B, B-T, B-LT and B-LTA. Validation follows the ETSI EN 319 102-1 processes.
   (signers and counter signatures). Each result holds the EN 319 102-1 indication and sub-indication,
   the detected level, the best-signature-time, time-stamp results and every check performed, with
   clause references.
-  CB-AdES reports the validated level separately from `structuralLevel`: external validation evidence does
-  not establish B-LT, and B-LTA requires the relevant archive timestamp to cover the required embedded material.
+  CB-AdES and JAdES report the validated level separately from `structuralLevel`. B-LT requires embedded
+  evidence for the signer, countersigners and their timestamps. B-LTA also requires an archive timestamp
+  that covers those records and the evidence for earlier timestamps. The archive authority’s own status
+  may follow its timestamp. Supplying that status externally preserves an otherwise complete B-LT level.
 
 ## CB-AdES example
 

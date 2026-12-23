@@ -6,14 +6,17 @@ import id.walt.ades.crypto.AdesSignatureAlgorithm
 import id.walt.ades.validation.AdesLevel
 import id.walt.ades.validation.AdesSignatureValidator
 import id.walt.ades.validation.AdesValidationPolicy
+import id.walt.ades.validation.CertificateChainValidator
 import id.walt.ades.validation.CheckStatus
 import id.walt.ades.validation.DocumentValidationResult
 import id.walt.ades.validation.SignatureEvidence
 import id.walt.ades.validation.SignatureValidationResult
 import id.walt.ades.validation.TimestampEvidence
 import id.walt.ades.validation.TimestampType
+import id.walt.ades.validation.TimestampValidator
 import id.walt.ades.validation.ValidationCheck
 import id.walt.ades.validation.ValidationData
+import id.walt.ades.validation.ValidationDataResolver
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -57,8 +60,13 @@ class JadesValidator(
             documentChecks += ValidationCheck("format:b64", CheckStatus.FAILED, "all signatures of a JWS must use the same b64 value", "RFC 7797 3")
         }
         val results = document.signatures.flatMapIndexed { i, s -> validateSignature(document, s, "sig-$i", detachedPayload, resolver, emptyList()) }
-        return DocumentValidationResult(FORMAT, results, documentChecks)
+        return DocumentValidationResult(FORMAT, results.map { it.result }, documentChecks)
     }
+
+    private class EvaluatedSignature(val evidence: SignatureEvidence, val result: SignatureValidationResult)
+
+    private suspend fun evaluate(evidence: SignatureEvidence) =
+        EvaluatedSignature(evidence, AdesSignatureValidator(policy).validate(evidence))
 
     private suspend fun validateSignature(
         document: JadesDocument,
@@ -68,7 +76,7 @@ class JadesValidator(
         resolver: DetachedContentResolver,
         initialChecks: List<ValidationCheck>,
         enclosingValidationData: ValidationData = ValidationData(),
-    ): List<SignatureValidationResult> {
+    ): List<EvaluatedSignature> {
         val checks = initialChecks.toMutableList()
         fun fail(check: String, message: String, ref: String) {
             checks += ValidationCheck("format:$check", CheckStatus.FAILED, message, ref)
@@ -79,7 +87,7 @@ class JadesValidator(
 
         val header = runCatching { signature.protectedHeader }.getOrElse {
             fail("protected-header", "JWS Protected Header is not a base64url-encoded JSON object: ${it.message}", "RFC 7515 7.2")
-            return listOf(AdesSignatureValidator(policy).validate(SignatureEvidence(id, checks, null, null, false)))
+            return listOf(evaluate(SignatureEvidence(id, checks, null, null, false)))
         }
 
         // alg (5.1.2)
@@ -149,11 +157,12 @@ class JadesValidator(
         signedData.hashMismatches.forEach { checks += ValidationCheck("signed-data:hashV", CheckStatus.FAILED, it, "TS 119 182-1 5.2.8.3.3") }
 
         val embeddedProblems = mutableListOf<String>()
-        val embedded = JadesComponents.embeddedValidationData(signature, embeddedProblems).also { data ->
-            // Records within cSig are document evidence for the parent as well as the child.
-            JadesComponents.signatureTree(signature, skipMalformedCountersignatures = true).drop(1)
-                .forEach { data.addAll(JadesComponents.embeddedValidationData(it)) }
-            data.addAll(enclosingValidationData)
+        val childData = ValidationData()
+        JadesComponents.signatureTree(signature, skipMalformedCountersignatures = true).drop(1)
+            .forEach { childData.addAll(JadesComponents.embeddedValidationData(it)) }
+        val embedded = JadesComponents.embeddedValidationData(signature, embeddedProblems).also {
+            it.addAll(childData)
+            it.addAll(enclosingValidationData)
         }
         embeddedProblems.forEach { warn("validation-data", it, "TS 119 182-1 5.3.5") }
 
@@ -179,7 +188,7 @@ class JadesValidator(
         // Time-stamps
         val contentTs = mutableListOf<TimestampEvidence>()
         val sigTs = mutableListOf<TimestampEvidence>()
-        val arcTs = mutableListOf<TimestampEvidence>()
+        val archives = mutableMapOf<Int, List<TimestampEvidence>>()
         header[JadesHeaders.ADO_TST]?.let { ado ->
             val c = JadesComponents.readTstContainer(ado)
             c.problems.forEach { fail("adoTst", it, "TS 119 182-1 5.4.3.3") }
@@ -207,12 +216,15 @@ class JadesValidator(
                         JadesImprints.archiveTimestampInput(it, signature, signature.etsiU.subList(0, index), c.canonAlg)
                     }
                     if (signedData.timestampContribution != null && covered == null) warn("arcTst", "unsupported canonAlg ${c.canonAlg}", "TS 119 182-1 5.3.6.2.4")
-                    c.tokens.forEachIndexed { i, t -> arcTs += TimestampEvidence(TimestampType.ARCHIVE, t, covered, "arcTst[$index]#$i") }
+                    archives[index] = c.tokens.mapIndexed { i, t ->
+                        TimestampEvidence(TimestampType.ARCHIVE, t, covered, "arcTst[$index]#$i")
+                    }
                 }
             }
         }
 
         // Level detection (6.3 Table 1)
+        val arcTs = archives.values.flatten()
         val hasLtData = embedded.crls.isNotEmpty() || embedded.ocsps.isNotEmpty()
         var level = AdesLevel.B_B
         if (sigTs.isNotEmpty()) {
@@ -246,21 +258,7 @@ class JadesValidator(
             level = level,
         )
         val result = AdesSignatureValidator(policy).validate(evidence)
-        // A caller or online lookup may complete validation without completing the embedded LT material.
-        val complete = if (level >= AdesLevel.B_LT && signer in embedded.certificates) {
-            val embeddedPolicy = AdesValidationPolicy(trustAnchors = policy.trustAnchors,
-                validationTime = result.validationTime, strictTimestamps = true,
-                revocationFreshness = policy.revocationFreshness, forbiddenDigests = policy.forbiddenDigests)
-            val embeddedResult = AdesSignatureValidator(embeddedPolicy).validate(evidence)
-            embeddedResult.isValid && embeddedResult.timestamps.all { it.passed }
-        } else false
-        val validatedLevel = when {
-            !result.isValid -> null
-            result.timestamps.none { it.type == TimestampType.SIGNATURE && it.passed } -> AdesLevel.B_B
-            !complete -> AdesLevel.B_T
-            else -> level
-        }
-        val results = mutableListOf(result.copy(level = validatedLevel, structuralLevel = level))
+        val children = mutableListOf<EvaluatedSignature>()
 
         // Counter signatures (5.3.2): JWS whose payload is the JWS Signature Value of this signature
         signature.etsiU.forEachIndexed { index, item ->
@@ -268,7 +266,7 @@ class JadesValidator(
             val csId = "$id-cSig$index"
             val counter = runCatching { JadesDocument.parse(item.value) }.getOrElse {
                 val bad = ValidationCheck("format:cSig", CheckStatus.FAILED, "cSig is not a JWS: ${it.message}", "TS 119 182-1 5.3.2")
-                results += AdesSignatureValidator(policy).validate(SignatureEvidence(csId, listOf(bad), null, null, false))
+                children += evaluate(SignatureEvidence(csId, listOf(bad), null, null, false))
                 return@forEachIndexed
             }
             val extra = mutableListOf<ValidationCheck>()
@@ -280,10 +278,57 @@ class JadesValidator(
                 }
             }
             counter.signatures.forEachIndexed { j, cs ->
-                results += validateSignature(counter, cs, if (counter.signatures.size > 1) "$csId-$j" else csId, signature.signatureValue, resolver, extra, embedded)
+                children += validateSignature(counter, cs, if (counter.signatures.size > 1) "$csId-$j" else csId, signature.signatureValue, resolver, extra, embedded)
             }
         }
-        return results
+        val validatedLevel = validatedLevel(signature, evidence, result, children.map { it.evidence }, embedded, childData, archives)
+        return listOf(EvaluatedSignature(evidence, result.copy(level = validatedLevel, structuralLevel = level))) + children
+    }
+
+    private suspend fun validatedLevel(
+        signature: JadesSignature,
+        evidence: SignatureEvidence,
+        result: SignatureValidationResult,
+        countersignatures: List<SignatureEvidence>,
+        embedded: ValidationData,
+        childData: ValidationData,
+        archives: Map<Int, List<TimestampEvidence>>,
+    ): AdesLevel? {
+        if (!result.isValid) return null
+        if (result.timestamps.none { it.type == TimestampType.SIGNATURE && it.passed }) return AdesLevel.B_B
+        if (evidence.level == AdesLevel.B_T) return AdesLevel.B_T
+
+        // Policy validation may use caller or network records. Long-term levels require document evidence.
+        val offline = AdesValidationPolicy(
+            trustAnchors = policy.trustAnchors, validationTime = result.validationTime, strictTimestamps = true,
+            revocationFreshness = policy.revocationFreshness, forbiddenDigests = policy.forbiddenDigests,
+        )
+        val validator = AdesSignatureValidator(offline)
+        suspend fun complete(data: ValidationData, previous: List<TimestampEvidence>): Boolean =
+            (listOf(evidence.copy(archiveTimestamps = previous)) + countersignatures).all { item ->
+                if (item.signingCertificate !in data.certificates) return@all false
+                val checked = validator.validate(item.copy(certificates = data.certificates, crls = data.crls, ocsps = data.ocsps))
+                checked.isValid && checked.timestamps.all { it.passed }
+            }
+
+        if (!complete(embedded, emptyList())) return AdesLevel.B_T
+        if (archives.isEmpty()) return AdesLevel.B_LT
+
+        // TS 119 182-1 Table 1 m): only the current archive TSA can rely on later records.
+        val timestampValidator = TimestampValidator(CertificateChainValidator(
+            ValidationDataResolver(embedded.copy(), null, policy.trustAnchors), offline,
+        ))
+        val lastRequired = signature.etsiU.indexOfLast { it.name == JadesHeaders.C_SIG || it.name == JadesHeaders.SIG_TST }
+        val passed = evidence.archiveTimestamps.zip(result.timestamps.filter { it.type == TimestampType.ARCHIVE })
+            .filter { it.second.passed }.map { it.first }.toSet()
+        for ((index, tokens) in archives) {
+            if (index <= lastRequired || tokens.none { it in passed && timestampValidator.validate(it).passed }) continue
+            val prefix = signature.withEtsiU(signature.etsiU.take(index))
+            val covered = JadesComponents.embeddedValidationData(prefix).also { it.addAll(childData) }
+            val previous = archives.filterKeys { it < index }.values.flatten()
+            if (complete(covered, previous)) return AdesLevel.B_LTA
+        }
+        return AdesLevel.B_LT
     }
 
     private fun checkSigD(

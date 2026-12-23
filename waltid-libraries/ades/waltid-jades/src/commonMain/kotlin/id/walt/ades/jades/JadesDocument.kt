@@ -156,7 +156,11 @@ class JadesDocument(
             val payload = obj["payload"]?.jsonPrimitive?.content
             val sigs = obj["signatures"]
             return if (sigs is JsonArray) {
-                JadesDocument(payload, sigs.map { parseSignature(it as JsonObject) }, JadesSerialization.JSON_GENERAL)
+                val signatures = sigs.map {
+                    require(it is JsonObject) { "Each JWS signature must be a JSON object" }
+                    parseSignature(it)
+                }
+                JadesDocument(payload, signatures, JadesSerialization.JSON_GENERAL)
             } else JadesDocument(payload, listOf(parseSignature(obj)), JadesSerialization.JSON_FLATTENED)
         }
 
