@@ -11,8 +11,10 @@ import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.did.dids.DidService
 import id.walt.ktorauthnz.sessions.AuthSessionInformation
+import id.walt.ktorauthnz.accounts.identifiers.methods.EmailIdentifier
 import id.walt.ktorauthnz.sessions.AuthSessionStatus
 import id.walt.wallet2.auth.RegisterRequest
+import id.walt.wallet2.auth.RegisterResponse
 import id.walt.wallet2.auth.configureWallet2Auth
 import id.walt.wallet2.server.handlers.WalletCreatedResponse
 import id.walt.wallet2.server.handlers.CreateWalletRequest
@@ -21,13 +23,13 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -90,14 +92,82 @@ class Wallet2AuthIntegrationTest {
         ) {
             val http = testHttpClient()
 
-            val email = "alice@example.com"
-            val password = "correct-horse-battery-staple"
+            val registrationExample = testAndReturn("OpenAPI documents registration request and responses") {
+                val spec = http.get("/api.json").also { assertEquals(HttpStatusCode.OK, it.status) }
+                    .body<JsonObject>()
+                fun resolveSchema(schema: JsonObject): JsonObject {
+                    val ref = schema["\$ref"]?.jsonPrimitive?.content ?: return schema
+                    return spec["components"]!!.jsonObject["schemas"]!!.jsonObject[ref.substringAfterLast('/')]!!.jsonObject
+                }
+                val operation = spec["paths"]!!.jsonObject["/auth/register"]!!.jsonObject["post"]!!.jsonObject
+                val request = operation["requestBody"]!!.jsonObject
+                assertEquals(true, request["required"]!!.jsonPrimitive.boolean)
+                val content = request["content"]!!.jsonObject["application/json"]!!.jsonObject
+                val schema = resolveSchema(content["schema"]!!.jsonObject)
+                val properties = schema["properties"]!!.jsonObject
+                assertEquals(setOf("email", "password"), properties.keys)
+                properties.values.forEach { assertEquals("string", it.jsonObject["type"]!!.jsonPrimitive.content) }
+                assertTrue(schema["required"]!!.jsonArray.map { it.jsonPrimitive.content }.containsAll(properties.keys))
+                val responses = operation["responses"]!!.jsonObject
+                assertNotNull(responses["400"], "Registration must document validation errors")
+                val createdSchema = responses["201"]!!.jsonObject["content"]!!.jsonObject["application/json"]!!
+                    .jsonObject["schema"]!!.jsonObject
+                assertEquals(setOf("accountId"), resolveSchema(createdSchema)["properties"]!!.jsonObject.keys)
+                val conflictSchema = responses["409"]!!.jsonObject["content"]!!.jsonObject["text/plain"]!!
+                    .jsonObject["schema"]!!.jsonObject
+                assertEquals("string", resolveSchema(conflictSchema)["type"]!!.jsonPrimitive.content)
+                val example = content["examples"]!!.jsonObject.values.first().jsonObject["value"]!!
+                Json.decodeFromJsonElement<RegisterRequest>(example)
+            }
+            val email = registrationExample.email
+            val password = registrationExample.password
+
+            testAndReturn("Malformed emails return 400 without creating an account") {
+                val invalidEmails = listOf(
+                    "", " ", "alice", "alice.example.com", "@example.com", "alice@", "alice@localhost",
+                    "alice@@example.com", "alice smith@example.com", " alice@example.com", "alice@example.com ",
+                    "alice@example.com\n", ".alice@example.com", "alice.@example.com", "alice..smith@example.com",
+                    "alice@-example.com", "alice@example-.com", "alice@example..com", "alice@exam_ple.com",
+                    "a".repeat(65) + "@example.com", "alice@" + "a".repeat(64) + ".com",
+                    "alice@" + List(4) { "a".repeat(63) }.joinToString("."),
+                )
+                for (invalidEmail in invalidEmails) {
+                    val response = http.post("/auth/register") {
+                        setBody(RegisterRequest(invalidEmail, password))
+                    }
+                    assertEquals(HttpStatusCode.BadRequest, response.status, "Accepted malformed email: $invalidEmail")
+                    assertEquals("A valid email address is required", response.body<JsonObject>()["message"]!!.jsonPrimitive.content)
+                    assertNull(OSSWallet2Service.accountStore.lookupAccountUuid(EmailIdentifier(invalidEmail)))
+                }
+            }
+            testAndReturn("Short or blank passwords return 400 without reserving the email") {
+                for (invalidPassword in listOf("", "a", "1234567", " ".repeat(8))) {
+                    val response = http.post("/auth/register") {
+                        setBody(RegisterRequest(email, invalidPassword))
+                    }
+                    assertEquals(HttpStatusCode.BadRequest, response.status)
+                    assertEquals(
+                        "Password must contain at least 8 characters and must not be blank",
+                        response.body<JsonObject>()["message"]!!.jsonPrimitive.content,
+                    )
+                    assertNull(OSSWallet2Service.accountStore.lookupAccountUuid(EmailIdentifier(email)))
+                }
+            }
 
             // 1. Register
             testAndReturn("Register account") {
                 http.post("/auth/register") {
-                    setBody(RegisterRequest(email = email, password = password))
+                    setBody(registrationExample)
                 }.also { assertEquals(HttpStatusCode.Created, it.status) }
+                    .body<RegisterResponse>().also { assertTrue(it.accountId.isNotBlank()) }
+            }
+            testAndReturn("Duplicate registration returns 409") {
+                http.post("/auth/register") {
+                    setBody(registrationExample)
+                }.also {
+                    assertEquals(HttpStatusCode.Conflict, it.status)
+                    assertEquals("Account '$email' already exists", it.body<String>())
+                }
             }
 
             // 2. Login → obtain JWT token
@@ -176,8 +246,8 @@ class Wallet2AuthIntegrationTest {
             }
 
             // 8. Register a second account; verify it cannot access the first account's wallet
-            val email2 = "bob@example.com"
-            val password2 = "hunter2"
+            val email2 = "bob+wallet@accounts.example.com"
+            val password2 = "hunter2!" // The minimum accepted length is 8 characters.
             testAndReturn("Register second account") {
                 http.post("/auth/register") {
                     setBody(RegisterRequest(email = email2, password = password2))

@@ -43,13 +43,14 @@ class MetadataCertificateFixture(
     intermediateUsage: KeyUsage = KeyUsage.keyCertSign,
     curve: String = "secp256r1",
     providedKeyPair: KeyPair? = null,
+    leafSubject: String = "CN=Metadata",
 ) {
     val keyPair: KeyPair = providedKeyPair ?: generateKey(curve)
     private val rootKey = generateKey()
     private val intermediateKey = generateKey()
-    val root = certificate("Root", "Root", rootKey, rootKey, true, KeyUsage.keyCertSign)
-    val intermediate = certificate("Intermediate", "Root", intermediateKey, rootKey, intermediateIsCa, intermediateUsage)
-    val leaf = certificate("Metadata", "Intermediate", keyPair, intermediateKey, false, leafUsage)
+    val root = certificate("CN=Root", "CN=Root", rootKey, rootKey, true, KeyUsage.keyCertSign)
+    val intermediate = certificate("CN=Intermediate", "CN=Root", intermediateKey, rootKey, intermediateIsCa, intermediateUsage)
+    val leaf = certificate(leafSubject, "CN=Intermediate", keyPair, intermediateKey, false, leafUsage)
     val chain = listOf(leaf, intermediate)
 
     suspend fun crypto2SigningKey() = CryptoRuntime(defaultSoftwareKeyProviders()).let { runtime ->
@@ -76,8 +77,8 @@ class MetadataCertificateFixture(
         // intermediate with deliberately invalid CA/key-usage constraints.
         val builder = X509CertificateDataBuilder(
             serialNumberGenerator = X509CertificateUtil.services.serialNumberGenerator,
-            issuerDnRaw = ByteString(X500Principal("CN=$issuer").encoded),
-            subjectDnRaw = ByteString(X500Principal("CN=$subject").encoded),
+            issuerDnRaw = ByteString(X500Principal(issuer).encoded),
+            subjectDnRaw = ByteString(X500Principal(subject).encoded),
             validity = id.walt.certificate.x509.X509Certificate.Validity(
                 kotlin.time.Instant.fromEpochMilliseconds(notBefore.toEpochMilli()),
                 kotlin.time.Instant.fromEpochMilliseconds(notAfter.toEpochMilli()),

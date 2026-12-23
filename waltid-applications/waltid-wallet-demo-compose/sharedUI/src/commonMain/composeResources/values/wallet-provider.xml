@@ -1,0 +1,25 @@
+<resources>
+    <string name="wallet_provider_setup_title">Choose a Wallet Provider</string>
+    <string name="wallet_provider_none">No Wallet Provider</string>
+    <string name="wallet_provider_setup_intro">Review your wallet settings. Tap a row to change it.</string>
+    <string name="wallet_provider_add">Add a Wallet Provider</string>
+    <string name="wallet_provider_edit">Edit Wallet Provider</string>
+    <string name="wallet_provider_replace_help">Enter a new token to replace the saved session, or remove the session to continue without one.</string>
+    <string name="wallet_provider_name">Provider display name</string>
+    <string name="wallet_provider_origin">Provider API origin</string>
+    <string name="wallet_provider_service">Service path</string>
+    <string name="wallet_provider_session">Session token (optional)</string>
+    <string name="wallet_provider_settings">Wallet Provider</string>
+    <string name="wallet_provider_save_session">Save session</string>
+    <string name="wallet_provider_session_saved">Session settings updated.</string>
+    <string name="wallet_provider_session_save_failed">Could not save the session. Check the token and try again.</string>
+    <string name="wallet_provider_invalid_session">Enter a valid bearer session token.</string>
+    <string name="wallet_provider_explanation">Some issuers require a Wallet Provider to attest your wallet or signing key. Choose a service you trust.</string>
+    <string name="wallet_provider_invalid_preset">The configured provider is incomplete or invalid. You can add a provider below.</string>
+    <string name="wallet_provider_session_help">If authentication is required, get a short-lived session token from your provider. You can update it in Settings.</string>
+    <string name="wallet_provider_remove_session">Remove session</string>
+    <string name="wallet_provider_reenter">Open Wallet Provider to enter your session again or confirm without it.</string>
+    <string name="wallet_provider_lost_input">Enter your session again or leave it blank to continue without one.</string>
+    <string name="wallet_provider_unavailable">The saved provider is unavailable. Confirm a destination before receiving credentials.</string>
+    <string name="wallet_provider_repair">Choose a Wallet Provider</string>
+</resources>

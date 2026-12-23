@@ -6,67 +6,101 @@ struct WalletIdentityView: View {
     var biometricAvailability: DemoBiometricAvailability = .available
     var biometricKind: DemoBiometricKind = .generic
     @ObservedObject var model: WalletIdentityScreenModel
+    var importRow: WalletImportRow? = nil
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var choosingProvider = false
     @State private var deletion: WalletIdentityScreenModel.Choice?
 
     var body: some View {
-        ZStack {
-            identityList
-                .id(model.identity == nil ? model.step : .summary)
-                .transition(WalletMotion.page(forward: model.step != .summary, reduceMotion: reduceMotion))
-        }
-        .animation(WalletMotion.navigation(reduceMotion: reduceMotion), value: model.step)
-        .clipped()
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.identity == nil {
-                WalletFooter {
-                    if model.busy { WalletProgressRow(model.progress) }
-                    else if model.refreshing || !model.loaded { WalletProgressRow("Loading signing key options…") }
-                    else if let message = model.setupMessage { Text(message).font(.callout).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
-                    if let selected = model.selected {
-                        WalletActions(
-                            primary: WalletAction(
-                                model.step != .summary ? String(localized: "Done")
-                                    : model.loadFailed || model.canRetrySetupOperation ? String(localized: "Try again")
-                                    : selected.restoring ? String(localized: "Restore signing key") : String(localized: "Create signing key"),
-                                enabled: !model.busy && !model.refreshing && (model.step != .summary || model.canCreate || model.loadFailed), identifier: "wallet.keySetupContinue") {
-                                    if model.loadFailed && model.step == .summary { Task { await model.refresh() } }
-                                    else { model.continueSetup() }
-                                },
-                            secondary: model.step == .summary
-                                ? (!model.canCreate && biometricAvailability.offersSettings ? WalletAction("Open Settings", identifier: "wallet.biometricOpenSettings", perform: BiometricSettings.open) : nil)
-                                : WalletAction(String(localized: "Back"),
-                                enabled: !model.busy && !model.refreshing) { model.step = .summary }
-                        )
-                    } else if model.loaded && !model.refreshing && model.choices.isEmpty {
-                        WalletActions(primary: WalletAction("Try again", enabled: !model.busy) { Task { await model.refresh() } },
-                            secondary: biometricAvailability.offersSettings ? WalletAction("Open Settings", identifier: "wallet.biometricOpenSettings", perform: BiometricSettings.open) : nil)
+        page(.summary)
+            .walletDetailDestination(isPresented: Binding(
+                get: { model.step != .summary },
+                set: { if !$0 { model.step = .summary } }
+            )) {
+                page(model.step)
+            }
+            .walletDetailDestination(isPresented: $choosingProvider) {
+                if let store = model.providerStore {
+                    WalletProviderPicker(store: store, initial: model.providerDraft) { draft in
+                        try store.edit(draft.choice)
+                        model.providerDraft = draft
+                        choosingProvider = false
                     }
                 }
             }
-        }
-        .navigationTitle(model.identity != nil ? "Signing key" : model.step == .summary ? "Set up your wallet" : model.step.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.refresh() }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active && !model.busy { Task { await model.refresh() } }
-        }
-        .alert("Delete key backup?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } })) {
-            if let choice = deletion { Button("Delete key backup", role: .destructive) { model.perform(choice); deletion = nil } }
-            Button("Cancel", role: .cancel) { deletion = nil }
-        } message: {
-            Text("This asks \(deletion?.detail ?? String(localized: "the backup provider")) to delete the key backup. You may lose the ability to recover the key. Keys already restored on other devices are not deleted.")
-        }
+            .task { await model.refresh() }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active && !model.busy { Task { await model.refresh() } }
+            }
+            .alert("Delete key backup?", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } })) {
+                if let choice = deletion { Button("Delete key backup", role: .destructive) { model.perform(choice); deletion = nil } }
+                Button("Cancel", role: .cancel) { deletion = nil }
+            } message: {
+                Text("This asks \(deletion?.detail ?? String(localized: "the backup provider")) to delete the key backup. You may lose the ability to recover the key. Keys already restored on other devices are not deleted.")
+            }
     }
 
-    private var identityList: some View {
+    private func page(_ step: WalletIdentityScreenModel.Step) -> some View {
+        identityList(step)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if model.identity == nil {
+                    WalletFooter {
+                        if model.busy { WalletProgressRow(model.progress) }
+                        else if model.refreshing || !model.loaded { WalletProgressRow("Loading signing key options…") }
+                        else if let message = model.setupMessage { Text(message).font(.callout).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+                        let needsApproval = model.selected == nil ? model.choices.isEmpty : model.approvalUnavailable
+                        let showHelp = step == .summary && needsApproval && model.loaded && !model.refreshing && !model.busy
+                        let settings = showHelp && biometricAvailability.offersSettings
+                            ? WalletAction("Open Settings", identifier: "wallet.biometricOpenSettings", perform: BiometricSettings.open) : nil
+                        if showHelp && biometricAvailability != .available {
+                            BiometricRecoverySection(availability: biometricAvailability, kind: biometricKind, showSettingsAction: false)
+                        }
+                        if let selected = model.selected {
+                            WalletActions(
+                                primary: WalletAction(
+                                    step != .summary ? String(localized: "Done")
+                                        : model.loadFailed || model.canRetrySetupOperation ? String(localized: "Try again")
+                                        : selected.restoring ? String(localized: "Restore signing key") : String(localized: "Create signing key"),
+                                    enabled: !model.busy && !model.refreshing && (step != .summary || model.canCreate || model.loadFailed), identifier: "wallet.keySetupContinue") {
+                                        if model.loadFailed && step == .summary { Task { await model.refresh() } }
+                                        else { model.continueSetup() }
+                                    },
+                                secondary: step == .summary ? settings
+                                    : WalletAction(String(localized: "Back"),
+                                    enabled: !model.busy && !model.refreshing) { model.step = .summary }
+                            )
+                        } else if model.loaded && !model.refreshing && model.choices.isEmpty {
+                            WalletActions(primary: WalletAction("Try again", enabled: !model.busy) { Task { await model.refresh() } },
+                                secondary: settings)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(model.identity != nil ? "Signing key" : step == .summary ? "Set up your wallet" : step.title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func identityList(_ step: WalletIdentityScreenModel.Step) -> some View {
         List {
             if let identity = model.identity {
                 Section {
                     SigningKeySummary(recovery: recoveryDescription(identity.recovery),
                         storage: WalletIdentityScreenModel.storage(identity.storage),
                         approval: WalletIdentityScreenModel.authorization(identity.authorization))
+                    if identity.recovery.providerID != nil || !identity.earlierRecovery.isEmpty {
+                        DisclosureGroup("Backup details") {
+                            if let id = identity.recovery.providerID { detailRow("Provider identifier", id) }
+                            if !identity.earlierRecovery.isEmpty {
+                                Text("Earlier backup activity").font(.caption).foregroundStyle(.secondary)
+                                ForEach(Array(identity.earlierRecovery.enumerated()), id: \.offset) { _, state in
+                                    VStack(alignment: .leading) {
+                                        Text(recoveryDescription(state))
+                                        if let id = state.providerID { Text(id).font(.footnote).foregroundStyle(.secondary) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     detailRow("Key protection", identity.securityLevel.displayName)
                     detailRow("Key origin", identity.origin.displayName)
                 } header: { Text("Signing key") } footer: {
@@ -80,23 +114,26 @@ struct WalletIdentityView: View {
                     }
                 }
             } else if let selected = model.selected {
-                SigningKeySetupContent(options: model.setupOptions, selected: selected, step: model.step, requestedApproval: model.requestedApproval,
-                    onSelect: model.select, onEdit: model.edit)
+                SigningKeySetupContent(options: model.setupOptions, selected: selected, step: step, requestedApproval: model.requestedApproval,
+                    onSelect: model.select, onEdit: model.edit,
+                    providerRow: model.providerStore.map { WalletProviderRow(store: $0, draft: model.providerDraft) { choosingProvider = true } },
+                    importRow: model.choices.isEmpty ? importRow : nil)
             }
-            if model.identity == nil && model.step == .summary && model.loaded && !model.refreshing {
-                if !model.canCreate && biometricAvailability != .available {
-                    Section { BiometricRecoverySection(availability: biometricAvailability, kind: biometricKind, showSettingsAction: false) }
-                } else if model.selected != nil && !model.canCreate {
+            if model.identity == nil && step == .summary && model.loaded && !model.refreshing {
+                if model.selected == nil, model.choices.isEmpty, let importRow {
+                    Section { importRow }
+                }
+                if model.approvalUnavailable && biometricAvailability == .available {
                     Section { Text("The selected signing approval is unavailable for this configuration. Choose compatible storage or explicitly choose another signing approval.").font(.callout).foregroundStyle(.secondary) }
                 }
                 if model.existingKeyUnavailable {
                     Section { Text("Your existing signing key has not been changed. Restore its availability and try again.").font(.callout).foregroundStyle(.secondary) }
                 }
             }
-            if !model.recoveryUnavailableReasons.isEmpty && (model.identity != nil || model.step == .recovery || model.selected == nil) {
+            if !model.recoveryUnavailableReasons.isEmpty && (model.identity != nil || step == .recovery || model.selected == nil) {
                 Section("Backup availability") {
                     ForEach(Array(Set(model.recoveryUnavailableReasons)).sorted(), id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
-                    if model.identity != nil || model.step == .recovery {
+                    if model.identity != nil || step == .recovery {
                         Button("Check again") { Task { await model.refresh() } }
                     }
                 }
@@ -110,12 +147,6 @@ struct WalletIdentityView: View {
                 }
                 if model.loaded && !model.refreshing && model.identity == nil && model.setupOptions.isEmpty && model.choices.isEmpty && model.message == nil {
                     Text("No signing key options are available for this device and app configuration.")
-                }
-            }
-            if model.identity != nil {
-                Section {
-                    Text("A local save does not confirm cloud delivery. Deleting a key backup does not erase keys already restored elsewhere.")
-                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
@@ -146,11 +177,20 @@ struct WalletIdentityView: View {
     }
 
     private func recoveryDescription(_ state: SigningIdentityRecoveryState) -> String {
+        let provider = state.providerID.map { model.recoveryProviderNames[$0] ?? $0 } ?? ""
         switch state {
-        case .disabled: "No key backup submitted."
-        case .submitted(_, let receipt): receipt == .acceptedLocally ? "Saved on this device. Delivery to another device is not confirmed." : "Backup confirmed by the provider."
-        case .recovered: "The original signing key was restored in this wallet."
-        case .removalRequested: "Backup deletion requested. Keys already restored on other devices are not deleted."
+        case .disabled: return "No key backup recorded here."
+        case .submissionUncertain: return "A copy may have reached \(provider). Check before retrying."
+        case .submitted(_, let receipt): return receipt == .acceptedLocally
+            ? "\(provider) accepted a local copy. Delivery to another device is unconfirmed."
+            : "\(provider) confirmed a backup."
+        case .recovered: return "Signing key restored from \(provider)."
+        case .removalRequested(_, let receipt):
+            switch receipt {
+            case nil: return "Deletion at \(provider) is uncertain. Check the provider."
+            case .acceptedLocally: return "\(provider) accepted the deletion locally. Other devices may still hold copies."
+            case .confirmedByProvider: return "\(provider) confirmed deletion. Keys already restored on other devices remain usable."
+            }
         }
     }
 }

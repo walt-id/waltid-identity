@@ -1,8 +1,11 @@
 package id.walt.credentials.issuance
 
+import id.walt.credentials.mapping.JsonCredentialMapping
+import id.walt.credentials.mapping.FunctionCall as MappingFunctionCall
+import id.walt.credentials.mapping.MappingExpressionEvaluator
+import id.walt.mdoc.issuance.MdocDataMapping
 import id.walt.crypto.utils.JsonUtils.toJsonObject
 import id.walt.w3c.vc.vcs.W3CVC
-import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.*
 import love.forte.plugin.suspendtrans.annotation.JsPromise
 import love.forte.plugin.suspendtrans.annotation.JvmAsync
@@ -14,20 +17,14 @@ import kotlin.js.JsExport
  * Merges a credential's data with a mapping: values of the mapping are written into the data, and template values
  * such as `<timestamp>` or `<uuid>` are replaced by the result of the named data function.
  *
- * One engine serves every credential format. Formats differ only in a [MergePolicy] - W3C and SD-JWT payloads
- * append arrays and keep templates inside arrays literal, mdoc namespaces replace arrays and evaluate templates
- * everywhere - and in how `jwt:` keys are treated.
+ * W3C and SD-JWT issuance wrap the format-neutral merge and evaluator. The mdoc compatibility
+ * helpers delegate namespace preparation to the mdoc module.
  */
 @OptIn(ExperimentalJsExport::class)
 @JsExport
 object CredentialDataMergeUtils {
 
-    private val log = KotlinLogging.logger { }
-
-    fun JsonPrimitive.isTemplate(): Boolean {
-        val content = this.content
-        return content.length > 2 && content.first() == '<' && content.last() == '>' && !content.contains(' ')
-    }
+    fun JsonPrimitive.isTemplate(): Boolean = JsonCredentialMapping.isTemplate(content)
 
     @JvmBlocking
     @JvmAsync
@@ -39,30 +36,7 @@ object CredentialDataMergeUtils {
         context: Map<String, JsonElement>,
         functionHistory: MutableMap<String, JsonElement>
     ): JsonElement {
-        val cmdLine = functionCall.substring(1, functionCall.length - 1)
-        val cmd = cmdLine.substringBefore(":")
-        val func = dataFunctions[cmd]
-            ?: throw IllegalArgumentException("Unknown dynamic data function \"$cmd\" at call: $functionCall")
-
-        val hasArgs = cmd.length < cmdLine.length
-
-        val result = if (hasArgs) {
-            val args = cmdLine.substring(cmd.length + 1)
-            func.invoke(FunctionCall(cmd, functionHistory, context, args))
-        } else {
-            try {
-                func.invoke(FunctionCall(cmd, null, context, null))
-            } catch (e: NullPointerException) {
-                log.error { e }
-                throw IllegalArgumentException("Could not execute dynamic data function \"$cmd\" - missing argument! At function call: $cmdLine")
-            }
-        }
-        if (result is JsonPrimitive) {
-            functionHistory[cmd] = result
-        }
-
-        log.debug { "Evaluated mapping function $cmd" }
-        return result
+        return MappingExpressionEvaluator(mappingFunctions(dataFunctions), context, functionHistory).evaluate(functionCall)
     }
 
     /**
@@ -90,7 +64,7 @@ object CredentialDataMergeUtils {
     }
 
     /** Read-only template inputs and the DID derived during this merge. */
-    private class MergeContext(private val supplied: Map<String, JsonElement>) : AbstractMap<String, JsonElement>() {
+    internal class MergeContext(private val supplied: Map<String, JsonElement>) : AbstractMap<String, JsonElement>() {
         override val entries get() = supplied.entries
         override fun get(key: String) = supplied[key]
         var derivedSubjectDid: JsonPrimitive? = null
@@ -102,55 +76,21 @@ object CredentialDataMergeUtils {
         context: Map<String, JsonElement>,
         private val functions: Map<String, suspend (FunctionCall) -> JsonElement>,
     ) {
-        private val context = MergeContext(context)
-        private val history = HashMap<String, JsonElement>()
+        private val evaluator = MappingExpressionEvaluator(mappingFunctions(functions), MergeContext(context), HashMap())
 
-        suspend fun evaluate(functionCall: String): JsonElement = getTemplateData(functionCall, functions, context, history)
+        suspend fun evaluate(functionCall: String): JsonElement = evaluator.evaluate(functionCall)
 
-        private suspend fun template(value: JsonPrimitive): JsonElement =
-            if (value.isString && value.isTemplate()) evaluate(value.content) else value
+        private val mapping = JsonCredentialMapping(
+            appendArrays = policy.appendArrays,
+            evaluateTemplatesInArrays = policy.evaluateTemplatesInArrays,
+            objectReplacesNonObject = policy.objectReplacesNonObject,
+            emptyObjectSetsKey = policy.emptyObjectSetsKey,
+            evaluate = ::evaluate,
+        )
 
-        /** Writes the [mapping] of [key] into [data]. */
-        suspend fun into(data: MutableMap<String, JsonElement>, key: String, mapping: JsonElement) {
-            when (mapping) {
-                is JsonPrimitive -> data[key] = template(mapping)
+        suspend fun into(data: MutableMap<String, JsonElement>, key: String, value: JsonElement) =
+            mapping.mergeInto(data, key, value)
 
-                is JsonObject -> {
-                    if (mapping.isEmpty() && !policy.emptyObjectSetsKey) return
-                    val existing = data[key]
-                    val target = when {
-                        existing == null -> mutableMapOf()
-                        existing is JsonObject -> existing.toMutableMap()
-                        policy.objectReplacesNonObject -> mutableMapOf()
-                        else -> {
-                            val cause = runCatching { existing.jsonObject }.exceptionOrNull()
-                            throw IllegalArgumentException(
-                                "Invalid mapping for credential, when processing \"$key\": ${cause?.message}",
-                                cause
-                            )
-                        }
-                    }
-                    mapping.forEach { (childKey, childMapping) -> into(target, childKey, childMapping) }
-                    data[key] = JsonObject(target)
-                }
-
-                is JsonArray -> {
-                    val items = if (policy.evaluateTemplatesInArrays) evaluated(mapping) else mapping
-                    val existing = data[key]
-                    data[key] = if (policy.appendArrays && existing is JsonArray) JsonArray(existing + items) else items
-                }
-            }
-        }
-
-        private suspend fun evaluated(mapping: JsonArray): JsonArray = JsonArray(mapping.map { item ->
-            when (item) {
-                is JsonPrimitive -> template(item)
-                is JsonObject -> JsonObject(mutableMapOf<String, JsonElement>().also { target ->
-                    item.forEach { (k, v) -> into(target, k, v) }
-                })
-                is JsonArray -> evaluated(item)
-            }
-        })
     }
 
 
@@ -174,6 +114,13 @@ object CredentialDataMergeUtils {
                 ?: holderKey.deriveSubjectDid().also { merge?.derivedSubjectDid = it }
         }
     }
+
+    internal fun mappingFunctions(
+        functions: Map<String, suspend (FunctionCall) -> JsonElement>,
+    ): Map<String, suspend (MappingFunctionCall) -> JsonElement> =
+        functions.mapValues { (_, function) ->
+            { call -> function(FunctionCall(call.func, call.history, call.context, call.args)) }
+        }
 
     @JvmBlocking
     @JvmAsync
@@ -218,37 +165,18 @@ object CredentialDataMergeUtils {
         return vcm.toJsonObject()
     }
 
-    /** Validate namespace mapping configuration before the credential data is populated. */
-    fun validateMdocNamespaceMappingShape(mapping: JsonObject) {
-        mapping.forEach { (key, value) ->
-            require(key != "validFrom" && key != "validUntil" && key != "expectedUpdate") {
-                "mapping.$key is not an mdoc namespace object; set msoData.$key for MSO validity"
-            }
-            require(value is JsonObject) {
-                "mapping.$key must be a JSON object of element mappings"
-            }
-        }
-    }
+    @Deprecated("Use MdocDataMapping.validateNamespaceMappingShape")
+    fun validateMdocNamespaceMappingShape(mapping: JsonObject) =
+        MdocDataMapping.validateNamespaceMappingShape(mapping)
 
-    /** Resolve the mapping against the final [credentialData], including claims supplied during authorization. */
-    fun JsonObject.mdocNamespaceMapping(credentialData: JsonObject): JsonObject? {
-        if (isEmpty()) return null
-        validateMdocNamespaceMappingShape(this)
-        keys.forEach { key ->
-            val credentialValue = requireNotNull(credentialData[key]) {
-                "mapping.$key does not match a credentialData namespace object"
-            }
-            require(credentialValue is JsonObject) {
-                "mapping.$key requires credentialData.$key to be a JSON object of namespace claims"
-            }
-        }
-        return this
-    }
+    @Deprecated("Use MdocDataMapping.namespaceMapping")
+    fun JsonObject.mdocNamespaceMapping(credentialData: JsonObject): JsonObject? =
+        MdocDataMapping.namespaceMapping(this, credentialData)
 
     /**
-     * Merge for mDoc namespace payloads, with [MergePolicy.REPLACE]: mapped arrays replace existing ones and
-     * templates inside them are evaluated. W3C and SD-JWT merges use [MergePolicy.APPEND].
+     * Compatibility entry point for mdoc namespace payloads.
      */
+    @Deprecated("Use MdocDataMapping.mergeNamespaceData with a shared evaluator")
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -258,9 +186,7 @@ object CredentialDataMergeUtils {
         context: Map<String, JsonElement>,
         data: Map<String, suspend (FunctionCall) -> JsonElement>,
     ): JsonObject {
-        val merge = Merge(MergePolicy.REPLACE, context, data)
-        val result = this.toMutableMap()
-        mapping.forEach { (k, v) -> merge.into(result, k, v) }
-        return JsonObject(result)
+        val evaluator = MappingExpressionEvaluator(mappingFunctions(data), MergeContext(context))
+        return MdocDataMapping.mergeNamespaceData(this, mapping, evaluator::evaluate)
     }
 }

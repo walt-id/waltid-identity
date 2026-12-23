@@ -7,6 +7,8 @@ import redis.clients.jedis.params.ScanParams
 import redis.clients.jedis.resps.ScanResult
 import redis.clients.jedis.exceptions.JedisConnectionException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
 
 class RedisPersistence<V>(
     discriminator: String,
@@ -20,14 +22,7 @@ class RedisPersistence<V>(
         pool.get("$discriminator:$id")?.let { decoding.invoke(it) }
 
     override operator fun set(id: String, value: V) {
-        if (defaultExpiration != null && defaultExpiration != Duration.INFINITE) {
-            if (defaultExpiration <= Duration.ZERO) {
-                remove(id)
-                return
-            }
-            pool.setex("$discriminator:$id", defaultExpiration.inWholeSeconds.coerceAtLeast(1), encoding.invoke(value))
-        } else
-            pool["$discriminator:$id"] = encoding.invoke(value)
+        set(id, value, defaultExpiration)
     }
 
     override fun set(id: String, value: V, ttl: Duration?) {
@@ -38,7 +33,10 @@ class RedisPersistence<V>(
                 remove(id)
                 return
             }
-            pool.setex("$discriminator:$id", effectiveTtl.inWholeSeconds.coerceAtLeast(1), encoding.invoke(value))
+            // Redis accepts integer milliseconds. Keep the key through the caller's deadline.
+            val wholeMillis = effectiveTtl.inWholeMilliseconds
+            val ttlMillis = if (effectiveTtl > wholeMillis.milliseconds) wholeMillis + 1 else wholeMillis
+            pool.psetex("$discriminator:$id", ttlMillis, encoding.invoke(value))
         } else
             pool["$discriminator:$id"] = encoding.invoke(value)
     }
@@ -51,24 +49,43 @@ class RedisPersistence<V>(
         pool.getDel("$discriminator:$id")?.let { decoding.invoke(it) }
 
     override fun compareAndSet(id: String, expected: V?, replacement: V, ttl: Duration?): Boolean {
+        val milliseconds = (ttl ?: defaultExpiration)?.takeUnless { it == Duration.INFINITE }
+            ?.inWholeMilliseconds?.coerceAtLeast(1)
+        return compareAndSet(id, expected, replacement, "PX", milliseconds, null)
+    }
+
+    override fun compareAndSetUntil(id: String, expected: V?, replacement: V, expectedUntil: Instant?, expiresAt: Instant): Boolean {
+        // Redis stores expirations in milliseconds. Round up so a live token keeps its grant for its full lifetime.
+        val floor = expiresAt.toEpochMilliseconds()
+        val millis = if (floor < Long.MAX_VALUE && expiresAt.nanosecondsOfSecond % 1_000_000 != 0) floor + 1 else floor
+        return compareAndSet(id, expected, replacement, "PXAT", millis.coerceAtLeast(1), expectedUntil)
+    }
+
+    private fun compareAndSet(id: String, expected: V?, replacement: V, expiryMode: String, millis: Long?, expectedUntil: Instant?): Boolean {
         val key = "$discriminator:$id"
         val existing = pool.get(key)
         // Preserve the original bytes for legacy records whose decoder supplies new default fields.
         if (existing == null && expected != null) return false
         if (existing != null && (expected == null || encoding(decoding(existing)) != encoding(expected))) return false
-        val milliseconds = (ttl ?: defaultExpiration)?.takeUnless { it == Duration.INFINITE }
-            ?.inWholeMilliseconds?.coerceAtLeast(1) ?: 0
         val script = """
             local current = redis.call('GET', KEYS[1])
             if ARGV[1] == 'absent' then
                 if current then return 0 end
             elseif current ~= ARGV[2] then return 0 end
-            if tonumber(ARGV[4]) > 0 then
-                redis.call('SET', KEYS[1], ARGV[3], 'PX', ARGV[4])
+            if ARGV[6] ~= '' then
+                local now = redis.call('TIME')
+                local seconds = tonumber(now[1])
+                local deadline = tonumber(ARGV[6])
+                if seconds > deadline or (seconds == deadline and tonumber(now[2]) * 1000 >= tonumber(ARGV[7])) then return 0 end
+            end
+            if ARGV[5] ~= '' then redis.call('SET', KEYS[1], ARGV[3], ARGV[4], ARGV[5])
             else redis.call('SET', KEYS[1], ARGV[3]) end
             return 1
         """.trimIndent()
-        return pool.eval(script, listOf(key), listOf(if (existing == null) "absent" else "present", existing.orEmpty(), encoding(replacement), milliseconds.toString())) == 1L
+        return pool.eval(script, listOf(key), listOf(
+            if (existing == null) "absent" else "present", existing.orEmpty(), encoding(replacement), expiryMode,
+            millis?.toString().orEmpty(), expectedUntil?.epochSeconds?.toString().orEmpty(), expectedUntil?.nanosecondsOfSecond?.toString().orEmpty(),
+        )) == 1L
     }
 
     override fun retainForAtLeast(id: String, ttl: Duration): Boolean {

@@ -6,10 +6,12 @@ import kotlinx.serialization.json.*
 /** Reads saved issuance snapshots from before and after multi-selection support. */
 object IssuanceSessionStorageCodec {
     fun decode(encoded: String): IssuanceSession =
-        Json.decodeFromJsonElement(normalize(Json.parseToJsonElement(encoded).jsonObject))
+        IssuerStorageJson.decodeFromJsonElement(normalize(Json.parseToJsonElement(encoded).jsonObject))
 
     internal fun normalize(stored: JsonObject): JsonObject {
         val normalized = stored.toMutableMap()
+        // Earlier PAR snapshots stored a deadline on the session itself.
+        normalized.remove("externalLoginExpiresAt")
         val authorizationRequest = stored["authorizationRequest"] as? JsonObject
         if (authorizationRequest != null && authorizationRequest["client"] !is JsonObject) {
             normalized["authorizationRequest"] = JsonNull

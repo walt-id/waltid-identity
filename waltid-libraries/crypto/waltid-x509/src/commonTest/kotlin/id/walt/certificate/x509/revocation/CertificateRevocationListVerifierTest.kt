@@ -34,6 +34,57 @@ class CertificateRevocationListVerifierTest {
     }
 
     @Test
+    fun mdocPublicationChecksTheSignedVersionSignatureAndExpiry() = runTest {
+        val issuer = certificate("EC256_CA")
+        val verified = verifier.verifyMdocForIssuer(der("EC256_GOOD"), issuer, at)
+        assertEquals(ByteString(byteArrayOf(1)), verified.number)
+        assertEquals(Instant.parse("2026-09-07T20:00:00Z"), verified.thisUpdate)
+        assertEquals(Instant.parse("2026-09-08T04:00:00Z"), verified.nextUpdate)
+        val corrupted = CrlTestFixtures.der("EC256_GOOD").also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        assertEquals(CrlFailure.INVALID_SIGNATURE,
+            assertFailsWith<CrlValidationException> { verifier.verifyMdocForIssuer(ByteString(corrupted), issuer, at) }.reason)
+        assertEquals(CrlFailure.STALE,
+            assertFailsWith<CrlValidationException> { verifier.verifyMdocForIssuer(der("EC256_GOOD"), issuer, verified.nextUpdate) }.reason)
+    }
+
+    @Test
+    fun mdocPublicationRequiresTheTableB9ExtensionsAndSignature() = runTest {
+        val ca = certificate("EC256_CA")
+        verifier.verifyMdocForIssuer(der("EC256_GOOD"), ca, at)
+        for ((name, issuer) in listOf(
+            "EC256_REVOKED" to ca, // entry with reasonCode
+            "UNKNOWN_NONCRITICAL" to ca,
+            "RSA256_GOOD" to certificate("RSA256_CA"),
+        )) {
+            assertEquals(CrlFailure.UNSUPPORTED_PROFILE, assertFailsWith<CrlValidationException> {
+                verifier.verifyMdocForIssuer(der(name), issuer, at)
+            }.reason, name)
+        }
+    }
+
+    @Test
+    fun storedVersionSurvivesRenewalAndRequiresTheOriginalCrlSigningAuthority() = runTest {
+        val crl = der("EC256_GOOD")
+        val version = verifier.verifyMdocForIssuer(crl, certificate("EC256_CA"), at)
+        // This renewal uses the same key and subject and starts when the CRL expires.
+        val renewed = certificate("ISSUER_NOT_YET_VALID")
+        assertEquals(version, verifier.authenticateVersionForIssuer(crl, renewed))
+        assertEquals(CrlFailure.STALE, assertFailsWith<CrlValidationException> {
+            verifier.verifyMdocForIssuer(crl, renewed, version.nextUpdate)
+        }.reason)
+        assertEquals(CrlFailure.ISSUER_MISMATCH, assertFailsWith<CrlValidationException> {
+            verifier.authenticateVersionForIssuer(crl, certificate("EC384_CA"))
+        }.reason)
+        assertEquals(CrlFailure.INVALID_ISSUER, assertFailsWith<CrlValidationException> {
+            verifier.authenticateVersionForIssuer(crl, certificate("ISSUER_NO_CRL_SIGN"))
+        }.reason)
+        val corrupted = crl.toByteArray().apply { this[lastIndex] = (last().toInt() xor 1).toByte() }
+        assertEquals(CrlFailure.INVALID_SIGNATURE, assertFailsWith<CrlValidationException> {
+            verifier.authenticateVersionForIssuer(ByteString(corrupted), renewed)
+        }.reason)
+    }
+
+    @Test
     fun freshnessAcceptsThisUpdateButRejectsFutureAndExpiredLists() = runTest {
         val leaf = certificate("EC256_LEAF")
         val issuer = certificate("EC256_CA")

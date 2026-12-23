@@ -8,6 +8,7 @@ import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.service.CredentialOfferService
 import id.walt.issuer2.service.openid4vci.MetadataService
 import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
+import id.walt.issuer2.web.plugins.isExternalAuthorizationDenial
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadataJwt
@@ -194,6 +195,7 @@ class OpenId4VciController(
                     val response = protocolService.processAuthorizeRequest(
                         parameters = call.parameters.toMap(),
                         requestId = requestId,
+                        externalLoginAvailable = Issuer2RouteSurface.EXTERNAL_LOGIN in surfaces,
                     )
                     response.redirectUri?.let { redirectUri ->
                         response.headers.filterKeys { it.lowercase() != "location" }
@@ -217,8 +219,7 @@ class OpenId4VciController(
                         val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                         try {
                             protocolService.processExternalLoginInterception(
-                                externalAuthorizationRequest = call.response.headers.allValues()
-                                    .toMap()["Location"]?.firstOrNull(),
+                                externalAuthorizationRequest = call.response.headers[HttpHeaders.Location],
                                 authorizationRequestEnvelope = authorizationRequestEnvelope,
                                 requestId = requestId,
                             )
@@ -239,17 +240,22 @@ class OpenId4VciController(
                         val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                         val principal = call.principal<OAuthAccessTokenResponse.OAuth2>()
                         val idToken = principal?.extraParameters?.get("id_token")
-                        val state = call.request.queryParameters["state"]
+                        val parameters = call.request.queryParameters
+                        val state = parameters.getAll("state")?.singleOrNull()
 
                         val response = protocolService.processExternalAuthorizationCallback(
                             authServerState = state,
-                            idToken = idToken,
+                            idToken = idToken?.takeIf { "error" !in parameters && parameters.getAll("code")?.size == 1 },
                             requestId = requestId,
+                            accessDenied = isExternalAuthorizationDenial(parameters),
                         )
                         response.redirectUri?.let { redirectUri ->
                             response.headers.filterKeys { it.lowercase() != "location" }
                                 .forEach { (name, value) -> call.response.headers.append(name, value) }
-                            call.respondRedirect(redirectUri)
+                            if (response.status == HttpStatusCode.SeeOther.value) {
+                                call.response.headers.append(HttpHeaders.Location, redirectUri)
+                                call.respond(HttpStatusCode.SeeOther)
+                            } else call.respondRedirect(redirectUri)
                         } ?: run {
                             response.headers.forEach { (name, value) -> call.response.headers.append(name, value) }
                             call.respond(HttpStatusCode.fromValue(response.status), response.body ?: "")
@@ -303,7 +309,8 @@ class OpenId4VciController(
                             description = "credential_request_denied or invalid_transaction_id, including expired and consumed transactions"
                             body<id.walt.openid4vci.errors.CredentialError>()
                         }
-                        HttpStatusCode.Unauthorized to { body<id.walt.openid4vci.errors.OAuthError>() }
+                        HttpStatusCode.Unauthorized to OpenId4VciRoutesDocs.protectedResourceUnauthorized
+                        HttpStatusCode.ServiceUnavailable to OpenId4VciRoutesDocs.replayUnavailable
                     }
                 }) {
                     val response = protocolService.processDeferredCredentialRequest(

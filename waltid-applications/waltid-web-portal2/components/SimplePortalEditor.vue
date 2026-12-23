@@ -9,6 +9,7 @@ import {
 } from "~/utils/profileCards";
 import type { IssuerCredentialConfiguration } from "~/composables/useIssuerMetadata";
 import type { IssuerProfile } from "~/composables/useProfiles";
+import { canIssueCredential } from "~/utils/walletCatalog";
 
 type SimpleAction = "issue" | "verify";
 
@@ -24,11 +25,8 @@ const props = defineProps<{
 }>();
 
 const { walletId, wallet } = useSelectedWallet();
-const issuanceSupported = computed(() => wallet.value.issuance);
-
-watch(issuanceSupported, (supported) => {
-  if (!supported) action.value = "verify";
-}, { immediate: true });
+const issuerBatchSize = ref<number>();
+const issuerSupportsDeferred = ref(false);
 const cards = ref<ProfileCard[]>([]);
 const cardsLoading = ref(false);
 const cardsError = ref<string | null>(null);
@@ -36,12 +34,16 @@ const cardsError = ref<string | null>(null);
 interface IssuerMetadataResponse {
   issuerKind: "community" | "enterprise";
   credentialIssuerMetadata?: {
+    batch_credential_issuance?: { batch_size?: number };
+    deferred_credential_endpoint?: string;
     credential_configurations_supported?: Record<string, IssuerCredentialConfiguration>;
   };
   profiles?: IssuerProfile[];
 }
 
+let metadataRequest = 0;
 async function loadCards() {
+  const request = ++metadataRequest;
   cardsLoading.value = true;
   cardsError.value = null;
   try {
@@ -61,6 +63,9 @@ async function loadCards() {
       throw new Error(message);
     }
     const data = (await response.json()) as IssuerMetadataResponse;
+    if (request !== metadataRequest) return;
+    issuerBatchSize.value = data.credentialIssuerMetadata?.batch_credential_issuance?.batch_size;
+    issuerSupportsDeferred.value = !!data.credentialIssuerMetadata?.deferred_credential_endpoint;
     const configurations =
       data.credentialIssuerMetadata?.credential_configurations_supported ?? {};
     const profiles = Array.isArray(data.profiles) ? data.profiles : [];
@@ -69,11 +74,12 @@ async function loadCards() {
         ? buildProfileCards(profiles, (id) => (id ? configurations[id] : undefined))
         : buildCardsFromConfigurations(configurations);
   } catch (error) {
+    if (request !== metadataRequest) return;
     cards.value = [];
     cardsError.value =
       error instanceof Error ? error.message : "Failed to load issuer metadata";
   } finally {
-    cardsLoading.value = false;
+    if (request === metadataRequest) cardsLoading.value = false;
   }
 }
 
@@ -90,6 +96,16 @@ const selectedCard = computed(
       (card) => card.profileId === selectedProfileId.value,
     ) ?? null,
 );
+
+const issuanceSupported = computed(() => canIssueCredential(
+  wallet.value,
+  selectedCard.value?.configuration,
+  selectedCard.value?.credentialConfigurationId,
+));
+
+watch(issuanceSupported, (supported) => {
+  if (!supported) action.value = "verify";
+}, { immediate: true });
 
 function selectCard(profileId: string) {
   selectedProfileId.value = profileId;
@@ -194,9 +210,12 @@ function clearSelection() {
 
       <KeepAlive>
         <SimpleIssueEditor
-          v-if="action === 'issue'"
+          v-if="action === 'issue' && issuanceSupported"
           embedded
+          :key="walletId + ':' + selectedCard.profileId"
           :card="selectedCard"
+          :issuer-batch-size="issuerBatchSize"
+          :issuer-supports-deferred="issuerSupportsDeferred"
           :profile-id="selectedCard.profileId"
           :session="issuerSession"
           :profiles="profiles"

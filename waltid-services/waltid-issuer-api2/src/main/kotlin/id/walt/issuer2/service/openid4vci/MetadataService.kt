@@ -1,5 +1,9 @@
 package id.walt.issuer2.service.openid4vci
 
+import id.walt.issuer2.domain.CredentialStatusConfiguration
+import id.walt.issuer2.service.validateApprovalClaimProperties
+import id.walt.issuer2.domain.IssuanceRequest
+import id.walt.sdjwt.metadata.type.validateIssuanceInput
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningKeyReferenceResolver
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningCertificateReferenceResolver
 
@@ -29,8 +33,11 @@ import id.walt.openid4vci.requests.credential.encryption.CredentialEncryptionPro
 import id.walt.openid4vci.tokens.jwt.Crypto2JwtSigningKey
 import id.walt.sdjwt.metadata.issuer.JWTVCIssuerMetadata
 import id.walt.sdjwt.metadata.type.*
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.runBlocking
+
+private val logger = KotlinLogging.logger {}
 
 class MetadataService @JvmOverloads constructor(
     serviceConfig: Issuer2ServiceConfig,
@@ -76,8 +83,12 @@ class MetadataService @JvmOverloads constructor(
             ?.takeIf { it.isNotEmpty() }
 
     private val credentialConfigurations = typeMetadata.credentialConfigurations
+    private val registrationMetadata = metadataConfig.registration?.metadata
 
     init {
+        metadataConfig.registration?.warnings(dedicatedMetadataSigner, credentialConfigurations)?.forEach { warning ->
+            logger.warn { "issuerRegistrationCertificate: $warning" }
+        }
         validateKeyAttestationConfiguration(
             credentialConfigurations.values,
             serviceConfig.keyAttestationConfig,
@@ -98,7 +109,7 @@ class MetadataService @JvmOverloads constructor(
                 batchCredentialIssuance = batchCredentialIssuance,
                 display = issuerDisplay,
                 notificationEndpointPath = "/${Issuer2EndpointPaths.NOTIFICATION}",
-            )
+            ).copy(customParameters = registrationMetadata)
         }
 
     suspend fun getSignedCredentialIssuerMetadata(): String {
@@ -145,6 +156,32 @@ class MetadataService @JvmOverloads constructor(
                 jwksUri = metadata.jwksUri,
             )
         }
+
+    internal suspend fun validateIssuanceInput(
+        issuance: IssuanceRequest,
+        configuration: CredentialConfiguration,
+        pendingLoginDestinations: Collection<String>,
+        explicitClaims: JsonObject?,
+    ) {
+        typeMetadata.resolve(configuration)?.use { context ->
+            context.resolved.validateIssuanceInput(
+                issuance.credentialData, issuance.selectiveDisclosure,
+                issuance.mapping.orEmpty().keys + setOf("iss", "cnf", "vct", "vct#integrity", "_sd_alg", "display", "status") +
+                    if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
+            )
+            val status = issuance.credentialStatus
+            val preallocatedStatuses = if (CredentialStatusConfiguration.isPreallocated(status)) {
+                requireNotNull(status).jsonArray.map { group ->
+                    CredentialStatusConfiguration.credentialValue(group.jsonArray, configuration.format)
+                }
+            } else emptyList()
+            val claims = if (status != null && preallocatedStatuses.isEmpty()) JsonObject(issuance.credentialData + ("status" to status))
+                else issuance.credentialData
+            context.validateApprovalClaimProperties(
+                claims, issuance.mapping, preallocatedStatuses, pendingLoginDestinations, explicitClaims,
+            )
+        }
+    }
 
     fun getCredentialConfiguration(credentialConfigurationId: String): CredentialConfiguration? =
         credentialConfigurations[credentialConfigurationId]

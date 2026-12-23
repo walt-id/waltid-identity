@@ -1,6 +1,9 @@
 package id.walt.trust.parser
 
+import id.walt.trust.model.TrustStatus
 import id.walt.trust.model.TrustedEntityType
+import id.walt.trust.parser.LoteFixtures.normativeJson
+import id.walt.trust.parser.LoteFixtures.normativeXml
 import id.walt.trust.parser.lote.LoteJsonParser
 import id.walt.trust.parser.lote.LoteXmlParseConfig
 import id.walt.trust.parser.lote.LoteXmlParser
@@ -10,6 +13,53 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class EtsiLoteConformanceTest {
+
+    @Test
+    fun `registration and access certificate providers have distinct roles`() {
+        for ((list, expected) in mapOf(
+            "EUWRPRCProvidersList" to TrustedEntityType.REGISTRATION_CERTIFICATE_PROVIDER,
+            "EUWRPACProvidersList" to TrustedEntityType.ACCESS_CERTIFICATE_PROVIDER,
+        )) {
+            val source = normativeJson().replace("EUWalletProvidersList", list)
+            assertEquals(expected, LoteJsonParser.parse(source, list).entities.single().entityType)
+            val xml = normativeXml().replace("EUWalletProvidersList", list)
+            assertEquals(expected, LoteXmlParser.parse(xml, "$list-xml",
+                config = LoteXmlParseConfig(validateSignature = false, requireSignature = false)).entities.single().entityType)
+        }
+    }
+
+    @Test
+    fun `Annex G registrars use approval by listing in JSON and XML`() {
+        val approach = "http://uri.etsi.org/19602/WRPRCrovidersList/StatusDetn/EU"
+        val json = normativeJson().replace("EUWalletProvidersList", "EUWRPRCProvidersList")
+            .replace("WalletSolution/Issuance", "WRPRC/Issuance")
+            .replace("\"SchemeTerritory\": \"AT\",", "\"SchemeTerritory\": \"AT\", \"StatusDeterminationApproach\": \"$approach\",")
+            .replace("\"ServiceStatus\": \"http://uri.etsi.org/TrstSvc/TrustedList/Svcstatus/granted\",", "")
+            .replace("\"StatusStartingTime\": \"2026-07-21T00:00:00Z\"", "")
+            .replace("\"ServiceTypeIdentifier\": \"http://uri.etsi.org/19602/SvcType/WRPRC/Issuance\",",
+                "\"ServiceTypeIdentifier\": \"http://uri.etsi.org/19602/SvcType/WRPRC/Issuance\"")
+        val xml = normativeXml().replace("EUWalletProvidersList", "EUWRPRCProvidersList")
+            .replace("WalletSolution/Issuance", "WRPRC/Issuance")
+            .replace("https://example.org/status", approach)
+            .replace("<ServiceStatus>http://uri.etsi.org/TrstSvc/TrustedList/Svcstatus/granted</ServiceStatus>", "")
+            .replace("<StatusStartingTime>2026-07-21T00:00:00Z</StatusStartingTime>", "")
+        for ((jsonSource, xmlSource, expected) in listOf(
+            Triple(json, xml, TrustStatus.GRANTED),
+            Triple(json.replace("WRPRCrovidersList/StatusDetn/EU", "other"), xml.replace("WRPRCrovidersList/StatusDetn/EU", "other"), TrustStatus.UNKNOWN),
+            Triple(json.replace("EUWRPRCProvidersList", "EUWRPACProvidersList"), xml.replace("EUWRPRCProvidersList", "EUWRPACProvidersList"), TrustStatus.UNKNOWN),
+        )) {
+            assertEquals(expected, LoteJsonParser.parse(jsonSource, "registrars").services.single().status)
+            assertEquals(expected, LoteXmlParser.parse(xmlSource, "registrars-xml",
+                config = LoteXmlParseConfig(validateSignature = false, requireSignature = false)).services.single().status)
+        }
+        for ((period, expected) in listOf(0 to TrustStatus.GRANTED, 1 to TrustStatus.UNKNOWN)) {
+            assertEquals(expected, LoteJsonParser.parse(json.replace("\"LoTESequenceNumber\": 1,",
+                "\"LoTESequenceNumber\": 1, \"HistoricalInformationPeriod\": $period,"), "history").services.single().status)
+            assertEquals(expected, LoteXmlParser.parse(xml.replace("</SchemeTerritory>",
+                "</SchemeTerritory><HistoricalInformationPeriod>$period</HistoricalInformationPeriod>"), "history-xml",
+                config = LoteXmlParseConfig(validateSignature = false, requireSignature = false)).services.single().status)
+        }
+    }
 
     @Test
     fun `accepts normative TS 119 602 JSON and normalizes identities`() {
@@ -57,8 +107,10 @@ class EtsiLoteConformanceTest {
         }
         assertTrue(failure.message.orEmpty().contains("validation failed"))
     }
+}
 
-    private fun normativeJson(): String = """
+internal object LoteFixtures {
+    fun normativeJson(): String = """
         {
           "LoTE": {
             "ListAndSchemeInformation": {
@@ -101,7 +153,7 @@ class EtsiLoteConformanceTest {
         }
     """.trimIndent()
 
-    private fun normativeXml(): String = """
+    fun normativeXml(): String = """
         <?xml version="1.0" encoding="UTF-8"?>
         <ListOfTrustedEntities xmlns="http://uri.etsi.org/019602/v1#"
           xmlns:ds="http://www.w3.org/2000/09/xmldsig#" LOTETag="urn:example:lote">

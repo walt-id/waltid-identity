@@ -18,6 +18,11 @@ object VerificationSessionCreateOpenApi {
         description = """
             Creates a new verification session with a DCQL query specifying which credentials and claims are required, along with optional verification policies.
             
+            Registration certificates with `format: "registration_cert"` in `core_flow.verifier_info` are checked before a session is stored. Generic `jwt` items do not enable this check.
+            Every credential type and claim alternative must be permitted within each certificate's `credential_ids` scope.
+            Invalid certificates, invalid scopes and unregistered requests return a structured HTTP 400 error.
+            Wallets still authenticate the verifier and validate registrar trust and registration status.
+
             **Use Cases:**
             - Request identity credentials from wallet holders
             - Verify specific claims from verifiable credentials
@@ -26,6 +31,8 @@ object VerificationSessionCreateOpenApi {
             
             **Important Notes:**
             - Returns both bootstrap and full authorization request URLs for wallet interaction
+            - The webhook VC policy sends the credential body and a UTF-8 percent-encoded X-Verification-Session-Id header to its configured URL. Decode the ID once.
+            - A non-2xx JSON policy response is reported in the configured session callback's matching policy result. The denial also appears in failure.violations when failure.type is vc_policy_violations. If the session retention limit omits the provider body, result_truncated is true and the failed result retains a bounded error and credential attribution.
             - Supports multiple verification policies including signature, revocation, status list, and VICAL validation
             - DCQL query allows requesting specific claims from credentials using JSON path notation
             - Sessions expire after 10 minutes if unused and are retained for 10 years by default
@@ -109,7 +116,10 @@ object VerificationSessionCreateOpenApi {
 
                 example("[openid4vp-http][sd-jwt pid]") { value = CrossDeviceFlowSetup.EXAMPLE_SDJWT_PID }
                 example("[openid4vp-http][iso pid]") { value = CrossDeviceFlowSetup.EXAMPLE_EUDI_PID }
-                example("[openid4vp-http][sd-jwt or iso pid]") { value = CrossDeviceFlowSetup.EXAMPLE_SDJWT_OR_ISO_PID }
+                example("[openid4vp-http][sd-jwt or iso pid]") {
+                    description = "Requests an issuer-provided age_over_18 claim. The standard demo SD-JWT PID omits this claim."
+                    value = CrossDeviceFlowSetup.EXAMPLE_SDJWT_OR_ISO_PID
+                }
                 example("[openid4vp-http][iso mdl & photo-id]") { value = CrossDeviceFlowSetup.EXAMPLE_MDL_OR_PHOTOID }
                 example("[openid4vp-http][iso mdl] credential status for TokenStatusList") {
                     value = Verifier2OpenApiExamples.openid4vpHttpMdocCredentialStatusTokenStatusList
@@ -155,7 +165,7 @@ object VerificationSessionCreateOpenApi {
                 }
             }
             HttpStatusCode.BadRequest to {
-                description = "Invalid request - malformed DCQL query or invalid policy configuration"
+                description = "Invalid request - malformed DCQL query, invalid policy configuration, or failed registration-certificate pre-check"
             }
             HttpStatusCode.Unauthorized to {
                 description = "Authentication required"

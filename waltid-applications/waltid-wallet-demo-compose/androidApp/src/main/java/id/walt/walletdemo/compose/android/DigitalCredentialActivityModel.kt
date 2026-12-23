@@ -12,18 +12,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
 
 /** Owns one platform request across Activity recreation; never retains an Activity or replays work. */
 internal abstract class DigitalCredentialActivityModel : ViewModel() {
-    // This scope also owns bounded local SDK cleanup after ViewModel.onCleared.
-    protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val requestJob = SupervisorJob()
+    protected val scope = CoroutineScope(requestJob + Dispatchers.Main.immediate)
     private var activityReference = WeakReference<FragmentActivity>(null)
     protected fun interactionActivity(): FragmentActivity? = activityReference.get()
     private var started = false
@@ -41,16 +39,16 @@ internal abstract class DigitalCredentialActivityModel : ViewModel() {
         if (activityReference.get() === activity) activityReference.clear()
     }
 
-    fun start(intent: Intent, restored: Boolean) {
+    fun start(restored: Boolean) {
         if (started || released) return
         started = true
         // A new ViewModel with saved Activity state means process restoration, not rotation. The
         // SDK may have consumed the request already. Recovery belongs to retained SDK continuations.
         if (restored) {
-            showFailure(IllegalStateException("This request was interrupted. Open the wallet to check saved and pending credentials before starting again."))
+            showFailure(IllegalStateException("This request was interrupted. Check with the requester and check saved or pending credentials before starting again."))
             return
         }
-        perform { prepare(intent) }
+        perform { prepare() }
     }
 
     protected fun perform(action: suspend () -> Unit) {
@@ -71,18 +69,17 @@ internal abstract class DigitalCredentialActivityModel : ViewModel() {
 
     fun takeResult(): Result? = result?.takeUnless { delivered }?.also { delivered = true }
 
-    protected abstract suspend fun prepare(intent: Intent)
+    protected abstract suspend fun prepare()
     protected abstract fun showFailure(cause: Exception)
     protected abstract suspend fun releaseRequest()
 
     final override fun onCleared() {
         released = true
         activityReference.clear()
-        operation?.cancel()
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                withContext(NonCancellable) { withTimeoutOrNull(5_000) { operation?.join(); releaseRequest() } }
-            } finally { scope.cancel() }
+        // Review and status jobs also use the wallet. Drain the entire request before releasing it.
+        CoroutineScope(Dispatchers.Main.immediate).launch(start = CoroutineStart.UNDISPATCHED) {
+            requestJob.cancelAndJoin()
+            withTimeoutOrNull(5_000) { releaseRequest() }
         }
         super.onCleared()
     }

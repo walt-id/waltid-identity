@@ -14,13 +14,18 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.fragment.app.FragmentActivity
+import id.walt.walletdemo.compose.logic.DemoNfcTap
+import id.walt.walletdemo.compose.logic.WalletDemoTab
+import id.walt.walletdemo.compose.logic.WalletLinkKind
+import id.walt.walletdemo.compose.logic.matchesWalletAuthorization
 import id.walt.walletdemo.compose.logic.DemoWalletConfig
+import id.walt.walletdemo.compose.logic.WalletAuthState
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityController
 import id.walt.walletdemo.compose.logic.DemoReaderTrustSettingsController
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionMode
-import id.walt.walletdemo.compose.logic.WalletAuthState
-import id.walt.walletdemo.compose.ui.MobileWalletDemoApp
+import id.walt.walletdemo.compose.ui.WalletDemoHost
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 const val WALLET_SIGNING_PROTECTION_MODE_EXTRA =
@@ -47,9 +52,17 @@ class MainActivity : FragmentActivity() {
         )
 
         walletConfig = demoWalletConfig().let { config ->
+            val fixture = "http://localhost:18740"
+            val migrationFixture = BuildConfig.DEBUG && BuildConfig.FLAVOR == "preview" &&
+                config.migrationProfilesJson?.contains("$fixture/service/") == true
+            if (migrationFixture) {
+                // The controlled fixture runs behind adb reverse on this explicit QA variant.
+                System.setProperty("walt.ssrf.allowLoopback", "true")
+            }
             val override = intent.getStringExtra(WALLET_SIGNING_PROTECTION_MODE_EXTRA)
-            if (override == null) config else config.copy(
-                signingProtectionMode = WalletDemoSigningProtectionMode.parse(override),
+            config.copy(
+                developmentHttpOrigins = if (migrationFixture) config.developmentHttpOrigins + fixture else config.developmentHttpOrigins,
+                signingProtectionMode = override?.let { WalletDemoSigningProtectionMode.parse(it) } ?: config.signingProtectionMode,
             )
         }
         var createdSession = false
@@ -76,8 +89,27 @@ class MainActivity : FragmentActivity() {
             }
         }
 
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val taps = DemoNfcTap.process
+                combine(taps.requests, controller.state, readerTrustSettingsController.state) { tap, _, _ ->
+                    tap
+                }.collect { tap ->
+                    if (tap == null || !taps.consume(tap, controller.state.value, readerTrustSettingsController.state.value)) {
+                        return@collect
+                    }
+                    if (proximityController.state.value.isTerminal) proximityController.dismiss()
+                    if (!proximityController.state.value.active) {
+                        controller.startNewPresentationFlow()
+                        controller.selectTab(WalletDemoTab.Present)
+                    }
+                    proximityController.startFromNfcTap()
+                }
+            }
+        }
+
         setContent {
-            MobileWalletDemoApp(controller, proximityController, readerTrustSettingsController)
+            WalletDemoHost(controller, proximityController, readerTrustSettingsController, migrationWallet = activityModel.wallet::migrationWallet)
         }
     }
 
@@ -93,6 +125,7 @@ class MainActivity : FragmentActivity() {
         // CreateActivity stores into the shared DB; reload so Credentials tab does not stay stale.
         controller.refreshCredentialsFromStore()
         controller.handleApplicationForegrounded()
+        activityModel.drainOrphanCreateAuthorization()
     }
 
     override fun onStop() {
@@ -117,7 +150,9 @@ class MainActivity : FragmentActivity() {
             activityModel.drainOrphanCreateAuthorization()
             return
         }
-        controller.handleDeepLink(uri.toString())
+        if (matchesWalletAuthorization(this, walletConfig.walletId, DigitalCredentialCreateAuthHandoff.REDIRECT_URI, uri)) {
+            controller.openResolvedLink(uri.toString(), WalletLinkKind.AuthorizationCallback)
+        } else controller.handleDeepLink(uri.toString())
     }
 
 }

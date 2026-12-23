@@ -97,6 +97,15 @@ public final class EnterpriseMobileFixture {
         return counts
     }
 
+    public func walletProvider(platform: EnterpriseMobilePlatform) async throws -> (baseURL: String, servicePath: String, session: String) {
+        let url = baseURL.appendingPathComponent("wallet-provider").appendingPathComponent(platform.rawValue)
+        guard let config = try await client.jsonRequest(url: url) as? [String: String],
+              let base = config["baseUrl"], let path = config["servicePath"], let session = config["session"] else {
+            throw NSError(domain: "WalletE2E", code: 407, userInfo: [NSLocalizedDescriptionKey: "Missing Wallet Provider configuration"])
+        }
+        return (base, path, session)
+    }
+
     public func scenarios() async throws -> [EnterpriseMobileScenario] {
         let url = baseURL.appendingPathComponent("scenarios")
         let response = try await client.textRequest(url: url)

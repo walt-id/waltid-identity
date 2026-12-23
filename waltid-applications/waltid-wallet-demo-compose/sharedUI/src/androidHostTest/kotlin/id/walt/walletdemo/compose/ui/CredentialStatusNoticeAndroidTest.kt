@@ -94,8 +94,10 @@ class CredentialStatusNoticeAndroidTest {
             onAllNodesWithText("1 more").assertCountEquals(0)
 
             onNodeWithContentDescription("Dismiss credential status notice").performTouchInput { click() }
-            waitUntil(timeoutMillis = 5_000) { snapshots.value.pendingNotices.orEmpty().isEmpty() }
-            onAllNodesWithTag(WalletUiTestTags.CredentialStatusNotice).assertCountEquals(0)
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(WalletUiTestTags.CredentialStatusNotice).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(emptyList(), snapshots.value.pendingNotices)
             onAllNodesWithTag(WalletUiTestTags.CredentialDetailsScreen).assertCountEquals(0)
         } finally {
             scope.cancel()

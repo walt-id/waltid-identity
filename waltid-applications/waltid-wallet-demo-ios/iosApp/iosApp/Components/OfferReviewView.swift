@@ -3,43 +3,48 @@ import WalletDemoSharingUI
 import WalletSDK
 
 struct OfferReviewView: View {
-    @Environment(\.walletDemoBranding) private var branding
     let preview: IssuanceOfferPreview
-    let isAcceptEnabled: Bool
     let isReviewEnabled: Bool
+    let selectionLocked: Bool
     let copies: [String: Int]
     let onCopiesChange: (String, Int) -> Void
     let txCode: String
     let onTxCodeChange: (String) -> Void
-    let onAccept: () -> Void
-    let onDecline: () -> Void
-    var showActions: Bool = true
+    let transactionCodeFocus: FocusState<Bool>.Binding
+    let signingTargets: [IssuanceCredentialTarget]
+
+    private var awaitingSigning: Bool { !signingTargets.isEmpty }
 
     var body: some View {
+        let signingRecords = Dictionary(grouping: signingTargets, by: \.configurationID)
+        let credentials = preview.credentials.filter { !awaitingSigning || signingRecords[$0.configurationID] != nil }
         VStack(alignment: .leading, spacing: 14) {
             IssuanceIssuerSection(issuer: preview.issuer)
 
-            if !preview.credentials.isEmpty {
-                WalletSection("Offered credentials", titleIdentifier: WalletAccessibilityID.offerCredentialsSection) {
+            if !credentials.isEmpty {
+                WalletSection(awaitingSigning ? "Credentials to sign" : "Offered credentials",
+                    titleIdentifier: WalletAccessibilityID.offerCredentialsSection) {
                     VStack(spacing: 0) {
-                        ForEach(preview.credentials, id: \.configurationID) { credential in
+                        ForEach(credentials, id: \.configurationID) { credential in
                             OfferedCredentialRow(credential: credential,
-                                issuerName: preview.issuer.name ?? preview.issuer.identifier,
+                                issuerName: preview.issuer.display.name ?? preview.issuer.identifier,
                                 issuerIdentifier: preview.issuer.identifier,
                                 copies: Binding(get: { copies[credential.configurationID] ?? 1 },
                                                 set: { onCopiesChange(credential.configurationID, $0) }),
-                                limit: preview.batchSize ?? 1, enabled: isReviewEnabled,
-                                allowsSelection: preview.credentials.count > 1, largeArt: preview.credentials.count == 1)
-                            if credential.configurationID != preview.credentials.last?.configurationID { Divider() }
+                                limit: preview.batchSize ?? 1, enabled: isReviewEnabled && !selectionLocked,
+                                allowsSelection: !awaitingSigning && preview.credentials.count > 1,
+                                largeArt: preview.credentials.count == 1,
+                                signingRecordCount: signingRecords[credential.configurationID]?.count)
+                            if credential.configurationID != credentials.last?.configurationID { Divider() }
                         }
                     }
                 }
-                if preview.credentials.count > 1 {
+                if !awaitingSigning && preview.credentials.count > 1 {
                     Text(selectionSummary).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
                 }
             }
 
-            if preview.grant == .authorizationCode {
+            if preview.grant == .authorizationCode && !awaitingSigning {
                 ReviewMetadataSection(
                     title: "Issuer sign-in",
                     titleAccessibilityIdentifier: WalletAccessibilityID.offerAuthorizationSection
@@ -50,7 +55,7 @@ struct OfferReviewView: View {
                 }
             }
 
-            if let requirement = preview.transactionCode {
+            if !awaitingSigning, let requirement = preview.transactionCode {
                 ReviewMetadataSection(
                     title: "Transaction code",
                     titleAccessibilityIdentifier: WalletAccessibilityID.offerTransactionCodeSection
@@ -74,6 +79,7 @@ struct OfferReviewView: View {
                     )
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 1))
                     .disabled(!isReviewEnabled)
+                    .focused(transactionCodeFocus)
                     .accessibilityIdentifier(WalletAccessibilityID.txCodeInput)
 
                     if let length = requirement.length {
@@ -82,16 +88,7 @@ struct OfferReviewView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            }
-
-            if showActions {
-                OfferReviewActions(
-                    requiresIssuerAuthentication: preview.grant == .authorizationCode,
-                    isAcceptEnabled: isAcceptEnabled,
-                    isReviewEnabled: isReviewEnabled,
-                    onAccept: onAccept,
-                    onDecline: onDecline
-                )
+                .id(WalletAccessibilityID.offerTransactionCodeSection)
             }
         }
     }
@@ -101,8 +98,6 @@ struct OfferReviewView: View {
         return selected.isEmpty ? String(localized: "Select at least one credential to continue.")
             : String(format: String(localized: "%d of %d credential types selected"), selected.count, preview.credentials.count)
     }
-
-
 }
 
 struct OfferReviewActions: View {
@@ -112,9 +107,11 @@ struct OfferReviewActions: View {
     let onAccept: () -> Void
     let onDecline: () -> Void
 
+    let awaitingSigning: Bool
+
     var body: some View {
         WalletActions(
-            primary: WalletAction(requiresIssuerAuthentication ? "Continue to sign in" : "Accept",
+            primary: WalletAction(awaitingSigning ? "Approve signing" : (requiresIssuerAuthentication ? "Continue to sign in" : "Accept"),
                 enabled: isAcceptEnabled, identifier: WalletAccessibilityID.offerAcceptButton, perform: onAccept),
             secondary: WalletAction("Decline", enabled: isReviewEnabled,
                 identifier: WalletAccessibilityID.offerDeclineButton, perform: onDecline)

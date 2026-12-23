@@ -1,8 +1,7 @@
 export const OPENID4VCI_DC_API_PROTOCOL = "openid4vci-v1";
 
-/** Chrome origin-trial docs for Digital Credentials API issuance. */
 export const DC_API_ISSUANCE_DOCS_URL =
-  "https://developer.chrome.com/blog/digital-credentials-api-143-issuance-ot";
+  "https://developer.chrome.com/blog/digital-credentials-api-issuance";
 
 type DigitalCredentialGlobal = {
   userAgentAllowsProtocol?: (protocol: string) => boolean;
@@ -49,7 +48,7 @@ export function getDcApiIssuanceSupport(): DcApiIssuanceSupport {
   // navigator.credentials.create alone is not enough (WebAuthn always provides it).
   if (!digitalCredential) {
     return unsupported(
-      "This browser does not support Digital Credentials API issuance. Use Chrome 143+ with chrome://flags/#web-identity-digital-credentials-creation enabled, then retry.",
+      "This browser does not support Digital Credentials API issuance. Chrome 155 and later support issuance on Android and desktop.",
     );
   }
 
@@ -61,7 +60,7 @@ export function getDcApiIssuanceSupport(): DcApiIssuanceSupport {
 
   if (!digitalCredential.userAgentAllowsProtocol(OPENID4VCI_DC_API_PROTOCOL)) {
     return unsupported(
-      `This browser does not allow the ${OPENID4VCI_DC_API_PROTOCOL} protocol for Digital Credentials API issuance. Enable the Chrome issuance flag or use QR / deep link delivery instead.`,
+      `This browser does not allow the ${OPENID4VCI_DC_API_PROTOCOL} protocol for Digital Credentials API issuance. Use QR / deep link delivery or try a compatible browser.`,
     );
   }
 

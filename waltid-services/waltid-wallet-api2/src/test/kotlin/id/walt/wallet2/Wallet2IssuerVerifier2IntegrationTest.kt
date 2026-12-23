@@ -1,5 +1,6 @@
 package id.walt.wallet2
 
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeySerialization
@@ -35,12 +36,8 @@ import id.walt.openid4vci.metadata.issuer.ProofTypeMetadata
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.CredentialOffer
-import id.walt.openid4vci.preauthorized.DefaultPreAuthorizedCodeIssuer
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
-import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
-import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRecord
+import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
 import id.walt.openid4vci.requests.credential.CredentialRequestResult
@@ -422,7 +419,8 @@ class Wallet2IssuerVerifier2IntegrationTest {
                                     }
                                 }
                                 assertEquals(redirectUri, callback.toString().substringBefore('?'))
-                                assertEquals(authorization.state, callback.parameters["state"])
+                                assertEquals(authorization.state, callback.parameters.getAll("state")?.single())
+                                assertEquals(preview.offer.credentialIssuer, callback.parameters.getAll("iss")?.single())
                                 http.post("$path/credentials/receive/authorized/batch") {
                                     setBody(ReceiveAuthorizedCredentialsRequest(
                                         credentials = selections, code = assertNotNull(callback.parameters["code"]),
@@ -491,23 +489,8 @@ class Wallet2IssuerVerifier2IntegrationTest {
         // Build the OID4VCI 1.0 provider with inline in-memory repositories
         // (the library's DefaultPreAuthorizedCodeRepository and DefaultAuthorizationCodeRepository
         //  are internal; we provide equivalent anonymous implementations here)
-        val preAuthRepo: PreAuthorizedCodeRepository = object : PreAuthorizedCodeRepository {
-            private val records = java.util.concurrent.ConcurrentHashMap<String, PreAuthorizedCodeRecord>()
-            override suspend fun save(record: PreAuthorizedCodeRecord) {
-                if (records.containsKey(record.code)) throw DuplicateCodeException()
-                records[record.code] = record
-            }
-            override suspend fun get(code: String) = records[code]
-            override suspend fun consume(code: String) = records.remove(code)
-        }
-        val authCodeRepo: AuthorizationCodeRepository = object : AuthorizationCodeRepository {
-            private val records = java.util.concurrent.ConcurrentHashMap<String, AuthorizationCodeRecord>()
-            override suspend fun save(record: AuthorizationCodeRecord) {
-                if (records.containsKey(record.code)) throw DuplicateCodeException()
-                records[record.code] = record
-            }
-            override suspend fun consume(code: String) = records.remove(code)
-        }
+        val preAuthRepo: PreAuthorizedCodeRepository = InMemoryPreAuthorizedCodeRepository()
+        val authCodeRepo = InMemoryAuthorizationCodeRepository()
         val provider = buildOAuth2Provider(
             OAuth2ProviderConfig(
                 authorizationRequestValidator = DefaultAuthorizationRequestValidator(),
@@ -515,7 +498,7 @@ class Wallet2IssuerVerifier2IntegrationTest {
                 tokenEndpointHandlers = TokenEndpointHandlers(),
                 authorizationCodeRepository = authCodeRepo,
                 preAuthorizedCodeRepository = preAuthRepo,
-                preAuthorizedCodeIssuer = DefaultPreAuthorizedCodeIssuer(preAuthRepo),
+
                 accessTokenIssuer = JwtAccessTokenIssuer(resolver = { accessTokenKey }),
                 accessTokenVerifier = JwtAccessTokenVerifier(resolver = { _ -> accessTokenKey }),
                 refreshTokenIssuer = JwtRefreshTokenIssuer(signingKeyResolver = { accessTokenKey }),

@@ -1,3 +1,5 @@
+import { onScopeDispose, ref } from "vue";
+
 export interface SseEvent {
   timestamp: string;
   raw: string;
@@ -10,6 +12,7 @@ const TERMINAL_STATUSES = new Set([
   "EXPIRED",
   "UNSUCCESSFUL",
   "REJECTED",
+  "REJECTED_BY_USER",
 ]);
 
 function getStatus(parsed: unknown): string | null {
@@ -71,10 +74,11 @@ export function useSSE() {
   function open(url: string) {
     reset();
 
-    source = new EventSource(url);
+    const stream = new EventSource(url);
+    source = stream;
 
     source.onmessage = (e: MessageEvent) => {
-      addEvent(e.data);
+      if (source === stream) addEvent(e.data);
     };
 
     source.onerror = () => {
@@ -88,7 +92,7 @@ export function useSSE() {
     source = null;
   }
 
-  onUnmounted(close);
+  onScopeDispose(close);
 
   return {
     events,

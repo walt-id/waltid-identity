@@ -8,7 +8,6 @@ import id.walt.oid4vc.util.JwtUtils
 import id.walt.test.integration.loadJsonResource
 import id.walt.w3c.schemes.JwsSignatureScheme
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -19,7 +18,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import kotlinx.serialization.serializer
 import org.junit.jupiter.api.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -68,9 +66,7 @@ class IssuanceCredentialStatusIntegrationTest : AbstractIntegrationTest() {
 
     @Test
     fun issueSdJwtVcWithMergedStatusClaim() = runTest {
-        val base = Json.decodeFromJsonElement(serializer<IssuanceRequest>(), loadJsonResource(
-            "issuance/identity-credential-no-disclosures-no-mapping.json",
-        ))
+        val base = identityIssuanceRequest("identity-credential-no-disclosures-no-mapping")
         val expectedUri = "https://status.integration.example/statuslists/99"
         val req = base.copy(
             sdJwtCredentialClaims = buildJsonObject {

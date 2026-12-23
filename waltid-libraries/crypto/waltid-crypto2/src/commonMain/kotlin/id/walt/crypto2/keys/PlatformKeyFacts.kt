@@ -5,21 +5,56 @@ import kotlinx.serialization.Serializable
 
 /** Origin of private key material; hardware storage does not imply hardware generation. */
 @Serializable
-public enum class KeyOrigin { GENERATED, IMPORTED, UNKNOWN }
+public enum class KeyOrigin {
+    /** The provider generated the private material. */
+    GENERATED,
+    /** The provider imported existing material. Other copies can exist. */
+    IMPORTED,
+    /** The origin could not be established. */
+    UNKNOWN,
+}
 
 /** Observed native security level, not a certification or issuer assurance rating. */
 @Serializable
-public enum class KeySecurityLevel { SOFTWARE, TRUSTED_ENVIRONMENT, STRONGBOX, SECURE_ENCLAVE, UNKNOWN }
+public enum class KeySecurityLevel {
+    /** Software implementation with no reported hardware isolation. */
+    SOFTWARE,
+    /** The provider reports execution in a trusted execution environment. */
+    TRUSTED_ENVIRONMENT,
+    /** The provider reports Android StrongBox protection. */
+    STRONGBOX,
+    /** The provider reports Apple Secure Enclave protection. */
+    SECURE_ENCLAVE,
+    /** The execution tier could not be established. */
+    UNKNOWN,
+}
 
 /** Observed protection of the native key. */
 @Serializable
-public enum class KeyProtectionLevel { HARDWARE, SOFTWARE, UNKNOWN }
+public enum class KeyProtectionLevel {
+    /** The provider reports hardware protection. Check the security level for the specific tier. */
+    HARDWARE,
+    /** The provider reports software protection. */
+    SOFTWARE,
+    /** Protection could not be established. */
+    UNKNOWN,
+}
 
-/** Evidence returned by a provider. Applications must verify it before making assurance claims. */
+/**
+ * Evidence returned by a provider. Applications must verify it before making assurance claims.
+ *
+ * @constructor Keep the original statement, format and accompanying certificates together.
+ */
 @Serializable
 public data class KeyAttestation(
+    /** Nonblank provider identifier for the statement format. Use it to choose a verifier. */
     public val format: String,
+    /** Nonempty raw evidence. Verify its binding to the key and expected challenge where applicable. */
     public val statement: BinaryData,
+    /**
+     * Certificates supplied with the statement, in provider order. Empty when absent. Select trust anchors
+     * independently.
+     */
     public val certificateChain: List<BinaryData> = emptyList(),
 ) {
     init {
@@ -39,7 +74,11 @@ public enum class KeyAuthorizationEvidence {
     CREATION_RECORD,
 }
 
-/** Observed native facts. Unknown values are not evidence of hardware or certification. */
+/**
+ * Observed native facts. Unknown values are not evidence of hardware or certification.
+ *
+ * @constructor Record only facts established for this key. Omitted facts default to unknown or absent.
+ */
 @kotlinx.serialization.Serializable
 public data class PlatformKeyFacts(
     /** Native generation/import origin, or unknown when unavailable. */

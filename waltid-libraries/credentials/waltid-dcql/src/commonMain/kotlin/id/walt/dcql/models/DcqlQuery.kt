@@ -219,7 +219,8 @@ data class DcqlQuery(
 
         /**
          * Requests the same PID attributes from either an SD-JWT VC PID or an ISO mdoc PID.
-         * The wallet satisfies the credential set with exactly one of the two options.
+         * Both options request an issuer-provided `age_over_18` claim. The SD-JWT option
+         * accepts the PID birth-date claim from either the current or the earlier schema.
          */
         val EXAMPLE_SDJWT_OR_ISO_PID = DcqlQuery(
             credentials = listOf(
@@ -235,9 +236,14 @@ data class DcqlQuery(
                     claims = listOf(
                         ClaimsQuery(id = "family_name", pathStrings = listOf("family_name")),
                         ClaimsQuery(id = "given_name", pathStrings = listOf("given_name")),
+                        ClaimsQuery(id = "birthdate", pathStrings = listOf("birthdate")),
                         ClaimsQuery(id = "birth_date", pathStrings = listOf("birth_date")),
                         ClaimsQuery(id = "age_over_18", pathStrings = listOf("age_over_18")),
                         ClaimsQuery(id = "issuing_country", pathStrings = listOf("issuing_country")),
+                    ),
+                    claimSets = listOf(
+                        listOf("family_name", "given_name", "birthdate", "age_over_18", "issuing_country"),
+                        listOf("family_name", "given_name", "birth_date", "age_over_18", "issuing_country"),
                     )
                 ),
                 CredentialQuery(

@@ -8,15 +8,17 @@ group = "id.walt.credentials"
 
 kotlin {
     sourceSets {
+        commonTest { kotlin.srcDir("src/commonTestFixtures/kotlin") }
         commonMain.dependencies {
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 
             // HTTP
+            api(identityLibs.ktor.http) // UniformResourceIdentifier accepts Url.
             implementation(identityLibs.bundles.waltid.ktor.client)
 
             // Logging
-            implementation(identityLibs.oshai.kotlinlogging)
+            api(identityLibs.oshai.kotlinlogging) // IssuerSigned.log exposes KLogger.
 
             // Kotlinx
             implementation(identityLibs.kotlinx.datetime)
@@ -39,6 +41,8 @@ kotlin {
             /*
              * walt.id:
              */
+            implementation(project(":waltid-libraries:waltid-library-commons"))
+            implementation(project(":waltid-libraries:credentials:waltid-credential-mapping"))
             api(project(":waltid-libraries:crypto:waltid-cose"))
             api(project(":waltid-libraries:crypto:waltid-crypto"))
             api(project(":waltid-libraries:crypto:waltid-crypto2"))
@@ -51,9 +55,6 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(identityLibs.slf4j.simple)
-            implementation(project(":waltid-libraries:credentials:waltid-verification-policies2-vp"))
-            implementation(project(":waltid-libraries:credentials:waltid-digital-credentials"))
-            implementation(project(":waltid-libraries:protocols:waltid-openid4vp"))
         }
     }
 }

@@ -4,6 +4,7 @@ import id.walt.trust.model.*
 import id.walt.trust.utils.HashUtils.computeCertificateSha256
 import id.walt.trust.utils.HashUtils.computeJwkSha256Thumbprint
 import id.walt.trust.utils.HashUtils.normalizeCertificateDerBase64
+import id.walt.trust.utils.HashUtils.sha256Hex
 import io.github.optimumcode.json.schema.JsonSchema
 import io.github.optimumcode.json.schema.ValidationError
 import kotlinx.serialization.json.*
@@ -18,6 +19,11 @@ import kotlin.time.Instant
  */
 object LoteJsonParser {
 
+    internal const val PID_PROVIDER_ENTRY = "PID_PROVIDER_ENTRY"
+    private const val PID_LIST = "http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"
+    private const val PID_APPROACH = "http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU"
+    private const val PID_PROVIDER_URI = "http://uri.etsi.org/19602/ListOfTrustedEntities/PIDProvider/"
+    private const val PID_SERVICE_URI = "http://uri.etsi.org/19602/SvcType/PID/"
     private val json = Json
     private val schema by lazy { JsonSchema.fromJsonElement(EtsiLoteJsonSchema.schema) }
 
@@ -81,13 +87,51 @@ object LoteJsonParser {
         val identities = mutableListOf<ServiceIdentity>()
         val rawEntities = lote.array("TrustedEntitiesList") ?: JsonArray(emptyList())
 
+        val isPidList = loteType == PID_LIST
+        val annexDPidList = isPidList && scheme.string("StatusDeterminationApproach") == PID_APPROACH
+        // Older lists can use this LoTE type for custom services with their own provider URIs.
+        val uniqueLegacyUris = if (isPidList && !annexDPidList) rawEntities.mapNotNull { entity ->
+            preferredEntityUri(entity.jsonObject.requiredObject("TrustedEntityInformation").multiLangUris("TEInformationURI"))
+        }.groupingBy { it }.eachCount().filterValues { it == 1 }.keys else emptySet()
+        val pidProviderIds = mutableSetOf<String>()
+        val registrarIds = mutableSetOf<String>()
+        val historyPeriod = scheme.primitive("HistoricalInformationPeriod")
+        val approvalByListing = approvalByListing(loteType, scheme.string("StatusDeterminationApproach"), historyPeriod?.content)
+
         rawEntities.forEachIndexed { entityIndex, entityElement ->
             val entityObject = entityElement.jsonObject
             val info = entityObject.requiredObject("TrustedEntityInformation")
             val informationUris = info.multiLangUris("TEInformationURI")
-            val entityId = informationUris.firstOrNull { "/ListOfTrustedEntities/" in it }
-                ?: informationUris.firstOrNull()
-                ?: "$sourceId::entity-$entityIndex"
+            val entityUri = preferredEntityUri(informationUris)
+            val rawServices = entityObject.array("TrustedEntityServices") ?: JsonArray(emptyList())
+            // Bind issuance and revocation evidence to the same version of the provider entry.
+            val pidEntry = if (isPidList) {
+                val digest = sha256Hex(entityObject.sortedObjectKeys().toString().encodeToByteArray())
+                "$sourceId::pid-entry-$digest"
+            } else null
+            val legacyProviderUri = entityUri?.takeIf { uri ->
+                uri in uniqueLegacyUris && informationUris.none { it.startsWith(PID_PROVIDER_URI) } &&
+                    rawServices.none { service ->
+                        val type = service.jsonObject.requiredObject("ServiceInformation").string("ServiceTypeIdentifier")
+                        type?.startsWith(PID_SERVICE_URI) == true
+                    }
+            }
+            val entityId = if (mapLoteEntityType(loteType) == TrustedEntityType.REGISTRATION_CERTIFICATE_PROVIDER) {
+                registrarEntityId(sourceId, info.array("TETradeName").orEmpty().mapNotNull { it.jsonObject.string("value") },
+                    entityObject.sortedObjectKeys().toString()).also {
+                    require(registrarIds.add(it)) { "Duplicate registrar identifier in the source" }
+                }
+            } else if (pidEntry != null && legacyProviderUri == null) {
+                // Annex D Table D.2 puts the official registration identifier in TETradeName when available.
+                // A country information URI can be shared even when only one provider is currently listed.
+                val registration = providerRegistrationId(info.array("TETradeName").orEmpty()
+                    .mapNotNull { it.jsonObject.string("value") })
+                val id = registration?.let { "$sourceId::pid-registered-${sha256Hex(it.encodeToByteArray())}" } ?: pidEntry
+                require(pidProviderIds.add(id)) { "Duplicate PID provider identifier in the source" }
+                id
+            } else {
+                entityUri ?: "$sourceId::entity-$entityIndex"
+            }
             val legalName = info.multiLangValue("TEName") ?: entityId
             val country = info.objectOrNull("TEAddress")
                 ?.array("TEPostalAddress")
@@ -98,7 +142,7 @@ object LoteJsonParser {
             entities += TrustedEntity(
                 entityId = entityId,
                 sourceId = sourceId,
-                entityType = mapEntityType(loteType),
+                entityType = mapLoteEntityType(loteType),
                 legalName = legalName,
                 tradeName = info.multiLangValue("TETradeName"),
                 country = country,
@@ -108,7 +152,6 @@ object LoteJsonParser {
                 }
             )
 
-            val rawServices = entityObject.array("TrustedEntityServices") ?: JsonArray(emptyList())
             rawServices.forEachIndexed { serviceIndex, serviceElement ->
                 val serviceInfo = serviceElement.jsonObject.requiredObject("ServiceInformation")
                 val serviceId = "$entityId::service-$serviceIndex"
@@ -120,7 +163,7 @@ object LoteJsonParser {
                     sourceId = sourceId,
                     entityId = entityId,
                     serviceType = serviceType,
-                    status = mapStatus(rawStatus),
+                    status = loteServiceStatus(rawStatus, approvalByListing),
                     statusStart = serviceInfo.string("StatusStartingTime")?.parseInstant(),
                     metadata = buildMap {
                         serviceInfo.multiLangValue("ServiceName")?.let { put("serviceName", it) }
@@ -129,7 +172,7 @@ object LoteJsonParser {
                 )
 
                 val digitalIdentity = serviceInfo.requiredObject("ServiceDigitalIdentity")
-                identities += parseIdentities(digitalIdentity, sourceId, entityId, serviceId)
+                identities += parseIdentities(digitalIdentity, sourceId, entityId, serviceId, pidEntry)
             }
         }
 
@@ -140,7 +183,8 @@ object LoteJsonParser {
         digitalIdentity: JsonObject,
         sourceId: String,
         entityId: String,
-        serviceId: String
+        serviceId: String,
+        pidEntry: String?,
     ): List<ServiceIdentity> = buildList {
         var index = 0
         digitalIdentity.array("X509Certificates")?.forEach { value ->
@@ -152,7 +196,10 @@ object LoteJsonParser {
                 serviceId = serviceId,
                 certificateDerBase64 = normalizeCertificateDerBase64(encoded),
                 certificateSha256Hex = computeCertificateSha256(encoded),
-                metadata = value.jsonObject.string("encoding")?.let { mapOf("encoding" to it) } ?: emptyMap()
+                metadata = buildMap {
+                    value.jsonObject.string("encoding")?.let { put("encoding", it) }
+                    pidEntry?.let { put(PID_PROVIDER_ENTRY, it) }
+                }
             ))
         }
         digitalIdentity.array("X509SubjectNames")?.forEach { value ->
@@ -190,24 +237,13 @@ object LoteJsonParser {
         }
     }
 
-    private fun mapEntityType(loteType: String?): TrustedEntityType = when {
-        loteType == null -> TrustedEntityType.OTHER
-        "EUPIDProvidersList" in loteType -> TrustedEntityType.PID_PROVIDER
-        "EUWalletProvidersList" in loteType -> TrustedEntityType.WALLET_PROVIDER
-        "EUWRPACProvidersList" in loteType -> TrustedEntityType.ACCESS_CERTIFICATE_PROVIDER
-        "EUWRPRCProvidersList" in loteType -> TrustedEntityType.RELYING_PARTY_PROVIDER
-        "EUPubEAAProvidersList" in loteType -> TrustedEntityType.ATTESTATION_PROVIDER
-        else -> TrustedEntityType.OTHER
-    }
+    private fun preferredEntityUri(uris: List<String>): String? =
+        uris.firstOrNull { "/ListOfTrustedEntities/" in it } ?: uris.firstOrNull()
 
-    private fun mapStatus(raw: String?): TrustStatus = when (raw?.substringAfterLast('/')?.lowercase()) {
-        "granted", "recognized", "accredited", "supervised", "inaccord" -> TrustStatus.GRANTED
-        "deprecated" -> TrustStatus.DEPRECATED
-        "suspended" -> TrustStatus.SUSPENDED
-        "revoked" -> TrustStatus.REVOKED
-        "withdrawn", "notinaccord" -> TrustStatus.WITHDRAWN
-        "expired" -> TrustStatus.EXPIRED
-        else -> TrustStatus.UNKNOWN
+    private fun JsonElement.sortedObjectKeys(): JsonElement = when (this) {
+        is JsonObject -> JsonObject(entries.sortedBy { it.key }.associate { (key, value) -> key to value.sortedObjectKeys() })
+        is JsonArray -> JsonArray(map { it.sortedObjectKeys() })
+        else -> this
     }
 
     private fun String.parseInstant(): Instant? = runCatching { Instant.parse(this) }.getOrNull()

@@ -23,8 +23,7 @@ struct HomeView: View {
         Group {
             if !viewModel.isReady {
                 if let model = viewModel.identityScreen {
-                    NavigationView { WalletSetupView(viewModel: viewModel, model: model) }
-                        .navigationViewStyle(.stack)
+                    WalletNavigationContainer { WalletSetupView(viewModel: viewModel, model: model) }
                 } else {
                     VStack(spacing: 16) {
                         if viewModel.isLoading {
@@ -49,13 +48,19 @@ struct HomeView: View {
                         }
                     }
                     .walletSheetSizing()
+                    #if DEBUG
+                    .overlay(alignment: .topTrailing) {
+                        MockOperationControl(label: "Continue mock operation", identifier: "wallet.test.completeJourneyStep",
+                                             gate: MockOperationGate.journey)
+                    }
+                    #endif
                 } else {
                     // Keep the system's large sheet while switching between camera and
                     // keyboard input; keyboard avoidance must not race content resizing.
                     WalletScanView(onBack: returnHome, onOpen: openLink)
                 }
             }
-            .interactiveDismissDisabled(showingOnlineFlow && !viewModel.canDismissExternalFlow)
+            .interactiveDismissDisabled(showingOnlineFlow && (!viewModel.canDismissExternalFlow || viewModel.awaitingSigning))
         }
         .sheet(isPresented: Binding(get: { nearbySheet.isPresented }, set: { if !$0 { dismissNearbySheet() } }),
             onDismiss: nearbySheetDidDismiss) {
@@ -79,8 +84,8 @@ struct HomeView: View {
         .onChange(of: viewModel.isReady) { ready in if !ready { showingSettings = false; showingScanner = false } }
         .onChange(of: NearbySheetSessionState(active: proximity.active, entryReady: proximity.hasEntryContent,
             closing: proximity.closing)) { _ in synchronizeNearbySheet() }
-        .onChange(of: viewModel.externalFlow) { flow in
-            if flow != nil && showingSettings {
+        .onChange(of: viewModel.externalFlow != nil || showingOnlineFlow) { needsHome in
+            if needsHome && showingSettings {
                 dismissingSettings = true
                 showingSettings = false
             }
@@ -111,13 +116,13 @@ struct HomeView: View {
 
     private var canOpenStatusNotification: Bool {
         viewModel.statusNotificationOpened && viewModel.isReady && viewModel.auth == .unlocked &&
-            !viewModel.isLoading && viewModel.externalFlow == nil && viewModel.presentationReview == nil &&
+            !viewModel.isLoading && viewModel.externalFlow == nil && viewModel.presentationPreviewResult == nil &&
             viewModel.offerPreview == nil && !proximity.active && !nearbySheet.keepsHomeVisible
     }
 
     private var canShowStatusNotice: Bool {
         viewModel.isReady && viewModel.auth == .unlocked && !viewModel.isLoading &&
-            viewModel.selectedTab == .credentials && viewModel.presentationReview == nil &&
+            viewModel.selectedTab == .credentials && viewModel.presentationPreviewResult == nil &&
             viewModel.externalFlow == nil && viewModel.offerPreview == nil && credentialContentVisible &&
             selectedCredentialDetailsID == nil
     }
@@ -150,6 +155,7 @@ struct HomeView: View {
     private func returnHome() {
         showingScanner = false
         if viewModel.externalFlow != nil { viewModel.closeExternalFlow(); return }
+        if viewModel.awaitingSigning { viewModel.declineOffer(); return }
         viewModel.startNewReceiveFlow()
         viewModel.startNewPresentationFlow()
         viewModel.proximityPresentation.dismiss()
@@ -245,13 +251,21 @@ private struct NearbySheetSessionState: Equatable {
 
 /// Keep wallet-opening status visible after the key operation succeeds.
 private struct WalletSetupView: View {
+    @State private var importing = false
+    @State private var importSummary: String?
     @ObservedObject var viewModel: WalletViewModel
     @ObservedObject var model: WalletIdentityScreenModel
 
     var body: some View {
         if model.identity == nil {
             WalletIdentityView(biometricAvailability: viewModel.biometricSigningRecoveryAvailability,
-                biometricKind: viewModel.access.biometricKind, model: model)
+                biometricKind: viewModel.access.biometricKind, model: model,
+                importRow: WalletImportRow(summary: importSummary) { importing = true })
+                .sheet(isPresented: $importing) {
+                    NavigationView {
+                        WalletMigrationView(viewModel: viewModel, onRestored: { importSummary = $0 })
+                    }.navigationViewStyle(.stack)
+                }
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Your signing key is ready").font(.title2)

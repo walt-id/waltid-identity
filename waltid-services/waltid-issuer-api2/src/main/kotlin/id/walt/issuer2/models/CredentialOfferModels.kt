@@ -2,7 +2,7 @@ package id.walt.issuer2.models
 
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
-import id.walt.openid4vci.mdoc.MsoData
+import id.walt.mdoc.issuance.MsoData
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.CredentialOfferValueMode
 import id.walt.openid4vci.offers.IssuerStateMode
@@ -10,13 +10,15 @@ import id.walt.openid4vci.offers.TxCode
 import id.walt.sdjwt.SDMap
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
+import id.walt.errors.ClientRequestException
 import kotlinx.serialization.json.JsonContentPolymorphicSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration.Companion.minutes
+
+internal val DEFAULT_ISSUANCE_SESSION_LIFETIME = 10.minutes
 
 // The management API and offer service currently use the same data shape.
 // Keep one shared model instead of duplicating DTO and service variants until those contracts diverge.
@@ -45,7 +47,7 @@ data class CredentialOfferCreateRequest(
     val authMethod: AuthenticationMethod,
     val issuerStateMode: IssuerStateMode? = null,
     val valueMode: CredentialOfferValueMode = CredentialOfferValueMode.BY_REFERENCE,
-    val expiresInSeconds: Long = 5.minutes.inWholeSeconds,
+    val expiresInSeconds: Long? = null,
     val txCode: TxCode? = null,
     val txCodeValue: String? = null,
     val runtimeOverrides: CredentialOfferRuntimeOverrides? = null,
@@ -53,30 +55,31 @@ data class CredentialOfferCreateRequest(
     val deferred: Boolean = false,
 ) : CredentialOfferRequestBody {
     init {
-        require(!deferred || authMethod != AuthenticationMethod.AUTHORIZED || issuerStateMode != IssuerStateMode.OMIT) {
+        requireOfferInput(!deferred || authMethod != AuthenticationMethod.AUTHORIZED || issuerStateMode != IssuerStateMode.OMIT) {
             "Deferred AUTHORIZED offers require issuerStateMode INCLUDE"
         }
-        require(profileId.isNotBlank()) { "profileId must not be blank" }
-        require(expiresInSeconds == -1L || expiresInSeconds > 0) {
+        requireOfferInput(profileId.isNotBlank()) { "profileId must not be blank" }
+        requireOfferInput(authMethod != AuthenticationMethod.AUTHORIZED ||
+                expiresInSeconds == null || expiresInSeconds == -1L || expiresInSeconds > 0) {
             "expiresInSeconds must be positive, or -1 for no expiry"
         }
-        require(txCode == null || authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
+        requireOfferInput(txCode == null || authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
             "txCode is only supported for PRE_AUTHORIZED credential offers"
         }
-        require(authMethod == AuthenticationMethod.PRE_AUTHORIZED || txCodeValue == null) {
+        requireOfferInput(authMethod == AuthenticationMethod.PRE_AUTHORIZED || txCodeValue == null) {
             "txCodeValue is only supported for PRE_AUTHORIZED credential offers"
         }
-        require(authMethod == AuthenticationMethod.AUTHORIZED || issuerStateMode == null) {
+        requireOfferInput(authMethod == AuthenticationMethod.AUTHORIZED || issuerStateMode == null) {
             "issuerStateMode is only supported for AUTHORIZED credential offers"
         }
-        require(
+        requireOfferInput(
             authMethod != AuthenticationMethod.AUTHORIZED ||
                     (issuerStateMode ?: if (deferred) IssuerStateMode.INCLUDE else IssuerStateMode.OMIT) != IssuerStateMode.OMIT ||
                     runtimeOverrides == null
         ) {
             "runtimeOverrides require issuerStateMode INCLUDE for AUTHORIZED credential offers"
         }
-        sessionId?.let { require(it.isNotBlank()) { "sessionId must not be blank" } }
+        sessionId?.let { requireOfferInput(it.isNotBlank()) { "sessionId must not be blank" } }
     }
 }
 
@@ -97,7 +100,7 @@ data class CredentialOfferCredential(
     val runtimeOverrides: CredentialOfferRuntimeOverrides? = null,
 ) {
     init {
-        require(profileId.isNotBlank()) { "profileId must not be blank" }
+        requireOfferInput(profileId.isNotBlank()) { "profileId must not be blank" }
     }
 }
 
@@ -107,37 +110,38 @@ data class MultiCredentialOfferCreateRequest(
     val authMethod: AuthenticationMethod,
     val issuerStateMode: IssuerStateMode? = null,
     val valueMode: CredentialOfferValueMode = CredentialOfferValueMode.BY_REFERENCE,
-    val expiresInSeconds: Long = 5.minutes.inWholeSeconds,
+    val expiresInSeconds: Long? = null,
     val txCode: TxCode? = null,
     val txCodeValue: String? = null,
     val sessionId: String? = null,
     val deferred: Boolean = false,
 ) : CredentialOfferRequestBody {
     init {
-        require(!deferred || authMethod != AuthenticationMethod.AUTHORIZED || issuerStateMode != IssuerStateMode.OMIT) {
+        requireOfferInput(!deferred || authMethod != AuthenticationMethod.AUTHORIZED || issuerStateMode != IssuerStateMode.OMIT) {
             "Deferred AUTHORIZED offers require issuerStateMode INCLUDE"
         }
-        require(credentials.isNotEmpty()) { "credentials must not be empty" }
-        require(expiresInSeconds == -1L || expiresInSeconds > 0) {
+        requireOfferInput(credentials.isNotEmpty()) { "credentials must not be empty" }
+        requireOfferInput(authMethod != AuthenticationMethod.AUTHORIZED ||
+                expiresInSeconds == null || expiresInSeconds == -1L || expiresInSeconds > 0) {
             "expiresInSeconds must be positive, or -1 for no expiry"
         }
-        require(txCode == null || authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
+        requireOfferInput(txCode == null || authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
             "txCode is only supported for PRE_AUTHORIZED credential offers"
         }
-        require(authMethod == AuthenticationMethod.PRE_AUTHORIZED || txCodeValue == null) {
+        requireOfferInput(authMethod == AuthenticationMethod.PRE_AUTHORIZED || txCodeValue == null) {
             "txCodeValue is only supported for PRE_AUTHORIZED credential offers"
         }
-        require(authMethod == AuthenticationMethod.AUTHORIZED || issuerStateMode == null) {
+        requireOfferInput(authMethod == AuthenticationMethod.AUTHORIZED || issuerStateMode == null) {
             "issuerStateMode is only supported for AUTHORIZED credential offers"
         }
-        require(
+        requireOfferInput(
             authMethod != AuthenticationMethod.AUTHORIZED ||
                     (issuerStateMode ?: if (deferred) IssuerStateMode.INCLUDE else IssuerStateMode.OMIT) != IssuerStateMode.OMIT ||
                     credentials.none { it.runtimeOverrides != null }
         ) {
             "runtimeOverrides require issuerStateMode INCLUDE for AUTHORIZED credential offers"
         }
-        sessionId?.let { require(it.isNotBlank()) { "sessionId must not be blank" } }
+        sessionId?.let { requireOfferInput(it.isNotBlank()) { "sessionId must not be blank" } }
     }
 }
 
@@ -158,20 +162,20 @@ sealed interface CredentialOfferRequestBody
 object CredentialOfferRequestBodySerializer :
     JsonContentPolymorphicSerializer<CredentialOfferRequestBody>(CredentialOfferRequestBody::class) {
     override fun selectDeserializer(element: JsonElement): DeserializationStrategy<CredentialOfferRequestBody> {
-        val body = element as? JsonObject ?: throw SerializationException("Expected a credential offer JSON object")
+        val body = element as? JsonObject ?: throw ClientRequestException("Expected a credential offer JSON object")
         val hasProfile = "profileId" in body
         val hasCredentials = "credentials" in body
-        if (hasProfile == hasCredentials) throw SerializationException("Provide either profileId or credentials")
+        if (hasProfile == hasCredentials) throw ClientRequestException("Provide either profileId or credentials")
         if (hasProfile) {
             val profile = body["profileId"] as? JsonPrimitive
             if (profile == null || !profile.isString || profile.content.isBlank()) {
-                throw SerializationException("profileId must be a non-blank string")
+                throw ClientRequestException("profileId must be a non-blank string")
             }
             return CredentialOfferCreateRequest.serializer()
         }
-        if ("runtimeOverrides" in body) throw SerializationException("Array offers require runtimeOverrides on individual credentials")
+        if ("runtimeOverrides" in body) throw ClientRequestException("Array offers require runtimeOverrides on individual credentials")
         val credentials = body["credentials"] as? JsonArray
-        if (credentials.isNullOrEmpty()) throw SerializationException("credentials must be a non-empty array")
+        if (credentials.isNullOrEmpty()) throw ClientRequestException("credentials must be a non-empty array")
         return MultiCredentialOfferCreateRequest.serializer()
     }
 }
@@ -187,3 +191,8 @@ internal fun CredentialOfferCreateRequest.asMultiCredentialOfferRequest() = Mult
     sessionId = sessionId,
     deferred = deferred,
 )
+
+
+private inline fun requireOfferInput(valid: Boolean, message: () -> String) {
+    if (!valid) throw ClientRequestException(message())
+}

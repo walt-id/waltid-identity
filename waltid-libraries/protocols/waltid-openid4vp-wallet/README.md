@@ -74,6 +74,12 @@ The library supports multiple ways to return presentations:
 - **`form_post`** - Self-submitting HTML form
 - **`direct_post`** - Direct HTTP POST to Verifier
 
+For `fragment`, `query` and `form_post`, supply an absolute `redirect_uri` without a fragment,
+a competing `response_uri` or existing authorization response fields. The wallet preserves the
+callback, including native forms such as `org.example.wallet:/return` and any unrelated query
+fields, for both presentations and errors. The host app must still authorize the destination
+before opening the URL or submitting the form.
+
 ## Assumptions and Dependencies
 
 ### Multiplatform Support
@@ -371,3 +377,38 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 <div align="center">
 <img src="../../../assets/walt-banner.png" alt="walt.id banner" />
 </div>
+
+## Relying-party registration checks
+
+When a signed request includes `verifier_info` with `format: "registration_cert"`, the wallet checks the registrar chain, certificate validity, registered verifier identity and every requested type and attribute before matching credentials. A missing registration leaves existing behavior unchanged; requiring one is tracked in WAL-1845.
+
+Configure registrar trust separately from verifier access-certificate trust:
+
+```kotlin
+clientIdTrust.copy(
+    registrationCertificates = RegistrationCertificateTrust(
+        anchors = registrarTrustStore,
+        subjects = mapOf("registered-client" to "registered-semantic-identifier"),
+    ),
+)
+```
+
+DID and pre-registered clients require the wallet-controlled `subjects` mapping. For authenticated X.509 requests, the wallet otherwise uses `organizationIdentifier` (or `serialNumber`) from the access certificate and checks the registered name against its CN. Trust is never taken from the request itself.
+
+One registrar trust anchor can cover several relying parties. A configured request-signing Trust Registry does not select registrar authorities; registrar anchors remain separate configuration. The organization identifier and name checks do not distinguish services sharing those values. Separate service-identifier binding and automatic registrar selection from EUDI provider lists are not implemented.
+
+A configured `resolveRegistrarEvaluator` must return a fresh, accepted registration-certificate provider with service type `http://uri.etsi.org/19602/SvcType/WRPRC/Issuance`. A revocation-only service cannot authorize registration issuance. Current Annex G registrar lists establish their mandate through listing when status fields are absent. Registry denials remain authoritative even when a local registrar anchor is also configured.
+
+OpenID4VP accepts the base64url-wrapped registration JWT and the direct compact JWT. Unsigned URL and DC API requests reject supplied registrations.
+
+A registration's `credential_ids` must reference existing queries. Every query must be covered, including optional alternatives; overlapping registrations must each authorize their declared scope. Whole-credential requests cannot bypass attribute permissions.
+
+Platform origin, registrar trust, permissions and full query coverage are checked before any status lookup. Retained URL and DC API previews expire with the registration or its signing certificates; submission and retries recheck that deadline before signing and delivery. Signed status evidence has its own freshness deadline, bounded by the list expiry, TTL and transport freshness. Once that evidence expires, the wallet refreshes it before further signing or disclosure and rejects a newly revoked registration. Custom status checkers without a freshness deadline run again before disclosure. A completed direct POST retains the verifier's HTTP outcome even if the registration expires while awaiting the response. Callback and DC API responses still require current registration evidence before leaving the wallet.
+
+The default status checker supports an HTTPS IETF JWT status list signed by the registrar key. It uses the shared bounded transport and requires status zero. Applications can supply `checkStatus` for other authorized signer arrangements. Invalid registration or permissions return 400 through the API; temporary status retrieval failures return 503. Malformed registrar PEM anchors are rejected when configuration is loaded.
+
+Registration status lists normally require the registration JWT's signer. Applications can explicitly
+trust a different signer using `registrationCertificates.statusSignerCertificates`, a map from the
+exact status-list URL to a PEM signer certificate. The certificate must be current and permit signing;
+list signature, identity, freshness and clear status are still checked. This is direct signer trust,
+not automatic trust in a fetched list's `x5c`. Swift uses `registrationStatusSignerCertificates`.

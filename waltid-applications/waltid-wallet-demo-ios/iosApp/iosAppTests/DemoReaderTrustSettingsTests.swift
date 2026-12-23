@@ -98,15 +98,69 @@ final class DemoReaderTrustSettingsTests: XCTestCase {
     }
 
     @MainActor
-    func testInvalidStoredSettingsFailClosedToDefaultsWithVisibleError() async {
-        let persistence = InMemoryDemoReaderTrustSettingsPersistence()
-        persistence.encodedSettings = "{\"version\":99}"
-
+    func testFailedLoadRequiresReloadOrConfirmedResetEvenAfterDismissal() async throws {
+        let persistence = InMemoryDemoReaderTrustSettingsPersistence(settings: .init(readerPolicy: .requireTrusted))
+        let strict = try XCTUnwrap(persistence.encodedSettings)
+        persistence.encodedSettings = "{}"
         let controller = DemoReaderTrustSettingsController(persistence: persistence)
         await controller.awaitPendingOperations()
-
-        XCTAssertEqual(controller.settings, ProximityReaderTrustSettings())
         XCTAssertNotNil(controller.errorMessage)
+        controller.dismissError()
+        controller.setReaderPolicy(.allowAnonymousOrUntrusted)
+        await controller.awaitPendingOperations()
+        XCTAssertThrowsError(try controller.sessionSnapshot())
+        XCTAssertEqual(persistence.encodedSettings, "{}")
+
+        persistence.encodedSettings = strict
+        controller.reload()
+        await controller.awaitPendingOperations()
+        XCTAssertEqual(try controller.sessionSnapshot().readerPolicy, .requireTrusted)
+
+        persistence.encodedSettings = "invalid"
+        let recovery = DemoReaderTrustSettingsController(persistence: persistence)
+        await recovery.awaitPendingOperations()
+        XCTAssertThrowsError(try recovery.sessionSnapshot())
+        recovery.reset()
+        await recovery.awaitPendingOperations()
+        XCTAssertEqual(try recovery.sessionSnapshot(), ProximityReaderTrustSettings())
+        XCTAssertEqual(try ProximityReaderTrustSettingsCodec.decode(XCTUnwrap(persistence.encodedSettings)), .init())
+    }
+
+    @MainActor
+    func testCancelledLoadBlocksSharingWithoutReportingDamagedData() async {
+        final class Interrupted: DemoReaderTrustSettingsPersistence, Sendable {
+            func loadEncodedSettings() throws -> String? { throw CancellationError() }
+            func saveEncodedSettings(_ encoded: String) throws { XCTFail("Unexpected write") }
+        }
+        let controller = DemoReaderTrustSettingsController(persistence: Interrupted())
+        await controller.awaitPendingOperations()
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertTrue(controller.needsRecovery)
+        XCTAssertThrowsError(try controller.sessionSnapshot())
+    }
+
+    @MainActor
+    func testStaleImportCannotRestoreAnAuthorityRemovedByAnotherController() async throws {
+        let persistence = InMemoryDemoReaderTrustSettingsPersistence()
+        let first = DemoReaderTrustSettingsController(persistence: persistence)
+        await first.awaitPendingOperations()
+        await first.prepareImport(sourceName: "first.der", data: ProximityCRLFixtures.issuerWithoutCdp)
+        first.confirmImport()
+        await first.awaitPendingOperations()
+        let id = try XCTUnwrap(first.settings.trustAnchors.first?.id)
+        let second = DemoReaderTrustSettingsController(persistence: persistence)
+        await second.awaitPendingOperations()
+        await first.prepareImport(sourceName: "second.der", data: try XCTUnwrap(Data(base64Encoded: Self.testReaderCaDerBase64)))
+        XCTAssertNotNil(first.pendingImport)
+        second.removeReaderAuthority(id: id)
+        await second.awaitPendingOperations()
+        first.confirmImport()
+        await first.awaitPendingOperations()
+        XCTAssertThrowsError(try first.sessionSnapshot())
+        XCTAssertNil(first.pendingImport)
+        first.reload()
+        await first.awaitPendingOperations()
+        XCTAssertTrue(try first.sessionSnapshot().trustAnchors.isEmpty)
     }
 
     @MainActor

@@ -165,7 +165,7 @@ internal class WalletApi2Client(
     suspend fun resolveOffer(walletId: String, offerUrl: String): ResolveBatchOfferResponseDto =
         request {
             post(walletPath(walletId, "credentials/receive/resolve-offer/batch")) {
-                jsonBody(OfferUrlRequest(offerUrl))
+                jsonBody(OfferUrlRequest(offerUrl, includeAuthorizationServerIssuer = true))
             }
         }.body()
 

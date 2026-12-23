@@ -1,5 +1,8 @@
 package id.walt.issuer2.application
 
+import id.walt.commons.auth.ExternalIdTokenValidator
+import id.walt.issuer2.config.AuthenticationServiceConfig
+import id.walt.issuer2.repository.openid4vci.AuthorizationErrorLoginStore
 import id.walt.openid4vci.proofs.attestation.KeyAttestationKeyReferenceResolver
 import id.walt.commons.config.ConfigManager
 import id.walt.issuer2.application.openid4vci.OpenId4VciModule
@@ -15,6 +18,7 @@ import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.repository.configuredCredentialStatusStorage
 import id.walt.issuer2.repository.ConfiguredCredentialStatusConsumptionRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
+import id.walt.issuer2.repository.openid4vci.ConfiguredProofReplayRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPARRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
@@ -42,10 +46,19 @@ class Issuer2Module @JvmOverloads constructor(
     metadataSigningKeyResolver: MetadataSigningKeyReferenceResolver? = null,
     metadataSigningCertificateResolver: MetadataSigningCertificateReferenceResolver? = null,
     credentialStatusConsumptionRepository: CredentialStatusConsumptionRepository? = null,
+    authentication: AuthenticationServiceConfig? = null,
 ) : AutoCloseable {
     private val typeMetadata = IssuerTypeMetadataCatalogue(serviceConfig, metadataConfig)
+    private val errorLoginValidator = authentication?.let { ExternalIdTokenValidator.create(it.idTokenTrust, it.clientId) }
+    private val errorLogins = if (
+        errorLoginValidator != null &&
+        serviceConfig.registeredParErrorCallbacks.isNotEmpty() && authentication != null &&
+        authentication.clientSecret.isNotBlank() && authentication.clientId.isNotBlank() &&
+        authentication.authorizeUrl.isNotBlank() && authentication.accessTokenUrl.isNotBlank()
+    ) AuthorizationErrorLoginStore() else null
     private val ownedStatusStorage = lazy(::configuredCredentialStatusStorage)
-    private val authorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
+    private val proofReplayRepository = lazy { ConfiguredProofReplayRepository(serviceConfig.openId4VciBaseUrl()) }
+    private val authorizationCodeRepository = ConfiguredAuthorizationCodeRepository(serviceConfig.openId4VciBaseUrl())
     private val refreshTokenRepository = ConfiguredRefreshTokenRepository()
     internal val statusConsumption: CredentialStatusConsumptionRepository
     val credentialOfferService: CredentialOfferService
@@ -57,7 +70,6 @@ class Issuer2Module @JvmOverloads constructor(
             statusConsumption = credentialStatusConsumptionRepository
                 ?: ConfiguredCredentialStatusConsumptionRepository(ownedStatusStorage.value)
             val parRepository = ConfiguredPARRepository()
-            val notificationService = IssuanceNotificationService()
 
             val openId4VciModule = OpenId4VciModule.create(
                 config = serviceConfig,
@@ -65,6 +77,7 @@ class Issuer2Module @JvmOverloads constructor(
                 preAuthorizedCodeRepository = preAuthorizedCodeRepository,
                 parRepository = parRepository,
                 refreshTokenRepository = refreshTokenRepository,
+                proofReplayRepository = proofReplayRepository.value,
                 keyAttestationKeyResolver = keyAttestationKeyResolver,
                 metadataResolver = typeMetadata,
             )
@@ -79,6 +92,7 @@ class Issuer2Module @JvmOverloads constructor(
                 repository = issuanceSessionRepository,
             )
 
+            val notificationService = IssuanceNotificationService(issuanceSessionService::getSessionOrNull)
             val metadataService = MetadataService(
                 pkceServiceConfig = openId4VciModule.pkceServiceConfig,
                 serviceConfig = serviceConfig,
@@ -104,6 +118,7 @@ class Issuer2Module @JvmOverloads constructor(
 
             val protocolService = OpenId4VciProtocolService(
                 oauth2Provider = openId4VciModule.oauth2Provider,
+                parRepository = parRepository,
                 sessionService = issuanceSessionService,
                 profileService = credentialProfileService,
                 metadataService = metadataService,
@@ -115,9 +130,12 @@ class Issuer2Module @JvmOverloads constructor(
                 attestationChallengeService = openId4VciModule.attestationChallengeService,
                 deferredConfig = serviceConfig.deferredIssuance,
                 credentialStatusConsumption = statusConsumption,
+                errorLogins = errorLogins,
+                errorLoginValidator = errorLoginValidator,
             )
 
             managementController = Issuer2ManagementController(
+                metadataService = metadataService,
                 profileService = credentialProfileService,
                 sessionService = issuanceSessionService,
                 offerService = credentialOfferService,
@@ -139,7 +157,19 @@ class Issuer2Module @JvmOverloads constructor(
         try {
             typeMetadata.close()
         } finally {
-            if (ownedStatusStorage.isInitialized()) ownedStatusStorage.value.close()
+            try {
+                if (ownedStatusStorage.isInitialized()) ownedStatusStorage.value.close()
+            } finally {
+                try {
+                    authorizationCodeRepository.close()
+                } finally {
+                    try {
+                        if (proofReplayRepository.isInitialized()) proofReplayRepository.value.close()
+                    } finally {
+                        errorLogins?.close()
+                    }
+                }
+            }
         }
     }
 
@@ -154,6 +184,7 @@ class Issuer2Module @JvmOverloads constructor(
                 serviceConfig = ConfigManager.getConfig(),
                 metadataConfig = ConfigManager.getConfig(),
                 profilesConfig = ConfigManager.getConfig(),
+                authentication = ConfigManager.loadedConfigurations.values.filterIsInstance<AuthenticationServiceConfig>().singleOrNull(),
                 credentialProofKeyAcceptance = credentialProofKeyAcceptance,
                 metadataSigningKeyResolver = metadataSigningKeyResolver,
                 metadataSigningCertificateResolver = metadataSigningCertificateResolver,

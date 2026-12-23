@@ -8,18 +8,25 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Representation of a Digital Credential
+ * Common parsed view of credentials. Keep signed bytes and disclosed claims private.
+ * A populated issuer, subject or signature field alone cannot authenticate the credential.
  */
 @Serializable
 sealed class DigitalCredential : Crypto2DigitalCredential {
+    /** Format label used for routing, such as `dc+sd-jwt` or `mso_mdoc`. Check the receiving protocol’s supported formats. */
     abstract val format: String
 
+    /** Parsed JSON view. It can include disclosed values or a projection of binary data. */
     abstract val credentialData: JsonObject
+    /** Available signature details. For mdoc, issuer authentication remains embedded in the document. */
     abstract val signature: CredentialSignature?
+    /** Original signed representation when available. Selective disclosures can be stored separately. */
     abstract val signed: String?
 
+    /** Claimed or derived issuer identifier, if known. Updating it leaves the signed bytes unchanged. */
     abstract var issuer: String?
 
+    /** Claimed subject identifier, if available. The presenter may be a different party. */
     abstract var subject: String?
 
     /**
@@ -35,11 +42,13 @@ sealed class DigitalCredential : Crypto2DigitalCredential {
      */
     open suspend fun getHolderKey(): Key? = null
 
+    /** Resolves a supported holder binding. Missing bindings can return null and invalid key material can throw. */
     abstract override suspend fun getHolderCrypto2Key(): Crypto2Key?
 
     // TODO: Signer key should globally move into signature, as such "open" key word to be removed in the future
     //open suspend fun getSignerKey(): Key? = signature?.signerKey
 
+    /** Checks only supported signature forms. Use [verifyCrypto2] to restrict accepted algorithms. */
     @Deprecated("Use verifyCrypto2(publicKey, allowedAlgorithms)")
     abstract suspend fun verify(publicKey: Key): Result<JsonElement>
 

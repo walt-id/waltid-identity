@@ -20,15 +20,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import id.walt.wallet2.mobile.ProximityActionType
-import id.walt.wallet2.mobile.ProximityElementReference
-import id.walt.wallet2.mobile.ProximityEngagementMethod
-import id.walt.wallet2.mobile.ProximityRemediationAction
-import id.walt.wallet2.mobile.ProximityReview
-import id.walt.wallet2.mobile.ProximityReviewReason
-import id.walt.wallet2.mobile.ProximityState
-import id.walt.wallet2.mobile.legalActions
+import id.walt.wallet2.mobile.proximity.ProximityActionType
+import id.walt.wallet2.mobile.proximity.ProximityElementReference
+import id.walt.wallet2.mobile.proximity.ProximityEngagementMethod
+import id.walt.wallet2.mobile.proximity.ProximityRemediationAction
+import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.wallet2.mobile.proximity.ProximityReviewReason
+import id.walt.wallet2.mobile.proximity.ProximityState
+import id.walt.wallet2.mobile.proximity.legalActions
 import id.walt.walletdemo.compose.logic.toCardDisplayData
+import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.WalletDemoProximityApprovalMode
 import id.walt.walletdemo.compose.logic.WalletDemoProximityHostActionExecutor
@@ -47,13 +48,14 @@ import id.walt.walletdemo.compose.ui.components.WalletSymbol
 import id.walt.walletdemo.compose.ui.components.rememberSuccessDismissal
 import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import id.walt.walletdemo.compose.ui.components.LocalCredentialStatusUi
 import id.walt.walletdemo.compose.ui.components.ReviewCredentialStatus
 
 @Composable
 internal fun WalletDemoProximityScreen(
     state: WalletDemoProximityUiState,
-    credentialDetailsById: Map<String, CredentialDetails>,
+    credentialDetailsById: Map<String, CredentialDetails>?,
     hostActions: WalletDemoProximityHostActionExecutor,
     hostActionForDisplay: (ProximityRemediationAction) ->
         ProximityRemediationAction = { it },
@@ -72,6 +74,7 @@ internal fun WalletDemoProximityScreen(
     onApprovalModeChange: (WalletDemoProximityApprovalMode) -> Unit = {},
     onReviewRecentRequest: () -> Unit = {},
     onConnectionOptions: (() -> Unit)? = null,
+    credentialSummaries: List<WalletDemoCredential> = emptyList(),
     headerOwnsClose: Boolean = false,
     fillViewport: Boolean = !LocalWalletSheet.current,
 ) {
@@ -94,6 +97,7 @@ internal fun WalletDemoProximityScreen(
             .then(if (fillViewport) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
             .then(rememberSuccessDismissal(key = sessionState ?: "nearby-preparing",
                 enabled = sessionState is ProximityState.Completed && !sessionState.declined && sessionState.receipt != null
+                    && state.sentResponses <= 1 && !state.deliveryUncertain
                     && !state.closing && state.actionError == null && state.hostActionInProgress == null,
                 onDone = onDismiss))
             .testTag(WalletUiTestTags.ProximityScreen)
@@ -106,7 +110,10 @@ internal fun WalletDemoProximityScreen(
             WalletDemoProximityReview(
                 state = state,
                 review = review,
-                credentialDetailsById = credentialDetailsById,
+                credentialDetailsById = credentialDetailsById.orEmpty(),
+                credentialSummaries = credentialSummaries,
+                selectedDetailsUnavailable = credentialDetailsById != null &&
+                    state.selections.any { it.credentialId !in credentialDetailsById },
                 onSelectCredential = onSelectCredential,
                 onToggleElement = onToggleElement,
                 onContinueAfterResponseChange = onContinueAfterResponseChange,
@@ -121,7 +128,7 @@ internal fun WalletDemoProximityScreen(
             Box(Modifier.weight(1f, fill = fillViewport)
                 .then(if (showsFooter) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
                 .padding(horizontal = 20.dp, vertical = 8.dp)) {
-                ProximityEngagementContent(state, credentialDetailsById, onShowEngagement, onApprovalModeChange, onConnectionOptions,
+                ProximityEngagementContent(state, credentialDetailsById.orEmpty(), onShowEngagement, onApprovalModeChange, onConnectionOptions,
                     fillViewport = fillViewport)
             }
             if (showsFooter) {
@@ -130,7 +137,7 @@ internal fun WalletDemoProximityScreen(
             }
         } else {
             ReviewScaffold(
-                feedback = state.actionError?.takeUnless { it == (sessionState as? ProximityState.Failed)?.error }
+                feedback = state.actionError?.takeUnless { state.deliveryUncertain || it == (sessionState as? ProximityState.Failed)?.error }
                     ?.let { error -> { ProximityErrorCard(error) } },
                 actions = {
                     when {
@@ -141,6 +148,11 @@ internal fun WalletDemoProximityScreen(
                     }
                 },
             ) {
+                if (state.deliveryUncertain) {
+                    ProximityTerminalContent(stringResource(Res.string.proximity_delivery_uncertain_title), stringResource(Res.string.proximity_delivery_uncertain))
+                    EarlierResponses(state)
+                    return@ReviewScaffold
+                }
                 onConnectionOptions?.let { options ->
                     id.walt.walletdemo.compose.ui.components.WalletSection {
                         id.walt.walletdemo.compose.ui.components.WalletNavigationRow("Connection options", options, Modifier.testTag("proximity-connection-options"))
@@ -149,7 +161,7 @@ internal fun WalletDemoProximityScreen(
                 state.preparedSharing?.takeIf { sessionState is ProximityState.CheckingPrerequisites ||
                     sessionState is ProximityState.Preparing || sessionState is ProximityState.EngagementReady ||
                     sessionState is ProximityState.Connecting || sessionState is ProximityState.AwaitingRequest }?.let {
-                    ProximityPreparedSharingSummary(it, credentialDetailsById)
+                    ProximityPreparedSharingSummary(it, credentialDetailsById.orEmpty())
                 }
                 when (sessionState) {
                     null -> ProximityProgressContent(stringResource(Res.string.proximity_checking_device))
@@ -176,23 +188,13 @@ internal fun WalletDemoProximityScreen(
                         ProximityProgressContent(stringResource(Res.string.proximity_awaiting_next_request))
                     is ProximityState.Terminating ->
                         ProximityProgressContent(stringResource(Res.string.proximity_terminating))
-                    is ProximityState.Completed -> {
-                        ProximityTerminalContent(
-                        title = if (sessionState.declined) {
-                            stringResource(Res.string.proximity_declined_title)
-                        } else {
-                            stringResource(Res.string.proximity_presentation_complete)
-                        },
-                        message = if (sessionState.declined) {
-                            stringResource(Res.string.proximity_declined_message)
-                        } else {
-                            stringResource(Res.string.proximity_presentation_complete_message)
-                        },
-                            details = {
-                                sessionState.receipt?.let { ProximitySharingReceiptContent(it.review, it.submission, it.approvalTiming, it.completedAt, credentialDetailsById) }
-
-                            },
-                        )
+                    is ProximityState.Completed -> ProximityTerminalContent(
+                        title = stringResource(if (sessionState.declined) Res.string.proximity_declined_title else Res.string.proximity_presentation_complete),
+                        message = stringResource(if (sessionState.declined) Res.string.proximity_declined_message else Res.string.proximity_presentation_complete_message),
+                    ) {
+                        sessionState.receipt?.let {
+                            ProximitySharingReceiptContent(it.review, it.submission, it.approvalTiming, it.completedAt, credentialDetailsById.orEmpty())
+                        }
                     }
                     is ProximityState.NoData -> ProximityTerminalContent(
                         title = stringResource(Res.string.proximity_unsatisfied_title),
@@ -205,6 +207,7 @@ internal fun WalletDemoProximityScreen(
                     )
                     is ProximityState.Failed -> ProximityFailedContent(sessionState.error)
                 }
+                EarlierResponses(state)
                 state.connectedRoute?.let { ProximityConnectionDetails(it) }
             }
         }
@@ -217,6 +220,8 @@ private fun WalletDemoProximityReview(
     state: WalletDemoProximityUiState,
     review: ProximityReview,
     credentialDetailsById: Map<String, CredentialDetails>,
+    credentialSummaries: List<WalletDemoCredential>,
+    selectedDetailsUnavailable: Boolean,
     onSelectCredential: (Int, String) -> Unit,
     onToggleElement: (Int, ProximityElementReference) -> Unit,
     onContinueAfterResponseChange: (Boolean) -> Unit,
@@ -231,7 +236,8 @@ private fun WalletDemoProximityReview(
     val expired = (state.sessionState as? ProximityState.PreparationRequired)?.plan?.isExpired == true
     val submitLabel = if (state.preparingApproval) stringResource(Res.string.proximity_approve_and_prepare) else null
     val submission = rememberSharingSubmission(
-        enabled = state.pendingReviewId == null && !expired, selectionComplete = state.canApprove,
+        enabled = state.pendingReviewId == null && !expired,
+        selectionComplete = state.canApprove && state.selections.all { it.credentialId in credentialDetailsById },
         reviewKey = listOf(review, state.selections, state.continueAfterResponse, state.preparingApproval),
         onSubmit = onApprove, presentation = ReviewActionPresentation.Proximity, submitLabelOverride = submitLabel,
         credentialStatuses = state.selections.distinctBy { it.credentialId }.map { selected ->
@@ -265,7 +271,12 @@ private fun WalletDemoProximityReview(
             )
         },
     ) {
+        EarlierResponses(state)
         ReviewChangedNotice(submission)
+        if (selectedDetailsUnavailable) {
+            Text(stringResource(Res.string.credential_details_unavailable), color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
         val reason = when (val current = state.sessionState) {
             is ProximityState.ReviewRequired -> current.reason
             is ProximityState.PreparationRequired -> current.reason
@@ -282,6 +293,7 @@ private fun WalletDemoProximityReview(
         ProximityReviewContent(
             review = review,
             selections = state.selections,
+            credentialSummaries = credentialSummaries,
             credentialDetailsById = credentialDetailsById,
             continueAfterResponse = state.continueAfterResponse,
             onSelectCredential = onSelectCredential,
@@ -303,4 +315,11 @@ private fun WalletDemoProximityReview(
 private fun ProximityCancelAction(onCancel: () -> Unit) {
     WalletActions(secondary = WalletAction(stringResource(Res.string.proximity_cancel), onCancel,
         testTag = WalletUiTestTags.ProximityCancel))
+}
+
+@Composable
+private fun EarlierResponses(state: WalletDemoProximityUiState) {
+    val finalReceipt = (state.sessionState as? ProximityState.Completed)?.receipt
+    val earlier = state.sentResponses - if (finalReceipt != null && !state.deliveryUncertain) 1 else 0
+    if (earlier > 0) Text(pluralStringResource(Res.plurals.proximity_previous_sends, earlier, earlier))
 }

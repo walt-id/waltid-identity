@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.components.WalletScreenHeader
 import id.walt.walletdemo.compose.ui.components.WalletReviewNavigationHost
+import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.share_close
+import org.jetbrains.compose.resources.stringResource
 
 /** Shared request page for scanned links, external links and pending issuance recovery. */
 @Composable
@@ -24,13 +27,18 @@ internal fun WalletFlowScreen(
         requestKey = "${state.selectedTab}:${state.receiveNavigationResetKey}:${state.presentationNavigationResetKey}",
         offer = state.offerPreview,
         savedCredentials = state.receivedCredentials(),
+        credentialRevision = (state.session as? WalletSessionState.Ready)?.credentialRevision ?: 0,
+        loadCredential = controller::credentialDetails,
         enabled = !state.isBusy,
         onClose = onClose.takeIf { state.canDismissExternalFlow },
         header = {
             WalletScreenHeader(if (state.selectedTab == WalletDemoTab.Receive) "Receive credentials" else "Share credentials",
                 titleTag = "wallet.external.title") {
                 WalletHeaderButton(onClick = onClose, enabled = state.canDismissExternalFlow,
-                    modifier = Modifier.testTag("wallet.external.close")) { Icon(Icons.Default.Close, "Close request") }
+                    modifier = Modifier.testTag("wallet.external.close")) {
+                    val replying = state.presentationPreview != null || state.presentationError != null
+                    Icon(Icons.Default.Close, if (replying) stringResource(Res.string.share_close) else "Close request")
+                }
             }
         },
     ) {

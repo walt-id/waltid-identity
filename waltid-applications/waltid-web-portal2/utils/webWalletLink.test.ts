@@ -8,10 +8,11 @@ const presentation =
   "openid4vp://?request_uri=https%3A%2F%2Fverifier.example%2Frequest";
 
 test("hands the raw credential offer to the wallet root", () => {
-  const href = webWalletHref("http://localhost:7106/", offer);
+  const href = webWalletHref("http://localhost:7106/", offer, 3);
   const url = new URL(href);
   assert.equal(`${url.origin}${url.pathname}`, "http://localhost:7106/");
   assert.equal(url.searchParams.get("link"), offer);
+  assert.equal(url.searchParams.get("copies"), "3");
   assert.equal(url.pathname.includes("api/siop"), false);
 });
 

@@ -7,12 +7,14 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeS
 import id.walt.crypto.keys.Key
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifier
 import id.walt.openid4vci.clientauth.attestation.verifier.KeyBasedClientAttestationVerifier
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
 
 class ClientAttestationConfig(
     private val attestationVerifier: ClientAttestationVerifier,
+    private val proofReplayRepository: ProofReplayRepository,
     private val acceptedAttestationSigningAlgorithms: Set<String> =
         ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
     private val acceptedPopSigningAlgorithms: Set<String> =
@@ -28,6 +30,7 @@ class ClientAttestationConfig(
             header: JsonObject,
             payload: JsonObject,
         ) -> List<Key>,
+        proofReplayRepository: ProofReplayRepository,
         acceptedAttestationSigningAlgorithms: Set<String> =
             ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
         acceptedPopSigningAlgorithms: Set<String> =
@@ -37,6 +40,7 @@ class ClientAttestationConfig(
         popMaxAgeSeconds: Long = 300,
     ) : this(
         attestationVerifier = KeyBasedClientAttestationVerifier(trustedAttesterKeys),
+        proofReplayRepository = proofReplayRepository,
         acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
         acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
         clock = clock,
@@ -49,6 +53,7 @@ class ClientAttestationConfig(
     ): AttestationBasedClientAuthenticationMethod =
         AttestationBasedClientAuthenticationMethod(
             attestationVerifier = attestationVerifier,
+            proofReplayRepository = proofReplayRepository,
             acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
             acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
             clock = clock,

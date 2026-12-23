@@ -91,14 +91,13 @@ env:
   # wallet-core-framework.yml and mobile-sdk-docs.yml set this same pin. Reusable
   # workflows do not inherit it, and framework reuse compares `xcodebuild -version`.
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-  IOS_SIMULATOR_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.0
   JOB_NAME_PREFIX: ${{ inputs.job_name_prefix != '' && format('{0} / ', inputs.job_name_prefix) || '' }}
 
 jobs:
   ios-simulator-tests:
     if: ${{ inputs.run-ios-simulator || inputs.run-visual-compose }}
     runs-on: xcode-27
-    timeout-minutes: 115
+    timeout-minutes: 155
     permissions:
       contents: read
       checks: write
@@ -109,6 +108,14 @@ jobs:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           ref: ${{ github.head_ref || github.ref_name }}
           identity-sha: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - &ios_simulator
+        name: Set the pinned iOS simulator destination
+        run: |
+          version=$(<waltid-identity/.github/ci/ios-simulator-version)
+          [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Invalid iOS simulator version"; exit 1; }
+          echo "IOS_SIMULATOR_DESTINATION=platform=iOS Simulator,name=iPhone 17,OS=$version" >> "$GITHUB_ENV"
+          echo "IOS_SIMULATOR_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}" >> "$GITHUB_ENV"
 
       - name: Configure gradle
         uses: ./waltid-identity/.github/actions/gradle-setup-action
@@ -124,7 +131,7 @@ jobs:
 
       - name: Compile iOS targets and run Kotlin iOS simulator tests
         if: ${{ inputs.run-ios-simulator }}
-        timeout-minutes: 75
+        timeout-minutes: 90
         uses: ./waltid-identity/.github/actions/gradle-ios
         with:
           waltid-directory: 'waltid-identity'
@@ -138,7 +145,7 @@ jobs:
 
       - name: Run Keychain contracts and wallet recovery workflows
         id: wallet_recovery
-        if: ${{ !cancelled() && inputs.run-ios-simulator }}
+        if: ${{ !cancelled() && inputs.run-ios-simulator && env.IOS_SIMULATOR_DESTINATION != '' }}
         timeout-minutes: 35
         run: |
           exec python3 waltid-identity/.github/scripts/mobile-ci/run-ios-phase.py \
@@ -199,6 +206,7 @@ jobs:
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
+      - *ios_simulator
       - name: Restore the shared release framework
         uses: actions/download-artifact@v8
         with:
@@ -304,6 +312,7 @@ jobs:
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
+      - *ios_simulator
 
       - name: Restore the shared release framework
         if: ${{ matrix.consumer != 'compose' }}
@@ -353,6 +362,27 @@ jobs:
           run-compose-identity-document-provider-checks: 'false'
           collect-test-reports: 'false'
           test-result-artifact-name: wallet-core-${{ matrix.consumer }}-test-results
+
+      - name: Report XCTest startup retry
+        if: always()
+        id: startup-retry
+        shell: bash
+        run: |
+          if [[ -d "$RUNNER_TEMP/ios-startup/${{ matrix.consumer }}/First.xcresult" ]]; then
+            echo "retried=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::XCTest stalled loading Accessibility before UI tests started. See both attempts in the startup retry artifact."
+          fi
+
+      - name: Retain both XCTest attempts
+        if: always() && steps.startup-retry.outputs.retried == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wallet-core-${{ matrix.consumer }}-startup-retry-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-startup/${{ matrix.consumer }}/First.xcresult
+            waltid-identity/waltid-applications/waltid-wallet-demo-*/iosApp/TestResults.xcresult
+          if-no-files-found: error
+          retention-days: 7
 
       # Reporting survives the consumer deadline and finishes before visual comparison.
       - name: Collect and publish WalletCore consumer test reports
@@ -454,6 +484,7 @@ jobs:
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
+      - *ios_simulator
 
       - name: Restore the shared release framework
         uses: actions/download-artifact@v8
@@ -561,7 +592,7 @@ jobs:
             fi
             python3 waltid-identity/.github/scripts/mobile-ci/verify_test_results.py \
               --require-suite "${targets[@]}" \
-              --require-class BatchIssuanceE2ETests \
+              --require-class BatchIssuanceE2ETests WalletProviderJourneyTests \
               --reports "waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/xcresult/$report"
           done
 
@@ -585,7 +616,8 @@ jobs:
           name: enterprise-ios-mobile-test-results
           path: |
             waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/**
-            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**
+            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*.xcresult/**
+            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*-fixture.log
           retention-days: 7
 
       - name: Retain Enterprise iOS phase logs

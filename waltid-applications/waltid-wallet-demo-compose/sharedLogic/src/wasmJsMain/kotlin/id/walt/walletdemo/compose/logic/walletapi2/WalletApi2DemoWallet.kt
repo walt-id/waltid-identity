@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.logic.walletapi2
 
+import id.walt.walletdemo.compose.logic.IssuanceReviewState
 import id.walt.walletdemo.compose.logic.WalletDemoCredentialStatuses
 import id.walt.walletdemo.compose.logic.WalletDemoStatusRefreshSummary
 import id.walt.walletdemo.compose.logic.WalletDemoStatusReviewChanged
@@ -100,7 +101,13 @@ internal class WalletApi2DemoWallet(
         statuses.refresh(ids, force)
     }
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> = useWallet {
+    override suspend fun credential(id: String): WalletDemoCredential? = useWallet {
+        client.listCredentialMetadata(walletId).firstOrNull { it.id == id }?.let { metadata ->
+            client.getCredential(walletId, id).toDemoCredential(metadata)
+        }
+    }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> = useWallet {
         client.listCredentialMetadata(walletId).map { metadata ->
             runCatching { client.getCredential(walletId, metadata.id).toDemoCredential(metadata) }
                 .getOrDefault(metadata.toDemoCredential())
@@ -122,6 +129,8 @@ internal class WalletApi2DemoWallet(
             grant = resolved.toDemoGrant(),
             preview = issuancePreview(resolved, batchOffer.batchSize),
             credentialIssuer = resolved.credentialIssuer,
+            authorizationServerIssuer = null,
+            authorizationResponseIssParameterSupported = false,
             credentialEndpoint = resolved.credentialEndpoint,
             nonceEndpoint = resolved.nonceEndpoint,
             tokenEndpoint = resolved.tokenEndpoint,
@@ -135,25 +144,35 @@ internal class WalletApi2DemoWallet(
         )
     }
 
+    override suspend fun issuanceReviewState(sessionId: String): IssuanceReviewState = useWallet {
+        val session = issuanceSessions[sessionId] ?: return@useWallet IssuanceReviewState.Unavailable
+        if (session.credentials == null) IssuanceReviewState.Editable else IssuanceReviewState.Accepted
+    }
+
     override suspend fun beginAuthorizationIssuance(
         sessionId: String,
+        redirectUri: String,
         credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceAuthorization = withIssuance(sessionId) { session ->
         val selections = prepareSelections(sessionId, credentials)
         val configurationIds = selections.map { it.credentialConfigurationId }
-        val result = client.authorizationUrl(walletId, session.offerUrl, session.redirectUri, configurationIds)
+        val registeredRedirectUri = redirectUri.ifBlank { session.redirectUri }
+        val result = client.authorizationUrl(walletId, session.offerUrl, registeredRedirectUri, configurationIds)
         check(result.credentialConfigurationIds.toSet() == configurationIds.toSet()) { "Authorization changed the selected configurations" }
         checkIssuanceActive(sessionId)
         val updated = session.copy(
+            redirectUri = registeredRedirectUri,
             codeVerifier = result.codeVerifier,
             authorizationState = result.state,
+            authorizationServerIssuer = result.authorizationServerIssuer,
+            authorizationResponseIssParameterSupported = result.authorizationResponseIssParameterSupported,
             credentials = selections,
             credentialIssuer = result.credentialIssuerBaseUrl,
             nonceEndpoint = result.nonceEndpoint,
         )
         issuanceSessions[sessionId] = updated
         WalletApi2BrowserSessionStore.savePendingIssuance(updated.toPersisted(walletId))
-        WalletDemoIssuanceAuthorization(url = result.authorizationUrl)
+        WalletDemoIssuanceAuthorization(id = sessionId, url = result.authorizationUrl)
     }
 
     override suspend fun continuePreAuthorizedIssuance(
@@ -175,19 +194,21 @@ internal class WalletApi2DemoWallet(
         result.toOutcome()
     }
 
-    override suspend fun continueAuthorizationIssuance(
-        sessionId: String,
+    override suspend fun completeAuthorization(
+        authorizationId: String,
         callbackUri: String,
-    ): WalletDemoIssuanceOutcome = withIssuance(sessionId) { session ->
+    ): WalletDemoIssuanceOutcome = withIssuance(authorizationId) { session ->
         val parsed = parseWalletApi2AuthorizationCallback(
             callbackUri = callbackUri,
             expectedState = session.authorizationState,
+            expectedIssuer = session.authorizationServerIssuer,
+            requireIssuer = session.authorizationResponseIssParameterSupported,
             expectedRedirectUri = session.redirectUri,
         )
         val code = when (parsed) {
             WalletApi2AuthorizationCallback.Denied -> {
-                issuanceSessions.remove(sessionId)
-                WalletApi2BrowserSessionStore.clearPendingIssuance(sessionId)
+                issuanceSessions.remove(authorizationId)
+                WalletApi2BrowserSessionStore.clearPendingIssuance(authorizationId)
                 return@withIssuance WalletDemoIssuanceOutcome.Cancelled
             }
             is WalletApi2AuthorizationCallback.Invalid -> {
@@ -211,7 +232,7 @@ internal class WalletApi2DemoWallet(
                 keyId = keyId,
             ),
         )
-        finishIssuance(sessionId)
+        finishIssuance(authorizationId)
         result.toOutcome()
     }
 
@@ -229,25 +250,6 @@ internal class WalletApi2DemoWallet(
         } finally {
             processingIssuanceSessions.remove(sessionId)
         }
-    }
-
-    override suspend fun rejectIssuedCredential(
-        notificationId: String,
-        accessToken: String,
-        credentialIssuerBaseUrl: String?,
-        notificationEndpoint: String?,
-        eventDescription: String?,
-    ) {
-        client.rejectIssuedCredential(
-            walletId,
-            RejectIssuedCredentialRequestDto(
-                notificationId = notificationId,
-                accessToken = accessToken,
-                credentialIssuerBaseUrl = credentialIssuerBaseUrl,
-                notificationEndpoint = notificationEndpoint,
-                eventDescription = eventDescription,
-            ),
-        )
     }
 
     private suspend fun checkIssuanceActive(sessionId: String) {
@@ -482,15 +484,10 @@ internal class WalletApi2DemoWallet(
         }
     }
 
-    override fun pendingAuthorizationIssuance(): WalletDemoIssuanceSession? {
+    override fun pendingAuthorizationId(): String? {
         if (resetStage != null) return null
         val persisted = WalletApi2BrowserSessionStore.loadPendingIssuance()?.takeIf { it.matchesWallet(walletId) } ?: return null
-        val session = issuanceSessions.getOrPut(persisted.id) { persisted.toApi2Session() }
-        return WalletDemoIssuanceSession(
-            id = session.id,
-            grant = WalletDemoIssuanceGrant.AuthorizationCode,
-            preview = emptyOfferPreview(session.credentialIssuer),
-        )
+        return issuanceSessions.getOrPut(persisted.id) { persisted.toApi2Session() }.id
     }
 
     private suspend fun ensureIdentity(): WalletIdentity {
@@ -593,6 +590,8 @@ private data class Api2IssuanceSession(
     val did: String?,
     val grant: id.walt.walletdemo.compose.logic.WalletDemoIssuanceGrant,
     val preview: id.walt.walletdemo.compose.logic.WalletDemoOfferPreview,
+    val authorizationServerIssuer: String?,
+    val authorizationResponseIssParameterSupported: Boolean,
     val credentialIssuer: String,
     val credentialEndpoint: String,
     val nonceEndpoint: String?,
@@ -617,6 +616,8 @@ private fun Api2IssuanceSession.toPersisted(walletId: String) = PersistedAuthori
     redirectUri = redirectUri,
     did = did,
     credentialIssuer = credentialIssuer,
+    authorizationServerIssuer = authorizationServerIssuer,
+    authorizationResponseIssParameterSupported = authorizationResponseIssParameterSupported,
     credentialEndpoint = credentialEndpoint,
     nonceEndpoint = nonceEndpoint,
     codeVerifier = codeVerifier,
@@ -633,6 +634,8 @@ private fun PersistedAuthorizationIssuance.toApi2Session() = Api2IssuanceSession
     grant = WalletDemoIssuanceGrant.AuthorizationCode,
     preview = emptyOfferPreview(credentialIssuer),
     credentialIssuer = credentialIssuer,
+    authorizationServerIssuer = authorizationServerIssuer,
+    authorizationResponseIssParameterSupported = authorizationResponseIssParameterSupported,
     credentialEndpoint = credentialEndpoint,
     nonceEndpoint = nonceEndpoint,
     codeVerifier = codeVerifier,

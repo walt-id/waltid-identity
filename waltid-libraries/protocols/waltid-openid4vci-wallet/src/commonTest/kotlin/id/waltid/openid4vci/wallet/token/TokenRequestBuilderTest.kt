@@ -8,7 +8,6 @@ import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeString
@@ -36,6 +35,19 @@ class TokenRequestBuilderTest {
     )
     private val tokenEndpoint = "https://auth.example.com/token"
 
+    @Test
+    fun tokenEndpointCannotAddASecondResourceToTheForm() = runTest {
+        var requests = 0
+        createMockClient { requests++; error("Conflicting endpoint must not receive the code") }.use { client ->
+            assertFailsWith<IllegalArgumentException> {
+                TokenRequestBuilder(clientConfig, client).exchangePreAuthorizedCode(
+                    "$tokenEndpoint?resource=other", "code", additionalParameters = mapOf(
+                        "scope" to "identity", "resource" to "https://issuer.example"))
+            }
+            assertEquals(0, requests)
+        }
+    }
+
     private fun createMockClient(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): HttpClient {
         return HttpClient(MockEngine) {
             engine { addHandler(handler) }
@@ -43,11 +55,11 @@ class TokenRequestBuilderTest {
         }
     }
 
-    private fun HttpRequestData.formParameters(): Parameters =
+    private suspend fun HttpRequestData.formParameters(): Parameters =
         parseQueryString(bodyText())
 
-    private fun HttpRequestData.bodyText(): String =
-        (body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+    private suspend fun HttpRequestData.bodyText(): String =
+        body.toByteArray().decodeToString()
 
     @Test
     fun testExchangeAuthorizationCodeSuccess() = runTest {
@@ -512,6 +524,32 @@ class TokenRequestBuilderTest {
 
         assertEquals(HttpStatusCode.SeeOther.value, error.statusCode)
         assertEquals(1, callCount)
+    }
+
+    @Test
+    fun callerSignedDpopCannotBeReusedOnRedirectOrAttestationChallenge() = runTest {
+        for (status in listOf(HttpStatusCode.TemporaryRedirect, HttpStatusCode.BadRequest)) {
+            var sends = 0
+            val client = createMockClient {
+                sends++
+                respond("""{"error":"use_attestation_challenge"}""", status, headersOf(
+                    HttpHeaders.Location to listOf("https://auth.example.com/other-token"),
+                    CLIENT_ATTESTATION_CHALLENGE to listOf("challenge"),
+                ))
+            }
+            client.use {
+                val failure = assertFailsWith<TokenRequestException> {
+                    TokenRequestBuilder(clientConfig, client).exchangePreAuthorizedCode(
+                        tokenEndpoint = tokenEndpoint, preAuthorizedCode = "once",
+                        additionalHeaders = mapOf("dPoP" to "already-signed"),
+                        dpopProofFactory = null, onResponseHeaders = {},
+                        attestationHeadersFactory = { ClientAttestationHeaders("attestation.jwt", "pop.jwt") },
+                    )
+                }
+                assertEquals(status.value, failure.statusCode)
+                assertEquals(1, sends)
+            }
+        }
     }
 
     @Test

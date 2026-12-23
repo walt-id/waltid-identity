@@ -5,10 +5,13 @@ import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.errors.ClientRequestException
 import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.*
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.verifier.Crypto2KeyBasedClientAttestationVerifier
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.errors.clientErrorDescription
 import id.walt.statuslist.codec.TokenStatusListCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -33,6 +36,16 @@ class AttestationStatusRegressionTest {
             putJsonObject("status_list") { put("bits", 8); put("lst", TokenStatusListCodec.encode(byteArrayOf(status))) }
         }.toString().encodeToByteArray(), signer, JwsAlgorithm.ES256, buildJsonObject { put("typ", "statuslist+jwt") },
     )
+
+    @Test fun malformedAttestationStatusKeepsAnActionableClientDescription() {
+        val rejected = assertFailsWith<ClientRequestException> {
+            captureAttestationStatus(
+                buildJsonObject { put("status", JsonPrimitive("invalid")) }, null, AttestationStatusPolicy(), start,
+                AttestationStatusClaim.CLIENT_ATTESTATION,
+            )
+        }
+        assertEquals("Attestation status must be an object", clientErrorDescription(rejected, "Invalid attestation"))
+    }
 
     @Test fun allListsMustRemainFreshAfterTheLastLookup() = runTest {
         val signer = key("attester")
@@ -181,7 +194,9 @@ class AttestationStatusRegressionTest {
         }.toString().encodeToByteArray(), holder, JwsAlgorithm.ES256, buildJsonObject { put("typ", "oauth-client-attestation-pop+jwt") })
         var fetches = 0
         val configured = AttestationBasedClientAuthenticationMethod(
-            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) }, clock = { start },
+            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
+            clock = { start },
             statusPolicy = AttestationStatusPolicy(requiredStatus),
             statusResolver = AttestationStatusResolver { fetches++; statusJwt ?: error("Signer context is unavailable; no fetch should be attempted") },
             challengeService = challengeService,

@@ -1,5 +1,6 @@
 package id.walt.openid4vci.json
 
+import id.walt.crypto.utils.jsonHasDuplicateMembers
 import id.walt.openid4vci.requests.notification.notificationRequestParameters
 import kotlin.test.Test
 import kotlin.test.assertFalse

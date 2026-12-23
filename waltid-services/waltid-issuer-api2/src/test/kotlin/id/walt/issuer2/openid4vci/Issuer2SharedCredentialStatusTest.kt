@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.commons.persistence.Persistence
@@ -10,6 +11,7 @@ import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.issuer2.application.Issuer2Module
+import id.walt.issuer2.config.Issuer2MetadataConfig
 import id.walt.issuer2.config.Issuer2ProfilesConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.configurePlugins
@@ -30,8 +32,16 @@ import id.walt.issuer2.repository.CredentialStatusConsumption
 import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.service.openid4vci.decodeExternalLoginAuthorizationParameters
 import id.walt.issuer2.testsupport.*
+import id.walt.commons.logging.setups.DefaultLoggingSetup
+import io.klogging.Level
+import io.klogging.config.loggingConfiguration
+import io.klogging.rendering.RENDER_ANSI
+import io.klogging.sending.SendString
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import id.walt.ktornotifications.SseNotifier
 import id.walt.mdoc.objects.document.IssuerSigned
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
@@ -41,6 +51,7 @@ import id.walt.openid4vci.offers.IssuerStateMode
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.walt.openid4vci.proofs.Proofs
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
+import id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04
 import id.walt.sdjwt.SDJwt
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -368,6 +379,7 @@ class Issuer2SharedCredentialStatusTest {
             issuerMetadata, authorizationMetadata,
         )
         for ((index, stateMode) in listOf(null, IssuerStateMode.OMIT, IssuerStateMode.INCLUDE).withIndex()) {
+            val earliestDeadline = kotlin.time.Clock.System.now() + 10.minutes
             val created = if (stateMode != null) {
                 fixture.client.createCredentialOffer(example.copy(
                     authMethod = AuthenticationMethod.AUTHORIZED, issuerStateMode = stateMode, runtimeOverrides = null,
@@ -383,16 +395,19 @@ class Issuer2SharedCredentialStatusTest {
             val parameters = redirect.substringAfter("/external_login/").decodeExternalLoginAuthorizationParameters()
             val sessionId = parameters.getValue("_issuer2_session_id").single()
             val saved = assertNotNull(fixture.repository.get(sessionId))
+            assertTrue(saved.expiresAt in earliestDeadline..(kotlin.time.Clock.System.now() + 10.minutes))
             if (stateMode == IssuerStateMode.INCLUDE) assertEquals(created!!.offerId, sessionId)
             else assertNull(saved.credentialOffer, "Session was derived from the profile")
             val code = UUID.randomUUID().toString()
-            fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
+            fixture.authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
+                issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
                 code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                 grantedScopes = setOf(scenario.credentialConfigurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = sessionId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),
                 expiresAt = saved.expiresAt,
-            ))
+            )))
             val token = fixture.wallet.exchangeAuthorizationCode(resolved, code)
             val count = if (index == 2) 1 else 2
             val proofs = fixture.twoProofs(resolved, scenario.credentialConfigurationId)
@@ -424,15 +439,70 @@ class Issuer2SharedCredentialStatusTest {
         val pending = issue(proofs)
         assertEquals(HttpStatusCode.Accepted, pending.status, pending.bodyAsText())
         val transaction = pending.body<JsonObject>().getValue("transaction_id")
-        val approved = fixture.client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete")
-        assertEquals(HttpStatusCode.NoContent, approved.status)
+        val finalStatuses = example.runtimeOverrides!!.credentialStatus!!.jsonArray.reversed()
+        suspend fun approve(groups: List<JsonElement>) = fixture.client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                putJsonObject("runtimeOverrides") { put("credentialStatus", JsonArray(groups)) }
+            })
+        }
+        val short = approve(finalStatuses.take(1))
+        assertEquals(HttpStatusCode.BadRequest, short.status, short.bodyAsText())
+        assertEquals("PENDING", fixture.repository.get(offer.offerId)!!.deferredStatus?.name)
+        val approved = approve(finalStatuses.take(2))
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
         val issued = fixture.client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
             bearerAuth(token.access_token)
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject { put("transaction_id", transaction) })
         }
         assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
-        assertPreallocatedStatuses(issued.body(), "dc+sd-jwt", example.runtimeOverrides!!.credentialStatus!!.jsonArray.take(2))
+        assertPreallocatedStatuses(issued.body(), "dc+sd-jwt", finalStatuses.take(2))
+    }
+
+    @Test
+    fun approvalChecksEveryPreallocatedSdJwtStatusAgainstTheTypeSchema() = testApplication {
+        val scenario = Issuer2CredentialScenarios.identitySdJwt
+        val requiredUri = "https://status.example.com/approved"
+        val schema = Json.parseToJsonElement("""{
+            "properties":{"status":{"properties":{"status_list":{"properties":{"uri":{"const":"$requiredUri"}}}}}}
+        }""").jsonObject
+        val fixture = installStatusIssuer { metadata ->
+            metadata.copy(sdJwtVcTypeMetadataConfiguration = metadata.sdJwtVcTypeMetadataConfiguration +
+                (scenario.credentialConfigurationId to SdJwtVcTypeMetadataDraft04(schema = schema)))
+        }
+        val example = Issuer2RequestExamples.PROFILE_DEFERRED_OFFER.copy(profileId = scenario.profileId)
+        val offer = fixture.client.createCredentialOffer(example)
+        val resolved = fixture.wallet.resolve(offer)
+        val token = fixture.wallet.exchangePreAuthorizedCode(resolved, null)
+        val proof = fixture.wallet.buildJwtProofs(resolved.issuerMetadata, scenario.credentialConfigurationId)
+        val pending = fixture.issue(resolved, token.access_token, credentialRequest(scenario.credentialConfigurationId, proof))
+        assertEquals(HttpStatusCode.Accepted, pending.status, pending.bodyAsText())
+        val transaction = pending.body<JsonObject>().getValue("transaction_id")
+
+        suspend fun approve(statuses: List<JsonObject>) =
+            fixture.client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject {
+                    putJsonObject("runtimeOverrides") { put("credentialStatus", JsonArray(statuses)) }
+                })
+            }
+        val valid = tokenStatus(1, requiredUri)
+        val wrongUri = tokenStatus(2, "https://status.example.com/other")
+        for (candidates in listOf(listOf(wrongUri), listOf(valid, wrongUri))) {
+            val rejected = approve(candidates)
+            assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
+            assertEquals("PENDING", fixture.repository.get(offer.offerId)!!.deferredStatus?.name)
+        }
+        val approved = approve(listOf(valid))
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
+        val issued = fixture.client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
+            bearerAuth(token.access_token)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("transaction_id", transaction) })
+        }
+        assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
+        assertPreallocatedStatuses(issued.body(), "dc+sd-jwt", listOf(valid))
     }
 
     @Test
@@ -492,7 +562,9 @@ class Issuer2SharedCredentialStatusTest {
                 groups: List<CredentialStatusConfiguration.Group>,
                 expiresAt: Instant,
             ): List<JsonArray> {
-                if (failReservation) error("Private status backend diagnostics")
+                if (failReservation) throw IllegalStateException(
+                    "Sanitized provider failure", IllegalArgumentException("PRIVATE-RESPONSE-MARKER"),
+                )
                 return ledger.reserve(profileId, operationId, holderKeys, groups, expiresAt)
             }
         }
@@ -504,13 +576,32 @@ class Issuer2SharedCredentialStatusTest {
         val request = credentialRequest(configurationId, fixture.twoProofs(resolved, configurationId))
         val events = SseNotifier.getSseFlow(IssuanceNotificationService.ISSUER_EVENT_STREAM_TARGET)
 
-        val failed = fixture.issue(resolved, token.access_token, request)
+        val renderedLogs = LinkedBlockingQueue<String>()
+        loggingConfiguration {
+            sink("issuance-redaction-test", RENDER_ANSI, SendString { renderedLogs.add(it) })
+            logging {
+                exactLogger("id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService")
+                fromMinLevel(Level.ERROR) { toSink("issuance-redaction-test") }
+            }
+        }
+        val failed = try {
+            fixture.issue(resolved, token.access_token, request).also { response ->
+                val rendered = requireNotNull(renderedLogs.poll(5, TimeUnit.SECONDS))
+                assertTrue(rendered.contains("Credential issuance failed (requestId="), rendered)
+                assertTrue(rendered.contains("exception=IllegalStateException"), rendered)
+                assertFalse(rendered.contains("PRIVATE-RESPONSE-MARKER"), rendered)
+                assertFalse(rendered.contains("Sanitized provider failure"), rendered)
+                assertFalse(response.bodyAsText().contains("PRIVATE-RESPONSE-MARKER"))
+            }
+        } finally {
+            loggingConfiguration { DefaultLoggingSetup.config(this) }
+        }
         assertEquals(HttpStatusCode.InternalServerError, failed.status)
         val publicError = failed.body<JsonObject>()
         assertEquals("server_error", publicError.getValue("error").jsonPrimitive.content)
-        assertEquals("Credential request processing failed", publicError.getValue("error_description").jsonPrimitive.content)
+        assertGenericServerErrorDescription("Credential request processing failed", publicError.getValue("error_description").jsonPrimitive.content)
         val event = events.replayCache.single { it.target == offer.offerId && it.error == "server_error" }
-        assertEquals("Credential request processing failed", event.errorDescription)
+        assertGenericServerErrorDescription("Credential request processing failed", event.errorDescription)
 
         failReservation = false
         val issued = fixture.issue(resolved, token.access_token, request)
@@ -545,12 +636,12 @@ class Issuer2SharedCredentialStatusTest {
         val failed = fixture.issue(resolved, token.access_token, credentialRequest(configurationId, proofs))
         assertTrue(cleanupFailed, "Capacity rejection must reach the session cleanup")
         assertEquals(HttpStatusCode.InternalServerError, failed.status)
-        assertEquals(buildJsonObject {
-            put("error", "server_error")
-            put("error_description", "Credential request processing failed")
-        }, failed.body<JsonObject>())
+        val publicError = failed.body<JsonObject>()
+        assertEquals(setOf("error", "error_description"), publicError.keys)
+        assertEquals("server_error", publicError.getValue("error").jsonPrimitive.content)
+        assertGenericServerErrorDescription("Credential request processing failed", publicError.getValue("error_description").jsonPrimitive.content)
         val event = events.replayCache.single { it.target == offer.offerId && it.error == "server_error" }
-        assertEquals("Credential request processing failed", event.errorDescription)
+        assertGenericServerErrorDescription("Credential request processing failed", event.errorDescription)
 
         val nextOffer = fixture.wallet.resolve(fixture.client.createCredentialOffer(offerRequest))
         val nextToken = fixture.wallet.exchangePreAuthorizedCode(nextOffer, null)
@@ -690,13 +781,15 @@ class Issuer2SharedCredentialStatusTest {
         } else {
             // Start at the authorization-code storage boundary; no external login is required.
             val code = UUID.randomUUID().toString()
-            fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
+            fixture.authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
+                issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
                 code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                 grantedScopes = setOf(configurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),
                 expiresAt = saved.expiresAt,
-            ))
+            )))
             fixture.wallet.exchangeAuthorizationCode(resolved, code)
         }
         val permissions = token.access_token.decodeJws().payload.getValue("authorization_details").jsonArray
@@ -770,6 +863,7 @@ class Issuer2SharedCredentialStatusTest {
             durable = true,
         ),
         sessionStorage: JsonSessions = JsonSessions(),
+        configureMetadata: (Issuer2MetadataConfig) -> Issuer2MetadataConfig = { it },
     ): Fixture {
         loadIssuer2ConfigFiles()
         // A test backend alias exercises the legacy provider branch without weakening JWK migration.
@@ -792,7 +886,7 @@ class Issuer2SharedCredentialStatusTest {
                 clientAuthenticationConfig = attestation.clientAuthenticationConfig,
                 batchCredentialIssuance = batchSize?.let(::BatchCredentialIssuance),
             ),
-            ConfigManager.getConfig(), configuredProfiles.copy(profiles = profiles), issuanceSessionRepository = repository,
+            configureMetadata(ConfigManager.getConfig()), configuredProfiles.copy(profiles = profiles), issuanceSessionRepository = repository,
             credentialStatusConsumptionRepository = statusRepository,
         )
         val codes = Issuer2Module::class.java.getDeclaredField("authorizationCodeRepository").let {

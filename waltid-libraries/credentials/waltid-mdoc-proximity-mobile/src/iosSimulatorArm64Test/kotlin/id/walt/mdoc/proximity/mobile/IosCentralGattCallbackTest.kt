@@ -2,6 +2,7 @@
 
 package id.walt.mdoc.proximity.mobile
 
+import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.mobile.testdoubles.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
@@ -33,6 +34,31 @@ class IosCentralGattCallbackTest {
         fixture.data.setValue(byteArrayOf(0, 1, 2).toNSData())
         delegate.peripheral(fixture.peer, didUpdateValueForCharacteristic = fixture.data, error = null)
         assertContentEquals(byteArrayOf(0, 1, 2), fixture.session.incoming.receive())
+        fixture.session.close()
+    }
+
+    @Test fun retiringFallbackServiceKeepsHandoverAliveButLosingSelectedServiceStopsReadsAndWrites() = runTest(timeout = 10.seconds) {
+        val fixture = Fixture()
+        fixture.connect(this)
+        val delegate = fixture.peer.delegate!!
+        val fallback = CBMutableService(CBUUID.UUIDWithString("00112233-4455-6677-8899-aabbccddee00"), true)
+        delegate.peripheral(fixture.peer, didModifyServices = listOf(fallback))
+        fixture.data.setValue(byteArrayOf(0, 42).toNSData())
+        delegate.peripheral(fixture.peer, didUpdateValueForCharacteristic = fixture.data, error = null)
+        assertContentEquals(byteArrayOf(0, 42), fixture.session.incoming.receive())
+
+        WIDTestSetWritable(fixture.peer, false)
+        val blocked = async { runCatching { fixture.session.write(fixture.output, byteArrayOf(0, 1)) } }
+        runCurrent()
+        assertTrue(blocked.isActive)
+        delegate.peripheral(fixture.peer, didModifyServices = listOf(fallback, fixture.service))
+        val readError = fixture.session.incoming.receiveCatching().exceptionOrNull() as ProximityException
+        assertEquals("ble_service_changed", readError.error.code)
+        assertEquals("ble_service_changed", (blocked.await().exceptionOrNull() as ProximityException).error.code)
+        WIDTestSetWritable(fixture.peer, true)
+        val lateWrite = runCatching { fixture.session.write(fixture.output, byteArrayOf(0, 2)) }
+        assertEquals("ble_service_changed", (lateWrite.exceptionOrNull() as ProximityException).error.code)
+        assertTrue(WIDTestWrites(fixture.peer)!!.isEmpty())
         fixture.session.close()
     }
 

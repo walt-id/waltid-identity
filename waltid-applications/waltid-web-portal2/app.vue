@@ -284,7 +284,7 @@ const hasResult = computed(() =>
 
       <!-- Result panel -->
       <div
-        class="card w-full md:w-[340px] min-h-[280px] md:h-[440px] shrink-0 p-4 sm:p-5 flex flex-col justify-center md:sticky md:top-5 order-2"
+        class="card w-full md:w-[340px] min-h-[280px] md:min-h-[440px] shrink-0 p-4 sm:p-5 flex flex-col justify-center md:sticky md:top-5 order-2"
       >
         <IssueResult
           v-if="activeAction === 'issue'"

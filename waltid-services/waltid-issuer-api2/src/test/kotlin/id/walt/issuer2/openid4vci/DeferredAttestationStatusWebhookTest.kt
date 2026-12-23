@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
@@ -20,6 +21,7 @@ import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.attestation.AttestationStatusPolicy
 import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.verifier.*
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.IssuerStateMode
@@ -156,7 +158,8 @@ class DeferredAttestationStatusWebhookTest {
             val clientId = "issuer2-wallet-test"
             val wia = wiaAttester.signJws(buildJsonObject {
                 put("sub", clientId); put("iat", now); put("exp", now + 300)
-                put("status", publisher.reference("wia", 0))
+                if (authorizationCode) putJsonObject("client_status") { put("status", publisher.reference("wia", 0)) }
+                else put("status", publisher.reference("wia", 0))
                 putJsonObject("cnf") { put("jwk", instanceJwk) }
             }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("oauth-client-attestation+jwt")))
             val code = UUID.randomUUID().toString()
@@ -166,11 +169,13 @@ class DeferredAttestationStatusWebhookTest {
                     it.isAccessible = true
                     it.get(module) as ConfiguredAuthorizationCodeRepository
                 }
-                codes.save(DefaultAuthorizationCodeRecord(
+                codes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
                     code, clientId, "https://wallet.example/callback", setOf(configurationId), emptySet(),
                     DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)), session.expiresAt,
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
-                ))
+                    dpopBinding = DPoPBinding.Unbound,
+                    issuedAt = Clock.System.now(),
+                )))
             }
             val tokenParameters = Parameters.build {
                 append("client_id", clientId)
@@ -217,7 +222,8 @@ class DeferredAttestationStatusWebhookTest {
                 val jwk = holder.getPublicKey().exportJWKObject()
                 val ka = kaAttester.signJws(buildJsonObject {
                     put("iat", now); put("exp", now + 300); put("nonce", nonce)
-                    put("status", publisher.reference("ka", index))
+                    if (authorizationCode) putJsonObject("key_storage_status") { put("status", publisher.reference("ka", index)) }
+                    else put("status", publisher.reference("ka", index))
                     put("attested_keys", JsonArray(listOf(jwk)))
                 }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("key-attestation+jwt")))
                 holder.signJws(buildJsonObject {

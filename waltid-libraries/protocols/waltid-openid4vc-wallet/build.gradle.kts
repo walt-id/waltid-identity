@@ -9,6 +9,7 @@ group = "id.walt.protocols"
 kotlin {
     sourceSets {
         commonTest.get().kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
+        commonTest.get().kotlin.srcDir("../../credentials/waltid-mdoc-credentials2/src/commonTestFixtures/kotlin")
         commonTest.get().kotlin.srcDir("src/consentTestFixtures/kotlin")
         commonMain.dependencies {
             // Coroutines
@@ -84,8 +85,14 @@ kotlin {
             implementation(project(":waltid-libraries:crypto:waltid-crypto2-migration-v1"))
         }
 
-        jvmTest { kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin") }
+        jvmTest {
+            kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
+            kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
+        }
         jvmTest.dependencies {
+            implementation(identityLibs.mockk)
+            implementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
+            implementation(identityLibs.ktor.client.okhttp)
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
             implementation(kotlin("test-junit5"))
             implementation(identityLibs.slf4j.simple)

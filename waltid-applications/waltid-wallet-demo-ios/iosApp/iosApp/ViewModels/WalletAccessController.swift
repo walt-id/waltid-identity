@@ -202,9 +202,10 @@ final class WalletAccessController: ObservableObject {
         auth = .login
     }
 
-    func reset() {
+    func reset() throws {
         cancelAttempt()
         store.clear()
+        guard !store.hasPin else { throw DemoPinRecordError.removalFailed }
         clearDraft()
         step = .choose
         pinChange = nil

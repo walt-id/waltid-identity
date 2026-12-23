@@ -1,7 +1,6 @@
 package id.walt.openid4vci.proofs
 
 
-import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
 import id.walt.crypto.utils.Base64Utils.base64UrlDecode
@@ -34,12 +33,14 @@ import id.walt.openid4vci.handlers.endpoints.credential.CredentialEndpointHandle
 import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialEndpointHandler
 import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialSigningKey
 import id.walt.openid4vci.metadata.issuer.*
+import id.walt.openid4vci.proofs.attestation.toAccepted
 import id.walt.openid4vci.proofs.attestation.*
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.openid4vci.responses.credential.IssuedCredential
 import id.walt.sdjwt.SDJwtVC
+import id.walt.trust.model.TrustDecisionCode
 import kotlin.test.*
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
@@ -668,6 +669,69 @@ class KeyAttestationProofTest {
         assertEquals(1, policyCalls)
     }
 
+    @Test
+    fun `accepted evidence keeps the validated assurances and the policy only accepts or rejects`() = runTest {
+        val attester = key()
+        val holder = key()
+        val context = context(attester)
+        val claims = mapOf(
+            "key_storage" to JsonArray(listOf(JsonPrimitive("iso_18045_high"))),
+            "user_authentication" to JsonArray(listOf(JsonPrimitive("iso_18045_moderate"))),
+            "certification" to JsonPrimitive("https://certification.example/wscd"),
+        )
+        val request = request(proof(holder, attestation(attester, listOf(holder), claims)))
+        val accepting = KeyAttestationPolicy { _, _, _ -> true }
+
+        val reported = verifier.verify(request, configuration, context.copy(keyAttestation = context.keyAttestation!!.copy(policy = accepting)))
+
+        val attestation = assertNotNull(assertIs<VerifiedJwtProof>(reported.proofs.single()).keyAttestation)
+        assertEquals(listOf("iso_18045_high"), attestation.keyStorage)
+        assertEquals(listOf("iso_18045_moderate"), attestation.userAuthentication)
+        assertEquals("https://certification.example/wscd", attestation.certification)
+        // A configured key admitted the attester, so there is no registry match.
+        assertNull(attestation.trust)
+        val accepted = attestation.toAccepted()
+        assertEquals(listOf("iso_18045_high"), accepted.keyStorage)
+        assertEquals(listOf("iso_18045_moderate"), accepted.userAuthentication)
+        assertEquals("https://certification.example/wscd", accepted.certification)
+        assertEquals(setOf(Jwk.sha256Thumbprint(holder.exportPublicJwk())), accepted.attestedKeyThumbprints)
+
+        assertFailsWith<CredentialProofValidationException> {
+            verifier.verify(
+                request, configuration, context.copy(keyAttestation = context.keyAttestation.copy(policy = KeyAttestationPolicy { _, _, _ -> false })),
+            )
+        }
+    }
+
+    @Test
+    fun `immediate issuance reports the accepted key attestation and nothing without one`() = runTest {
+        val attester = key()
+        val holders = List(2) { key() }
+        val attestation = attestation(attester, holders, mapOf("key_storage" to JsonArray(listOf(JsonPrimitive("iso_18045_high")))))
+        val provider = buildOAuth2Provider(createTestConfig(credentialProofVerifier = verifier))
+        val inputs = CredentialIssuanceInputProvider { count -> List(count) { CredentialIssuanceInput(buildJsonObject { put("name", "Alice") }) } }
+
+        val attested = assertIs<CredentialResponseResult.Success>(provider.createCredentialResponse(
+            request = request(proof(holders[0], attestation)), configuration = configuration,
+            issuerKey = Crypto2CredentialSigningKey.select(key(), configuration), issuerId = issuer, issuanceInputData = inputs,
+            proofValidationContext = context(attester),
+        ))
+
+        val evidence = assertNotNull(attested.attestationEvidence)
+        assertNull(evidence.clientAttestation)
+        val reported = evidence.keyAttestations.single()
+        assertEquals(listOf("iso_18045_high"), reported.keyStorage)
+        assertEquals(holders.map { Jwk.sha256Thumbprint(it.exportPublicJwk()) }.toSet(), reported.attestedKeyThumbprints)
+
+        val optional = configuration.copy(proofTypesSupported = mapOf(ProofType.JWT.value to ProofTypeMetadata(setOf("ES256"))))
+        val plain = assertIs<CredentialResponseResult.Success>(provider.createCredentialResponse(
+            request = request(proof(holders[0], null)), configuration = optional,
+            issuerKey = Crypto2CredentialSigningKey.select(key(), optional), issuerId = issuer, issuanceInputData = inputs,
+            proofValidationContext = context(attester),
+        ))
+        assertNull(plain.attestationEvidence)
+    }
+
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @Test
     fun `mdoc device keys use each selected binding`() = runTest {
@@ -686,7 +750,7 @@ class KeyAttestationProofTest {
             val credential = MdocCredentialSigner.generateMdocCredential(
                 credentialData = buildJsonObject { put("example", buildJsonObject { put("name", "Alice") }) },
                 issuerKey = issuerKey, signatureAlgorithm = -7,
-                issuerCertificate = listOf(CoseCertificate(byteArrayOf(1, 2, 3))),
+                issuerCertificate = emptyList(),
                 docType = "example", verifiedBinding = binding,
             )
             val mso = coseCompliantCbor.decodeFromByteArray<IssuerSigned>(credential.base64UrlDecode()).decodeMobileSecurityObject()

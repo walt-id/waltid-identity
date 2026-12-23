@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
@@ -17,6 +18,7 @@ import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeReposito
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
 import id.walt.issuer2.testsupport.*
 import id.waltid.openid4vci.wallet.token.TokenRequestException
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.offers.AuthenticationMethod
@@ -76,16 +78,17 @@ class Issuer2LegacySessionContinuationTest {
             suspend fun exchange(): String = if (authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
                 wallet.exchangePreAuthorizedCode(resolved, null).access_token
             } else {
-                // Resume at the persisted authorization-code boundary. The record and claims
-                // have the unchanged pre-batch shape, so this does not require a new login.
+                // Use a freshly authorized code to continue the pre-batch issuance session.
                 val code = java.util.UUID.randomUUID().toString()
-                authorizationCodes.save(DefaultAuthorizationCodeRecord(
+                authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
+                    issuedAt = kotlin.time.Clock.System.now(),
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                    dpopBinding = DPoPBinding.Unbound,
                     code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                     grantedScopes = setOf(baseline.credentialConfigurationId), grantedAudience = emptySet(),
                     session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to current.expiresAt)),
                     expiresAt = current.expiresAt,
-                ))
+                )))
                 wallet.exchangeAuthorizationCode(resolved, code).access_token
             }
             val earlierToken = if (tokenBeforeUpgrade) {

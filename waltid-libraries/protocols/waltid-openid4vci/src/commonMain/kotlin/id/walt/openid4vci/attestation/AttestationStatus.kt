@@ -1,5 +1,7 @@
 package id.walt.openid4vci.attestation
 
+import id.walt.errors.ClientRequestException
+import id.walt.openid4vci.errors.ensureClientInput
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.jose.Jwk
@@ -11,6 +13,7 @@ import id.walt.statuslist.token.IetfStatusListToken
 import io.ktor.http.Url
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
@@ -33,6 +36,8 @@ data class AttestationStatusPolicy(
     }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class AttestationStatusReference(val uri: String, val index: Int)
 
@@ -40,6 +45,8 @@ data class AttestationStatusReference(val uri: String, val index: Int)
  * Private, verified evidence with the policy captured at verification.
  * A null reference records a known optional omission, not missing evidence.
  */
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class VerifiedAttestationStatus(
     val capturedAt: Long,
@@ -94,15 +101,15 @@ internal fun captureAttestationStatus(
 ): VerifiedAttestationStatus {
     val direct = payload[STATUS_CLAIM]?.let(::statusReference)
     val wrapped = payload[claim.wrapper]?.let { wrapper ->
-        val objectValue = wrapper as? JsonObject ?: error("Attestation ${claim.wrapper} must be an object")
-        statusReference(objectValue[STATUS_CLAIM] ?: error("Attestation ${claim.wrapper} must contain status"))
+        val objectValue = wrapper as? JsonObject ?: throw ClientRequestException("Attestation ${claim.wrapper} must be an object")
+        statusReference(objectValue[STATUS_CLAIM] ?: throw ClientRequestException("Attestation ${claim.wrapper} must contain status"))
     }
     // One reference per attestation: two different entries would leave one of them unchecked.
-    if (direct != null && wrapped != null && direct != wrapped) {
-        error("Attestation status and ${claim.wrapper}.status must reference the same status list entry")
+    ensureClientInput(direct == null || wrapped == null || direct == wrapped) {
+        "Attestation status and ${claim.wrapper}.status must reference the same status list entry"
     }
     val reference = direct ?: wrapped
-    require(!policy.requireStatusReference || reference != null) { "Attestation status reference is required" }
+    ensureClientInput(!policy.requireStatusReference || reference != null) { "Attestation status reference is required" }
     require(signer == null || !Jwk.containsPrivateMaterial(signer)) { "Attester context must contain only public material" }
     return VerifiedAttestationStatus(
         capturedAt = now.epochSeconds, policy = policy, reference = reference,
@@ -112,12 +119,12 @@ internal fun captureAttestationStatus(
 }
 
 private fun statusReference(status: JsonElement): AttestationStatusReference {
-    val objectValue = status as? JsonObject ?: error("Attestation status must be an object")
-    val list = objectValue["status_list"] as? JsonObject ?: error("Unsupported attestation status mechanism")
+    val objectValue = status as? JsonObject ?: throw ClientRequestException("Attestation status must be an object")
+    val list = objectValue["status_list"] as? JsonObject ?: throw ClientRequestException("Unsupported attestation status mechanism")
     val index = (list["idx"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-        ?.takeIf { it >= 0 } ?: error("Attestation status idx must be a non-negative integer")
+        ?.takeIf { it >= 0 } ?: throw ClientRequestException("Attestation status idx must be a non-negative integer")
     val uri = (list["uri"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        ?.takeIf { it.isNotBlank() } ?: error("Attestation status uri must be a string")
+        ?.takeIf { it.isNotBlank() } ?: throw ClientRequestException("Attestation status uri must be a string")
     parseAttestationStatusListUrl(uri)
     return AttestationStatusReference(uri, index)
 }
@@ -125,15 +132,15 @@ private fun statusReference(status: JsonElement): AttestationStatusReference {
 internal fun parseAttestationStatusListUrl(uri: String): Url {
     // Ktor supplies a localhost origin for relative references. Check the signed raw value first.
     val schemeEnd = uri.indexOf("://")
-    require(schemeEnd > 0 && uri.substring(0, schemeEnd).lowercase() in setOf("http", "https")) {
+    ensureClientInput(schemeEnd > 0 && uri.substring(0, schemeEnd).lowercase() in setOf("http", "https")) {
         "Attestation status requires an absolute HTTP(S) URI"
     }
     val authority = uri.substring(schemeEnd + 3).takeWhile { it != '/' && it != '?' && it != '#' }
-    require(authority.isNotBlank() && uri.none { it.isWhitespace() || it == '\\' || it == '#' }) {
+    ensureClientInput(authority.isNotBlank() && uri.none { it.isWhitespace() || it == '\\' || it == '#' }) {
         "Attestation status requires an authority and no whitespace, backslashes or fragment"
     }
     return Url(uri).also { url ->
-        require(url.protocol.name in setOf("http", "https") && url.host.isNotBlank()) {
+        ensureClientInput(url.protocol.name in setOf("http", "https") && url.host.isNotBlank()) {
             "Attestation status requires an absolute HTTP(S) URI"
         }
     }

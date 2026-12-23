@@ -15,6 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.issuance_refresh_status
+import id.walt.walletdemo.compose.ui.resources.issuance_saving
+import id.walt.walletdemo.compose.ui.resources.issuance_browser_sign_in
+import org.jetbrains.compose.resources.stringResource
 import id.walt.walletdemo.compose.ui.components.IssuanceResultContent
 import id.walt.walletdemo.compose.ui.components.OfferReviewActions
 import id.walt.walletdemo.compose.ui.components.OfferReviewSection
@@ -44,7 +49,8 @@ fun WalletDemoOfferCreateScreen(
     onRefresh: () -> Unit = {},
 ) {
     val preview = (state as? WalletDemoOfferCreateUiState.Review)?.preview
-    val choices = draft ?: remember(preview) { WalletDemoOfferDraft() }
+    val reviewedOffer = preview?.copy(signingReview = null, selectionLocked = false)
+    val choices = draft ?: remember(reviewedOffer) { WalletDemoOfferDraft() }
     val txCode = choices.transactionCode
     val copies = choices.copies
     val dismissEnabled = when (state) {
@@ -73,14 +79,14 @@ fun WalletDemoOfferCreateScreen(
                 val offer = state.preview
                 val requirement = offer.transactionCode
                 val enabled = !state.submitting
-                val acceptEnabled = enabled && (requirement == null || requirement.accepts(txCode)) &&
-                    offer.offeredCredentials.any { (copies[it.configurationId] ?: 1) > 0 }
+                val acceptEnabled = enabled && (offer.awaitingSigning || ((requirement == null || requirement.accepts(txCode)) &&
+                    offer.offeredCredentials.any { (copies[it.configurationId] ?: 1) > 0 }))
                 val accept = {
                     if (acceptEnabled) onAccept(
                         txCode.trim().ifBlank { null }?.takeIf { requirement != null }, copies,
                     )
                 }
-                WalletReviewNavigationHost(requestKey = offer.hashCode().toString(), offer = offer,
+                WalletReviewNavigationHost(requestKey = reviewedOffer.hashCode().toString(), offer = offer,
                     enabled = enabled, onClose = onDismiss.takeIf { enabled }, header = {
                         WalletScreenHeader(state.title) {
                             WalletHeaderButton(onClick = onDismiss, enabled = enabled) { WalletIcon(WalletSymbol.Decline, "Close request") }
@@ -90,12 +96,12 @@ fun WalletDemoOfferCreateScreen(
                         fillViewport = false,
                         feedback = state.errorMessage?.let { message -> { Text(message, color = MaterialTheme.colorScheme.error) } },
                         actions = {
-                            OfferReviewActions(offer.requiresIssuerAuthentication, acceptEnabled, enabled, accept, onDecline)
+                            OfferReviewActions(offer.requiresIssuerAuthentication, acceptEnabled, enabled, accept, onDecline, offer.awaitingSigning)
                         },
                     ) {
+                        state.requestingOrigin?.let { Text("Requested by $it") }
                         OfferReviewSection(
                             preview = offer,
-                            acceptEnabled = acceptEnabled,
                             reviewEnabled = enabled,
                             txCode = txCode,
                             onTxCodeChange = { choices.transactionCode = requirement?.normalizeInput(it) ?: it },
@@ -105,9 +111,6 @@ fun WalletDemoOfferCreateScreen(
                                     choices.copies = copies + (id to count.coerceIn(0, (offer.batchSize ?: 1).coerceAtLeast(1)))
                                 }
                             },
-                            onAccept = accept,
-                            onDecline = onDecline,
-                            showActions = false,
                         )
                     }
                 }
@@ -129,8 +132,8 @@ fun WalletDemoOfferCreateScreen(
                     actions = {
                         WalletActions(
                             WalletAction("Done", onDone, enabled = !state.busy, testTag = "wallet.provider.done"),
-                            if (state.pending.isNotEmpty() || state.missingSavedCount > 0 || state.refreshError != null) {
-                                WalletAction("Refresh", onRefresh, enabled = !state.busy, testTag = "issuance-refresh")
+                            if (state.receipt.pendingIds.isNotEmpty() || state.missingSavedCount > 0 || state.refreshError != null) {
+                                WalletAction(stringResource(Res.string.issuance_refresh_status), onRefresh, enabled = !state.busy, testTag = "issuance-refresh")
                             } else null,
                         )
                     },
@@ -164,14 +167,8 @@ fun WalletDemoOfferCreateScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(
-                        if (state.completing) "Finishing issuance…" else "Complete sign-in in your browser",
+                        stringResource(if (state.completing) Res.string.issuance_saving else Res.string.issuance_browser_sign_in),
                         style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        if (state.completing) "Saving your selected credentials…"
-                        else "After you authorize with the issuer, the wallet will finish receiving your selection.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
                     )
                     CircularProgressIndicator(Modifier.size(32.dp).align(Alignment.CenterHorizontally))
                 }

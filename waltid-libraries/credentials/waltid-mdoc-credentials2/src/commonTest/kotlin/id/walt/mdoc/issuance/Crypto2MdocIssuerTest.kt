@@ -2,7 +2,10 @@
 
 package id.walt.mdoc.issuance
 
+import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.credentials.mapping.MappingExpressionEvaluator
+import id.walt.credentials.mapping.mappingDataFunctions
 import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
 import id.walt.cose.toCoseKey
@@ -32,11 +35,14 @@ import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.assertNotNull
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 class Crypto2MdocIssuerTest {
@@ -68,20 +74,29 @@ class Crypto2MdocIssuerTest {
             subjectDn = "CN=Crypto2 mdoc issuer"
         }
         val expectedUpdate = kotlin.time.Clock.System.now().plus(kotlin.time.Duration.parse("180d"))
+        val claimTime = Instant.parse("2026-09-01T14:20:00Z")
+        val evaluator = MappingExpressionEvaluator(mappingDataFunctions(object : kotlin.time.Clock {
+            override fun now(): Instant = claimTime
+        }))
+        val prepared = MdocDataMapping.resolve(
+            credentialData = JsonObject(mapOf("org.example" to JsonObject(mapOf("given_name" to JsonPrimitive("ignored"))))),
+            dataMapping = JsonObject(mapOf("org.example" to JsonObject(mapOf("given_name" to JsonPrimitive("<timestamp>"))))),
+            docType = "org.example.mdoc",
+            validFrom = claimTime,
+            evaluate = evaluator::evaluate,
+        )
         val issued = MdocIssuer.issueUniversal(
             issuerKey = issuerKey,
             signatureAlgorithm = Cose.Algorithm.ES256,
             issuerCertificate = listOf(CoseCertificate(certificate.encodedDer.toByteArray())),
             holderKey = holderCoseKey,
             docType = "org.example.mdoc",
-            data = MdocIssuer.MdocUniversalIssuanceData(
-                namespaces = mapOf(
-                    "org.example" to JsonObject(mapOf("given_name" to JsonPrimitive("Jane")))
-                )
-            ),
+            data = MdocIssuer.namespaceData(prepared),
             expectedUpdate = expectedUpdate,
         )
 
+        assertEquals(JsonPrimitive(claimTime.toString()), issued.namespacesToJson()
+            .getValue("org.example").jsonObject.getValue("given_name"))
         assertTrue(issued.issuerAuth.verify(issuerKey, Cose.Algorithm.ES256))
         val mso = issued.issuerAuth.decodeIsoPayload<MobileSecurityObject>()
         assertEquals("org.example.mdoc", mso.docType)
@@ -243,6 +258,24 @@ class Crypto2MdocIssuerTest {
     }
 
     @Test
+    fun `direct signing bounds the final MSO with the embedded leaf`() = runTest {
+        val signed = Instant.parse("2026-09-08T12:00:00Z")
+        val end = signed + 1.days
+        suspend fun issue(until: Instant? = null, from: Instant = signed, update: Instant? = null) =
+            issueExample("short-lived", signedAt = signed, validFrom = from, validUntil = until,
+                certificateEnd = end, expectedUpdate = update, requireExpectedUpdateWithinWindow = true)
+        for (until in listOf(null, end)) {
+            val doc = issue(until)
+            val leaf = doc.issuerAuth.unprotected.x5chain!!.first()
+            val embeddedEnd = X509CertificateUtil.parseCertificateDerEncoded(kotlinx.io.bytestring.ByteString(leaf.rawBytes)).data.validity.notAfter
+            assertEquals(embeddedEnd, doc.decodeMobileSecurityObject().validityInfo.validUntil)
+        }
+        assertTrue(assertFailsWith<IllegalArgumentException> { issue(Instant.fromEpochSeconds(end.epochSeconds, 1)) }.message!!.contains("notAfter"))
+        assertTrue(assertFailsWith<IllegalArgumentException> { issue(from = end) }.message!!.contains("validFrom"))
+        assertTrue(assertFailsWith<IllegalArgumentException> { issue(update = end + 1.days) }.message!!.contains("expectedUpdate"))
+    }
+
+    @Test
     fun `crypto2 ECDH derives the same mdoc shared secret`() = runTest {
         val first = agreementKey("first")
         val second = agreementKey("second")
@@ -271,7 +304,8 @@ class Crypto2MdocIssuerTest {
         ),
         signedAt: Instant,
         validFrom: Instant,
-        validUntil: Instant,
+        validUntil: Instant? = null,
+        certificateEnd: Instant = signedAt + 400.days,
         expectedUpdate: Instant? = null,
         requireExpectedUpdateWithinWindow: Boolean = false,
     ): IssuerSigned {
@@ -295,6 +329,7 @@ class Crypto2MdocIssuerTest {
             SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER),
         ) {
             subjectDn = "CN=$keyId"
+            validity = X509Certificate.Validity(signedAt - 1.days, certificateEnd)
         }
         return MdocIssuer.issueUniversal(
             issuerKey = issuerKey,

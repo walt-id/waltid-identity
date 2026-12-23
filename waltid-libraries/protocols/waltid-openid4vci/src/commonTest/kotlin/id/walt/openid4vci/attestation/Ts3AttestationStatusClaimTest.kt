@@ -5,7 +5,9 @@ import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.errors.ClientRequestException
 import id.walt.openid4vci.CredentialFormat
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.attestation.AttestationStatusClaim.CLIENT_ATTESTATION
 import id.walt.openid4vci.attestation.AttestationStatusClaim.KEY_ATTESTATION
 import id.walt.openid4vci.clientauth.*
@@ -61,10 +63,10 @@ class Ts3AttestationStatusClaimTest {
     @Test fun theOtherAttestationsWrapperIsNoStatusReference() {
         val wia = buildJsonObject { put(KEY_ATTESTATION.wrapper, wrapper(5)) }
         assertNull(capture(wia, CLIENT_ATTESTATION).reference)
-        assertFailsWith<IllegalArgumentException> { capture(wia, CLIENT_ATTESTATION, required = true) }
+        assertFailsWith<ClientRequestException> { capture(wia, CLIENT_ATTESTATION, required = true) }
         val ka = buildJsonObject { put(CLIENT_ATTESTATION.wrapper, wrapper(5)) }
         assertNull(capture(ka, KEY_ATTESTATION).reference)
-        assertFailsWith<IllegalArgumentException> { capture(ka, KEY_ATTESTATION, required = true) }
+        assertFailsWith<ClientRequestException> { capture(ka, KEY_ATTESTATION, required = true) }
     }
 
     @Test fun statusAndWrapperMayNameTheSameEntry() {
@@ -78,7 +80,7 @@ class Ts3AttestationStatusClaimTest {
         for (claim in AttestationStatusClaim.entries) {
             for (other in listOf(wrapper(8), wrapper(7, "https://wallet-provider.example/status/2"))) {
                 val payload = buildJsonObject { put("status", reference(7)); put(claim.wrapper, other) }
-                assertFailsWith<IllegalStateException>("${claim.name}: $other") { capture(payload, claim) }
+                assertFailsWith<ClientRequestException>("${claim.name}: $other") { capture(payload, claim) }
             }
         }
     }
@@ -93,7 +95,11 @@ class Ts3AttestationStatusClaimTest {
         )
         for (claim in AttestationStatusClaim.entries) {
             for (value in malformed) {
-                assertFails("${claim.name}: $value") { capture(buildJsonObject { put(claim.wrapper, value) }, claim) }
+                val malformedWrapper = buildJsonObject { put(claim.wrapper, value) }
+                assertFailsWith<ClientRequestException> { capture(malformedWrapper, claim) }
+                assertFailsWith<ClientRequestException> {
+                    capture(buildJsonObject { put("status", reference(1)); put(claim.wrapper, value) }, claim)
+                }
             }
         }
     }
@@ -115,6 +121,7 @@ class Ts3AttestationStatusClaimTest {
     @Test fun aRevokedKaWithOnlyKeyStorageStatusIsDenied() = runTest {
         val failure = assertFailsWith<CredentialProtocolException> { verifyKeyAttestation(key("wallet-provider"), state = 1) }
         assertEquals("credential_request_denied", failure.error.error)
+        assertEquals("Accepted attestation has been revoked", failure.error.description)
     }
 
     @Test fun aValidKaWithOnlyKeyStorageStatusKeepsItsReference() = runTest {
@@ -136,7 +143,8 @@ class Ts3AttestationStatusClaimTest {
         val statusList = listJwt(signer, state)
         var fetches = 0
         val method = AttestationBasedClientAuthenticationMethod(
-            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(signer) }, clock = { now },
+            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(signer) },
+            proofReplayRepository = InMemoryProofReplayRepository(), clock = { now },
             statusResolver = AttestationStatusResolver { fetches++; statusList },
         )
         val result = method.authenticate(ClientAuthenticationEndpoint.TOKEN, emptyMap(), mapOf(

@@ -21,6 +21,9 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.waltid.openid4vp.wallet.presentation.MdocPresenter
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -43,6 +46,23 @@ import kotlin.test.assertTrue
 
 class DcApiWalletTest {
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun `response builder checks registration expiry after the final status refresh`() = runTest {
+        val deadline = Instant.fromEpochSeconds(1_800_000_000)
+        var now = deadline - 1.seconds
+        val clock = object : Clock { override fun now(): Instant = now }
+        var checks = 0
+        val request = ResolvedDcApiRequest(
+            protocol = DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED,
+            origin = "https://verifier.example",
+            authorizationRequest = authorizationRequest(),
+            registrationExpiresAt = deadline,
+            recheckRegistrationStatus = { if (++checks == 2) now = deadline },
+        )
+        assertFailsWith<IllegalArgumentException> { DcApiWallet.buildResponse(request, "{}", null, clock) }
+        assertEquals(2, checks)
+    }
 
     @Test
     fun `unsigned request ignores client id and expected origins`() = runTest {

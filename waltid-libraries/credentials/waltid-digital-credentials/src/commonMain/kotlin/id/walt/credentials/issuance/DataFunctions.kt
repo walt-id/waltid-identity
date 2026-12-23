@@ -1,5 +1,8 @@
 package id.walt.credentials.issuance
 
+import id.walt.credentials.mapping.FunctionCall
+import id.walt.credentials.mapping.MappingExpressionEvaluator
+import id.walt.credentials.mapping.mappingDataFunctions
 import id.walt.crypto.utils.UuidUtils.randomUUID
 import id.walt.crypto2.keys.Key
 import id.walt.did.dids.Crypto2DidService
@@ -7,15 +10,12 @@ import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.*
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.js.ExperimentalJsExport
 import kotlin.js.JsExport
 import kotlin.time.Clock
-import kotlin.time.Duration
 import kotlin.time.Instant
 
 private val webDataFetcher = WebDataFetcher(WebDataFetcherId.DATA_FUNCTIONS)
@@ -56,11 +56,39 @@ suspend fun issuanceDataFunctions(): Map<String, suspend (call: CredentialDataMe
 
 fun dataFunctionsFor(clock: Clock) = dataFunctionsFor(clock, holderKey = null)
 
+/** Compose the shared evaluator with the issuance integrations. */
+fun issuanceMappingEvaluator(
+    clock: Clock,
+    context: Map<String, JsonElement> = emptyMap(),
+): suspend (String) -> JsonElement = issuanceMappingEvaluator(clock, context, holderKey = null)
+
+suspend fun currentIssuanceMappingEvaluator(context: Map<String, JsonElement>): suspend (String) -> JsonElement =
+    issuanceMappingEvaluator(currentIssuanceClock(), context, currentCoroutineContext()[IssuanceHolderKey])
+
+private fun issuanceMappingEvaluator(
+    clock: Clock,
+    context: Map<String, JsonElement>,
+    holderKey: IssuanceHolderKey?,
+): suspend (String) -> JsonElement = MappingExpressionEvaluator(
+    mappingDataFunctions(clock) + CredentialDataMergeUtils.mappingFunctions(issuanceIntegrationFunctions(holderKey)),
+    CredentialDataMergeUtils.MergeContext(context),
+)::evaluate
+
 @OptIn(ExperimentalJsExport::class)
 private fun dataFunctionsFor(
     clock: Clock,
     holderKey: IssuanceHolderKey?,
-): Map<String, suspend (call: CredentialDataMergeUtils.FunctionCall) -> JsonElement> =
+): Map<String, suspend (call: CredentialDataMergeUtils.FunctionCall) -> JsonElement> {
+    val builtIns: Map<String, suspend (CredentialDataMergeUtils.FunctionCall) -> JsonElement> =
+        mappingDataFunctions(clock).mapValues { (_, function) ->
+            { call -> function(FunctionCall(call.func, call.history, call.context, call.args)) }
+        }
+    return builtIns + issuanceIntegrationFunctions(holderKey)
+}
+
+private fun issuanceIntegrationFunctions(
+    holderKey: IssuanceHolderKey?,
+): Map<String, suspend (CredentialDataMergeUtils.FunctionCall) -> JsonElement> =
     mapOf(
         "subjectDid" to { if (holderKey != null) it.subjectDid(holderKey) else it.fromContext() },
         "issuerDid" to { it.fromContext() },
@@ -117,38 +145,11 @@ private fun dataFunctionsFor(
             )
             displayJsonArray
         },
-        "timestamp-ebsi" to { JsonPrimitive(clock.now().toIso8681WithoutSubSecondPrecision()) },
-        "timestamp-ebsi-in" to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).toIso8681WithoutSubSecondPrecision()) },
-
-        "timestamp" to { JsonPrimitive(clock.now().toString()) },
-
-        "timestamp-seconds" to { JsonPrimitive(clock.now().epochSeconds) },
-
-        "timestamp-in" to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).toString()) },
-        "timestamp-in-seconds" to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).epochSeconds) },
-
-        "timestamp-before" to { JsonPrimitive((clock.now() - Duration.parse(it.args!!)).toString()) },
-        "timestamp-before-seconds" to { JsonPrimitive((clock.now() - Duration.parse(it.args!!)).epochSeconds) },
-
-        // Date-only functions (YYYY-MM-DD) for ISO 18013-5 full-date fields such as
-        // issue_date and expiry_date. <timestamp> produces Instant strings that LocalDate.parse rejects.
-        "date" to { JsonPrimitive(clock.now().toLocalDateTime(TimeZone.UTC).date.toString()) },
-        "date-in" to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).toLocalDateTime(TimeZone.UTC).date.toString()) },
-        "date-before" to { JsonPrimitive((clock.now() - Duration.parse(it.args!!)).toLocalDateTime(TimeZone.UTC).date.toString()) },
-
         "uuid" to { JsonPrimitive("urn:uuid:${randomUUID()}") },
         "webhook" to { JsonPrimitive(webDataFetcher.fetch<String>(it.args!!).body) },
         "webhook-json" to { webDataFetcher.fetch<JsonElement>(it.args!!).body },
-
-        "last" to {
-            it.history?.get(it.args!!)
-                ?: throw IllegalArgumentException("No such function in history or no history: ${it.args}")
-        }
     )
 
 @OptIn(ExperimentalJsExport::class)
 @JsExport
 val dataFunctions = dataFunctionsFor(Clock.System)
-
-private fun Instant.toIso8681WithoutSubSecondPrecision(): String =
-    toString().substringBefore(".") + "Z"

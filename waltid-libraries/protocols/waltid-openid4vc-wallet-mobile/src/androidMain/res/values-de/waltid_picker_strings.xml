@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="waltid_picker_field">Feld</string>
+    <string name="waltid_picker_address">Adresse</string>
+    <string name="waltid_picker_home_address">Wohnadresse</string>
+    <string name="waltid_picker_work_address">Arbeitsadresse</string>
+    <string name="waltid_picker_city">Stadt</string>
+    <string name="waltid_picker_qualifications">Qualifikationen</string>
+    <string name="waltid_picker_driving_privileges">Fahrerlaubnisklassen</string>
+    <string name="waltid_picker_given_name">Vorname</string>
+    <string name="waltid_picker_family_name">Nachname</string>
+    <string name="waltid_picker_stored_list">Gespeicherte Liste</string>
+    <string name="waltid_picker_stored_object">Gespeichertes Objekt</string>
+    <plurals name="waltid_picker_stored_entries">
+        <item quantity="one">%d gespeicherter Eintrag</item>
+        <item quantity="other">%d gespeicherte Einträge</item>
+    </plurals>
+    <plurals name="waltid_picker_stored_fields">
+        <item quantity="one">%d gespeichertes Feld</item>
+        <item quantity="other">%d gespeicherte Felder</item>
+    </plurals>
+</resources>

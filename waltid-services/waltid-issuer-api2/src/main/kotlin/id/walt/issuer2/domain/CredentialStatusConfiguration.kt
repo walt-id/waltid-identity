@@ -74,15 +74,8 @@ sealed interface CredentialStatusConfiguration {
             require(status["type"]?.jsonPrimitive?.content in setOf("BitstringStatusListEntry", "StatusList2021Entry")) {
                 "Unsupported preallocated W3C status type"
             }
-            require((status["statusPurpose"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)
-                ?.contentOrNull?.isNotBlank() == true) {
-                "W3C statusPurpose is required"
-            }
-            val index = status["statusListIndex"] as? JsonPrimitive
-            require(index != null && index.isString && index.content.matches(Regex("[0-9]+"))) {
-                "statusListIndex must be a non-negative decimal string"
-            }
-            val canonicalIndex = index.content.trimStart('0').ifEmpty { "0" }
+            val index = validatedW3cStatusIndex(status)
+            val canonicalIndex = index.trimStart('0').ifEmpty { "0" }
             return buildList {
                 add(reference(statusListUri(status["statusListCredential"], "statusListCredential"), canonicalIndex))
                 status["id"]?.let {
@@ -91,6 +84,18 @@ sealed interface CredentialStatusConfiguration {
                     add("id:" + id)
                 }
             }
+        }
+
+        internal fun validatedW3cStatusIndex(status: JsonObject): String {
+            require((status["statusPurpose"] as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)
+                ?.contentOrNull?.isNotBlank() == true) {
+                "W3C statusPurpose is required"
+            }
+            val index = status["statusListIndex"] as? JsonPrimitive
+            require(index != null && index.isString && index.content.matches(Regex("[0-9]+"))) {
+                "statusListIndex must be a non-negative decimal string"
+            }
+            return index.content
         }
 
         internal fun tokenStatusList(status: JsonElement): StatusListInfo {

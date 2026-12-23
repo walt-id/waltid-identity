@@ -98,7 +98,7 @@ public func assertWalletReopensSharedStateAndSigningKey(
     var hostConfiguration = try namespace.walletConfiguration(walletID: walletID)
     // Simulators cannot create Secure Enclave keys protected by biometryCurrentSet. These
     // assertions cover shared-storage wiring; protected extension signing remains device coverage.
-    hostConfiguration.defaultKeyUseAuthorizationPolicy = .none
+    hostConfiguration.keyAuthorization.policy = .none
     let hostWallet = try await Wallet(configuration: hostConfiguration)
     let hostBootstrap = try await initializeSigningIdentity(hostWallet)
     let hostCredentials = try await hostWallet.credentials()
@@ -123,11 +123,12 @@ public func assertWalletReopensSharedStateAndSigningKey(
         line: line
     )
 
-    // On a wallet that already has a DID, `identities.initialize()` creates nothing and fails if the platform cannot
+    // On a wallet that already has a signing identity, `identities.initialize()` creates nothing and fails if the platform cannot
     // load the persisted key. Run on a throwaway instance rather than on `providerWallet`, which must
     // stay un-bootstrapped for the assertions above to mean anything.
     let bootstrapProbeWallet = try await Wallet(configuration: hostConfiguration)
     let probedResolution = try await initializeSigningIdentity(bootstrapProbeWallet)
+    try await bootstrapProbeWallet.close()
     XCTAssertEqual(
         probedResolution.keyID,
         hostBootstrap.keyID,
@@ -138,18 +139,19 @@ public func assertWalletReopensSharedStateAndSigningKey(
     XCTAssertEqual(
         probedResolution.did,
         hostBootstrap.did,
-        "Reopening the wallet did not find the persisted DID state",
+        "Reopening the wallet did not find the original optional DID association",
         file: file,
         line: line
     )
 
+    try await hostWallet.close()
     try await providerWallet.deleteLocalData()
 }
 
 /// Asserts the provider extension opens the wallet the host published, not a hard-coded `"default"`.
 ///
 /// The regression this pins down is invisible in the default configuration: a host launched with
-/// `WALLET_ID=test-123` stores its credentials in `wallet_test-123`, so an extension that assumes
+/// `WALLET_ID=test-123` stores its credentials in `wallet-test-123`, so an extension that assumes
 /// `"default"` opens an empty database and shows an empty credential picker rather than an error.
 ///
 /// - Parameters:
@@ -165,11 +167,11 @@ public func assertProviderResolvesThePublishedWalletID(
 ) async throws {
     XCTAssertNotEqual(walletID, "default", "This assertion is meaningless against the default wallet id", file: file, line: line)
 
-    // Initializing the signing key publishes the projection: it synchronizes the platform registry afterwards,
-    // and the iOS registry writes the wallet id it was built with into the App Group.
+    // Only the host opts into publishing its wallet ID when the signing identity is initialized.
     var hostConfiguration = try namespace.walletConfiguration(walletID: walletID)
+    hostConfiguration.registersDigitalCredentials = true
     // This assertion covers publishing the selected wallet identifier, not biometric enforcement.
-    hostConfiguration.defaultKeyUseAuthorizationPolicy = .none
+    hostConfiguration.keyAuthorization.policy = .none
     let hostWallet = try await Wallet(configuration: hostConfiguration)
     _ = try await initializeSigningIdentity(hostWallet)
 
@@ -187,11 +189,12 @@ public func assertProviderResolvesThePublishedWalletID(
     XCTAssertEqual(
         resolvedWalletID,
         walletID,
-        "The provider extension would open wallet_\(resolvedWalletID) while the host uses wallet_\(walletID)",
+        "The provider extension would open wallet-\(resolvedWalletID) while the host uses wallet-\(walletID)",
         file: file,
         line: line
     )
 
+    try await hostWallet.close()
     try await providerWallet.deleteLocalData()
 }
 

@@ -13,12 +13,9 @@ import id.walt.crypto2.keys.KeySpec
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
 import id.walt.mdoc.dataelement.DataElement as LegacyMdocDataElement
-import id.walt.mdoc.encoding.mapPortraitCaptureDate
-import id.walt.mdoc.encoding.PortraitCaptureDateMapping
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.mso.KeyAuthorization
 import id.walt.mdoc.objects.mso.Status
-import id.walt.mdoc.schema.MdocsSchemaMappingFunction.toCborElement
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding
 import id.walt.openid4vci.proofs.invalidCredentialProof
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -28,8 +25,6 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /** Generates credentials from an explicitly supplied binding. This signer rejects null bindings. */
@@ -53,7 +48,7 @@ object MdocCredentialSigner {
         issuerCertificate: List<CoseCertificate>,
         docType: String,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
@@ -65,7 +60,7 @@ object MdocCredentialSigner {
             namespace: String,
             elementIdentifier: String,
             elementValueJson: JsonElement
-        ) -> CborElement? = defaultSchemalessMappingFunction,
+        ) -> CborElement? = MdocIssuer.defaultSchemalessMappingFunction,
     ): String = generateMdocCredential(
         credentialData = credentialData,
         issuerSigningKey = IssuerSigningKey.Legacy(issuerKey),
@@ -92,7 +87,7 @@ object MdocCredentialSigner {
         issuerCertificate: List<CoseCertificate>,
         docType: String,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
@@ -104,7 +99,7 @@ object MdocCredentialSigner {
             namespace: String,
             elementIdentifier: String,
             elementValueJson: JsonElement,
-        ) -> CborElement? = defaultSchemalessMappingFunction,
+        ) -> CborElement? = MdocIssuer.defaultSchemalessMappingFunction,
     ): String = generateMdocCredential(
         credentialData = credentialData,
         issuerSigningKey = IssuerSigningKey.Crypto2(issuerKey, signatureAlgorithm),
@@ -131,7 +126,7 @@ object MdocCredentialSigner {
         issuerCertificate: List<CoseCertificate>,
         docType: String,
         validFrom: Instant?,
-        validUntil: Instant,
+        validUntil: Instant?,
         expectedUpdate: Instant?,
         status: Status?,
         mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
@@ -148,28 +143,14 @@ object MdocCredentialSigner {
             ?: throw invalidCredentialProof("mDoc issuance requires a verified credential binding")
         val holderKey = binding.toCosePublicKey()
         validateIssuerKey(issuerSigningKey)
-        val namespaces = credentialData.mapValues { (namespace, namespaceData) ->
-            requireNotNull(namespaceData as? JsonObject) {
-                "Credential data for namespace $namespace must be a JSON object"
-            }
-        }
-
-        val effectiveValueMappingFunction =
-            { docTypeValue: String, namespace: String, elementIdentifier: String, elementValueJson: JsonElement ->
-                when (val portrait = mapPortraitCaptureDate(namespace, elementIdentifier, elementValueJson)) {
-                    PortraitCaptureDateMapping.Omit -> null
-                    is PortraitCaptureDateMapping.Mapped -> portrait.value
-                    PortraitCaptureDateMapping.NotApplicable -> mDocNameSpacesDataMappingConfig
-                        ?.get(namespace)
-                        ?.entriesConfigMap
-                        ?.get(elementIdentifier)
-                        ?.executeMapping(elementValueJson)
-                        ?.toKotlinxCborElement()
-                        ?: valueMappingFunction(docTypeValue, namespace, elementIdentifier, elementValueJson)
-                }
-            }
-
-        val issuanceData = MdocIssuer.MdocUniversalIssuanceData(namespaces)
+        val issuanceData = MdocIssuer.namespaceData(credentialData)
+        val effectiveValueMappingFunction = MdocIssuer.namespaceElementMapping(
+            convert = { namespace, identifier, value ->
+                mDocNameSpacesDataMappingConfig?.get(namespace)?.entriesConfigMap?.get(identifier)
+                    ?.executeMapping(value)?.toKotlinxCborElement()
+            },
+            fallback = valueMappingFunction,
+        )
         val keyAuthorizations = authorizedTransactionDataTypes.toKeyAuthorizations()
         val issuedCredential = when (issuerSigningKey) {
             is IssuerSigningKey.Legacy -> MdocIssuer.issueUniversal(
@@ -249,16 +230,6 @@ object MdocCredentialSigner {
     private sealed interface IssuerSigningKey {
         data class Legacy(val key: Key) : IssuerSigningKey
         data class Crypto2(val key: Crypto2Key, val algorithm: Int) : IssuerSigningKey
-    }
-
-    @OptIn(ExperimentalSerializationApi::class)
-    private val defaultSchemalessMappingFunction: (
-        docType: String,
-        namespace: String,
-        elementIdentifier: String,
-        elementValueJson: JsonElement
-    ) -> CborElement? = { _, _, _, elementValueJson ->
-        elementValueJson.toCborElement()
     }
 
     @OptIn(ExperimentalSerializationApi::class)

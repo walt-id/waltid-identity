@@ -13,6 +13,9 @@ kotlin {
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 
+            // Shared client-facing error types (ClientRequestException is part of this library's public API)
+            api(project(":waltid-libraries:waltid-library-commons"))
+
             // walt.id
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
             api(project(":waltid-libraries:web:waltid-web-data-fetching"))
@@ -20,9 +23,10 @@ kotlin {
             implementation(project(":waltid-libraries:crypto:waltid-crypto"))
             implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
             implementation(project(":waltid-libraries:crypto:waltid-jose"))
+            implementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
             implementation(project(":waltid-libraries:crypto:waltid-x509"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-credentials"))
-            implementation(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))
+            api(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))
             implementation(project(":waltid-libraries:credentials:waltid-credential-key-resolver"))
             implementation(project(":waltid-libraries:waltid-did"))
             implementation(project(":waltid-libraries:credentials:waltid-w3c-credentials"))
@@ -57,6 +61,7 @@ kotlin {
             implementation(identityLibs.ktor.client.mock)
         }
         jvmMain.dependencies {
+            implementation(identityLibs.nimbus.jose.jwt)
             implementation(identityLibs.ktor.client.java)
         }
         jvmTest.dependencies {

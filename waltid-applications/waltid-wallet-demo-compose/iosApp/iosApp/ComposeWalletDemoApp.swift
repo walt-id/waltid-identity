@@ -12,23 +12,21 @@ struct ComposeWalletDemoApp: App {
     @State private var enteredForeground = false
 
     private let walletId: String
-    private let attestationBaseUrl: String
-    private let attestationAttesterPath: String
-    private let attestationBearerToken: String
-    private let attestationHostHeader: String
     private let transactionDataProfilesUrl: String
     private let signingProtectionMode: String
+    private let walletProviderDisplayName: String
+    private let walletProviderBaseUrl: String
+    private let walletProviderServicePath: String
 
     init() {
         let env = ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
         walletId = env["WALLET_ID"] ?? defaults.string(forKey: "WALLET_ID") ?? "default"
-        attestationBaseUrl = env["ATTESTATION_BASE_URL"] ?? defaults.string(forKey: "ATTESTATION_BASE_URL") ?? DemoBackendDefaults.attestationBaseURL
-        attestationAttesterPath = env["ATTESTATION_ATTESTER_PATH"] ?? defaults.string(forKey: "ATTESTATION_ATTESTER_PATH") ?? DemoBackendDefaults.attestationAttesterPath
-        attestationBearerToken = env["ATTESTATION_BEARER_TOKEN"] ?? defaults.string(forKey: "ATTESTATION_BEARER_TOKEN") ?? DemoBackendDefaults.attestationBearerToken
-        attestationHostHeader = env["ATTESTATION_HOST_HEADER"] ?? defaults.string(forKey: "ATTESTATION_HOST_HEADER") ?? DemoBackendDefaults.attestationHostHeader
         transactionDataProfilesUrl = env["TRANSACTION_DATA_PROFILES_URL"] ?? defaults.string(forKey: "TRANSACTION_DATA_PROFILES_URL") ?? DemoBackendDefaults.transactionDataProfilesURL
         signingProtectionMode = walletSigningProtectionMode(environment: env, defaults: defaults)
+        walletProviderDisplayName = env["WALLET_PROVIDER_DISPLAY_NAME"] ?? defaults.string(forKey: "WALLET_PROVIDER_DISPLAY_NAME") ?? ""
+        walletProviderBaseUrl = env["WALLET_PROVIDER_BASE_URL"] ?? defaults.string(forKey: "WALLET_PROVIDER_BASE_URL") ?? ""
+        walletProviderServicePath = env["WALLET_PROVIDER_SERVICE_PATH"] ?? defaults.string(forKey: "WALLET_PROVIDER_SERVICE_PATH") ?? ""
     }
 
     var body: some Scene {
@@ -51,10 +49,6 @@ struct ComposeWalletDemoApp: App {
     private var foregroundWallet: some View {
         ContentView(
             walletId: walletId,
-            attestationBaseUrl: attestationBaseUrl,
-            attestationAttesterPath: attestationAttesterPath,
-            attestationBearerToken: attestationBearerToken,
-            attestationHostHeader: attestationHostHeader,
             transactionDataProfilesUrl: transactionDataProfilesUrl,
             appGroupIdentifier: Self.namespace.appGroupIdentifier,
             keychainAccessGroup: Self.requiredKeychainAccessGroup,
@@ -64,6 +58,9 @@ struct ComposeWalletDemoApp: App {
                 Task { await Self.reconcileRegistrations() }
             },
             signingProtectionMode: signingProtectionMode,
+            walletProviderDisplayName: walletProviderDisplayName,
+            walletProviderBaseUrl: walletProviderBaseUrl,
+            walletProviderServicePath: walletProviderServicePath,
             onBackgroundStatusEnrollmentChanged: { WalletDemoBackgroundStatusScheduler.shared.reconcile(binding: $0) },
             onCredentialStatusNoticesCleared: { WalletDemoCredentialStatusNotifications.shared.clear() },
             backgroundStatusSchedulingAvailable: { WalletDemoBackgroundStatusScheduler.shared.canSchedule }
@@ -163,9 +160,5 @@ private func walletSigningProtectionMode(environment: [String: String], defaults
 }
 
 private enum DemoBackendDefaults {
-    static let attestationBaseURL = ""
-    static let attestationAttesterPath = ""
-    static let attestationBearerToken = ""
-    static let attestationHostHeader = ""
     static let transactionDataProfilesURL = "https://wallet2.demo.walt.id/transaction-data-profiles"
 }

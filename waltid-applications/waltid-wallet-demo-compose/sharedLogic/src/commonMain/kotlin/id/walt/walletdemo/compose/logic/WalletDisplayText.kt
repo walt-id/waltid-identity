@@ -34,6 +34,16 @@ fun incomingWalletPageLink(pageUrl: String): String? {
     }
 }
 
+data class WalletBatchSuggestion(val offerUrl: String, val copies: Int)
+
+fun incomingWalletBatchSuggestion(pageUrl: String): WalletBatchSuggestion? {
+    val offer = incomingWalletPageLink(pageUrl) ?: return null
+    if (WalletDeepLinkScheme.parse(offer) != WalletDeepLinkScheme.CredentialOffer) return null
+    val copies = Url(pageUrl).parameters["copies"]?.toIntOrNull() ?: return null
+    // Larger batches can still be selected explicitly during review.
+    return WalletBatchSuggestion(offer, copies).takeIf { copies in 2..10 }
+}
+
 internal object WalletDisplayText {
     const val ReviewPresentationRequest = "Review presentation request"
     const val ReviewPresentationError = "Review presentation error"
@@ -83,10 +93,19 @@ internal object WalletDisplayText {
 
     fun receivedCredentials(count: Int): String = "Received $count credential(s)"
 
+    fun walletUnitRevoked(credentialName: String?): String =
+        "Cannot receive ${credentialName ?: "the credential"}. Your provider deactivated this wallet on this device. Contact them to set it up again."
+
     fun failure(prefix: String, reason: String): String = "$prefix: $reason"
 
     fun failure(prefix: String, error: Throwable): String =
-        failure(prefix, error.message ?: error::class.simpleName ?: UnexpectedError)
+        failure(prefix, safeFailureMessage(error))
+
+    fun safeFailureMessage(error: Throwable): String = when (error) {
+        is WalletDemoProviderActionRequired -> error.instruction
+        is ReviewedOfferReadFailure, is WalletDemoKeyOperationException, is WalletDemoPresentationReviewChanged -> error.message ?: UnexpectedError
+        else -> platformWalletFailureMessage(error) ?: UnexpectedError
+    }
 
     fun biometricSigningUnavailable(
         availability: WalletDemoSigningProtectionAvailability,
@@ -125,5 +144,13 @@ private fun issuanceProgressSummary(saved: Int, pending: Int, failed: Int = 0, n
     "Saved credentials: $saved. Pending targets: $pending." +
         if (failed > 0) " Failed targets: $failed. Not attempted: $notAttempted." else ""
 
-internal fun WalletDemoIssuanceOutcome.Failed.messageWithProgress(): String =
+fun WalletDemoIssuanceOutcome.Failed.messageWithProgress(): String =
     partialProgressSummary()?.let { "$message\n$it" } ?: message
+
+/** Offer preparation hasn't submitted a request. Its recovery action can safely refer to reopening the link. */
+fun offerPreparationMessage(error: Throwable): String = when (error) {
+    is WalletDemoProviderActionRequired -> error.instruction
+    else -> platformWalletFailureMessage(error, openingOffer = true) ?: "Could not open this credential offer. Try again or contact the issuer."
+}
+
+internal expect fun platformWalletFailureMessage(error: Throwable, openingOffer: Boolean = false): String?

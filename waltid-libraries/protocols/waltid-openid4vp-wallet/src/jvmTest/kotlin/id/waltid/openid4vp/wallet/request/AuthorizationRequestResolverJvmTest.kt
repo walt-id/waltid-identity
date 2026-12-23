@@ -982,6 +982,7 @@ class AuthorizationRequestResolverJvmTest {
         val claims = buildJsonObject {
             put("client_id", JsonPrimitive(clientId))
             put("response_type", JsonPrimitive("vp_token"))
+            put("response_mode", JsonPrimitive("direct_post"))
             put("nonce", JsonPrimitive("n-0S6_WzA2Mj"))
             put("response_uri", JsonPrimitive("https://verifier.example.com/response"))
             put("aud", JsonPrimitive("https://self-issued.me/v2"))

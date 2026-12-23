@@ -1,5 +1,6 @@
 package id.walt.wallet2
 
+import id.walt.commons.web.plugins.configureCors
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.applyNetworkFetchGuardConfig
 import id.walt.commons.ServiceConfiguration
@@ -20,7 +21,6 @@ import io.ktor.server.application.*
 import io.ktor.server.plugins.callid.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.compression.*
-import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.plugins.forwardedheaders.*
 import io.ktor.server.request.*
 import io.ktor.server.routing.*
@@ -81,19 +81,7 @@ fun Application.configurePlugins() {
 
 fun Application.configureHTTP() {
     install(Compression)
-    install(CORS) {
-        allowHeaders { true }
-        allowMethod(HttpMethod.Options)
-        allowMethod(HttpMethod.Get)
-        allowMethod(HttpMethod.Post)
-        allowMethod(HttpMethod.Put)
-        allowMethod(HttpMethod.Delete)
-        allowMethod(HttpMethod.Patch)
-        allowMethod(HttpMethod.Head)
-        allowNonSimpleContentTypes = true
-        allowCredentials = true
-        allowOrigins { true }
-    }
+    configureCors()
     install(ForwardedHeaders)
     install(XForwardedHeaders)
 }

@@ -29,6 +29,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoTab
 import id.walt.walletdemo.compose.logic.WalletDemoUiState
 import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.canDismissExternalFlow
+import id.walt.walletdemo.compose.ui.SystemBackHandler
 import id.walt.walletdemo.compose.ui.WalletReviewHost
 import id.walt.walletdemo.compose.logic.isBusy
 import id.walt.walletdemo.compose.ui.rememberAuthorizationRequestOpener
@@ -52,6 +53,7 @@ internal fun WalletScreen(
     val setup = state.session as? WalletSessionState.IdentitySetup
     if (setup != null) {
         IdentitySetupScreen(setup.setup, state.warning, controller::chooseIdentity, controller::resumeSigningIdentity, controller::cancelIdentity, controller::refreshIdentityChoices, progress = state.identityProgress,
+            providerSetup = state.walletProviderSetup, onEditProvider = controller::editWalletProvider,
             biometricAvailability = state.biometricSigningAvailability?.recoveryAvailability(state.access.biometricAvailability)
                 ?: DemoBiometricAvailability.Unavailable, biometricKind = state.access.biometricKind)
         return
@@ -65,9 +67,11 @@ internal fun WalletScreen(
     var showingScanner by rememberSaveable { mutableStateOf(false) }
     var detailsChrome by remember { mutableStateOf<CredentialDetailsChrome?>(null) }
 
+    val reviewingSigning = state.selectedTab == WalletDemoTab.Receive && state.offerPreview?.awaitingSigning == true
     val returnHome: () -> Unit = {
         showingScanner = false
         if (state.externalFlow != null) controller.closeExternalFlow()
+        else if (reviewingSigning) controller.declineOffer()
         else {
             controller.startNewReceiveFlow()
             controller.startNewPresentationFlow()
@@ -124,6 +128,8 @@ internal fun WalletScreen(
             walletAccessContent = { WalletAccessSettingsScreen(controller, state.access) },
             onCancelPinChange = controller::cancelPinChange,
             onDismissStatusMessage = controller::dismissCredentialStatusNotice,
+            onUpdateProviderSession = controller::updateWalletProviderSession,
+            onRepairProvider = controller::repairWalletProvider,
         )
         return
     }
@@ -168,6 +174,7 @@ internal fun WalletScreen(
             }
             CredentialsTab(
                 state = collectionState,
+                loadCredential = controller::credentialDetails,
                 onDeleteCredential = if (allowCredentialDelete) controller::deleteCredential else null,
                 onDetailsChromeChange = { detailsChrome = it },
                 onDetailsVisible = controller::checkCredentialStatusWhileViewingDetails,
@@ -184,9 +191,11 @@ internal fun WalletScreen(
     }
     presentationContent?.invoke()
     if (showingScanner || showingFlow) WalletReviewHost(
-        dismissEnabled = !showingFlow || state.canDismissExternalFlow,
+        dismissEnabled = !showingFlow || (state.canDismissExternalFlow && !reviewingSigning),
         onDismiss = returnHome,
     ) {
+        // Back can request a decline. The sheet stays mounted until the wallet confirms it.
+        SystemBackHandler(enabled = reviewingSigning && state.canDismissExternalFlow, onBack = returnHome)
         if (showingFlow) WalletFlowScreen(controller, state, onClose = returnHome)
         else WalletScanScreen(onBack = returnHome, onOpen = { value, kind ->
             if (showingScanner) {

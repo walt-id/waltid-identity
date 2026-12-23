@@ -17,6 +17,9 @@ import id.walt.openid4vci.offers.IssuerStateMode
 import id.walt.openid4vci.offers.TxCode
 import id.walt.openid4vci.proofs.ProofType
 import id.walt.sdjwt.SDMap
+import java.time.LocalDate
+import java.time.Period
+import java.time.ZoneOffset
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -61,6 +64,25 @@ object Issuer2RequestExamples {
         valueMode = CredentialOfferValueMode.BY_REFERENCE,
     )
 
+    val DEFERRED_COMPLETION = buildJsonObject {
+        putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", "Finance") } }
+    }
+    val MULTI_DEFERRED_COMPLETION = buildJsonObject {
+        putJsonArray("credentials") {
+            add(buildJsonObject {
+                put("profileId", IDENTITY_SD_JWT_PROFILE_ID)
+                put("runtimeOverrides", DEFERRED_COMPLETION.getValue("runtimeOverrides"))
+            })
+            add(buildJsonObject {
+                put("profileId", "hotelReservation")
+                putJsonObject("runtimeOverrides") {
+                    putJsonObject("credentialData") {
+                        putJsonObject("credentialSubject") { put("department", "Finance") }
+                    }
+                }
+            })
+        }
+    }
     val PROFILE_DEFERRED_OFFER = PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(deferred = true)
 
     val PROFILE_PRE_AUTHORIZED_OFFER_BY_VALUE = PROFILE_PRE_AUTHORIZED_OFFER.copy(
@@ -169,7 +191,8 @@ object Issuer2RequestExamples {
         expiresInSeconds = 120L,
     )
 
-    val PROFILE_PRE_AUTHORIZED_OFFER_WITHOUT_EXPIRY = PROFILE_PRE_AUTHORIZED_OFFER.copy(
+    val PROFILE_AUTHORIZED_OFFER_WITHOUT_EXPIRY = PROFILE_PRE_AUTHORIZED_OFFER.copy(
+        authMethod = AuthenticationMethod.AUTHORIZED,
         valueMode = CredentialOfferValueMode.BY_REFERENCE,
         expiresInSeconds = -1L,
     )
@@ -341,28 +364,30 @@ object Issuer2RequestExamples {
         runtimeOverrides = CredentialOfferRuntimeOverrides(
             credentialData = buildJsonObject {
                 putJsonObject("org.iso.18013.5.1") {
+                    val birthDate = LocalDate.parse("1986-03-22")
                     put("family_name", "Doe")
                     put("given_name", "Jane")
-                    put("birth_date", "1986-03-22")
+                    put("birth_date", birthDate.toString())
+                    put("age_birth_year", birthDate.year)
+                    put("age_in_years", Period.between(birthDate, LocalDate.now(ZoneOffset.UTC)).years)
                     put("issue_date", "2019-10-20")
-                    put("expiry_date", "2024-10-20")
+                    put("expiry_date", "2029-10-20")
                     put("issuing_country", "AT")
                     put("issuing_authority", "AT DMV")
                     put("document_number", "123456789")
-                    put("portrait", "AQIDBAUGBwgJCgsMDQ4P")
                     putJsonArray("driving_privileges") {
                         addJsonObject {
                             put("vehicle_category_code", "A")
                             put("issue_date", "2018-08-09")
-                            put("expiry_date", "2024-10-20")
+                            put("expiry_date", "2029-10-20")
                         }
                         addJsonObject {
                             put("vehicle_category_code", "B")
                             put("issue_date", "2017-02-23")
-                            put("expiry_date", "2024-10-20")
+                            put("expiry_date", "2029-10-20")
                         }
                     }
-                    put("un_distinguishing_sign", "AT")
+                    put("un_distinguishing_sign", "A")
                 }
             },
         ),
@@ -370,6 +395,22 @@ object Issuer2RequestExamples {
         issuerStateMode = IssuerStateMode.INCLUDE,
         valueMode = CredentialOfferValueMode.BY_REFERENCE,
     )
+
+    fun preAuthorizedMdlOfferWithAgeOverride(issuanceDate: LocalDate = LocalDate.now(ZoneOffset.UTC)): CredentialOfferCreateRequest {
+        val birthDate = LocalDate.parse("1990-08-26")
+        return PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(
+            profileId = MDOC_MDL_PROFILE_ID,
+            runtimeOverrides = CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject {
+                    putJsonObject("org.iso.18013.5.1") {
+                        put("birth_date", birthDate.toString())
+                        put("age_birth_year", birthDate.year)
+                        put("age_in_years", Period.between(birthDate, issuanceDate).years)
+                    }
+                },
+            ),
+        )
+    }
 
     val CREDENTIAL_OFFER_RESPONSE_BY_REFERENCE = CredentialOfferCreateResponse(
         offerId = EXAMPLE_OFFER_ID,
@@ -597,12 +638,13 @@ object Issuer2RequestExamples {
         "[pre-authorized][single][by-reference][provided tx_code]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_PROVIDED_TX_CODE,
         "[pre-authorized][single][by-reference][generated tx_code]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_GENERATED_TX_CODE,
         "[pre-authorized][single][by-reference][expires in 2 minutes]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_2_MIN_EXPIRY,
-        "[pre-authorized][single][by-reference][no expiry]" to PROFILE_PRE_AUTHORIZED_OFFER_WITHOUT_EXPIRY,
+        "[authorized][single][by-reference][no expiry]" to PROFILE_AUTHORIZED_OFFER_WITHOUT_EXPIRY,
         "[pre-authorized][single][by-reference][credentialData override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_CREDENTIAL_DATA_OVERRIDE,
         "[pre-authorized][single][by-reference][webhook runtime override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_WEBHOOK_RUNTIME_OVERRIDE,
         "[pre-authorized][single][by-reference][issuerKey override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_ISSUER_KEY_OVERRIDE,
         "[pre-authorized][single][by-reference][selective disclosure override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_SELECTIVE_DISCLOSURE_OVERRIDE,
         "[pre-authorized][single][by-reference][mDoc credentialData override]" to PRE_AUTHORIZED_MDOC_PHOTO_ID_OFFER_WITH_CREDENTIAL_DATA_OVERRIDE,
+        "[pre-authorized][single][by-reference][mDL age override]" to preAuthorizedMdlOfferWithAgeOverride(),
         "[pre-authorized][single][by-reference][authorized transaction types override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_AUTHORIZED_TRANSACTION_DATA_TYPES_OVERRIDE,
         "[pre-authorized][multiple][by-reference]" to PROFILE_PRE_AUTHORIZED_MULTI_CREDENTIAL_OFFER,
         "[pre-authorized][multiple][by-value]" to PROFILE_PRE_AUTHORIZED_MULTI_CREDENTIAL_OFFER_BY_VALUE,

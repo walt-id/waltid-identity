@@ -6,6 +6,13 @@ and policy are retained with the original accepted evidence. Refresh, resubmissi
 checkpoint recovery and restart preserve that evidence. Original nonce, PoP and proof-age
 checks are not replayed. Attestation lifetime checks and their original clock tolerance remain in force.
 
+Issuer2 accepts a top-level `status` on either attestation. A WIA can also carry
+`client_status.status` and a KA can carry `key_storage_status.status` under EUDI TS3.
+If both forms appear, each must contain the same absolute `status_list.uri` and
+non-negative integer `status_list.idx`. A malformed reference or a mismatch fails
+validation even when the issuer allows omission. This check does not enforce the
+wrapper's separate `exp` as a PID lifetime limit.
+
 ## Configuration
 
 Both `keyAttestationConfig.statusPolicy` and the OAuth client-attestation method's

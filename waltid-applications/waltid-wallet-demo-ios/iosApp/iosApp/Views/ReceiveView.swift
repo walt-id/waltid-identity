@@ -7,6 +7,8 @@ struct ReceiveView: View {
     var onBack: (() -> Void)? = nil
     @Environment(\.openURL) private var openURL
     @Environment(\.walletSheetLayoutReady) private var sheetLayoutReady
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var transactionCodeFocused: Bool
 
     var body: some View {
         WalletNavigationContainer {
@@ -44,55 +46,92 @@ struct ReceiveView: View {
         }
     }
 
+    @ViewBuilder
     private func reviewContent(preview: IssuanceOfferPreview) -> some View {
-        WalletReviewScaffold {
-            WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
-            OfferReviewView(
-                preview: preview,
-                isAcceptEnabled: viewModel.acceptOfferEnabled,
-                isReviewEnabled: viewModel.offerReviewEnabled,
-                copies: viewModel.issuanceCopyCounts,
-                onCopiesChange: viewModel.updateIssuanceCopies,
-                txCode: viewModel.txCode,
-                onTxCodeChange: viewModel.updateTxCode,
-                onAccept: viewModel.acceptOffer,
-                onDecline: viewModel.declineOffer,
-                showActions: false
-            )
-
-            if let warning = viewModel.transactionDataProfilesWarning {
-                WarningBannerView(message: warning)
+        let signingTargets = viewModel.signingTargets
+        let content = offerContent(preview: preview, signingTargets: signingTargets)
+        let actions = OfferReviewActions(
+            requiresIssuerAuthentication: preview.grant == .authorizationCode,
+            isAcceptEnabled: viewModel.acceptOfferEnabled,
+            isReviewEnabled: viewModel.offerReviewEnabled,
+            onAccept: viewModel.acceptOffer,
+            onDecline: viewModel.declineOffer,
+            awaitingSigning: viewModel.awaitingSigning
+        )
+        if preview.transactionCode != nil && signingTargets.isEmpty {
+            ScrollViewReader { scroll in
+                let revealCode = {
+                    if transactionCodeFocused {
+                        scroll.scrollTo(WalletAccessibilityID.offerTransactionCodeSection, anchor: .bottom)
+                    }
+                }
+                VStack(spacing: 0) {
+                    WalletReviewScaffold(showsActions: false) {
+                        content
+                    } actions: {
+                        EmptyView()
+                    }
+                    .background {
+                        GeometryReader { viewport in
+                            Color.clear.onChange(of: viewport.size.height) { _ in revealCode() }
+                        }
+                    }
+                    WalletFooter { actions }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in revealCode() }
+                .onChange(of: scenePhase) { phase in if phase == .active { revealCode() } }
             }
+        } else {
+            WalletReviewScaffold {
+                content
+            } actions: {
+                actions
+            }
+        }
+    }
 
-        } actions: {
-            OfferReviewActions(
-                requiresIssuerAuthentication: preview.grant == .authorizationCode,
-                isAcceptEnabled: viewModel.acceptOfferEnabled,
-                isReviewEnabled: viewModel.offerReviewEnabled,
-                onAccept: viewModel.acceptOffer,
-                onDecline: viewModel.declineOffer
-            )
+    @ViewBuilder
+    private func offerContent(preview: IssuanceOfferPreview, signingTargets: [IssuanceCredentialTarget]) -> some View {
+        WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
+        OfferReviewView(
+            preview: preview,
+            isReviewEnabled: viewModel.offerReviewEnabled,
+            selectionLocked: viewModel.selectionLocked,
+            copies: viewModel.issuanceCopyCounts,
+            onCopiesChange: viewModel.updateIssuanceCopies,
+            txCode: viewModel.txCode,
+            onTxCodeChange: viewModel.updateTxCode,
+            transactionCodeFocus: $transactionCodeFocused,
+            signingTargets: signingTargets
+        )
+        if let warning = viewModel.transactionDataProfilesWarning {
+            WarningBannerView(message: warning)
         }
     }
 
     private var pendingCredentials: [DeferredCredential] {
-        viewModel.deferredCredentials.filter { viewModel.issuanceReceipt?.pendingIDs.contains($0.id) ?? true }
+        viewModel.deferredCredentials.filter { viewModel.issuanceReceipt?.contains($0) ?? true }
     }
 
     private var resultContent: some View {
         WalletReviewScaffold {
-            WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
-            IssuanceResultContent(receipt: viewModel.issuanceReceipt, saved: viewModel.receivedCredentials,
-                pending: pendingCredentials,
+            if viewModel.statusIsError(for: .receive) {
+                WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
+            }
+            if let receipt = viewModel.issuanceReceipt, !receipt.pendingIDs.isSubset(of: Set(pendingCredentials.map(\.id))) {
+                Text("Save unconfirmed. Refresh status before starting another request.")
+            }
+            IssuanceResultContent(receipt: viewModel.issuanceReceipt, summaries: viewModel.receivedCredentials,
+                credentialRevision: viewModel.credentialRevision, pending: pendingCredentials,
                 busy: viewModel.isLoading, missingSavedCount: viewModel.missingReceivedCredentialIDs.count,
-                onResume: viewModel.resumeDeferredCredential)
+                loadCredential: viewModel.credential(id:), onResume: viewModel.resumeDeferredCredential)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(sheetLayoutReady && !viewModel.isLoading
                     ? "issuance-receipt-ready" : "issuance-receipt")
         } actions: {
             WalletActions(primary: WalletAction("Done", enabled: !viewModel.isLoading, identifier: "issuance-done") {
                 finishReceiving()
-            }, secondary: pendingCredentials.isEmpty && !viewModel.receivedDetailsUnavailable ? nil : WalletAction("Refresh status",
+            }, secondary: pendingCredentials.isEmpty && viewModel.issuanceReceipt?.pendingIDs.isEmpty != false && !viewModel.receivedDetailsUnavailable ? nil : WalletAction("Refresh status",
                 enabled: !viewModel.isLoading, identifier: "issuance-refresh", perform: viewModel.refreshIssuanceStatus))
         }
         .walletSuccessDismissal(key: viewModel.receiveNavigationResetKey,
