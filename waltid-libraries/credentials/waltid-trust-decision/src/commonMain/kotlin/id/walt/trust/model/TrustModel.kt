@@ -218,6 +218,9 @@ enum class TrustedEntityType {
     /** Provider of access certificates used to identify participants. */
     ACCESS_CERTIFICATE_PROVIDER,
 
+    /** Provider of relying-party registration certificates, distinct from access certificates. */
+    REGISTRATION_CERTIFICATE_PROVIDER,
+
     /** Provider listed in a relying party role. */
     RELYING_PARTY_PROVIDER,
 
