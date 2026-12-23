@@ -117,13 +117,15 @@ class Crypto2ClientIdAuthenticationTest {
         )
         val parts = requestObject.split('.').toMutableList()
         parts[2] = (if (parts[2].first() == 'A') "B" else "A") + parts[2].drop(1)
-        assertIs<ClientValidationResult.Failure>(
+        val invalidSignature = assertIs<ClientValidationResult.Failure>(
             clientId.authenticateDecentralizedIdentifier(
                 clientId,
                 context.copy(requestObjectJws = parts.joinToString(".")),
             )
         )
-        assertIs<ClientValidationResult.Failure>(
+        assertEquals(ClientIdError.InvalidSignature, invalidSignature.error)
+
+        val unknownKey = assertIs<ClientValidationResult.Failure>(
             clientId.authenticateDecentralizedIdentifier(
                 clientId,
                 context.copy(
@@ -134,6 +136,7 @@ class Crypto2ClientIdAuthenticationTest {
                 ),
             )
         )
+        assertIs<ClientIdError.DidResolutionFailed>(unknownKey.error)
     }
 
     @Test

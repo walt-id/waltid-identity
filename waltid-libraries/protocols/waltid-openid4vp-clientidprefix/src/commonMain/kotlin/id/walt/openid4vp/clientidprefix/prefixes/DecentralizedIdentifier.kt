@@ -5,6 +5,7 @@ package id.walt.openid4vp.clientidprefix.prefixes
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.PublicKeyIds
 import id.walt.crypto2.jose.CompactJws
+import id.walt.crypto2.jose.InvalidJwsSignatureException
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.did.dids.DidService
@@ -49,7 +50,11 @@ data class DecentralizedIdentifier(val did: String, override val rawValue: Strin
             } else {
                 val keys = DidService.resolveToCrypto2Keys(clientId.did).getOrThrow()
                 val verificationKey = selectCrypto2VerificationKey(clientId.did, kid, keys)
-                ClientIdCrypto2.verify(jws, verificationKey)
+                try {
+                    ClientIdCrypto2.verify(jws, verificationKey)
+                } catch (_: InvalidJwsSignatureException) {
+                    return ClientValidationResult.Failure(ClientIdError.InvalidSignature)
+                }
             }
 
             val metadataJson = context.clientMetadata
