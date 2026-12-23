@@ -374,6 +374,8 @@ class WalletSdkBridgeTest {
                 presentation = WalletBridgePresentationConfiguration(
                     clientIdTrustConfiguration = WalletBridgeClientIdTrustConfiguration(
                         x509TrustAnchorsPem = listOf(validTrustAnchorPem),
+                        registrationTrustAnchorsPem = listOf(validTrustAnchorPem),
+                        registrationSubjects = mapOf("demo-verifier" to "registered-party"),
                         preRegisteredClientMetadataJson = mapOf(
                             "demo-verifier" to """{"jwks":{"keys":[{"kty":"EC","crv":"P-256","x":"x","y":"y"}]}}""",
                         ),
@@ -401,6 +403,7 @@ class WalletSdkBridgeTest {
         assertEquals("token", capturedConfig?.issuance?.attestation?.bearerToken)
         assertEquals("attestation.example", capturedConfig?.issuance?.attestation?.hostHeader)
         val capturedTrustConfiguration = capturedConfig?.presentation?.verifierTrust
+        assertEquals("registered-party", capturedTrustConfiguration?.registrationCertificates?.subjects?.get("demo-verifier"))
         val capturedTrustStore = assertNotNull(capturedTrustConfiguration?.x509TrustAnchors)
         val capturedTrustAnchor = capturedTrustStore
             .findCertificateBySubjectDn(expectedTrustAnchor.data.subjectDn)

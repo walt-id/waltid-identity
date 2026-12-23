@@ -3,6 +3,8 @@ package id.walt.wallet2.mobile.swiftinterop
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.crypto2.jose.JwsAlgorithm
+import id.walt.openid4vp.clientidprefix.toRegistrationTrust
+import id.walt.registration.RegistrationCertificateTrustSettings
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.wallet2.consent.PaymentCredentialIssuer
@@ -29,12 +31,17 @@ public data class WalletBridgePresentationConfiguration(
  *   Required for OpenID4VP `x509_san_dns` and `x509_hash` clients; an empty list fails those
  *   prefixes closed. Append additional PEMs to trust more verifiers.
  * @property preRegisteredClientMetadataJson Explicit pre-registered client metadata, keyed by client ID.
+ * @property registrationTrustAnchorsPem Registrar PEM certificates, separate from access-certificate trust.
+ * @property registrationSubjects Authenticated client IDs mapped to registered semantic identifiers.
+ * @property registrationStatusSignerCertificates Exact status-list URLs mapped to explicitly trusted signer PEMs.
  */
 public data class WalletBridgeClientIdTrustConfiguration(
     public val x509TrustAnchorsPem: List<String> = emptyList(),
     public val preRegisteredClientMetadataJson: Map<String, String> = emptyMap(),
+    public val registrationTrustAnchorsPem: List<String> = emptyList(),
+    public val registrationSubjects: Map<String, String> = emptyMap(),
+    public val registrationStatusSignerCertificates: Map<String, String> = emptyMap(),
 )
-
 /**
  * Swift-friendly public verification material.
  * @property issuer Exact credential issuer identifier to trust.
@@ -58,6 +65,9 @@ internal fun WalletBridgeClientIdTrustConfiguration.toClientIdTrustConfiguration
             ClientMetadata.fromJson(metadataJson).getOrElse { cause ->
                 throw IllegalArgumentException("Malformed pre-registered client metadata for '$clientId'", cause)
             }
+        },
+        registrationCertificates = registrationTrustAnchorsPem.takeIf { it.isNotEmpty() }?.let {
+            RegistrationCertificateTrustSettings(it, registrationSubjects, registrationStatusSignerCertificates).toRegistrationTrust()
         },
     )
 
