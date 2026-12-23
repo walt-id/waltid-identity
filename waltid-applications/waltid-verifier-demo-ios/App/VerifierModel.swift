@@ -1,6 +1,11 @@
 import SwiftUI
 import VerifierSDK
 
+struct QRPrompt: Identifiable {
+    let id: ObjectIdentifier
+    let submit: @MainActor (String) async -> Bool
+}
+
 @MainActor
 final class VerifierModel: ObservableObject {
     @Published private(set) var preset: Preset = .age
@@ -96,6 +101,11 @@ final class VerifierModel: ObservableObject {
 
     // Bind the callback when the camera is presented. A delayed scan must
     // never resolve the model's next session after a cancellation and restart.
+    var qrPrompt: QRPrompt? {
+        guard state?.phase == .awaitingEngagement, engagement == .qr, let session else { return nil }
+        return QRPrompt(id: ObjectIdentifier(session), submit: scan)
+    }
+
     var scan: (String) async -> Bool {
         { [weak session] value in
             await session?.submitQr(value.trimmingCharacters(in: .whitespacesAndNewlines)) == true

@@ -28,7 +28,7 @@ private struct ReaderView: View {
         NavigationStack {
             Group {
                 if model.busy || model.state != nil {
-                    Exchange(model: model)
+                    Exchange(model: model, qr: model.qrPrompt)
                         .toolbar {
                             ToolbarItem(placement: .navigationBarLeading) {
                                 Button { model.clear() } label: { Label("Back", systemImage: "chevron.backward") }
@@ -271,14 +271,20 @@ private struct RequestEditor: View {
     }
 }
 
-private struct Exchange: View {
+struct Exchange: View {
     @ObservedObject var model: VerifierModel
+    let qr: QRPrompt?
     @Environment(\.openURL) private var openURL
-    @State private var manual = false
-    @State private var input = ""
-    @State private var pending = false
 
     var body: some View {
+        if let qr {
+            WalletQRInput(prompt: qr, cancel: model.clear).id(qr.id)
+        } else {
+            status
+        }
+    }
+
+    private var status: some View {
         List {
             Section {
                 Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -286,24 +292,6 @@ private struct Exchange: View {
                 if model.state?.phase == .prerequisitesRequired {
                     Button("Open system settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
                     Button("Check again") { model.retry() }
-                }
-                if model.state?.phase == .awaitingEngagement && model.engagement == .qr {
-                    let scan = model.scan
-                    if manual {
-                        TextField("Wallet QR payload", text: $input)
-                        Button("Connect") { submit(input, using: scan) }.disabled(pending || input.isEmpty)
-                    } else {
-                        CodeScannerView(codeTypes: [.qr], scanMode: .once, showViewfinder: true, requiresPhotoOutput: false) { result in
-                            switch result {
-                            case .success(let code): submit(code.string, using: scan)
-                            case .failure: manual = true
-                            }
-                        }.frame(height: 320).clipped()
-                    }
-                    if manual && AVCaptureDevice.authorizationStatus(for: .video) == .denied {
-                        Button("Open camera settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                    }
-                    Button(manual ? "Use camera" : "Enter manually") { manual.toggle() }
                 }
             }
             if let result = model.state?.result {
@@ -313,22 +301,9 @@ private struct Exchange: View {
                 ResultDetails(result: result)
             }
             if model.state?.phase == .failed && !model.busy {
-                Button("Try again") {
-                    manual = false
-                    input = ""
-                    pending = false
-                    model.start(model.engagement)
-                }
+                Button("Try again") { model.start(model.engagement) }
             }
             Button(model.busy ? "Cancel" : "Clear and start again") { model.clear() }
-        }
-    }
-
-    private func submit(_ value: String, using scan: @escaping (String) async -> Bool) {
-        guard !pending else { return }
-        pending = true
-        Task {
-            if !(await scan(value)) { pending = false; manual = true }
         }
     }
 
@@ -336,7 +311,7 @@ private struct Exchange: View {
         switch model.state?.phase {
         case nil, .checkingPrerequisites: return "Checking this device"
         case .prerequisitesRequired: return "Check permissions and radios"
-        case .awaitingEngagement: return model.engagement == .qr ? "Scan the wallet QR" : "Hold the devices together"
+        case .awaitingEngagement: return "Hold the devices together"
         case .connecting: return "Connecting over Bluetooth"
         case .sendingRequest: return "Sending the request"
         case .awaitingResponse: return "Waiting for the holder"
@@ -352,6 +327,65 @@ private struct Exchange: View {
             }
         case .failed: return "Exchange failed"
         case .cancelled: return "Cancelled"
+        }
+    }
+}
+
+// A List can cache the one-shot scanner's controller after its row disappears.
+// Keep it in a non-lazy view owned by just this engagement prompt.
+private struct WalletQRInput: View {
+    private enum Mode {
+        case camera(UUID)
+        case manual
+        case submitting(String)
+    }
+
+    let prompt: QRPrompt
+    let cancel: () -> Void
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var mode = Mode.camera(UUID())
+    @State private var input = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Scan the wallet QR").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                switch mode {
+                case .camera(let id):
+                    if scenePhase == .active {
+                        CodeScannerView(codeTypes: [.qr], scanMode: .once, showViewfinder: true, requiresPhotoOutput: false) { result in
+                            guard case .camera(let current) = mode, current == id else { return }
+                            switch result {
+                            case .success(let code): mode = .submitting(code.string)
+                            case .failure: mode = .manual
+                            }
+                        }
+                        .frame(height: 320).clipped()
+                        .onDisappear {
+                            // Ignore queued callbacks from a camera removed while inactive.
+                            if case .camera(let current) = mode, current == id { mode = .camera(UUID()) }
+                        }
+                    }
+                    Button("Enter manually") { mode = .manual }
+                case .manual:
+                    TextField("Wallet QR payload", text: $input).textFieldStyle(.roundedBorder)
+                    Button("Connect") { mode = .submitting(input) }.disabled(input.isEmpty)
+                    if AVCaptureDevice.authorizationStatus(for: .video) == .denied {
+                        Button("Open camera settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                    }
+                    Button("Use camera") { mode = .camera(UUID()) }
+                case .submitting(let value):
+                    ProgressView().task {
+                        guard !Task.isCancelled else { return }
+                        let accepted = await prompt.submit(value)
+                        if !accepted && !Task.isCancelled { mode = .manual }
+                    }
+                }
+                Button("Cancel", action: cancel)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
         }
     }
 }

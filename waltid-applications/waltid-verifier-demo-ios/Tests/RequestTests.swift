@@ -1,8 +1,84 @@
+import CodeScanner
 import CoreBluetooth
 import CryptoKit
 import Security
+import SwiftUI
 import XCTest
 @testable import VerifierDemo
+
+#if targetEnvironment(simulator)
+@MainActor
+final class QRRetryTests: XCTestCase {
+    private typealias Camera = CodeScannerView.ScannerViewController
+
+    private func camera(in controller: UIViewController) -> Camera? {
+        if let camera = controller as? Camera { return camera }
+        for child in controller.children {
+            if let camera = camera(in: child) { return camera }
+        }
+        return nil
+    }
+
+    private func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
+        for _ in 0..<100 {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(condition(), file: file, line: line)
+    }
+
+    func testRetryReleasesTheOneShotScannerAndSubmitsToTheNewPrompt() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+
+        let model = VerifierModel()
+        let sessions = [NSObject(), NSObject()]
+        var submissions: [Int] = []
+        func exchange(_ attempt: Int?, phase: ScenePhase = .active) -> some View {
+            let qr = attempt.map { index in
+                QRPrompt(id: ObjectIdentifier(sessions[index])) { _ in
+                    submissions.append(index)
+                    return true
+                }
+            }
+            return Exchange(model: model, qr: qr).environment(\.scenePhase, phase)
+        }
+        let host = UIHostingController(rootView: exchange(0))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await waitUntil { self.camera(in: host)?.viewIfLoaded?.window != nil }
+        let interrupted = try XCTUnwrap(camera(in: host))
+        host.rootView = exchange(0, phase: .inactive)
+        try await waitUntil { interrupted.viewIfLoaded?.window == nil }
+        // A late callback from the inactive camera must not consume the prompt.
+        interrupted.touchesBegan([], with: nil)
+        host.rootView = exchange(0)
+        try await waitUntil { self.camera(in: host)?.viewIfLoaded?.window != nil }
+        let first = try XCTUnwrap(camera(in: host))
+        XCTAssertFalse(interrupted === first)
+        XCTAssertTrue(submissions.isEmpty)
+
+        // CodeScanner's simulator implementation delivers a QR when touched.
+        first.touchesBegan([], with: nil)
+        first.touchesBegan([], with: nil)
+        try await waitUntil { submissions == [0] }
+        try await waitUntil { first.viewIfLoaded?.window == nil }
+
+        host.rootView = exchange(nil)
+        try await waitUntil { self.camera(in: host) == nil }
+        host.rootView = exchange(1)
+        try await waitUntil { self.camera(in: host)?.viewIfLoaded?.window != nil }
+        let second = try XCTUnwrap(camera(in: host))
+        XCTAssertFalse(first === second)
+        first.touchesBegan([], with: nil)
+        second.touchesBegan([], with: nil)
+        try await waitUntil { second.viewIfLoaded?.window == nil && submissions.count == 2 }
+        XCTAssertEqual(submissions, [0, 1])
+    }
+}
+#endif
 
 @MainActor
 final class BluetoothPermissionTests: XCTestCase {
