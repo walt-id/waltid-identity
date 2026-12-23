@@ -1,5 +1,10 @@
 # Unreleased
 
+### Wallet attestation status lists signed by the provider's revocation service
+
+- New `statusPolicy.acceptProviderRevocationSigner` for Issuer 2 WIA and KA verification with `x509-trust-registry`. When enabled, a status list may be signed by a certificate that the trust list names for the revocation service of the same wallet provider. Off by default.
+- The trust registry gives each provider in an ETSI TS 119 602 Annex E JSON wallet provider list its own ID and treats listed services without a `ServiceStatus` as approved. Entity IDs from such lists change; refresh stored lists after upgrading.
+
 ### Azure HSM signing keys (WAL-1895)
 
 - Fix `EC-HSM` and `RSA-HSM` public-key parsing in the Azure SDK and REST adapters. The SDK keeps signing with the vault version matching the stored public key after rotation.

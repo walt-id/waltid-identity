@@ -1,6 +1,9 @@
 package id.walt.openid4vci.attestation
 
+import id.walt.trust.model.SourceFamily
 import id.walt.trust.model.TrustDecision
+import id.walt.trust.model.TrustEvidence
+import id.walt.trust.model.TrustedEntityType
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonIgnoreUnknownKeys
@@ -27,6 +30,11 @@ data class AttestationTrustMatch(
     val entityName: String? = null,
     val entityType: String? = null,
     val serviceId: String? = null,
+    /**
+     * The registry's evidence that [entityId] identifies this wallet provider alone. Null when the registry gave none,
+     * so the match cannot show that another certificate belongs to the same provider.
+     */
+    val providerEntry: String? = null,
 ) {
     companion object {
         /** Call only with a decision the caller accepted. */
@@ -39,6 +47,19 @@ data class AttestationTrustMatch(
             entityName = decision.matchedEntity?.legalName,
             entityType = decision.matchedEntity?.entityType?.name,
             serviceId = decision.matchedService?.serviceId,
+            providerEntry = decision.walletProviderEntry(),
         )
+
+        /** Only for a consistent wallet provider listing: source, entity and service must belong together. */
+        private fun TrustDecision.walletProviderEntry(): String? {
+            val source = matchedSource ?: return null
+            val entity = matchedEntity ?: return null
+            val service = matchedService ?: return null
+            if (source.sourceFamily != SourceFamily.LOTE || entity.entityType != TrustedEntityType.WALLET_PROVIDER ||
+                source.sourceId != entity.sourceId || source.sourceId != service.sourceId ||
+                entity.entityId != service.entityId
+            ) return null
+            return evidence.singleOrNull { it.type == TrustEvidence.WALLET_PROVIDER_ENTRY }?.value?.takeIf { it.isNotBlank() }
+        }
     }
 }

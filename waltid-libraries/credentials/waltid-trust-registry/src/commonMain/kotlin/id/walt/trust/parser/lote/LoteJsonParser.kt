@@ -24,8 +24,11 @@ object LoteJsonParser {
     private const val PID_APPROACH = "http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU"
     private const val PID_PROVIDER_URI = "http://uri.etsi.org/19602/ListOfTrustedEntities/PIDProvider/"
     private const val PID_SERVICE_URI = "http://uri.etsi.org/19602/SvcType/PID/"
+    internal const val WALLET_PROVIDER_ENTRY = TrustEvidence.WALLET_PROVIDER_ENTRY
+    private const val WALLET_LIST = "http://uri.etsi.org/19602/LoTEType/EUWalletProvidersList"
+    private const val WALLET_APPROACH = "http://uri.etsi.org/19602/WalletProvidersList/StatusDetn/EU"
     // ETSI EN 319 412-1 §§5.1.3–4. A locally defined scheme also needs a registration authority.
-    private val pidRegistration = Regex("(?:PAS|IDC|PNO|TAX|TIN|EID|VAT|NTR|PSD|LEI)[A-Z]{2}-.+")
+    private val providerRegistration = Regex("(?:PAS|IDC|PNO|TAX|TIN|EID|VAT|NTR|PSD|LEI)[A-Z]{2}-.+")
 
     private val json = Json
     private val schema by lazy { JsonSchema.fromJsonElement(EtsiLoteJsonSchema.schema) }
@@ -92,13 +95,20 @@ object LoteJsonParser {
 
         val isPidList = loteType == PID_LIST
         val annexDPidList = isPidList && scheme.string("StatusDeterminationApproach") == PID_APPROACH
+        // Annex E names wallet providers the same way, and its information URI identifies only a country.
+        val annexEWalletList = loteType == WALLET_LIST && scheme.string("StatusDeterminationApproach") == WALLET_APPROACH
+        val listKind = when {
+            isPidList -> "pid"
+            annexEWalletList -> "wallet"
+            else -> null
+        }
         // Older lists can use this LoTE type for custom services with their own provider URIs.
         val uniqueLegacyUris = if (isPidList && !annexDPidList) rawEntities.mapNotNull { entity ->
             preferredEntityUri(entity.jsonObject.requiredObject("TrustedEntityInformation").multiLangUris("TEInformationURI"))
         }.groupingBy { it }.eachCount().filterValues { it == 1 }.keys else emptySet()
-        val pidProviderIds = mutableSetOf<String>()
+        val providerIds = mutableSetOf<String>()
         val historyPeriod = scheme.primitive("HistoricalInformationPeriod")
-        val approvalByListing = annexDPidList &&
+        val approvalByListing = (annexDPidList || annexEWalletList) &&
             (historyPeriod == null || historyPeriod.longOrNull == 0L)
 
         rawEntities.forEachIndexed { entityIndex, entityElement ->
@@ -108,9 +118,9 @@ object LoteJsonParser {
             val entityUri = preferredEntityUri(informationUris)
             val rawServices = entityObject.array("TrustedEntityServices") ?: JsonArray(emptyList())
             // Bind issuance and revocation evidence to the same version of the provider entry.
-            val pidEntry = if (isPidList) {
+            val providerEntry = if (listKind != null) {
                 val digest = sha256Hex(entityObject.sortedObjectKeys().toString().encodeToByteArray())
-                "$sourceId::pid-entry-$digest"
+                "$sourceId::$listKind-entry-$digest"
             } else null
             val legacyProviderUri = entityUri?.takeIf { uri ->
                 uri in uniqueLegacyUris && informationUris.none { it.startsWith(PID_PROVIDER_URI) } &&
@@ -119,14 +129,14 @@ object LoteJsonParser {
                         type?.startsWith(PID_SERVICE_URI) == true
                     }
             }
-            val entityId = if (pidEntry != null && legacyProviderUri == null) {
-                // Annex D Table D.2 puts the official registration identifier in TETradeName when available.
+            val entityId = if (providerEntry != null && legacyProviderUri == null) {
+                // Annex D Table D.2 and Annex E Table E.2 put the official registration identifier in TETradeName when available.
                 // A country information URI can be shared even when only one provider is currently listed.
                 val registration = info.array("TETradeName").orEmpty()
                     .mapNotNull { it.jsonObject.string("value") }
-                    .filter(pidRegistration::matches).distinct().singleOrNull()
-                val id = registration?.let { "$sourceId::pid-registered-${sha256Hex(it.encodeToByteArray())}" } ?: pidEntry
-                require(pidProviderIds.add(id)) { "Duplicate PID provider identifier in the source" }
+                    .filter(providerRegistration::matches).distinct().singleOrNull()
+                val id = registration?.let { "$sourceId::$listKind-registered-${sha256Hex(it.encodeToByteArray())}" } ?: providerEntry
+                require(providerIds.add(id)) { "Duplicate provider identifier in the source" }
                 id
             } else {
                 entityUri ?: "$sourceId::entity-$entityIndex"
@@ -171,7 +181,10 @@ object LoteJsonParser {
                 )
 
                 val digitalIdentity = serviceInfo.requiredObject("ServiceDigitalIdentity")
-                identities += parseIdentities(digitalIdentity, sourceId, entityId, serviceId, pidEntry)
+                val entryMetadata = providerEntry?.let {
+                    mapOf((if (isPidList) PID_PROVIDER_ENTRY else WALLET_PROVIDER_ENTRY) to it)
+                }.orEmpty()
+                identities += parseIdentities(digitalIdentity, sourceId, entityId, serviceId, entryMetadata)
             }
         }
 
@@ -183,7 +196,7 @@ object LoteJsonParser {
         sourceId: String,
         entityId: String,
         serviceId: String,
-        pidEntry: String?,
+        entryMetadata: Map<String, String>,
     ): List<ServiceIdentity> = buildList {
         var index = 0
         digitalIdentity.array("X509Certificates")?.forEach { value ->
@@ -197,7 +210,7 @@ object LoteJsonParser {
                 certificateSha256Hex = computeCertificateSha256(encoded),
                 metadata = buildMap {
                     value.jsonObject.string("encoding")?.let { put("encoding", it) }
-                    pidEntry?.let { put(PID_PROVIDER_ENTRY, it) }
+                    putAll(entryMetadata)
                 }
             ))
         }

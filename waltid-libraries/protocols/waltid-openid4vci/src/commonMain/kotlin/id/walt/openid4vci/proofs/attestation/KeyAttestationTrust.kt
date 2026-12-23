@@ -89,6 +89,8 @@ data class KeyAttestationVerificationOptions(
     val maxAttestedKeys: Int? = 20,
     val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
     val statusResolver: AttestationStatusResolver? = null,
+    /** Decides on status lists signed by the provider's revocation service, when [statusPolicy] accepts them. */
+    val statusTrustEvaluator: TrustDecisionEvaluator? = null,
 ) {
     init {
         require(maxAttestedKeys == null || maxAttestedKeys > 0) { "maxAttestedKeys must be positive" }
@@ -184,7 +186,7 @@ private class X509TrustRegistryResolver(
 }
 
 /** The x5c certificates, which must form one chain in leaf-first order. Call within [attestationInput]. */
-private fun leafFirstX5cChain(header: JsonObject): List<X509Certificate> {
+internal fun leafFirstX5cChain(header: JsonObject): List<X509Certificate> {
     val certificates = header["x5c"] as? JsonArray
         ?: throw invalidCredentialProof("Key attestation x5c chain is required")
     if (certificates.isEmpty()) {

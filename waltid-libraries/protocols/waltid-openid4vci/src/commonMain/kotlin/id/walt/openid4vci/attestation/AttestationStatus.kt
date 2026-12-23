@@ -7,20 +7,36 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.jose.Jwk
 import id.walt.openid4vci.errors.CredentialError
 import id.walt.openid4vci.errors.CredentialErrorCodes
+import id.walt.openid4vci.clientauth.attestation.verifier.leafKeyRuntime
+import id.walt.openid4vci.proofs.attestation.leafFirstX5cChain
 import id.walt.openid4vci.proofs.attestation.restoreAttestedKey
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import id.walt.statuslist.token.IetfStatusListToken
+import id.walt.trust.decision.TrustCheck
+import id.walt.trust.decision.TrustDecisionEvaluator
+import id.walt.trust.decision.TrustDecisionRequest
+import id.walt.trust.decision.TrustPurpose
+import id.walt.trust.decision.TrustRequirement
+import id.walt.trust.decision.TrustSubject
+import id.walt.trust.decision.check
+import id.walt.trust.model.AuthenticityState
+import id.walt.trust.model.TrustDecisionCode
+import id.walt.trust.model.TrustedEntityType
 import io.ktor.http.Url
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
+import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Instant
 
 // Match the attestation verifiers' allowance for provider clocks ahead of the issuer.
 private const val STATUS_LIST_CLOCK_SKEW_SECONDS = 60L
+
+// ETSI TS 119 602 V1.1.1, Annex E, Table E.3.
+internal const val WALLET_REVOCATION_SERVICE = "http://uri.etsi.org/19602/SvcType/WalletSolution/Revocation"
 
 /** Status requirements are independent of the requirement to present an attestation. */
 @Serializable
@@ -28,6 +44,12 @@ data class AttestationStatusPolicy(
     val requireStatusReference: Boolean = false,
     /** Optional extra age bound from signed iat; signed validity checks apply with either setting. */
     val maximumListAgeSeconds: Long? = null,
+    /**
+     * Also accept a status list signed by a certificate which the trust registry lists for the revocation service of
+     * the wallet provider that signed the attestation. Requires `x509-trust-registry` verification. When false, only
+     * the key that signed the attestation may sign its status list.
+     */
+    val acceptProviderRevocationSigner: Boolean = false,
 ) {
     init {
         require(maximumListAgeSeconds == null || maximumListAgeSeconds > 0) {
@@ -54,6 +76,8 @@ data class VerifiedAttestationStatus(
     val reference: AttestationStatusReference? = null,
     val attesterIssuer: String? = null,
     val attesterPublicJwk: JsonObject? = null,
+    /** The registry entry of the attester, kept only when the policy accepts its provider's revocation signer. */
+    val attesterTrust: AttestationTrustMatch? = null,
 )
 
 /** Returns the signed JWT, never a previously computed VALID decision. */
@@ -82,6 +106,7 @@ internal fun captureAttestationStatus(
     signer: JsonObject?,
     policy: AttestationStatusPolicy,
     now: Instant,
+    trust: AttestationTrustMatch? = null,
 ): VerifiedAttestationStatus {
     val reference = payload["status"]?.let { status ->
         val objectValue = status as? JsonObject ?: throw ClientRequestException("Attestation status must be an object")
@@ -99,6 +124,7 @@ internal fun captureAttestationStatus(
         capturedAt = now.epochSeconds, policy = policy, reference = reference,
         attesterIssuer = (payload["iss"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
         attesterPublicJwk = signer,
+        attesterTrust = trust?.takeIf { policy.acceptProviderRevocationSigner },
     )
 }
 
@@ -123,6 +149,8 @@ internal fun parseAttestationStatusListUrl(uri: String): Url {
 class AttestationStatusValidator(
     private val resolver: AttestationStatusResolver?,
     private val now: () -> Instant = { Clock.System.now() },
+    /** Asked only for evidence whose policy accepts the provider's revocation signer. */
+    private val trustEvaluator: TrustDecisionEvaluator? = null,
 ) {
     private val logger = KotlinLogging.logger {}
 
@@ -130,6 +158,7 @@ class AttestationStatusValidator(
         evidence: List<VerifiedAttestationStatus>,
     ): AttestationStatusResult {
         val lists = mutableMapOf<String, Result<ResolvedList>>()
+        val revocationSigners = mutableMapOf<Pair<String, Boolean>, Result<AttestationTrustMatch>>()
         val validityChecks = mutableListOf<ListValidity>()
         val logged = mutableSetOf<Pair<String, AttestationStatusFailureReason>>()
         fun logFailure(uri: String, reason: AttestationStatusFailureReason) {
@@ -158,7 +187,7 @@ class AttestationStatusValidator(
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (cause: AttestationStatusValidationException) { Result.failure(cause) }
                     }
-                    validateList(jwt.getOrThrow(), accepted).also { validityChecks += it.validity }.outcome
+                    validateList(jwt.getOrThrow(), accepted, revocationSigners).also { validityChecks += it.validity }.outcome
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (cause: AttestationStatusValidationException) {
                     logFailure(uri, cause.reason)
@@ -191,7 +220,11 @@ class AttestationStatusValidator(
         )
     }
 
-    private suspend fun validateList(resolved: ResolvedList, evidence: VerifiedAttestationStatus): ValidatedList {
+    private suspend fun validateList(
+        resolved: ResolvedList,
+        evidence: VerifiedAttestationStatus,
+        revocationSigners: MutableMap<Pair<String, Boolean>, Result<AttestationTrustMatch>>,
+    ): ValidatedList {
         val jwt = resolved.jwt
         val decoded = attestationStatusCheck(AttestationStatusFailureReason.FORMAT) {
             require(jwt.length <= 2 * 1024 * 1024) { "Status-list JWT is too large" }
@@ -203,8 +236,14 @@ class AttestationStatusValidator(
         val algorithm = attestationStatusCheck(AttestationStatusFailureReason.FORMAT) {
             JwsAlgorithm.parse(requireNotNull(decoded.protectedHeader["alg"]?.jsonPrimitive?.content))
         }
-        // Status-response jwk/kid/x5c never authorize a different key. Delegation is not enabled.
-        attestationStatusCheck(AttestationStatusFailureReason.SIGNATURE) { CompactJws.verify(jwt, signer, algorithm) }
+        // Status-response jwk/kid/x5c never authorize a different key by themselves. Only the trust registry can,
+        // and only when the accepted policy allows it.
+        try {
+            attestationStatusCheck(AttestationStatusFailureReason.SIGNATURE) { CompactJws.verify(jwt, signer, algorithm) }
+        } catch (notSignedByAttester: AttestationStatusValidationException) {
+            if (!evidence.policy.acceptProviderRevocationSigner || "x5c" !in decoded.protectedHeader) throw notSignedByAttester
+            requireProviderRevocationSigner(jwt, decoded.protectedHeader, algorithm, evidence.attesterTrust, revocationSigners)
+        }
         val reference = requireNotNull(evidence.reference)
         val list = attestationStatusCheck(AttestationStatusFailureReason.FORMAT) {
             val payload = Json.parseToJsonElement(decoded.payload.decodeToString()).jsonObject
@@ -221,6 +260,67 @@ class AttestationStatusValidator(
             }
         }
         return ValidatedList(outcome, validity)
+    }
+
+    /**
+     * Accepts [jwt] only when the registry lists its signer for the revocation service of the provider in [attester].
+     * A revocation certificate of another provider is not enough, or providers could revoke each other's wallets.
+     */
+    private suspend fun requireProviderRevocationSigner(
+        jwt: String,
+        header: JsonObject,
+        algorithm: JwsAlgorithm,
+        attester: AttestationTrustMatch?,
+        decisions: MutableMap<Pair<String, Boolean>, Result<AttestationTrustMatch>>,
+    ) {
+        if (attester?.providerEntry == null || attester.sourceId == null || attester.entityId == null) {
+            throw AttestationStatusValidationException(AttestationStatusFailureReason.SIGNER)
+        }
+        // The revocation signer needs a list at least as well authenticated as the one that admitted the attester.
+        val requireAuthenticated = attester.sourceAuthenticity == AuthenticityState.AUTHENTICATED.name
+        val signer = decisions.getOrPut(jwt to requireAuthenticated) {
+            try {
+                Result.success(resolveRevocationSigner(jwt, header, algorithm, requireAuthenticated))
+            } catch (cause: AttestationStatusValidationException) { Result.failure(cause) }
+        }.getOrThrow()
+        if (signer.sourceId != attester.sourceId || signer.entityId != attester.entityId) {
+            throw AttestationStatusValidationException(AttestationStatusFailureReason.SIGNER)
+        }
+    }
+
+    private suspend fun resolveRevocationSigner(
+        jwt: String,
+        header: JsonObject,
+        algorithm: JwsAlgorithm,
+        requireAuthenticated: Boolean,
+    ): AttestationTrustMatch {
+        val chain = attestationStatusCheck(AttestationStatusFailureReason.SIGNER) { leafFirstX5cChain(header) }
+        // Before the registry is asked, so a forged list never reaches it.
+        attestationStatusCheck(AttestationStatusFailureReason.SIGNATURE) {
+            CompactJws.verify(jwt, chain.first().restoreSubjectPublicKey(leafKeyRuntime), algorithm)
+        }
+        val request = TrustDecisionRequest(
+            purpose = TrustPurpose.ISSUER_WUA_SIGNER,
+            subject = TrustSubject.CertificateChain(chain.map { Base64.encode(it.encodedDer.toByteArray()) }),
+            expectedEntityTypes = setOf(TrustedEntityType.WALLET_PROVIDER),
+            expectedServiceType = WALLET_REVOCATION_SERVICE,
+            at = now(),
+        )
+        val check = attestationStatusCheck(AttestationStatusFailureReason.LOOKUP) {
+            trustEvaluator.check(request, TrustRequirement.RegistryFresh(requireAuthenticated))
+        }
+        val decision = when (check) {
+            is TrustCheck.Accepted -> check.decision
+            is TrustCheck.Rejected -> throw AttestationStatusValidationException(
+                if (check.decision?.decision == TrustDecisionCode.UNKNOWN) AttestationStatusFailureReason.LOOKUP
+                else AttestationStatusFailureReason.SIGNER,
+            )
+            TrustCheck.Skipped -> throw AttestationStatusValidationException(AttestationStatusFailureReason.SIGNER)
+        }
+        // A resolver may ignore the requested service type, so check the one it matched.
+        return AttestationTrustMatch.from(decision)
+            .takeIf { it.providerEntry != null && decision.matchedService?.serviceType == WALLET_REVOCATION_SERVICE }
+            ?: throw AttestationStatusValidationException(AttestationStatusFailureReason.SIGNER)
     }
 
     private fun statusListHost(uri: String): String = try {

@@ -957,6 +957,12 @@ class DefaultTrustRegistryService(
                         }
                     }
                 }
+                if (isTrusted) {
+                    // Annex E may list a CA or the signing certificate itself; both name one provider entry.
+                    identity.metadata[LoteJsonParser.WALLET_PROVIDER_ENTRY]?.let {
+                        add(TrustEvidence(LoteJsonParser.WALLET_PROVIDER_ENTRY, it))
+                    }
+                }
                 service?.let { add(TrustEvidence("STATUS", "Service status: ${it.status}")) }
             },
             warnings = if (freshness == FreshnessState.STALE) listOf("Source is stale") else emptyList()
@@ -1024,7 +1030,7 @@ class DefaultTrustRegistryService(
          * check: [ADMISSION_SHA256_METADATA_KEY] includes it, so every stored list is stored again at its next
          * refresh, even when its content did not change.
          */
-        const val LOADER_VERSION = 1
+        const val LOADER_VERSION = 2
 
         /**
          * Whether [stored] is still the load [expected] was read from: the same URL, content, admission settings and

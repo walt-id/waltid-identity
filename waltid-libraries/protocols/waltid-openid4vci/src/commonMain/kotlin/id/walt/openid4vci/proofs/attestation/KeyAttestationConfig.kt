@@ -22,6 +22,9 @@ data class KeyAttestationConfig(
 ) {
     init {
         require(maxAttestedKeys == null || maxAttestedKeys > 0) { "maxAttestedKeys must be positive" }
+        require(!statusPolicy.acceptProviderRevocationSigner || verificationMethod is KeyAttestationVerificationMethod.X509TrustRegistry) {
+            "acceptProviderRevocationSigner requires x509-trust-registry key attestation verification"
+        }
     }
 }
 
@@ -99,4 +102,5 @@ suspend fun KeyAttestationConfig.toVerificationOptions(
     maxAttestedKeys = maxAttestedKeys,
     statusPolicy = statusPolicy,
     statusResolver = statusResolver,
+    statusTrustEvaluator = trustEvaluator,
 )

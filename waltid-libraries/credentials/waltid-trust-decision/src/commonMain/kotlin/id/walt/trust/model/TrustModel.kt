@@ -383,7 +383,16 @@ data class TrustEvidence(
     val value: String,
     /** Additional context such as a leaf certificate fingerprint. Treat it as potentially identifying. */
     val metadata: Map<String, String> = emptyMap()
-)
+) {
+    companion object {
+        /**
+         * The matched certificate belongs to one entry of an ETSI TS 119 602 Annex E wallet provider list, and the
+         * matched entity ID identifies that provider alone. A registry must not report it when providers can share
+         * the ID, for example when the ID is the information URI of a country.
+         */
+        const val WALLET_PROVIDER_ENTRY = "WALLET_PROVIDER_ENTRY"
+    }
+}
 
 /**
  * Trust evidence for one subject and purpose. Apply the caller’s [trust requirement][id.walt.trust.decision.TrustRequirement] before proceeding.

@@ -14,7 +14,8 @@ Both `keyAttestationConfig.statusPolicy` and the OAuth client-attestation method
 ```json
 {
   "requireStatusReference": false,
-  "maximumListAgeSeconds": null
+  "maximumListAgeSeconds": null,
+  "acceptProviderRevocationSigner": false
 }
 ```
 
@@ -28,6 +29,8 @@ can configure a positive number, such as `300`, when its attestation profile req
 stricter freshness bound. Choose that value to match the status provider's republication
 guarantees; fetching an unchanged signed list does not renew its `iat`. The wallet cannot
 choose or weaken this policy in a Credential Request or deferred poll.
+
+`acceptProviderRevocationSigner` is optional and defaults to `false`. See [Signer trust](#signer-trust).
 
 Signature, signer authorization, signed validity, TTL and status checks always run for
 supplied references, including when no additional age limit is configured. Attestation
@@ -50,15 +53,35 @@ be in bounds. Signed dates and optional positive numeric TTL are validated.
 
 ## Signer trust
 
-The supported trust profile authorizes the same public key that verified the original
-attestation. Static JWK, key-reference and x509 verification capture that key after
+By default only the public key that verified the original attestation may sign its status list. Static JWK, key-reference and x509 verification capture that key after
 successful verification.
 KA verification retains the public material used for the successful signature check; it
 does not retrieve the key again from a provider for status capture.
 The wallet confirmation/holder key, an `iss` string, an arbitrary response JWK or a response
-certificate does not authorize a status signer. A different delegated signer or signing-key
-rotation is not supported by this version; it fails closed. Public signer context stays in
+certificate does not by itself authorize a status signer. Public signer context stays in
 private token/session evidence and is never returned in management responses.
+
+### Separate revocation signer
+
+ETSI TS 119 602 V1.1.1, Annex E, Table E.3 gives a wallet solution two services, `Issuance` and
+`Revocation`, each with its own certificates. A wallet provider can therefore sign its status lists with a
+certificate other than the one that signs its attestations. With `x509-trust-registry` verification,
+`acceptProviderRevocationSigner: true` accepts such a list when all of these hold:
+
+- the list carries an `x5c` chain, leaf first, and its leaf key verifies the list;
+- the trust registry lists that chain for a `WALLET_PROVIDER` under
+  `http://uri.etsi.org/19602/SvcType/WalletSolution/Revocation`, from an accepted and fresh source, which must be
+  authenticated if the source that admitted the attester was;
+- it is the same entity in the same trust list that admitted the attester. A certificate trusted for another
+  provider's revocation service is refused;
+- both registry decisions carry `WALLET_PROVIDER_ENTRY` evidence, by which the registry states that the entity ID
+  identifies one provider. An older or custom resolver without it gets no delegation.
+
+Any other signer fails closed, as without the setting. The configuration is rejected with the `static-jwk`,
+`key-reference` and `x509-chain` methods, because they do not identify the provider. The setting is captured with
+the attestation, so evidence accepted before it was enabled keeps requiring the attester key. A provider listed
+without an official registration identifier is identified by the content of its entry: if that entry changes
+while a deferred transaction is pending, its separately signed status can no longer be verified.
 
 The WIA verifiers do not require public-key export when an optional status reference
 is omitted. If a reference is supplied but the verified attester's public key cannot be
@@ -100,7 +123,7 @@ substitute a cached VALID decision.
 
 Generic token claims, validity and entry decoding live in `waltid-status-list` common code;
 bounded decompression is limited to 16 MiB on every supported platform. `crypto2` verifies
-the original compact JWT against the accepted attester key in `waltid-openid4vci` before
+the original compact JWT against the accepted attester or revocation signer key in `waltid-openid4vci` before
 those claims are used. OpenID4VCI retains signer authorization, original accepted evidence,
 policy, delivery checkpoints and outcome mapping. The generic status-list API provides no
 signature verification or trust discovery. Attestation profile and OpenAPI request shapes
@@ -141,9 +164,9 @@ Attestation status validation failed reason=FRESHNESS host=provider.example
 
 | Reason | Meaning |
 | --- | --- |
-| `LOOKUP` | Transport, timeout, HTTP response or resource-resolution failure |
-| `SIGNER` | The original trusted signer context is missing or unusable |
-| `SIGNATURE` | Verification against the accepted attester key failed |
+| `LOOKUP` | Transport, timeout, HTTP response or resource-resolution failure, or an unavailable trust registry |
+| `SIGNER` | The original trusted signer context is missing or unusable, or the separate signer is not trusted for this provider |
+| `SIGNATURE` | Verification against the accepted attester key, or the separate signer's own certificate, failed |
 | `FRESHNESS` | Signed validity, retrieval TTL or the configured maximum age no longer permits use |
 | `FORMAT` | Invalid JWT, media type, claims, encoding, index or unsupported status value |
 

@@ -46,6 +46,11 @@ adding or removing other providers preserves the ID. An entry change can invalid
 entry content. Duplicate PID provider IDs prevent the refreshed list from replacing the active one.
 After upgrading and refreshing an existing list, look up saved PID providers again to obtain their new IDs.
 
+Annex E JSON wallet provider lists, recognized by their `LoTEType` and `StatusDeterminationApproach`, use the same
+provider IDs. Without a `ServiceStatus`, which Annex E does not allow, a listed service counts as approved. Decisions
+carry `WALLET_PROVIDER_ENTRY` evidence, so callers can tell that an issuance and a revocation certificate belong to one
+provider. Refresh stored wallet provider lists after upgrading.
+
 ## Standards status
 
 | Area | Status |

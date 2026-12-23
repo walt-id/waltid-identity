@@ -144,7 +144,7 @@ class KeyAttestationVerifier(
             }
         }
         val status = try {
-            captureAttestationStatus(payload, signer.publicJwk, options.statusPolicy, now())
+            captureAttestationStatus(payload, signer.publicJwk, options.statusPolicy, now(), trust = registryTrust)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (cause: Exception) {
             throw invalidCredentialProof(clientErrorDescription(cause, "Invalid key attestation status reference"), cause)
@@ -167,7 +167,7 @@ class KeyAttestationVerifier(
         }
         if (!accepted) throw invalidCredentialProof("Key attestation rejected by issuer policy")
         if (!context.deferKeyAttestationStatusValidation) {
-            AttestationStatusValidator(options.statusResolver, now).validate(listOf(status))
+            AttestationStatusValidator(options.statusResolver, now, options.statusTrustEvaluator).validate(listOf(status))
                 .error()?.let { throw CredentialProtocolException(it) }
         }
         if (!lifetime.keyAttestationValidAt(now())) throw invalidCredentialProof("Key attestation expired during status resolution")
