@@ -57,6 +57,6 @@ private fun sameMailbox(a: String, b: String): Boolean {
 private fun JsonObject.address(): String? =
     (this[EMAIL] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
 
-/** `email_verified` as sent: a boolean, or the text of one. Anything else says nothing. */
+/** `email_verified` as sent: a boolean, or the text of one in any case. Anything else says nothing. */
 private fun JsonObject.verification(): Boolean? =
-    (this[EMAIL_VERIFIED] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content?.toBooleanStrictOrNull()
+    (this[EMAIL_VERIFIED] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content?.lowercase()?.toBooleanStrictOrNull()

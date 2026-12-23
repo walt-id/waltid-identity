@@ -41,6 +41,8 @@ class OidcLoginClaimsTest {
             claims("""{"email": "a@x.example"}""", """{"email_verified": false}""").pair())
         assertEquals("a@x.example" to JsonPrimitive(false),
             claims("""{"email_verified": "false"}""", """{"email": "a@x.example", "email_verified": true}""").pair())
+        assertEquals("a@x.example" to JsonPrimitive(false),
+            claims("""{"email": "a@x.example", "email_verified": true}""", """{"email_verified": "False"}""").pair())
     }
 
     @Test
