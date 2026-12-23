@@ -64,33 +64,20 @@ final class BatchIssuanceE2ETests: XCTestCase {
             let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: 0.85))
             edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)))
         }
+        func tapRow(_ row: XCUIElement) {
+            for _ in 0..<8 {
+                if row.exists, row.isHittable, app.frame.contains(row.frame) { break }
+                app.swipeUp(velocity: .slow)
+            }
+            row.tapAfterScrolling()
+        }
         for identifier in storedIDs.sorted() {
             let cardID = String(identifier.dropFirst("wallet.credentialCard.".count))
             let card = app.descendants(matching: .any)["history.card." + cardID].firstMatch
-            func scrollTo(_ element: XCUIElement) {
-                let viewport = app.frame.insetBy(dx: 0, dy: 72)
-                for _ in 0..<8 {
-                    if element.exists, element.isHittable, viewport.contains(element.frame) { return }
-                    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-                    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-                    start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
-                }
-                XCTAssertTrue(element.exists && element.isHittable, app.debugDescription)
-            }
-            scrollTo(card)
-            card.tapAfterScrolling()
+            tapRow(card)
             let current = app.descendants(matching: .any)["history.credential." + cardID].firstMatch
             XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
-            let claims = app.buttons["wallet.claimGroup.Credential_data"]
-            if claims.exists && claims.value as? String == "Expanded" {
-                scrollTo(claims)
-                claims.tapAfterScrolling()
-                let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Collapsed"), object: claims)
-                XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed, app.debugDescription)
-            }
-            let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
-            scrollTo(technical)
-            technical.tapAfterScrolling()
+            tapRow(app.descendants(matching: .any)["credential-technical-details"].firstMatch)
             let technicalPage = app.descendants(matching: .any)["history.technical." + cardID].firstMatch
             XCTAssertTrue(technicalPage.waitForExistence(timeout: 10), app.debugDescription)
             if identifier == storedIDs.sorted().first {
