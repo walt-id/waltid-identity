@@ -1,6 +1,6 @@
 package id.walt.issuer2.openid4vci
 
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.issuer2.models.CredentialOfferCreateRequest
 import id.walt.issuer2.models.CredentialOfferRuntimeOverrides
 import id.walt.issuer2.testsupport.Issuer2WalletFlowDriver

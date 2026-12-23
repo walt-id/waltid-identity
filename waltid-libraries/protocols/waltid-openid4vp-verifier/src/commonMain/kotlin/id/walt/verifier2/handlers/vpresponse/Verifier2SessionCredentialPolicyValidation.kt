@@ -1,7 +1,7 @@
 package id.walt.verifier2.handlers.vpresponse
 
 import id.walt.credentials.formats.DigitalCredential
-import id.walt.crypto.utils.MAX_STORED_JSON_TEXT
+import id.walt.commons.util.MAX_STORED_JSON_TEXT
 import id.walt.policies2.vc.WebhookPolicyException
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.ExpirationDatePolicyException

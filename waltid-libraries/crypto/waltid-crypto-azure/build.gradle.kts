@@ -12,6 +12,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     testImplementation(kotlin("test"))
     testImplementation(identityLibs.junit.jupiter.api)
     testImplementation(identityLibs.mockk)

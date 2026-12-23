@@ -7,7 +7,7 @@ import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding

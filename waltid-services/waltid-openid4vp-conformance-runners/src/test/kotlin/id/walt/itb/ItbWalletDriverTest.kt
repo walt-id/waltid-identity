@@ -2,7 +2,7 @@
 
 package id.walt.itb
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.wallet2.data.Wallet
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver

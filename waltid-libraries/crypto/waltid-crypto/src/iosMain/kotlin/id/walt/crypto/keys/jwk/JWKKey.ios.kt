@@ -21,7 +21,7 @@ import id.walt.crypto.*
 import id.walt.crypto.keys.JwkKeyMeta
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.crypto.utils.JweEncryptionHelper
 import id.walt.crypto.utils.keyFromIntermediate
 import kotlinx.serialization.SerialName

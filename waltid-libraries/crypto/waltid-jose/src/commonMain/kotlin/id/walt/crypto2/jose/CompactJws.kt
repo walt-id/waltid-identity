@@ -9,6 +9,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlin.text.CharacterCodingException
 import kotlin.io.encoding.Base64
 
 data class VerifiedJws(
@@ -88,6 +90,31 @@ object CompactJws {
     }
 
     fun decodeUnverified(compactJws: String): UnverifiedJws = parse(compactJws).decoded
+
+    /**
+     * Decodes JSON claims without authenticating them or interpreting the signing algorithm.
+     * This also handles unsecured JWTs from an upstream identity provider. Callers must establish
+     * token authenticity separately; signature verification still rejects unsupported algorithms.
+     */
+    fun decodeUnverifiedClaims(compactJws: String): JsonObject {
+        decodeUnverifiedHeader(compactJws)
+        return decodeUnverifiedJsonSegment(compactJws, 1)
+    }
+
+    /** Reads the protected JSON header without authenticating the token or decoding its signature. */
+    fun decodeUnverifiedHeader(compactJws: String): JsonObject = decodeUnverifiedJsonSegment(compactJws, 0)
+
+    private fun decodeUnverifiedJsonSegment(compactJws: String, index: Int): JsonObject {
+        val parts = compactJws.split('.')
+        require(parts.size == 3) { "Expected three compact JWT segments" }
+        val decoder = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
+        val text = try {
+            decoder.decode(parts[index]).decodeToString(throwOnInvalidSequence = true)
+        } catch (failure: CharacterCodingException) {
+            throw IllegalArgumentException("Invalid UTF-8 in compact JWT JSON segment", failure)
+        }
+        return json.parseToJsonElement(text).jsonObject
+    }
 
     suspend fun verify(
         compactJws: String,

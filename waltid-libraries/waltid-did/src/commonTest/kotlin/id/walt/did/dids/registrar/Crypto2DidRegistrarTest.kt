@@ -1,6 +1,6 @@
 package id.walt.did.dids.registrar
 
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.MultiCodecUtils
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.*

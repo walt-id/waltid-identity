@@ -1,7 +1,7 @@
 package id.walt.sdjwt
 
 import dev.whyoleg.cryptography.random.CryptographyRandom
-import id.walt.crypto.utils.ShaUtils.calculateSha256Base64Url
+import id.walt.commons.util.ShaUtils.calculateSha256Base64Url
 import id.walt.sdjwt.utils.SdjwtStringUtils.decodeFromBase64Url
 import kotlinx.serialization.json.*
 import org.kotlincrypto.random.CryptoRand

@@ -2,7 +2,7 @@
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeyGenerationRequest
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.test.integration.environment.api.wallet.KeysApi
 import id.walt.test.integration.expectSuccess
 import id.walt.webwallet.db.models.WalletCredential

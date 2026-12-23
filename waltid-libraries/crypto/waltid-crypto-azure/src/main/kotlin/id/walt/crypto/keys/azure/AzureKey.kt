@@ -11,8 +11,8 @@ import com.azure.security.keyvault.keys.models.KeyVaultKey
 import id.walt.crypto.exceptions.*
 import id.walt.crypto.keys.*
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.crypto2.algorithms.EcdsaSignatureCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

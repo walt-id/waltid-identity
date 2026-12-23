@@ -16,9 +16,9 @@ import com.oracle.bmc.keymanagement.requests.*
 import id.walt.crypto.keys.*
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.delay
 import kotlinx.serialization.SerialName

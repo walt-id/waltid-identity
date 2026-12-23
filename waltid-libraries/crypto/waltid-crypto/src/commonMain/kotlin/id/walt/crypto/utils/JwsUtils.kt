@@ -1,8 +1,8 @@
 package id.walt.crypto.utils
 
-import id.walt.crypto.utils.Base64Utils.base64toBase64Url
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.base64toBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject

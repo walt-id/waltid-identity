@@ -7,7 +7,7 @@ import id.walt.certificate.x509.model.GeneralName
 import id.walt.credentials.keyresolver.Crypto2JwtKeyResolver
 import id.walt.credentials.keyresolver.JwtKeyResolver
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.JwsAlgorithm

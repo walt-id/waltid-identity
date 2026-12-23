@@ -1,8 +1,8 @@
 package id.walt.mdoc.parser
 
 import id.walt.cose.coseCompliantCbor
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.matchesBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.matchesBase64Url
 import id.walt.crypto.utils.HexUtils.matchesHex
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
 import id.walt.mdoc.objects.document.Document

@@ -1,6 +1,6 @@
 package id.walt.policies2.vc.policies.status
 
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 
 private const val MULTIBASE_BASE64_URL_PREFIX = 'u'
 

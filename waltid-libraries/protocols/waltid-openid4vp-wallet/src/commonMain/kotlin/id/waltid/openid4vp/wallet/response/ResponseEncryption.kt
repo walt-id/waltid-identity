@@ -3,7 +3,7 @@
 package id.waltid.openid4vp.wallet.response
 
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.crypto2.jose.JweContentEncryption
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.JwkOperation

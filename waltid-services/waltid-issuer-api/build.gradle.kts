@@ -58,6 +58,7 @@ artifacts.add(exampleIaca.name, x509.outputDirectory.file("issuance-iaca/certifi
 }
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     api(project(":waltid-services:waltid-service-commons"))
 
     /* -- KTOR -- */

@@ -12,6 +12,7 @@ kotlin {
         commonTest.get().kotlin.srcDir("../../credentials/waltid-mdoc-credentials2/src/commonTestFixtures/kotlin")
         commonTest.get().kotlin.srcDir("src/consentTestFixtures/kotlin")
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 
@@ -51,7 +52,6 @@ kotlin {
             // Credential types
             api(project(":waltid-libraries:credentials:waltid-digital-credentials"))
             api(project(":waltid-libraries:credentials:waltid-w3c-credentials"))
-            api(project(":waltid-libraries:credentials:waltid-mdoc-credentials"))
             api(project(":waltid-libraries:sdjwt:waltid-sdjwt"))
 
             // DCQL

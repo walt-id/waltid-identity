@@ -3,7 +3,7 @@ package id.walt.did.dids.registrar.local.cheqd
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.base64toBase64Url
+import id.walt.commons.util.Base64Utils.base64toBase64Url
 import id.walt.did.dids.document.DidCheqdDocument
 import id.walt.did.dids.registrar.DidResult
 import id.walt.did.dids.registrar.dids.DidCreateOptions

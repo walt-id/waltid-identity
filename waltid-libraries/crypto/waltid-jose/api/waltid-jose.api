@@ -9,6 +9,8 @@ public final class id/walt/crypto2/jose/CompactJwe {
 public final class id/walt/crypto2/jose/CompactJws {
 	public static final field INSTANCE Lid/walt/crypto2/jose/CompactJws;
 	public final fun decodeUnverified (Ljava/lang/String;)Lid/walt/crypto2/jose/UnverifiedJws;
+	public final fun decodeUnverifiedClaims (Ljava/lang/String;)Lkotlinx/serialization/json/JsonObject;
+	public final fun decodeUnverifiedHeader (Ljava/lang/String;)Lkotlinx/serialization/json/JsonObject;
 	public final fun sign ([BLid/walt/crypto2/keys/Key;Lid/walt/crypto2/jose/JwsAlgorithm;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun sign$default (Lid/walt/crypto2/jose/CompactJws;[BLid/walt/crypto2/keys/Key;Lid/walt/crypto2/jose/JwsAlgorithm;Lkotlinx/serialization/json/JsonObject;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun verify (Ljava/lang/String;Lid/walt/crypto2/keys/Key;Lid/walt/crypto2/jose/JwsAlgorithm;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

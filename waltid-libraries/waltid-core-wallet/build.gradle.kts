@@ -10,6 +10,7 @@ kotlin {
     sourceSets {
 
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.datetime)
 

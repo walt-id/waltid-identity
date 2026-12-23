@@ -1,9 +1,9 @@
 package id.walt.webwallet.service.exchange
 
 import cbor.Cbor
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 import id.walt.crypto.utils.JwsUtils.decodeJwsOrSdjwt
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.mdoc.dataelement.toDataElement
 import id.walt.mdoc.doc.MDoc
 import id.walt.mdoc.issuersigned.IssuerSigned

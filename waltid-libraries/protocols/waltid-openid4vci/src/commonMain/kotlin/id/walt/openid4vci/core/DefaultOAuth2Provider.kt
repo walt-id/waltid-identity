@@ -26,8 +26,8 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationResult
 import id.walt.openid4vci.clientauth.ClientAuthenticationService
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolution
 import id.walt.openid4vci.clientauth.isAnonymousPreAuthorizedCodeTokenRequest
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.openid4vci.dpop.DPoPKeyBindingException
 import id.walt.openid4vci.dpop.DPoPReplayUnavailableException
 import id.walt.openid4vci.dpop.DPoPBinding
@@ -93,7 +93,7 @@ import id.walt.openid4vci.responses.notification.notificationOAuthErrorHttp
 import id.walt.openid4vci.responses.notification.notificationSuccessHttp
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.CredentialDisplay
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.openid4vci.proofs.CredentialProofValidationContext
 import id.walt.openid4vci.proofs.CredentialProofValidationException
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding
@@ -924,7 +924,7 @@ class DefaultOAuth2Provider(
         x5Chain: List<X509Certificate>?,
         display: List<CredentialDisplay>?,
         w3cVersion: String?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         validFrom: Instant?,
         validUntil: Instant?,
@@ -972,7 +972,7 @@ class DefaultOAuth2Provider(
         x5Chain: List<X509Certificate>?,
         display: List<CredentialDisplay>?,
         w3cVersion: String?,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>?,
         authorizedTransactionDataTypes: List<String>?,
         validFrom: Instant?,
         validUntil: Instant?,

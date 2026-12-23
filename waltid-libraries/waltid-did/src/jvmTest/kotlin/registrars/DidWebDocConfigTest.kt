@@ -2,8 +2,8 @@ package registrars
 
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.did.dids.document.models.service.RegisteredServiceType
 import id.walt.did.dids.document.models.service.ServiceEndpointURL
 import id.walt.did.dids.document.models.verification.relationship.VerificationRelationshipType

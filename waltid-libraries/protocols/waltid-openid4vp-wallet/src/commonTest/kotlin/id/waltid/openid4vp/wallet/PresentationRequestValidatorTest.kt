@@ -1,7 +1,7 @@
 package id.waltid.openid4vp.wallet
 
 import id.walt.crypto.keys.KeyType
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.CredentialSetQuery

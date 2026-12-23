@@ -12,6 +12,7 @@ kotlin.sourceSets.named("test") {
 }
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
     api(project(":waltid-services:waltid-service-commons"))
 
@@ -59,7 +60,6 @@ dependencies {
     implementation(project(":waltid-libraries:crypto:waltid-crypto-aws"))
     implementation(project(":waltid-libraries:crypto:waltid-crypto-azure"))
     implementation(project(":waltid-libraries:crypto:waltid-x509"))
-    implementation(project(":waltid-libraries:credentials:waltid-mdoc-credentials"))
     implementation(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))
     implementation(project(":waltid-libraries:credentials:waltid-w3c-credentials"))
     implementation(project(":waltid-libraries:credentials:waltid-digital-credentials"))

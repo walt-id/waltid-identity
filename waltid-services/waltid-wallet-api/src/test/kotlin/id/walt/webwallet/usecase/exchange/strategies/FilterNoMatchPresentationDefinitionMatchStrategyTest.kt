@@ -2,8 +2,8 @@
 package id.walt.webwallet.usecase.exchange.strategies
 
 import TestUtils
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.UuidUtils.randomUUID
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.UuidUtils.randomUUID
 import id.walt.oid4vc.data.CredentialFormat
 import id.walt.oid4vc.data.dif.PresentationDefinition
 import id.walt.webwallet.db.models.WalletCredential

@@ -7,7 +7,7 @@ import id.walt.credentials.signatures.JwtCredentialSignature
 import id.walt.credentials.signatures.SdJwtCredentialSignature
 import id.walt.crypto.utils.MultiBaseUtils
 import id.walt.crypto.utils.MultiCodecUtils
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding

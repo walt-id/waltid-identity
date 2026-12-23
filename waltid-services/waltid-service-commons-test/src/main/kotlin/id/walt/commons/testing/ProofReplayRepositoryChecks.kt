@@ -2,7 +2,7 @@ package id.walt.commons.testing
 
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
 import id.walt.openid4vci.repository.replay.ProofReplayNamespace

@@ -2,10 +2,10 @@
 
 package id.waltid.openid4vp.wallet.presentation
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.toIntegerJsonArrayOrNull
-import id.walt.crypto.utils.toJsonObjectKey
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.toIntegerJsonArrayOrNull
+import id.walt.commons.util.toJsonObjectKey
 import id.walt.mdoc.objects.document.IssuerSigned
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborArray

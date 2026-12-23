@@ -1,6 +1,6 @@
 package id.walt.webwallet.service.credentials.status.fetch
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.webwallet.service.JwsDecoder
 import id.walt.webwallet.service.dids.DidResolverService
 import id.walt.webwallet.service.endpoint.ServiceEndpointProvider

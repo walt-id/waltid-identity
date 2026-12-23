@@ -25,6 +25,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             api(project(":waltid-libraries:crypto:waltid-crypto2"))
             api(project(":waltid-libraries:crypto:waltid-crypto"))
             api(identityLibs.kotlinx.io.bytestring)

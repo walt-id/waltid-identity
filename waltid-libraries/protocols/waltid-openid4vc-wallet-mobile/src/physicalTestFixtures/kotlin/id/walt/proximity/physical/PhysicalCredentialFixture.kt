@@ -5,7 +5,7 @@ import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
 import id.walt.cose.*
 import id.walt.credentials.CredentialParser
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.*
 import id.walt.crypto2.keys.*

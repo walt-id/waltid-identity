@@ -4,7 +4,7 @@ import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.TOKEN_TYPE_DPOP

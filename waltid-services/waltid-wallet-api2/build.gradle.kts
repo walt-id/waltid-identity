@@ -8,6 +8,7 @@ plugins {
 group = "id.walt"
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     // The server library contains route handlers, OpenAPI docs, and the WalletResolver
     // interface. It transitively pulls in waltid-openid4vc-wallet (base library).
     // Both the OSS service and the Enterprise service depend on this library.

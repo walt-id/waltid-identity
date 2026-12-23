@@ -2,7 +2,7 @@ package id.walt.wallet2.mobile.digitalcredentials
 
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.wallet2.data.StoredCredential
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.wallet2.data.Wallet

@@ -4,7 +4,7 @@ import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.errors.ClientFacingError
 import id.walt.errors.HttpStatusError
 import dev.whyoleg.cryptography.random.CryptographyRandom
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin

@@ -1,7 +1,7 @@
 package id.walt.wallet2.mobile.presentation
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.toJsonObjectKey
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.toJsonObjectKey
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborArray
 import kotlinx.serialization.cbor.CborElement

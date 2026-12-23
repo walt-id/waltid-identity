@@ -1,6 +1,6 @@
 package id.walt.verifier.openapi
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.oid4vc.data.OpenId4VPProfile
 import id.walt.verifier.openapi.VerifierApiExamples.ietfStatusPolicy
 import id.walt.verifier.openapi.VerifierApiExamples.w3cListStatusPolicy

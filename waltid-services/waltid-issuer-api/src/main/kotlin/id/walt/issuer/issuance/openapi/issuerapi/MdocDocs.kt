@@ -1,6 +1,6 @@
 package id.walt.issuer.issuance.openapi.issuerapi
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.issuer.ExampleCertificate
 import id.walt.issuer.issuance.IssuanceRequest
 import io.github.smiley4.ktoropenapi.config.RequestConfig

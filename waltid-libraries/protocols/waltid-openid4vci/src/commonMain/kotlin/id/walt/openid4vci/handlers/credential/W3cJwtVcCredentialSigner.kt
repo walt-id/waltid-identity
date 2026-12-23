@@ -4,7 +4,7 @@ import id.walt.certificate.x509.X509Certificate
 import id.walt.credentials.issuance.IssuanceHolderKey
 import id.walt.credentials.issuance.MergingIssuer.mergingToVc
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.openid4vci.metadata.issuer.CredentialDisplay

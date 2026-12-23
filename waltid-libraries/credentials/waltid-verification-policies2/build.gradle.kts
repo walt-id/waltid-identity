@@ -46,6 +46,7 @@ kotlin {
             kotlin.srcDir(generateJsonSchemaTestFixtures.map { it.outputs.files })
         }
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             api(project(":waltid-libraries:credentials:waltid-credential-status"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
@@ -80,7 +81,6 @@ kotlin {
             implementation(project(":waltid-libraries:credentials:waltid-dcql"))
             implementation(project(":waltid-libraries:credentials:waltid-digital-credentials"))
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
-            implementation(project(":waltid-libraries:crypto:waltid-crypto")) // for Base64Utils
             implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
 
             implementation(identityLibs.korlibs.io)

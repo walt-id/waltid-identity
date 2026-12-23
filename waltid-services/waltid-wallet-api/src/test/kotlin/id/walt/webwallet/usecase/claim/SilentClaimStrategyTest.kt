@@ -2,7 +2,7 @@
 package id.walt.webwallet.usecase.claim
 
 import TestUtils
-import id.walt.crypto.utils.UuidUtils.randomUUID
+import id.walt.commons.util.UuidUtils.randomUUID
 import id.walt.oid4vc.providers.CredentialWalletConfig
 import id.walt.webwallet.seeker.Seeker
 import id.walt.webwallet.service.account.AccountsService

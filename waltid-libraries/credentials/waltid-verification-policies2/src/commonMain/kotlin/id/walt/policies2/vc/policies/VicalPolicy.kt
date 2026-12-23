@@ -11,7 +11,7 @@ import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.signatures.CoseCredentialSignature
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizationRequest
 import id.walt.policies2.vc.policies.status.signature.msoStatusListSignerAuthorizer
 import id.walt.vical.Vical

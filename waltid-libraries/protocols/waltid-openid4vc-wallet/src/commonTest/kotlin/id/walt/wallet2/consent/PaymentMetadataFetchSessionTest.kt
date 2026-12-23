@@ -1,6 +1,6 @@
 package id.walt.wallet2.consent
 
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.webdatafetching.config.RequestConfiguration
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine

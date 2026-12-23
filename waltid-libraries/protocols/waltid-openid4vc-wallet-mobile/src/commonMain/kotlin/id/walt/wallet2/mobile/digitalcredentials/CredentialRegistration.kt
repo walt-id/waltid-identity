@@ -1,6 +1,6 @@
 package id.walt.wallet2.mobile.digitalcredentials
 
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.wallet2.data.Wallet
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException

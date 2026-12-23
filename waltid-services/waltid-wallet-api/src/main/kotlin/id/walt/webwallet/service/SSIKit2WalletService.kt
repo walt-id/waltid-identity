@@ -17,7 +17,7 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.crypto.keys.*
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.did.dids.DidService
 import id.walt.did.dids.registrar.LocalRegistrar
 import id.walt.did.dids.registrar.dids.DidCheqdCreateOptions

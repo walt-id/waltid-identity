@@ -1,6 +1,6 @@
 package id.walt.issuer2.domain
 
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.mdoc.issuance.MsoData
 import id.walt.mdoc.issuance.MdlBirthYear

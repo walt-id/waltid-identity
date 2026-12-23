@@ -1,7 +1,7 @@
 package id.walt.credentials.utils
 
 import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.*
 

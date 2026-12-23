@@ -10,6 +10,7 @@ kotlin {
     sourceSets {
         commonTest { kotlin.srcDir("src/commonTestFixtures/kotlin") }
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
 

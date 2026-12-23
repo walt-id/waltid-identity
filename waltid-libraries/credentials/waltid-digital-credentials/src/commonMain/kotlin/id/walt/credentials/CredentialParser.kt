@@ -28,10 +28,10 @@ import id.walt.credentials.utils.SdJwtUtils.dropDollarPrefix
 import id.walt.credentials.utils.SdJwtUtils.getSdArrays
 import id.walt.credentials.utils.SdJwtUtils.parseDisclosureString
 import id.walt.crypto.keys.DirectSerializedKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.matchesBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.matchesBase64Url
 import id.walt.crypto.utils.HexUtils.matchesHex
-import id.walt.crypto.utils.JsonUtils.toSerializedJsonElement
+import id.walt.commons.util.JsonUtils.toSerializedJsonElement
 import id.walt.mdoc.encoding.validateMdocCbor
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
 import id.walt.mdoc.objects.document.Document

@@ -1,4 +1,4 @@
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 

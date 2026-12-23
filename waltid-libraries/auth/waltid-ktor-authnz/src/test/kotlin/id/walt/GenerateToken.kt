@@ -3,7 +3,7 @@ package id.walt
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 

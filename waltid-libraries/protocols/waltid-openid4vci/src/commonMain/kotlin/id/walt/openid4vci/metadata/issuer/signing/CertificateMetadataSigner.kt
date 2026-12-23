@@ -21,7 +21,7 @@ import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage as CertificateKeyUsage
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.io.encoding.Base64

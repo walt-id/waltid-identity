@@ -1,6 +1,6 @@
 package id.walt.iso18013.annexc
 
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 import id.walt.iso18013.annexc.TestResources.createJwkKeyFromRawHex
 import id.walt.iso18013.annexc.TestResources.migrateToCrypto2
 import id.walt.mdoc.objects.sha256

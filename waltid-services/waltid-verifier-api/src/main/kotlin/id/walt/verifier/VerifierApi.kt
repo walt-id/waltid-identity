@@ -2,8 +2,8 @@
 package id.walt.verifier
 
 import id.walt.commons.config.ConfigManager
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.oid4vc.data.OpenId4VPProfile
 import id.walt.oid4vc.data.ResponseMode
 import id.walt.oid4vc.data.ResponseType

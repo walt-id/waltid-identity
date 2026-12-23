@@ -7,7 +7,7 @@ import id.walt.certificate.x509.extension.Extension
 import id.walt.certificate.x509.signum.dn.toDistinguishedName
 import id.walt.certificate.x509.signum.dn.toRaw
 import id.walt.certificate.x509.signum.extension.SignumExtensionFactory
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import kotlinx.io.bytestring.ByteString
 import at.asitplus.signum.indispensable.pki.X509Certificate as SignumCertificate
 

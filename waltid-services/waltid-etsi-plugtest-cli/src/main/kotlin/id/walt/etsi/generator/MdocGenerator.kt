@@ -9,8 +9,8 @@ import id.walt.cose.JWKKeyCoseTransform.getCosePublicKey
 import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.ShaUtils
 import id.walt.etsi.TestCase
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.IssuerSigned
