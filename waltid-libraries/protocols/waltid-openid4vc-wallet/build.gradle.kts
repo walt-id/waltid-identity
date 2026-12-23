@@ -85,8 +85,13 @@ kotlin {
             implementation(project(":waltid-libraries:crypto:waltid-crypto2-migration-v1"))
         }
 
-        jvmTest { kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin") }
+        jvmTest {
+            kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
+            kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
+        }
         jvmTest.dependencies {
+            implementation(identityLibs.mockk)
+            implementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
             implementation(identityLibs.ktor.client.okhttp)
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
             implementation(kotlin("test-junit5"))

@@ -78,12 +78,15 @@ env:
 jobs:
   gradle:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       # KLOGGING_MIN_* only affect Klogging internals / delivery path. Application TRACE comes
       # from test klogging.conf; this file is loaded first and keeps CI at INFO+.
       KLOGGING_CONFIG_PATH: ${{ github.workspace }}/waltid-identity/.github/ci/klogging.conf
       JUNIT_TIMEOUT_DEFAULT: 10m
+      # Docker interface changes abort Chromium navigations with ERR_NETWORK_CHANGED.
+      # Keep the JVM login flows in Firefox; live conformance jobs still use Chromium.
+      PLAYWRIGHT_BROWSER: firefox
     strategy:
       matrix:
         os: [ ubuntu-22.04 ]
@@ -113,6 +116,9 @@ jobs:
           # to main because alerts only consume the default-branch snapshot; submitting per PR just
           # adds annotations and dependency-graph_*.json artifacts.
           dependency-graph: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'generate-and-submit' || 'disabled' }}
+
+      - name: Test hosted Wallet2 demo reset against the persistence schema
+        run: python3 -B -m unittest discover -s waltid-identity/waltid-services/waltid-wallet-api2/k8s/demo-reset
 
       - name: Check TS12 payment schema against upstream
         run: |

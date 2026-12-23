@@ -2,8 +2,18 @@ package id.walt.certificate.x509.dn
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class DnStringParserTest {
+
+    @Test
+    fun shouldPreserveNumericOidsWithoutSkippingInvalidInput() {
+        val attributes = DnStringParser("2.5.4.97=registered-party,1.2.3.4=other,CN=Verifier").parse().rdnList.flatten()
+        assertEquals(listOf("2.5.4.97", "1.2.3.4", "2.5.4.3"), attributes.map { it.type.oid })
+        assertEquals(listOf("registered-party", "other", "Verifier"), attributes.map { it.value })
+        assertFailsWith<IllegalArgumentException> { DnStringParser("!CN=Verifier").parse() }
+        assertFailsWith<IllegalArgumentException> { DnStringParser("unknownAttribute=Verifier").parse() }
+    }
 
     @Test
     fun shouldParseSimpleDnString() {
