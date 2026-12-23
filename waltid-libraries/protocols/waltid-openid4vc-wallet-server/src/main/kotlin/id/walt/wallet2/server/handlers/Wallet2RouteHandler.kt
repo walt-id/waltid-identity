@@ -61,9 +61,9 @@ private val log = KotlinLogging.logger {}
 private const val MANUAL_TOKEN_ATTESTATION_DESCRIPTION =
     "Supply both OAuth-Client-Attestation and OAuth-Client-Attestation-PoP in tokenRequestHeaders " +
         "to use manual client authentication instead of automatic client authentication. " +
-        "Header names are case-insensitive; incomplete, blank or duplicate pairs return HTTP 400. " +
+        "Header names are case-insensitive. Incomplete, blank or duplicate pairs return HTTP 400. " +
         "Issuer rejections do not switch authentication methods. Static manual proofs cannot be " +
-        "regenerated for challenge or DPoP nonce retries; supply a fresh PoP in a new request. " +
+        "regenerated for challenge or DPoP nonce retries. " +
         "Token headers do not authenticate PAR."
 
 internal fun WalletInstanceAttestationRequiredException.toStatusException(): StatusException =
@@ -74,12 +74,8 @@ internal fun WalletInstanceAttestationRequiredException.toStatusException(): Sta
     )
 
 internal fun TokenRequestException.toStatusException(): StatusException {
-    val status = if (statusCode in 400..499) {
-        HttpStatusCode.fromValue(statusCode)
-    } else {
-        HttpStatusCode.BadGateway
-    }
-    return StatusException(status.value, oauthError ?: "token_request_failed", cause = this)
+    val status = if (statusCode in 400..499) statusCode else HttpStatusCode.BadGateway.value
+    return StatusException(status, oauthError ?: "token_request_failed", cause = this)
 }
 
 // ---------------------------------------------------------------------------
@@ -980,7 +976,9 @@ object Wallet2RouteHandler {
                         "Resolves the credential offer and returns grant/endpoint summary together with " +
                                 "issuer display metadata and offered-credential display/claims for a " +
                                 "consent-first UI. Does not retain a preview handle; complete issuance by " +
-                                "re-sending the offer to the pre-authorized or authorization-code endpoints."
+                                "re-sending the offer to the pre-authorized or authorization-code endpoints. " +
+                                "Set includeAuthorizationServerIssuer to true to inspect the authorization server discovered for this preview. " +
+                                "For callback validation, request the issuer and support flag again when generating the authorization URL."
                     request { pathParameter<String>("walletId"); body<ResolveOfferRequest>() }
                     response { HttpStatusCode.OK to { if (batch) body<ResolveBatchOfferResponse>() else body<ResolveOfferDetailedResponse>() } }
                 }) {
@@ -994,7 +992,11 @@ object Wallet2RouteHandler {
                 post("/request-token${if (batch) "/batch" else ""}", {
                     summary = if (batch) "Batch: token and granted authorization details" else "Isolated: exchange pre-authorized code for access token"
                     description = "Supply credentialIssuer and credentialConfigurationIds to select authorization_details or scopes automatically from metadata. " +
-                        MANUAL_TOKEN_ATTESTATION_DESCRIPTION
+                        "If known, supply authorizationServerIssuer with credentialIssuer to check only that declared server and its token endpoint. " +
+                        "Supply credentialIssuer to validate explicit locations and identify the resource for credential scopes. " +
+                        "Raw callers without issuer metadata must supply required locations themselves. " +
+                        MANUAL_TOKEN_ATTESTATION_DESCRIPTION +
+                        " Supply a fresh PoP for a new request with a valid pre-authorized code."
                     request { pathParameter<String>("walletId"); body<RequestTokenRequest> {
                         example("Automatic authorization for selected configurations") { value = Wallet2RequestExamples.REQUEST_TOKEN_AUTOMATIC }
                     } }
@@ -1032,9 +1034,13 @@ object Wallet2RouteHandler {
 
             post("/sign-proof", {
                 summary = "Isolated: sign proof-of-possession JWTs"
-                description = "Returns proofJwt for one proof, or proofs.jwt for multiple holder bindings."
+                description = "Returns proofJwt for one proof, or proofs.jwt for multiple holder bindings. " +
+                    "When issuer metadata lists nonce_endpoint, obtain a fresh issuer challenge with request-nonce and supply it as nonce."
                 request { pathParameter<String>("walletId"); body<SignProofsRequest>() }
-                response { HttpStatusCode.OK to { body<SignProofsResult>() } }
+                response {
+                    HttpStatusCode.OK to { body<SignProofsResult>() }
+                    HttpStatusCode.BadRequest to { description = "Missing required credential issuer nonce or invalid proof request" }
+                }
             }) {
                 val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@post
                 val req = call.receive<SignProofsRequest>()
@@ -1126,8 +1132,9 @@ object Wallet2RouteHandler {
                 description =
                     "Resolves the offer and builds the OAuth authorization URL. " +
                             "Authorizes the first offered configuration; useScope selects scope-based authorization. " +
-                            "The caller must redirect to this URL and capture the returned code. " +
-                            "The response includes continuation data for later token and credential requests."
+                            "Use S256 PKCE and check the returned state, redirect and issuer before accepting the code. " +
+                            "The response includes continuation data for later token and credential requests." +
+                            " Set includeAuthorizationServerIssuer to true to receive the expected callback issuer and its presence requirement with the state."
                 request {
                     pathParameter<String>("walletId")
                     body<GenerateAuthorizationUrlRequest> {
@@ -1154,8 +1161,9 @@ object Wallet2RouteHandler {
                 description =
                     "Resolves the offer and builds the OAuth authorization URL. " +
                             "Selects authorization_details or scopes automatically from issuer metadata. " +
-                            "The caller must redirect to this URL and capture the returned code. " +
-                            "The response includes continuation data for later token and credential requests."
+                            "Use S256 PKCE and check the returned state, redirect and issuer before accepting the code. " +
+                            "The response includes continuation data for later token and credential requests." +
+                            " Set includeAuthorizationServerIssuer to true to receive the expected callback issuer and its presence requirement with the state."
                 request { pathParameter<String>("walletId"); body<GenerateBatchAuthorizationUrlRequest> {
                     description = "Set useDpop=true to bind required PAR to the default wallet signing key when it supports an advertised DPoP algorithm."
                     example("Multiple configurations without an offer") { value = Wallet2RequestExamples.AUTHORIZE_WITHOUT_OFFER }
@@ -1180,10 +1188,11 @@ object Wallet2RouteHandler {
                     summary = if (batch) "Batch: token and granted authorization details" else "Auth-code grant: exchange authorization code for access token"
                     description =
                         "Exchanges the authorization code for an access token. " +
-                                "credentialIssuerBaseUrl is used to resolve authorization server metadata. " +
+                                "Use the required PKCE verifier, credential issuer, effective client ID and redirect URI from this wallet’s authorization-url launch. " +
+                                "Once submitted, the launch is spent. After a static proof challenge, authorize again and use the new code, verifier and fresh proof. " +
                                 "If attestation is configured and supported by the issuer, the wallet key is used " +
                                 "to create token endpoint client authentication headers. " + MANUAL_TOKEN_ATTESTATION_DESCRIPTION +
-                                " For a DPoP-bound code, send a fresh proof for the issuer's token endpoint in tokenRequestHeaders.DPoP, signed with the PAR key. " +
+                                " For a DPoP-bound code, send a fresh proof for the issuer's token endpoint in tokenRequestHeaders.DPoP, signed with the original wallet PAR key. Manual proofs require a matching wallet signing key. " +
                                 "An issuer configured to require DPoP also requires a proof for unbound codes."
                     request {
                         pathParameter<String>("walletId")

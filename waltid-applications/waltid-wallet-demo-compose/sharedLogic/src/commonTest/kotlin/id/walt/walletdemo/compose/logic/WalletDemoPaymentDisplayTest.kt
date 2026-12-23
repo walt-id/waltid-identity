@@ -51,6 +51,23 @@ class WalletDemoPaymentDisplayTest {
         }
     }
 
+    @Test fun confirmationNamesOnlyOneVisibleFixedPaymentAmount() {
+        fun field(key: String, value: String) = WalletDemoPaymentField(key, null, value, WalletDemoPaymentFieldPlacement.Main, listOf(key))
+        val amount = field("amount", "9007199254740993.01")
+        val currency = field("currency", "CHF")
+        fun money(vararg fields: WalletDemoPaymentField) = WalletDemoPaymentReview.Ready(
+            WalletDemoPaymentConsent("revision", "en", null, null, "Confirm", null, true, fields.toList())
+        ).confirmationAmount(emptyList())
+
+        assertEquals("9007199254740993.01 CHF", money(amount, currency, field("execution_date", "2099-01-01T12:00:00Z"),
+            field("amount_estimated", "No")))
+        assertNull(money(amount))
+        assertNull(money(amount, currency.copy(placement = WalletDemoPaymentFieldPlacement.Omitted)))
+        assertNull(money(amount, amount, currency))
+        assertNull(money(amount, currency, field("amount_estimated", "true")))
+        assertNull(money(amount, currency, field("number", "12").copy(path = listOf("recurrence", "number"))))
+    }
+
     private fun display(fields: List<WalletDemoPaymentField>) = WalletDemoPaymentReview.Ready(
         WalletDemoPaymentConsent("revision", "en", null, null, "Pay", null, false, fields)
     ).displays(emptyList()).single()

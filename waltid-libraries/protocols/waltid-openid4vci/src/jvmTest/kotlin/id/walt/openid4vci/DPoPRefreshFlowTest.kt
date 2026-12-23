@@ -1,9 +1,11 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
 import id.walt.openid4vci.clientauth.AuthenticatedClient
+import id.walt.openid4vci.requests.credential.CredentialRequestResult
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.deferred.DeferredCredentialRequestResult
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
@@ -78,7 +80,7 @@ class DPoPRefreshFlowTest {
             val code = assertIs<AuthorizationResponseResult.Success>(provider.createAuthorizationResponse(request, DefaultSession(subject = "offer"))).response.code
             mapOf("grant_type" to listOf(grant.value), "client_id" to listOf("wallet"), "code" to listOf(code), "redirect_uri" to listOf("https://wallet.example/callback"))
         } else {
-            val code = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+            val code = provider.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
                 scopes = setOf("credential"), session = DefaultSession(subject = "offer"),
             )).code
             mapOf("grant_type" to listOf(grant.value), "pre-authorized_code" to listOf(code))
@@ -151,5 +153,32 @@ class DPoPRefreshFlowTest {
         val expired = assertIs<AccessTokenRequestResult.Success>(request(finalToken, if (expectedBinding != null) proof() else null)).request.withIssuer(issuer).authenticate()
         assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(expired, options)).error.error)
         assertTrue(assertNotNull(repository.get(refreshIssuer.signature(finalToken))).active)
+        if (grant == GrantType.AuthorizationCode) {
+            deadline = Clock.System.now() + 1.days
+            val repeat = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(initialForm,
+                headers = if (bound) mapOf("DPoP" to listOf(proof())) else emptyMap(), tokenEndpointUri = endpoint,
+            )).request.withIssuer(issuer).authenticate()
+            assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(repeat, options)).error.error)
+            assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(expired, options)).error.error)
+            val uri = "$issuer/deferred_credential"
+            val scheme = if (response.tokenType == "DPoP") AccessTokenAuthorizationScheme.DPOP else AccessTokenAuthorizationScheme.BEARER
+            suspend fun context(target: String) = ProtectedResourceAccessTokenContext(
+                authorization = AccessTokenAuthorization(scheme, response.accessToken), expectedIssuer = issuer, targetUri = target,
+                dpopProofHeaderValues = if (scheme == AccessTokenAuthorizationScheme.DPOP) listOf(proof(target = target, accessToken = response.accessToken)) else emptyList(),
+            )
+            val credential = assertIs<CredentialRequestResult.OAuthFailure>(provider.createCredentialRequest(
+                mapOf("credential_identifier" to listOf("credential")), accessTokenContext = context("$issuer/credential"),
+            )).error
+            assertEquals("invalid_token", credential.error)
+            assertEquals(401, provider.writeCredentialError(credential).status)
+            val deferred = assertIs<DeferredCredentialRequestResult.OAuthFailure>(provider.createDeferredCredentialRequest(emptyMap(), context(uri))).error
+            assertEquals("invalid_token", deferred.error)
+            assertEquals(401, provider.writeDeferredCredentialError(deferred).status)
+            val notification = assertIs<id.walt.openid4vci.requests.notification.NotificationRequestResult.OAuthFailure>(
+                provider.createNotificationRequest(emptyMap(), context("$issuer/notification")),
+            ).error
+            assertEquals("invalid_token", notification.error)
+            assertEquals(401, provider.writeNotificationError(notification, scheme).status)
+        }
     }
 }

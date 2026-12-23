@@ -1,5 +1,6 @@
 package id.walt.issuer2.service
 
+import id.walt.errors.ClientStateConflictException
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceSessionFailure
 import id.walt.issuer2.domain.IssuanceSessionStatus
@@ -12,14 +13,19 @@ import id.walt.openid4vci.deferred.DeferredIssuanceStore
 import id.walt.openid4vci.deferred.DeferredSessionSnapshot
 import id.walt.openid4vci.deferred.DeferredIssuanceState
 import id.walt.openid4vci.deferred.DeferredStatus
+import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotificationChange
+import id.walt.issuer2.models.DeferredOfferCompletion
+import id.walt.openid4vci.deferred.DeferredDecisionException
+import id.walt.openid4vci.deferred.DeferredProtocolException
+import kotlinx.serialization.json.JsonObject
+import kotlin.time.Clock
 import io.ktor.server.plugins.NotFoundException
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.util.UUID
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -37,6 +43,18 @@ class IssuanceSessionService(
         ): Boolean {
             val current = repository.get(expected.id) ?: return false
             if (current.deferredState != expected.state) return false
+            // Approval can change the expected holder key after the HTTP request verified its proofs.
+            val existing = current.deferredState?.transactions.orEmpty()
+            if (replacement.transactions.size > existing.size) {
+                for ((id, transaction) in replacement.transactions) {
+                    if (id in existing) continue
+                    val accepted = transaction.accepted
+                    val request = current.issuanceRequests.single { it.credentialIdentifier == accepted.credentialIdentifier }
+                    validateExpectedCredentialProofKeys(accepted.bindings.map { it.publicJwk }, request)?.let {
+                        throw DeferredProtocolException(it)
+                    }
+                }
+            }
             val denied = replacement.status == DeferredStatus.DENIED
             return repository.compareAndSet(current, current.copy(
                 deferredState = replacement, deferredStatus = replacement.status,
@@ -45,6 +63,29 @@ class IssuanceSessionService(
                 isClosed = if (denied) true else current.isClosed,
                 statusReason = if (denied) "Credential issuance denied" else current.statusReason,
             ))
+        }
+    }
+
+    suspend fun complete(
+        id: String,
+        completion: DeferredOfferCompletion,
+        prepare: suspend (IssuanceSession) -> IssuanceSession,
+    ) {
+        while (true) {
+            val current = repository.get(id) ?: throw DeferredDecisionException(404, "Offer is unknown or expired")
+            val state = current.deferredState
+            val deadline = state?.deadline ?: current.expiresAt
+            if (deadline <= now()) throw DeferredDecisionException(404, "Offer is unknown or expired")
+            if (state == null) throw DeferredDecisionException(409, "Offer does not use deferred issuance")
+            if (state.status == DeferredStatus.READY && current.deferredCompletion == completion) return
+            if (state.status != DeferredStatus.PENDING) throw DeferredDecisionException(409, "Offer already has a different decision")
+
+            val approved = prepare(current).copy(
+                deferredCompletion = completion, deferredStatus = DeferredStatus.READY,
+                deferredState = state.copy(status = DeferredStatus.READY, version = state.version + 1),
+            )
+            if (deadline <= now()) continue
+            if (repository.compareAndSet(current, approved)) return
         }
     }
 
@@ -77,6 +118,18 @@ class IssuanceSessionService(
 
     suspend fun createSession(session: IssuanceSession): IssuanceSession = repository.save(session)
 
+    internal suspend fun publishInvitedOffer(
+        invitation: IssuanceSession,
+        offer: CredentialOffer,
+        expiresAt: Instant,
+    ): Boolean {
+        require(invitation.preAuthorizedInvitationId != null && invitation.credentialOffer == null)
+        return repository.compareAndSet(invitation, invitation.copy(
+            credentialOffer = offer,
+            invitedCodeExpiresAt = minOf(invitation.expiresAt, expiresAt),
+        ))
+    }
+
     internal suspend fun trySaveWalletNotification(
         current: IssuanceSession,
         change: IssuedCredentialNotificationChange,
@@ -94,14 +147,26 @@ class IssuanceSessionService(
         return if (repository.compareAndSet(current, updated)) updated else null
     }
 
-    suspend fun saveSession(session: IssuanceSession): IssuanceSession {
+    suspend fun saveSession(session: IssuanceSession, mappedIdTokenClaims: Boolean = false): IssuanceSession {
         while (true) {
             currentCoroutineContext().ensureActive()
             val current = getSession(session.sessionId)
-            check(current.issuanceClaimId == null) { "Issuance session is being processed" }
+            if (current.issuanceClaimId != null) throw ClientStateConflictException("Issuance session is being processed")
             val state = current.deferredState
             val denied = state?.status == DeferredStatus.DENIED
+            val patches = current.deferredCompletion?.resolve(current.issuanceRequests).orEmpty()
+            val incoming = session.issuanceRequests.associateBy { it.credentialIdentifier }
+            val requests = if (current.deferredCompletion == null) session.issuanceRequests else current.issuanceRequests.map { saved ->
+                val update = incoming.getValue(saved.credentialIdentifier)
+                val approvedData = patches[saved.credentialIdentifier]?.get("credentialData") as? JsonObject
+                saved.copy(
+                    credentialData = if (mappedIdTokenClaims) update.credentialData.mergeCredentialDataOverride(approvedData) else saved.credentialData,
+                    expectedCredentialProofKeyJwks = saved.expectedCredentialProofKeyJwks ?: update.expectedCredentialProofKeyJwks,
+                )
+            }
             val replacement = session.copy(
+                issuanceRequests = requests, deferredCompletion = current.deferredCompletion,
+                notifications = if (current.deferredCompletion == null) session.notifications else current.notifications,
                 deferredState = state, deferredStatus = state?.status ?: session.deferredStatus,
                 expiresAt = if (state == null && !current.requiresCredentialStatusLease) session.expiresAt else current.expiresAt,
                 credentialStatusIssuance = current.credentialStatusIssuance,
@@ -123,10 +188,12 @@ class IssuanceSessionService(
                 require(identifiers.all { it in selected }) { "Token exceeds the established issuance selection" }
                 return current
             }
-            check(current.issuanceClaimId == null) { "Issuance session is being processed" }
+            if (current.issuanceClaimId != null) throw ClientStateConflictException("Issuance session is being processed")
             val selected = current.issuanceRequests.map { it.credentialIdentifier }.filter { it in identifiers }
             require(identifiers.all { it in selected }) { "Token exceeds the established issuance selection" }
-            val replacement = current.copy(authorizedCredentialIdentifiers = selected)
+            val deadline = current.invitedCodeExpiresAt ?: current.expiresAt
+            if (current.invitedCodeExpiresAt != null) check(deadline > now()) { "Invitation code has expired" }
+            val replacement = current.copy(authorizedCredentialIdentifiers = selected, expiresAt = deadline)
             if (repository.compareAndSet(current, replacement)) return replacement
         }
     }
@@ -154,7 +221,7 @@ class IssuanceSessionService(
         val claimId = requireNotNull(session.issuanceClaimId)
         while (true) {
             val current = getSession(session.sessionId)
-            check(current.issuanceClaimId == claimId) { "Issuance session claim has changed" }
+            if (current.issuanceClaimId != claimId) throw ClientStateConflictException("Issuance session claim has changed")
             val replacement = session.copy(
                 issuanceResults = current.issuanceResults + session.issuanceResults,
                 issuanceClaimId = null,
@@ -351,6 +418,30 @@ class IssuanceSessionService(
             current = repository.get(session.sessionId) ?: return null
         }
         return null
+    }
+
+    suspend fun closeForPreAuthorizedCodeLockout(
+        sessionId: String,
+        code: String,
+        failure: IssuanceSessionFailure,
+    ): IssuanceSession? {
+        while (true) {
+            val current = repository.get(sessionId) ?: return null
+            if (current.isClosed || current.status != IssuanceSessionStatus.ACTIVE ||
+                current.credentialOffer?.grants?.preAuthorizedCode?.preAuthorizedCode != code
+            ) return null
+
+            val closed = current.copy(
+                status = IssuanceSessionStatus.UNSUCCESSFUL,
+                statusReason = "Transaction code attempt limit reached",
+                isClosed = true,
+                failure = failure,
+                credentialOffer = null,
+                deferredState = null,
+                deferredStatus = null,
+            )
+            if (repository.compareAndSet(current, closed)) return closed
+        }
     }
 
     suspend fun updateStatus(

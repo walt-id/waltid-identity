@@ -64,7 +64,7 @@ internal fun OfferReviewSection(
                         issuerIdentifier = issuerIdentifier,
                         count = copies[credential.configurationId] ?: 1,
                         limit = issuanceCopyLimit(preview, copies, credential.configurationId),
-                        enabled = reviewEnabled,
+                        enabled = reviewEnabled && !preview.selectionLocked,
                         allowsSelection = preview.offeredCredentials.size > 1,
                         largeArt = preview.offeredCredentials.size == 1,
                         recordCount = signingRecords?.get(credential.configurationId) ?: 1,
@@ -75,16 +75,7 @@ internal fun OfferReviewSection(
         }
 
         if (preview.requiresIssuerAuthentication && !awaitingSigning) {
-            ReviewMetadataSection(
-                title = "Issuer sign-in",
-                modifier = Modifier.testTag(WalletUiTestTags.OfferAuthorizationSection),
-            ) {
-                Text(
-                    text = "Continuing opens your browser to sign in with the issuer before the credential is issued.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+            Text(stringResource(Res.string.issuance_sign_in), modifier = Modifier.testTag(WalletUiTestTags.OfferAuthorizationSection))
         }
 
         preview.transactionCode?.takeUnless { awaitingSigning }?.let { requirement ->

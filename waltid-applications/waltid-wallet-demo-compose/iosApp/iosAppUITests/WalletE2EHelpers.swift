@@ -29,10 +29,6 @@ final class WalletE2EUI {
         if initializeSigningIdentity { completeKeySetupIfNeeded() }
     }
 
-    func launch(attestation: [String: String]) {
-        launch(environment: attestation)
-    }
-
     func launchExpectingLoginAndUnlock(
         environment: [String: String],
         walletReadyTimeout: TimeInterval = 60
@@ -44,10 +40,9 @@ final class WalletE2EUI {
         }
         app.launch()
 
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         XCTAssertTrue(pinInput.waitForExistence(timeout: 10), "PIN input not found after relaunch")
         XCTAssertFalse(app.staticTexts["Step 1 of 2"].exists, "PIN setup was shown after relaunch")
-        unlockWallet()
+        enterPin()
 
         let readyStatus = waitUntilWalletReady(timeout: walletReadyTimeout)
         XCTAssertEqual(
@@ -57,30 +52,12 @@ final class WalletE2EUI {
         )
     }
 
-    func textInput(identifier: String, fallbackLabel: String) -> XCUIElement {
-        firstExisting([
-            app.textFields[identifier],
-            app.secureTextFields[identifier],
-            app.textViews[identifier],
-            app.textFields[fallbackLabel],
-            app.secureTextFields[fallbackLabel],
-            app.textViews[fallbackLabel],
-        ])
-    }
-
-    func waitForTextInput(
-        identifier: String,
-        fallbackLabel: String,
-        timeout: TimeInterval
-    ) -> XCUIElement? {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let input = textInput(identifier: identifier, fallbackLabel: fallbackLabel)
-            if input.exists { return input }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        return nil
-    }
+    // Compose reuses the editor for both steps. Let XCTest wait on its current tag
+    // without probing each possible UIKit field type during startup.
+    var pinInput: XCUIElement { app.descendants(matching: .any)["wallet.pinInput"] }
+    var pinConfirmationInput: XCUIElement { app.descendants(matching: .any)["wallet.pinConfirmationInput"] }
+    var scanInput: XCUIElement { app.descendants(matching: .any)["wallet.scanInput"] }
+    var txCodeInput: XCUIElement { app.descendants(matching: .any)["wallet.txCodeInput"] }
 
     func button(identifier: String, fallbackLabel: String) -> XCUIElement {
         firstExisting([
@@ -157,23 +134,10 @@ final class WalletE2EUI {
             return
         }
 
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         if pinInput.waitForExistence(timeout: 2) {
-            unlockWallet()
+            enterPin()
             XCTAssertEqual(waitUntilWalletReady(timeout: 60), "Wallet ready")
         }
-    }
-
-    func waitForTextInputValue(identifier: String, fallbackLabel: String, value: String, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let input = textInput(identifier: identifier, fallbackLabel: fallbackLabel)
-            if input.exists, input.value as? String == value {
-                return true
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        }
-        return false
     }
 
     func returnToWallet() {
@@ -215,7 +179,7 @@ final class WalletE2EUI {
         returnToWallet()
         tapButton(identifier: "wallet.scanButton", fallbackLabel: "Scan QR code")
         tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
-        replaceText(in: textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request"), value: value)
+        replaceText(in: scanInput, value: value)
         tapButton(identifier: "wallet.scanContinue", fallbackLabel: "Continue")
     }
 
@@ -376,12 +340,15 @@ final class WalletE2EUI {
     }
 
     func unlockWallet() {
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         guard pinInput.waitForExistence(timeout: 10) else { return }
+        enterPin()
+    }
+
+    private func enterPin() {
         let creating = app.staticTexts["Step 1 of 2"].exists
         replaceText(in: pinInput, value: pin, dismiss: false)
         if creating {
-            let confirmation = textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+            let confirmation = pinConfirmationInput
             XCTAssertTrue(confirmation.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertFalse(pinInput.exists, "Choose and Confirm must be separate screens")
             replaceText(in: confirmation, value: pin, dismiss: false)

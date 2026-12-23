@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.crypto.keys.KeySerialization
@@ -166,13 +167,13 @@ class DeferredAttestationExpiryTest {
         val configurationId = resolved.offer.credentialConfigurationIds.single()
         if (authorizationCode) {
             val session = assertNotNull(repository.get(offer.offerId))
-            authorizationCodes.save(DefaultAuthorizationCodeRecord(
+            authorizationCodes.save(AuthorizationGrant(DefaultAuthorizationCodeRecord(
                 code, "issuer2-wallet-test", "https://wallet.example/callback", setOf(configurationId), emptySet(),
                 DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)), session.expiresAt,
                 issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
                 dpopBinding = DPoPBinding.Unbound,
-            ))
+            )))
         }
         val initial = token(Parameters.build {
             append("client_id", "issuer2-wallet-test")

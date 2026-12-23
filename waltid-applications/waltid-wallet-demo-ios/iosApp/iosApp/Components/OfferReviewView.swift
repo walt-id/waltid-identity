@@ -5,10 +5,12 @@ import WalletSDK
 struct OfferReviewView: View {
     let preview: IssuanceOfferPreview
     let isReviewEnabled: Bool
+    let selectionLocked: Bool
     let copies: [String: Int]
     let onCopiesChange: (String, Int) -> Void
     let txCode: String
     let onTxCodeChange: (String) -> Void
+    let transactionCodeFocus: FocusState<Bool>.Binding
     let signingTargets: [IssuanceCredentialTarget]
 
     private var awaitingSigning: Bool { !signingTargets.isEmpty }
@@ -25,11 +27,11 @@ struct OfferReviewView: View {
                     VStack(spacing: 0) {
                         ForEach(credentials, id: \.configurationID) { credential in
                             OfferedCredentialRow(credential: credential,
-                                issuerName: preview.issuer.name ?? preview.issuer.identifier,
+                                issuerName: preview.issuer.display.name ?? preview.issuer.identifier,
                                 issuerIdentifier: preview.issuer.identifier,
                                 copies: Binding(get: { copies[credential.configurationID] ?? 1 },
                                                 set: { onCopiesChange(credential.configurationID, $0) }),
-                                limit: preview.batchSize ?? 1, enabled: isReviewEnabled,
+                                limit: preview.batchSize ?? 1, enabled: isReviewEnabled && !selectionLocked,
                                 allowsSelection: !awaitingSigning && preview.credentials.count > 1,
                                 largeArt: preview.credentials.count == 1,
                                 signingRecordCount: signingRecords[credential.configurationID]?.count)
@@ -77,6 +79,7 @@ struct OfferReviewView: View {
                     )
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 1))
                     .disabled(!isReviewEnabled)
+                    .focused(transactionCodeFocus)
                     .accessibilityIdentifier(WalletAccessibilityID.txCodeInput)
 
                     if let length = requirement.length {
@@ -85,6 +88,7 @@ struct OfferReviewView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .id(WalletAccessibilityID.offerTransactionCodeSection)
             }
         }
     }

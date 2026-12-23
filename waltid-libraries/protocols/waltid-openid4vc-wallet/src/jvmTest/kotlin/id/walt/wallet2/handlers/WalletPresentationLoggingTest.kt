@@ -51,8 +51,8 @@ class WalletPresentationLoggingTest {
             claims = listOf(ClaimsQuery(pathStrings = listOf("privateClaim"))),
         )
         val query = DcqlQuery(listOf(requested))
-        val output = captureTrace("id.walt.dcql.DcqlMatcher", "id.walt.wallet2.handlers.WalletPresentationHandler") {
-            val matches = WalletPresentationHandler.selectFromStores(wallet, query, useWalletCredentialIds = true)
+        val output = captureTrace("id.walt.dcql.DcqlMatcher", "id.walt.wallet2.handlers.PresentationCredentialMatching") {
+            val matches = selectFromStores(wallet, query, useWalletCredentialIds = true)
             assertEquals("privateCard", matches.getValue("privateQuery").single().credential.id)
         }
         val markers = listOf("privateClaim", "privateValue", "private-issuer", "private-context", "privateCard", "privateQuery")
@@ -74,21 +74,21 @@ class WalletPresentationLoggingTest {
             assertFalse(output.contains(marker, ignoreCase = true), "Logged COSE payload material")
         }
     }
+}
 
-    private suspend fun captureTrace(vararg categories: String, action: suspend () -> Unit): String {
-        val previous = System.err
-        val bytes = ByteArrayOutputStream()
-        PrintStream(bytes, true, Charsets.UTF_8).use { stream ->
-            try {
-                System.setErr(stream)
-                categories.forEach { LoggerFactory.getLogger(it).trace("trace enabled for $it") }
-                action()
-            } finally {
-                System.setErr(previous)
-            }
+internal suspend fun captureTrace(vararg categories: String, action: suspend () -> Unit): String {
+    val previous = System.err
+    val bytes = ByteArrayOutputStream()
+    PrintStream(bytes, true, Charsets.UTF_8).use { stream ->
+        try {
+            System.setErr(stream)
+            categories.forEach { LoggerFactory.getLogger(it).trace("trace enabled for $it") }
+            action()
+        } finally {
+            System.setErr(previous)
         }
-        return bytes.toString(Charsets.UTF_8).also { output ->
-            categories.forEach { assertContains(output, "trace enabled for $it") }
-        }
+    }
+    return bytes.toString(Charsets.UTF_8).also { output ->
+        categories.forEach { assertContains(output, "trace enabled for $it") }
     }
 }

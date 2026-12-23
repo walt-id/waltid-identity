@@ -8,18 +8,19 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * A top-level container that represents the `DeviceNameSpaces` structure from the specification.
- * It maps namespace identifiers to their corresponding lists of device-signed items.
+ * Device-provided elements by namespace in the response defined by [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) §8.3.2.1.2.3.
  *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3
+ * @constructor Group the elements the device is authorized to attest. The map can be empty for a proof with
+ *   no device claims.
  */
 @Serializable(with = NamespacedDeviceNameSpacesSerializer::class)
 data class DeviceNameSpaces(
+    /** Namespace identifiers and the items disclosed in each namespace. */
     val entries: Map<String, @Contextual DeviceSignedItemList>,
 ) {
     /**
-     * A utility function to convert the structured, CBOR-oriented `entries` map into a
-     * developer-friendly `JsonObject`. This is useful for application-level logic.
+     * Projects values into a JSON object grouped by namespace for display. Verify authentication with the
+     * original CBOR bytes.
      */
     fun namespacesToJson() = buildJsonObject {
         entries.forEach { (namespace, deviceSignedList) ->
@@ -36,38 +37,31 @@ data class DeviceNameSpaces(
 }
 
 /**
- * A convenience class that represents the `DeviceSignedItems` map for a single namespace as a list
- * of [DeviceSignedItem] objects.
+ * Elements from one device namespace. The CBOR representation is a map.
  *
- * The on-the-wire CBOR format is a map, but this class provides a `List`-based API in Kotlin.
- * The transformation is handled by the `DeviceSignedItemListSerializer`.
- *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3
+ * @constructor Supply distinct element identifiers within this namespace.
  */
 data class DeviceSignedItemList(
+    /** Items to encode as identifier and value pairs in this namespace. */
     val entries: List<DeviceSignedItem>,
 )
 
 /**
- * Represents a single device-signed data element, corresponding to one entry in the `DeviceSignedItems` map.
+ * One element authenticated by the device. Check the signed MSO for permission to attest this element.
  *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3 (DeviceResponse CDDL)
- *
- * @property key The `DataElementIdentifier` (e.g., "family_name").
- * @property value The `DataElementValue`, which can be of any type supported by CBOR. The use of `Any`
- * reflects the `any` keyword in the CDDL specification.
+ * @constructor Supply the identifier and a value supported by its namespace serializer.
  */
 data class DeviceSignedItem(
+    /** Element identifier within the enclosing namespace. */
     val key: String,
+    /**
+     * Decoded element value. The runtime type depends on the namespace, identifier and available
+     * serializers.
+     */
     val value: Any,
 ) {
 
-    /**
-     * Note: A custom `equals` implementation is required because the `value` property is of type `Any`
-     * and may contain arrays. The default `equals` for `data class` would use reference equality
-     * for arrays, leading to incorrect comparisons. This implementation correctly uses content-based
-     * equality for all array types.
-     */
+    /** Compares identifiers and values, including array contents. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DeviceSignedItem) return false
@@ -88,11 +82,7 @@ data class DeviceSignedItem(
         }
     }
 
-    /**
-     * Note: A custom `hashCode` implementation is required to match the custom `equals` logic.
-     * The default `hashCode` would be incorrect for arrays. This implementation correctly uses
-     * content-based hashing for all array types.
-     */
+    /** Uses the identifier and value contents. Mutating an array can change the hash. */
     override fun hashCode(): Int {
         val valueHash = when (value) {
             is ByteArray -> value.contentHashCode()

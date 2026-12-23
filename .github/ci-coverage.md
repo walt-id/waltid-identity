@@ -25,6 +25,17 @@ and `ci:mobile` force every macOS lane. `ci:sdk-docs`, `ci:cacheless`, `ci:crypt
 `ci:conformance` (or the older `ci:issuer-conformance` alias), and `ci:android`
 force those specific lanes.
 
+## Network and browser reliability
+
+The JVM build runs login automation in Firefox. Live conformance jobs retain
+Chromium. Browser-backed test tasks include the selected browser in their cache
+inputs, so changing engines cannot reuse results from the other browser.
+
+Tunnel readiness rejects edge connection and TLS failures such as HTTP 522 and
+525. Read-only suite polling and issuer metadata requests retry transient transport
+failures for a total of at most three attempts. The helper never replays
+credential-offer delivery or protocol verdicts. Persistent failures still fail CI.
+
 ## Deferring live conformance
 
 Maintainers can use `ci:conformance-deferred` to postpone repeated live runs
@@ -63,8 +74,8 @@ maintainers enforce the completion policy during review.
 | `android-device-tests` | Android-relevant paths, or `ci:android` / `ci:mobile` | Selected instrumented device phases | Host-side Android compilation in `gradle-build` |
 | `ios-simulator` | Kotlin `common*` / `ios*` sources, library Gradle files, wallet-mobile, shared build-logic/CI | Kotlin iOS compile + `iosSimulatorArm64Test` | Swift package, XCFramework, native/Compose demos, DocC |
 | `native` + `compose` + `bridge` (independent WalletCore consumer jobs) | Native demo / Compose demo / `waltid-wallet-demo-shared-ios` / wallet-mobile / wallet-sdk-ios / `Package.swift` / shared build-logic | One shared release WalletCore XCFramework assemble, then each selected demo with its document-provider checks; Swift bridge tests whenever either demo is selected | Kotlin simulator tests, Enterprise iOS, ABI/DocC |
-| `enterprise` | Mobile demos, shared iOS fixtures, wallet-mobile, persistence-mobile, wallet-sdk-ios or shared build logic | Enterprise iOS integration, including Wallet Provider issuance in both demos | Community Identity-only compilation |
-| `sdk-docs` | Mobile SDK modules, DocC/Dokka workflow, or `ci:sdk-docs` | Linux Dokka + snippets; macOS `checkKotlinAbi` with iOS targets, iOS-enabled Dokka, and Swift DocC | Demo Xcode tests |
+| `enterprise` | Mobile demos, shared iOS fixtures, wallet-mobile, wallet-sdk-ios or shared build logic | Enterprise iOS integration, including batch issuance and Wallet Provider journeys in both demos | Community Identity-only compilation |
+| `sdk-docs` | Mobile SDK modules, DocC/Dokka workflow, or `ci:sdk-docs` | Linux Dokka and snippets. macOS checks the Kotlin ABI and the release iOS `WalletSDK` public Swift interface, generates iOS-enabled Dokka and builds DocC. | Demo Xcode tests |
 | `crypto2-platform-tests` | crypto2/jose/cose paths, or `ci:crypto2` | Windows + macOS x64 + macOS arm64/iOS crypto2 tests | Unrelated library changes |
 | `macos-predicate-tests` | Code changes (skipped for docs/asset-only PRs and pushes) | Fixture coverage of the A3 path predicates and conformance eligibility, summary, and gate behavior | Runtime job success |
 

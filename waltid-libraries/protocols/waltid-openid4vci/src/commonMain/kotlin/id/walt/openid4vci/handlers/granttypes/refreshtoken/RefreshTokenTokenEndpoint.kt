@@ -12,6 +12,9 @@ import id.walt.openid4vci.tokens.access.refreshTokenDpopBinding
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandler
+import kotlin.coroutines.cancellation.CancellationException
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.refresh.DefaultRefreshTokenRecord
 import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
@@ -32,12 +35,26 @@ import kotlin.time.Instant
 
 private const val REFRESH_TOKEN_ATTESTATION_KEY_THUMBPRINT = "walt_refresh_token_attestation_key_thumbprint"
 
-class RefreshTokenTokenEndpoint(
+/**
+ * Every refresh checks that the grant is still active. When a deadline is supplied,
+ * it also retains the active grant through that deadline. Return false for a missing, expired
+ * or revoked grant, and propagate storage failures.
+ */
+class RefreshTokenTokenEndpoint internal constructor(
     private val refreshTokenRepository: RefreshTokenRepository,
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenVerifier: RefreshTokenVerifier,
+    private val ensureGrantActive: suspend (id: String, retainThrough: Instant?) -> Boolean,
+    private val clock: Clock,
 ) : TokenEndpointHandler {
+    constructor(
+        refreshTokenRepository: RefreshTokenRepository,
+        accessTokenIssuer: AccessTokenIssuer,
+        refreshTokenIssuer: RefreshTokenIssuer,
+        refreshTokenVerifier: RefreshTokenVerifier,
+        ensureGrantActive: suspend (id: String, retainThrough: Instant?) -> Boolean,
+    ) : this(refreshTokenRepository, accessTokenIssuer, refreshTokenIssuer, refreshTokenVerifier, ensureGrantActive, Clock.System)
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
         request.grantTypes.contains(GrantType.RefreshToken.value)
@@ -80,16 +97,11 @@ class RefreshTokenTokenEndpoint(
         }
         val record = try {
             refreshTokenRepository.get(refreshTokenSignature)
-        } catch (e: DuplicateCodeException) {
-            return AccessTokenResponseResult.Failure(
-                unresolvedRequest,
-                OAuthError(OAuthErrorCodes.SERVER_ERROR, e.message),
-            )
-        } catch (_: IllegalArgumentException) {
-            return AccessTokenResponseResult.Failure(
-                unresolvedRequest,
-                OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
-            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return AccessTokenResponseResult.Failure(unresolvedRequest,
+                OAuthError(OAuthErrorCodes.SERVER_ERROR, "Refresh token lookup failed"))
         } ?: return AccessTokenResponseResult.Failure(
             unresolvedRequest,
             OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
@@ -99,7 +111,11 @@ class RefreshTokenTokenEndpoint(
 
         return try {
             val session = requireNotNull(resolvedRequest.session)
-            if (!record.active || Clock.System.now() >= record.expiresAt) {
+            val grantId = record.authorizationGrantId
+            if (!record.active || clock.now() >= record.expiresAt ||
+                grantId != verifiedRefreshToken.authorizationGrantId ||
+                (grantId != null && !ensureGrantActive(grantId, null))
+            ) {
                 return AccessTokenResponseResult.Failure(
                     resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
@@ -208,15 +224,29 @@ class RefreshTokenTokenEndpoint(
 
             val credentialAuthorization = options.credentialAuthorizationResolver?.invoke(updatedRequest, record.grantedAuthorizationDetails)
 
-            val now = Clock.System.now()
-            if (credentialAuthorization?.issuanceDeadline?.let { it <= now } == true) {
+            val now = clock.now()
+            val sessionExpiresAt = session.expiresAt[TokenType.ACCESS_TOKEN]?.takeIf { it > now }
+            val defaultAccessTokenExpiry = now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds
+            val configuredAccessTokenExpiry = sessionExpiresAt ?: defaultAccessTokenExpiry
+            val accessTokenExpiresAt = credentialAuthorization?.issuanceDeadline?.let { minOf(it, defaultAccessTokenExpiry) }
+                ?: credentialAuthorization?.accessTokenDeadline?.let { minOf(it, configuredAccessTokenExpiry) }
+                ?: configuredAccessTokenExpiry
+            // JWT exp is exclusive and encoded in whole seconds. Check before signing or rotating.
+            if (accessTokenExpiresAt.epochSeconds <= clock.now().epochSeconds) {
+                val description = if (credentialAuthorization?.issuanceDeadline != null) {
+                    "Issuance deadline has expired"
+                } else {
+                    "Access token deadline has expired"
+                }
                 return AccessTokenResponseResult.Failure(
-                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, "Issuance deadline has expired"),
+                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, description),
                 )
             }
-            val sessionExpiresAt = session.expiresAt[TokenType.ACCESS_TOKEN]?.takeIf { it > now }
-            val accessTokenExpiresAt = credentialAuthorization?.issuanceDeadline?.let { minOf(it, now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds) }
-                ?: (sessionExpiresAt ?: (now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds))
+            val activeAtMint = grantId == null || ensureGrantActive(grantId, accessTokenExpiresAt)
+            if (!activeAtMint || clock.now() >= minOf(record.expiresAt, verifiedRefreshToken.expiresAt)) {
+                return AccessTokenResponseResult.Failure(resolvedRequest,
+                    OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh grant is inactive"))
+            }
             val issuer = updatedRequest.issClaim ?: verifiedRefreshToken.issuer
             val accessToken = accessTokenIssuer.issue(
                 defaultAccessTokenClaims(
@@ -230,6 +260,7 @@ class RefreshTokenTokenEndpoint(
                         putAll(session.clientAuthenticationClaims())
                         putAll(updatedRequest.dpopAccessTokenClaims())
                         credentialAuthorization?.let { putAll(it.tokenClaims()) }
+                        grantId?.let { put(AuthorizationGrant.TOKEN_CLAIM, it) }
                         effectiveClientId?.let { put("client_id", it) }
                         session.customAttributes["issuance_session_id"]?.let {
                             put("issuance_session_id", it)
@@ -243,6 +274,7 @@ class RefreshTokenTokenEndpoint(
             } else {
                 val newRefreshToken = refreshTokenIssuer.issue(
                     RefreshTokenGenerationRequest(
+                        authorizationGrantId = grantId,
                         issuer = issuer,
                         subject = subject,
                         clientId = record.clientId,
@@ -267,6 +299,7 @@ class RefreshTokenTokenEndpoint(
                     expiresAt = record.expiresAt,
                     grantedAuthorizationDetails = record.grantedAuthorizationDetails,
                     dpopJwkThumbprint = updatedRequest.refreshTokenDpopBinding(),
+                    authorizationGrantId = grantId,
                 )
                 if (refreshTokenRepository.rotate(refreshTokenSignature, newRecord) == null) {
                     return AccessTokenResponseResult.Failure(
@@ -283,6 +316,7 @@ class RefreshTokenTokenEndpoint(
             AccessTokenResponseResult.Success(
                 request = updatedRequest,
                 credentialAuthorization = credentialAuthorization,
+                clientAttestation = readSessionClientAttestation(session),
                 response = AccessTokenResponse(
                     accessToken = accessToken,
                     tokenType = updatedRequest.accessTokenType(),
@@ -300,15 +334,30 @@ class RefreshTokenTokenEndpoint(
             // The provider maps selection errors to invalid_request. The refresh
             // token is still valid and has not been rotated at this point.
             throw e
-        } catch (_: IllegalArgumentException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             AccessTokenResponseResult.Failure(
                 resolvedRequest,
-                OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
+                OAuthError(OAuthErrorCodes.SERVER_ERROR, "Refresh token processing failed"),
             )
         }
     }
 
     private fun computeRemainingSeconds(expiresAt: Instant): Long =
-        (expiresAt.epochSeconds - Clock.System.now().epochSeconds).coerceAtLeast(0)
+        (expiresAt.epochSeconds - clock.now().epochSeconds).coerceAtLeast(0)
 
+}
+
+internal suspend fun ensureGrantActive(repository: AuthorizationCodeRepository, clock: Clock, id: String, retainThrough: Instant?): Boolean {
+    var grant = repository.get(id) ?: return false
+    while (true) {
+        if (!grant.isActiveAt(clock.now())) return false
+        if (retainThrough == null || retainThrough <= grant.retainUntil) return true
+        val extended = grant.copy(retainUntil = retainThrough, revision = grant.revision + 1)
+        if (repository.save(extended, grant)) return true
+        val latest = repository.get(id) ?: return false
+        if (latest.revision == grant.revision) return false
+        grant = latest
+    }
 }

@@ -14,6 +14,8 @@ import io.github.smiley4.ktoropenapi.config.RouteConfig
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpHeaders
+import io.swagger.v3.oas.models.media.ObjectSchema
+import io.swagger.v3.oas.models.media.StringSchema
 import kotlinx.serialization.json.JsonObject
 
 object OpenId4VciRoutesDocs {
@@ -188,11 +190,18 @@ object OpenId4VciRoutesDocs {
                 "To bind the code to a key, send dpop_jkt, a DPoP header proof for this endpoint, or both with the same key." +
                 ATTESTATION_CHALLENGE_RETRY
         request {
-            body<Map<String, List<String>>> {
-                description = "Form-encoded authorization parameters. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
-                example("S256 PKCE authorization") { value = pkceAuthorizationExample }
+            body(ObjectSchema().apply {
+                addProperty("redirect_uri", StringSchema().minLength(1).pattern("""\S"""))
+                required = listOf("redirect_uri")
+                additionalProperties = StringSchema()
+            }) {
+                required = true
+                description = "Form-encoded authorization parameters. Every pushed request must include a nonblank redirect_uri, " +
+                        "even if the client has a registered callback. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
+                example("S256 PKCE authorization") { value = pkceAuthorizationExample.mapValues { it.value.single() } }
                 example("Authorization with DPoP key binding") {
-                    value = pkceAuthorizationExample + ("dpop_jkt" to listOf("NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"))
+                    value = pkceAuthorizationExample.mapValues { it.value.single() } +
+                            ("dpop_jkt" to "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs")
                 }
                 mediaTypes(ContentType.Application.FormUrlEncoded)
             }
@@ -231,10 +240,14 @@ object OpenId4VciRoutesDocs {
             "When requirePkce is true in issuer-service.conf, authorization-code requests require S256 PKCE. " +
                 "When enforcePushedAuthorizationRequests is true, use /par first, then /authorize?client_id=wallet&request_uri=urn:ietf:params:oauth:request_uri:example. " +
                 "For PKCE, include code_challenge and code_challenge_method=S256 as shown in the PAR example and retain the verifier for /token. " +
-                "For direct authorization, dpop_jkt can bind the code to a DPoP key. With request_uri, the binding comes from PAR."
+                "For direct authorization, dpop_jkt can bind the code to a DPoP key. With request_uri, the binding comes from PAR. " +
+                "An exact registeredParErrorCallbacks match can start external login for a rejected PAR visit. An ID token verified against idTokenTrust is required for the HTTP 303 error response. Only direct requests retain wallet state."
         response {
             HttpStatusCode.Found to {
                 description = "Redirect containing authorization response parameters"
+            }
+            HttpStatusCode.BadRequest to {
+                description = "Local OAuth error when registration or external login is unavailable"
             }
         }
     }
@@ -249,7 +262,8 @@ object OpenId4VciRoutesDocs {
 
     fun token(): RouteConfig.() -> Unit = {
         summary = "Token endpoint"
-        description = "The token endpoint. A DPoP proof binds the issued access token to the proof key." +
+        description = "A DPoP proof binds the issued access token to the proof key." +
+                " A pre-authorized grant that reaches its transaction code attempt limit closes the issuance session." +
                 ATTESTATION_CHALLENGE_RETRY
         request {
             body<Map<String, List<String>>> {

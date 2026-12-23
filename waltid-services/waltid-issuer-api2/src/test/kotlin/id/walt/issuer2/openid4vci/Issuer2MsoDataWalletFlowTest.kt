@@ -39,6 +39,10 @@ import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.issuer2.testsupport.mdocValidityInfo
 import id.walt.issuer2.utils.JsonObjectPathMapper
+import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.verification.MdocCertificateProfile
+import id.walt.mdoc.verification.verifyIssuerAuthentication
+import id.walt.mdoc.verification.verifyMdocCertificateProfile
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.mdoc.issuance.MsoData
@@ -138,6 +142,16 @@ class Issuer2MsoDataWalletFlowTest {
         assertTrue(validity.validUntil - validity.signed in (364.days..366.days))
         assertTwelveHourUtcBoundary(validity.validUntil)
         assertNull(validity.expectedUpdate)
+    }
+
+    @Test
+    fun bundledPidOfferProducesAnAutomaticallyValidPidSigner() = testApplication {
+        installIssuer2WithConfigFiles()
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        val issued = decodeIssuerSigned(apiClient().issueMdocCredential(null, scenario))
+        val document = Document(scenario.credentialConfigurationId, issued, null)
+        verifyIssuerAuthentication(document)
+        assertEquals(MdocCertificateProfile.ETSI_PID, verifyMdocCertificateProfile(document))
     }
 
     @Test
@@ -282,7 +296,8 @@ class Issuer2MsoDataWalletFlowTest {
                         CredentialOfferCredential(scenario.profileId, atLimit),
                         CredentialOfferCredential(scenario.profileId, overrides),
                     ),
-                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                    authMethod = AuthenticationMethod.AUTHORIZED,
+                    issuerStateMode = IssuerStateMode.INCLUDE,
                     expiresInSeconds = 5.days.inWholeSeconds,
                 ))
             }
@@ -301,26 +316,27 @@ class Issuer2MsoDataWalletFlowTest {
         installIssuer2WithConfigFiles()
         val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
         val signer = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first())
-        val offeredAt = signer.data.validity.notBefore - 1.days
+        val untilSignerActivation = 120.seconds
+        val offeredAt = signer.data.validity.notBefore - untilSignerActivation
         pinIssuanceClock(offeredAt)
         val client = apiClient()
-        suspend fun offer(lifetime: Long) = client.post("/issuer2/credential-offers") {
+        suspend fun offer(lifetime: Long, method: AuthenticationMethod = AuthenticationMethod.PRE_AUTHORIZED) = client.post("/issuer2/credential-offers") {
             contentType(ContentType.Application.Json)
             setBody(CredentialOfferCreateRequest(
                 profileId = scenario.profileId,
-                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                authMethod = method,
                 expiresInSeconds = lifetime,
             ))
         }
-        for (lifetime in listOf(600L, 1.days.inWholeSeconds)) {
+        for (lifetime in listOf(60L, untilSignerActivation.inWholeSeconds)) {
             val response = offer(lifetime)
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertTrue("Document signer must be valid before the offer expires" in response.bodyAsText())
             assertTrue(client.listSessions().isEmpty())
         }
-        val overlapping = offer(1.days.inWholeSeconds + 1)
+        val overlapping = offer(untilSignerActivation.inWholeSeconds + 1)
         assertEquals(HttpStatusCode.Created, overlapping.status, overlapping.bodyAsText())
-        assertEquals(HttpStatusCode.Created, offer(-1L).status)
+        assertEquals(HttpStatusCode.Created, offer(-1L, AuthenticationMethod.AUTHORIZED).status)
 
         val wallet = Issuer2WalletFlowDriver(client)
         val resolved = wallet.resolve(overlapping.body<CredentialOfferCreateResponse>())

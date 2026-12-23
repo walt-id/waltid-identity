@@ -279,7 +279,7 @@ class NfcV2HybridProximityConnectionTest {
         message = ByteString(bytes),
         cancel = {},
         complete = { _, response -> response },
-    )
+    ).also { connection.delivery!!.complete(Result.success(Unit)) }
 
     private class DeferredPreparedTransport : PreparedTransport {
         private val connection = CompletableDeferred<ProximityConnection>()

@@ -7,15 +7,19 @@ import TestHelpers
 @MainActor
 extension XCTestCase {
     func reviewPublicPayment(_ app: XCUIApplication, payment: DemoPayment, capturePrefix: String) {
-        let consent = app.descendants(matching: .any).matching(identifier: "payment-consent").firstMatch
-        guard consent.waitForExistence(timeout: 60) else {
-            let blocked = app.descendants(matching: .any).matching(identifier: "payment-consent-blocked").firstMatch
-            XCTFail(blocked.exists ? "Payment consent is blocked" : "Payment consent is missing")
-            return
-        }
         func text(_ value: String) -> XCUIElement {
             // Compose exposes section headings as accessibility elements other than static text.
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+        }
+        let consent = app.descendants(matching: .any).matching(identifier: "payment-consent").firstMatch
+        let blocked = app.descendants(matching: .any).matching(identifier: "payment-consent-blocked").firstMatch
+        // Compose can omit off-screen nodes until the review scrolls past the reply destination.
+        if !consent.exists && !blocked.exists {
+            revealPaymentElement(text("Confirm this payment"), in: app)
+        }
+        guard consent.waitForExistence(timeout: 60) else {
+            XCTFail(blocked.exists ? "Payment consent is blocked" : "Payment consent is missing")
+            return
         }
         for value in ["Confirm this payment", "Super Store", "merchant-001", "Payee ID", "Amount", "11.56", "EUR",
                       "Check the payee, amounts, timing and recurring terms before confirming."] {
@@ -35,6 +39,10 @@ extension XCTestCase {
             website.tap()
             XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
             app.activate()
+            guard app.wait(for: .runningForeground, timeout: 15) else {
+                XCTFail("Wallet did not return to the foreground after visiting the payee website")
+                return
+            }
             revealPaymentElement(website, in: app)
             revealPaymentElement(payee, in: app, searchAbove: true)
             payee.tap()
@@ -79,7 +87,7 @@ extension XCTestCase {
         let firstPass = 12
         let maxDrags = firstPass * 3
         for attempt in 0...maxDrags {
-            let frame = element.exists ? element.frame : .zero
+            let frame = (try? element.snapshot().frame) ?? .zero
             if !frame.isEmpty && frame.minY >= viewport.minY && frame.maxY <= viewport.maxY { return }
             guard attempt < maxDrags else { break }
             let fallbackAbove = attempt < firstPass ? searchAbove : !searchAbove

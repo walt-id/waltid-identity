@@ -20,7 +20,7 @@
 
 ## Overview
 
-Native iOS demo app for the mobile wallet SDK. It uses SwiftUI with the `WalletSDK` Swift package and demonstrates OpenID4VCI credential issuance, OpenID4VP credential presentation, iOS Keychain / Secure Enclave-backed keys, and SQLDelight-backed wallet persistence.
+Native iOS demo app for the mobile wallet SDK. The SwiftUI app and its Identity Document Provider extension link [`WalletSDKShared`](../../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md#choosing-swift-package-products) and import `WalletSDK`. The app demonstrates OpenID4VCI credential issuance, OpenID4VP credential presentation, iOS Keychain / Secure Enclave-backed keys, and SQLDelight-backed wallet persistence.
 
 For setup, IDE guidance, and mobile integration test commands, see the [Mobile Wallet Development Guide](../../docs/mobile-wallet-development.md).
 
@@ -38,7 +38,7 @@ Decisions use text-first controls: a filled primary action, quiet secondary choi
 
 After PIN confirmation, open **Wallet Provider** on the signing-key summary. Leave it off, select a named preset or enter a compatible provider. The [public settings and service requirements](../waltid-wallet-demo-compose/README.md#wallet-provider-setup) are the same for both iOS demos. Use the three `WALLET_PROVIDER_*` settings in the launch environment or UserDefaults. A scheme-only preset can disappear on a normal launch.
 
-Obtain any required session from the deployment and enter it separately. The app keeps it in its own device-only Keychain service. Replace or remove it in **Settings → Wallet Provider**. If a preset changes destination, confirm the route again. Reset clears the selection and session. Existing wallets retain their previous configuration.
+Obtain any required session from the deployment and enter it separately. The app keeps it in its own device-only Keychain service. Replace or remove it in **Settings → Wallet Provider**. If a preset changes destination, confirm the route again. Reset clears the selection and session. Use a fresh installation with separate app and shared storage. Preview wallets cannot be upgraded.
 
 The [Swift SDK](../../docs/mobile-wallet-development.md#choose-during-onboarding) resolves the choice after local signing-key discovery. The iOS document presentation extension does not need the session. See the [controlled issuance test](../mobile-e2e-fixtures/README.md#wallet-provider).
 
@@ -71,6 +71,9 @@ session and payload. Once connecting starts, method controls disappear;
 reader consent remains the focus, and the actual route is available under **Connection details**.
 Completion shows the result and **Done**, without radio controls.
 
+Start sharing in the wallet first on iPhone. If a reader drops the field during
+its initial probe and the sheet stays open, bring the devices together again.
+
 Permission setup explains the required action before opening an OS prompt. Users can skip optional
 setup only when the SDK reports another complete route that can start. Returning from Settings rechecks
 availability; declined permissions are not requested again automatically. QR visibility alone controls
@@ -94,7 +97,9 @@ during an exchange apply to the next presentation. Preparation first identifies 
 named authenticated trusted reader and collects its request without sharing credentials. After the
 connection closes, review the reader, purpose, retention and selected data, then
 choose **Approve and get ready**. Several matching credentials require an explicit
-choice; requested mDL portrait data is marked required. Missing required data
+choice. The verifier’s Driving licence preset requests the portrait, which the
+wallet marks as required when requested. For names alone, omit the portrait
+from the reader request. Decline ends the whole share. Missing required data
 prevents approval and explains why another credential is needed.
 
 The ready screen shows a cancellable 60-second, one-use approval and its scope.
@@ -151,11 +156,11 @@ Terminal recovery creates a new single-use session.
 
 PIN onboarding follows [WAL-1440](https://linear.app/walt-new/issue/WAL-1440/follow-up-on-wal-749): choose a four-digit PIN, then confirm it on a separate screen. Four underline positions with masked dots make the length visible. Matching confirmation saves the PIN and opens the available OS biometric prompt. Success enables biometric unlock; cancellation or failure offers Try again and Use PIN only. An unresolved choice survives restart and resumes after PIN verification. Back allows editing without committing a PIN. Choose, Confirm and Unlock share the same fixed four-digit validation; PIN verifier records are unchanged. See the [PIN interaction contract](../waltid-wallet-demo-test-fixtures/pin-onboarding.md). Signing-key setup starts with a summary of the default supported configuration. Create signing key needs one confirmation. Recovery, Key storage and Signing approval each open one focused options page; Done returns to the summary and does not create a key. A single supported option is shown as a fact. Customization retains a complete SDK-provided configuration, including changes required by the selected recovery/storage combination. The same summary rows show the active key in Settings, where immutable storage/signing policies are read-only and supported backup actions remain available. Only Create signing key or Restore signing key executes the selected option. The SDK revalidates the selected option before executing it.
 
-Key recovery restores the original key and DID, not credentials. A local save does not prove delivery to another device. Unavailable providers show their reported reason and can be checked again; returning to the app also refreshes the choices.
+Setup creates a signing key without a wallet DID. Recovery restores the original key and any associated DID. Credentials need to be issued again. A local save does not prove delivery to another device. Unavailable providers show their reported reason and can be checked again; returning to the app also refreshes the choices.
 
 On iOS, choose Without a backup under Create a new key to use Secure Enclave. Recoverable keys use Keychain or the encrypted wallet database because existing keys cannot be imported into Secure Enclave.
 
-Settings → Signing key shows the storage policy, observed key protection, key origin, signing approval, and key backup status. The Technical details page shows the wallet DID, key ID, and public key (JWK), with copy controls. Nearby sharing groups sharing approval, connection methods, and reader authentication. Reader-trust imports are reviewed before saving; resets and removals require confirmation. The Digital Credentials API page controls the additional wallet review, while Lock wallet and Reset wallet remain on the Settings root. To replace a key or its signing policy, use Reset wallet and repeat setup; this removes local credentials, which must be issued again.
+Settings → Signing key shows the storage policy, observed key protection, key origin, signing approval, and key backup status. The Technical details page shows the wallet DID, key ID, and public key (JWK), with copy controls. Nearby sharing groups sharing approval, connection methods, and reader authentication. Reader-trust imports are reviewed before saving; resets and removals require confirmation. The wallet always shows its review with available credential status for system requests. Lock wallet and Reset wallet are on the Settings root. To replace a key or its signing policy, use Reset wallet and repeat setup; this removes local credentials, which must be issued again.
 
 
 ## Automatic test key attestations
@@ -167,7 +172,7 @@ for the exact issuer allowlist, configuration, test reuse and assurance limits.
 
 ## Local wallet data
 
-The demo uses the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in iOS Keychain. During local development, reset wallet state by calling `Wallet.deleteLocalData()` from the SDK facade, deleting the app from the simulator/device, or removing the app's local data.
+The demo uses the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in iOS Keychain. Use **Settings → Reset wallet** for a holder-approved local reset. Uninstalling can leave Keychain items, shared data and external copies behind. See the [erasure procedure](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#close-or-erase-a-wallet) and [preview installation limits](https://docs.walt.id/community-stack/mobile-wallet/troubleshooting#install-or-upgrade).
 
 The UI stays focused on the production default. Non-default persistence options, including provided database keys and custom credential stores, are documented and covered by SDK and demo integration tests.
 
@@ -185,7 +190,7 @@ Clean demo installs use the public walt.id demo profile endpoint for OpenID4VP t
 https://wallet2.demo.walt.id/transaction-data-profiles
 ```
 
-Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Only legacy wallets without a saved provider choice use direct attestation overrides from `ATTESTATION_*` environment variables or UserDefaults. There is no default bearer token.
+Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key.
 
 
 ## Common commands
@@ -213,7 +218,6 @@ submits each stored credential separately to the fixture verifier without overri
 
 - [WalletSDK](../../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md)
 - [waltid-openid4vc-wallet-mobile](../../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md)
-- [waltid-openid4vc-wallet-persistence-mobile](../../waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/README.md)
 - [waltid-crypto](../../waltid-libraries/crypto/waltid-crypto/README.md)
 
 The Enterprise SDK suite also has an operator-gated physical signing-cancellation

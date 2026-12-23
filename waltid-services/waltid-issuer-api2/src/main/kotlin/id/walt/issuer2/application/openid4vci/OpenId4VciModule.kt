@@ -1,6 +1,7 @@
 package id.walt.issuer2.application.openid4vci
 
 import id.walt.openid4vci.core.AuthorizationCodeConfig
+import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.openid4vci.attestation.*
 import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.repository.replay.ProofReplayRepository
@@ -36,12 +37,12 @@ import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerif
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
+import id.walt.openid4vci.resolvers.RegisteredRedirectUri
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandlers
-import id.walt.openid4vci.preauthorized.DefaultPreAuthorizedCodeIssuer
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssuer
 import id.walt.openid4vci.proofs.CredentialNonceService
 import id.walt.openid4vci.proofs.CredentialProofVerifier
@@ -141,10 +142,6 @@ data class OpenId4VciModule(
             val verificationKeyResolver = JwtVerificationKeyResolver {
                 KeyManager.resolveSerializedKey(config.ciTokenKey)
             }
-            val preAuthorizedCodeIssuer = DefaultPreAuthorizedCodeIssuer(
-                repository = preAuthorizedCodeRepository,
-                anonymousAccessSupported = config.supportsPreAuthAnonymous(),
-            )
             val credentialNonceService = crypto2TokenKey?.let { signingKey ->
                 JwtCredentialNonceService.crypto2(
                     signingKeyResolver = Crypto2JwtSigningKeyResolver { signingKey },
@@ -195,6 +192,7 @@ data class OpenId4VciModule(
             } ?: JwtRefreshTokenVerifier(verificationKeyResolver)
             val attestationTrustEvaluator = createAttestationTrustEvaluator(config)
             val pkceServiceConfig = PkceServiceConfig(requirePkce = { config.requirePkce })
+            val validatedCallbacks = config.registeredParErrorCallbacks.toMap()
             val provider = buildOAuth2Provider(
                 OAuth2ProviderConfig(
 
@@ -223,6 +221,12 @@ data class OpenId4VciModule(
 
                     pushedAuthorizationConfig = PushedAuthorizationConfig(
                         repository = parRepository,
+                        registeredRedirectUriResolver = { clientId ->
+                            // A revoked registration must stop working even during an existing error login.
+                            validatedCallbacks[clientId]
+                                ?.takeIf { it == config.registeredParErrorCallbacks[clientId] }
+                                ?.let { RegisteredRedirectUri(it, config.openId4VciBaseUrl()) }
+                        },
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
@@ -240,14 +244,15 @@ data class OpenId4VciModule(
                     refreshTokenIssuer = refreshTokenIssuer,
                     refreshTokenVerifier = refreshTokenVerifier,
 
-                    preAuthorizedCodeIssuer = preAuthorizedCodeIssuer,
+                    preAuthorizedCodeConfig = config.preAuthorizedCode,
+                    preAuthorizedCodeAnonymousAccessSupported = config.supportsPreAuthAnonymous(),
                 )
             )
 
             return OpenId4VciModule(
                 oauth2Provider = provider,
                 pkceServiceConfig = pkceServiceConfig,
-                preAuthorizedCodeIssuer = preAuthorizedCodeIssuer,
+                preAuthorizedCodeIssuer = provider.requirePreAuthorizedCodeIssuer(),
                 credentialNonceService = credentialNonceService,
                 crypto2TokenSigningKey = crypto2TokenKey,
                 attestationChallengeService = attestationChallengeService,

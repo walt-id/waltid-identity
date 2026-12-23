@@ -4,162 +4,132 @@ Swift-friendly iOS facade for the walt.id mobile wallet SDK.
 
 ## Overview
 
-`WalletSDK` gives iOS apps a native Swift entry point for wallet setup,
-OpenID4VCI credential issuance, local credential listing, OpenID4VP
-presentation, in-person mdoc proximity presentation, and progress events.
+Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk) for setup, [receiving credentials](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presenting credentials](https://docs.walt.id/community-stack/mobile-wallet/present-credentials). For app-owned keys or stores, see [Keys and storage](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage).
 
-Create a ``Wallet`` in an app process, initialize a signing identity, and
-then call the async wallet operations with Foundation-native `URL` values:
-
-```swift
-let wallet = try await Wallet(
-    configuration: WalletConfiguration(walletID: "consumer-wallet")
-)
-
-guard case .active(let identity) = try await wallet.signingIdentity.initialize() else {
-    // Show pending setup or an unavailable identity before continuing.
-    return
-}
-let session = try await wallet.startIssuance(
-    IssuanceRequest(
-        offer: credentialOfferURL,
-        redirectURI: URL(string: "openid://")!
-    )
-)
-let outcome = try await wallet.continuePreAuthorizedIssuance(sessionID: session.id)
-let rows = try await wallet.credentialSummaries()
-let presentation = try await wallet.present(
-    request: authorizationRequestURL,
-    did: identity.did
-)
-```
-
-The public API intentionally exposes Swift actors, structs, enums, and typed
-errors. Kotlin Multiplatform and bridge implementation details stay behind this
-module boundary.
-
-### Local Persistence
-
-``WalletConfiguration`` defaults to managed encrypted persistence. The SDK
-opens a SQLCipher-encrypted local wallet database and stores the per-wallet
-database key in iOS Keychain. Normal Swift SDK users do not provide database
-key material.
-
-Use ``WalletPersistence`` with ``WalletDatabaseKeyConfiguration/provided(_:)`` when an app
-needs enterprise/KMS ownership or recoverable database-key material:
-
-<!-- doc-snippet:start swift-provided-database-key -->
-```swift
-struct KMSDatabaseKeyProvider: WalletDatabaseKeyProvider {
-    func databaseKey(walletID: String, databaseName: String) async throws -> WalletDatabaseKey {
-        let keyData = try await loadOrCreateKeyData(walletID: walletID, databaseName: databaseName)
-        return WalletDatabaseKey(keyID: "\(walletID):\(databaseName)", material: keyData)
-    }
-
-    func deleteDatabaseKey(walletID: String, databaseName: String) async throws {
-        try await deleteKeyData(walletID: walletID, databaseName: databaseName)
-    }
-}
-
-let wallet = try await Wallet(
-    configuration: WalletConfiguration(
-        walletID: "consumer-wallet",
-        persistence: WalletPersistence(
-            databaseKey: .provided(KMSDatabaseKeyProvider())
-        )
-    )
-)
-```
-<!-- doc-snippet:end swift-provided-database-key -->
-
-``WalletDatabaseKey`` descriptions redact raw key material, but apps should still
-avoid logging, serializing, or otherwise exposing the `material` bytes.
-
-Use ``WalletPersistence/credentialStore`` or ``WalletPersistence/didStore`` when an app owns credential or DID durability. Omitted
-stores use the encrypted local database. Signing keys are always
-platform-managed and remain in the iOS Keychain. This example assumes
-app-defined store types that implement the corresponding protocols.
-
-<!-- doc-snippet:start swift-full-store-overrides -->
-```swift
-let wallet = try await Wallet(
-    configuration: WalletConfiguration(
-        walletID: "consumer-wallet",
-        persistence: WalletPersistence(
-            credentialStore: AppCredentialStore(),
-            didStore: AppDidStore()
-        )
-    )
-)
-```
-<!-- doc-snippet:end swift-full-store-overrides -->
-
-Provided database keys and custom stores can be combined when an app owns both
-database-key recovery and wallet-record durability.
-
-Use ``Wallet/deleteLocalData()`` to reset local data for the wallet.
-
-An active wallet or signing-identity operation rejects deletion before cleanup.
-Once cleanup starts, the wallet instance is closed even if removing a platform key
-or database file fails. Retry deletion on the same instance to finish cleanup;
-do not continue issuance or presentation through it. Successful deletion is
-idempotent. Open a new wallet only after cleanup succeeds.
-This removes wallet records, platform signing keys referenced by the wallet,
-encrypted database files and sidecars, and managed database keys. When using
-a provided database-key provider, deletion also calls
-``WalletDatabaseKeyProvider/deleteDatabaseKey(walletID:databaseName:)``. Old
-local development databases created before encrypted persistence may need this
-reset; plaintext-to-encrypted migration is not performed.
+For optional providers, see [Keychain recovery](https://ios-sdk.docs.walt.id/documentation/walletsdkkeychainrecovery/) and [Enterprise key custody](https://ios-sdk.docs.walt.id/documentation/walletsdkenterprisecustody/). Each module has the same API with static or dynamic linkage.
 
 ## Topics
 
-### Signing identity
+### Open and configure a wallet
+
+- ``Wallet/init(configuration:)``
+- ``Wallet/close()``
+- ``Wallet/deleteLocalData()``
+- ``Wallet``
+- ``WalletConfiguration``
+- ``WalletConfiguration/KeyAuthorization``
+- ``WalletConfiguration/Issuance``
+- ``WalletConfiguration/Presentation``
+
+### Signing identity and keys
 
 - <doc:IdentityRecovery>
 - ``SigningIdentityManager``
+- ``SigningIdentity``
 - ``SigningIdentityConfiguration``
+- ``SigningIdentityPendingAction``
+- ``SigningIdentityFailure``
+- ``WalletKeyAuthorizationChoice``
+- ``IdentityKeyCustodian``
 - ``IdentityRecoveryProvider``
+- ``WalletKeyType``
 
-### Integration Guides
+### Stored credentials and status
 
-- <doc:GettingStarted>
-- <doc:IssuingCredentials>
-- <doc:PresentingCredentials>
-- <doc:ProximityPresentation>
-- <doc:ObservingEventsAndErrors>
 - <doc:CheckingCredentialStatus>
-
-### Wallet
-
-- ``Wallet``
-- ``WalletConfiguration``
+- ``Wallet/credentialSummaries()``
+- ``Wallet/credential(id:)``
+- ``Wallet/credentials()``
+- ``CredentialSummary``
+- ``Credential``
+- ``CredentialStatusRecord``
 - ``WalletPersistence``
-- ``WalletDatabaseKeyConfiguration``
-- ``WalletDatabaseKeyProvider``
-- ``WalletDatabaseKey``
+- ``DatabaseKeySource``
+- ``DatabaseEncryptionKeyProvider``
+- ``DatabaseEncryptionKey``
 - ``WalletCredentialStore``
 - ``WalletDidStore``
-- ``WalletAttestationConfiguration``
-
-### Wallet Data
-
-- ``Credential``
-- ``CredentialSummary``
 - ``StoredCredential``
 - ``StoredDid``
-- ``SigningIdentity``
+
+### Issue credentials
+
+- ``Wallet/startIssuance(_:)``
+- ``Wallet/resumeIssuance(_:)``
+- ``Wallet/pendingIssuanceSigning(_:)``
+- ``Wallet/retryIssuanceSigning(sessionID:)``
+- ``Wallet/declineIssuanceSigning(sessionID:)``
+- ``IssuanceRetry``
+- ``IssuanceSigningReview``
+- ``PendingIssuanceTarget``
+- ``Wallet/completeAuthorization(_:callback:)``
+- ``Wallet/recentIssuanceResults(sessionID:)``
+- ``IssuanceReceipt``
+- ``Wallet/listDeferredIssuance()``
+- ``DeferredCredential``
+- ``Wallet/resumeDeferredIssuance(_:)``
+- ``Wallet/discardDeferredIssuance(_:)``
+- ``IssuanceClientRegistration``
+- ``IssuanceRequest``
+- ``IssuanceSession``
+- ``IssuanceOutcome``
+- ``IssuedCredential``
+- ``IssuanceCredentialTarget``
+- ``IssuanceGrantSession``
+- ``CredentialReceiptAuthority``
+- ``MetadataDisplay``
+- ``WalletAttestationConfiguration``
+- ``WalletProviderConfiguration``
+- ``KeyAttestationDecision``
+- ``KeyAttestationProvider``
+- ``KeyAttestationRequest``
+
+### Present credentials
+
+- ``Wallet/previewPresentation(request:)``
+- ``Wallet/reviewPresentation(previewHandle:selection:did:)``
+- ``Wallet/submitPresentation(_:)``
+- ``Wallet/rejectPresentation(previewHandle:error:errorDescription:)``
+- ``PresentationPreviewResult``
+- ``PresentationSelection``
+- ``PresentationReview``
+- ``ReviewedPresentationClaims``
 - ``PresentationResult``
+
+### Nearby presentation
+
+- <doc:ProximityPresentation>
+- ``ProximityConfiguration``
 - ``ProximityReaderTrustSettings``
 - ``ProximityReaderTrustSettingsCodec``
 - ``ProximityReaderTrustImportPreview``
+- ``ProximityConfiguredReaderTrustEvaluator``
+- ``ProximityCRLRevocationEvaluator``
 
-### Events
+### System credential providers
 
+- ``DigitalCredentialCapabilities``
+- ``DigitalCredentialRegistrationStorage``
+- ``CredentialRegistrationResult``
+- ``Wallet/refreshDigitalCredentialRegistration()``
+- ``Wallet/withdrawDigitalCredentialRegistration()``
+- ``WalletCrossProcessAccess``
+- ``Wallet/digitalCredentialCapabilities()``
+- ``Wallet/previewAnnexCPresentation(parsedRequest:verifiedOrigin:selectedRegistryEntryIDs:)``
+- ``Wallet/discardAnnexCPreview(requestID:)``
+- ``Wallet/submitAnnexCPresentation(_:)``
+- ``Wallet/submitStatusReviewedAnnexCPresentation(_:reviewedStatus:)``
+- ``AnnexCReaderPolicy``
+- ``AnnexCParsedRequest``
+- ``AnnexCDocumentRequest``
+- ``AnnexCPresentationPreview``
+- ``AnnexCSubmission``
+- ``DigitalCredentialResponse``
+
+### Events, errors and lifecycle
+
+- <doc:ObservingEventsAndErrors>
 - ``WalletEvent``
 - ``WalletEventPhase``
 - ``WalletEventStatus``
-
-### Errors And Key Types
-
 - ``WalletError``
-- ``WalletKeyType``

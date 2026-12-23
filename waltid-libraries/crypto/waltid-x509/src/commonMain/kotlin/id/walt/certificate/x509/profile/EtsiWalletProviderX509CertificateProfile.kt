@@ -56,6 +56,10 @@ object EtsiWalletProviderX509CertificateProfile : EtsiProviderX509CertificatePro
         ocspResponderUri = ocspResponderUri
     )
 
+    /**
+     * Applies the shared ETSI wallet provider profile defaults to this builder. Supply
+     * certificate-specific values separately and review existing fields before signing.
+     */
     fun X509CertificateDataBuilder.profileEtsiWalletProviderCertificate(): Unit =
         applyProviderCertificate(
             qcTypeOid = QUALIFIED_CERTIFICATE_STATEMENT_ETSI_WALLET_PROVIDER,
@@ -65,7 +69,7 @@ object EtsiWalletProviderX509CertificateProfile : EtsiProviderX509CertificatePro
         context: ValidationContext,
         x509Certificate: X509Certificate
     ) {
-        validateProviderCertificate(
+        validateProviderCertificateAsync(
             context,
             x509Certificate,
             QUALIFIED_CERTIFICATE_STATEMENT_ETSI_WALLET_PROVIDER

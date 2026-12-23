@@ -48,6 +48,12 @@ struct HomeView: View {
                         }
                     }
                     .walletSheetSizing()
+                    #if DEBUG
+                    .overlay(alignment: .topTrailing) {
+                        MockOperationControl(label: "Continue mock operation", identifier: "wallet.test.completeJourneyStep",
+                                             gate: MockOperationGate.journey)
+                    }
+                    #endif
                 } else {
                     // Keep the system's large sheet while switching between camera and
                     // keyboard input; keyboard avoidance must not race content resizing.
@@ -110,13 +116,13 @@ struct HomeView: View {
 
     private var canOpenStatusNotification: Bool {
         viewModel.statusNotificationOpened && viewModel.isReady && viewModel.auth == .unlocked &&
-            !viewModel.isLoading && viewModel.externalFlow == nil && viewModel.presentationReview == nil &&
+            !viewModel.isLoading && viewModel.externalFlow == nil && viewModel.presentationPreviewResult == nil &&
             viewModel.offerPreview == nil && !proximity.active && !nearbySheet.keepsHomeVisible
     }
 
     private var canShowStatusNotice: Bool {
         viewModel.isReady && viewModel.auth == .unlocked && !viewModel.isLoading &&
-            viewModel.selectedTab == .credentials && viewModel.presentationReview == nil &&
+            viewModel.selectedTab == .credentials && viewModel.presentationPreviewResult == nil &&
             viewModel.externalFlow == nil && viewModel.offerPreview == nil && credentialContentVisible &&
             selectedCredentialDetailsID == nil
     }

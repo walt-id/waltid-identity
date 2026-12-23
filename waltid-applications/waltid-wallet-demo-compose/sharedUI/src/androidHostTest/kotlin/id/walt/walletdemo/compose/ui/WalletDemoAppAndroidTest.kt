@@ -10,6 +10,8 @@ import org.robolectric.RobolectricTestRunner
 class WalletDemoAppAndroidTest {
     @Test fun duplicateResolvedLinkPreservesSelectionsInTheSameSheet() = scenarios.duplicateResolvedLinkPreservesSelectionsInTheSameSheet()
 
+    @Test fun revokedWalletUnitShowsProviderRecoveryAndDone() = scenarios.revokedWalletUnitShowsProviderRecoveryAndDone()
+
     @Test fun externalOfferFailureRemainsVisibleAndCanBeCorrected() = scenarios.externalOfferFailureRemainsVisibleAndCanBeCorrected()
 
     @Test fun keySetupDefaultNeedsOneConfirmation() = scenarios.keySetupDefaultNeedsOneConfirmation()

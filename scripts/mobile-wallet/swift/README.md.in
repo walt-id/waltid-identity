@@ -1,0 +1,25 @@
+# walt.id Wallet SDK for iOS
+
+Use this package to receive, store and share credentials in a native Swift app. This repository distributes snapshots generated from [Identity $revision](https://github.com/walt-id/waltid-identity/tree/$revision). Develop the SDK and [report issues](https://github.com/walt-id/waltid-identity/issues) in Identity.
+
+**Evaluation alpha.** Use disposable test data. APIs, binaries and stored data can change. Upgrading may require code changes, a fresh wallet and reissued credentials.
+
+## Install in Xcode
+
+1. Set the deployment target to iOS 18.5 or later. The optional Identity Document Provider extension requires iOS 26.
+2. Add `https://github.com/$repository.git` using Exact Version `$version`. SwiftPM downloads the matching WalletCore binary and resolves SQLCipher.
+3. Choose products from one column and add `import WalletSDK` to your app.
+
+| Feature | App only | App and extensions |
+| --- | --- | --- |
+| Wallet | `WalletSDK` | `WalletSDKShared` |
+| Keychain recovery | `WalletSDKKeychainRecoveryStatic` | `WalletSDKKeychainRecovery` |
+| Enterprise custody | `WalletSDKEnterpriseCustodyStatic` | `WalletSDKEnterpriseCustody` |
+
+For extensions, link the shared products in each target and embed and sign them once in the containing app. Omit `Static` from Swift module imports. Use arm64 devices or Apple silicon simulators. For simulator Release builds, select a specific simulator and enable Build Active Architecture Only.
+
+```swift
+.package(url: "https://github.com/$repository.git", exact: "$version")
+```
+
+[Swift API](https://ios-sdk.docs.walt.id/$version/documentation/walletsdk/) · [Examples](https://github.com/walt-id/waltid-identity/blob/$revision/waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletJourney.swift) · [License](LICENSE) · [Notices](NOTICE.md) · [Third-party notices](THIRD-PARTY-NOTICE.md) · [SQLCipher license](LICENSES/SQLCipher.md) · [Private reporting](https://github.com/walt-id/waltid-identity/blob/main/SECURITY.md)

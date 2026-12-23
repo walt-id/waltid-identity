@@ -40,6 +40,7 @@ dependencies {
     implementation(identityLibs.kotlinx.datetime)
 
     implementation(identityLibs.swagger.models)
+    implementation(identityLibs.optimumcode.jsonschemavalidator)
 
     implementation(identityLibs.hoplite.core)
     implementation(identityLibs.hoplite.hocon)
@@ -140,7 +141,17 @@ val installPlaywrightBrowsers = tasks.register<JavaExec>("installPlaywrightBrows
     args(playwrightInstallArgs())
 }
 
+tasks.withType<Test>().configureEach {
+    inputs.property("playwrightBrowser", selectedPlaywrightBrowser())
+}
+
 tasks.test {
+    inputs.file(layout.projectDirectory.file("config/issuer2-profiles.conf"))
+        .withPropertyName("issuer2ServiceProfiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(layout.projectDirectory.file("../../docker-compose/issuer-api2/config/issuer2-profiles.conf"))
+        .withPropertyName("issuer2ComposeProfiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     dependsOn(installPlaywrightBrowsers)
     useJUnitPlatform {
         excludeTags("redis", "live-payment")

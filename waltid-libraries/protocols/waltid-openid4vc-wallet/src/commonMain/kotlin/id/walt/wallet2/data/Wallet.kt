@@ -1,7 +1,9 @@
 package id.walt.wallet2.data
 
+import id.walt.errors.ClientRequestException
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.Key
+import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.keys.Key as Crypto2Key
@@ -32,19 +34,16 @@ import id.walt.wallet2.status.WalletCredentialRead
 /**
  * Represents a wallet instance composed of its storage backends.
  *
- * Supports:
- * - Multiple key stores (e.g. software key store + HSM)
- * - Multiple credential stores (e.g. separate stores per credential type)
- * - One optional DID store
- * - staticKey / staticDid fallbacks for store-less / isolated-only wallets
+ * Use this shared engine when the host owns stores and protocol state. Android and iOS apps
+ * usually start with the [mobile wallet](https://docs.walt.id/community-stack/mobile-wallet/getting-started),
+ * which manages local storage, review and signing across operations.
  *
- * The OSS default (POST /wallet with empty body) auto-creates one in-memory
- * store of each type. The multi-store fields are only needed for advanced use.
- *
- * Both OSS (in-memory) and Enterprise (MongoDB resource tree) implement the
- * same interfaces; wallet logic in this library works against them only.
+ * @constructor Choose ordered stores and any static fallbacks. Keep key-store order stable once
+ * credentials have been bound. The host owns the stores.
  */
+@OptIn(ExperimentalVersionOverloading::class)
 data class Wallet(
+    /** Stable identifier of this wallet within the host. */
     val id: String,
 
     /**
@@ -62,7 +61,7 @@ data class Wallet(
 
     /**
      * Credential stores for this wallet. New credentials are written to the
-     * first store; reads aggregate across all stores.
+     * first store. ID lookup takes the first match. Listing merges all stores concurrently.
      * Maps to CredentialStoreServiceReference dependencies in the Enterprise.
      */
     val credentialStores: List<WalletCredentialStore> = emptyList(),
@@ -86,29 +85,56 @@ data class Wallet(
     val defaultKeyId: String? = null,
 
     /**
-     * Preferred default DID. When non-null, [defaultDid] returns this DID
-     * instead of the first DID in the store.
+     * Preferred DID under [HolderDidPolicy.WalletDefault].
      */
     val defaultDidId: String? = null,
+
+    /** Controls holder selection for issuance and presentation, independently of DID storage. */
+    @IntroducedAt("2") // Second constructor signature. Keep the published constructor and copy overloads.
+    val holderDidPolicy: HolderDidPolicy = HolderDidPolicy.WalletDefault,
 ) {
+    // Shared handlers can reconstruct a wallet for each call. A long-lived mobile handle
+    // instead owns its previews, even when another handle opens the same storage.
+    private var instancePreviews = false
+    private val previewScope = lazy {
+        if (instancePreviews) "instance:${kotlin.uuid.Uuid.random()}" else "wallet:$id"
+    }
+    internal val presentationScope: String by previewScope
+
+    /** Bind previews to this open instance. Configure before the first presentation operation. */
+    fun isolatePresentationPreviews(): Wallet = apply {
+        check(!previewScope.isInitialized()) { "Presentation ownership is already in use" }
+        instancePreviews = true
+    }
+
     private val credentialStatusMutex = Mutex()
     private var statusService: WalletCredentialStatusService? = null
     private var statusServiceFactory: ((Wallet) -> WalletCredentialStatusService)? = null
 
-    /** Configures lazy status service construction before the wallet is used. */
+    /**
+     * Set a factory once, before concurrent use or the first status read. It must return a service for
+     * this wallet. Choose its HTTP client, authorizers and trust identity there. End status work with
+     * [awaitCredentialStatusServiceClose] before releasing storage or a caller-owned client.
+     */
     fun configureCredentialStatusService(create: (Wallet) -> WalletCredentialStatusService): Wallet = apply {
         check(statusService == null && statusServiceFactory == null) { "Status service is already configured" }
         statusServiceFactory = create
     }
 
-    /** Configures status ownership without changing the published wallet constructor. */
+    /**
+     * Attach an already configured [service] before use. It must belong to this exact wallet and cannot
+     * replace an active service. The wallet uses it for reads, reviews and shutdown.
+     */
     fun attachCredentialStatusService(service: WalletCredentialStatusService): Wallet = apply {
         require(service.wallet === this) { "Status service belongs to a different wallet instance" }
         check(statusService == null || statusService === service) { "Status service is already configured" }
         statusService = service
     }
 
-    /** Local metadata is initialized lazily; obtaining the service never checks an issuer endpoint. */
+    /**
+     * Get this wallet’s shared service, creating it on first access. The default uses built-in checks and
+     * treats restored evidence as historical. Obtaining the service does not contact an issuer.
+     */
     suspend fun credentialStatuses(): WalletCredentialStatusService = credentialStatusMutex.withLock {
         statusService ?: (statusServiceFactory?.invoke(this) ?: WalletCredentialStatusService(this)).also { statusService = it }
     }
@@ -116,17 +142,17 @@ data class Wallet(
     /** Cancels status work and observation without initializing an unused status service. */
     fun closeCredentialStatusService() { statusService?.close() }
 
-    /** Waits for status reads and checks before their backing storage is closed. */
+    /** Cancel and join owned status work. Also finish caller-owned reads before closing their storage. */
     suspend fun awaitCredentialStatusServiceClose() { statusService?.closeAndJoin() }
 
-    /** Notifies an existing observer after direct writes to a custom store; no network or lazy initialization. */
+    /** Signal existing observers after an external store write. They reread asynchronously without issuer requests. */
     fun notifyCredentialStatusInventoryChanged() { statusService?.notifyCredentialInventoryChanged() }
 
-    /** Read parsed credentials together with local status observations. */
+    /** Read full credentials in store order with locally evaluated observations. Storage failures propagate. */
     suspend fun readCredentialsWithStatus(): List<WalletCredentialRead> =
         credentialStatuses().readCredentials()
 
-    /** Read one wallet-owned credential with the same status semantics as collection reads. */
+    /** Read the first matching local record with its status. Returns null on a miss and propagates read failures. */
     suspend fun readCredentialWithStatus(id: String): WalletCredentialRead? =
         credentialStatuses().readCredential(id)
 
@@ -150,12 +176,14 @@ data class Wallet(
         issuanceSessionState = state
     }
 
+    private fun issuanceState() = issuanceSessionState ?: WalletIssuanceSessionState(id).also { issuanceSessionState = it }
+
+    internal suspend fun authorizationBindings() = issuanceSessionMutex.withLock { issuanceState().authorizationBindings }
+
     internal suspend fun clientAttestationChallenges(issuer: String, clientId: String, key: Crypto2Key, flowId: String):
             id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext {
         val publicKey = requireNotNull(key.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(key.spec)
-        val state = issuanceSessionMutex.withLock {
-            issuanceSessionState ?: WalletIssuanceSessionState(id).also { issuanceSessionState = it }
-        }
+        val state = issuanceSessionMutex.withLock { issuanceState() }
         return state.challengeContext(issuer, clientId, Jwk.sha256Thumbprint(publicKey), flowId = flowId)
     }
 
@@ -165,9 +193,19 @@ data class Wallet(
 
     /** Shared retained engine for full REST issuance and opaque deferred handles. */
     suspend fun issuanceSessions(httpClient: HttpClient? = null): WalletIssuanceSessionService = issuanceSessionMutex.withLock {
-        issuanceSessionService ?: WalletIssuanceSessionService(this, runtimeState = issuanceSessionState, httpClient = httpClient)
+        issuanceSessionService ?: WalletIssuanceSessionService(this, runtimeState = issuanceState(), httpClient = httpClient)
             .also { issuanceSessionService = it }
     }
+
+    /** Optional policy applied to credential receipt and platform registration. */
+    var receiptTrust: CredentialReceiptTrust? = null
+        private set
+
+    /**
+     * Pins issuer keys for receipt and registration. If [attachIssuanceTrust] also requires a registry
+     * decision, both checks must pass at receipt. Reattach the policy after restoring a wallet.
+     */
+    fun attachReceiptTrust(policy: CredentialReceiptTrust?): Wallet = apply { receiptTrust = policy }
 
     /** Attach a runtime wallet-provider service without persisting it in the wallet model. */
     fun attachKeyAttestationProvider(provider: KeyAttestationProvider): Wallet = apply {
@@ -184,13 +222,14 @@ data class Wallet(
     }
 
     internal fun hasKeyAttestationProvider(): Boolean = keyAttestationSource != null
+    internal fun hasKeyAttestationResolver(): Boolean = keyAttestationSource is KeyAttestationSource.Routed
 
     private var issuanceTrustResolver: (suspend () -> WalletIssuanceTrust?)? = null
 
     /**
      * Checks the issuer of every credential received through OpenID4VCI before any of it is stored, see
      * [WalletIssuanceTrust]. [resolver] runs once per credential response, so its configuration can change
-     * at runtime; it returns null to store without the check. A resolver that throws rejects the response.
+     * at runtime; return null to skip only the registry check. A resolver that throws rejects the response.
      * Runtime only, like the other attachments: reattach after recreation.
      */
     fun attachIssuanceTrust(resolver: suspend () -> WalletIssuanceTrust?): Wallet = apply {
@@ -208,7 +247,7 @@ data class Wallet(
             throw e
         } catch (e: Exception) {
             throw IssuerNotTrustedException(
-                "Issuer trust configuration could not be resolved: ${e.message}", cause = e, trustSourceUnavailable = true,
+                "Issuer trust configuration could not be resolved", cause = e, trustSourceUnavailable = true,
             )
         }
     }
@@ -240,7 +279,7 @@ data class Wallet(
      */
     suspend fun resolveKey(inlineKey: DirectSerializedKey? = null, keyId: String? = null): Key? = when {
         inlineKey != null -> inlineKey.key
-        keyId != null -> findKey(keyId) ?: error("Key '$keyId' not found in any wallet key store")
+        keyId != null -> findKey(keyId) ?: throw ClientRequestException("Key '$keyId' not found in any wallet key store")
         else -> defaultKey()
     }
 
@@ -251,12 +290,13 @@ data class Wallet(
                 require(usages.all(key.usages::contains)) { "Wallet crypto2 static key does not permit requested usages" }
             }
 
+    /** An explicit ID must resolve or this call throws. Without an ID, returns the default key for the requested usages, possibly null. */
     suspend fun resolveCrypto2Key(
         keyId: String? = null,
         usages: Set<KeyUsage> = emptySet(),
     ): Crypto2Key? = when {
         keyId != null -> findCrypto2Key(keyId, usages)
-            ?: error("Crypto2 key '$keyId' not found in any wallet key store")
+            ?: throw ClientRequestException("Crypto2 key '$keyId' not found in any wallet key store")
         else -> defaultCrypto2Key(usages)
     }
 
@@ -270,6 +310,7 @@ data class Wallet(
             ?: keyStores.firstNotNullOfOrNull { it.getDefaultKey() }
             ?: staticKey
 
+    /** Tries the configured default ID, each store default in order, then the attached static key. Returns null if absent. Usage and provider errors propagate. */
     suspend fun defaultCrypto2Key(usages: Set<KeyUsage> = emptySet()): Crypto2Key? =
         defaultKeyId?.let { findCrypto2Key(it, usages) }
             ?: keyStores.firstNotNullOfOrNull { it.getDefaultCrypto2Key(usages) }
@@ -319,11 +360,17 @@ data class Wallet(
         return if (staticKeyInfo != null) storeKeys + staticKeyInfo else storeKeys
     }
 
-    /** Streams all credentials across all credential stores, in store order. */
+    /**
+     * Merges the configured stores concurrently. Each store keeps its own emission order, but
+     * entries from a later store can arrive first. Duplicate IDs remain in the stream. Use
+     * [findCredential] when store precedence matters. No configured stores yields an empty flow.
+     */
     suspend fun streamAllCredentials(): Flow<StoredCredential> =
-        credentialStores.map { it.listCredentials() }.merge()
+        // Keep cancellation from the single store in the collector's coroutine. A cancelled
+        // merge child can otherwise look like a successfully completed, empty inventory.
+        credentialStores.singleOrNull()?.listCredentials() ?: credentialStores.map { it.listCredentials() }.merge()
 
-    /** Finds a credential by wallet-assigned ID across all credential stores. */
+    /** Returns the first match in configured store order, or null if no store has the ID. */
     suspend fun findCredential(id: String): StoredCredential? =
         credentialStores.firstNotNullOfOrNull { it.getCredential(id) }
 
@@ -339,14 +386,14 @@ data class Wallet(
     }
 
     /**
-     * Returns the default DID.
-     * If [defaultDidId] is set, that DID is returned.
-     * Falls back to the first DID in the store, then to [staticDid].
+     * Returns the DID eligible for automatic selection under [holderDidPolicy].
+     * An opt-in wallet must never fall back to the first stored DID.
      */
     suspend fun defaultDid(): String? =
-        defaultDidId
-            ?: didStore?.getDefaultDid()
-            ?: staticDid
+        when (val policy = holderDidPolicy) {
+            HolderDidPolicy.WalletDefault -> defaultDidId ?: didStore?.getDefaultDid() ?: staticDid
+            is HolderDidPolicy.OptIn -> policy.activeDid?.invoke()
+        }
 }
 
 internal suspend fun Wallet.resolveKeyMaterial(

@@ -7,7 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var destination: Destination?
-    private enum Destination { case walletAccess, signingKey, walletProvider, credentialStatus, technicalDetails, nearby, digitalCredentials }
+    private enum Destination { case walletAccess, signingKey, walletProvider, credentialStatus, technicalDetails, nearby }
 
     var body: some View {
         List {
@@ -30,7 +30,7 @@ struct SettingsView: View {
                     identifier: "settings-credential-status") {
                     destination = .credentialStatus
                 }
-                SettingsDestinationRow("Technical details", systemImage: "doc.text", summary: String(localized: "DID, key ID, and public key"),
+                SettingsDestinationRow("Technical details", systemImage: "doc.text", summary: String(localized: "Key ID and public key"),
                     identifier: "wallet.settingsTechnicalDetails") {
                     destination = .technicalDetails
                 }
@@ -39,11 +39,6 @@ struct SettingsView: View {
                 SettingsDestinationRow("Nearby sharing", systemImage: "antenna.radiowaves.left.and.right", summary: viewModel.proximityTransportProfile.title,
                     identifier: WalletAccessibilityID.settingsProximityPresentation) {
                     destination = .nearby
-                }
-                SettingsDestinationRow("Digital Credentials API", systemImage: "person.text.rectangle",
-                    summary: viewModel.showDcApiPresentationPreview ? String(localized: "Review and status checks on") : String(localized: "Status checks off"),
-                    identifier: "wallet.settingsDigitalCredentialsApi") {
-                    destination = .digitalCredentials
                 }
             } header: {
                 Text("Sharing").accessibilityIdentifier(WalletAccessibilityID.settingsCredentialSharing)
@@ -82,7 +77,6 @@ struct SettingsView: View {
             case .credentialStatus: CredentialStatusSettingsView(viewModel: viewModel)
             case .technicalDetails: TechnicalDetailsView(viewModel: viewModel)
             case .nearby: NearbySettingsView(viewModel: viewModel)
-            case .digitalCredentials: DigitalCredentialsSettingsView(showWalletReview: $viewModel.showDcApiPresentationPreview)
             case nil: EmptyView()
             }
         }
@@ -98,7 +92,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier(WalletAccessibilityID.signingProtectionConfirm)
             Button("Cancel", role: .cancel, action: viewModel.cancelSigningProtectionChange)
         } message: {
-            Text("This creates a new key and DID, and removes all credentials. Credentials must be issued again.")
+            Text("This creates a new key and removes all credentials. Credentials must be issued again.")
         }
     }
 
@@ -110,7 +104,7 @@ struct SettingsView: View {
                 Spacer()
                 Text(viewModel.appliedSigningProtection?.title ?? "Unavailable")
             }
-            Text("Changing signing protection creates a new wallet key and DID.")
+            Text("Changing signing protection creates a new wallet key.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 
