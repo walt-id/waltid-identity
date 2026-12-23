@@ -4,6 +4,7 @@ package id.walt.verifier2.w3c
 
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
+import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
@@ -41,6 +42,7 @@ import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
 import id.walt.verifier2.useBoundVerifierAddress
 import id.walt.verifier2.verifierModule
+import id.walt.verifier2.verifierTestClient
 import io.ktor.client.call.body
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
@@ -74,6 +76,7 @@ internal data class W3cPolicyHttpCase(
     val expirationOffset: Long? = 3600,
     val sameDevice: Boolean = false,
     val sessionId: String? = null,
+    val disclosure: SdJwtSelectiveDisclosure? = null,
     val checkSession: ((Verification2Session) -> Unit)? = null,
 )
 
@@ -88,7 +91,7 @@ internal fun runW3cPolicyHttpCases(cases: List<W3cPolicyHttpCase>, port: Int = 0
         module = Application::verifierModule,
     ) {
         useBoundVerifierAddress()
-        val http = testHttpClient()
+        val http = verifierTestClient()
         val issuerDid = HTTP_POLICY_ISSUER_DID
         val assertion = JWKKey.generate(KeyType.secp256r1)
         val authentication = JWKKey.generate(KeyType.secp256r1)
@@ -134,14 +137,19 @@ internal fun runW3cPolicyHttpCases(cases: List<W3cPolicyHttpCase>, port: Int = 0
                 val vc = buildJsonObject {
                     put("@context", JsonArray(listOf(JsonPrimitive("https://www.w3.org/2018/credentials/v1"))))
                     put("type", JsonArray(listOf(JsonPrimitive("VerifiableCredential"))))
-                    put("credentialSubject", buildJsonObject { put("id", holderDid) })
+                    put("credentialSubject", buildJsonObject {
+                        put("id", holderDid)
+                        case.disclosure?.let { put("_sd", JsonArray(listOf(JsonPrimitive(it.asHashedFromEncoded())))) }
+                    })
                 }
-                val credential = (if (case.signingKeyId == "authentication") authentication else assertion).signJws(buildJsonObject {
+                val signedCredential = (if (case.signingKeyId == "authentication") authentication else assertion).signJws(buildJsonObject {
                     put("iss", issuerDid); put("sub", holderDid); put("vc", vc)
+                    if (case.disclosure != null) put("_sd_alg", "sha-256")
                     case.notBeforeOffset?.let { put("nbf", now + it) }
                     case.expirationOffset?.let { put("exp", now + it) }
                 }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("JWT"),
                     "kid" to JsonPrimitive("$issuerDid#${case.signingKeyId}")))
+                val credential = case.disclosure?.let { "$signedCredential~${it.encoded}~" } ?: signedCredential
                 val vp = holder.signJws(buildJsonObject {
                     put("iss", holderDid); put("sub", holderDid); put("aud", request.getValue("client_id"))
                     put("nonce", request.getValue("nonce")); put("iat", now); put("exp", now + 300)
