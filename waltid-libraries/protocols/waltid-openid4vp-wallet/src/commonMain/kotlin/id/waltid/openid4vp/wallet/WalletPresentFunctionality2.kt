@@ -203,6 +203,7 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver: CredentialPresentationKeyResolver? = null,
         clock: Clock = Clock.System,
     ): String {
+        authorizationRequest.requireNoDirectPostRedirect()
         requireCurrentPresentationReview()
         val transactions = decodeList(authorizationRequest.transactionData.orEmpty())
         val paymentQueries = buildSet {
@@ -411,13 +412,32 @@ object WalletPresentFunctionality2 {
     }
 
     /**
+     * Rejects a resolved request using its verified destination and effective client metadata.
+     * With a forbidden direct post redirect, OpenID4VP §8.2 only permits invalid_request.
+     */
+    suspend fun walletRejectHandling(
+        resolvedAuthorizationRequest: ResolvedAuthorizationRequest,
+        error: String,
+        errorDescription: String? = null,
+    ): Result<WalletPresentResult> = runCatching {
+        PresentationRequestValidator.requireErrorResponseCanBeSent(resolvedAuthorizationRequest)
+        val request = resolvedAuthorizationRequest.requestWithEffectiveMetadata
+        if (request.hasForbiddenDirectPostRedirect()) {
+            // Only the error sender gets this copy. Keep the original ineligible for presentation.
+            walletRejectHandling(request.copy(redirectUri = null), OID4VPErrorCode.INVALID_REQUEST)
+        } else {
+            walletRejectHandling(request, error, errorDescription)
+        }.getOrThrow()
+    }
+
+    /**
      * Produce an OpenID4VP 1.0 §8.5 wallet rejection response for the given
      * [authorizationRequest]. The response is shaped according to the request's `response_mode`
      * and carries `error`, optional `error_description`, and the request's `state` (when
      * present). For `direct_post` and `direct_post.jwt`, the rejection is transmitted to the
      * verifier's `response_uri`. For `direct_post.jwt` the wallet encrypts the complete error and
-     * fails locally if it cannot encrypt. Pass [ResolvedAuthorizationRequest.requestWithEffectiveMetadata]
-     * after checking the destination when the verifier has registered metadata.
+     * fails locally if it cannot encrypt. Use the overload taking [ResolvedAuthorizationRequest]
+     * to retain the verified destination and registered metadata.
      */
     suspend fun walletRejectHandling(
         authorizationRequest: AuthorizationRequest,
@@ -1060,6 +1080,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String,
         legacyFallbackCallback: (suspend (Url) -> Result<JsonElement>)?,
         requestUriPostWalletMetadata: String?,
+        validate: (ResolvedAuthorizationRequest) -> Unit = ::validateAuthorizationRequest,
     ): ResolvedAuthorizationRequest = try {
         resolveAuthorizationRequestObject(
             presentationRequestUrl,
@@ -1067,7 +1088,7 @@ object WalletPresentFunctionality2 {
             clientIdTrustConfiguration,
             expectedRequestObjectAudience,
             requestUriPostWalletMetadata,
-        ).also(::validateAuthorizationRequest)
+        ).also(validate)
     } catch (cause: CancellationException) {
         throw cause
     } catch (cause: Exception) {
@@ -1394,7 +1415,11 @@ object WalletPresentFunctionality2 {
 
         // Step 1: Resolve AuthorizationRequest. The strict resolver is always the primary path; the
         // legacy fallback is only reached from inside it, after resolution has failed.
-        val resolvedRequest = resolvedAuthorizationRequest ?: try {
+        fun validateForPresentation(resolved: ResolvedAuthorizationRequest) {
+            // The combined flow can report this error. Standalone resolution must still reject it.
+            if (!resolved.authorizationRequest.hasForbiddenDirectPostRedirect()) validateAuthorizationRequest(resolved)
+        }
+        val resolvedRequest = resolvedAuthorizationRequest?.also(::validateForPresentation) ?: try {
             val exactCapabilities = WalletPresentationFormatRegistry.capabilitiesFromKeys(
                 keys = listOfNotNull(holderCrypto2Key),
                 fallbackKeyTypes = setOfNotNull(holderKey?.keyType.takeIf { holderCrypto2Key == null }),
@@ -1410,15 +1435,14 @@ object WalletPresentFunctionality2 {
                 expectedRequestObjectAudience,
                 legacyFallbackCallback,
                 exactWalletMetadata,
+                validate = ::validateForPresentation,
             )
         } catch (fallback: LegacyFallbackException) {
             return Result.success(
                 WalletPresentResult(transmissionSuccess = true, verifierResponse = fallback.result)
             )
         }
-        validateAuthorizationRequest(resolvedRequest)
         val authorizationRequest = resolvedRequest.authorizationRequest
-
 
         val validation = PresentationRequestValidator.validate(
             resolvedRequest = resolvedRequest,
@@ -1440,7 +1464,7 @@ object WalletPresentFunctionality2 {
             if (validation.error.code == OID4VPErrorCode.INVALID_TRANSACTION_DATA) {
                 throw IllegalArgumentException(validation.error.message)
             }
-            return walletRejectHandling(resolvedRequest.requestWithEffectiveMetadata, validation.error.code)
+            return walletRejectHandling(resolvedRequest, validation.error.code.code)
         }
         val validatedTransactionData = (validation as PresentationRequestValidationResult.Valid).transactionData
 
@@ -1461,7 +1485,7 @@ object WalletPresentFunctionality2 {
         )
         availabilityError?.let { error ->
             PresentationRequestValidator.requireErrorResponseCanBeSent(resolvedRequest, error)
-            return walletRejectHandling(resolvedRequest.requestWithEffectiveMetadata, error.code)
+            return walletRejectHandling(resolvedRequest, error.code.code)
         }
 
         if (holderPoliciesToRun != null) {

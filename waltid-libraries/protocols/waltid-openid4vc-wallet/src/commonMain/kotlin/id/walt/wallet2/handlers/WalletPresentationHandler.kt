@@ -153,6 +153,13 @@ object WalletPresentationHandler {
         ) : PreviewedPresentation
     }
 
+    // responseMode is mutable. A preview caller must not be able to downgrade a retained encrypted refusal.
+    private fun ResolvedAuthorizationRequest.refusalSnapshot(): ResolvedAuthorizationRequest = when (this) {
+        is ResolvedAuthorizationRequest.Plain -> copy(authorizationRequest = authorizationRequest.copy())
+        is ResolvedAuthorizationRequest.UnsignedRequestObject -> copy(authorizationRequest = authorizationRequest.copy())
+        is ResolvedAuthorizationRequest.AuthenticatedRequestObject -> copy(authorizationRequest = authorizationRequest.copy())
+    }
+
     private val previewedAuthorizationRequests =
         PreviewSessionStore<PreviewedPresentation>(sessionName = "Presentation")
     private val previewedDcApiRequests =
@@ -624,7 +631,7 @@ object WalletPresentationHandler {
                 wallet = wallet,
                 preview = PreviewedPresentation.Invalid(
                     requestUrl = request.requestUrl,
-                    resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+                    resolvedAuthorizationRequest = resolvedAuthorizationRequest.refusalSnapshot(),
                     error = validation.error,
                 ),
             )
@@ -668,7 +675,7 @@ object WalletPresentationHandler {
                 wallet = wallet,
                 preview = PreviewedPresentation.Invalid(
                     requestUrl = request.requestUrl,
-                    resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+                    resolvedAuthorizationRequest = resolvedAuthorizationRequest.refusalSnapshot(),
                     error = availabilityError,
                 ),
             )
@@ -1233,7 +1240,7 @@ object WalletPresentationHandler {
         onEvent(WalletSessionEvent.presentation_request_parsed)
 
         val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = preview.resolvedAuthorizationRequest.requestWithEffectiveMetadata,
+            resolvedAuthorizationRequest = preview.resolvedAuthorizationRequest,
             error = errorCode,
             errorDescription = request.errorDescription.takeIf { detectedError == null },
         )
@@ -1265,7 +1272,7 @@ object WalletPresentationHandler {
         val errorCode = request.errorCode
             ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code
         val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = resolvedAuthorizationRequest.requestWithEffectiveMetadata,
+            resolvedAuthorizationRequest = resolvedAuthorizationRequest,
             error = errorCode,
             errorDescription = request.errorDescription,
         )

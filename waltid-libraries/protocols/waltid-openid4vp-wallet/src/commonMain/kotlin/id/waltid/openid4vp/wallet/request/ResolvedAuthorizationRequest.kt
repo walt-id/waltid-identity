@@ -2,6 +2,7 @@ package id.waltid.openid4vp.wallet.request
 
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
+import id.waltid.openid4vp.wallet.hasForbiddenDirectPostRedirect
 import id.waltid.openid4vp.wallet.httpDestination
 import id.waltid.openid4vp.wallet.presentingWith
 
@@ -37,7 +38,8 @@ data class AuthenticatedClientFacts(
         ): AuthenticatedClientFacts = bound(metadata ?: request.clientMetadata, request)
 
         private fun bound(metadata: ClientMetadata?, request: AuthorizationRequest): AuthenticatedClientFacts {
-            val destination = request.httpDestination()
+            // Preserve the authenticated response_uri for reporting invalid_request, never the extra redirect.
+            val destination = if (request.hasForbiddenDirectPostRedirect()) request.responseUri else request.httpDestination()
             return AuthenticatedClientFacts(
                 effectiveClientMetadata = metadata,
                 responseDestinationAuthenticated = !destination.isNullOrBlank(),

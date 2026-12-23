@@ -19,6 +19,7 @@ import id.walt.did.dids.resolver.DidResolver
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
+import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
 import kotlinx.coroutines.test.runTest
@@ -276,6 +277,22 @@ class SelfIssuedIdTokenCrypto2Test {
         } finally {
             if (previous == null) DidService.resolverMethods.remove("reviewtest")
             else DidService.registerResolverForMethod("reviewtest", previous)
+        }
+    }
+
+    @Test
+    fun `direct post with a redirect cannot produce an ID token`() = runTest {
+        val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(KeyId("direct-post-redirect"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY))
+        )
+        for (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+            val request = combinedRequest("urn:ietf:params:oauth:jwk-thumbprint").copy(
+                responseMode = mode,
+                responseUri = "https://verifier.example/response",
+                redirectUri = "https://verifier.example/redirect",
+            )
+            val failure = assertFailsWith<IllegalArgumentException> { SelfIssuedIdTokenBuilder.build(request, key, null) }
+            assertTrue(failure.message.orEmpty().contains("redirect_uri"))
         }
     }
 

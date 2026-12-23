@@ -442,12 +442,26 @@ class PresentationRequestValidatorTest {
     }
 
     @Test
-    fun httpModesRejectAmbiguousDestinationsLocally() {
+    fun redirectModesRejectAmbiguousDestinationsLocally() {
         val callback = "https://verifier.example/callback"
         val modes = listOf(null, OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FORM_POST)
-        for (mode in modes + OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+        for (mode in modes) {
             val ambiguous = request(redirectUri = callback).copy(responseMode = mode)
             assertFailsWith<IllegalArgumentException>("mode=$mode") { validate(ambiguous) }
+        }
+    }
+
+    @Test
+    fun directPostWithAnyRedirectCanOnlyReportInvalidRequestToABoundDestination() {
+        for (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+            for (redirect in listOf("https://verifier.example/response", "https://verifier.example/competing")) {
+                val malformed = request(responseMode = mode, redirectUri = redirect)
+                val result = assertIs<PresentationRequestValidationResult.Invalid>(validate(malformed))
+                assertEquals(WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST, result.error.code)
+                assertFailsWith<UnsafePresentationErrorResponseException> {
+                    validate(malformed, resolvedRequest = ResolvedAuthorizationRequest.Plain(malformed))
+                }
+            }
         }
     }
 
@@ -702,6 +716,27 @@ class PresentationRequestValidatorTest {
             assertEquals(WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST, failure.error.code)
             assertEquals("Authorization Request nonce is required", failure.error.message)
             assertTrue(requireNotNull(failure.responseSafetyFailure.message).isNotBlank())
+        }
+    }
+
+    @Test
+    fun malformedDirectPostCannotReportToAChangedOrNonHttpResponseUri() {
+        val malformed = request(redirectUri = "https://verifier.example/competing")
+        val verified = ResolvedAuthorizationRequest.UnsignedRequestObject(malformed, requestObject = "request")
+        val changed = verified.copy(authorizationRequest = malformed.copy(responseUri = "https://other.example/response"))
+        val nonHttp = ResolvedAuthorizationRequest.UnsignedRequestObject(
+            malformed.copy(responseUri = "org.example.wallet:/response"),
+            requestObject = "request",
+        )
+        for ((request, expected) in listOf(
+            changed to "differs from the authenticated destination",
+            nonHttp to "must be an absolute HTTP(S) URL",
+        )) {
+            val failure = assertFailsWith<UnsafePresentationErrorResponseException> {
+                validate(request.authorizationRequest, resolvedRequest = request)
+            }
+            assertEquals(WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST, failure.error.code)
+            assertTrue(failure.responseSafetyFailure.message.orEmpty().contains(expected))
         }
     }
 

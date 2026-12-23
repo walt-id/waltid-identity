@@ -93,6 +93,12 @@ object PresentationRequestValidator {
             return PresentationRequestValidationResult.Invalid(error)
         }
 
+        if (transport == PresentationValidationTransport.Http && request.hasForbiddenDirectPostRedirect()) {
+            return invalid(
+                WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
+                "redirect_uri must not be present with response_mode=${request.responseMode}",
+            )
+        }
         if (request.nonce.isNullOrBlank()) {
             return invalid(
                 WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
@@ -239,7 +245,16 @@ object PresentationRequestValidator {
         require(!request.clientId.isNullOrBlank()) {
             "Authorization Request client_id is required"
         }
-        val destination = request.requireHttpDestination(request.requireWalletResponseMode())
+        val destination = if (request.hasForbiddenDirectPostRedirect()) {
+            val responseUri = request.responseUri
+            require(responseUri != null && responseUri.substringBefore(':').lowercase() in setOf("http", "https") &&
+                    '#' !in responseUri && responseUri.isAbsoluteContinuation()) {
+                "response_uri must be an absolute HTTP(S) URL without a fragment"
+            }
+            responseUri
+        } else {
+            request.requireHttpDestination(request.requireWalletResponseMode())
+        }
         if (resolved.client.responseDestinationAuthenticated) {
             require(destination == resolved.client.boundResponseDestination) {
                 "Authorization Request destination differs from the authenticated destination"

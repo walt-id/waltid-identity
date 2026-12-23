@@ -19,6 +19,7 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
+import id.waltid.openid4vp.wallet.requireNoDirectPostRedirect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -116,6 +117,7 @@ object SelfIssuedIdTokenBuilder {
         holderDid: String?,
         holderCrypto2Key: Crypto2Key?,
     ): SigningDetails {
+        request.requireNoDirectPostRedirect()
         val metadata = requireNotNull(request.clientMetadata) {
             "Verifier metadata is required for a Self-Issued ID Token"
         }
