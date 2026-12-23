@@ -87,3 +87,26 @@ The open wallet records its own operations. Use [transaction history](https://do
 [Build, test and qualify the SDK](../../../docs/mobile-wallet-development.md). The [Compose demo](../../../waltid-applications/waltid-wallet-demo-compose/README.md) shows the Kotlin API in an app.
 
 [Apache License 2.0](../../../LICENSE)
+
+## Relying-party registration checks
+
+When a signed request includes `verifier_info` with `format: "registration_cert"`, the wallet checks the registrar chain, certificate validity, registered verifier identity and every requested type and attribute before matching credentials. A missing registration leaves existing behavior unchanged; requiring one is tracked in WAL-1845.
+
+Configure registrar trust separately from verifier access-certificate trust:
+
+```kotlin
+clientIdTrust.copy(
+    registrationCertificates = RegistrationCertificateTrust(
+        anchors = registrarTrustStore,
+        subjects = mapOf("registered-client" to "registered-semantic-identifier"),
+    ),
+)
+```
+
+DID and pre-registered clients require the wallet-controlled `subjects` mapping. For authenticated X.509 requests, the wallet otherwise uses `organizationIdentifier` (or `serialNumber`) from the access certificate and checks the registered name against its CN. Trust is never taken from the request itself.
+
+A registration's `credential_ids` must reference existing queries. Every query must be covered, including optional alternatives; overlapping registrations must each authorize their declared scope. Whole-credential requests cannot bypass attribute permissions.
+
+The default status checker supports an HTTPS IETF JWT status list signed by the registrar key. It uses the shared bounded transport and requires status zero. Applications can supply `checkStatus` for other authorized signer arrangements. Invalid registration or permissions return 400 through the API; temporary status retrieval failures return 503. Unsigned requests cannot borrow a registration certificate.
+
+Swift callers configure `registrationTrustAnchorsPEM` and `registrationSubjects` on `WalletClientIDTrustConfiguration`. Rebuild the KMP framework and Swift wrapper together when adopting these fields.

@@ -2057,7 +2057,10 @@ public struct WalletAttestationConfiguration : Equatable, Sendable, CustomString
 public struct WalletClientIDTrustConfiguration : Sendable, Equatable {
     public var x509TrustAnchorsPEM: [String]
     public var preRegisteredClientMetadataJSON: [String : String]
-    public init(x509TrustAnchorsPEM: [String] = [], preRegisteredClientMetadataJSON: [String : String] = [:])
+    public var registrationTrustAnchorsPEM: [String]
+    public var registrationSubjects: [String : String]
+    public var registrationStatusSignerCertificates: [String : String]
+    public init(x509TrustAnchorsPEM: [String] = [], preRegisteredClientMetadataJSON: [String : String] = [:], registrationTrustAnchorsPEM: [String] = [], registrationSubjects: [String : String] = [:], registrationStatusSignerCertificates: [String : String] = [:])
 }
 public struct WalletConfiguration : Sendable {
     public var walletID: String

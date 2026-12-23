@@ -12,7 +12,7 @@ python3 -m venv /tmp/wallet-migration-venv
 /tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/issuer.py --profiles /tmp/wallet-migration-profiles.json --wrpac-anchor /tmp/wallet-history-ca.pem
 ```
 
-In another terminal, set `ANDROID_SERIAL` to the test emulator and install the preview build. Use the fixture’s transaction-data profiles so wallet startup works without access to the public demo backend.
+In another terminal, set `ANDROID_SERIAL` to the test emulator and install the preview build. Point the app at the local issuer so requests that need transaction-data profiles can run without the public demo backend.
 
 ```sh
 adb reverse tcp:18740 tcp:18740

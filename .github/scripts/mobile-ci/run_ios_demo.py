@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 from mobile_payment_profiles import serve_profiles
-from verify_test_results import NATIVE_RECOVERY_SKIPS
+from verify_test_results import NATIVE_RECOVERY_SKIPS, EUDI_EHIC_SKIPS
 
 
 STALL = ("The test runner crashed while preparing to run tests: "
@@ -42,7 +42,7 @@ def stalled_runner(summary, tests, demo):
         return None
     plan, = tests["testNodes"]
     units, ui = plan["children"]
-    skips = NATIVE_RECOVERY_SKIPS if demo == "native" else ()
+    skips = NATIVE_RECOVERY_SKIPS + EUDI_EHIC_SKIPS if demo == "native" else ()
     if (plan["nodeType"] != "Test Plan" or units["nodeType"] != "Unit test bundle" or units["name"] != "iosAppTests"
             or not clean_units(units, skips) or ui["nodeType"] != "UI test bundle"
             or ui["name"] != "iosAppUITests"):

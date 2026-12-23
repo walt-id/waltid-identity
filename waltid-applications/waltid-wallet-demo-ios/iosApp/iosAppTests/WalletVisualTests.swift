@@ -1,6 +1,6 @@
 import CryptoKit
 import SnapshotTesting
-import CoreImage
+import ZXingCpp
 import SwiftUI
 import WalletDemoBackgroundStatus
 import WalletDemoIdentityDocumentSupport
@@ -979,17 +979,14 @@ final class WalletVisualTests: XCTestCase {
         let model = try await makeWalletVisualProximityModel(qrPayload: WalletVisualFixtures().nearbyQrPayload())
         defer { model.proximityPresentation.dismiss() }
         XCTAssertNotNil(model.proximityPresentation.qrPayload)
-        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
-            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
         let screen = PresentView(viewModel: model)
             .environment(\.walletDemoBranding, .default).tint(WalletDemoBranding.default.primary)
             .environment(\.locale, Locale(identifier: "en_US")).environment(\.sizeCategory, .large)
         try await captureWhenReady(screen, id: "nearby.ready.qr", isReady: { model.proximityPresentation.qrPayload != nil },
             isImageReady: { image in
-                guard let pixels = CIImage(image: image) else { return false }
-                return detector.features(in: pixels).contains {
-                    ($0 as? CIQRCodeFeature)?.messageString == model.proximityPresentation.qrPayload
-                }
+                guard let pixels = image.cgImage,
+                      let codes = try? ZXIBarcodeReader().read(pixels) else { return false }
+                return codes.contains { $0.text == model.proximityPresentation.qrPayload }
             }, failure: "The engagement QR must actually render and decode before capture")
         model.proximityPresentation.showEngagement(.nfc)
         XCTAssertEqual(model.proximityPresentation.displayedEngagement, .nfc)

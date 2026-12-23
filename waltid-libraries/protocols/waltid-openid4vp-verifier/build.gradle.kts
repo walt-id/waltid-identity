@@ -12,6 +12,8 @@ kotlin {
     sourceSets {
         jvmTest.get().kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
         jvmTest.get().kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
+        jvmTest.get().kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
+        jvmTest.get().kotlin.srcDir("src/jvmTestFixtures/kotlin")
         commonMain.dependencies {
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
@@ -42,6 +44,7 @@ kotlin {
             api(project(":waltid-libraries:waltid-library-commons"))
             implementation(project(":waltid-libraries:protocols:waltid-openid4vp-clientidprefix"))
             implementation(project(":waltid-libraries:credentials:waltid-dcql"))
+            implementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-proximity"))
             implementation(project(":waltid-libraries:credentials:waltid-verification-policies2"))
             implementation(project(":waltid-libraries:credentials:waltid-verification-policies2-vp"))

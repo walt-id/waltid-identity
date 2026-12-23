@@ -11,6 +11,18 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.seconds
+
+internal class DemoTransactionDataProfiles(private val config: DemoWalletConfig) {
+    var warning: String? = null
+        private set
+
+    suspend fun load(): List<TransactionDataProfile> =
+        config.resolveDemoTransactionDataProfiles().also { warning = it.warning }.let { result ->
+            check(result.warning == null) { requireNotNull(result.warning) }
+            result.profiles
+        }
+}
 
 internal data class DemoTransactionDataProfilesResult(
     val profiles: List<TransactionDataProfile>,
@@ -52,8 +64,8 @@ private fun transactionDataProfilesUnavailable(reason: String): DemoTransactionD
 private val transactionDataProfilesClient: HttpClient
     get() = HttpClient {
         install(HttpTimeout) {
-            requestTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT_MS
-            connectTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT_MS
+            requestTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT.inWholeMilliseconds
+            connectTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT.inWholeMilliseconds
         }
         install(ContentNegotiation) {
             json(
@@ -68,4 +80,5 @@ private val transactionDataProfilesClient: HttpClient
 @Serializable
 private data class TransactionDataProfileDto(val type: String)
 
-private const val TRANSACTION_DATA_PROFILES_TIMEOUT_MS = 3_000L
+// Profiles load only for transaction-data requests; failures remain retryable.
+private val TRANSACTION_DATA_PROFILES_TIMEOUT = 30.seconds

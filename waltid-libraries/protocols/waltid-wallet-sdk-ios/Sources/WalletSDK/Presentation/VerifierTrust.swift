@@ -12,18 +12,38 @@ public struct WalletClientIDTrustConfiguration: Sendable, Equatable {
     /// Explicit pre-registered client metadata JSON, keyed by client ID.
     public var preRegisteredClientMetadataJSON: [String: String]
 
+    /// Registrar trust, separate from the verifier's access-certificate trust.
+    public var registrationTrustAnchorsPEM: [String]
+
+    /// Authenticated DID/pre-registered client IDs mapped to registered semantic identifiers.
+    public var registrationSubjects: [String: String]
+
+    /// Explicit status-list URL to trusted signer PEM certificate.
+    public var registrationStatusSignerCertificates: [String: String]
+
     /// Creates client-ID trust configuration.
     ///
     /// - Parameters:
     ///   - x509TrustAnchorsPEM: PEM-encoded X.509 trust anchors pinned
-    ///     by the hosting application. Supply the trust anchors for the verifier deployment.
+    ///     by the hosting application. Pass your organisation's CAs. walt.id Verifier2
+    ///     `verifier-service.conf` publishes a demo `x5c` for `x509_san_dns:verifier.example.com`
+    ///     that apps can copy as a starting PEM.
     ///   - preRegisteredClientMetadataJSON: Client metadata JSON for explicit pre-registered verifiers.
+    ///   - registrationTrustAnchorsPEM: Registrar CAs for presented registration certificates.
+    ///   - registrationSubjects: Explicit identity bindings for clients without an access certificate.
+    ///   - registrationStatusSignerCertificates: Explicit signer PEMs scoped to exact status-list URLs.
     public init(
         x509TrustAnchorsPEM: [String] = [],
-        preRegisteredClientMetadataJSON: [String: String] = [:]
+        preRegisteredClientMetadataJSON: [String: String] = [:],
+        registrationTrustAnchorsPEM: [String] = [],
+        registrationSubjects: [String: String] = [:],
+        registrationStatusSignerCertificates: [String: String] = [:]
     ) {
         self.x509TrustAnchorsPEM = x509TrustAnchorsPEM
         self.preRegisteredClientMetadataJSON = preRegisteredClientMetadataJSON
+        self.registrationTrustAnchorsPEM = registrationTrustAnchorsPEM
+        self.registrationSubjects = registrationSubjects
+        self.registrationStatusSignerCertificates = registrationStatusSignerCertificates
     }
 }
 

@@ -179,7 +179,9 @@ final class WalletIntegrationTests: XCTestCase {
                 issuance: .init(keyAttestation: { try await DemoKeyAttestationProviders.resolve(credentialIssuer: $0) }),
                 presentation: .init(
                     verifierTrust: WalletClientIDTrustConfiguration(
-                        x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM]
+                        x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM],
+                        registrationTrustAnchorsPEM: [EudiTestBackend.registrationTrustAnchorPEM],
+                        registrationStatusSignerCertificates: [EudiTestBackend.registrationStatusListURI: EudiTestBackend.registrationStatusSignerPEM]
                     ),
                     transactionDataProfiles: try Self.demoTransactionDataProfiles()
                 )
@@ -283,7 +285,9 @@ final class WalletIntegrationTests: XCTestCase {
                 keyAuthorization: .init(policy: .none),
                 presentation: .init(
                     verifierTrust: WalletClientIDTrustConfiguration(
-                        x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM]
+                        x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM],
+                        registrationTrustAnchorsPEM: [EudiTestBackend.registrationTrustAnchorPEM],
+                        registrationStatusSignerCertificates: [EudiTestBackend.registrationStatusListURI: EudiTestBackend.registrationStatusSignerPEM]
                     )
                 )
             )
@@ -625,11 +629,11 @@ final class WalletIntegrationTests: XCTestCase {
     }
 
     func testReceiveAndPresentEudiEhicSdJwtAgainstEudi() async throws {
-        try await receiveAndPresentEudiCredential(credentialID: Self.eudiEhicSdJwtCredentialID)
+        throw XCTSkip("EUDI issuer uses urn:eudi:ehic:1 but verifier registration permits urn:eu.europa.ec.eudi:ehic:1 - PR2651 discussion_r4963018161")
     }
 
     func testPreviewAndSubmitEudiEhicSdJwtAgainstEudi() async throws {
-        try await previewAndSubmitEudiCredential(credentialID: Self.eudiEhicSdJwtCredentialID)
+        throw XCTSkip("EUDI issuer uses urn:eudi:ehic:1 but verifier registration permits urn:eu.europa.ec.eudi:ehic:1 - PR2651 discussion_r4963018161")
     }
 
     func testReceiveAndPresentEudiPidSdJwtAgainstEudi() async throws {

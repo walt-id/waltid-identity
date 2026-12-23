@@ -1,5 +1,26 @@
 package id.waltid.openid4vp.wallet
 
+import io.ktor.http.Url
+
+import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
+
+import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
+
+import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
+
+import id.walt.dcql.models.meta.NoMeta
+
+import id.walt.dcql.models.DcqlQuery
+
+import id.walt.dcql.models.CredentialQuery
+
+import id.walt.dcql.models.CredentialFormat
+
+import id.walt.crypto.keys.jwk.JWKKey
+
+import id.walt.crypto.keys.KeyType
+
+import com.nimbusds.jose.JWEAlgorithm
 import com.nimbusds.jose.JWEObject
 import com.nimbusds.jose.crypto.ECDHDecrypter
 import com.nimbusds.jose.jwk.Curve
@@ -27,6 +48,44 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalSerializationApi::class)
 class WalletRejectDirectPostHandlingJvmTest {
+
+    @Test
+    fun registeredMetadataEncryptsRejectionsDuringPresentation() = runTest {
+        val recipient = ECKeyGenerator(Curve.P_256).keyID("registered-recipient").keyUse(KeyUse.ENCRYPTION).algorithm(JWEAlgorithm.ECDH_ES).generate()
+        val publicKey = Json.parseToJsonElement(recipient.toPublicJWK().toJSONString()).jsonObject
+        val metadata = ClientMetadata(
+            jwks = ClientMetadata.Jwks(listOf(publicKey)), encryptedResponseEncValuesSupported = listOf("A256GCM"),
+        )
+        withRecordingServer { uri, body ->
+            for (queries in listOf(emptyList(), listOf(CredentialQuery(
+                id = "credential", format = CredentialFormat.JWT_VC_JSON, meta = NoMeta,
+            )))) {
+                body.set(null)
+                val request = AuthorizationRequest(
+                    clientId = "registered-verifier", nonce = "nonce", responseUri = uri,
+                    responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
+                    dcqlQuery = DcqlQuery(credentials = queries),
+                )
+                assertNull(request.clientMetadata)
+                val result = WalletPresentFunctionality2.walletPresentHandling(
+                    holderKey = JWKKey.generate(KeyType.Ed25519), holderDid = "did:example:holder",
+                    presentationRequestUrl = Url("openid4vp://authorize"),
+                    resolvedAuthorizationRequest = ResolvedAuthorizationRequest.Plain(
+                        request, AuthenticatedClientFacts.registered(metadata, request),
+                    ),
+                    selectCredentialsForQuery = { emptyMap() }, holderPoliciesToRun = null, runPolicies = null,
+                    transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
+                ).getOrThrow()
+                assertEquals(true, result.transmissionSuccess)
+                val form = parseQueryString(assertNotNull(body.get()))
+                assertEquals(setOf("response"), form.names())
+                val encrypted = JWEObject.parse(assertNotNull(form["response"]))
+                encrypted.decrypt(ECDHDecrypter(recipient))
+                val error = Json.parseToJsonElement(encrypted.payload.toString()).jsonObject
+                assertNotNull(error["error"])
+            }
+        }
+    }
 
     @Test
     fun directPost_sendsErrorResponseToResponseUri() = runTest {
@@ -61,7 +120,7 @@ class WalletRejectDirectPostHandlingJvmTest {
     @Test
     fun directPostJwt_protectsTheEntireErrorForTheVerifier() = runTest {
         val recipient = ECKeyGenerator(Curve.P_256).keyID("recipient").keyUse(KeyUse.ENCRYPTION)
-            .algorithm(com.nimbusds.jose.JWEAlgorithm.ECDH_ES).generate()
+            .algorithm(JWEAlgorithm.ECDH_ES).generate()
         val publicKey = Json.parseToJsonElement(recipient.toPublicJWK().toJSONString()).jsonObject
         withRecordingServer { uri, body ->
             val request = AuthorizationRequest(
