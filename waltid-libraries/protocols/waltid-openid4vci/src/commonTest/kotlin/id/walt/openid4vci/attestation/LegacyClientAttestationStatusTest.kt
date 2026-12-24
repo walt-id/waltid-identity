@@ -34,12 +34,14 @@ class LegacyClientAttestationStatusTest {
     @Test fun suppliedStatusRetainsAnAvailableTrustedPublicSigner() = runTest {
         val privateKey = JWKKey.generate(KeyType.Ed25519)
         val trusted = privateKey.getPublicKey()
-        val payload = statusPayload()
-        val jwt = privateKey.signJws(payload.toString().encodeToByteArray())
-        val decoded = CompactJws.decodeUnverified(jwt)
-        val result = KeyBasedClientAttestationVerifier { _, _ -> listOf(trusted) }
-            .verifyAttestationJwt(jwt, decoded.protectedHeader, payload)
-        assertEquals(trusted.exportJWKObject(), assertIs<ClientAttestationVerificationResult.VerifiedWithSigner>(result).publicJwk)
+        // EUDI TS3 carries the WIA reference only inside client_status.
+        for (payload in listOf(statusPayload(), buildJsonObject { put("client_status", statusPayload()) })) {
+            val jwt = privateKey.signJws(payload.toString().encodeToByteArray())
+            val decoded = CompactJws.decodeUnverified(jwt)
+            val result = KeyBasedClientAttestationVerifier { _, _ -> listOf(trusted) }
+                .verifyAttestationJwt(jwt, decoded.protectedHeader, payload)
+            assertEquals(trusted.exportJWKObject(), assertIs<ClientAttestationVerificationResult.VerifiedWithSigner>(result).publicJwk)
+        }
     }
 
     private fun statusPayload() = buildJsonObject {

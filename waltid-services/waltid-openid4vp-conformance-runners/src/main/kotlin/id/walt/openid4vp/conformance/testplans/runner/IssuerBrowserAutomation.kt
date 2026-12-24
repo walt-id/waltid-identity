@@ -64,6 +64,7 @@ internal class IssuerConformanceBrowserAutomation(
     fun complete(interaction: BrowserInteraction, action: IssuerLoginAction = IssuerLoginAction.APPROVE, errorPageIssuer: URI? = null): ByteArray? {
         val browser = ConformanceBrowser.open()
         val navigationEvents = ArrayDeque<String>()
+        var navigationFailure: String? = null
         fun recordNavigation(event: String) {
             if (navigationEvents.size == 12) navigationEvents.removeFirst()
             navigationEvents.addLast(event)
@@ -78,9 +79,11 @@ internal class IssuerConformanceBrowserAutomation(
             }
             page.onRequestFailed { request ->
                 if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
-                    val code = Regex("(?:net::)?ERR_[A-Z0-9_]+").find(request.failure().orEmpty())?.value
+                    val code = Regex("(?:net::)?ERR_[A-Z0-9_]+|NS_ERROR_[A-Z0-9_]+").find(request.failure().orEmpty())?.value
                         ?: "transport failure (no browser error code)"
-                    recordNavigation("FAILED ${request.method()} ${browserDiagnosticUrl(request.url())}: $code")
+                    val failure = "FAILED ${request.method()} ${browserDiagnosticUrl(request.url())}: $code"
+                    recordNavigation(failure)
+                    navigationFailure = failure
                 }
             }
             var issuerErrorUrl: String? = null
@@ -107,6 +110,8 @@ internal class IssuerConformanceBrowserAutomation(
             var nextProgressLogAt = 0L
 
             while (System.currentTimeMillis() < timeoutAt) {
+                // Firefox can retain the requested URL instead of displaying about:neterror.
+                navigationFailure?.let { error("Browser navigation failed: $it") }
                 val now = System.currentTimeMillis()
                 val remainingMillis = (timeoutAt - now).coerceAtLeast(1).toDouble()
                 page.setDefaultTimeout(remainingMillis)

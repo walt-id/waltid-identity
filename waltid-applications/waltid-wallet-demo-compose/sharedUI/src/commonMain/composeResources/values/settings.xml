@@ -18,7 +18,7 @@
     <string name="settings_lock">Lock wallet</string>
     <string name="settings_reset">Reset wallet</string>
     <string name="settings_reset_question">Reset wallet?</string>
-    <string name="settings_reset_description">This removes the wallet’s local keys, credentials, and wallet PIN. Saved key backups remain. Restoring a key does not restore credentials.</string>
+    <string name="settings_reset_description">Resetting deletes local keys, credentials, transaction history, pending issuer requests and your wallet PIN. Key backups and exported files remain. To restore eligible credentials and history from a file, choose Import wallet data during setup.</string>
     <string name="settings_cancel">Cancel</string>
     <string name="settings_back">Back</string>
     <string name="settings_key_protection">Key protection</string>
@@ -67,6 +67,7 @@
     <string name="setup_intro">Create your signing key with these settings, or tap a row to customize.</string>
     <string name="setup_review_description">Review your signing key settings.</string>
     <string name="setup_recovery">Recovery</string>
+    <string name="setup_key_recovery">Signing key recovery</string>
     <string name="setup_storage">Key storage</string>
     <string name="setup_approval">Signing approval</string>
     <string name="setup_recovery_description">Create a new signing key or restore an existing one. New keys can be created with or without a backup.</string>

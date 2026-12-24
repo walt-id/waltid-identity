@@ -15,6 +15,10 @@ enum class TrustPurpose {
     @SerialName("wallet_presentation_auth_request")
     WALLET_PRESENTATION_AUTH_REQUEST,
 
+    /** Wallet: is this registration certificate issued by a trusted registrar? */
+    @SerialName("wallet_relying_party_registration")
+    WALLET_RELYING_PARTY_REGISTRATION,
+
     /** Wallet: is the issuer certificate of an offered or received credential trusted? */
     @SerialName("wallet_issuance_issuer_cert")
     WALLET_ISSUANCE_ISSUER_CERT,

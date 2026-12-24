@@ -10,6 +10,9 @@ struct SigningKeySetupContent: View {
     let onSelect: (String) -> Void
     let onEdit: (SigningKeySetting) -> Void
     var providerRow: WalletProviderRow? = nil
+    var importRow: WalletImportRow? = nil
+
+    private var keyOnly: Bool { providerRow == nil && importRow == nil }
 
     private var selections: [WalletIdentityScreenModel.Selection] {
         step.options(options, selected: selected).compactMap(step.choice).reduce(into: []) { values, next in
@@ -51,12 +54,17 @@ struct SigningKeySetupContent: View {
                     storage: selected.storage.title, approval: requestedApproval?.title ?? selected.approval.title,
                     onEdit: onEdit)
                 providerRow
-            } header: { if providerRow == nil { Text("Signing key") } } footer: {
-                Text(selected.recovery.detail)
+                importRow
+            } header: { if keyOnly { Text("Signing key") } } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(selected.recovery.detail)
+                    if importRow != nil {
+                        Text("Wallet files do not include your signing key. If you have a key backup, choose it before creating a new key.")
+                    }
+                }
             }
         }
     }
-
 
     private var selectedChoiceID: String? {
         step == .approval ? (requestedApproval?.id ?? selected.approval.id) : step.choice(selected)?.id
@@ -67,7 +75,7 @@ struct SigningKeySetupContent: View {
         case .recovery: "Create a new signing key or restore an existing one. New keys can be created with or without a backup."
         case .storage: "Choose how to store and protect your signing key. Only options compatible with your recovery choice are shown."
         case .approval: "Choose how to approve signing. This is separate from unlocking the app."
-        case .summary: providerRow == nil ? "Create your signing key with these settings, or tap a row to customize."
+        case .summary: keyOnly ? "Create your signing key with these settings, or tap a row to customize."
             : "Review your wallet settings. Tap a row to change it."
         }
     }
@@ -131,5 +139,15 @@ struct SetupChoiceButton<Label: View>: View {
         .buttonStyle(.plain)
         .accessibilityValue(selected ? "Selected" : "Not selected")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+struct WalletImportRow: View {
+    var summary: String? = nil
+    let onImport: () -> Void
+
+    var body: some View {
+        WalletSetupRow(String(localized: "Import wallet data"), summary ?? String(localized: "Choose an encrypted file"), onEdit: onImport)
+            .accessibilityIdentifier("wallet.onboardingImport")
     }
 }

@@ -6,6 +6,7 @@ data:
   web.conf: |
     webHost = "0.0.0.0"
     webPort = 3000
+    corsAllowedOrigins = ["https://wallet2.demo.walt.id"]
   _features.conf: |
     enabledFeatures = [
         auth

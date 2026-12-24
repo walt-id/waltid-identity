@@ -6,6 +6,7 @@ data:
   web.conf: |
     webHost = "0.0.0.0"
     webPort = 3000
+    corsAllowedOrigins = ["*", "https://portal2.test.waltid.cloud"]
 ---
 kind: Deployment
 apiVersion: apps/v1

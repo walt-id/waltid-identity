@@ -1,14 +1,10 @@
 package id.walt.openid4vci.metadata.issuer
 
-import com.nimbusds.jose.JWSAlgorithm
-import com.nimbusds.jose.crypto.factories.DefaultJWSVerifierFactory
-import com.nimbusds.jose.crypto.impl.ECDSA
-import com.nimbusds.jose.util.Base64URL
-import com.nimbusds.jose.util.X509CertChainUtils
-import com.nimbusds.jwt.SignedJWT
 import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.metadata.issuer.signing.CertificateMetadataSigner
 import id.walt.openid4vci.metadata.issuer.signing.MetadataJwtSigner
+import id.walt.registration.RegistrationCertificate
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import javax.naming.ldap.LdapName
 import javax.security.auth.x500.X500Principal
@@ -27,28 +23,14 @@ class IssuerRegistration private constructor(private val claims: JsonObject, cer
     companion object {
         fun parse(certificate: String): IssuerRegistration {
             val claims = verifiedClaims(certificate)
-            require(!claims.string("sub").isNullOrBlank()) { "issuerRegistrationCertificate requires a registered sub" }
-            val entitlements = claims["entitlements"] as? JsonArray
-            require(!entitlements.isNullOrEmpty() && entitlements.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }) {
-                "issuerRegistrationCertificate requires a non-empty list of entitlements"
-            }
             return IssuerRegistration(claims, certificate)
         }
 
         private fun verifiedClaims(certificate: String): JsonObject = try {
-            val jwt = SignedJWT.parse(certificate)
-            val header = jwt.header
-            require(header.type?.type == "rc-wrp+jwt" && header.isBase64URLEncodePayload)
-            require(header.algorithm in JWSAlgorithm.Family.SIGNATURE)
-            require(jwt.parsedParts.all { it.toString().isNotEmpty() && Base64URL.encode(it.decode()) == it })
-            require(jwt.serialize() == certificate)
-            if (header.algorithm in JWSAlgorithm.Family.EC) {
-                require(jwt.signature.decode().size == ECDSA.getSignatureByteArrayLength(header.algorithm))
-            }
-            val registrar = X509CertChainUtils.parse(requireNotNull(header.x509CertChain)).first()
-            val verifier = DefaultJWSVerifierFactory().createJWSVerifier(header, registrar.publicKey)
-            require(jwt.verify(verifier))
-            Json.parseToJsonElement(jwt.payload.toBytes().decodeToString(throwOnInvalidSequence = true)).jsonObject
+            val registration = RegistrationCertificate.parse(certificate)
+            // Preserve the synchronous JVM configuration API; shared cryptography also serves mobile callers.
+            runBlocking { registration.verifySignature() }
+            registration.claims
         } catch (_: Exception) {
             // Parser and JOSE exceptions can contain the supplied certificate.
             throw IllegalArgumentException("issuerRegistrationCertificate requires a compact rc-wrp+jwt signed by its x5c leaf")
