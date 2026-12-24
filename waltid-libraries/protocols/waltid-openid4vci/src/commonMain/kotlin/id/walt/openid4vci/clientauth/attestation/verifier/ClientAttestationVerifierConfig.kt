@@ -19,7 +19,16 @@ import kotlinx.serialization.json.buildJsonObject
 data class ClientAttestationVerifierConfig(
     val verificationMethod: ClientAttestationVerificationMethod,
     val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
-)
+) {
+    init {
+        require(!statusPolicy.acceptProviderRevocationSigner ||
+            verificationMethod is ClientAttestationVerificationMethod.X509TrustRegistry &&
+            verificationMethod.expectedEntityTypes == setOf(TrustedEntityType.WALLET_PROVIDER)
+        ) {
+            "acceptProviderRevocationSigner requires WALLET_PROVIDER x509-trust-registry client attestation verification"
+        }
+    }
+}
 
 @Serializable
 sealed class ClientAttestationVerificationMethod {
@@ -107,6 +116,7 @@ suspend fun ClientAttestationVerifierConfig.toClientAttestationConfig(
                 evaluator = trustEvaluator,
                 expectedEntityTypes = source.expectedEntityTypes,
                 requireAuthenticatedSource = source.requireAuthenticatedSource,
+                requireWalletService = statusPolicy.acceptProviderRevocationSigner,
             )
 
         is ClientAttestationVerificationMethod.KeyReference ->
@@ -122,5 +132,6 @@ suspend fun ClientAttestationVerifierConfig.toClientAttestationConfig(
         proofReplayRepository = proofReplayRepository,
         statusPolicy = statusPolicy,
         statusResolver = statusResolver,
+        statusTrustEvaluator = trustEvaluator,
     )
 }
