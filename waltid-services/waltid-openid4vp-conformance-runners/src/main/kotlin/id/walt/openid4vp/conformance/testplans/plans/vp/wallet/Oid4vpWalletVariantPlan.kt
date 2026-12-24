@@ -1,10 +1,12 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.wallet
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.config.ConformanceSuiteAlias
 import id.walt.openid4vp.conformance.testplans.keys.TestKeyMaterial
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * A point of the OpenID4VP 1.0 wallet conformance matrix.
@@ -21,6 +23,8 @@ class Oid4vpWalletVariantPlan(
     override val walletApiUrl: String,
     conformanceHost: String,
     conformancePort: Int,
+    credentialTrustAnchorPem: String = TestKeyMaterial.CREDENTIAL_ISSUER_CA_PEM,
+    secondaryVerifierJwks: JsonObject? = null,
 ) : WalletTestPlan {
 
     val name: String = walletVariant.id
@@ -90,8 +94,8 @@ class Oid4vpWalletVariantPlan(
                 "authorization_endpoint": "$walletApiUrl"
             },
             "credential": {
-                "trust_anchor_pem": ${TestKeyMaterial.CREDENTIAL_ISSUER_CA_PEM_JSON},
-                "status_list_trust_anchor_pem": ${TestKeyMaterial.CREDENTIAL_ISSUER_CA_PEM_JSON}
+                "trust_anchor_pem": ${JsonPrimitive(credentialTrustAnchorPem)},
+                "status_list_trust_anchor_pem": ${JsonPrimitive(credentialTrustAnchorPem)}
             },
             "client": {
                 $clientIdConfigEntry
@@ -100,22 +104,53 @@ class Oid4vpWalletVariantPlan(
                 "authorization_encrypted_response_alg": "ECDH-ES",
                 "authorization_encrypted_response_enc": "A256GCM"
             },
+            ${secondaryVerifierJwks?.let { "\"client2\": {\"jwks\": $it}," }.orEmpty()}
             "publish": "everything"
         }
         """.trimIndent()
     )
 
     companion object {
+        /** Two certification combinations; the suite expands all DC API request groups inside each. */
+        fun dcApiHaip(
+            walletApiUrl: String,
+            conformanceHost: String,
+            conformancePort: Int,
+            credentialTrustAnchorPem: String,
+            secondaryVerifierJwks: JsonObject,
+        ): List<Oid4vpWalletVariantPlan> = listOf("sd_jwt_vc", "iso_mdl").map { format ->
+            Oid4vpWalletVariantPlan(
+                WalletVariant(format, "x509_hash", "request_uri_signed", "dc_api.jwt", "haip"),
+                walletApiUrl, conformanceHost, conformancePort, credentialTrustAnchorPem, secondaryVerifierJwks,
+            )
+        }
+
         /** SAN DNS entry of the leaf in [TestKeyMaterial.SUITE_VERIFIER_SIGNING_KEY]'s `x5c`. */
         private const val VERIFIER_SAN_DNS = "verifier.example.com"
 
-        /** Every matrix point the wallet can be driven through; both formats are provisioned. */
+        /** HTTP matrix points; [dcApiHaip] selects the separate SDK DC API combinations. */
         fun supportedByWallet2(
             walletApiUrl: String,
             conformanceHost: String = ConformanceConfig.CONFORMANCE_HOST,
             conformancePort: Int = ConformanceConfig.CONFORMANCE_PORT,
+            credentialTrustAnchorPem: String = TestKeyMaterial.CREDENTIAL_ISSUER_CA_PEM,
         ): List<Oid4vpWalletVariantPlan> = WalletVariantMatrix.all().map { variant ->
-            Oid4vpWalletVariantPlan(variant, walletApiUrl, conformanceHost, conformancePort)
+            Oid4vpWalletVariantPlan(variant, walletApiUrl, conformanceHost, conformancePort, credentialTrustAnchorPem)
         }
+    }
+}
+
+/** Select the plans the task will actually execute, including its debugging selector. */
+internal fun selectVpWalletPlans(
+    plans: List<Oid4vpWalletVariantPlan>,
+    mode: ConformanceExecutionMode,
+    selectors: List<String>,
+): List<Oid4vpWalletVariantPlan> {
+    require(mode != ConformanceExecutionMode.FULL_PLAN || selectors.isEmpty()) {
+        "Full-plan mode forbids conformance.wallet.variants; both HAIP HTTP profiles are required"
+    }
+    return plans.filter { plan ->
+        (mode == ConformanceExecutionMode.CI || plan.isHAIP) &&
+            (selectors.isEmpty() || selectors.any { it in plan.name })
     }
 }

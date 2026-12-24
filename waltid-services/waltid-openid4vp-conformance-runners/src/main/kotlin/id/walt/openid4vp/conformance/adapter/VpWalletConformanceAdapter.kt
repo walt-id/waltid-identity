@@ -28,20 +28,24 @@ class VpWalletConformanceAdapter(
     private val walletApiUrl: String,
     private val adapterPort: Int,
     private val walletId: String,
+    issuerCrl: ByteArray? = null,
 ) {
+    private val issuerCrl = issuerCrl?.copyOf()
     private var server: EmbeddedServer<*, *>? = null
 
-    val authorizationEndpoint: String get() = "http://127.0.0.1:$adapterPort$AUTHORIZE_PATH"
+    val authorizationEndpoint: String get() = loopbackEndpoint(adapterPort)
 
     fun start(httpClient: HttpClient) {
-        println("[Adapter] Starting on port $adapterPort -> wallet $walletApiUrl (wallet $walletId)")
+        println("[Adapter] Starting on port $adapterPort")
         server = embeddedServer(CIO, port = adapterPort) {
             routing {
+                issuerCrl?.let { crl ->
+                    get(ISSUER_CRL_PATH) { call.respondBytes(crl, ContentType.parse("application/pkix-crl")) }
+                }
                 get(AUTHORIZE_PATH) { present(call, httpClient) }
                 post(AUTHORIZE_PATH) { present(call, httpClient) }
             }
         }.start(wait = false)
-        println("[Adapter] Authorization endpoint: $authorizationEndpoint")
     }
 
     fun stop() {
@@ -62,34 +66,35 @@ class VpWalletConformanceAdapter(
             return
         }
 
-        val requestUrl = "$OPENID4VP_SCHEME?$query"
-        println("[Adapter] Presenting request: ${requestUrl.take(160)}")
+        val requestUrl = presentationUrl(query)
+        println("[Adapter] Presenting request")
 
         val response = httpClient.post("$walletApiUrl/wallet/$walletId/credentials/present") {
+            if (Url(walletApiUrl).host == "127.0.0.1") {
+                call.request.headers[INVOCATION_HEADER]?.let { header(INVOCATION_HEADER, it) }
+            }
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject { put("requestUrl", requestUrl) })
         }
 
         if (!response.status.isSuccess()) {
             val error = response.bodyAsText()
-            println("[Adapter] Wallet refused the request: ${response.status} $error")
-            // A wallet that rejects a malformed request is the expected outcome of the suite's
-            // negative modules, so surface it rather than turning it into an adapter failure.
-            call.respondText(error, ContentType.Application.Json, HttpStatusCode.BadRequest)
+            println("[Adapter] Wallet API returned: HTTP ${response.status.value}")
+            // Relay the HTTP failure. Only the in-process observer can attest to a rejection.
+            call.respondText(error, ContentType.Application.Json, response.status)
             return
         }
 
         val result = response.body<JsonObject>()
-        println("[Adapter] Wallet presented: transmission_success=${result["transmission_success"]}")
+        println("[Adapter] Wallet responded: HTTP ${response.status.value}")
         // Serialised by hand: this server installs no ContentNegotiation, so responding with an
         // object would fail negotiation with 406 and the caller would lose the wallet's result.
         call.respondText(result.toString(), ContentType.Application.Json, HttpStatusCode.OK)
     }
 
     companion object {
+        const val ISSUER_CRL_PATH = "/conformance/issuer.crl"
+        internal fun loopbackEndpoint(port: Int) = "http://127.0.0.1:$port$AUTHORIZE_PATH"
         private const val AUTHORIZE_PATH = "/openid4vp/authorize"
-
-        /** Canonical form a wallet receives an authorization request in. */
-        private const val OPENID4VP_SCHEME = "openid4vp://authorize"
     }
 }

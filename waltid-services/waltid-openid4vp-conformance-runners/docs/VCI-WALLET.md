@@ -5,6 +5,16 @@ REST API. `VciWalletConformanceTests` starts a fresh in-process Wallet2 on
 `127.0.0.1:7016` and an adapter on port `7007`. Do not start a separate Wallet2
 for these tests. Authorization-code redirects are followed automatically.
 
+Issuer-initiated tests wait for one browser link carrying exactly one
+`credential_offer` (by value) or `credential_offer_uri` (by reference), as
+selected by the plan. This also applies to FAPI client tests that can stop
+during discovery. Wallet-initiated tests start from the exposed issuer with
+no offer. The suite's `by_value` default has no effect in that flow.
+
+The loopback SDK session driver accepts either `offer_url` for issuer
+initiation or `credential_issuer` for wallet initiation. Sending both or
+neither fails before the SDK starts.
+
 ## Profiles and batch acceptance
 
 | Test | Format | Grant | Client authentication |
@@ -57,8 +67,11 @@ otherwise DPoP or TLS checks can fail on fixture configuration.
 
 The suite must also reach the adapter. For a local Docker suite on macOS,
 `CONFORMANCE_ADAPTER_HOST=host.docker.internal` normally provides that route.
-For a remote suite, provide a reachable HTTPS adapter URL. Keep ports 7016 and
-7007 free; batch acceptance refuses to reuse an existing adapter with unknown keys.
+For a remote suite, forward only the adapter on port 7007 over HTTPS. This serves
+credential offers, OAuth callbacks and the health check. The SDK session driver
+and test attester use a separate listener at `127.0.0.1:7008`. Keep that listener
+and Wallet2 on `127.0.0.1:7016` private. Keep all three ports free for the run.
+Batch acceptance refuses to reuse an existing adapter with unknown keys.
 
 Run from the coordinated unified-build root:
 

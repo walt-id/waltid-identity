@@ -1,7 +1,10 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariant
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.VerifierVariantMatrix
+import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
+import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,6 +17,59 @@ import kotlin.test.assertTrue
  * "No test modules ... applicable", so these rules are worth asserting rather than rediscovering.
  */
 class VerifierVariantMatrixTest {
+
+    @Test
+    fun `full plan status policy retains signature checking`() {
+        for (variant in VerifierVariantMatrix.all()) {
+            val policies = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
+                executionMode = ConformanceExecutionMode.FULL_PLAN).config.verificationSessionSetup.core.policies
+            val expected = if (variant.isHaip && variant.isMdoc) {
+                listOf("signature", "x509-trust", "credential-status")
+            } else listOf("signature", "credential-status")
+            assertEquals(expected, policies.vc_policies!!.policies.map { it.id }, variant.id)
+            assertEquals(null, policies.vp_policies, "Full plans must inherit the service presentation policies")
+        }
+    }
+
+    @Test
+    fun `revoked and identifier-listed credentials require rejection`() {
+        VerifierVariantMatrix.haip().forEach { variant ->
+            val plan = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
+                executionMode = ConformanceExecutionMode.FULL_PLAN)
+            assertEquals(ExpectedVerifierOutcome.REJECT,
+                plan.config.moduleOutcomes["oid4vp-1final-verifier-present-revoked-credential"])
+            assertEquals(ExpectedVerifierOutcome.ACCEPT,
+                plan.config.moduleOutcomes["oid4vp-1final-verifier-present-credential-without-status"])
+            assertEquals(if (variant.isMdoc) ExpectedVerifierOutcome.REJECT else null,
+                plan.config.moduleOutcomes["oid4vp-1final-verifier-present-credential-on-identifier-list"])
+        }
+    }
+
+    @Test
+    fun `unrequested credential type must be rejected for SD-JWT variants`() {
+        VerifierVariantMatrix.all().forEach { variant ->
+            val plan = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
+                executionMode = ConformanceExecutionMode.FULL_PLAN)
+            assertEquals(
+                if (variant.isMdoc) null else ExpectedVerifierOutcome.REJECT,
+                plan.config.moduleOutcomes["oid4vp-1final-verifier-wrong-vct"],
+                variant.id,
+            )
+        }
+    }
+
+    @Test
+    fun `CI does not inherit full plan status and credential type expectations`() {
+        VerifierVariantMatrix.haip().forEach { variant ->
+            val plan = Oid4vpVerifierVariantPlan(variant, "https://verifier.example", "suite.example", 8443,
+                executionMode = ConformanceExecutionMode.CI)
+            for (module in listOf("present-revoked-credential", "present-credential-without-status",
+                "present-credential-on-identifier-list", "wrong-vct")) {
+                assertEquals(null, plan.config.moduleOutcomes["oid4vp-1final-verifier-$module"])
+            }
+            assertEquals(null, plan.config.verificationSessionSetup.core.policies.vc_policies)
+        }
+    }
 
     @Test
     fun `matrix covers every applicable combination`() {

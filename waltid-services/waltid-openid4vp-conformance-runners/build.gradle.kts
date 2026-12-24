@@ -1,4 +1,5 @@
 import io.ktor.plugin.features.*
+import java.nio.file.Files
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 
@@ -80,6 +81,8 @@ dependencies {
     implementation(identityLibs.kotlintest)
     testImplementation(identityLibs.kotlinx.coroutines.test)
     testImplementation(identityLibs.ktor.client.mock)
+    testImplementation(identityLibs.bouncycastle.pkix)
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     implementation(project(":waltid-libraries:protocols:waltid-openid4vp-wallet"))
     implementation(project(":waltid-libraries:credentials:waltid-holder-policies"))
 
@@ -105,6 +108,11 @@ dependencies {
     api(project(":waltid-libraries:protocols:waltid-openid4vci"))
     api(project(":waltid-libraries:protocols:waltid-openid4vp-verifier-openapi"))
     implementation(project(":waltid-libraries:web:waltid-ktor-notifications"))
+}
+
+// Reuse the verifier's ephemeral mDL issuer and loopback status-list fixtures.
+sourceSets.test {
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
 }
 
 application {
@@ -311,6 +319,16 @@ registerWalletProfileTestTask(
     descriptionText = "Run the HAIP full-target VCI wallet conformance profile."
 )
 
+registerWalletProfileTestTask(
+    taskName = "vciWalletSdJwtHaipFapiHappyPath",
+    testFilter = "id.walt.openid4vp.conformance.VciWalletConformanceTests.vciWalletSdJwtHaipFapiHappyPath",
+    descriptionText = "Run the live HAIP SDK FAPI happy path before the complete wallet plan."
+)
+
+tasks.named<Test>("vciWalletSdJwtHaipFapiHappyPath") {
+    environment("CONFORMANCE_FAPI_DRIVER_CHECK", "true")
+}
+
 // ITB profile checks are intentionally separate from the ordinary regression suite:
 // unresolved external product dependencies must remain failing assertions, not expected failures.
 val itbTestSourceSet = sourceSets.create("itbTest") {
@@ -365,3 +383,82 @@ extra["demoKeyAttestationFixture"] = fixture
 apply(from = fixture.file("sources.gradle.kts"))
 val demoKeyAttestationSources = extra["demoKeyAttestationSources"]
 kotlin.sourceSets.named("main") { kotlin.srcDirs(demoKeyAttestationSources) }
+
+// Share only this invocation's directory and source revisions with the finalizer. A build
+// service is fresh even when Gradle reuses the configuration cache.
+abstract class FullPlanRun : BuildService<BuildServiceParameters.None> {
+    var manifestArgs: List<String> = emptyList()
+}
+
+fun registerHaipFullPlanTask(taskName: String, testFilter: String, role: String) {
+    val isolated = role in setOf("verifier", "VP wallet", "VCI wallet")
+    val run = gradle.sharedServices.registerIfAbsent("fullPlanRun-$taskName", FullPlanRun::class) {}
+    val manifest = if (isolated) tasks.register<JavaExec>("${taskName}Manifest") {
+        usesService(run)
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass.set("id.walt.openid4vp.conformance.report.FullPlanRunManifestKt")
+        onlyIf { run.get().manifestArgs.isNotEmpty() }
+        doFirst { args(run.get().manifestArgs) }
+    } else null
+
+    tasks.register<Test>(taskName) {
+        group = "verification"
+        description = "Run the complete OSS HAIP $role plans against the pinned local suite."
+        testClassesDirs = tasks.test.get().testClassesDirs
+        classpath = tasks.test.get().classpath
+        useJUnitPlatform()
+        filter { includeTestsMatching(testFilter) }
+        environment("CONFORMANCE_EXECUTION_MODE", "full-plan")
+        environment("CONFORMANCE_REQUIRED", "true")
+        val roleDirectory = when (role) {
+            "verifier" -> "vp-verifier"
+            "VP wallet" -> "vp-wallet"
+            "VCI wallet" -> "vci-wallet"
+            else -> error("Unknown full-plan role: $role")
+        }
+        if (manifest != null) {
+            val reportBase = layout.buildDirectory.dir("reports/openid-conformance-full-plan")
+            val sources = listOf(projectDir, rootDir).map { checkout ->
+                val revision = providers.exec {
+                    workingDir(checkout)
+                    commandLine("git", "rev-parse", "HEAD")
+                }.standardOutput.asText
+                val changes = providers.exec {
+                    workingDir(checkout)
+                    commandLine("git", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=normal")
+                }.standardOutput.asText
+                revision.zip(changes) { sha, status ->
+                    val lines = status.lines().filter { it.isNotBlank() }
+                    val tracked = lines.any { !it.startsWith("?? ") }
+                    val untracked = lines.any { it.startsWith("?? ") }
+                    listOf(sha.trim(), tracked.toString(), untracked.toString())
+                }
+            }
+            usesService(run)
+            finalizedBy(manifest)
+            outputs.doNotCacheIf("Live HAIP evidence belongs to a single invocation") { true }
+            doFirst {
+                val base = Files.createDirectories(reportBase.get().asFile.toPath())
+                val directory = Files.createTempDirectory(base, "run-$roleDirectory-")
+                run.get().manifestArgs = listOf(directory.toString(), taskName, roleDirectory) + sources.flatMap { it.get() }
+                systemProperty("conformance.fullPlan.reportRoot", directory.toString())
+                logger.lifecycle("HAIP evidence: $directory")
+            }
+        }
+        onlyIf("full-plan runs require live conformance") {
+            check(!skipLiveConformance) { "Full-plan tasks cannot use skipLiveConformance=true" }
+            true
+        }
+        reports.junitXml.includeSystemOutLog.set(false)
+        reports.junitXml.includeSystemErrLog.set(false)
+        outputs.upToDateWhen { false }
+    }
+}
+
+registerHaipFullPlanTask("haipFullPlanVerifierTest", "id.walt.openid4vp.conformance.ConformanceTests", "verifier")
+registerHaipFullPlanTask("haipFullPlanVpWalletTest", "id.walt.openid4vp.conformance.VpWalletConformanceTests", "VP wallet")
+registerHaipFullPlanTask(
+    "haipFullPlanVciWalletTest",
+    "id.walt.openid4vp.conformance.VciWalletConformanceTests.*AuthorizationCodeHaipFullTarget",
+    "VCI wallet",
+)

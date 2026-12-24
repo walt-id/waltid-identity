@@ -1,12 +1,27 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.fixtures.IssuerTestPki
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.selectVpWalletPlans
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.did.dids.DidService
 import id.walt.openid4vp.conformance.adapter.VpWalletConformanceAdapter
+import id.walt.openid4vp.conformance.adapter.VpWalletHttpObserver
+import id.walt.openid4vp.conformance.adapter.DcApiWalletConformanceDriver
+import id.walt.openid4vp.conformance.adapter.HolderPrompt
+import id.walt.openid4vp.conformance.adapter.WalletHolderInteraction
+import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
+import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
+import id.walt.openid4vp.conformance.testplans.conformanceHttpClient
+import id.walt.openid4vp.conformance.testplans.conformanceStep
+import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.keys.TestKeyMaterial
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
@@ -30,7 +45,9 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.application.install
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.AfterAll
@@ -51,6 +68,11 @@ import kotlin.time.Duration.Companion.minutes
  * whole trust chain and the suite's `dcql_query` is guaranteed to match something in the store.
  */
 class VpWalletConformanceTests {
+    private val mdocTestPki by lazy {
+        IssuerTestPki(ConformanceConfig.WALLET_ADAPTER_URL.substringBefore("/openid4vp/authorize") +
+            VpWalletConformanceAdapter.ISSUER_CRL_PATH)
+    }
+
 
     companion object {
         private const val WALLET_HOST = "127.0.0.1"
@@ -62,16 +84,23 @@ class VpWalletConformanceTests {
         val conformanceServerVersionResult = runBlocking {
             runCatching {
                 ConformanceInterface(conformanceHost, conformancePort).getServerVersion()
-            }.onFailure { println("Conformance suite not available at $conformanceHost:$conformancePort: $it") }
+            }.onFailure { println("Conformance suite unavailable: ${it::class.simpleName}") }
         }
 
         @JvmStatic
         val isConformanceAvailable = conformanceServerVersionResult.isSuccess
 
         @JvmStatic
+        fun isDcApiCheckEnabled(): Boolean = isConformanceAvailable &&
+            ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
+
+        @JvmStatic
         @AfterAll
-        fun writeSkippedSummaryIfSuiteUnavailable() {
-            if (isConformanceAvailable) return
+        fun checkRoleEvidence() {
+            if (isConformanceAvailable) {
+                FullPlanEvidence.requireCompleteRole(ConformanceReportWriter.Role.VP_WALLET)
+                return
+            }
             ConformanceReportWriter.writeUnavailableIfEmpty(
                 role = ConformanceReportWriter.Role.VP_WALLET,
                 reason = "Conformance suite not available at $conformanceHost:$conformancePort",
@@ -92,8 +121,6 @@ class VpWalletConformanceTests {
                 ?.filter { it.isNotEmpty() }
                 .orEmpty()
 
-        private fun isSelected(plan: Oid4vpWalletVariantPlan): Boolean =
-            selectedVariants.isEmpty() || selectedVariants.any { it in plan.name }
 
         fun createHttpClient(): HttpClient = HttpClient(Java) {
             install(ContentNegotiation) {
@@ -103,14 +130,23 @@ class VpWalletConformanceTests {
                 requestTimeoutMillis = ConformanceConfig.HTTP_REQUEST_TIMEOUT_MS
                 connectTimeoutMillis = ConformanceConfig.HTTP_CONNECT_TIMEOUT_MS
             }
+            followRedirects = false
             expectSuccess = false
         }
     }
 
     @Test
     @EnabledIf("isConformanceAvailable")
-    fun runWallet2ConformanceTests() {
-        E2ETest(WALLET_HOST, WALLET_PORT, failEarly = true).testBlock(
+    fun runWallet2ConformanceTests() = runWalletPlans(dcApi = false)
+
+    /** Protocol/SDK coverage only: the browser and OS transport are simulated. */
+    @Test
+    @EnabledIf("isDcApiCheckEnabled")
+    fun runDcApiConformanceTests() = runWalletPlans(dcApi = true)
+
+    private fun runWalletPlans(dcApi: Boolean) {
+        val httpWallet = VpWalletHttpObserver()
+        E2ETest(WALLET_HOST, WALLET_PORT, failEarly = true, loglevelOption = "error").testBlock(
             // 22 matrix points, and any module the suite cannot complete costs a 60 s poll budget
             // before it is recorded. Full runs can exceed 30 min; a shorter timeout reports an
             // UncompletedCoroutinesError instead of the results that had already been collected.
@@ -133,9 +169,12 @@ class VpWalletConformanceTests {
                 )
             },
             init = { DidService.minimalInit() },
-            module = { wallet2Module(withPlugins = false) },
+            module = {
+                if (!dcApi) install(httpWallet.plugin)
+                wallet2Module(withPlugins = false)
+            },
         ) {
-            val wallet = testHttpClient()
+            val wallet = conformanceHttpClient()
             val walletId = provisionWallet(wallet)
 
             // The adapter is a separate server the suite calls; it forwards to the in-process wallet.
@@ -144,32 +183,48 @@ class VpWalletConformanceTests {
                 walletApiUrl = "http://$WALLET_HOST:$WALLET_PORT",
                 adapterPort = ConformanceConfig.WALLET_ADAPTER_PORT,
                 walletId = walletId,
+                issuerCrl = mdocTestPki.crl,
             )
 
             try {
                 adapter.start(adapterHttp)
                 val results = mutableListOf<TestPlanResult>()
-                Oid4vpWalletVariantPlan.supportedByWallet2(
+                val prompt = HolderPrompt.fromEnvironment()
+                val fixture = if (dcApi || prompt != null) {
+                    requireNotNull(OSSWallet2Service.resolver.resolveWallet(walletId))
+                } else null
+                val trust by lazy {
+                    ClientIdTrustConfiguration(x509TrustAnchors = InMemoryTrustStore(listOf(
+                        X509CertificateUtil.parseCertificatePem(TestKeyMaterial.CREDENTIAL_ISSUER_CA_PEM),
+                    )))
+                }
+                val holder = prompt?.let { WalletHolderInteraction(requireNotNull(fixture), trust, it) }
+                val dcApiDriver = if (dcApi) DcApiWalletConformanceDriver(
+                    requireNotNull(fixture), trust,
+                    // This isolated wallet holds only provisioned fixtures. Exercise SDK request errors
+                    // without returning holder-dependent decisions or simulating a browser rejection.
+                    reportFixtureRequestErrors = true,
+                ) else null
+                val plans = if (dcApi) Oid4vpWalletVariantPlan.dcApiHaip(
+                    ConformanceConfig.WALLET_ADAPTER_URL, conformanceHost, conformancePort,
+                    mdocTestPki.trustAnchorPem, mdocTestPki.additionalVerifierJwks,
+                ) else Oid4vpWalletVariantPlan.supportedByWallet2(
                     walletApiUrl = ConformanceConfig.WALLET_ADAPTER_URL,
                     conformanceHost = conformanceHost,
                     conformancePort = conformancePort,
-                ).filter(::isSelected).forEach { plan ->
+                    credentialTrustAnchorPem = mdocTestPki.trustAnchorPem,
+                ).let { selectVpWalletPlans(it, ConformanceExecutionMode.current, selectedVariants) }
+                plans.forEach { plan ->
                     println("\n" + "=".repeat(80))
                     println("Running wallet plan: ${plan.name}")
                     println("=".repeat(80))
                     val planResults = runCatching {
-                        WalletTestPlanRunner(plan, adapterHttp, conformanceHost, conformancePort).test()
+                        WalletTestPlanRunner(plan, adapterHttp, conformanceHost, conformancePort,
+                            dcApiPresent = dcApiDriver?.let { it::present }, httpWallet = httpWallet, holder = holder).test()
                     }.getOrElse { error ->
-                        println("Plan ${plan.name} failed: ${error.message}")
-                        listOf(
-                            TestPlanResult(
-                                testName = plan.name,
-                                conformanceTestId = "N/A",
-                                conformanceResult = "ERROR",
-                                walletStatus = "ERROR",
-                                errorMessage = error.message,
-                            )
-                        )
+                        if (error is CancellationException) throw error
+                        println("Plan ${plan.name} failed: ${error.safeConformanceFailure()}")
+                        listOf(error.failedPlan(plan.name))
                     }
                     results += planResults
                 }
@@ -192,7 +247,7 @@ class VpWalletConformanceTests {
     private suspend fun E2ETest.provisionWallet(wallet: HttpClient): String {
         val issuer = WalletCredentialIssuer()
 
-        val walletId = testAndReturn("Create wallet") {
+        val walletId = conformanceStep("Create wallet") {
             wallet.post("/wallet") {
                 contentType(ContentType.Application.Json)
                 setBody(CreateWalletRequest())
@@ -200,25 +255,25 @@ class VpWalletConformanceTests {
                 .body<WalletCreatedResponse>().walletId
         }
 
-        test("Add holder key to the wallet's Crypto2 key store") {
-            val provisionedWallet = assertNotNull(OSSWallet2Service.resolver.resolveWallet(walletId))
+        val provisionedWallet = assertNotNull(OSSWallet2Service.resolver.resolveWallet(walletId))
+        conformanceStep("Add holder key to the wallet's Crypto2 key store") {
             val keyStore = provisionedWallet.keyStores.single()
             val holderKey = issuer.holderCrypto2Key()
             assertEquals(holderKey.id.value, keyStore.addCrypto2Key(holderKey))
         }
 
-        test("Import SD-JWT VC bound to the holder key") {
+        conformanceStep("Import SD-JWT VC bound to the holder key") {
             val credential = issuer.issueSdJwtVc()
-            println("Provisioned credential (vct=${WalletCredentialFixture.SD_JWT_VC_VCT}): ${credential.take(80)}...")
-            wallet.post("/wallet/$walletId/credentials/import") {
+            val imported = wallet.post("/wallet/$walletId/credentials/import") {
                 contentType(ContentType.Application.Json)
                 setBody(ImportCredentialRequest(rawCredential = credential, label = "conformance"))
             }.also { assertEquals(HttpStatusCode.Created, it.status) }
+                .body<StoredCredential>()
+            WalletCredentialFixture.cacheSdJwtVcType(provisionedWallet, imported.id)
         }
 
-        test("Import mDL bound to the same holder key as device key") {
-            val mdl = issuer.issueMdl()
-            println("Provisioned mDL (docType=${WalletCredentialFixture.MDOC_DOCTYPE}): ${mdl.take(60)}...")
+        conformanceStep("Import mDL bound to the same holder key as device key") {
+            val mdl = issuer.issueMdl(mdocTestPki.signerCertificate)
             val imported = wallet.post("/wallet/$walletId/credentials/import") {
                 contentType(ContentType.Application.Json)
                 setBody(ImportCredentialRequest(rawCredential = mdl, label = "conformance-mdl"))
@@ -227,7 +282,7 @@ class VpWalletConformanceTests {
             assertNotNull(imported.holderKeyBinding, "the imported mDL must retain its holder-key binding")
         }
 
-        test("Wallet holds both provisioned credentials") {
+        conformanceStep("Wallet holds both provisioned credentials") {
             val credentials = wallet.get("/wallet/$walletId/credentials").body<List<JsonObject>>()
             assertNotNull(credentials)
             assertEquals(2, credentials.size, "expected the SD-JWT VC and the mDL to be stored")

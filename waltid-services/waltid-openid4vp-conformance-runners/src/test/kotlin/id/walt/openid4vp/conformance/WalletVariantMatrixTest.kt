@@ -1,5 +1,10 @@
 package id.walt.openid4vp.conformance
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.Oid4vpWalletVariantPlan
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.selectVpWalletPlans
+import kotlin.test.assertFailsWith
+
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletVariant
 import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletVariantMatrix
 import kotlin.test.Test
@@ -13,6 +18,18 @@ import kotlin.test.assertTrue
  * outright with "No test modules ... applicable".
  */
 class WalletVariantMatrixTest {
+
+    @Test
+    fun fullPlanCannotSilentlyInheritAnSdJwtOnlySelector() {
+        val plans = Oid4vpWalletVariantPlan.supportedByWallet2("https://wallet.example", "suite.example", 443)
+        val mode = ConformanceExecutionMode.FULL_PLAN
+        assertFailsWith<IllegalArgumentException> {
+            selectVpWalletPlans(plans, mode, listOf("sdjwt"))
+        }
+        assertEquals(2, selectVpWalletPlans(plans, mode, emptyList()).size)
+        assertTrue(selectVpWalletPlans(plans,
+            ConformanceExecutionMode.CI, listOf("sdjwt")).isNotEmpty())
+    }
 
     @Test
     fun `both wallet plans are driven`() {

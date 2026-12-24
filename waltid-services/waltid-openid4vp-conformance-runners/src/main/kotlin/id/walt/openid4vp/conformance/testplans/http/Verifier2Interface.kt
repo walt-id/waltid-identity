@@ -29,10 +29,12 @@ class Verifier2Interface(
             )
         }.body<VerificationSessionCreationResponse>()
 
-    /** Create verification session information from Verifier2 */
-    suspend fun getVerificationSessionInfo(sessionId: String) =
-        http.get("/verification-session/$sessionId/info")
-            .body<Verification2Session>()
+    /** Only the session read is safe to retry after presentation. */
+    suspend fun getVerificationSessionInfo(sessionId: String, retryRead: Boolean = false): Verification2Session {
+        val path = "/verification-session/$sessionId/info"
+        val response = if (retryRead) http.getConformanceState(path, "Read verification session") else http.get(path)
+        return response.body()
+    }
 
 
 }
