@@ -9,6 +9,7 @@ import {
 } from "~/utils/profileCards";
 import type { IssuerCredentialConfiguration } from "~/composables/useIssuerMetadata";
 import type { IssuerProfile } from "~/composables/useProfiles";
+import { canIssueCredential } from "~/utils/walletCatalog";
 
 type SimpleAction = "issue" | "verify";
 
@@ -24,11 +25,6 @@ const props = defineProps<{
 }>();
 
 const { walletId, wallet } = useSelectedWallet();
-const issuanceSupported = computed(() => wallet.value.issuance);
-
-watch(issuanceSupported, (supported) => {
-  if (!supported) action.value = "verify";
-}, { immediate: true });
 const issuerBatchSize = ref<number>();
 const issuerSupportsDeferred = ref(false);
 const cards = ref<ProfileCard[]>([]);
@@ -100,6 +96,16 @@ const selectedCard = computed(
       (card) => card.profileId === selectedProfileId.value,
     ) ?? null,
 );
+
+const issuanceSupported = computed(() => canIssueCredential(
+  wallet.value,
+  selectedCard.value?.configuration,
+  selectedCard.value?.credentialConfigurationId,
+));
+
+watch(issuanceSupported, (supported) => {
+  if (!supported) action.value = "verify";
+}, { immediate: true });
 
 function selectCard(profileId: string) {
   selectedProfileId.value = profileId;
@@ -204,7 +210,7 @@ function clearSelection() {
 
       <KeepAlive>
         <SimpleIssueEditor
-          v-if="action === 'issue'"
+          v-if="action === 'issue' && issuanceSupported"
           embedded
           :key="walletId + ':' + selectedCard.profileId"
           :card="selectedCard"

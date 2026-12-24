@@ -30,37 +30,51 @@ public enum class SynchronizableKeychainAccessibility {
 /**
  * Opt-in iOS recovery provider using synchronizable generic-password items, never Enclave keys.
  * Keychain accepts local writes even when iCloud Keychain is disabled. Public APIs do not expose
- * per-item cloud delivery or deletion completion; this provider reports local acceptance only.
+ * per-item cloud delivery or deletion completion. This provider reports local acceptance only.
+ *
+ * @param namespace Stable account or app namespace of 1–64 ASCII letters, digits, dots, hyphens or underscores.
+ * @param accessGroup Exact entitled Keychain group, including its prefix. Every lookup and deletion stays in this group.
+ * @param accessibility When the device permits reads. Reusing an ID with different accessibility is a conflict.
  */
 public class KeychainIdentityRecovery(
-    /** Stable namespace shared by the app's installations; it must not be a random device identifier. */
     private val namespace: String,
-    /** Optional entitled Keychain access group, used consistently for read/write/delete. */
-    private val accessGroup: String? = null,
-    /** Device-only accessibility classes cannot be selected for this synchronizable record. */
+    private val accessGroup: String,
     private val accessibility: SynchronizableKeychainAccessibility = SynchronizableKeychainAccessibility.WhenUnlocked,
 ) : IdentityRecoveryProvider {
     init {
         require(namespace.matches(Regex("[A-Za-z0-9._-]{1,64}"))) { "Invalid recovery namespace" }
-        require(accessGroup == null || accessGroup.isNotBlank()) { "Keychain access group cannot be blank" }
+        require(accessGroup.isNotEmpty() && accessGroup.none { it.isWhitespace() || it == '*' }) {
+            "Specify one entitled Keychain access group"
+        }
     }
-    override val id: String = "keychain:$namespace"
+    /** Persisted provider identifier derived from the group and namespace. Keep it stable across installations. */
+    override val id: String = "keychain:$accessGroup:$namespace"
+    /** Label for the recovery settings screen. Use [id] to match saved records. */
     override val displayName: String = "iCloud Keychain recovery"
     private val service = "id.walt.wallet.identity.recovery.$namespace"
+    private val accessible = when (accessibility) {
+        SynchronizableKeychainAccessibility.WhenUnlocked -> kSecAttrAccessibleWhenUnlocked
+        SynchronizableKeychainAccessibility.AfterFirstUnlock -> kSecAttrAccessibleAfterFirstUnlock
+    }
     private val mutex = Mutex()
 
+    /** Checks whether this process can query synchronizable items. A successful check gives no assurance that another device has synchronized. */
     override suspend fun availability(): RecoveryAvailability = withContext(Dispatchers.Default) {
         query().use { query ->
             query.put(kSecUseAuthenticationUI, kSecUseAuthenticationUIFail)
             when (val status = SecItemCopyMatching(query.ref, null)) {
                 errSecSuccess, errSecItemNotFound -> RecoveryAvailability.Available(
-                    RecoveryProtection.OperatingSystemEndToEnd, RecoveryScope.Cloud)
-                errSecInteractionNotAllowed -> RecoveryAvailability.Unavailable("Unlock the device to access Keychain recovery")
-                else -> RecoveryAvailability.Unavailable("Keychain recovery is unavailable (status $status)")
+                    RecoveryProtection.OperatingSystemEndToEnd, RecoveryScope.Cloud,
+                    accessPolicy = when (accessibility) {
+                        SynchronizableKeychainAccessibility.WhenUnlocked -> "whenUnlocked"
+                        SynchronizableKeychainAccessibility.AfterFirstUnlock -> "afterFirstUnlock"
+                    })
+                else -> RecoveryAvailability.Unavailable(failure(status).failure)
             }
         }
     }
 
+    /** Lists locally visible record IDs for the configured Keychain service. Refresh after synchronization. */
     override suspend fun list(): List<String> = mutex.withLock { withContext(Dispatchers.Default) {
         query().use { query ->
             query.put(kSecReturnAttributes, kCFBooleanTrue)
@@ -85,20 +99,22 @@ public class KeychainIdentityRecovery(
         }
     } }
 
+    /**
+     * Adds [record] under [recordId] with the configured accessibility. An identical existing value is accepted.
+     * A different value or accessibility class is a conflict. The receipt confirms local acceptance only.
+     */
     override suspend fun store(recordId: String, record: IdentityRecoveryData): RecoveryReceipt = mutex.withLock {
         withContext(Dispatchers.Default) {
             val bytes = record.copyBytes()
             try {
                 query(recordId).use { query ->
-                    query.put(kSecAttrAccessible, when (accessibility) {
-                        SynchronizableKeychainAccessibility.WhenUnlocked -> kSecAttrAccessibleWhenUnlocked
-                        SynchronizableKeychainAccessibility.AfterFirstUnlock -> kSecAttrAccessibleAfterFirstUnlock
-                    })
+                    query.put(kSecAttrAccessible, accessible)
                     query.putRetained(kSecValueData, bytes.toNSData())
                     when (val status = SecItemAdd(query.ref, null)) {
                         errSecSuccess -> Unit
                         errSecDuplicateItem -> {
-                            val existing = requireNotNull(read(recordId)) { "Existing recovery record is unavailable" }
+                            val existing = read(recordId, matchAccessibility = true)
+                                ?: throw IdentityProviderException(IdentityProviderFailure.Conflict)
                             try { if (!existing.contentEquals(bytes)) throw IdentityProviderException(IdentityProviderFailure.Conflict) }
                             finally { existing.fill(0) }
                         }
@@ -110,6 +126,7 @@ public class KeychainIdentityRecovery(
         }
     }
 
+    /** Returns the locally available secret for [recordId], or null if absent. A locked or inaccessible item can fail the read. */
     override suspend fun retrieve(recordId: String): IdentityRecoveryData? = mutex.withLock {
         withContext(Dispatchers.Default) {
             val bytes = read(recordId) ?: return@withContext null
@@ -117,6 +134,7 @@ public class KeychainIdentityRecovery(
         }
     }
 
+    /** Removes [recordId] if present. The receipt confirms the local operation. Other devices may still hold a copy. */
     override suspend fun delete(recordId: String): RecoveryReceipt = mutex.withLock { withContext(Dispatchers.Default) {
         query(recordId).use { query ->
             val status = SecItemDelete(query.ref)
@@ -125,7 +143,8 @@ public class KeychainIdentityRecovery(
         RecoveryReceipt.AcceptedLocally
     } }
 
-    private fun read(recordId: String): ByteArray? = query(recordId).use { query ->
+    private fun read(recordId: String, matchAccessibility: Boolean = false): ByteArray? = query(recordId).use { query ->
+        if (matchAccessibility) query.put(kSecAttrAccessible, accessible)
         query.put(kSecReturnData, kCFBooleanTrue)
         query.put(kSecMatchLimit, kSecMatchLimitOne)
         memScoped {
@@ -160,7 +179,7 @@ public class KeychainIdentityRecovery(
             require(it.matches(Regex("[A-Za-z0-9._-]{1,128}"))) { "Invalid recovery record ID" }
             putRetained(kSecAttrAccount, it)
         }
-        accessGroup?.let { putRetained(kSecAttrAccessGroup, it) }
+        putRetained(kSecAttrAccessGroup, accessGroup)
     }
 
     private class Dictionary : AutoCloseable {

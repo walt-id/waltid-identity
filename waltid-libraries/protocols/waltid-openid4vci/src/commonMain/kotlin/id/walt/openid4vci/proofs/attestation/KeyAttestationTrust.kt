@@ -1,6 +1,7 @@
 package id.walt.openid4vci.proofs.attestation
 
 import id.walt.openid4vci.attestation.AttestationStatusPolicy
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.attestation.AttestationStatusResolver
 
 import id.walt.certificate.x509.X509Certificate
@@ -23,6 +24,7 @@ import id.walt.trust.decision.TrustRequirement
 import id.walt.trust.decision.TrustSubject
 import id.walt.trust.decision.check
 import id.walt.trust.model.TrustDecisionCode
+import id.walt.trust.model.TrustEvidence
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.bytestring.ByteString
@@ -52,8 +54,11 @@ internal interface SignatureFirstKeyAttestationTrustResolver : KeyAttestationTru
     /** The signer keys the attestation itself names. Implies no trust and does no I/O. */
     suspend fun candidateKeys(header: JsonObject): List<Key>
 
-    /** Throws unless the signer is trusted. Called only after a [candidateKeys] key verified the signature. */
-    suspend fun authorizeSigner(header: JsonObject)
+    /**
+     * Throws unless the signer is trusted, and returns the registry entry that admitted it, if any.
+     * Called only after a [candidateKeys] key verified the signature.
+     */
+    suspend fun authorizeSigner(header: JsonObject): AttestationTrustMatch?
 
     override suspend fun resolve(
         header: JsonObject,
@@ -85,6 +90,8 @@ data class KeyAttestationVerificationOptions(
     val maxAttestedKeys: Int? = 20,
     val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
     val statusResolver: AttestationStatusResolver? = null,
+    /** Decides on status lists signed by the provider's revocation service, when [statusPolicy] accepts them. */
+    val statusTrustEvaluator: TrustDecisionEvaluator? = null,
 ) {
     init {
         require(maxAttestedKeys == null || maxAttestedKeys > 0) { "maxAttestedKeys must be positive" }
@@ -99,6 +106,7 @@ internal suspend fun createKeyAttestationTrustResolver(
     method: KeyAttestationVerificationMethod,
     keyReferenceResolver: KeyAttestationKeyReferenceResolver?,
     trustEvaluator: TrustDecisionEvaluator? = null,
+    requireWalletService: Boolean = false,
 ): KeyAttestationTrustResolver = when (method) {
     is KeyAttestationVerificationMethod.StaticJwk -> {
         val key = try {
@@ -142,18 +150,19 @@ internal suspend fun createKeyAttestationTrustResolver(
         }
     }
 
-    is KeyAttestationVerificationMethod.X509TrustRegistry -> X509TrustRegistryResolver(method, trustEvaluator)
+    is KeyAttestationVerificationMethod.X509TrustRegistry -> X509TrustRegistryResolver(method, trustEvaluator, requireWalletService)
 }
 
 private class X509TrustRegistryResolver(
     private val method: KeyAttestationVerificationMethod.X509TrustRegistry,
     private val trustEvaluator: TrustDecisionEvaluator?,
+    private val requireWalletService: Boolean,
 ) : SignatureFirstKeyAttestationTrustResolver {
     override suspend fun candidateKeys(header: JsonObject): List<Key> = attestationInput {
         listOf(leafFirstX5cChain(header).first().restoreSubjectPublicKey(CryptoRuntime(defaultSoftwareKeyProviders())))
     }
 
-    override suspend fun authorizeSigner(header: JsonObject) {
+    override suspend fun authorizeSigner(header: JsonObject): AttestationTrustMatch {
         val chain = attestationInput { leafFirstX5cChain(header) }
         // Outside attestationInput: an issuer that cannot decide trust must not report an invalid proof.
         val evaluator = trustEvaluator
@@ -162,9 +171,11 @@ private class X509TrustRegistryResolver(
             purpose = TrustPurpose.ISSUER_WUA_SIGNER,
             subject = TrustSubject.CertificateChain(chain.map { Base64.encode(it.encodedDer.toByteArray()) }),
             expectedEntityTypes = method.expectedEntityTypes,
+            expectedServiceType = TrustEvidence.WALLET_ISSUANCE.takeIf { requireWalletService },
         )
-        when (val check = evaluator.check(request, TrustRequirement.RegistryFresh(method.requireAuthenticatedSource))) {
-            is TrustCheck.Accepted -> Unit
+        return when (val check = evaluator.check(request, TrustRequirement.RegistryFresh(method.requireAuthenticatedSource || requireWalletService))) {
+            is TrustCheck.Accepted -> AttestationTrustMatch.issuance(check.decision, requireWalletService)
+                ?: throw invalidCredentialProof("Key attestation signer is not trusted for issuance")
             is TrustCheck.Rejected -> {
                 if (check.decision?.decision == TrustDecisionCode.UNKNOWN) {
                     log.warn { "Key attestation trust source is unavailable: ${check.decision?.warnings}" }
@@ -180,7 +191,7 @@ private class X509TrustRegistryResolver(
 }
 
 /** The x5c certificates, which must form one chain in leaf-first order. Call within [attestationInput]. */
-private fun leafFirstX5cChain(header: JsonObject): List<X509Certificate> {
+internal fun leafFirstX5cChain(header: JsonObject): List<X509Certificate> {
     val certificates = header["x5c"] as? JsonArray
         ?: throw invalidCredentialProof("Key attestation x5c chain is required")
     if (certificates.isEmpty()) {

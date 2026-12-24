@@ -10,8 +10,12 @@ group = "id.walt.openid4vci"
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-json-canonicalization"))
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
+
+            // Shared client-facing error types (ClientRequestException is part of this library's public API)
+            api(project(":waltid-libraries:waltid-library-commons"))
 
             // walt.id
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
@@ -20,6 +24,7 @@ kotlin {
             implementation(project(":waltid-libraries:crypto:waltid-crypto"))
             implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
             implementation(project(":waltid-libraries:crypto:waltid-jose"))
+            implementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
             implementation(project(":waltid-libraries:crypto:waltid-x509"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-credentials"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))

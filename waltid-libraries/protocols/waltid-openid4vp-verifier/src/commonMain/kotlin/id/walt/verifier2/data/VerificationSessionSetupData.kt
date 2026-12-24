@@ -81,6 +81,9 @@ data class GeneralFlowConfig(
 
     /** Overrides reattemptable. Omitted preserves its existing single-success or reusable behavior. */
     @SerialName("session_usage") val sessionUsage: VerificationSessionUsage? = null,
+
+    /** Attester-issued JWT carried in the signed request's jwt header (OpenID4VP 1.0 section 12). */
+    @SerialName("verifier_attestation") val verifierAttestation: String? = null,
 ) {
     init {
         require(dcqlQuery == null || requestedElements == null) { "Use either dcql_query or requestedElements, not both." }

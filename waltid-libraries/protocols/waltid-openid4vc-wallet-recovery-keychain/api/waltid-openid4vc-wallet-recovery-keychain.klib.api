@@ -18,7 +18,7 @@ final enum class id.walt.wallet2.recovery.keychain/SynchronizableKeychainAccessi
 }
 
 final class id.walt.wallet2.recovery.keychain/KeychainIdentityRecovery : id.walt.wallet2.mobile.identity/IdentityRecoveryProvider { // id.walt.wallet2.recovery.keychain/KeychainIdentityRecovery|null[0]
-    constructor <init>(kotlin/String, kotlin/String? = ..., id.walt.wallet2.recovery.keychain/SynchronizableKeychainAccessibility = ...) // id.walt.wallet2.recovery.keychain/KeychainIdentityRecovery.<init>|<init>(kotlin.String;kotlin.String?;id.walt.wallet2.recovery.keychain.SynchronizableKeychainAccessibility){}[0]
+    constructor <init>(kotlin/String, kotlin/String, id.walt.wallet2.recovery.keychain/SynchronizableKeychainAccessibility = ...) // id.walt.wallet2.recovery.keychain/KeychainIdentityRecovery.<init>|<init>(kotlin.String;kotlin.String;id.walt.wallet2.recovery.keychain.SynchronizableKeychainAccessibility){}[0]
 
     final val displayName // id.walt.wallet2.recovery.keychain/KeychainIdentityRecovery.displayName|{}displayName[0]
         final fun <get-displayName>(): kotlin/String // id.walt.wallet2.recovery.keychain/KeychainIdentityRecovery.displayName.<get-displayName>|<get-displayName>(){}[0]

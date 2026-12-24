@@ -54,7 +54,7 @@ This portal enables users to:
 2. **Create Offer**: Portal calls the Issuer API to generate a credential offer
 3. **Deliver to wallet** using one of:
    - **QR / deep link**: A QR code is displayed for the wallet to scan (enter PIN if required)
-   - **Digital Credentials API**: The portal enriches the offer with issuer/AS metadata and calls `navigator.credentials.create` with protocol `openid4vci-v1` to engage a wallet (Chrome may show a proximity QR). Browser create() handoff success/failure is ignored; the result log follows issuer OpenID4VCI SSE only. The issuer stays standard OpenID4VCI — there is no issuer-side DC API protocol mode.
+   - **Digital Credentials API**: The portal enriches the offer with issuer/AS metadata and calls `navigator.credentials.create` with protocol `openid4vci-v1` to engage a wallet (Chrome may show a proximity QR).
 4. **Monitor Events**: Real-time SSE events show each issuer step (`requested_token`, `generated_mdoc`, `issuance_status`, etc.)
 5. **Wallet Receives**: User accepts the credential in their wallet
 
@@ -63,6 +63,16 @@ This portal enables users to:
 Chrome 155 and later support issuance from a secure context (HTTPS or localhost). Use a compatible Android wallet on the same device or scan Chrome’s cross-device QR code with an Android device. The browser hands the offer to the wallet, which completes issuance with the issuer. [Chrome issuance guide](https://developer.chrome.com/blog/digital-credentials-api-issuance)
 
 In Simple view, selecting Digital Credentials API fixes **Quantity** at **Single** and **Collection** at **Instant**. Returning to QR / deep link restores the previous issuance choices. The EUDI Reference Wallet receives issuance offers by QR / deep link and uses DC API for presentation. [EUDI wallet DC API protocols](https://github.com/eu-digital-identity-wallet/eudi-lib-android-wallet-core/blob/main/DIGITAL_CREDENTIAL_API.md#supported-protocols)
+
+#### When the browser rejects a handoff
+
+[Google confirmed a Play services issue](https://issues.chromium.org/issues/581467761#comment4) that can cause Chrome to reject a cross-device handoff after issuance succeeds. Portal2 logs the browser callback separately and keeps listening for issuer events. Check the wallet separately to confirm storage.
+
+For Community issuers, Portal2 also checks the same session every two seconds for up to 30 seconds.
+
+- A final issuer status takes precedence. If polling finishes first, the result log includes the available status reason and protocol error.
+- If the outcome is still unknown, **Check issuance again** repeats the lookup without creating another offer.
+- If the browser clock is past the offer deadline, Portal2 stops automatic polling and keeps listening for issuer events. Each click on **Check issuance again** fetches the session once, even if the event stream is unavailable.
 
 ### Credential Verification Flow
 
@@ -80,6 +90,9 @@ Create a `.env` file to connect to dependency services:
 
 ```text
 NUXT_PUBLIC_ISSUER_BASE=http://localhost:7005
+# Optional server-only issuer address. When set, Portal2 returns /issuer-api
+# URLs for browser metadata, session checks and event streams.
+# NUXT_ISSUER_PROXY_TARGET=http://caddy:7005
 NUXT_PUBLIC_VERIFIER_BASE=http://localhost:7004
 NUXT_PUBLIC_WALLET_URL=http://localhost:7101
 NUXT_VERIFIER_PROXY_TARGET=
@@ -95,6 +108,8 @@ NUXT_PID_EUDI_REF_KEY_JWK=
 NUXT_PID_EUDI_REF_X5C=
 NUXT_PID_EUDI_REF_CLIENT_ID=
 ```
+
+Portal2 calls the issuer and verifier management routes from the browser. Add its origin to `corsAllowedOrigins` in the `web.conf` of both services, for example `["*", "http://localhost:3000"]`. Docker Compose already does this.
 
 For signed PID wallet requests in Simple and Advanced mode, Portal2 loads the verifier signing material server-side from the `NUXT_PID_*` variables:
 
@@ -120,11 +135,15 @@ NUXT_ES_DYOU_ISSUER_TARGET=
 
 Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kubernetes secret. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
 
+### German sandbox interoperability
+
+For d-you, Portal2 offers the PID credential types for verification only. The German sandbox requires a PID-provider entitlement that the demo issuer does not have. Other advertised credentials can still be issued. Default d-you PID-only requests authenticate the German sandbox PID provider list using its independently published list-signing certificate. Verifier2 uses the provider’s issuance and revocation services to authorize separate status-list signing CAs, while retaining signature and credential-status checks for both mdoc and SD-JWT PID. Explicit credential policies remain configurable. Update the pinned public certificate when the sandbox list signer rotates. For d-you PID-only presentation requests that contain an mdoc PID, Portal2 omits `mso_mdoc/certificate_profile` because the sandbox signing certificate currently lacks mandatory ETSI PID profile extensions. The other default VP checks and the configured credential policies remain in effect. Restore the certificate-profile check once the sandbox supplies a compliant certificate.
+
 ### Batch and deferred issuance in Simple view
 
 Select a credential card and choose **Issue**. **Quantity** defaults to **Single**. For QR / deep link delivery, choose **Batch** when the issuer advertises a batch size greater than one and the credential and wallet support holder-bound copies. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
 
-For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code, choose the count in the wallet if it offers that choice. EUDI Reference Wallet and d-you apply their own key policies. The portal offers d-you batches for the mdoc PID and German SD-JWT PID when advertised. The Enterprise demo provisioning script configures batch support on both issuers.
+For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code, choose the count in the wallet if it offers that choice. EUDI Reference Wallet and d-you apply their own key policies. The Enterprise demo provisioning script configures batch support on both issuers.
 
 For QR / deep link delivery, **Collection** defaults to **Deferred** for a supported wallet when the issuer advertises a deferred endpoint. Otherwise it defaults to **Instant**. Choose **Instant** to issue immediately. For **Deferred**, keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect after its polling interval. Either timing works with a single credential or a batch.
 

@@ -11,22 +11,27 @@ final class WalletE2EUI {
         self.app = app
     }
 
+    // The summary and the pushed detail page share a footer identifier during navigation.
+    func keySetupAction(_ title: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let button = app.buttons.matching(identifier: "wallet.keySetupContinue")
+            .matching(NSPredicate(format: "label == %@", title)).firstMatch
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 10), title, file: file, line: line)
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 10), title, file: file, line: line)
+        return button
+    }
+
     func completeKeySetupIfNeeded() {
         let button = app.buttons["wallet.keySetupContinue"]
         guard button.waitForExistence(timeout: 10) else { return }
         XCTAssertTrue(app.buttons["wallet.keySetupEdit.storage"].waitForExistence(timeout: 10))
-        XCTAssertEqual(button.label, "Create signing key")
-        button.tap()
+        keySetupAction("Create signing key").tap()
     }
 
-    func launch(attestation: [String: String] = [:], environment: [String: String] = [:],
+    func launch(environment: [String: String] = [:],
                 initializeSigningIdentity: Bool = true, unlock: Bool = true) {
         app.launchEnvironment["E2E_WALLET_ID"] = app.launchEnvironment["E2E_WALLET_ID"] ?? "e2e-\(UUID().uuidString)"
         app.launchEnvironment["WALLET_SIGNING_PROTECTION_MODE"] =
             app.launchEnvironment["WALLET_SIGNING_PROTECTION_MODE"] ?? "disabled"
-        for (key, value) in attestation {
-            app.launchEnvironment[key] = value
-        }
         for (key, value) in environment {
             app.launchEnvironment[key] = value
         }
@@ -45,10 +50,9 @@ final class WalletE2EUI {
     private func addCredentialStatusFixture() {
         guard app.launchEnvironment["E2E_MOCK_STATUS_JSON"] == nil else { return }
         do {
-            let applications = URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent()
-            let url = applications.appendingPathComponent("waltid-wallet-demo-test-fixtures/resources/files/credential-status.json")
+            let url = try XCTUnwrap(Bundle(for: WalletE2EUI.self).url(
+                forResource: "credential-status", withExtension: "json"
+            ))
             let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             let values = try XCTUnwrap(root["values"] as? [String: [String: Any]])
             let value = try XCTUnwrap(values[app.launchEnvironment["E2E_MOCK_STATUS"] ?? "not_provided"])
@@ -189,16 +193,10 @@ final class WalletE2EUI {
         return false
     }
 
-    func textInput(identifier: String, fallbackLabel: String) -> XCUIElement {
-        firstExisting([
-            app.textFields[identifier],
-            app.secureTextFields[identifier],
-            app.textViews[identifier],
-            app.textFields[fallbackLabel],
-            app.secureTextFields[fallbackLabel],
-            app.textViews[fallbackLabel],
-        ])
-    }
+    var pinInput: XCUIElement { app.secureTextFields["wallet.pinInput"] }
+    var pinConfirmationInput: XCUIElement { app.secureTextFields["wallet.pinConfirmationInput"] }
+    var scanInput: XCUIElement { app.textFields["wallet.scanInput"] }
+    var txCodeInput: XCUIElement { app.secureTextFields["wallet.txCodeInput"] }
 
     func tapButton(identifier: String, fallbackLabel: String) {
         let button = firstExisting([
@@ -245,8 +243,16 @@ final class WalletE2EUI {
         element.tap()
     }
 
-    func claimImageIdentifier(path: String) -> String {
-        "wallet.claimImage.\(path.identifierSegment)"
+    @discardableResult
+    func assertClaimImage(_ path: String) -> XCUIElement {
+        // Reveal the lazy row first. Its thumbnail loads asynchronously once the row appears.
+        let row = app.staticTexts["wallet.claim.\(path.identifierSegment)"]
+        for _ in 0..<4 where !row.exists { app.swipeUp() }
+        XCTAssertTrue(row.exists, "Missing claim row for \(path)")
+        let image = app.buttons["wallet.claimImage.\(path.identifierSegment)"]
+        XCTAssertTrue(image.waitForExistence(timeout: 10), "Missing image for \(path)")
+        makeHittable(image)
+        return image
     }
 
     func tapNavigationBack() {
@@ -293,16 +299,16 @@ final class WalletE2EUI {
         tapButton(identifier: "wallet.scanButton", fallbackLabel: "Scan QR code")
         XCTAssertTrue(app.buttons["wallet.scanMode"].waitForExistence(timeout: 10))
         // A simulator may report the camera unavailable; manual entry is then already offered.
-        if !textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request").exists {
+        if !scanInput.exists {
             tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
         }
-        XCTAssertTrue(textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request").waitForExistence(timeout: 10))
+        XCTAssertTrue(scanInput.waitForExistence(timeout: 10))
     }
 
     /// Exercise the same automatic routing as a pasted or scanned user link.
     func openWalletLink(_ value: String) {
         openScanner()
-        replaceText(in: textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request"), value: value)
+        replaceText(in: scanInput, value: value)
         tapButton(identifier: "wallet.scanContinue", fallbackLabel: "Continue")
     }
 
@@ -440,13 +446,12 @@ final class WalletE2EUI {
     }
 
     func unlockWallet() {
-        let pinInput = textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
         guard pinInput.waitForExistence(timeout: 10) else { return }
         let creating = app.staticTexts["Step 1 of 2"].exists
         replaceText(in: pinInput, value: pin)
         var submittedInput = pinInput
         if creating {
-            let confirmation = textInput(identifier: "wallet.pinConfirmationInput", fallbackLabel: "Confirm PIN")
+            let confirmation = pinConfirmationInput
             XCTAssertTrue(confirmation.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertFalse(pinInput.exists, "Choose and Confirm must be separate screens")
             replaceText(in: confirmation, value: pin)

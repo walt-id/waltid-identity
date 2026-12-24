@@ -117,6 +117,7 @@ private fun WalletSessionState.statusText(auth: WalletAuthState): String? =
             is WalletAuthState.StorageUnavailable -> auth.message
             WalletAuthState.Unlocked -> WalletDisplayText.WalletNotReady
         }
+        is WalletSessionState.Resetting -> failure
         is WalletSessionState.IdentitySetup -> "Set up your wallet"
         WalletSessionState.Bootstrapping -> WalletDisplayText.BootstrappingWallet
         is WalletSessionState.Ready -> WalletDisplayText.WalletReady

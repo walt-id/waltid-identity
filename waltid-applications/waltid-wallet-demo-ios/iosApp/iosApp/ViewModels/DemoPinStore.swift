@@ -5,6 +5,7 @@ import Security
 enum DemoPinRecordError: Error {
     case randomGenerationFailed
     case derivationFailed
+    case removalFailed
     case missingRecord
     case invalidRecord
 }

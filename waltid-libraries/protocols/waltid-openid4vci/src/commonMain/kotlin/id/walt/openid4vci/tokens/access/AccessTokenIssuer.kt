@@ -7,6 +7,7 @@ package id.walt.openid4vci.tokens.access
  * to-do: move to a "strategy"
  */
 interface AccessTokenIssuer {
+    /** Preserve any supplied `walt_authorization_grant_id` in the signed token or its trusted backing record. */
     suspend fun issue(claims: Map<String, Any?>): String
 
     /**

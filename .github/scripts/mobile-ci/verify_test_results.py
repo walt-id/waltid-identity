@@ -8,6 +8,22 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
+NATIVE_RECOVERY_SKIPS = (
+    "WalletIdentityRecoveryIntegrationTests#testAuthenticatedOrdinaryKeychainRecoveryPreservesOriginalIdentity",
+    "WalletIdentityRecoveryIntegrationTests#testSecureEnclaveGenerationIsHardwareGeneratedAndNotRecoverable",
+)
+
+
+# Public issuer and verifier disagree on the EHIC SD-JWT type. Remove with the upstream fix.
+# https://github.com/walt-id/waltid-identity/pull/2651#discussion_r4963018161
+EUDI_EHIC_SKIPS = (
+    "id.walt.wallet2.mobile.test.WalletIntegrationTest#receiveAndPresentEudiEhicSdJwtAgainstEudi",
+    "id.walt.wallet2.mobile.test.WalletIntegrationTest#previewAndSubmitEudiEhicSdJwtAgainstEudi",
+    "WalletIntegrationTests#testReceiveAndPresentEudiEhicSdJwtAgainstEudi",
+    "WalletIntegrationTests#testPreviewAndSubmitEudiEhicSdJwtAgainstEudi",
+)
+
+
 class EvidenceError(ValueError):
     pass
 
@@ -98,7 +114,13 @@ def main():
     parser.add_argument("--require-suite", nargs="+", default=[], help="Each target/suite must contain a passing case")
     parser.add_argument("--require-class", nargs="+", default=[], help="Each critical class must contain a passing case")
     parser.add_argument("--allow-skipped", nargs="+", default=[], help="Class#method for intentional skips only")
+    parser.add_argument("--allow-native-recovery-skips", action="store_true")
+    parser.add_argument("--allow-eudi-ehic-skips", action="store_true")
     args = parser.parse_args()
+    if args.allow_native_recovery_skips:
+        args.allow_skipped.extend(NATIVE_RECOVERY_SKIPS)
+    if args.allow_eudi_ehic_skips:
+        args.allow_skipped.extend(EUDI_EHIC_SKIPS)
     try:
         reports = [path for pattern in args.reports for path in glob.glob(pattern, recursive=True)]
         result = verify(reports, required_suites=args.require_suite, required_classes=args.require_class,

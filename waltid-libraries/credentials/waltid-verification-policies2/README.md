@@ -274,6 +274,14 @@ Checks credential status using W3C or IETF status list formats.
 
 **Use case:** Verify credential hasn't been revoked or suspended.
 
+The explicit W3C policies accept `credentialStatus` as an object or a nonempty array of up to
+64 entries. Use `w3c` for one purpose or `w3c-list` for one or more Bitstring Status List purposes.
+When the claim is present, every requested purpose must appear. A single rule applies to every
+entry with that purpose. If you supply several rules for the same purpose, provide one per
+matching entry in declaration order. Custom purpose identifiers are case-sensitive. Every match
+must pass its configured type and value checks. Bitstring Status List entries can include a
+`statusReference` URL or an array of URLs. The verifier does not fetch these informational links.
+
 **Example (W3C StatusList2021):**
 ```json
 {
@@ -330,9 +338,9 @@ equal to the referenced URI, and must not be expired.
 ---
 
 ### `revoked-status-list`
-Checks revocation status using W3C StatusList2021 format.
-
-**Use case:** Quick revocation check for StatusList2021 credentials.
+Checks every `revocation` entry for a clear value (`0`). The policy infers Bitstring Status List or
+StatusList2021 from each entry in the object or array. It skips an absent `credentialStatus` and
+rejects a present claim with no revocation entry. Use `credential-status` to check suspension too.
 
 **Example:**
 ```json
@@ -374,7 +382,7 @@ Validates credential issuer certificates against an ETSI Trust List (TSL/LoTE).
 3. **Enterprise Service**: When neither is provided and running in enterprise stack, uses the linked TrustRegistryEnterpriseService
 
 **How it works:**
-1. Extracts the full certificate chain from the credential's x5c header (COSE for mDoc, JWT header for SD-JWT/W3C VC)
+1. Extracts the full certificate chain from the credential's x5c header (COSE for mDoc, JWT header for SD-JWT/W3C VC) and verifies the credential signature with the leaf key first (the mDoc IssuerAuth with its x5chain leaf, the JWS with the resolved issuer key), so an mDoc whose IssuerAuth does not verify fails before any lookup
 2. Iterates through the chain (leaf → root) and resolves trust for each certificate
 3. If any certificate in the chain is found trusted, the credential passes
 

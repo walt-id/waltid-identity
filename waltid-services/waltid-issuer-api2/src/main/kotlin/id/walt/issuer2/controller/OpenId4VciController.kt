@@ -1,5 +1,7 @@
 package id.walt.issuer2.controller
 
+import id.walt.commons.web.plugins.navigationOnlyRoute
+import id.walt.commons.web.plugins.publicCorsRoute
 import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
 import id.walt.issuer2.config.Issuer2EndpointPaths
 import id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs
@@ -8,6 +10,7 @@ import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.service.CredentialOfferService
 import id.walt.issuer2.service.openid4vci.MetadataService
 import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
+import id.walt.issuer2.web.plugins.isExternalAuthorizationDenial
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadataJwt
@@ -110,10 +113,7 @@ class OpenId4VciController(
     fun register(route: Route, surfaces: Set<Issuer2RouteSurface> = Issuer2RouteSurface.all) {
         require(surfaces.isNotEmpty()) { "At least one issuer route surface must be registered" }
         if (Issuer2RouteSurface.METADATA in surfaces) {
-            route.get(
-                ".well-known/openid-credential-issuer/openid4vci",
-                OpenId4VciRoutesDocs.credentialIssuerMetadata()
-            ) {
+            route.publicCorsRoute(".well-known/openid-credential-issuer/openid4vci").get(OpenId4VciRoutesDocs.credentialIssuerMetadata()) {
                 call.response.headers.append(HttpHeaders.Vary, HttpHeaders.Accept)
                 val signedContentType = call.requestedSignedCredentialIssuerMetadataContentType()
                 if (signedContentType == null) {
@@ -126,29 +126,26 @@ class OpenId4VciController(
                 }
             }
 
-            route.get(
-                ".well-known/oauth-authorization-server/openid4vci",
-                OpenId4VciRoutesDocs.authorizationServerMetadata()
-            ) {
+            route.publicCorsRoute(".well-known/oauth-authorization-server/openid4vci").get(OpenId4VciRoutesDocs.authorizationServerMetadata()) {
                 call.respond(metadataService.getAuthorizationServerDiscoveryMetadata())
             }
 
-            route.get(".well-known/jwt-vc-issuer/openid4vci", OpenId4VciRoutesDocs.jwtVcIssuerMetadata()) {
+            route.publicCorsRoute(".well-known/jwt-vc-issuer/openid4vci").get(OpenId4VciRoutesDocs.jwtVcIssuerMetadata()) {
                 call.respond(metadataService.getJwtVcIssuerMetadata())
             }
 
-            route.get(".well-known/vct/{type}", OpenId4VciRoutesDocs.vctTypeMetadata()) {
+            route.publicCorsRoute(".well-known/vct/{type}").get(OpenId4VciRoutesDocs.vctTypeMetadata()) {
                 val credentialType = requireNotNull(call.parameters["type"]) { "Missing VCT type" }
                 call.respondBytes(metadataService.getPublishedTypeMetadata(credentialType).bytes(), ContentType.Application.Json)
             }
 
-            route.get("openid4vci/{type}", OpenId4VciRoutesDocs.vctTypeMetadata()) {
+            route.publicCorsRoute("openid4vci/{type}").get(OpenId4VciRoutesDocs.vctTypeMetadata()) {
                 val credentialType = requireNotNull(call.parameters["type"]) { "Missing VCT type" }
                 call.respondBytes(metadataService.getPublishedTypeMetadata(credentialType).bytes(), ContentType.Application.Json)
             }
         }
 
-        route.route("openid4vci", { tags = listOf(OpenId4VciRoutesDocs.OPENID4VCI_TAG) }) {
+        route.publicCorsRoute("openid4vci").route({ tags = listOf(OpenId4VciRoutesDocs.OPENID4VCI_TAG) }) {
             if (Issuer2RouteSurface.METADATA in surfaces) get(Issuer2EndpointPaths.JWKS, OpenId4VciRoutesDocs.jwks()) {
                 call.respond(metadataService.listJwks())
             }
@@ -189,11 +186,12 @@ class OpenId4VciController(
                     call.respond(HttpStatusCode.fromValue(response.status), response.payload)
                 }
 
-                get(Issuer2EndpointPaths.AUTHORIZE, OpenId4VciRoutesDocs.authorize()) {
+                navigationOnlyRoute(Issuer2EndpointPaths.AUTHORIZE).get(OpenId4VciRoutesDocs.authorize()) {
                     val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                     val response = protocolService.processAuthorizeRequest(
                         parameters = call.parameters.toMap(),
                         requestId = requestId,
+                        externalLoginAvailable = Issuer2RouteSurface.EXTERNAL_LOGIN in surfaces,
                     )
                     response.redirectUri?.let { redirectUri ->
                         response.headers.filterKeys { it.lowercase() != "location" }
@@ -209,7 +207,9 @@ class OpenId4VciController(
 
             if (Issuer2RouteSurface.EXTERNAL_LOGIN in surfaces) {
                 val authOAuthInterceptor = createRouteScopedPlugin("issuer2AuthOAuthInterceptor") {
-                    onCallRespond { call ->
+                    onCallRespond { call, body ->
+                        // Rejected by the navigation-only CORS policy: no login was started, so do not record one.
+                        if (body == HttpStatusCode.Forbidden) return@onCallRespond
                         val authorizationRequestEnvelope = call.parameters["internalAuthReq"]
                             ?: return@onCallRespond
                         if (call.attributes.contains(externalLoginIntercepted)) return@onCallRespond
@@ -217,8 +217,7 @@ class OpenId4VciController(
                         val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                         try {
                             protocolService.processExternalLoginInterception(
-                                externalAuthorizationRequest = call.response.headers.allValues()
-                                    .toMap()["Location"]?.firstOrNull(),
+                                externalAuthorizationRequest = call.response.headers[HttpHeaders.Location],
                                 authorizationRequestEnvelope = authorizationRequestEnvelope,
                                 requestId = requestId,
                             )
@@ -228,28 +227,38 @@ class OpenId4VciController(
                     }
                 }
 
-                authenticate("auth-oauth") {
+                // CORS must wrap authentication, which would otherwise answer first.
+                navigationOnlyRoute(Issuer2EndpointPaths.EXTERNAL_LOGIN).authenticate("auth-oauth") {
                     install(authOAuthInterceptor)
 
-                    get(Issuer2EndpointPaths.EXTERNAL_LOGIN, OpenId4VciRoutesDocs.externalLogin()) {
+                    get(OpenId4VciRoutesDocs.externalLogin()) {
                         // Ktor OAuth redirects to the configured external authorization server.
                     }
+                }
 
-                    get(Issuer2EndpointPaths.EXTERNAL_CALLBACK, OpenId4VciRoutesDocs.externalOAuthCallback()) {
+                navigationOnlyRoute(Issuer2EndpointPaths.EXTERNAL_CALLBACK).authenticate("auth-oauth") {
+                    install(authOAuthInterceptor)
+
+                    get(OpenId4VciRoutesDocs.externalOAuthCallback()) {
                         val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                         val principal = call.principal<OAuthAccessTokenResponse.OAuth2>()
                         val idToken = principal?.extraParameters?.get("id_token")
-                        val state = call.request.queryParameters["state"]
+                        val parameters = call.request.queryParameters
+                        val state = parameters.getAll("state")?.singleOrNull()
 
                         val response = protocolService.processExternalAuthorizationCallback(
                             authServerState = state,
-                            idToken = idToken,
+                            idToken = idToken?.takeIf { "error" !in parameters && parameters.getAll("code")?.size == 1 },
                             requestId = requestId,
+                            accessDenied = isExternalAuthorizationDenial(parameters),
                         )
                         response.redirectUri?.let { redirectUri ->
                             response.headers.filterKeys { it.lowercase() != "location" }
                                 .forEach { (name, value) -> call.response.headers.append(name, value) }
-                            call.respondRedirect(redirectUri)
+                            if (response.status == HttpStatusCode.SeeOther.value) {
+                                call.response.headers.append(HttpHeaders.Location, redirectUri)
+                                call.respond(HttpStatusCode.SeeOther)
+                            } else call.respondRedirect(redirectUri)
                         } ?: run {
                             response.headers.forEach { (name, value) -> call.response.headers.append(name, value) }
                             call.respond(HttpStatusCode.fromValue(response.status), response.body ?: "")
@@ -303,7 +312,8 @@ class OpenId4VciController(
                             description = "credential_request_denied or invalid_transaction_id, including expired and consumed transactions"
                             body<id.walt.openid4vci.errors.CredentialError>()
                         }
-                        HttpStatusCode.Unauthorized to { body<id.walt.openid4vci.errors.OAuthError>() }
+                        HttpStatusCode.Unauthorized to OpenId4VciRoutesDocs.protectedResourceUnauthorized
+                        HttpStatusCode.ServiceUnavailable to OpenId4VciRoutesDocs.replayUnavailable
                     }
                 }) {
                     val response = protocolService.processDeferredCredentialRequest(

@@ -1,7 +1,9 @@
 package id.walt.issuer2.profile
 
+import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.profile.EtsiPidProviderX509CertificateProfile
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile
 import id.walt.certificate.x509.validation.X509SingleCertificateValidator
 import id.walt.commons.config.ConfigManager
@@ -21,6 +23,7 @@ import java.security.KeyFactory
 import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.security.cert.X509CRL
 import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECPrivateKeySpec
@@ -28,6 +31,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -141,8 +145,8 @@ class Issuer2CertificateFixtureTest {
         registerIssuer2ConfigDecoders()
 
         val repoRoot = repositoryRoot()
-        val runnerResources = repoRoot.resolve("waltid-services/waltid-openid4vp-conformance-runners/src/test/resources")
-        val profilesConfig = loadProfiles(repoRoot.resolve("waltid-services/waltid-issuer-api2/config/issuer2-profiles.conf"))
+        val serviceModule = repoRoot.resolve("waltid-services/waltid-issuer-api2")
+        val profilesConfig = loadProfiles(serviceModule.resolve("config/issuer2-profiles.conf"))
         val mdocChain = profilesConfig.defaultMdocIssuerX5chain
         val signerPem = mdocChain.single()
         val documentSigner = X509CertificateUtil.parseCertificatePem(signerPem)
@@ -155,26 +159,66 @@ class Issuer2CertificateFixtureTest {
             "defaultMdocIssuerX5chain must explicitly include noncritical Basic Constraints",
         )
 
-        val root = readCertificate(Files.readString(runnerResources.resolve("certs/issuer2-haip-root-ca.pem")))
-        val demoMdlRoot = readCertificate(Files.readString(runnerResources.resolve("certs/issuer2-demo-mdl-root-ca.pem")))
+        val pid = profilesConfig.profiles.getValue("eudiPidMdoc")
+        val pidSigner = X509CertificateUtil.parseCertificatePem(assertNotNull(pid.x5Chain).single())
+        val pidValidation = X509SingleCertificateValidator(listOf(EtsiPidProviderX509CertificateProfile)).validate(pidSigner)
+        assertTrue(pidValidation.valid, "Bundled PID signer: ${pidValidation.errorLog.map { it.message }}")
+        assertEquals(documentSigner.data.subjectPublicKeyInfo.encodedDer, pidSigner.data.subjectPublicKeyInfo.encodedDer)
+        assertEquals(profilesConfig.defaultIssuerKey, pid.issuerKey)
 
-        for (iaca in listOf(root, demoMdlRoot)) {
-            assertTrue(iaca.subjectX500Principal.name.contains("C=AT"))
-            assertEquals(0, iaca.basicConstraints)
-            assertTrue(assertNotNull(iaca.keyUsage)[5], "IACA must allow certificate signing")
-            assertTrue(assertNotNull(iaca.keyUsage)[6], "IACA must allow CRL signing")
+        val config = ConfigManager.ConfigData("issuer-service", Issuer2ServiceConfig::class)
+        System.setProperty("config.file.${config.id}", serviceModule.resolve("config/issuer-service.conf").toString())
+        val service = ConfigManager.loadConfig(config, emptyArray()).getOrThrow() as Issuer2ServiceConfig
+        val point = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-test-iaca.crl" }
+        val root = readCertificate(point.trustedCaCertificatePem)
+        assertEquals(root, readCertificate(Files.readString(serviceModule.resolve("config/trust/oss-issuer2-test-iaca.pem"))))
+        val sdJwtRoot = readCertificate(Files.readString(repoRoot.resolve(
+            "waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-haip-root-ca.pem",
+        )))
+        val der = Base64.getDecoder().decode(assertNotNull(point.sourceDerBase64))
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/crl/oss-issuer2-test-iaca.crl")), der)
+        val crl = der.inputStream().use {
+            CertificateFactory.getInstance("X.509").generateCRL(it) as X509CRL
         }
+        val composeConfig = repoRoot.resolve("docker-compose/issuer-api2/config/issuer-service.conf")
+        System.setProperty("config.file.${config.id}", composeConfig.toString())
+        val composeService = ConfigManager.loadConfig(config, arrayOf("--baseUrl=http://localhost:7005")).getOrThrow() as Issuer2ServiceConfig
+        val pidPoint = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-demo-pid-ca.crl" }
+        assertEquals(pidPoint, assertNotNull(composeService.crlDistribution).points.single { it.name == pidPoint.name })
+        val pidAuthority = readCertificate(pidPoint.trustedCaCertificatePem)
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/trust/oss-issuer2-demo-pid-ca.cer")), pidAuthority.encoded)
+        val leaf = readCertificate(assertNotNull(pid.x5Chain).single())
+        assertEquals(pidAuthority.subjectX500Principal, leaf.issuerX500Principal)
+        leaf.verify(pidAuthority.publicKey)
+        val pidCrlDer = Base64.getDecoder().decode(assertNotNull(pidPoint.sourceDerBase64))
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/crl").resolve(pidPoint.name)), pidCrlDer)
+        val pidCrl = CertificateFactory.getInstance("X.509").generateCRL(pidCrlDer.inputStream()) as X509CRL
+        pidCrl.verify(pidAuthority.publicKey)
+        assertFalse(pidCrl.isRevoked(leaf))
+        val locations = assertNotNull(pidSigner.data.extensionCrlDistributionPoints).distributionPoints.single()
+        assertTrue(locations.distributionPointFullName.orEmpty().any { it.value == "http://issuer2.demo.walt.id/crl/${pidPoint.name}" })
 
+        val composePoint = assertNotNull(composeService.crlDistribution).points.single { it.name == point.name }
+        assertEquals(root, readCertificate(composePoint.trustedCaCertificatePem))
+        assertContentEquals(crl.encoded, Base64.getDecoder().decode(assertNotNull(composePoint.sourceDerBase64)))
+        crl.verify(root.publicKey)
+        assertEquals(root.subjectX500Principal, crl.issuerX500Principal)
         assertEquals(
-            Files.readString(runnerResources.resolve("certs/issuer2-haip-leaf.pem")).trim(),
-            profilesConfig.defaultHaipIssuerX5chain.single().trim(),
-            "The conformance runner leaf must match issuer2's HAIP SD-JWT leaf",
+            Duration.ofDays(90),
+            Duration.between(crl.thisUpdate.toInstant(), crl.nextUpdate.toInstant()),
+            "The bundled demo CRL must cover the full 90-day renewal interval",
         )
+        assertFalse(crl.isRevoked(readCertificate(signerPem)))
+        assertFalse(crl.isRevoked(readCertificate(profilesConfig.defaultHaipMdocIssuerX5chain.single())))
+        assertTrue(root.subjectX500Principal.name.contains("C=AT"))
+        assertEquals(0, root.basicConstraints)
+        assertTrue(assertNotNull(root.keyUsage)[5], "IACA must allow certificate signing")
+        assertTrue(assertNotNull(root.keyUsage)[6], "IACA must allow CRL signing")
 
         assertLeaf(
             signerPem,
             "defaultMdocIssuerX5chain",
-            demoMdlRoot,
+            root,
             expectedX = DEFAULT_KEY_X,
             expectedY = DEFAULT_KEY_Y,
             mdoc = true,
@@ -182,7 +226,7 @@ class Issuer2CertificateFixtureTest {
         assertLeaf(
             profilesConfig.defaultIssuerX5chain.single(),
             "defaultIssuerX5chain",
-            root,
+            sdJwtRoot,
             expectedX = DEFAULT_KEY_X,
             expectedY = DEFAULT_KEY_Y,
             mdoc = false,
@@ -198,21 +242,19 @@ class Issuer2CertificateFixtureTest {
         assertLeaf(
             profilesConfig.defaultHaipIssuerX5chain.single(),
             "defaultHaipIssuerX5chain",
-            root,
+            sdJwtRoot,
             expectedX = HAIP_KEY_X,
             expectedY = HAIP_KEY_Y,
             mdoc = false,
         )
 
-        val mdlProfileId = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID
-        for (file in listOf(
-            repoRoot.resolve("docker-compose/issuer-api2/config/issuer2-profiles.conf"),
-            runnerResources.resolve("issuer2/issuer2-profiles-ci.conf"),
-        )) {
-            val config = loadProfiles(file)
-            assertEquals(mdocChain, config.defaultMdocIssuerX5chain, "$file default mdoc chain")
-            assertEquals(mdocChain, config.profiles.getValue(mdlProfileId).x5Chain, "$file mDL profile")
-        }
+        val compose = loadProfiles(repoRoot.resolve("docker-compose/issuer-api2/config/issuer2-profiles.conf"))
+        assertEquals(profilesConfig.defaultIssuerX5chain, compose.defaultIssuerX5chain, "Compose default SD-JWT chain")
+        assertEquals(mdocChain, compose.defaultMdocIssuerX5chain, "Compose default mdoc chain")
+        assertEquals(pid.x5Chain, compose.profiles.getValue("eudiPidMdoc").x5Chain, "Compose PID signer")
+        val mdlProfile = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID
+        assertEquals(mdocChain, profilesConfig.profiles.getValue(mdlProfile).x5Chain, "Bundled mDL signer")
+        assertEquals(mdocChain, compose.profiles.getValue(mdlProfile).x5Chain, "Compose mDL signer")
     }
 
     private fun loadProfiles(file: Path): Issuer2ProfilesConfig {
@@ -251,6 +293,11 @@ class Issuer2CertificateFixtureTest {
 
         val extendedKeyUsage = leaf.extendedKeyUsage.orEmpty()
         if (mdoc) {
+            val signer = X509CertificateUtil.parseCertificatePem(pem)
+            assertEquals(false, signer.data.extensionBasicConstraints?.critical)
+            val point = assertNotNull(signer.data.extensionCrlDistributionPoints).distributionPoints.single()
+            assertEquals("https://issuer2.demo.walt.id/crl/oss-issuer2-test-iaca.crl",
+                assertNotNull(point.distributionPointFullName).single().value)
             assertTrue(MDOC_DOCUMENT_SIGNER_EKU in extendedKeyUsage, "$label must contain the mdoc DS EKU")
             assertTrue(leaf.criticalExtensionOIDs.contains(EXTENDED_KEY_USAGE_OID), "$label EKU must be critical")
         } else {

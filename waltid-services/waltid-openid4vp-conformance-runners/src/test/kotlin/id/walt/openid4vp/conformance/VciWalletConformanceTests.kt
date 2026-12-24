@@ -2,6 +2,9 @@
 
 package id.walt.openid4vp.conformance
 
+import id.walt.verifier2.data.Verification2Session
+import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.VCPolicyList
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.crypto.keys.KeyType
@@ -155,6 +158,25 @@ class VciWalletConformanceTests {
         }
     }
 
+    private suspend fun runAuthorizationCodePlan(rar: VciWalletTestPlan, walletId: String) {
+        // The suite publishes this module even for RAR, but intentionally omits authorization_details
+        // in its token response. OpenID4VCI 1.0 §6.2 permits that only when we requested scopes alone.
+        val scopeOnly = setOf("oid4vci-1_0-wallet-happy-path-with-scopes-without-authorization-details-in-token-response")
+        val simple = object : VciWalletTestPlan {
+            override val description = "${rar.description} (scope only)"
+            override val configuration = rar.configuration
+            override val variant = rar.variant + ("authorization_request_type" to "simple")
+        }
+        runPlan(rar, walletId, excludedModules = scopeOnly)
+        val result = runPlan(
+            simple, walletId,
+            requiredModules = scopeOnly,
+            requiredVariant = mapOf("authorization_request_type" to "simple"),
+        ).single()
+        assertEquals("FINISHED", result.conformanceStatus)
+        assertEquals("PASSED", result.walletStatus)
+    }
+
     private suspend fun runPlan(
         plan: VciWalletTestPlan,
         walletId: String,
@@ -162,10 +184,11 @@ class VciWalletConformanceTests {
         batchHolderKeyIds: List<String> = emptyList(),
         clientKeyId: String? = null,
         requiredModules: Set<String> = emptySet(),
-        useScope: Boolean = plan.isHaip,
         requiredVariant: Map<String, String> = emptyMap(),
+        excludedModules: Set<String> = emptySet(),
     ): List<TestPlanResult> {
         val httpClient = createHttpClient()
+        val useScope = plan.isHaip || plan.variant["authorization_request_type"] == "simple"
         val adapter = startAdapterIfNeeded(httpClient, walletId, attestationAuthority, batchHolderKeyIds, clientKeyId, useScope)
         val adapterBaseUrl = "http://127.0.0.1:$adapterPort"
 
@@ -178,7 +201,7 @@ class VciWalletConformanceTests {
                 walletAdapterUrl = adapterBaseUrl
             )
 
-            return runner.test(requiredModules, requiredVariant)
+            return runner.test(requiredModules, requiredVariant, excludedModules)
         } finally {
             adapter?.stop()
             httpClient.close()
@@ -269,7 +292,7 @@ class VciWalletConformanceTests {
                                 }.also { assertEquals(HttpStatusCode.Created, it.status) }.body<WalletKeyInfo>().keyId
                             }
                             val result = runPlan(plan, walletId, attestationAuthority = attester,
-                                batchHolderKeyIds = holders, clientKeyId = clientKeyId, useScope = profile != "rar",
+                                batchHolderKeyIds = holders, clientKeyId = clientKeyId,
                                 requiredModules = setOf("oid4vci-1_0-wallet-test-batch-credential-issuance"),
                                 requiredVariant = mapOf("vci_credential_issuance_mode" to "immediate",
                                     "vci_credential_encryption" to "plain")).single()
@@ -324,6 +347,11 @@ class VciWalletConformanceTests {
             contentType(ContentType.Application.Json)
             setBody<VerificationSessionSetup>(CrossDeviceFlowSetup(core = GeneralFlowConfig(
                 dcqlQuery = DcqlQuery(credentials = listOf(query)),
+                // The issuer module is FINISHED and its status endpoint is no longer live here.
+                // This post-issuance check tests persisted holder keys; local HTTP tests cover default status checks.
+                policies = Verification2Session.DefinedVerificationPolicies(
+                    vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
+                ),
             )))
         }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
             .body<VerificationSessionCreationResponse>()
@@ -378,7 +406,7 @@ class VciWalletConformanceTests {
     @Test
     @EnabledIf("isConformanceAvailable")
     fun vciWalletSdJwtVcDpopAuthorizationCode() = withInProcessWallet { walletId ->
-        runPlan(
+        runAuthorizationCodePlan(
             VciWalletSdJwtDpop(
                 walletApiUrl = walletApiUrl,
                 credentialOfferEndpoint = "http://127.0.0.1:$adapterPort/credential-offer",
@@ -407,7 +435,7 @@ class VciWalletConformanceTests {
     @Test
     @EnabledIf("isConformanceAvailable")
     fun vciWalletIsoMdocDpopAuthorizationCode() = withInProcessWallet { walletId ->
-        runPlan(
+        runAuthorizationCodePlan(
             VciWalletMdocDpop(
                 walletApiUrl = walletApiUrl,
                 credentialOfferEndpoint = "http://127.0.0.1:$adapterPort/credential-offer",

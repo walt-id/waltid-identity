@@ -8,7 +8,7 @@ This package contains shared transaction-data primitives used by both wallet and
 - `TransactionDataRequestValidator`: structural checks (non-blank type, non-empty credential_ids, holder binding requirement, supported formats) and optional type-registry enforcement
 - `TransactionDataHashing`: hash algorithm resolution (`sha-256` only for now) and hash calculation
 - `TransactionDataSelection`: filters transaction_data items by credential_id (`filterTransactionDataForCredentialId`)
-- `TransactionDataTypeRegistry`: set of known type strings; `requireKnown` rejects unrecognized types
+- `TransactionDataTypeRegistry`: known type strings with optional trusted, local JSON Schemas for custom details
 
 ## Validation modes
 
@@ -18,7 +18,7 @@ Two entry points in `TransactionDataRequestValidator`:
 - `validateRequestTransactionDataStructure(transactionData, credentialQueriesById)` — used by the **verifier** when creating sessions. Does not apply a type registry.
 
 Both validate the built-in `urn:eudi:sca:payment:1` payload against the pinned TS12 schema,
-format assertions and product rules. Other types retain the structural checks below.
+format assertions and product rules. For custom types, the wallet also applies any locally configured schema to the type-specific fields.
 Payment normalization never replaces the original encoded hash input.
 
 Both validate:
@@ -45,7 +45,7 @@ The credential's `keyAuthorizations` must authorize either the namespace or the 
 Concrete type sets and UI metadata (display names, field lists for discovery endpoints) are configured per service
 (`waltid-wallet-api`, `waltid-wallet-api2`, `waltid-verifier-api2`) with `TransactionDataProfilesConfig`, and changed
 at runtime with `TransactionDataProfileOverlay`. Both live here, next to `TransactionDataTypeRegistry` they produce;
-the matching and verification code above only knows type strings.
+service registries continue to admit by type. The mobile SDK supplies a local schema for every custom type.
 
 ## Module-local responsibilities
 

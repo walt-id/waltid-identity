@@ -48,7 +48,6 @@ object AuthorizationRequestResolver {
     private val log = KotlinLogging.logger { }
     private const val REQUEST_OBJECT_TYPE = "oauth-authz-req+jwt"
     const val DEFAULT_REQUEST_OBJECT_AUDIENCE = "https://self-issued.me/v2"
-    private const val CLOCK_SKEW_SECONDS = 60L
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -348,7 +347,7 @@ object AuthorizationRequestResolver {
                 fetchRequestUri = fetchRequestUri,
                 trustConfiguration = trustConfiguration,
                 expectedRequestObjectAudience = expectedRequestObjectAudience,
-            )
+            ).let { it.validateRegistrationCertificates(trustConfiguration) }
         }
 
         if (requestObject != null) return resolveFromRequestObject(
@@ -359,10 +358,11 @@ object AuthorizationRequestResolver {
             trustConfiguration = trustConfiguration,
             expectedRequestObjectAudience = expectedRequestObjectAudience,
             requireOuterClientId = true,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
 
         if (!enforceFinalRequestObject) {
             return ResolvedAuthorizationRequest.Plain(parseParametersLegacy(parameters))
+                .let { it.validateRegistrationCertificates(trustConfiguration) }
         }
         requireUnsignedRequestObjectAllowed(
             clientId = parameters["client_id"],
@@ -373,7 +373,7 @@ object AuthorizationRequestResolver {
         return ResolvedAuthorizationRequest.Plain(
             authorizationRequest = authenticated.request,
             client = authenticated.client,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
     }
 
     /**
@@ -561,6 +561,18 @@ object AuthorizationRequestResolver {
         expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
         requireOuterClientId: Boolean = false,
         outerClientId: String? = null,
+    ): ResolvedAuthorizationRequest = resolveInlineRequestObject(
+        requestObject, trustConfiguration, expectedRequestObjectAudience, requireOuterClientId, outerClientId, {},
+    )
+
+    /** Runs platform checks on authenticated facts before registration status traffic. */
+    suspend fun resolveInlineRequestObject(
+        requestObject: String,
+        trustConfiguration: ClientIdTrustConfiguration,
+        expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
+        requireOuterClientId: Boolean = false,
+        outerClientId: String? = null,
+        validateAuthenticatedRequest: (ResolvedAuthorizationRequest) -> Unit,
     ): ResolvedAuthorizationRequest = resolveFromRequestObject(
         requestObject = requestObject,
         outerClientId = outerClientId,
@@ -569,7 +581,7 @@ object AuthorizationRequestResolver {
         trustConfiguration = trustConfiguration,
         expectedRequestObjectAudience = expectedRequestObjectAudience,
         requireOuterClientId = requireOuterClientId,
-    )
+    ).also(validateAuthenticatedRequest).let { it.validateRegistrationCertificates(trustConfiguration) }
 
     private suspend fun resolveFromRequestObject(
         requestObject: String,
@@ -680,21 +692,11 @@ object AuthorizationRequestResolver {
     }
 
     private fun validateRequestObjectTimeClaims(payload: JsonObject) {
-        val now = Clock.System.now().epochSeconds
-        payload["exp"]?.let { element ->
-            val expiration = (element as? JsonPrimitive)?.longOrNull
-                ?: throw IllegalArgumentException("Authorization Request Object exp must be a NumericDate")
-            require(expiration >= now - CLOCK_SKEW_SECONDS) {
-                "Authorization Request Object is expired (exp=$expiration, now=$now)"
-            }
+        fun numericDate(name: String): Long? = payload[name]?.let {
+            (it as? JsonPrimitive)?.takeUnless { value -> value.isString }?.longOrNull
+                ?: throw IllegalArgumentException("Authorization Request Object $name must be a NumericDate")
         }
-        payload["nbf"]?.let { element ->
-            val notBefore = (element as? JsonPrimitive)?.longOrNull
-                ?: throw IllegalArgumentException("Authorization Request Object nbf must be a NumericDate")
-            require(notBefore <= now + CLOCK_SKEW_SECONDS) {
-                "Authorization Request Object is not yet valid (nbf=$notBefore, now=$now)"
-            }
-        }
+        requireRequestTime(numericDate("exp"), numericDate("nbf"), Clock.System.now())
     }
 
     private data class SignedRequestAuthentication(
@@ -747,7 +749,8 @@ object AuthorizationRequestResolver {
         }
         return SignedRequestAuthentication(
             result = RequestObjectAuthentication(
-                clientId = parsedClientId,
+                // A registered URL has an unrecognized prefix but was verified against its registration.
+                clientId = if (parsedClientId is Unsupported) PreRegistered(clientId) else parsedClientId,
                 algorithm = algorithm,
                 keyId = keyId,
             ),
@@ -941,6 +944,12 @@ object AuthorizationRequestResolver {
         }
     }
 
+}
+
+// Allow the existing one-minute start-time skew. Never release a response at or after exp.
+internal fun requireRequestTime(expiresAt: Long?, notBefore: Long?, now: kotlin.time.Instant) {
+    require(expiresAt == null || now.epochSeconds < expiresAt) { "Authorization Request Object is expired" }
+    require(notBefore == null || notBefore <= now.epochSeconds + 60L) { "Authorization Request Object is not yet valid" }
 }
 
 /**

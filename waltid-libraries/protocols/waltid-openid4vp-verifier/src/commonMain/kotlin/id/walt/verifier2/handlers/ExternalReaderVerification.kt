@@ -10,8 +10,7 @@ import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.RawDcqlCredential
 import id.walt.mdoc.proximity.MdocProximityVerifier
 import id.walt.mdoc.verification.MdocVerifier
-import id.walt.policies2.vc.VCPolicyList
-import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.VerificationPolicyManager
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.policies2.vp.policies.VPPolicyRunner
 import id.walt.policies2.vp.policies.VerificationSessionContext
@@ -23,13 +22,13 @@ import id.walt.verifier2.data.SessionEvent
 import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
+import id.walt.verifier2.handlers.sessioncreation.requireRegisteredRequest
 import id.walt.verifier2.data.buildRequestedElementsDcqlQuery
 import id.walt.verifier2.data.effectiveRetentionDate
 import id.walt.verifier2.handlers.vpresponse.Verifier2SessionCredentialPolicyValidation
 import id.walt.verifier2.verification.DcqlFulfillmentChecker
 import id.walt.verifier2.verification2.PresentationVerificationEngine
-import id.walt.verifier2.verification2.Verifier2PolicyResults
-import id.walt.verifier2.verification2.boundedForStorage
+import id.walt.verifier2.verification2.forStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToByteArray
@@ -50,9 +49,10 @@ object ExternalReaderVerification {
         policyContext: PolicyExecutionContext = PolicyExecutionContext.Empty,
     ): Outcome {
         val setup = ExternalReaderFlowSetup(request.core)
+        setup.requireRegisteredRequest()
         val query = setup.core.dcqlQuery ?: setup.core.requestedElements?.let(::buildRequestedElementsDcqlQuery)
         val policies = setup.core.policies.copy(
-            vc_policies = setup.core.policies.vc_policies ?: VCPolicyList(listOf(CredentialSignaturePolicy())),
+            vc_policies = setup.core.policies.vc_policies ?: VerificationPolicyManager.defaultCredentialPolicies(),
         )
         val now = Clock.System.now()
         val session = Verification2Session(
@@ -87,8 +87,8 @@ object ExternalReaderVerification {
         } catch (cause: CancellationException) {
             throw cause
         } catch (cause: Exception) {
-            session.failure = SessionFailure.PresentationValidation(reason = cause.message ?: "Mdoc verification failed", failedPolicies = emptyMap())
-            session.statusReason = cause.message
+            session.statusReason = "Mdoc verification failed"
+            session.failure = SessionFailure.PresentationValidation(reason = "Mdoc verification failed", failedPolicies = emptyMap())
             return Outcome(session, SessionEvent.presentation_validation_failed)
         }
 
@@ -145,13 +145,9 @@ object ExternalReaderVerification {
             },
         )
         val credentialResults = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
-            policies, session.presentedCredentials!!, policyContext,
+            policies, session.presentedCredentials!!, policyContext.withVerificationSessionId(session.id),
         )
-        val results = Verifier2PolicyResults(
-            vpPolicies = vpResults,
-            vcPolicies = credentialResults.vcPolicies.map { it.boundedForStorage() },
-            specificVcPolicies = credentialResults.specificVcPolicies.mapValues { (_, values) -> values.map { it.boundedForStorage() } },
-        )
+        val results = credentialResults.forStorage(vpResults)
         val queryFailure = query?.let {
             PresentationVerificationEngine.matchCredentialsToQueries(
                 it, credentialsByQuery, matchClaims = setup.core.dcqlQuery != null, enforceMdocDisclosure = false,

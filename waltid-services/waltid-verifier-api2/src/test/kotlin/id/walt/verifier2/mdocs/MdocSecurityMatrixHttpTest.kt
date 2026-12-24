@@ -18,6 +18,10 @@ import id.walt.dcql.models.meta.MsoMdocMeta
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.MobileSecurityObject
+import id.walt.mdoc.verification.MdocCertificateProfile
+import id.walt.policies2.vp.policies.CertificateProfileMdocVpPolicy
+import id.walt.policies2.vp.policies.VPPolicyList
+import id.walt.policies2.vp.policies.VPVerificationPolicyManager
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.JsonSchemaPolicy
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
@@ -104,8 +108,9 @@ class MdocSecurityMatrixHttpTest {
         disclosed: List<String>,
         queryIds: List<String> = listOf("mdoc"),
         mutate: suspend (DeviceResponse) -> DeviceResponse = { it },
+        matchingQuery: CredentialQuery = query(disclosed),
     ): String {
-        val match = DcqlMatcher.matchCredential(query(disclosed), RawDcqlCredential(
+        val match = DcqlMatcher.matchCredential(matchingQuery, RawDcqlCredential(
             id = "credential", format = credential.format, data = credential.credentialData, originalCredential = credential,
         )).getOrThrow()
         val presented = MdocPresenter.presentMdoc(
@@ -128,16 +133,18 @@ class MdocSecurityMatrixHttpTest {
         dcql: DcqlQuery = DcqlQuery(listOf(query(listOf("age_over_18")))),
         queryIds: List<String> = listOf("mdoc"),
         vcPolicies: VCPolicyList = VCPolicyList(listOf(schema)),
+        matchingQuery: CredentialQuery = query(disclosed),
+        vpPolicies: VPPolicyList? = null,
         mutate: suspend (DeviceResponse) -> DeviceResponse = { it },
     ): Presentation {
         val setup: VerificationSessionSetup = CrossDeviceFlowSetup(core = GeneralFlowConfig(
             dcqlQuery = dcql,
             sessionUsage = usage,
-            policies = Verification2Session.DefinedVerificationPolicies(vc_policies = vcPolicies),
+            policies = Verification2Session.DefinedVerificationPolicies(vc_policies = vcPolicies, vp_policies = vpPolicies),
         ))
         val created = http.post("/verification-session/create") { setBody(setup) }.body<VerificationSessionCreationResponse>()
         val request = http.get("/verification-session/${created.sessionId}/request").body<AuthorizationRequest>()
-        return Presentation(created.sessionId, request, form(request, credential, disclosed, queryIds, mutate))
+        return Presentation(created.sessionId, request, form(request, credential, disclosed, queryIds, mutate, matchingQuery))
     }
 
     private suspend fun submit(http: HttpClient, presentation: Presentation, success: Boolean, vpPolicy: String? = null): Verification2Session {
@@ -173,6 +180,38 @@ class MdocSecurityMatrixHttpTest {
             useBoundVerifierAddress()
             block()
         }
+    }
+
+    @Test
+    fun `default policies select signed PID namespaces and preserve custom namespace choice`() = withVerifier {
+        val http = testHttpClient()
+        suspend fun check(name: String, standardNamespace: Boolean, pidSigner: Boolean, explicit: Boolean, success: Boolean) {
+            val pidType = "eu.europa.ec.eudi.pid.1"
+            val domestic = "org.example.domestic"
+            val credential = mdlFixtureCredential(buildJsonObject {
+                put("docType", pidType)
+                putJsonObject(domestic) { put("family_name", "Example") }
+                if (standardNamespace) putJsonObject(pidType) { put("given_name", "Example") }
+            }.toString(), pidSigner)
+            val q = CredentialQuery(id = "mdoc", format = CredentialFormat.MSO_MDOC,
+                meta = MsoMdocMeta(doctypeValue = pidType),
+                claims = listOf(ClaimsQuery(pathStrings = listOf(domestic, "family_name"))))
+            val policies = if (explicit) VPPolicyList(emptyList(), emptyList(),
+                VPVerificationPolicyManager.defaultMsoMdocPolicies.map {
+                    if (it is CertificateProfileMdocVpPolicy) CertificateProfileMdocVpPolicy(
+                        CertificateProfileMdocVpPolicy.Args(MdocCertificateProfile.ETSI_PID)) else it
+                }) else null
+            test(name) {
+                submit(http, prepare(http, credential, disclosed = listOf("family_name"), dcql = DcqlQuery(listOf(q)),
+                    matchingQuery = q, vcPolicies = VCPolicyList(emptyList()), vpPolicies = policies),
+                    success, if (success) null else "mso_mdoc/certificate_profile")
+            }
+        }
+        check("standard PID selects ETSI while only domestic claims are disclosed", true, true, false, true)
+        check("standard PID rejects ISO-only signer", true, false, false, false)
+        check("custom-only PID skips automatic selection", false, false, false, true)
+        check("custom-only PID rejects ISO-only signer when ETSI is selected", false, false, true, false)
+        check("custom-only PID accepts ETSI signer when selected", false, true, true, true)
     }
 
     private suspend fun mso(response: DeviceResponse, change: (MobileSecurityObject) -> MobileSecurityObject): DeviceResponse {

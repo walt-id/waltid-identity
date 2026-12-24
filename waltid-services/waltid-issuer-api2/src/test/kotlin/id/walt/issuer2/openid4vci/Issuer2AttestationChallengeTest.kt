@@ -2,6 +2,10 @@
 
 package id.walt.issuer2.openid4vci
 
+import kotlin.time.Instant
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
+import id.walt.commons.config.ConfigManager
+import id.walt.commons.config.list.WebConfig
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.KeySerialization
@@ -9,6 +13,7 @@ import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.keys.KeyId
+import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.migration.v1.V1KeyMigration
 import id.walt.crypto2.serialization.StoredKeyCodec
@@ -16,6 +21,7 @@ import id.walt.issuer2.application.openid4vci.OpenId4VciModule
 import id.walt.issuer2.config.*
 import id.walt.issuer2.controller.Issuer2RouteSurface
 import id.walt.issuer2.controller.OpenId4VciController
+import id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.notifications.IssuanceNotificationService
@@ -40,13 +46,18 @@ import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallen
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningMethod
 import id.walt.openid4vci.metadata.issuer.signing.SignedMetadataConfig
 import id.walt.openid4vci.offers.AuthenticationMethod
+import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
 import id.walt.openid4vci.proofs.CredentialNonceBinding
 import id.walt.openid4vci.proofs.CredentialNonceValidationResult
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.pkce.Pkce
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
@@ -107,11 +118,12 @@ class Issuer2AttestationChallengeTest {
 
         for (age in listOf(16.seconds, null)) {
             val code = fixture.authorizationCode()
-            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.consume(code))
+            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.get(AuthorizationGrant.idFor(code))?.record)
             val issuedAt = assertNotNull(record.issuedAt)
             assertEquals(15.seconds, record.expiresAt - issuedAt)
-            fixture.codes.save(record.copy(issuedAt = age?.let { issuedAt - it }))
-            val response = exchange(code)
+            val freshCode = "$code-aged"
+            fixture.codes.save(AuthorizationGrant(record.copy(code = freshCode, issuedAt = age?.let { issuedAt - it })))
+            val response = exchange(freshCode)
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertEquals("invalid_grant", response.body<JsonObject>().string("error"))
         }
@@ -147,7 +159,7 @@ class Issuer2AttestationChallengeTest {
     fun `PKCE token exchange is enforced by the provider through HTTP`() = testApplication {
         val fixture = fixture(enabled = false)
         val client = install(fixture)
-        val verifier = id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
+        val verifier = OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
         val cases = listOf(
             listOf(verifier) to null,
             null to "invalid_grant",
@@ -212,7 +224,7 @@ class Issuer2AttestationChallengeTest {
             assertEquals("PKCE code_challenge is required", par.body<JsonObject>().string("error_description"))
         }
 
-        val verifier = id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
+        val verifier = OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
         val code = fixture.authorizationCode(verifier)
         val token = client.token(fixture, Parameters.build {
             append("grant_type", "authorization_code"); append("client_id", "wallet")
@@ -380,6 +392,28 @@ class Issuer2AttestationChallengeTest {
     }
 
     @Test
+    fun `replay store failure returns server error without issuing tokens`() = testApplication {
+        val fixture = fixture(proofReplayRepository = ProofReplayRepository { _, _, _, _ ->
+            error("Private replay store failure")
+        })
+        val client = install(fixture)
+        val code = fixture.preAuthorizedCode("wallet")
+        val response = client.token(fixture, Parameters.build {
+            append("grant_type", "urn:ietf:params:oauth:grant-type:pre-authorized_code")
+            append("client_id", "wallet")
+            append("pre-authorized_code", code)
+        }, fixture.challenges.issue(fixture.issuer))
+
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
+        val error = response.body<JsonObject>()
+        assertEquals("server_error", error.string("error"))
+        assertEquals("Client attestation replay protection is unavailable", error.string("error_description"))
+        assertNull(error["access_token"])
+        assertNull(error["refresh_token"])
+        assertNotNull(fixture.preAuthorizedCodes.get(code))
+    }
+
+    @Test
     fun `ordinary authentication failures retain invalid client and anonymous requests are rejected by default`() = testApplication {
         val fixture = fixture()
         val client = install(fixture)
@@ -469,6 +503,7 @@ class Issuer2AttestationChallengeTest {
             val legacy = Fixture(
                 original.config.copy(ciTokenKey = JsonObject(serialized + ("type" to JsonPrimitive(backend))).toString()),
                 original.tokenKey, original.material, original.instanceKey,
+                proofReplayRepository = InMemoryProofReplayRepository(),
             )
             assertNull(legacy.module.crypto2TokenSigningKey)
             val challenge = legacy.challenges.issue(legacy.issuer)
@@ -507,6 +542,7 @@ class Issuer2AttestationChallengeTest {
         storedKey: String? = null,
         requirePkce: Boolean = false,
         codeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
+        proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
     ): Fixture {
         val resolvedTokenKey = tokenKey ?: JWKKey.generate(KeyType.secp256r1)
         val material = createIssuer2ClientAttestationTestMaterial()
@@ -519,7 +555,7 @@ class Issuer2AttestationChallengeTest {
             authorizationCodeLifetimeSeconds = codeLifetimeSeconds,
             clientAuthenticationConfig = auth.copy(supportedMethods = auth.supportedMethods +
                     if (anonymous) listOf(ClientAuthenticationMethodConfig.PreAuthAnonymous) else emptyList()),
-        ), resolvedTokenKey, material, generateIssuer2WalletInstanceKey())
+        ), resolvedTokenKey, material, generateIssuer2WalletInstanceKey(), proofReplayRepository)
     }
 
     private fun ApplicationTestBuilder.install(
@@ -527,6 +563,11 @@ class Issuer2AttestationChallengeTest {
         surfaces: Set<Issuer2RouteSurface> = Issuer2RouteSurface.all,
         challengeService: AttestationChallengeService? = fixture.module.attestationChallengeService,
     ): HttpClient {
+        if (ConfigManager.registeredConfigurations.none { it.id == "web" }) {
+            ConfigManager.registerConfig("web", WebConfig::class)
+        }
+        ConfigManager.preloadConfig("web", WebConfig(corsAllowedOrigins = listOf("https://wallet.example")))
+        ConfigManager.loadConfig(ConfigManager.ConfigData("web", WebConfig::class), emptyArray()).getOrThrow()
         application {
             configureMonitoring()
             configureHTTP()
@@ -541,15 +582,17 @@ class Issuer2AttestationChallengeTest {
         val config: Issuer2ServiceConfig,
         val tokenKey: JWKKey,
         val material: Issuer2ClientAttestationTestMaterial,
-        val instanceKey: id.walt.crypto2.keys.Key,
+        val instanceKey: Key,
+        proofReplayRepository: ProofReplayRepository,
     ) {
         val issuer = config.openId4VciBaseUrl()
         var codeConsumptions = 0
         private val codeStore = InMemoryAuthorizationCodeRepository()
-        val codes = object : id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository by codeStore {
-            override suspend fun consume(code: String): id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord? {
-                codeConsumptions++
-                return codeStore.consume(code)
+        val codes = object : AuthorizationCodeRepository by codeStore {
+            override suspend fun consume(pending: AuthorizationGrant, binding: AuthorizationGrantBinding?, retainUntil: Instant): Boolean {
+                val spent = codeStore.consume(pending, binding, retainUntil)
+                if (spent && binding != null) codeConsumptions++
+                return spent
             }
         }
         val preAuthorizedCodes = InMemoryPreAuthorizedCodeRepository()
@@ -562,6 +605,7 @@ class Issuer2AttestationChallengeTest {
         val module = OpenId4VciModule.create(
             config, codes, preAuthorizedCodes, InMemoryPARRepository(), InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
+            proofReplayRepository = proofReplayRepository,
         )
         val challenges get() = assertNotNull(module.attestationChallengeService)
 
@@ -594,19 +638,18 @@ class Issuer2AttestationChallengeTest {
             instanceKey, "wallet", issuer, challenge,
         )
 
-        suspend fun session(method: AuthenticationMethod): DefaultSession {
-            val session = IssuanceSession(
-                sessionId = UUID.randomUUID().toString(), authenticationMethod = method,
+        private fun issuanceSession(id: String, method: AuthenticationMethod, expiresAt: Instant, offer: CredentialOffer? = null) =
+            IssuanceSession(
+                sessionId = id, authenticationMethod = method,
                 issuanceRequests = listOf(IssuanceRequest("credential", "profile", "identity", JsonObject(emptyMap()),
                     credentialData = JsonObject(emptyMap()))),
-                expiresAt = Clock.System.now() + 10.minutes,
+                expiresAt = expiresAt, credentialOffer = offer,
             )
-            sessions.createSession(session)
-            return DefaultSession(subject = session.sessionId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt))
-        }
 
         suspend fun authorizationCode(verifier: String? = null): String {
-            val session = session(AuthenticationMethod.AUTHORIZED)
+            val issuance = issuanceSession(UUID.randomUUID().toString(), AuthenticationMethod.AUTHORIZED, Clock.System.now() + 10.minutes)
+            sessions.createSession(issuance)
+            val session = DefaultSession(subject = issuance.sessionId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to issuance.expiresAt))
             val request = assertIs<AuthorizationRequestResult.Success>(module.oauth2Provider.createAuthorizationRequest(
                 mapOf("response_type" to listOf("code"), "client_id" to listOf("wallet"),
                     "redirect_uri" to listOf(REDIRECT), "scope" to listOf("identity")) +
@@ -616,9 +659,15 @@ class Issuer2AttestationChallengeTest {
             return assertIs<AuthorizationResponseResult.Success>(module.oauth2Provider.createAuthorizationResponse(request, session)).response.code
         }
 
-        suspend fun preAuthorizedCode(clientId: String?) = module.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
-            clientId = clientId, scopes = setOf("identity"), session = session(AuthenticationMethod.PRE_AUTHORIZED),
-        )).code
+        suspend fun preAuthorizedCode(clientId: String?): String {
+            val id = UUID.randomUUID().toString()
+            val grant = module.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+                clientId = clientId, scopes = setOf("identity"), session = DefaultSession(subject = id), issuanceSessionId = id,
+            ))
+            val offer = CredentialOffer.withPreAuthorizedCodeGrant(issuer, listOf("identity"), grant.code)
+            sessions.createSession(issuanceSession(id, AuthenticationMethod.PRE_AUTHORIZED, grant.expiresAt, offer))
+            return grant.code
+        }
 
         suspend fun expiredChallenge() = JwtAttestationChallengeService(
             JwtSigningKeyResolver { tokenKey }, JwtVerificationKeyResolver { tokenKey },

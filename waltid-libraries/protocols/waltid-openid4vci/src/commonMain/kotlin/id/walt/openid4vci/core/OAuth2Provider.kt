@@ -20,6 +20,7 @@ import id.walt.openid4vci.requests.notification.NotificationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponse
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
+import id.walt.openid4vci.requests.authorization.PendingAuthorizationError
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseHttp
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
@@ -67,6 +68,10 @@ interface OAuth2Provider {
 
     fun writeAuthorizationError(error: OAuthError): AuthorizationResponseHttp
 
+    /** Call only after successful user authentication and atomic consumption of the server-side error. */
+    suspend fun writeAuthenticatedAuthorizationError(pending: PendingAuthorizationError): AuthorizationResponseHttp =
+        writeAuthorizationError(pending.error)
+
     fun writeAuthorizationError(
         authorizationRequest: AuthorizationRequest,
         error: OAuthError
@@ -78,17 +83,15 @@ interface OAuth2Provider {
     ): AuthorizationResponseHttp
 
     // OAuth2.0 - Pushed Authorization Request Endpoint
-    suspend fun createPushedAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
-        createPushedAuthorizationRequest(parameters, emptyMap())
-
+    /** Supply the trusted public [parEndpointUri] when verifying a DPoP proof. */
     suspend fun createPushedAuthorizationRequest(
         parameters: Map<String, List<String>>,
-        headers: Map<String, List<String>>,
+        headers: Map<String, List<String>> = emptyMap(),
+        parEndpointUri: String? = null,
     ): AuthorizationRequestResult
 
     suspend fun createPushedAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
-        clientAuthentication: Map<String, String> = emptyMap(),
     ): PushedAuthorizationResponseResult
 
     fun writePushedAuthorizationError(error: OAuthError): PushedAuthorizationResponseHttp

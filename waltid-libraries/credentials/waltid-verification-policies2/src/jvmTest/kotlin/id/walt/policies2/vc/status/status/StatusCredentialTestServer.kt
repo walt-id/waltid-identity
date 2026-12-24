@@ -1,5 +1,7 @@
 package id.walt.policies2.vc.status.status
 
+import kotlin.time.Instant
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.jose.CompactJws
@@ -15,9 +17,10 @@ import io.ktor.server.util.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-class StatusCredentialTestServer {
+class StatusCredentialTestServer(private val cacheControl: String? = null) {
 
     private lateinit var server: EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration>
     private lateinit var baseUrl: String
@@ -30,6 +33,8 @@ class StatusCredentialTestServer {
 
     private var _port: Int? = null
     private var started = false
+    private var previousLoopback = false
+    private var previousLoopbackExplicit = false
 
     suspend fun start() {
         if (!started) {
@@ -46,8 +51,17 @@ class StatusCredentialTestServer {
                 )
             )
             credentials = credentials + ("signature" to listOf(tamperedStatusCredential(credentials)))
-            credentials = credentials + ("authorization" to listOf(unauthorizedStatusCredential(credentials)))
+            val defaultAuthorizationFixture = credentials.values.flatten()
+                .first { it.data is SingleStatusResourceData && it.data.valid }
+            credentials = credentials + ("authorization" to listOf(unauthorizedStatusCredential(defaultAuthorizationFixture)))
+            val bitstring = credentials.getValue("bitstringstatuslist").single { it.id == "bitstringstatuslist-unrevoked" }
+            credentials = credentials + ("bitstring-authorization" to listOf(
+                unauthorizedStatusCredential(bitstring, "bitstring-status-list-independent-signer"),
+            ))
 
+            previousLoopback = PrivateNetworkGuardSettings.allowLoopback
+            previousLoopbackExplicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+            PrivateNetworkGuardSettings.allowLoopback = true
             started = true
         }
     }
@@ -56,6 +70,8 @@ class StatusCredentialTestServer {
         if (started) {
             server.stop()
             started = false
+            if (previousLoopbackExplicit) PrivateNetworkGuardSettings.allowLoopback = previousLoopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 
@@ -73,6 +89,7 @@ class StatusCredentialTestServer {
                 val id = call.parameters.getOrFail("id")
                 val statusCredential = getStatusCredentialContent(credentials.values.flatten(), id)
                 requireNotNull(statusCredential)
+                cacheControl?.let { call.response.header(io.ktor.http.HttpHeaders.CacheControl, it) }
                 call.respond<String>(statusCredential)
             }
         }
@@ -141,7 +158,19 @@ class StatusCredentialTestServer {
     ): String {
         val decoded = CompactJws.decodeUnverified(jwt)
         val payload = Json.parseToJsonElement(decoded.payload.decodeToString()).jsonObject
-        val vc = (payload["vc"] as? JsonObject)?.let { withIssuer(it, did) }
+        val vc = (payload["vc"] as? JsonObject)?.let {
+            val claims = withIssuer(it, did).toMutableMap()
+            if ("id" in claims) claims["id"] = JsonPrimitive(statusListUri)
+            // Historical templates used UTC local timestamps; issue well-formed signed fixtures.
+            for (name in listOf("issuanceDate", "expirationDate")) {
+                claims[name]?.jsonPrimitive?.content?.let { date ->
+                    val instant = try { Instant.parse(date) }
+                        catch (_: IllegalArgumentException) { Instant.parse("${date}Z") }
+                    claims[name] = JsonPrimitive(instant.toString())
+                }
+            }
+            JsonObject(claims)
+        }
         val updatedPayload = payload + ("iss" to JsonPrimitive(did)) +
             (vc?.let { mapOf("vc" to it) } ?: if ("issuer" in payload) mapOf("issuer" to JsonPrimitive(did)) else emptyMap()) +
             if ("status_list" in payload) mapOf("sub" to JsonPrimitive(statusListUri)) else emptyMap()
@@ -186,11 +215,10 @@ class StatusCredentialTestServer {
     }
 
     private suspend fun unauthorizedStatusCredential(
-        resources: Map<String, List<TestStatusResource>>
+        source: TestStatusResource,
+        id: String = "unauthorized-status-list-signer",
     ): TestStatusResource {
-        val source = resources.values.flatten().first { it.data is SingleStatusResourceData && it.data.valid }
         val sourceData = source.data as SingleStatusResourceData
-        val id = "unauthorized-status-list-signer"
         val statusListUri = "$baseUrl/$STATUS_CREDENTIAL_PATH/$id"
         val holderCredential = Json.parseToJsonElement(
             Json.encodeToString(sourceData.holderCredential).replace(source.id, id)

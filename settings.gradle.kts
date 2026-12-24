@@ -68,6 +68,7 @@ val modules = listOfNotNull(
         "waltid-verification-policies2-vp",
         "waltid-holder-policies",
         "waltid-vical",
+        "waltid-registration-certificates",
         "waltid-mdoc-credentials2",
         "waltid-mdoc-proximity",
         "waltid-mdoc-reader-trust",
@@ -88,8 +89,6 @@ val modules = listOfNotNull(
         "waltid-openid4vp-wallet",
         "waltid-18013-7-verifier",
         "waltid-openid4vc-wallet",
-        "waltid-openid4vc-wallet-persistence-mobile" whenEnabled enableAndroidBuild,
-        "waltid-openid4vc-wallet-persistence-mobile" whenEnabled enableIosBuild,
         "waltid-openid4vc-wallet-persistence-server",
         "waltid-openid4vc-wallet-mobile" whenEnabled enableAndroidBuild,
         "waltid-openid4vc-wallet-mobile" whenEnabled enableIosBuild,
@@ -99,6 +98,15 @@ val modules = listOfNotNull(
         "waltid-openid4vc-wallet-custody-enterprise" whenEnabled enableIosBuild,
         "waltid-openid4vc-wallet-server",
         "waltid-mobile-test-utils" whenEnabled enableAndroidBuild,
+    ),
+
+    * "$libraries:ades".group(
+        "waltid-ades-core",
+        "waltid-cbades",
+        "waltid-jades",
+        "waltid-xades",
+        "waltid-pades",
+        "waltid-ades-test",
     ),
 
     * "$libraries:sdjwt".group(
@@ -122,6 +130,7 @@ val modules = listOfNotNull(
     "$libraries:waltid-did",
     "$libraries:waltid-java-compat",
     "$libraries:waltid-library-commons",
+    "$libraries:waltid-json-canonicalization",
     "$libraries:waltid-usage-examples",
 
     // Service commons

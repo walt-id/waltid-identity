@@ -1,5 +1,20 @@
 # Unreleased
 
+### Wallet attestation status lists signed by the provider's revocation service
+
+- Issuer2 can require authenticated wallet provider issuance and revocation roles for WIA and KA status checks. Enable `statusPolicy.acceptProviderRevocationSigner` with `x509-trust-registry` and `WALLET_PROVIDER`. Both chains must identify the same wallet solution. The default still checks the list against the attester key.
+- The trust registry gives providers in ETSI TS 119 602 Annex E JSON lists source-scoped IDs. Refresh stored lists and resolve saved provider IDs again after upgrading.
+
+### Azure HSM signing keys (WAL-1895)
+
+- Fix `EC-HSM` and `RSA-HSM` public-key parsing in the Azure SDK and REST adapters. The SDK keeps signing with the vault version matching the stored public key after rotation.
+- SDK key IDs should use the bare key name. Legacy `keys/<name>` records are also accepted again; 1.3.0 requires the bare name. REST key IDs remain vault URLs.
+- Preserve crypto exception causes while limiting normal Issuer2 failure logs to the request ID and failure class. Credential error responses keep their generic `server_error` description.
+
+### Issuer 2 mdoc claim paths loaded from HOCON
+
+- In `credential-issuer-metadata.conf`, unquoted JSON integers beyond the 64-bit range now retain their exact numeric value in `mso_mdoc` claim paths after the namespace and data-element segments. Quoted values and oversized zero-padded tokens remain strings. Other configuration files and JSON-valued fields retain their existing parsing behaviour.
+
 ### Issuer 2 and Wallet 2 API responses
 
 - Issuer 2 profile and session responses now report the issuer signing key as `{"type":"redacted"}`. The generated OpenAPI profile examples use the same value.

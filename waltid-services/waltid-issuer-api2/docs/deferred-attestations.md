@@ -6,6 +6,13 @@ and policy are retained with the original accepted evidence. Refresh, resubmissi
 checkpoint recovery and restart preserve that evidence. Original nonce, PoP and proof-age
 checks are not replayed. Attestation lifetime checks and their original clock tolerance remain in force.
 
+Issuer2 accepts a top-level `status` on either attestation. A WIA can also carry
+`client_status.status` and a KA can carry `key_storage_status.status` under EUDI TS3.
+If both forms appear, each must contain the same absolute `status_list.uri` and
+non-negative integer `status_list.idx`. A malformed reference or a mismatch fails
+validation even when the issuer allows omission. This check does not enforce the
+wrapper's separate `exp` as a PID lifetime limit.
+
 ## Configuration
 
 Both `keyAttestationConfig.statusPolicy` and the OAuth client-attestation method's
@@ -14,7 +21,8 @@ Both `keyAttestationConfig.statusPolicy` and the OAuth client-attestation method
 ```json
 {
   "requireStatusReference": false,
-  "maximumListAgeSeconds": null
+  "maximumListAgeSeconds": null,
+  "acceptProviderRevocationSigner": false
 }
 ```
 
@@ -28,6 +36,8 @@ can configure a positive number, such as `300`, when its attestation profile req
 stricter freshness bound. Choose that value to match the status provider's republication
 guarantees; fetching an unchanged signed list does not renew its `iat`. The wallet cannot
 choose or weaken this policy in a Credential Request or deferred poll.
+
+`acceptProviderRevocationSigner` is optional and defaults to `false`. See [Signer trust](#signer-trust).
 
 Signature, signer authorization, signed validity, TTL and status checks always run for
 supplied references, including when no additional age limit is configured. Attestation
@@ -50,15 +60,36 @@ be in bounds. Signed dates and optional positive numeric TTL are validated.
 
 ## Signer trust
 
-The supported trust profile authorizes the same public key that verified the original
-attestation. Static JWK, key-reference and x509 verification capture that key after
+By default only the public key that verified the original attestation may sign its status list. Static JWK, key-reference and x509 verification capture that key after
 successful verification.
 KA verification retains the public material used for the successful signature check; it
 does not retrieve the key again from a provider for status capture.
 The wallet confirmation/holder key, an `iss` string, an arbitrary response JWK or a response
-certificate does not authorize a status signer. A different delegated signer or signing-key
-rotation is not supported by this version; it fails closed. Public signer context stays in
+certificate does not by itself authorize a status signer. Public signer context stays in
 private token/session evidence and is never returned in management responses.
+
+### Separate revocation signer
+
+ETSI TS 119 602 Annex E, Table E.3 assigns issuance and revocation roles to a named wallet solution.
+To use these roles, set `acceptProviderRevocationSigner` to `true` on the WIA or KA status policy.
+Use `x509-trust-registry` with only `WALLET_PROVIDER` in `expectedEntityTypes`. To require the reference
+itself, also set `requireStatusReference` to `true`.
+
+- Both JWTs must carry a leaf-first `x5c` chain. Issuer2 checks each leaf signature before querying the registry.
+- The attestation requires `http://uri.etsi.org/19602/SvcType/WalletSolution/Issuance`.
+  The list requires `http://uri.etsi.org/19602/SvcType/WalletSolution/Revocation`, even with the same key.
+- Both decisions require a fresh, accepted, authenticated source. The source ID, provider ID, provider entry
+  digest and wallet solution must match. A shared CA is supported if it identifies one solution in that role.
+
+Update the resolver and refresh stored Annex E lists before enabling this policy. Re-resolve saved entity IDs.
+The resolver must honor `expectedServiceType` and return one `WALLET_PROVIDER_ENTRY` evidence item with a
+source-scoped entry digest and `metadata.walletSolution` derived from the signed multilingual `ServiceName`.
+An older resolver cannot establish this binding.
+
+Accepted transactions retain their original policy. A registry outage, ambiguous match, missing evidence or
+changed provider entry makes status unverifiable. Deferred delivery can retry until the transaction expires.
+If the entry changed permanently, start a new issuance flow to capture the current evidence. A confirmed
+revocation remains terminal. Changes to other entries do not invalidate the captured entry.
 
 The WIA verifiers do not require public-key export when an optional status reference
 is omitted. If a reference is supplied but the verified attester's public key cannot be
@@ -100,7 +131,7 @@ substitute a cached VALID decision.
 
 Generic token claims, validity and entry decoding live in `waltid-status-list` common code;
 bounded decompression is limited to 16 MiB on every supported platform. `crypto2` verifies
-the original compact JWT against the accepted attester key in `waltid-openid4vci` before
+the original compact JWT against the accepted attester or revocation signer key in `waltid-openid4vci` before
 those claims are used. OpenID4VCI retains signer authorization, original accepted evidence,
 policy, delivery checkpoints and outcome mapping. The generic status-list API provides no
 signature verification or trust discovery. Attestation profile and OpenAPI request shapes
@@ -141,9 +172,9 @@ Attestation status validation failed reason=FRESHNESS host=provider.example
 
 | Reason | Meaning |
 | --- | --- |
-| `LOOKUP` | Transport, timeout, HTTP response or resource-resolution failure |
-| `SIGNER` | The original trusted signer context is missing or unusable |
-| `SIGNATURE` | Verification against the accepted attester key failed |
+| `LOOKUP` | Transport, timeout, HTTP response or resource-resolution failure, or an unavailable trust registry |
+| `SIGNER` | The original trusted signer context is missing or unusable, or the separate signer is not trusted for this provider |
+| `SIGNATURE` | Verification against the accepted attester key, or the separate signer's own certificate, failed |
 | `FRESHNESS` | Signed validity, retrieval TTL or the configured maximum age no longer permits use |
 | `FORMAT` | Invalid JWT, media type, claims, encoding, index or unsupported status value |
 

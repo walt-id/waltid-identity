@@ -1,11 +1,13 @@
 package id.walt.trust.parser.lote
 
 import id.walt.trust.model.*
-import id.walt.trust.parser.SecureXmlParser
+import id.walt.trust.parser.TrustListXml
 import id.walt.trust.signature.SignatureValidationConfig
 import id.walt.trust.signature.XmlDsigValidator
 import id.walt.trust.utils.HashUtils.computeCertificateSha256
 import id.walt.trust.utils.HashUtils.normalizeCertificateDerBase64
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.w3c.dom.Element
 import kotlin.io.encoding.Base64
 import kotlin.time.Instant
@@ -21,7 +23,7 @@ object LoteXmlParser {
     const val NAMESPACE = "http://uri.etsi.org/019602/v1#"
 
     fun isNormative(xml: String): Boolean = runCatching {
-        val root = SecureXmlParser.parseXml(xml).documentElement
+        val root = TrustListXml(xml).root
         root.localName == "ListOfTrustedEntities" && root.namespaceURI == NAMESPACE
     }.getOrDefault(false)
 
@@ -30,15 +32,22 @@ object LoteXmlParser {
         sourceId: String,
         sourceUrl: String? = null,
         config: LoteXmlParseConfig = LoteXmlParseConfig()
+    ): ParsedLoteSource = parse(TrustListXml(xml), sourceId, sourceUrl, config)
+
+    internal fun parse(
+        document: TrustListXml,
+        sourceId: String,
+        sourceUrl: String?,
+        config: LoteXmlParseConfig
     ): ParsedLoteSource {
-        EtsiLoteXmlSchemaValidator.validate(xml)
-        val root = SecureXmlParser.parseXml(xml).documentElement
+        EtsiLoteXmlSchemaValidator.validate(document.content)
+        val root = document.root
         require(root.localName == "ListOfTrustedEntities" && root.namespaceURI == NAMESPACE) {
             "Expected ETSI TS 119 602 ListOfTrustedEntities in namespace $NAMESPACE"
         }
 
         val signature = if (config.validateSignature) {
-            XmlDsigValidator.validate(xml, config.signatureConfig)
+            XmlDsigValidator.validate(document.content, config.signatureConfig)
         } else null
         val assurance = when {
             signature == null -> SourceAssurance(
@@ -62,6 +71,9 @@ object LoteXmlParser {
         val scheme = root.direct("ListAndSchemeInformation")
             ?: error("Missing ListAndSchemeInformation")
         val loteType = scheme.text("LoTEType")
+        val approvalByListing = approvalByListing(
+            loteType, scheme.text("StatusDeterminationApproach"), scheme.text("HistoricalInformationPeriod"),
+        )
         val source = TrustSource(
             sourceId = sourceId,
             sourceFamily = SourceFamily.LOTE,
@@ -87,12 +99,26 @@ object LoteXmlParser {
         val entities = mutableListOf<TrustedEntity>()
         val services = mutableListOf<TrustedService>()
         val identities = mutableListOf<ServiceIdentity>()
+        val registrarIds = mutableSetOf<String>()
 
         root.direct("TrustedEntitiesList")?.directChildren("TrustedEntity")?.forEachIndexed { entityIndex, rawEntity ->
             val info = rawEntity.direct("TrustedEntityInformation") ?: error("Missing TrustedEntityInformation")
             val informationUris = info.direct("TEInformationURI")
                 ?.directChildren("URI")?.map { it.textContent.trim() }.orEmpty()
-            val entityId = informationUris.firstOrNull { "/ListOfTrustedEntities/" in it }
+            val entityId = if (mapLoteEntityType(loteType) == TrustedEntityType.REGISTRATION_CERTIFICATE_PROVIDER) {
+                val leaves = rawEntity.getElementsByTagNameNS(NAMESPACE, "*")
+                val content = (0 until leaves.length).map { leaves.item(it) as Element }
+                    .filter { it.childNodes.let { nodes ->
+                        (0 until nodes.length).none { nodes.item(it) is Element }
+                    } }.map { element ->
+                        val text = element.textContent.trim()
+                        element.localName + ":" + if (element.localName == "X509Certificate") normalizeCertificateDerBase64(text) else text
+                    }.sorted()
+                registrarEntityId(sourceId, info.direct("TETradeName")?.directChildren("Name")?.map { it.textContent.trim() }.orEmpty(),
+                    JsonArray(content.map(::JsonPrimitive)).toString()).also {
+                    require(registrarIds.add(it)) { "Duplicate registrar identifier in the source" }
+                }
+            } else informationUris.firstOrNull { "/ListOfTrustedEntities/" in it }
                 ?: informationUris.firstOrNull()
                 ?: "$sourceId::entity-$entityIndex"
             val address = info.direct("TEAddress")
@@ -101,7 +127,7 @@ object LoteXmlParser {
             entities += TrustedEntity(
                 entityId = entityId,
                 sourceId = sourceId,
-                entityType = mapEntityType(loteType),
+                entityType = mapLoteEntityType(loteType),
                 legalName = info.multiLang("TEName") ?: entityId,
                 tradeName = info.multiLang("TETradeName"),
                 country = country,
@@ -121,7 +147,7 @@ object LoteXmlParser {
                         entityId = entityId,
                         serviceType = serviceInfo.text("ServiceTypeIdentifier")
                             ?: "urn:etsi:ts:119602:service:unspecified",
-                        status = mapStatus(rawStatus),
+                        status = loteServiceStatus(rawStatus, approvalByListing),
                         statusStart = serviceInfo.text("StatusStartingTime")?.parseInstant(),
                         metadata = buildMap {
                             serviceInfo.multiLang("ServiceName")?.let { put("serviceName", it) }
@@ -172,26 +198,6 @@ object LoteXmlParser {
             )
             else -> null
         }
-    }
-
-    private fun mapEntityType(loteType: String?): TrustedEntityType = when {
-        loteType == null -> TrustedEntityType.OTHER
-        "EUPIDProvidersList" in loteType -> TrustedEntityType.PID_PROVIDER
-        "EUWalletProvidersList" in loteType -> TrustedEntityType.WALLET_PROVIDER
-        "EUWRPACProvidersList" in loteType -> TrustedEntityType.ACCESS_CERTIFICATE_PROVIDER
-        "EUWRPRCProvidersList" in loteType -> TrustedEntityType.RELYING_PARTY_PROVIDER
-        "EUPubEAAProvidersList" in loteType -> TrustedEntityType.ATTESTATION_PROVIDER
-        else -> TrustedEntityType.OTHER
-    }
-
-    private fun mapStatus(raw: String?): TrustStatus = when (raw?.substringAfterLast('/')?.lowercase()) {
-        "granted", "recognized", "accredited", "supervised", "inaccord" -> TrustStatus.GRANTED
-        "deprecated" -> TrustStatus.DEPRECATED
-        "suspended" -> TrustStatus.SUSPENDED
-        "revoked" -> TrustStatus.REVOKED
-        "withdrawn", "notinaccord" -> TrustStatus.WITHDRAWN
-        "expired" -> TrustStatus.EXPIRED
-        else -> TrustStatus.UNKNOWN
     }
 
     private fun String.parseInstant(): Instant? = runCatching { Instant.parse(this) }.getOrNull()

@@ -10,6 +10,7 @@ struct ProximityPresentationView: View {
     @Binding var approvalMode: WalletDemoProximityApprovalMode
     var headerOwnsClose = false
     var onConnectionOptions: (() -> Void)? = nil
+    var credentialSummaries: [CredentialSummary] = []
     let credentialDetailsByID: [String: CredentialDetails]
 
     var body: some View {
@@ -42,7 +43,15 @@ struct ProximityPresentationView: View {
                     if let sharing = pendingPreparedSharing {
                         ProximityPreparedSharingSummary(sharing: sharing, credentialDetailsByID: credentialDetailsByID)
                     }
-                    content
+                    if viewModel.isTerminal && viewModel.deliveryUncertain {
+                        ProximityTerminalContent(title: String(localized: "Delivery uncertain"),
+                            message: String(localized: "The reader may have received this response. Check with the reader before sharing again."))
+                    } else { content }
+                    if earlierResponses == 1 {
+                        Text("Your wallet sent 1 earlier response in this session.")
+                    } else if earlierResponses > 1 {
+                        Text("Your wallet sent \(earlierResponses) earlier responses in this session.")
+                    }
                     if let route = viewModel.connectedRoute {
                         ProximityConnectionDetails(route: route)
                     }
@@ -50,6 +59,11 @@ struct ProximityPresentationView: View {
             }
         }
         .accessibilityIdentifier(WalletAccessibilityID.proximityScreen)
+    }
+
+    private var earlierResponses: Int {
+        if case .completed(_, _, .some) = viewModel.sessionState { return viewModel.sentResponses - 1 }
+        return viewModel.sentResponses
     }
 
     private var canCancel: Bool {
@@ -87,7 +101,7 @@ struct ProximityPresentationView: View {
         let reject: (() -> Void)? = viewModel.preparingApproval ? nil : { viewModel.decline() }
         return ReviewActions<NearbySubmissionKey>(
                     gate: submission,
-                    selectionComplete: viewModel.canApprove,
+                    selectionComplete: viewModel.canApprove && viewModel.selections.allSatisfy { credentialDetailsByID[$0.credentialID] != nil },
                     isLoading: viewModel.pendingReviewID != nil,
                     reviewKey: key,
                     credentialStatuses: selectedStatuses,
@@ -162,6 +176,7 @@ struct ProximityPresentationView: View {
                 ProximityReviewContent(
                     review: review,
                     selections: viewModel.selections,
+                    credentialSummaries: credentialSummaries,
                     credentialDetailsByID: credentialDetailsByID,
                     onSelectCredential: viewModel.selectCredential,
                     onToggleElement: viewModel.toggleElement,
@@ -192,7 +207,8 @@ struct ProximityPresentationView: View {
                     receipt: receipt, credentialDetailsByID: credentialDetailsByID
                 )
                 .walletSuccessDismissal(key: 0,
-                    enabled: !declined && receipt != nil && viewModel.actionErrorMessage == nil
+                    enabled: !declined && receipt != nil && earlierResponses <= 0 && !viewModel.deliveryUncertain
+                        && viewModel.actionErrorMessage == nil
                         && viewModel.hostActionInProgress == nil, onDone: viewModel.requestClose)
             case .noData(_, let request):
                 VStack(alignment: .leading, spacing: 16) {
@@ -225,6 +241,7 @@ struct ProximityPresentationView: View {
         ProximityReviewContent(
             review: plan.review,
             selections: viewModel.selections,
+            credentialSummaries: credentialSummaries,
             credentialDetailsByID: credentialDetailsByID,
             onSelectCredential: viewModel.selectCredential,
             onToggleElement: viewModel.toggleElement,

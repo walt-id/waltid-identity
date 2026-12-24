@@ -16,6 +16,7 @@ import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.openid4vci.CredentialFormat
+import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.DefaultClient
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceBatch
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceInput
@@ -86,32 +87,39 @@ class MdocCredentialValidityTest {
     }
 
     @Test
-    fun `accepts signed at the leaf certificate boundaries and rejects signing outside them`() = runTest {
+    fun `only issues during the leaf certificate window while an MSO can still be valid`() = runTest {
         val notBefore = "2026-09-08T12:00:00Z"
         val notAfter = "2026-09-09T05:00:00Z"
         val fixture = fixture(notBefore, notAfter)
         assertEquals(Instant.parse(notBefore), fixture.issue(notBefore).signed)
-        val atSignerExpiry = fixture.issue(notAfter, validUntil = Instant.parse(notAfter))
-        assertEquals(Instant.parse("2026-09-09T00:00:00Z"), atSignerExpiry.signed)
 
         for (roundValidity in listOf(true, false)) {
-            val tooEarly = assertFailsWith<IllegalArgumentException> {
-                fixture.issueResult(now = "2026-09-08T11:59:59Z", roundValidityToTwelveHours = roundValidity)
+            val nearExpiry = fixture.issueCredential(now = "2026-09-09T04:59:59Z", roundValidityToTwelveHours = roundValidity)
+            assertEquals(Instant.parse(notAfter), nearExpiry.decodeMobileSecurityObject().validityInfo.validUntil)
+            for (redemption in listOf("2026-09-08T11:59:59Z", notAfter, "2026-09-09T05:00:01Z")) {
+                val denial = fixture.issueResult(now = redemption, roundValidityToTwelveHours = roundValidity)
+                assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, assertIs<CredentialResponseResult.Failure>(denial).error.error)
             }
-            assertTrue(tooEarly.message.orEmpty().contains("notBefore"))
-            val tooLate = assertFailsWith<IllegalArgumentException> {
-                fixture.issueResult(now = "2026-09-09T05:00:01Z", roundValidityToTwelveHours = roundValidity)
-            }
-            assertTrue(tooLate.message.orEmpty().contains("notAfter"))
         }
     }
 
     @Test
-    fun `rounded batches use the last half-day boundary before signer expiry`() = runTest {
+    fun `denies an explicit MSO expiry beyond the signer before rounding`() = runTest {
+        val fixture = fixture(notAfter = "2026-09-09T05:00:00Z")
+        val expiry = Instant.parse("2026-09-09T05:00:00.000000001Z")
+        for (roundValidity in listOf(true, false)) {
+            val result = fixture.issueResult(validUntil = expiry, roundValidityToTwelveHours = roundValidity)
+            val failure = assertIs<CredentialResponseResult.Failure>(result)
+            assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, failure.error.error)
+        }
+    }
+
+    @Test
+    fun `rounded batches cap default expiry at the signer expiry`() = runTest {
         val fixture = fixture(notAfter = "2027-11-25T18:32:16Z")
         val validity = fixture.issue("2026-12-02T03:14:15Z", credentialCount = 2)
 
-        assertEquals(Instant.parse("2027-11-25T12:00:00Z"), validity.validUntil)
+        assertEquals(fixture.certificate.data.validity.notAfter, validity.validUntil)
     }
 
     @Test
@@ -132,12 +140,10 @@ class MdocCredentialValidityTest {
     }
 
     @Test
-    fun `rounding rejects default expiry when the final half-day boundary is reached`() = runTest {
+    fun `rounded issuance remains valid during the final half-day window`() = runTest {
         val fixture = fixture(notAfter = "2027-12-01T05:30:00Z")
-        val failure = assertFailsWith<IllegalArgumentException> {
-            fixture.issueResult(now = "2027-12-01T00:00:00Z")
-        }
-        assertEquals("msoData.validUntil must be after validFrom", failure.message)
+        val validity = fixture.issue("2027-12-01T00:00:00Z")
+        assertEquals(fixture.certificate.data.validity.notAfter, validity.validUntil)
     }
 
     @Test

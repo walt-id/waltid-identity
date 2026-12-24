@@ -213,12 +213,12 @@ class Wallet2RegressionTest {
                     }
             }
 
-            testAndReturn("Set-default with non-existing key -> 400") {
+            testAndReturn("Set-default with non-existing key -> 404") {
                 http.put("/wallet/$walletId/keys/nonexistent-key-id/set-default")
                     .also {
                         assertEquals(
-                            HttpStatusCode.BadRequest, it.status,
-                            "Expected 400 for non-existing key in set-default, got ${it.status}"
+                            HttpStatusCode.NotFound, it.status,
+                            "Expected 404 for non-existing key in set-default, got ${it.status}"
                         )
                     }
             }

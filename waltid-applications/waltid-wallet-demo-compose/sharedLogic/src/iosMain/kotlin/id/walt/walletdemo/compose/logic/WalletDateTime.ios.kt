@@ -12,10 +12,16 @@ import kotlinx.datetime.toNSTimeZone
 import kotlin.time.Instant
 
 internal actual fun platformFormatWalletInstant(instant: Instant, timeZoneId: String?, localeTag: String?, use24HourClock: Boolean?): WalletDateTimeText {
+    val date = try {
+        Instant.fromEpochSeconds(instant.epochSeconds).toNSDate()
+    } catch (_: IllegalArgumentException) {
+        // Foundation cannot localize this instant. Preserve the exact date and time in UTC.
+        val iso = instant.toString()
+        return WalletDateTimeText(iso.substringBefore('T'), iso.substringAfter('T').removeSuffix("Z"), "UTC")
+    }
     val locale = localeTag?.let { NSLocale(it) } ?: NSLocale.currentLocale
     val zone = timeZoneId?.let(TimeZone::of) ?: TimeZone.currentSystemDefault()
     val local = instant.toLocalDateTime(zone)
-    val date = Instant.fromEpochSeconds(instant.epochSeconds).toNSDate()
     val number = NSNumberFormatter().apply { this.locale = locale; minimumIntegerDigits = 9u; usesGroupingSeparator = false }
     val zero = NSNumberFormatter().apply { this.locale = locale }.stringFromNumber(NSNumber(int = 0)) ?: "0"
     val digits = (number.stringFromNumber(NSNumber(int = instant.nanosecondsOfSecond)) ?: "").trimEnd { it.toString() == zero }

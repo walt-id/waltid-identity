@@ -1,6 +1,6 @@
 import Foundation
 import LocalAuthentication
-import WalletSDK
+@testable import WalletSDK
 import XCTest
 @testable import iosApp
 
@@ -144,6 +144,73 @@ final class WalletViewModelPinTests: XCTestCase {
         XCTAssertFalse(store.isBiometricUnlockEnabled)
         XCTAssertFalse(store.isBiometricSetupPending)
         XCTAssertEqual(biometrics.authenticateCalls, 0)
+    }
+
+    func testResetResumesAfterSessionAndPinRemovalFailures() async throws {
+        let id = UUID().uuidString
+        let pin = FailingDemoPinStore()
+        try await pin.store.setPin("1234")
+        let provider = try XCTUnwrap(DemoWalletProvider(name: "Demo", origin: "https://provider.example", service: "org.demo.wallet"))
+        let store = DemoProviderStore(walletID: id)
+        defer {
+            try? store.setResetting(true)
+            try? store.finishReset {}
+        }
+        try store.stage(.custom(provider), token: "temporary")
+        try store.finishSetup()
+        let oldConnection = try XCTUnwrap(store.connection())
+        func reopen(_ providers: DemoProviderStore, client: MockWalletClient = MockWalletClient()) -> WalletViewModel {
+            WalletViewModel(walletID: id, walletClient: client, providerStore: providers,
+                            identityDocumentRegistrationUpdate: {}, pinStore: pin)
+        }
+
+        let refusal = MockWalletClient(deleteLocalDataError: WalletError.storageInUse("busy"))
+        let busy = reopen(store, client: refusal)
+        busy.updatePin("1234")
+        busy.submitPin()
+        try await waitUntil { busy.isReady }
+        busy.resetWallet()
+        try await waitUntil { busy.isError }
+        XCTAssertNil(busy.resetState)
+        XCTAssertTrue(busy.isReady)
+        XCTAssertTrue(pin.hasPin)
+        XCTAssertFalse(store.isResetting)
+        XCTAssertEqual(try oldConnection.bearerToken(), "temporary")
+
+        let interrupted = reopen(store, client: MockWalletClient(deleteLocalDataError: CocoaError(.fileWriteUnknown)))
+        interrupted.resetWallet()
+        try await waitUntil { interrupted.isError }
+        XCTAssertTrue(store.isResetting)
+        XCTAssertThrowsError(try store.connection())
+
+        let stillBusy = reopen(store, client: refusal)
+        try await waitUntil { stillBusy.isError }
+        XCTAssertNotNil(stillBusy.resetState)
+        XCTAssertTrue(store.isResetting)
+        XCTAssertThrowsError(try oldConnection.bearerToken())
+
+        let first = reopen(DemoProviderStore(walletID: id, saveSession: { _, _ in false }))
+        try await waitUntil { first.isError }
+        XCTAssertTrue(store.isResetting)
+        XCTAssertTrue(pin.hasPin)
+        XCTAssertThrowsError(try oldConnection.bearerToken())
+        XCTAssertThrowsError(try store.connection())
+
+        pin.failClear = true
+        let second = reopen(DemoProviderStore(walletID: id))
+        try await waitUntil { second.isError }
+        XCTAssertTrue(store.isResetting)
+        XCTAssertTrue(pin.hasPin)
+        XCTAssertThrowsError(try store.connection())
+
+        pin.failClear = false
+        let recovered = reopen(DemoProviderStore(walletID: id))
+        try await waitUntil { recovered.resetState == nil }
+        XCTAssertEqual(recovered.auth, .setup)
+        XCTAssertFalse(pin.hasPin)
+        XCTAssertFalse(store.hasRecord)
+        XCTAssertThrowsError(try oldConnection.bearerToken())
+        XCTAssertThrowsError(try store.connection())
     }
 
     func testResetWalletClearsPinAndReturnsToSetup() async throws {
@@ -674,6 +741,7 @@ private final class FailingDemoPinStore: DemoPinStore {
     let store = InMemoryDemoPinStore()
     var fail = true
     var failVerification = false
+    var failClear = false
     private(set) var saves = 0
     var hasPin: Bool { store.hasPin }
     var isBiometricUnlockEnabled: Bool {
@@ -693,5 +761,5 @@ private final class FailingDemoPinStore: DemoPinStore {
         if failVerification { throw DemoPinRecordError.invalidRecord }
         return await store.verifyPin(pin)
     }
-    func clear() { store.clear() }
+    func clear() { if !failClear { store.clear() } }
 }

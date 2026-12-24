@@ -30,7 +30,7 @@ Use this service for new issuer integrations that need OpenID4VCI 1.0 support. T
 
 Apply the [shared deployment controls](../README.md#production-deployment) and complete these issuer-specific steps:
 
-- **Separate management from credential exchange.** Keep `/issuer2/*` on a private ingress behind an authenticated backend or gateway. Authorize offer creation and deferred issuance operations separately from profile reads, session inspection, and event streams. On the wallet-facing HTTPS ingress, allow only the metadata and OpenID4VCI routes and methods needed for your flows. Keep their protocol checks intact. Set `baseUrl` in [`issuer-service.conf`](config/issuer-service.conf) to the wallet-reachable HTTPS URL.
+- **Separate management from credential exchange.** Keep `/issuer2/*` on a private ingress behind an authenticated backend or gateway. Authorize offer creation and deferred issuance operations separately from profile reads, session inspection, and event streams. Limit the wallet-facing HTTPS ingress to the metadata and OpenID4VCI routes and methods your flows need, plus unauthenticated `GET` on each configured `/crl/{name}` path when Issuer2 hosts CRLs. Keep the protocol checks on credential exchange intact. Set `baseUrl` in [`issuer-service.conf`](config/issuer-service.conf) to the wallet-reachable HTTPS URL.
 - **Control what gets issued.** Replace demo profiles, metadata, and sample claims. Use trusted sources for credential claims and check recipient eligibility before creating offers. Allow only approved profiles and runtime overrides, especially for claims and signing keys. For authorization code flows, replace the test identity provider and [require PKCE](#issuer2-pkce-requirement). For pre-authorized flows, deliver short-lived offers securely and send any transaction code through a separate channel.
 - **Replace and protect keys.** Provision your own credential signing keys and any keys or certificates used for token signing, credential encryption, and signed metadata. Store secrets outside source control, limit access, and plan rotation. Use a managed key backend where supported and required by your deployment.
 - **Plan for session continuity.** Sessions and grant state are in memory by default. For flows that must survive a restart or span replicas, enable Redis as described in [Persistence](#persistence) and protect access to it. Use the same securely provisioned token signing key and compatible configuration across replicas. Test in-flight issuance and SSE or webhook delivery across your actual routing and restart behavior.
@@ -59,7 +59,7 @@ From the `waltid-identity` root:
 By default the service listens on `0.0.0.0:7005`.
 
 For proximity testing with the bundled `isoMdl` profile, add the following certificate to the reader's issuer trust store.
-[Demo mDL IACA certificate (PEM)](../waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-demo-mdl-root-ca.pem)
+[Demo mDL IACA certificate (PEM)](config/trust/oss-issuer2-test-iaca.pem)
 
 ## Configuration
 
@@ -70,7 +70,7 @@ Configuration files live in `config/`:
 | `_features.conf` | Enables optional service features |
 | `dev-mode.conf` | Development-mode settings, including DID Web HTTP resolver support |
 | `web.conf` | Host and port configuration |
-| `issuer-service.conf` | Base URL and issuer token signing key |
+| `issuer-service.conf` | Base URL, issuer token signing key and optional CRL distribution |
 | `credential-issuer-metadata.conf` | OpenID4VCI issuer and authorization server metadata |
 | `issuer2-profiles.conf` | Credential profiles exposed by the management API |
 | `persistence.conf` | In-memory or Redis-backed repository configuration |
@@ -80,6 +80,30 @@ The bundled `isoMdl` profile supplies `age_in_years = 38` for UTC validity start
 August 25, 2026 through August 24, 2027. Update the sample age in the profile or offer
 when issuing outside that range. When the profile and offer omit `msoData.validFrom`,
 validity starts at the MSO signing timestamp.
+
+An omitted `msoData.validUntil` uses the earlier of the document signer certificate's
+`notAfter` and the normal one-year expiry, calculated from the 12-hour UTC signing window.
+The `x5chain` leaf embedded in the issued credential supplies that limit. An explicit
+profile or offer expiry can equal the limit. For literal dates and built-in timestamp
+functions, `POST /issuer2/credential-offers` returns HTTP 400 if the expiry would
+already exceed the limit at the earliest possible signing time. It also rejects an
+offer if the earliest possible `validFrom` is at or after the latest permitted expiry,
+or if a literal expiry has already passed. A fixed start must be on or after the earliest recorded
+signing time. A built-in expiry template must resolve to an instant after the clock time
+used to evaluate it. For example, `<timestamp-in:0s>` and `<timestamp-before:1d>` both
+return HTTP 400 before a session is saved.
+An mdoc offer needs a nonempty, parseable
+signer certificate chain after applying the profile and any overrides. A future
+signer must become active before the offer expires.
+For example, setting `validFrom` to `notAfter` leaves no valid window even when
+`validUntil` is omitted. At redemption, the credential and signer must both have
+time remaining at the actual issuance instant, even when the MSO records a rounded
+signing time. An exhausted window or an expiry beyond the signer limit yields HTTP
+400 with `credential_request_denied` from `POST /openid4vci/credential`. The same
+response applies before signer activation or when a fixed `validFrom` has fallen
+behind the recorded signing time by redemption.
+When the configured policy requires `expectedUpdate` inside the window, the shortened
+end applies to that check too.
 
 Set `KEYCLOAK_CLIENT_SECRET` to the Keycloak client secret when using
 external OAuth authentication. The service and Docker Compose configuration files
@@ -440,6 +464,11 @@ Profile and session reads and generated OpenAPI profile examples report signing 
 | `GET` | `/issuer2/sessions/{sessionId}` | Get an issuance session |
 | `GET` | `/issuer2/sessions/{sessionId}/events` | Stream issuance session updates via SSE |
 
+Both session GET responses can include `authorizationRequest.dpopBinding`. Update strict JSON
+readers before upgrading. An unbound request carries `{"type":"unbound"}`; a bound request
+also carries the public key thumbprint (`{"type":"bound","jwkThumbprint":"…"}`). Older
+sessions can omit the field.
+
 ### OpenID4VCI API
 
 | Method | Path | Description |
@@ -502,7 +531,7 @@ Failure events carry the protocol error directly on the event envelope:
   "session": { "sessionId": "..." } }
 ```
 
-`error` and `error_description` are the OAuth or OpenID4VCI error returned to the wallet. The event catalogue does not define a second error taxonomy such as `tx_code_validation_failed`; consumers use the specification error and description for diagnosis. For terminal credential failures the object is stored on the session and can be read from `GET /issuer2/sessions/{sessionId}`. Retryable credential proof and nonce failures publish it only on the event because the session remains usable.
+`error` and `error_description` are the OAuth or OpenID4VCI error returned to the wallet. The event catalogue does not define a second error taxonomy such as `tx_code_validation_failed`; consumers use the specification error and description for diagnosis. For terminal credential failures and permanent pre-authorized grant lockout, the object is stored on the session and can be read from `GET /issuer2/sessions/{sessionId}`. Retryable credential proof and nonce failures publish it only on the event because the session remains usable.
 
 ### Ordering and delivery
 
@@ -510,7 +539,7 @@ Events raised while handling a single request are published to SSE and enqueued 
 
 On successful credential issuance the session is persisted as `SUCCESSFUL` before the credential success event and `issuance_status_changed` are published. A terminal credential failure is persisted as `UNSUCCESSFUL` before the credential failure event and `issuance_status_changed` are published. The status event carries `status`, `statusReason`, and `isClosed`.
 
-Only terminal credential endpoint failures conclude a session. Earlier stages and retryable credential proof or nonce failures leave it usable. An incorrect `tx_code`, for example, does not consume the pre-authorized code, so the wallet can retry and complete the same session.
+A wrong `tx_code` leaves the session active while attempts remain. At the limit, issuer2 closes the session as `UNSUCCESSFUL` and stops serving the offer by reference. The token failure event precedes `issuance_status_changed` for that request. The holder needs a new offer.
 
 Published session payloads redact issuer signing key material (`issuerKey.type = "redacted"`). Credential data may still be present; use trusted webhook receivers and avoid exposing event payloads in public logs or screenshots.
 
@@ -586,6 +615,29 @@ recovering the original offer session. Pre-authorized offers are unchanged.
 including recovery of the original offer session and support for runtime overrides.
 Defaults for reference/value mode, expiry, and transaction codes are shared by both request forms.
 
+Issuer2 uses the OpenID4VCI library defaults of 300 seconds for both the default and maximum
+pre-authorized code lifetime and five incorrect transaction code attempts per grant. These values
+are issuer settings. Override them in `issuer-service.conf`:
+
+```hocon
+preAuthorizedCode {
+  defaultLifetimeSeconds = 120
+  maxLifetimeSeconds = 300
+  maxFailedTxCodeAttempts = 3
+}
+```
+
+If the request omits `expiresInSeconds`, the issuer uses `defaultLifetimeSeconds`. A request can choose a
+positive lifetime up to `maxLifetimeSeconds`. The default cannot exceed the maximum.
+A pre-authorized code can be redeemed once before its deadline. Issuer2 gives the offer and initial
+issuance session that same deadline. At token exchange, issuer2 bounds access tokens for
+immediate pre-authorized issuance by the session deadline, including when refreshing a token.
+For deferred issuance the separately configured deferred deadline starts at token issuance.
+
+The failed attempt budget is per grant and persists until the original expiry. Deployment rate limits
+can also restrict request volume across grants. Authorized offers have their own lifetime and accept
+`-1` for no expiry. The authorization code issued later still has its own expiry and can be used once.
+
 ### Sessions, authorization and proof copies
 
 Public session reads and webhook/SSE snapshots depend on original selection count:
@@ -627,12 +679,139 @@ type = "redis"
 nodes = [{ host = "127.0.0.1", port = 6379 }]
 ```
 
+For DPoP replay protection across replicas, configure the same issuer base URL and
+Redis or Redis Cluster backend on every replica. Keep the clocks on all replicas
+and Redis nodes within 15 seconds of one another. Issuer2 derives a replay key from
+the verified DPoP key thumbprint and the proof's `jti`. It retains the record
+for 15 seconds after the proof expires to cover that clock difference.
+Use Redis `maxmemory-policy noeviction` so live replay records survive memory pressure.
+A Redis or Redis Cluster replica can be missing acknowledged replay records after promotion.
+If you cannot confirm that it has all acknowledged writes, return HTTP 503 at ingress for
+DPoP requests and requests authenticated with client attestation (including attestation-only
+refreshes) before the promoted replica serves them. Take the former primary out of service.
+From its last possible proof acceptance, allow for the longer of the configured DPoP and
+attestation proof lifetimes, including allowed future issuance times and clock skew. Reopen
+proof-protected traffic after the last second in which any issuer replica could still accept either proof,
+once the [grant recovery requirements](#authorization-code-recovery-and-rollout) are also met.
+See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
+In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
+Use a fresh DPoP proof for each credential request, deferred poll, and notification
+retry. A repeated proof returns `401 invalid_dpop_proof` with a DPoP challenge.
+If replay storage is unavailable or full, wallets should use HTTP 503 to recognize
+a temporary outage and retry with a fresh proof. On these three endpoints,
+`temporarily_unavailable` in the JSON body is an Issuer2-specific diagnostic.
+
 The issuer2 `check` and `build` tasks run the Redis repository tests in a separate test JVM.
 Start Docker before running them. Testcontainers starts and stops Redis 7 for the suite.
 Run the Redis suite on its own with `./gradlew :waltid-services:waltid-issuer-api2:redisTest`.
 
 The standard `test` task runs without Docker. For a Docker-free `check` or `build`, pass
 `-PskipIssuer2RedisTests=true`.
+
+## Publishing a document signer CRL
+
+The standard and HAIP demo mDL signers name
+`https://issuer2.demo.walt.id/crl/oss-issuer2-test-iaca.crl` in their signed certificates.
+The website's existing TLS certificate secures the HTTPS download. The demo IACA signs
+the mDL revocation list and the mDL signer certificates.
+The `eudiPidMdoc` profile uses a [dedicated synthetic PID CA](config/trust/oss-issuer2-demo-pid-ca.cer).
+The PID certificate's CA-issuers URI identifies its DER certificate, and its CRL is served at
+`/crl/oss-issuer2-demo-pid-ca.crl`. Renew the PID CRL with the PID CA and its own CRL number sequence.
+Publishing the file can happen independently of switching those signers.
+Issuer2 serves the CA's signed DER file at that path. Operators using their CA's own
+distribution service can omit `crlDistribution` and put that service's URL in their
+document signer certificates.
+
+Standalone, Compose and Kubernetes use the CA PEM and signed CRL embedded in their service configs.
+Each point requires the public CA certificate as a multiline PEM string in `trustedCaCertificatePem`.
+The [standalone service configuration](config/issuer-service.conf) embeds the signed DER bytes in `sourceDerBase64`.
+For live renewal, replace that field with `sourceFile = "config/crl/oss-issuer2-test-iaca.crl"`
+and mount the signed CRL at that path relative to the issuer's working directory.
+Redis readers omit both CRL sources.
+
+Every instance verifies the CA signature, issuer, CRL number and validity at startup
+and every 30 seconds by default.
+Restart the instances when replacing the trusted CA PEM.
+`GET /crl/{name}` returns the uncompressed, verified DER with `Content-Type: application/pkix-crl`
+and a strong ETag for those bytes. HTTP 200 includes the configured CRL filename in
+`Content-Disposition`. Clients can send `If-None-Match` to revalidate and receive `304`.
+Unknown names return `404`. A configured name without a current verified CRL returns
+`503`. A file or Redis outage leaves the cached copy available until `nextUpdate`.
+
+| Deployment | Delivering an update |
+| --- | --- |
+| Standalone, memory | Update the inline `sourceDerBase64` in `config/issuer-service.conf` and restart Issuer2. With the file configuration above, atomically replace `sourceFile` for live renewal. |
+| Docker Compose | The demo embeds both values in `issuer-api2/config/issuer-service.conf`. Replace `sourceDerBase64` with the renewed signed CRL and run `docker compose restart issuer-api2`. |
+| Kubernetes, memory | After updating the inline CRL, build and publish a new Issuer2 image. Roll out its new tag or digest so each pod starts with the renewed CRL. |
+| Redis | Enable `persistence`, set `type = "redis"` and configure one node. Configure the signed CRL on one publisher per Redis deployment. Give every instance the same route name and public CA PEM. |
+| Redis Cluster | Set `type = "redis-cluster"` and list the cluster nodes in `persistence.conf`. Use the same publisher and reader configuration as Redis, with a publisher for each independent cluster. |
+
+Both Redis modes store the signed DER in one persistent record per route and issuing CA.
+Readers and publishers derive the CRL number and update time from those signed bytes. A replacement
+CA can publish CRL number 1 at the same route. Renewing the CA certificate with the
+same subject and public key preserves its sequence. An identical file is safe to
+retry. Each new CRL from that CA needs a higher signed number and a `thisUpdate`
+at least as recent as the accepted one. Use distinct CRL URLs when wallets need to
+check credentials from both CAs during a rollover. Enable Redis durability so a
+restarting replica can recover the last published record.
+
+With the default local port, you can check the served CRL at
+`http://localhost:7005/crl/oss-issuer2-test-iaca.crl`. Wallets using the bundled
+signer certificates fetch the CRL from the demo HTTPS URL embedded in those certificates.
+
+### First publication and renewal
+
+1. The CA operator keeps the private IACA key, issuance database and next CRL number
+   offline. Include all outstanding revocations in the signed DER CRL, along with an
+   authority key identifier, CRL number, `thisUpdate` and `nextUpdate`. Use an ECDSA
+   signature. Each revoked entry contains its serial number and revocation date only.
+   For the demo IACA, set `nextUpdate` 90 days after `thisUpdate` and publish the
+   next complete CRL before that deadline. If a certificate is revoked, issue and
+   publish an updated CRL within 48 hours.
+   [ISO/IEC 18013-5:2021, Annex B.2](https://law.resource.org/pub/us/cfr/ibr/inc/iec/iec.18013-5.2021.pdf#page=93)
+
+   From the offline OpenSSL CA directory, with its issuance database and CRL number
+   configured, generate the next complete CRL and export the public DER.
+
+   ```sh
+   openssl ca -config openssl.cnf -gencrl -crldays 90 -out next-crl.pem
+   openssl crl -in next-crl.pem -CAfile ca.pem -verify -noout -crlnumber -lastupdate -nextupdate
+   openssl crl -in next-crl.pem -outform DER -out oss-issuer2-test-iaca.crl
+   ```
+
+   When renewing the bundled demo, update `config/crl/oss-issuer2-test-iaca.crl`
+   and set `sourceDerBase64` in both standalone and Compose configs to the output of
+   `openssl base64 -A -in oss-issuer2-test-iaca.crl` from the same signed file.
+
+2. Deploy the CRL route with the previous signing profiles still active, or stage the
+   CRL on the demo ingress before switching the issuer. For Kubernetes, roll out the image containing
+   the renewed `config/issuer-service.conf` and check that all replicas have updated.
+
+   For a two-stage issuer deployment, mount the currently deployed signing profiles
+   at `/waltid-issuer-api2/config/issuer2-profiles.conf` for the first stage.
+   The release owner can switch to the new profiles after the public check.
+
+3. Extract the first certificate from a test mdoc's `issuerAuth.x5chain` into
+   `issued-leaf.pem`. From the wallet or conformance network, inspect its distribution
+   point and fetch the exact URI it prints. For the bundled demo, run these checks
+   from the module directory.
+
+   ```sh
+   openssl x509 -in issued-leaf.pem -noout -ext crlDistributionPoints
+   curl --fail --show-error --dump-header crl.headers \
+     https://issuer2.demo.walt.id/crl/oss-issuer2-test-iaca.crl -o served.crl
+   openssl crl -inform DER -in served.crl -CAfile config/trust/oss-issuer2-test-iaca.pem \
+     -verify -noout -crlnumber -lastupdate -nextupdate
+   cmp served.crl config/crl/oss-issuer2-test-iaca.crl
+   openssl crl -inform DER -in served.crl -out served-crl.pem
+   openssl verify -crl_check -CRLfile served-crl.pem \
+     -CAfile config/trust/oss-issuer2-test-iaca.pem issued-leaf.pem
+   ```
+
+4. Confirm the expected CRL number, current dates, MIME type and signature. Distribute
+   the public IACA to mdoc verifiers and activate the replacement document signers.
+   Keep prior anchors for outstanding mdocs. The SD-JWT profiles continue to issue
+   under their existing anchors. Repeat the public endpoint checks on each renewal.
 
 ## Building and Testing
 
@@ -698,8 +877,7 @@ The bundled `eudiPidMdoc` profile uses the demo document signer, as it does in D
 When configuring your own PID mdoc issuer, supply the matching key and ISO document-signer chain
 trusted by your relying parties in the profile's `issuerKey` and `x5Chain`.
 Omit `issuerDid` for these certificate-based profiles.
-Issuer2 keeps the default MSO expiry on a 12-hour UTC boundary at or before
-the document signer certificate's `notAfter`.
+The default MSO expiry is capped at the document signer certificate's exact `notAfter`.
 
 The following shipped EUDI-related catalog entries include commented attestation examples:
 
@@ -745,7 +923,7 @@ At the deadline, the token endpoint returns HTTP 400
 `invalid_grant` and the wallet must start a fresh authorization. Shortening the lifetime
 also limits outstanding codes. Increasing it preserves their original expiry.
 
-New issuance sessions default to 600 seconds. On an issuer-created offer, `expiresInSeconds`
+New authorization-code issuance sessions default to 600 seconds. On an issuer-created offer, `expiresInSeconds`
 sets the lifetime of the session created for that offer. Pre-authorized offers use that session directly.
 
 For an immediate authorization-code offer, set `"issuerStateMode": "INCLUDE"` when the offer’s
@@ -800,9 +978,56 @@ Discovery exposes the setting as `require_pushed_authorization_requests`.
 
 When required, POST the authorization parameters to `/par`, then open `/authorize`
 with `client_id` and the returned `request_uri`. References expire after 90 seconds by default.
-Login callbacks use the saved authorization request without redeeming the reference again.
+The wallet can reopen a valid URI before completing login. Each visit has its own login state and expires at the earlier of the issuance session expiry and ten minutes after that visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
+The first approval or explicit denial consumes the reference across all visits.
+Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
 
-**Upgrade:** no migration is provided. Old PAR entries are rejected unless explicitly
+By default, if a wallet skips required PAR, presents an expired or consumed `request_uri`,
+or uses another client's reference, `/authorize` returns a local HTTP 400 OAuth error.
+
+An operator can opt into error redirects by provisioning callbacks in `issuer-service.conf`.
+
+```hocon
+enforcePushedAuthorizationRequests = true
+registeredParErrorCallbacks {
+  "example-wallet" = "https://wallet.example/callback"
+}
+```
+
+For these redirects, set the external provider's exact issuer and public signing keys in
+`authentication-service.conf` alongside the existing OAuth client settings.
+
+```hocon
+idTokenTrust {
+  issuer = "https://idp.example/realms/issuer"
+  jwks = ${EXTERNAL_ID_TOKEN_PUBLIC_JWKS}
+}
+```
+
+Supply the provider's public JWK Set as a JSON string from a trusted source. Use RS256
+signing keys of at least 2048 bits. Include both public keys with distinct key IDs during
+rotation and reload the configuration. The token must identify the configured client as
+its sole audience. Missing trust settings or invalid tokens keep the error local.
+
+An exact match for the presented client ID and callback starts external login. The issuer
+stores only a terminal error for up to five minutes. It cannot issue credentials or an
+authorization code from that login. After successful authentication the issuer checks
+the current registration again and returns the original error with HTTP 303.
+
+A direct request rejected for missing PAR retains its single original `state` if supplied.
+A rejected PAR reference never supplies wallet state. A wrong-client visit leaves the
+original PAR pending and can use only the visiting client's own registration. Missing
+authentication configuration, ambiguous parameters or failed verification keep the
+error local. Use absolute HTTPS URIs without user info, queries or fragments.
+
+When upgrading replicas that share Redis, stop the old replicas from writing PARs and
+drain them from authorization, callback, and session traffic. Before accepting browser
+visits on upgraded replicas, wait the longest configured old `expires_in` after the
+last old PAR write, plus any clock skew. Old Redis records can expire during an
+accepted login because their storage TTL ends at the public URI deadline.
+Wallets with outstanding PAR logins must start with a fresh `/par` request.
+
+**Upgrade:** no migration is provided. Old raw-map PAR entries are rejected unless explicitly
 migrated to valid typed records preserving client binding, authentication information,
 and original expiry. Otherwise, clients must submit a new PAR request. Unmigrated
 raw-map authorization sessions are closed and must restart. Old unbound login links
@@ -863,12 +1088,67 @@ OAuth errors, and explicitly configured anonymous pre-authorized requests remain
 Attestation challenges are separate from credential proof `c_nonce` values from `/nonce`;
 neither can substitute for the other.
 
+## Authorization code recovery and rollout
+
+When a wallet repeats a redeemed authorization code with its original client and proof
+bindings, Issuer2 returns `400 invalid_grant` and revokes the grant for that code.
+Credential requests, deferred polling and notifications using its access tokens then
+return `401 invalid_token`. Refreshing the grant returns `400 invalid_grant`. If a
+wallet loses the original token response, start a fresh authorization to obtain a new code.
+
+A Redis or Redis Cluster promotion can restore an earlier pending or active grant. A wallet
+can still hold a valid access or refresh token after the proof replay window closes.
+Before serving traffic from a promoted node, fence the former primary and confirm that
+the promoted store retained every acknowledged grant transition. If that cannot be
+confirmed, keep authorization, token, credential, deferred and notification endpoints
+closed for the affected issuers. On the new authoritative store, invalidate every
+potentially affected grant, including pending codes. If the affected set is unknown,
+clear the affected issuer’s entire `issuer2_authorization_grants:<issuer-hash>` namespace
+across all primary shards. Verify the invalidation is durable on eligible promotion
+targets before reopening traffic. Configure automatic promotion to enforce this check before
+it routes issuer traffic to the new primary. Wallets with invalidated grants must authorize again.
+
+The upgrade changes how Issuer2 looks up authorization codes. Choose a rollout based
+on whether wallets holding an unredeemed code can restart authorization.
+
+1. **Wallets can restart authorization.** Take all old replicas out of traffic and
+   switch directly to the new version. Wallets holding an old code must start a
+   fresh authorization to obtain a new code.
+2. **Wallets should be able to finish their current authorization.** Pause issuance
+   of new authorization codes on all old replicas. Keep their token endpoint available
+   for the full configured code lifetime after the last code was issued, so wallets
+   can redeem their codes before they expire. Then take the old replicas out of
+   traffic and switch to the new version.
+
+For either option, resume issuer traffic only on upgraded replicas. Neither option
+requires a database migration. Tokens issued before the upgrade keep their existing
+expiry and sender bindings.
+
+## Retrying a refresh after a lost response
+
+If the wallet loses the response to an ordinary sender-constrained refresh, retry the
+token endpoint with the same refresh token while it is still valid. Sign a fresh proof
+with a new `jti` for each required proof type. For DPoP, use the original DPoP key.
+For client attestation, present a valid attestation for the original client-instance key
+and sign a fresh attestation PoP with that key. A successful retry returns an access
+token and the same refresh token with its original expiry.
+
+An unbound bearer refresh token rotates on successful refresh. Save the replacement
+when it arrives. If the issuer already rotated the token and the wallet lost the response,
+the wallet needs a new grant. The first attested refresh of an unbound token also rotates
+it and binds the replacement to the verified client-instance key.
+
+If the issuer starts requiring client attestation while the wallet holds a DPoP-only
+refresh token, omitting the attestation returns HTTP 401 `invalid_client` before the
+issuer processes the refresh grant. If both the DPoP proof and client attestation
+validate, the issuer returns HTTP 400 `invalid_grant` because the existing grant is
+DPoP-only. Obtain a new grant under the issuer’s current authentication policy. A new
+grant is also needed if the bound key is lost or replaced, or the refresh token has expired.
 
 ## Deferred issuance
 
 Set `"deferred": true` on either single-profile or multi-credential offer requests.
-The existing `offerId` identifies the approval decision; credential data and mappings
-still come from the profile and offer overrides. Existing offers remain immediate.
+The existing `offerId` identifies the approval decision. A backend can finalize the saved credential settings at approval. Existing offers remain immediate.
 
 ```json
 {
@@ -878,11 +1158,36 @@ still come from the profile and offer overrides. Existing offers remain immediat
 }
 ```
 
-Approve the entire offer with a bodyless `POST /issuer2/credential-offers/{offerId}/deferred/complete`,
-or deny it with `POST /issuer2/credential-offers/{offerId}/deferred/deny`.
-Both return `204`. Repeating the same decision succeeds; reversing it or using an
-ordinary offer returns `409`. Unknown or expired offers return `404`.
-Completion leaves the session `ACTIVE` and performs no signing or issuance accounting.
+Call `POST /issuer2/credential-offers/{offerId}/deferred/complete` with an empty body to approve the saved offer, or send final runtime overrides. For a single credential, the offer ID identifies the entry.
+
+```json
+{"runtimeOverrides":{"credentialData":{"department":"Finance"}}}
+```
+
+For a multi-credential offer, target each entry by its unique profile ID. A successful call approves the entire offer, including untargeted entries.
+
+```json
+{"credentials":[
+  {"profileId":"identityCredentialSdJwt","runtimeOverrides":{"credentialData":{"department":"Finance"}}},
+  {"profileId":"hotelReservation","runtimeOverrides":{"credentialData":{"credentialSubject":{"department":"Finance"}}}}
+]}
+```
+
+Final overrides use the OSS offer fields. Nested claim objects merge over the saved session and arrays replace the previous value. Approval can correct previously mapped ID-token claims. It rejects `subjectId`, `idTokenClaimsMapping`, unknown fields, and format-incompatible settings. All entries must resolve to one notification configuration for future events. Signing takes place on wallet collection.
+
+OSS embeds caller-managed credential status entries. At approval with overrides, issuer2 validates the entry selected for signing. The dedicated `credentialStatus` field takes precedence over inline claims. When that field is absent, issuer2 uses `credentialData.status` for SD-JWT or `credentialData.credentialStatus` for W3C JWT credentials. mdoc takes its status from the dedicated field. For preallocated status entries, approval checks the per-copy configuration and Redis requirement. Wallet collection consumes the entries.
+
+| HTTP status | Meaning |
+| --- | --- |
+| 204 | Approved, including an identical retry or a bodyless repeat. |
+| 400 | Invalid final claims, key, certificate, status, or format settings, conflicting notifications, or a missing, repeated, or ambiguous target. The offer stays pending. |
+| 404 | Unknown or expired offer. |
+| 409 | Ordinary offer, conflicting decision, or different overrides after approval. |
+| 503 | An approval dependency is temporarily unavailable. The offer stays pending. Retry the same request. |
+
+Some SD-JWT constraints depend on data that becomes available only at collection, such as login claims or wallet binding. If collection fails because the final credential violates its schema, correct the source data or profile, create a new deferred offer, and have the wallet start issuance with that offer. Approval is final for the original offer. Its transaction cannot be transferred to the replacement offer.
+
+Repeated profiles are supported at creation and for bodyless approval. Use `POST /issuer2/credential-offers/{offerId}/deferred/deny` to deny the whole offer.
 
 Existing session inspection includes `deferredStatus`: `PENDING`, `READY`, or `DENIED`.
 Successful collection of all selected credentials changes the session to `SUCCESSFUL`

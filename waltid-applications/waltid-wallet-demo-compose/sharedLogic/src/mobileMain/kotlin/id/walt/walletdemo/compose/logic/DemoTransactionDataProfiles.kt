@@ -1,6 +1,7 @@
 package id.walt.walletdemo.compose.logic
 
-import id.walt.wallet2.mobile.MobileWalletTransactionDataProfile
+import id.walt.wallet2.mobile.presentation.TransactionDataProfile
+import id.walt.walletdemo.transactions.demoTransactionProfiles
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
@@ -10,14 +11,26 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.seconds
+
+internal class DemoTransactionDataProfiles(private val config: DemoWalletConfig) {
+    var warning: String? = null
+        private set
+
+    suspend fun load(): List<TransactionDataProfile> =
+        config.resolveDemoTransactionDataProfiles().also { warning = it.warning }.let { result ->
+            check(result.warning == null) { requireNotNull(result.warning) }
+            result.profiles
+        }
+}
 
 internal data class DemoTransactionDataProfilesResult(
-    val profiles: List<MobileWalletTransactionDataProfile>,
+    val profiles: List<TransactionDataProfile>,
     val warning: String? = null,
 )
 
 internal suspend fun DemoWalletConfig.resolveDemoTransactionDataProfiles(
-    loadProfiles: suspend (String) -> List<MobileWalletTransactionDataProfile> = ::fetchTransactionDataProfiles,
+    loadProfiles: suspend (String) -> Set<String> = ::fetchTransactionDataProfiles,
 ): DemoTransactionDataProfilesResult {
     val url = transactionDataProfilesUrl.trim()
     if (url.isEmpty()) {
@@ -25,7 +38,9 @@ internal suspend fun DemoWalletConfig.resolveDemoTransactionDataProfiles(
     }
 
     return try {
-        DemoTransactionDataProfilesResult(profiles = loadProfiles(url))
+        val profiles = demoTransactionProfiles(loadProfiles(url))
+        check(profiles.isNotEmpty()) { "No supported transaction data profiles" }
+        DemoTransactionDataProfilesResult(profiles = profiles)
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (error: Throwable) {
@@ -35,14 +50,8 @@ internal suspend fun DemoWalletConfig.resolveDemoTransactionDataProfiles(
 
 private suspend fun fetchTransactionDataProfiles(url: String) =
     transactionDataProfilesClient.use { client ->
-        client.get(url).body<List<TransactionDataProfileDto>>().map {
-            MobileWalletTransactionDataProfile(
-                type = it.type,
-                displayName = it.displayName,
-                fields = it.fields,
-            )
-        }
-    }.takeIf { it.isNotEmpty() } ?: error("No transaction data profiles returned from $url")
+        client.get(url).body<List<TransactionDataProfileDto>>().mapTo(mutableSetOf()) { it.type }
+    }
 
 private fun transactionDataProfilesUnavailable(reason: String): DemoTransactionDataProfilesResult {
     println("Transaction data profiles unavailable: $reason")
@@ -55,8 +64,8 @@ private fun transactionDataProfilesUnavailable(reason: String): DemoTransactionD
 private val transactionDataProfilesClient: HttpClient
     get() = HttpClient {
         install(HttpTimeout) {
-            requestTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT_MS
-            connectTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT_MS
+            requestTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT.inWholeMilliseconds
+            connectTimeoutMillis = TRANSACTION_DATA_PROFILES_TIMEOUT.inWholeMilliseconds
         }
         install(ContentNegotiation) {
             json(
@@ -69,10 +78,7 @@ private val transactionDataProfilesClient: HttpClient
     }
 
 @Serializable
-private data class TransactionDataProfileDto(
-    val type: String,
-    val displayName: String,
-    val fields: List<String> = emptyList(),
-)
+private data class TransactionDataProfileDto(val type: String)
 
-private const val TRANSACTION_DATA_PROFILES_TIMEOUT_MS = 3_000L
+// Profiles load only for transaction-data requests; failures remain retryable.
+private val TRANSACTION_DATA_PROFILES_TIMEOUT = 30.seconds

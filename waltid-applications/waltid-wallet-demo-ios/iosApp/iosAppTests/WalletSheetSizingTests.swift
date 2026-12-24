@@ -98,7 +98,12 @@ final class WalletSheetSizingTests: XCTestCase {
         container.add(settling, forKey: "sheet-container-settling")
         model.replacement = true
         model.dismissSuccess = true
-        await fulfillment(of: [dismissed], timeout: 15)
+        let result = await XCTWaiter.fulfillment(of: [dismissed], timeout: 15)
+        if result != .completed {
+            let secondsSinceSettling = settledAt.map { ProcessInfo.processInfo.systemUptime - $0 }
+            XCTFail("Success did not dismiss (\(result), layoutReady=\(model.layoutReady), "
+                + "secondsSinceSettling=\(String(describing: secondsSinceSettling)), voiceOver=\(UIAccessibility.isVoiceOverRunning))")
+        }
     }
 
     func testReplacingThePageWaitsForTheCurrentSheetResize() async throws {

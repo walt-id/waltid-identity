@@ -115,6 +115,37 @@ class WalletPresentFunctionality2Test {
     }
 
     @Test
+    fun resolvedRequestWithInvalidWebCallbackFailsBeforeCredentialSelection() = runTest {
+        val holderKey = JWKKey.generate(KeyType.Ed25519)
+        val query = DcqlQuery(credentials = listOf(CredentialQuery(id = "pid", format = CredentialFormat.DC_SD_JWT, meta = NoMeta)))
+        for (target in listOf("https://%2F/return", "https://%00/return")) {
+            val request = AuthorizationRequest(
+                clientId = "redirect_uri:$target",
+                responseType = OpenID4VPResponseType.VP_TOKEN,
+                responseMode = OpenID4VPResponseMode.FRAGMENT,
+                redirectUri = target,
+                nonce = "nonce",
+                dcqlQuery = query,
+            )
+            val failure = assertFailsWith<IllegalArgumentException>(target) {
+                WalletPresentFunctionality2.walletPresentHandling(
+                    holderKey = holderKey,
+                    holderDid = "did:example:holder",
+                    presentationRequestUrl = Url("openid4vp://authorize"),
+                    resolvedAuthorizationRequest = ResolvedAuthorizationRequest.Plain(
+                        request, AuthenticatedClientFacts.redirectUriBound(request),
+                    ),
+                    selectCredentialsForQuery = { fail("An invalid callback must stop before credential selection") },
+                    holderPoliciesToRun = null,
+                    runPolicies = null,
+                    transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
+                ).getOrThrow()
+            }
+            assertTrue(failure.message.orEmpty().contains("redirect_uri must be an absolute callback"))
+        }
+    }
+
+    @Test
     fun vpOnlyRequestWithCrypto2OnlyKeyNeverRequiresALegacyKey() = runTest {
         val holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
             GenerateSoftwareKeyRequest(
@@ -361,20 +392,26 @@ class WalletPresentFunctionality2Test {
     }
 
     @Test
-    fun explicitPresentationDefinitionUsesLegacyFallback() = runTest {
+    fun explicitPresentationDefinitionUsesLegacyFallbackOnlyWithUnambiguousDestinations() = runTest {
         var fallbackInvocations = 0
         val requestUrl = URLBuilder("openid4vp://authorize").apply {
             parameters.append("presentation_definition", "{}")
         }.build()
 
+        val fallback: suspend (Url) -> Result<JsonElement> = {
+            fallbackInvocations++
+            Result.success(JsonPrimitive("legacy"))
+        }
         assertFailsWith<WalletPresentFunctionality2.LegacyFallbackException> {
-            WalletPresentFunctionality2.resolveAuthorizationRequest(
-                presentationRequestUrl = requestUrl,
-                legacyFallbackCallback = {
-                    fallbackInvocations++
-                    Result.success(JsonPrimitive("legacy"))
-                },
-            )
+            WalletPresentFunctionality2.resolveAuthorizationRequest(requestUrl, legacyFallbackCallback = fallback)
+        }
+        val ambiguous = URLBuilder(requestUrl).apply {
+            parameters.append("response_mode", "direct_post")
+            parameters.append("response_uri", "https://verifier.example/response")
+            parameters.append("redirect_uri", "https://verifier.example/callback")
+        }.build()
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentFunctionality2.resolveAuthorizationRequest(ambiguous, legacyFallbackCallback = fallback)
         }
         assertEquals(1, fallbackInvocations)
     }

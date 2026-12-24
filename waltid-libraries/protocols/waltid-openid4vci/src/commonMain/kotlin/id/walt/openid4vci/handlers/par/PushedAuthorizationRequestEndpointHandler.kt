@@ -28,7 +28,6 @@ class PushedAuthorizationRequestEndpointHandler(
 
     override suspend fun handlePushedAuthorizationEndpointRequest(
         authorizationRequest: AuthorizationRequest,
-        clientAuthentication: Map<String, String>,
     ): PushedAuthorizationResponseResult {
         val requestId = requestIdGenerator()
         val now = Clock.System.now()
@@ -40,7 +39,9 @@ class PushedAuthorizationRequestEndpointHandler(
                 ),
                 createdAt = now,
                 expiresAt = now + requestLifetimeSeconds.seconds,
-                clientMetadata = clientAuthentication,
+                clientMetadata = authorizationRequest.authenticatedClient?.let { client ->
+                    mapOf("client_id" to client.id, "client_authentication_method" to client.authenticationMethod)
+                }.orEmpty(),
             )
         } catch (e: IllegalArgumentException) {
             return PushedAuthorizationResponseResult.Failure(

@@ -51,6 +51,46 @@ dependencies {
 ```
 
 
+# Browser origins for API2 services
+
+Issuer2, Verifier2 and Wallet2 read their browser access rules from `config/web.conf`. Routes fall into three groups:
+
+- **Public routes** serve wallets and verifiers on any site: the Issuer2 metadata, `/openid4vci/...`, CRL and credential
+  card routes, and the Verifier2 `/verification-session/{id}/request` and `/response` routes. Wallet2 has none.
+- **Navigation-only routes** are the Issuer2 `/authorize`, `/external_login/...` and `/external/oauth/callback`
+  endpoints under `/openid4vci`. Browsers reach them by redirect, so they never allow another origin, even a listed one
+  ([RFC 9700, section 2.6](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.6)).
+- **All other routes** expose or change wallet data, sessions and configuration.
+
+| `corsAllowedOrigins` | Public routes | All other routes |
+|---|---|---|
+| missing, `[]` or `["*"]` | any origin, without credentials | same origin only |
+| `["*", "https://portal.example"]` | any origin, without credentials | same origin and the listed origins |
+| `["https://portal.example"]` | same origin and the listed origins | same origin and the listed origins |
+
+A frontend hosted on another origin, such as a wallet UI or an issuer portal, must therefore be listed on each service it
+calls:
+
+```hocon
+corsAllowedOrigins = ["*", "https://portal.example", "http://localhost:3000"]
+corsAllowCredentials = false
+```
+
+Set `corsAllowCredentials = true` only when a listed browser application needs cookies or other browser-managed
+credentials. The service fails to start if it is combined with an empty list or a list containing `"*"`. Origins must
+include the scheme and any non-default port. Partial wildcards such as `https://*.example`, `null` origins, URL paths and
+embedded credentials are not allowed. Requests without an `Origin` header are unaffected. CORS only limits browsers; it
+does not replace authentication.
+
+New routes are restricted unless they are registered through `publicCorsRoute(path)`. Register browser redirect endpoints
+through `navigationOnlyRoute(path)`.
+
+**Upgrading:** an empty list used to block other origins on every route. It now opens the public routes. To keep them
+restricted, list the exact origins you trust and leave out `"*"`. If no other origin should have access, list the
+service's own public origin.
+
+These settings apply to API2 services; Enterprise keeps its own CORS configuration.
+
 # Feature system
 
 Many users have encountered various issues with the old configuration system, including:
