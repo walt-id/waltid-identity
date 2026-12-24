@@ -6,7 +6,9 @@ import id.walt.commons.config.list.WebConfig
 import id.walt.commons.http.ServiceWebDataFetcherConfiguration
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.commons.web.modules.ServiceHealthChecksDebugModule
+import id.walt.webdatafetching.WebDataFetcherId
 import id.walt.webdatafetching.WebDataFetcherManager
+import id.walt.webdatafetching.config.HttpEngine
 import io.klogging.noCoLogger
 
 object CommonsFeatureCatalog : ServiceFeatureCatalog {
@@ -21,12 +23,15 @@ object CommonsFeatureCatalog : ServiceFeatureCatalog {
     val webDataFetcherFeature =
         OptionalFeature("httpclient", "HTTP Web Data Fetcher", ServiceWebDataFetcherConfiguration::class, default = true, {
             val config = ConfigManager.getConfig<ServiceWebDataFetcherConfiguration>()
-            if (config.globalDefault != null) {
-                WebDataFetcherManager.globalDefaultConfiguration = config.globalDefault
-                log.trace { "Applied default configuration for all new web data fetchers: ${WebDataFetcherManager.globalDefaultConfiguration}" }
+            WebDataFetcherManager.applyConfigurations(config.globalDefault, config.service.orEmpty())
+            val overridden = WebDataFetcherId.entries.filter { id ->
+                id.directConnection && (config.globalDefault != null || config.service?.containsKey(id.name) == true) &&
+                    WebDataFetcherManager.getConfigurationForId(id.name, null).let {
+                        it.logging.enable || it.http !in setOf(HttpEngine.OkHttp, HttpEngine.Native)
+                    }
             }
-            if (config.service != null) {
-                WebDataFetcherManager.applyConfigurations(config.service)
+            if (overridden.isNotEmpty()) {
+                log.warn { "httpclient.conf: $overridden use direct OkHttp connections with wire logging disabled." }
             }
         })
 

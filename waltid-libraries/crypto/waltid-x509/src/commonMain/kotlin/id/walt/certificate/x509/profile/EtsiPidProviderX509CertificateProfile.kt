@@ -19,7 +19,7 @@ object EtsiPidProviderX509CertificateProfile : EtsiProviderX509CertificateProfil
 
     /**
      * OID for the QcType statement that identifies this certificate as an ETSI PID Provider
-     * certificate, asserted in the `qcStatements` extension alongside QcCompliance
+     * certificate, asserted in the `qcStatements` extension; QcCompliance is optional
      * (PID-4.5-01, ETSI TS 119 412-6 Annex A).
      *
      * ```
@@ -57,6 +57,10 @@ object EtsiPidProviderX509CertificateProfile : EtsiProviderX509CertificateProfil
         )
     }
 
+    /**
+     * Applies the shared ETSI person identification data provider profile defaults to this builder.
+     * Supply certificate-specific values separately and review existing fields before signing.
+     */
     fun X509CertificateDataBuilder.profileEtsiPidProviderCertificate() =
         applyProviderCertificate(
             qcTypeOid = QUALIFIED_CERTIFICATE_STATEMENT_ETSI_PID_PROVIDER,
@@ -66,7 +70,7 @@ object EtsiPidProviderX509CertificateProfile : EtsiProviderX509CertificateProfil
         context: ValidationContext,
         x509Certificate: X509Certificate
     ) {
-        validateProviderCertificate(
+        validateProviderCertificateAsync(
             context,
             x509Certificate,
             QUALIFIED_CERTIFICATE_STATEMENT_ETSI_PID_PROVIDER

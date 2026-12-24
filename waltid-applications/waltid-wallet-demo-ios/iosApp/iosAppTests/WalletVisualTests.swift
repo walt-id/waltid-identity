@@ -1,6 +1,6 @@
 import CryptoKit
 import SnapshotTesting
-import CoreImage
+import ZXingCpp
 import SwiftUI
 import WalletDemoBackgroundStatus
 import WalletDemoIdentityDocumentSupport
@@ -22,8 +22,7 @@ final class WalletVisualTests: XCTestCase {
         tzset()
         NSTimeZone.resetSystemTimeZone()
         let defaults = UserDefaults(suiteName: IdentityDocumentSharedConfiguration.appGroupIdentifier)!
-        savedSharingPreferences = [DemoSharingSettings.showDcApiPresentationPreviewKey,
-            DemoSharingSettings.proximityTransportProfileKey, DemoSharingSettings.proximityApprovalModeKey]
+        savedSharingPreferences = [DemoSharingSettings.proximityTransportProfileKey, DemoSharingSettings.proximityApprovalModeKey]
             .map { ($0, defaults.object(forKey: $0)) }
         savedSharingPreferences.forEach { defaults.removeObject(forKey: $0.0) }
     }
@@ -41,7 +40,7 @@ final class WalletVisualTests: XCTestCase {
         let fixtures = try WalletVisualFixtures()
         let credential = try fixtures.credential()
         let model = makeModel()
-        model.isReady = true; model.statusMessage = ""; model.credentials = [credential]
+        model.isReady = true; model.statusMessage = ""; model.credentials = [CredentialSummary(credential)]
         let cards = await CredentialDisplayNormalizer.cards(for: model.credentials)
         let status = try fixtures.credentialStatus("revoked_partial")
         try capture(CredentialsTabView(viewModel: model, selectedDetailsID: .constant(nil), cards: cards,
@@ -60,12 +59,12 @@ final class WalletVisualTests: XCTestCase {
         let checkedAt = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-20T12:00:37Z"))
         let notice = PendingCredentialStatusNotice(credentialID: credential.id, version: "revoked-v1",
             kind: .revoked, checkedAt: checkedAt, historical: false)
-        let other = Credential(id: "queued-credential", format: "jwt_vc_json", issuer: credential.issuer,
-            subject: nil, label: "Access card", addedAt: nil, credentialDataJSON: #"{"given_name":"Ada"}"#)
+        let other = Credential(id: "queued-credential", format: "jwt_vc_json",
+            credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: credential.issuer, label: "Access card")
         let queued = PendingCredentialStatusNotice(credentialID: other.id, version: "suspended-v1",
             kind: .suspended, checkedAt: checkedAt.addingTimeInterval(23), historical: false)
         let model = makeModel()
-        model.credentials = [credential, other]
+        model.credentials = [credential, other].map(CredentialSummary.init)
         model.isReady = true
         model.statusMessage = "Wallet operation completed"
         let cards = await CredentialDisplayNormalizer.cards(for: model.credentials)
@@ -146,11 +145,11 @@ final class WalletVisualTests: XCTestCase {
         let review = try fixtures.sharingReview(payment: payment)
         let status = try fixtures.credentialStatus("revoked_partial")
         let quiet = try fixtures.credentialStatus("not_provided")
-        let affected = review.credentialOptions.first?.credentialID
+        let affected = review.credentialOptions.first?.credential.id
         let context = CredentialStatusUIContext(values: Dictionary(uniqueKeysWithValues: review.credentialOptions.map {
-            ($0.credentialID, $0.credentialID == affected ? status : quiet)
+            ($0.credential.id, $0.credential.id == affected ? status : quiet)
         }),
-            storeIndices: Dictionary(uniqueKeysWithValues: review.credentialOptions.map { ($0.credentialID, 0) }))
+            storeIndices: Dictionary(uniqueKeysWithValues: review.credentialOptions.map { ($0.credential.id, 0) }))
         let screen = SharingReviewScreen(title: payment ? "Payment" : "Share documents", requestIdentity: "visual-status-review", review: review,
             selection: SharingSelection(credentials: review.defaultCredentialSelection()), selectionComplete: true,
             paymentReview: payment ? .ready(try fixtures.payment(recurring: false)) : .notRequired,
@@ -261,6 +260,37 @@ final class WalletVisualTests: XCTestCase {
             id: unavailable ? "external.callback.unavailable" : "external.receiving.review", config: .iPhoneSe)
     }
 
+    private var providerStore: DemoProviderStore {
+        DemoProviderStore(walletID: "visual-provider", settings: { key in
+            ["WALLET_PROVIDER_DISPLAY_NAME": "Demo Wallet Provider",
+             "WALLET_PROVIDER_BASE_URL": "https://provider.example",
+             "WALLET_PROVIDER_SERVICE_PATH": "org.demo.wallet-provider"][key] ?? ""
+        })
+    }
+
+    func testWalletProviderSetup() throws {
+        let store = providerStore
+        let preset = try XCTUnwrap(store.preset)
+        let draft = ProviderDraft(choice: .preset(preset.id))
+        try keySetup(.summary, draft: draft, id: "onboarding.wallet_provider.summary")
+        try capture(NavigationView {
+            WalletProviderPicker(store: store, initial: draft) { _ in }
+        }.navigationViewStyle(.stack), id: "onboarding.wallet_provider")
+        let custom = try XCTUnwrap(DemoWalletProvider(name: "Example Provider", origin: "https://custom.example", service: preset.service))
+        try capture(NavigationView {
+            CustomWalletProviderForm(initial: custom) { _ in }
+        }.navigationViewStyle(.stack), id: "onboarding.wallet_provider.custom")
+    }
+
+    func testWalletProviderSettings() throws {
+        let provider = try XCTUnwrap(providerStore.preset)
+        try capture(NavigationView {
+            Form { WalletProviderSessionSettings(provider: provider) { _ in } }
+                .navigationTitle("Wallet Provider")
+                .navigationBarTitleDisplayMode(.inline)
+        }.navigationViewStyle(.stack), id: "settings.provider.default")
+    }
+
     func testKeySummary() throws { try keySetup(.summary) }
     func testKeyRecovery() throws { try keySetup(.recovery) }
     func testKeyStorage() throws { try keySetup(.storage) }
@@ -274,11 +304,12 @@ final class WalletVisualTests: XCTestCase {
         try capture(NavigationView {
             List {
                 SigningKeySetupContent(options: plain, selected: selected, step: .summary,
-                    requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in })
-                BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
+                    requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in },
+                    providerRow: WalletProviderRow(store: providerStore, draft: .init(), edit: {}), importRow: WalletImportRow(onImport: {}))
             }.navigationTitle("Set up your wallet").navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
+                        BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
                         WalletActions(primary: WalletAction("Create signing key", enabled: false, perform: {}),
                             secondary: WalletAction("Open Settings", perform: {}))
                     }
@@ -286,11 +317,14 @@ final class WalletVisualTests: XCTestCase {
         }.navigationViewStyle(.stack), id: "onboarding.key.approval_unavailable")
     }
 
-    private func keySetup(_ step: WalletIdentityScreenModel.Step) throws {
+    private func keySetup(_ step: WalletIdentityScreenModel.Step, draft: ProviderDraft = .init(), id: String? = nil) throws {
         let options = try WalletVisualFixtures().keySetupOptions()
         let selected = try XCTUnwrap(options.first)
         try capture(NavigationView {
-            List { SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in }) }
+            List {
+                SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in },
+                    providerRow: WalletProviderRow(store: providerStore, draft: draft, edit: {}), importRow: WalletImportRow(onImport: {}))
+            }
                 .navigationTitle(step == .summary ? "Set up your wallet" : step.title).navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
@@ -298,7 +332,7 @@ final class WalletVisualTests: XCTestCase {
                             secondary: step == .summary ? nil : WalletAction("Back", perform: {}))
                     }
                 }
-        }.navigationViewStyle(.stack), id: "onboarding.key.\(step)")
+        }.navigationViewStyle(.stack), id: id ?? "onboarding.key.\(step)")
     }
 
     func testPinSetup() async throws { try await pin("setup") }
@@ -429,7 +463,7 @@ final class WalletVisualTests: XCTestCase {
         await model.readerTrustSettings.awaitPendingOperations()
         model.isReady = true
         model.statusMessage = ""
-        model.credentials = empty ? [] : [try WalletVisualFixtures().credential()]
+        model.credentials = empty ? [] : [CredentialSummary(try WalletVisualFixtures().credential())]
         let cards = await CredentialDisplayNormalizer.cards(for: model.credentials)
         XCTAssertEqual(cards.count, model.credentials.count)
         try capture(CredentialsTabView(viewModel: model, selectedDetailsID: .constant(nil), cards: cards,
@@ -437,16 +471,22 @@ final class WalletVisualTests: XCTestCase {
             id: empty ? "wallet.home.empty" : "wallet.home.credential")
     }
 
+    func testSettingsMigration() throws {
+        try capture(NavigationView {
+            Form { Section { WalletMigrationMenu(onboarding: false, onExport: {}, onImport: {}) } }
+                .navigationTitle("Import and export").navigationBarTitleDisplayMode(.inline)
+        }.navigationViewStyle(.stack), id: "settings.migration.default")
+    }
+
     func testSettingsRoot() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: IdentityDocumentSharedConfiguration.appGroupIdentifier))
-        let keys = [DemoSharingSettings.showDcApiPresentationPreviewKey, DemoSharingSettings.proximityTransportProfileKey,
+        let keys = [DemoSharingSettings.proximityTransportProfileKey,
                     DemoSharingSettings.proximityApprovalModeKey]
         let saved = keys.map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
         keys.forEach { defaults.removeObject(forKey: $0) }
         let model = makeModel()
         await model.readerTrustSettings.awaitPendingOperations()
-        XCTAssertTrue(model.showDcApiPresentationPreview)
         XCTAssertEqual(model.proximityTransportProfile, .defaultProfile)
         try capture(WalletNavigationContainer { SettingsView(viewModel: model) }, id: "settings.root.default")
     }
@@ -466,14 +506,6 @@ final class WalletVisualTests: XCTestCase {
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.timeZone, TimeZone(identifier: "UTC")!)
         try capture(WalletVisualHostingController(rootView: content), id: "settings.reader.import_review")
-    }
-
-    func testSettingsDcApiEnabled() throws { try dcApiSettings(enabled: true) }
-    func testSettingsDcApiDisabled() throws { try dcApiSettings(enabled: false) }
-
-    private func dcApiSettings(enabled: Bool) throws {
-        try capture(NavigationView { DigitalCredentialsSettingsView(showWalletReview: .constant(enabled)) }
-            .navigationViewStyle(.stack), id: enabled ? "settings.dc_api.enabled" : "settings.dc_api.disabled")
     }
 
     func testSettingsNearby() async throws {
@@ -548,7 +580,7 @@ final class WalletVisualTests: XCTestCase {
         XCTAssertEqual(definitions.filter { $0.mandatory != true }.map(\.name), ["Contact email"])
         try capture(ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                OfferedCredentialDetails(credential: credential, issuerName: offer.issuer.name!, issuerIdentifier: offer.issuer.identifier)
+                OfferedCredentialDetails(credential: credential, issuerName: offer.issuer.display.name!, issuerIdentifier: offer.issuer.identifier)
             }.padding(20)
         }, id: "batch.offer.definitions")
     }
@@ -568,6 +600,39 @@ final class WalletVisualTests: XCTestCase {
         XCTAssertTrue(model.acceptOfferEnabled)
         try capture(ReceiveView(viewModel: model), id: "batch.offer.compact_dark_large_text",
                     config: .iPhoneSe, colorScheme: .dark, sizeCategory: .accessibilityMedium)
+    }
+
+    func testRemoteSharingReview() async throws { try await remoteSharingReview() }
+    func testVerifierWarningCollapsed() async throws { try await remoteSharingReview(warning: true) }
+    func testVerifierWarningExpanded() async throws { try await remoteSharingReview(warning: true, expanded: true) }
+    func testRetentionAndSignInIdentifier() async throws { try await remoteSharingReview(retentionAndSignIn: true) }
+
+    private func remoteSharingReview(warning: Bool = false, expanded: Bool = false, retentionAndSignIn: Bool = false) async throws {
+        let status = try WalletVisualFixtures().credentialStatus("not_provided")
+        let snapshot = CredentialStatusSnapshot(evaluatedAt: Date(timeIntervalSince1970: 0), credentials: [
+            CredentialStatusRecord(credentialID: retentionAndSignIn ? "photo-id-1" : "cred-1", storeIndex: 0, value: status),
+        ], refreshingCredentialIDs: [])
+        let model = makeModel(walletClient: MockWalletClient(paymentTransaction: .none,
+            idTokenSubject: retentionAndSignIn ? .did(subject: "did:example:holder", keyID: "did:example:holder#signing") : nil,
+            mdocMetadata: retentionAndSignIn, credentialStatusSnapshot: snapshot))
+        model.auth = .unlocked
+        model.isReady = true
+        model.handleApplicationBecameActive()
+        defer { model.handleApplicationEnteredBackground() }
+        model.handleDeepLink(try XCTUnwrap(URL(string: warning ? "openid4vp://mock-different-destination" : "openid4vp://mock-signed")))
+        model.prepareExternalFlow()
+        var rendered = [PresentationCredentialOption]()
+        let screen = PresentView(viewModel: model, onBack: { _ = model.closeExternalFlow() })
+            .environment(\.reviewVerifierInitiallyExpanded, expanded)
+            .onPreferenceChange(SharingReviewReadinessKey.self) { rendered = $0 }
+        let id = warning ? "sharing.verifier.warning." + (expanded ? "open" : "closed")
+            : retentionAndSignIn ? "sharing.information.retention_sign_in" : "sharing.remote.review"
+        try await captureWhenReady(screen, id: id, isReady: {
+            model.credentialStatusAvailable && model.claimReview.canConfirm &&
+                !rendered.isEmpty && rendered == model.presentationSharingReview?.credentialOptions
+        }, failure: "The remote request did not reach a review with the selected credential")
+        XCTAssertEqual(model.presentationSharingReview?.request.requestEvidence,
+            .init(authentication: warning ? .unauthenticated : .signatureVerified, metadataSource: .requester))
     }
 
     func testProviderSharingReview() async throws { try await providerSharingReview() }
@@ -792,7 +857,7 @@ final class WalletVisualTests: XCTestCase {
         model.selectedTab = .receive
         model.statusMessage = try fixtures.partialResultStatus()
         if missingDetails { model.statusMessage = "Received 2 credential(s)" }
-        model.credentials = [try fixtures.credential()]
+        model.credentials = [CredentialSummary(try fixtures.credential())]
         model.lastReceivedCredentialIDs = model.credentials.map(\.id)
         if missingDetails { model.lastReceivedCredentialIDs.append("missing-credential") }
         let pending = try fixtures.deferredCredential()
@@ -802,8 +867,12 @@ final class WalletVisualTests: XCTestCase {
         let problem: IssuanceFailure? = failure ? .init(code: .issuerResponse, message: "The issuer could not finish this request.",
             targetFailure: .init(target: .init(configurationID: "failed"), stage: .request,
                 notAttempted: [.init(configurationID: "unattempted-1"), .init(configurationID: "unattempted-2")])) : nil
-        model.issuanceReceipt = IssuanceReceipt(issuer: try fixtures.offer().issuer, pendingIDs: Set(model.deferredCredentials.map(\.id)), problem: problem)
-        if failure { model.statusMessage = problem?.message ?? ""; model.isError = true }
+        model.issuanceReceipt = IssuanceResultSummary(issuer: try fixtures.offer().issuer, pendingIDs: Set(model.deferredCredentials.map(\.id)), problem: problem)
+        if let problem {
+            model.statusMessage = problem.message
+            model.isError = true
+            model.dismissStatus()
+        }
         XCTAssertEqual(model.credentials.count, 1)
         XCTAssertEqual(model.deferredCredentials.count, failure || missingDetails ? 0 : 1)
         if missingDetails {
@@ -819,13 +888,22 @@ final class WalletVisualTests: XCTestCase {
     func testNearbyExpired() async throws { try await nearbyState("expired") }
     func testNearbyReceipt() async throws { try await nearbyState("receipt") }
 
+    func testReaderMixedCollapsed() async throws { try await nearbyState("reader.mixed.closed") }
+    func testReaderMixedExpanded() async throws { try await nearbyState("reader.mixed.open") }
+    func testReaderUnsignedCollapsed() async throws { try await nearbyState("reader.unsigned.closed") }
+    func testReaderUnsignedExpanded() async throws { try await nearbyState("reader.unsigned.open") }
+    func testReaderUntrustedCollapsed() async throws { try await nearbyState("reader.untrusted.closed") }
+    func testDeliveryPrevious() async throws { try await nearbyState("delivery.previous") }
+    func testDeliveryUncertain() async throws { try await nearbyState("delivery.uncertain") }
+    func testDeliveryBoth() async throws { try await nearbyState("delivery.both") }
+
     private func nearbyState(_ kind: String, showDisclosures: Bool = false) async throws {
         let model = try await makeWalletVisualProximityState(kind)
         defer { model.proximityPresentation.dismiss() }
         let details = CredentialDisplayNormalizer.details(for: try WalletVisualFixtures().nearbyCredential())
         let screen = NavigationView {
             ProximityPresentationView(viewModel: model.proximityPresentation, approvalMode: .constant(.askEachTime),
-                headerOwnsClose: true,
+                headerOwnsClose: true, credentialSummaries: model.credentials,
                 credentialDetailsByID: [details.id: details])
                 .navigationTitle("Share nearby").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -836,6 +914,7 @@ final class WalletVisualTests: XCTestCase {
                     }
                 }
         }.navigationViewStyle(.stack)
+            .environment(\.reviewVerifierInitiallyExpanded, kind.hasSuffix(".open"))
             // Pin the receipt's hour cycle independently of the machine's 12/24-hour preference.
             .environment(\.locale, Locale(identifier: "en_US@hours=h23"))
             .environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
@@ -846,9 +925,14 @@ final class WalletVisualTests: XCTestCase {
         if showDisclosures {
             let content = screen.environment(\.walletDemoBranding, .default).tint(WalletDemoBranding.default.primary)
                 .environment(\.locale, Locale(identifier: "en_US")).environment(\.sizeCategory, .accessibilityMedium)
-            try await captureWhenReady(content, id: "nearby.review.disclosures", config: .iPhoneSe, sizeCategory: .accessibilityMedium, isReady: { true }, failure: "Review not ready", scrollToBottom: true)
+            // Keep the selected fields and retention summary in the small viewport.
+            try await captureWhenReady(
+                content, id: "nearby.review.disclosures", config: .iPhoneSe, sizeCategory: .accessibilityMedium,
+                isReady: { true }, failure: "Review not ready", scrollToBottom: true, scrollFraction: 0.52
+            )
         } else {
-            try capture(screen, id: "nearby.\(kind)", config: kind == "review" ? .iPhoneSe : .iPhone13,
+            let id = kind.hasPrefix("reader.") || kind.hasPrefix("delivery.") ? kind : "nearby.\(kind)"
+            try capture(screen, id: id, config: kind == "review" ? .iPhoneSe : .iPhone13,
                 sizeCategory: kind == "review" ? .accessibilityMedium : .large)
         }
     }
@@ -857,17 +941,14 @@ final class WalletVisualTests: XCTestCase {
         let model = try await makeWalletVisualProximityModel(qrPayload: WalletVisualFixtures().nearbyQrPayload())
         defer { model.proximityPresentation.dismiss() }
         XCTAssertNotNil(model.proximityPresentation.qrPayload)
-        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
-            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
         let screen = PresentView(viewModel: model)
             .environment(\.walletDemoBranding, .default).tint(WalletDemoBranding.default.primary)
             .environment(\.locale, Locale(identifier: "en_US")).environment(\.sizeCategory, .large)
         try await captureWhenReady(screen, id: "nearby.ready.qr", isReady: { model.proximityPresentation.qrPayload != nil },
             isImageReady: { image in
-                guard let pixels = CIImage(image: image) else { return false }
-                return detector.features(in: pixels).contains {
-                    ($0 as? CIQRCodeFeature)?.messageString == model.proximityPresentation.qrPayload
-                }
+                guard let pixels = image.cgImage,
+                      let codes = try? ZXIBarcodeReader().read(pixels) else { return false }
+                return codes.contains { $0.text == model.proximityPresentation.qrPayload }
             }, failure: "The engagement QR must actually render and decode before capture")
         model.proximityPresentation.showEngagement(.nfc)
         XCTAssertEqual(model.proximityPresentation.displayedEngagement, .nfc)
@@ -1045,9 +1126,10 @@ final class WalletVisualTests: XCTestCase {
         guard !(record && isCI) else { return }
         var strategy = strategy
         let diffing = strategy.diffing
+        let snapshotName = "native-ios"
         let baseline = URL(fileURLWithPath: "\(file)").deletingLastPathComponent()
             .appendingPathComponent("__Snapshots__/WalletVisualTests")
-            .appendingPathComponent("\(id.replacingOccurrences(of: ".", with: "-")).native-ios27_0-phone-en-light.png")
+            .appendingPathComponent("\(id.replacingOccurrences(of: ".", with: "-")).\(snapshotName).png")
         let baselineData = try? Data(contentsOf: baseline)
         var actualData: Data?
         var actualSize: CGSize?
@@ -1072,7 +1154,7 @@ final class WalletVisualTests: XCTestCase {
             return diffing.diffV2(reference, decoded)
         }
         let failure = verifySnapshot(of: value, as: strategy,
-            named: "native-ios27_0-phone-en-light", record: record ? .all : .never,
+            named: snapshotName, record: record ? .all : .never,
             file: file, testName: id, line: line)
         if let actualData {
             let attachment = XCTAttachment(data: actualData, uniformTypeIdentifier: "public.png")

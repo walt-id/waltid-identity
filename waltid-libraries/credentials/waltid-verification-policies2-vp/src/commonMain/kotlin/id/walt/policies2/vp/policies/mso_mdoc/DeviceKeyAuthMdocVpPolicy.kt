@@ -40,16 +40,10 @@ class DeviceKeyAuthMdocVpPolicy : MdocVPPolicy() {
                 val keyAuthorization = mso.deviceKeyInfo.keyAuthorizations
                     ?: throw IllegalArgumentException("Found holder-verified data, but KeyAuthorization is fully missing")
 
-                keyAuthorization.namespaces?.forEach {
-                    log.trace { "KeyAuthorization authorizes namespaces: $it" }
-                }
                 if (keyAuthorization.namespaces != null) {
                     addResult("authorized_namespaces", keyAuthorization.namespaces!!)
                 }
 
-                keyAuthorization.dataElements?.forEach { (namespace, elementIdentifiers) ->
-                    log.trace { "KeyAuthorization data elements: $namespace - $elementIdentifiers" }
-                }
                 if (keyAuthorization.dataElements != null) {
                     addResult("authorized_data_elements", keyAuthorization.dataElements!!)
                 }
@@ -62,9 +56,6 @@ class DeviceKeyAuthMdocVpPolicy : MdocVPPolicy() {
                         val elementIdentifier = deviceSignedItem.key
 
                         val isElementAuthorized = keyAuthorization.dataElements?.get(namespace)?.contains(elementIdentifier) == true
-                        val elementValue = deviceSignedItem.value
-
-                        log.trace { "  $namespace - $elementIdentifier -> $elementValue (${elementValue::class.simpleName})" }
 
                         require(isNamespaceFullAuthorized || isElementAuthorized) { "The holder-verified data $namespace - $elementIdentifier is not authorized in KeyAuthorization" }
                         addHashListResult("allowed_data_elements", namespace, elementIdentifier)

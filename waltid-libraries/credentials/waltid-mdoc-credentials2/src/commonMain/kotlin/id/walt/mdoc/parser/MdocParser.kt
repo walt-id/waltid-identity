@@ -21,9 +21,6 @@ object MdocParser {
         val isBase64 = signed.matchesBase64Url()
 
         require(isHex || isBase64) { "Signed is neither hex nor base64" }
-        if (isHex && isBase64) {
-            log.trace { "Mdocs Document \"$signed\" is both hex & base64!" }
-        }
 
         val signedBytes = if (isHex) signed.hexToByteArray() else signed.decodeFromBase64Url()
 
@@ -40,7 +37,7 @@ object MdocParser {
             log.trace { "Parsing mdoc as IssuerSigned (OID4VCI credential response format)" }
             val issuerSigned = coseCompliantCbor.decodeFromByteArray<IssuerSigned>(signedBytes)
             val docType = issuerSigned.decodeMobileSecurityObject().docType
-            log.trace { "Parsed mdoc as IssuerSigned, docType=$docType" }
+            log.trace { "Parsed mdoc as IssuerSigned" }
             Document(docType = docType, issuerSigned = issuerSigned)
         }.getOrElse { ex ->
             throw IllegalArgumentException("Was unable to parse mdoc document: ${ex.message}", ex)

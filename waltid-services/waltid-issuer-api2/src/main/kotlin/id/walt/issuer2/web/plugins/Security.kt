@@ -4,12 +4,15 @@ import id.walt.commons.config.ConfigManager
 import id.walt.commons.web.modules.AuthenticationServiceModule
 import id.walt.issuer2.config.AuthenticationServiceConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
+import id.walt.issuer2.config.Issuer2EndpointPaths
+import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.issuer2.service.openid4vci.decodeExternalLoginAuthorizationParameters
 import io.ktor.client.*
 import io.ktor.http.*
 import io.ktor.server.auth.*
 import io.ktor.server.request.ApplicationRequest
 import io.ktor.server.request.path
+import io.ktor.server.request.httpMethod
 import io.klogging.noCoLogger
 
 val issuer2AuthenticationPluginAmendment: suspend () -> Unit = suspend {
@@ -19,6 +22,12 @@ val issuer2AuthenticationPluginAmendment: suspend () -> Unit = suspend {
     AuthenticationServiceModule.AuthenticationServiceConfig.apply {
         customAuthentication = {
             oauth("auth-oauth") {
+                // Only a denial callback can proceed without an OAuth principal. Issuer2 validates its state.
+                skipWhen { call ->
+                    call.request.httpMethod == HttpMethod.Get &&
+                        call.request.path().endsWith("/openid4vci/${Issuer2EndpointPaths.EXTERNAL_CALLBACK}") &&
+                        isExternalAuthorizationDenial(call.request.queryParameters)
+                }
                 client = HttpClient()
                 providerLookup = {
                     val clientSecret = authenticationServiceConfig.clientSecret.takeIf(String::isNotBlank)
@@ -43,6 +52,9 @@ val issuer2AuthenticationPluginAmendment: suspend () -> Unit = suspend {
         }
     }
 }
+
+internal fun isExternalAuthorizationDenial(parameters: Parameters): Boolean =
+    parameters.getAll("error")?.singleOrNull() == OAuthErrorCodes.ACCESS_DENIED && "code" !in parameters
 
 private const val FORWARDED_ISSUER_STATE_PARAMETER = "issuer_state"
 private const val EXTERNAL_LOGIN_PATH_SEGMENT = "/external_login/"

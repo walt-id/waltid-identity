@@ -11,6 +11,9 @@ kotlin {
 
     sourceSets {
         jvmTest.get().kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
+        jvmTest.get().kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
+        jvmTest.get().kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
+        jvmTest.get().kotlin.srcDir("src/jvmTestFixtures/kotlin")
         commonMain.dependencies {
             // Coroutines
             implementation(identityLibs.kotlinx.coroutines.core)
@@ -37,8 +40,11 @@ kotlin {
              * walt.id:
              */
             implementation(project(":waltid-libraries:protocols:waltid-openid4vp"))
+            // Shared client-facing error types (SelfIssuedIdTokenValidationException extends ClientRequestException)
+            api(project(":waltid-libraries:waltid-library-commons"))
             implementation(project(":waltid-libraries:protocols:waltid-openid4vp-clientidprefix"))
             implementation(project(":waltid-libraries:credentials:waltid-dcql"))
+            implementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-proximity"))
             implementation(project(":waltid-libraries:credentials:waltid-verification-policies2"))
             implementation(project(":waltid-libraries:credentials:waltid-verification-policies2-vp"))
@@ -65,11 +71,15 @@ kotlin {
         }
 
         jvmTest.dependencies {
+            implementation(project(":waltid-libraries:credentials:waltid-status-list"))
+            implementation(project(":waltid-libraries:credentials:waltid-vical"))
             implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
             implementation(identityLibs.ktor.client.mock)
             implementation(identityLibs.nimbus.jose.jwt)
             implementation(identityLibs.slf4j.simple)
             implementation(identityLibs.ktor.server.test.host)
+            implementation(identityLibs.ktor.server.content.negotiation)
+            implementation(identityLibs.ktor.serialization.kotlinx.json)
             implementation(project(":waltid-libraries:crypto:waltid-crypto2-migration-v1"))
             implementation(project(":waltid-libraries:protocols:waltid-openid4vp-clientidprefix"))
             implementation(project(":waltid-libraries:crypto:waltid-x509"))

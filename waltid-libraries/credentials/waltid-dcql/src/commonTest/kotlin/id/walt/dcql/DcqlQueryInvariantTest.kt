@@ -8,7 +8,9 @@ import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.NoMeta
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,6 +28,11 @@ class DcqlQueryInvariantTest {
         }
         assertFailsWith<IllegalArgumentException> {
             ClaimsQuery(path = listOf(JsonPrimitive(true)))
+        }
+        for (invalid in listOf(JsonArray(emptyList()), JsonObject(emptyMap()), JsonPrimitive(0.5))) {
+            assertFailsWith<IllegalArgumentException> {
+                ClaimsQuery(path = listOf(JsonPrimitive("birthdate"), invalid))
+            }
         }
     }
 

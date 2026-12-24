@@ -1,14 +1,16 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
 
 plugins {
-    id("waltid.mobile.library")
+    id("waltid.mobile.base")
     id("waltid.mobile.sdk.documentation")
 }
 
 group = "id.walt.protocols"
-waltidMobile { androidNamespace.set("id.walt.wallet2.recovery.keychain") }
 
 kotlin {
+    iosArm64()
+    iosSimulatorArm64()
+
     explicitApi()
     abiValidation { binariesSource.set(org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource.MAIN_COMPILATION) }
     sourceSets {

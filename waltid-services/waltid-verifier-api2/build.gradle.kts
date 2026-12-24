@@ -8,7 +8,13 @@ plugins {
 
 group = "id.walt"
 
+tasks.test {
+    // Let Klogging load the test resource and its DEBUG capture sink.
+    setEnvironment(environment - setOf("KLOGGING_CONFIG_PATH", "KLOGGING_CONFIG_JSON_PATH"))
+}
+
 dependencies {
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     api(project(":waltid-services:waltid-service-commons"))
 
     /* -- KTOR -- */
@@ -66,11 +72,13 @@ dependencies {
     // Test
     testImplementation(identityLibs.bundles.waltid.ktortesting)
     testImplementation(identityLibs.kotlinx.coroutines.test)
+    testImplementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
     testImplementation(identityLibs.kotlinx.serialization.cbor)
     testImplementation(identityLibs.bouncycastle.prov)
     testImplementation(project(":waltid-services:waltid-service-commons-test"))
     testImplementation(project(":waltid-libraries:protocols:waltid-openid4vp-wallet"))
     testImplementation(project(":waltid-libraries:credentials:waltid-holder-policies"))
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     testImplementation(project(":waltid-libraries:credentials:waltid-verification-policies2-vp"))
 
     api(project(":waltid-libraries:credentials:waltid-dcql"))
@@ -105,6 +113,9 @@ x509 {
     }
 }
 sourceSets.test {
+    kotlin.srcDir("../../waltid-libraries/protocols/waltid-openid4vp-verifier/src/jvmTestFixtures/kotlin")
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
     resources.srcDir(files(x509.outputDirectory).builtBy(tasks.generateX509Certificates))
 }
 

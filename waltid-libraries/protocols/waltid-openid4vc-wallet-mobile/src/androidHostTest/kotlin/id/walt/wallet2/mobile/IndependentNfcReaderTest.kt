@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@file:OptIn(ExperimentalSerializationApi::class)
 @file:Suppress("DEPRECATION") // Pinned peer's byte-oriented parser exposes each authentication verdict.
 
 package id.walt.wallet2.mobile
@@ -17,16 +17,43 @@ import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.proximity.mobile.*
 import id.walt.wallet2.data.*
+import id.walt.wallet2.data.Wallet as CoreWallet
+import id.walt.wallet2.mobile.peer.SelectCorrectedNfcReader
+import id.walt.wallet2.mobile.proximity.ProximityAction
+import id.walt.wallet2.mobile.proximity.ProximityActionResult
+import id.walt.wallet2.mobile.proximity.ProximityConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityConnectedRoute
+import id.walt.wallet2.mobile.proximity.ProximityCoordinator
+import id.walt.wallet2.mobile.proximity.ProximityDocumentSubmission
+import id.walt.wallet2.mobile.proximity.ProximityElementReference
+import id.walt.wallet2.mobile.proximity.ProximityEngagementMethod
+import id.walt.wallet2.mobile.proximity.ProximityNfcHandover
+import id.walt.wallet2.mobile.proximity.ProximityNfcRetrievalConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityRetrievalOptions
+import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.wallet2.mobile.proximity.ProximitySession
+import id.walt.wallet2.mobile.proximity.ProximitySessionConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityState
+import id.walt.wallet2.mobile.proximity.ProximitySubmission
+import id.walt.wallet2.mobile.proximity.ProximityTransport
 import id.walt.wallet2.stores.inmemory.*
+import java.security.cert.CertPathValidator
+import java.security.cert.CertificateFactory
+import java.security.cert.PKIXParameters
+import java.security.cert.TrustAnchor
+import java.security.cert.X509Certificate
+import kotlin.test.*
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.*
 import org.multipaz.cbor.*
+import org.multipaz.crypto.Algorithm
 import org.multipaz.crypto.Crypto
 import org.multipaz.crypto.EcCurve as PeerCurve
-import org.multipaz.crypto.Algorithm
 import org.multipaz.mdoc.connectionmethod.MdocConnectionMethodNfc
 import org.multipaz.mdoc.engagement.EngagementParser
 import org.multipaz.mdoc.nfc.mdocReaderNfcHandover
@@ -36,16 +63,8 @@ import org.multipaz.mdoc.role.MdocRole
 import org.multipaz.mdoc.sessionencryption.SessionEncryption
 import org.multipaz.mdoc.transport.MdocTransportOptions
 import org.multipaz.mdoc.transport.NfcTransportMdocReader
-import id.walt.wallet2.mobile.peer.SelectCorrectedNfcReader
 import org.multipaz.nfc.*
 import org.multipaz.util.Logger
-import java.security.cert.CertificateFactory
-import java.security.cert.CertPathValidator
-import java.security.cert.PKIXParameters
-import java.security.cert.TrustAnchor
-import java.security.cert.X509Certificate
-import kotlin.test.*
-import kotlin.time.Duration.Companion.seconds
 
 /** Production coordinator, APDU router, consent and signer against Multipaz 0.100.0. No radio. */
 class IndependentNfcReaderTest {
@@ -114,6 +133,72 @@ class IndependentNfcReaderTest {
             assertEquals(1, harness.host.exchanges.count { it.first.ins == Nfc.INS_SELECT &&
                 it.first.payload == Nfc.ISO_MDOC_NFC_DATA_TRANSFER_APPLICATION_ID })
             harness.assertResponseOrdering()
+            harness.session.state.first { it is ProximityState.Completed }
+            assertEquals(listOf(first, second), harness.session.delivery.receipts.map { it.review })
+            assertNull(harness.session.delivery.unconfirmedExchange)
+        }
+    }
+
+    @Test
+    fun lateWriteFailureLeavesAnUncertainAttemptAndAllowsFreshAdmission() = runTest(timeout = 60.seconds) {
+        withReusableFixture { fixture ->
+            withHarness(fixture) { harness ->
+                harness.open()
+                harness.host.failContinuation = true
+                harness.approve(harness.request(setOf("given_name")), setOf("given_name"))
+                val failed = assertIs<ProximityState.Failed>(harness.session.state.first { it is ProximityState.Failed })
+                assertEquals("nfc_delivery_interrupted", failed.error.code)
+                assertTrue(harness.host.exchanges.any { it.second.sw1 == 0x61 })
+                harness.session.close()
+                assertTrue(harness.session.delivery.receipts.isEmpty())
+                assertEquals(1, harness.session.delivery.unconfirmedExchange)
+            }
+            withHarness(fixture) { harness ->
+                harness.open()
+                harness.approve(harness.request(setOf("given_name")), setOf("given_name"))
+                harness.verifyResponse(mapOf("given_name" to "Ada"), 20)
+                harness.session.state.first { it is ProximityState.Completed }
+                assertNull(harness.session.delivery.unconfirmedExchange)
+                assertEquals(1, harness.session.delivery.receipts.size)
+            }
+        }
+    }
+
+    @Test
+    fun earlierHandoffSurvivesEverySecondRequestOutcomeForALateObserver() = runTest(timeout = 60.seconds) {
+        withReusableFixture { fixture ->
+            for (end in listOf("decline", "cancel", "disconnect", "unmatched")) withHarness(fixture) { harness ->
+                harness.open()
+                val first = harness.request(setOf("given_name"))
+                harness.approve(first, setOf("given_name"), continueAfterResponse = true)
+                harness.verifyResponse(mapOf("given_name" to "Ada"), null)
+                when (end) {
+                    "unmatched" -> {
+                        harness.reader.sendMessage(harness.cipher.encryptMessage(harness.requestBytes(setOf("missing")), null))
+                        harness.verifyEmptyResponse()
+                        harness.session.state.first { it is ProximityState.NoData }
+                    }
+                    "disconnect" -> {
+                        harness.host.close()
+                        harness.session.state.first { it is ProximityState.Failed }
+                    }
+                    else -> {
+                        val second = harness.request(setOf("family_name"))
+                        if (end == "cancel") harness.session.dispatch(ProximityAction.Cancel)
+                        else {
+                            harness.session.dispatch(ProximityAction.Decline(second.reviewId))
+                            harness.verifyEmptyResponse()
+                            val completed = assertIs<ProximityState.Completed>(harness.session.state.first { it is ProximityState.Completed })
+                            assertTrue(completed.declined)
+                            assertNull(completed.receipt)
+                        }
+                    }
+                }
+                harness.session.close()
+                val history = harness.session.delivery
+                assertEquals(first, history.receipts.single().review, end)
+                assertNull(history.unconfirmedExchange, end)
+            }
         }
     }
 
@@ -172,8 +257,10 @@ class IndependentNfcReaderTest {
 
     private suspend fun withHarness(shared: Fixture? = null, block: suspend (Harness) -> Unit) = withContext(Dispatchers.Default) {
         val fixture = shared ?: fixture()
-        val host = LoopbackHost()
-        val session = ProximityCoordinator(fixture.wallet, null, host).start(configuration())
+        val host = fixture.host
+        host.exchanges.clear()
+        host.failContinuation = false
+        val session = fixture.coordinator.start(configuration())
         try {
             withTimeout(30.seconds) {
                 session.state.first { it is ProximityState.EngagementReady }
@@ -231,6 +318,12 @@ class IndependentNfcReaderTest {
                 review.reviewId, submission(fields, continueAfterResponse))))
         }
 
+        suspend fun verifyEmptyResponse() {
+            val (plaintext, status) = cipher.decryptMessage(reader.waitForMessage())
+            assertEquals(20L, status)
+            assertTrue(DeviceResponseParser(assertNotNull(plaintext), transcript).parse().documents.isEmpty())
+        }
+
         suspend fun verifyResponse(expected: Map<String, String>, expectedStatus: Long?) {
             val (plaintext, status) = cipher.decryptMessage(reader.waitForMessage())
             assertEquals(expectedStatus, status)
@@ -270,35 +363,39 @@ class IndependentNfcReaderTest {
         override val maxTransceiveLength = 512
         lateinit var router: NfcHostApduRouter
         val exchanges = mutableListOf<Pair<CommandApdu, ResponseApdu>>()
-        private var delivered = CompletableDeferred(Unit)
+        var failContinuation = false
         override suspend fun capability() = NfcHostAvailability.Available
         override suspend fun prepare(router: NfcHostApduRouter, sessionScope: CoroutineScope): NfcHostPreparation {
             this.router = router
             return NfcHostPreparation.Ready(object : PreparedNfcHostSession {
                 override suspend fun close(reason: id.walt.mdoc.proximity.ProximityCloseReason) {
-                    if (reason == id.walt.mdoc.proximity.ProximityCloseReason.COMPLETED) delivered.await()
+                    router.deactivate(reason)
                 }
             })
         }
         override suspend fun transceive(command: CommandApdu): ResponseApdu {
             assertTrue(command.encode().size <= maxTransceiveLength)
-            if (command.ins == Nfc.INS_ENVELOPE && command.cla == 0) delivered = CompletableDeferred()
-            return ResponseApdu.decode(router.process(command.encode()).toByteArray()).also {
+            val reply = router.processForDelivery(command.encode())
+            if (failContinuation && command.ins == Nfc.INS_GET_RESPONSE && exchanges.last().first.ins == Nfc.INS_ENVELOPE) {
+                router.deactivate()
+                error("Simulated platform write failure after the first response fragment")
+            }
+            return ResponseApdu.decode(reply.bytes.toByteArray()).also {
                 assertTrue(it.encode().size <= maxTransceiveLength)
                 exchanges += command to it
-                if (command.ins in setOf(Nfc.INS_ENVELOPE, Nfc.INS_GET_RESPONSE) && command.cla == 0 && it.status == 0x9000) {
-                    delivered.complete(Unit)
-                }
+                reply.delivered()
             }
         }
         override suspend fun close() {
-            delivered.complete(Unit)
             if (::router.isInitialized) router.deactivate()
         }
         override suspend fun updateDialogMessage(message: String) = Unit
     }
 
-    private data class Fixture(val wallet: Wallet, val runtime: CryptoRuntime, val root: ByteArray, val untrustedRoot: ByteArray)
+    private class Fixture(val wallet: CoreWallet, val runtime: CryptoRuntime, val root: ByteArray, val untrustedRoot: ByteArray) {
+        val host = LoopbackHost()
+        val coordinator = ProximityCoordinator(wallet, null, host)
+    }
 
     private suspend fun fixture(): Fixture {
         val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
@@ -325,7 +422,7 @@ class IndependentNfcReaderTest {
             docType = DOC_TYPE, data = MdocIssuer.MdocUniversalIssuanceData(mapOf(NAMESPACE to JsonObject(mapOf(
                 "given_name" to JsonPrimitive("Ada"), "family_name" to JsonPrimitive("Lovelace"),
             )))))
-        val wallet = Wallet("independent-peer", keyStores = listOf(InMemoryKeyStore().also { it.addCrypto2Key(holder) }),
+        val wallet = CoreWallet("independent-peer", keyStores = listOf(InMemoryKeyStore().also { it.addCrypto2Key(holder) }),
             credentialStores = listOf(InMemoryCredentialStore()))
         val encoded = coseCompliantCbor.encodeToByteArray(Document.serializer(), Document(DOC_TYPE, issued)).encodeToBase64Url()
         wallet.addCredential(wallet.withImportedHolderKeyBinding(StoredCredential("peer-mdl", CredentialParser.detectAndParse(encoded).second)))

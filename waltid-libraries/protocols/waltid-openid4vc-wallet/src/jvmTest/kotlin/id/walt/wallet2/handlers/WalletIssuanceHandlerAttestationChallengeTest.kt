@@ -42,7 +42,7 @@ class WalletIssuanceHandlerAttestationChallengeTest {
         val client = httpClient { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA -> respondJson(issuerMetadata())
-                AS_METADATA -> respondJson(authorizationServerMetadata())
+                AS_METADATA -> respondJson(authorizationServerMetadata().replace("\"require_pushed_authorization_requests\":true", "\"require_pushed_authorization_requests\":false"))
                 CHALLENGE_ENDPOINT -> {
                     assertEquals(HttpMethod.Post, request.method)
                     challengeCalls += 1
@@ -50,16 +50,18 @@ class WalletIssuanceHandlerAttestationChallengeTest {
                 }
                 TOKEN_ENDPOINT -> {
                     popJwts += requireNotNull(request.headers[ClientAttestationHeaders.HEADER_ATTESTATION_POP])
-                    respondJson("""{"access_token":"access","token_type":"DPoP"}""")
+                    respondJson(grantedToken(type = "DPoP"))
                 }
                 else -> error("Unexpected request: ${request.method.value} ${request.url}")
             }
         }
 
+        val wallet = Wallet(id = "attestation-challenge", staticKey = JWKKey.generate(KeyType.secp256r1))
         val result = WalletIssuanceHandler.exchangeCode(
-            wallet = Wallet(id = "attestation-challenge", staticKey = JWKKey.generate(KeyType.secp256r1)),
+            wallet = wallet,
             request = ExchangeCodeRequest(
                 code = "auth-code",
+                codeVerifier = wallet.launchVerifier(client, ISSUER, "test-credential"),
                 credentialIssuerBaseUrl = ISSUER,
             ),
             attestationAssembler = ClientAttestationAssembler(StaticAttestationProvider()),
@@ -100,11 +102,13 @@ class WalletIssuanceHandlerAttestationChallengeTest {
 
         val result = WalletIssuanceHandler.generateAuthorizationUrl(
             wallet = Wallet(id = "attestation-challenge-par", staticKey = JWKKey.generate(KeyType.secp256r1)),
-            request = GenerateAuthorizationUrlRequest(offerJson = offerJson()),
+            request = GenerateAuthorizationUrlRequest(offerJson = offerJson(), includeAuthorizationServerIssuer = true),
             attestationAssembler = ClientAttestationAssembler(StaticAttestationProvider()),
             httpClient = client,
         )
 
+        assertEquals(ISSUER, result.authorizationServerIssuer)
+        assertTrue(result.authorizationResponseIssParameterSupported)
         assertTrue(result.authorizationUrl.toString().contains("request_uri"))
         assertEquals(1, challengeCalls)
         assertEquals(CHALLENGE, jwtClaim(requireNotNull(parPop), "challenge"))
@@ -154,6 +158,7 @@ class WalletIssuanceHandlerAttestationChallengeTest {
           "token_endpoint":"$TOKEN_ENDPOINT",
           "pushed_authorization_request_endpoint":"$PAR_ENDPOINT",
           "require_pushed_authorization_requests":true,
+          "authorization_response_iss_parameter_supported":true,
           "challenge_endpoint":"$CHALLENGE_ENDPOINT",
           "authorization_details_types_supported":["openid_credential"],"response_types_supported":["code"],
           "code_challenge_methods_supported":["S256"],

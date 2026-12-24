@@ -27,6 +27,8 @@ import id.walt.issuer2.testsupport.getSession
 import id.walt.issuer2.issuer2Module
 import id.walt.issuer2.testsupport.listSessions
 import id.walt.issuer2.notifications.IssuanceNotifications
+import id.walt.issuer2.testsupport.Issuer2TestNotificationServer
+import id.walt.ktornotifications.core.KtorSessionNotifications.WebhookRetryPolicy
 import id.walt.issuer2.web.plugins.issuer2AuthenticationPluginAmendment
 import id.walt.mdoc.dataelement.json.JsonElementToCborMappingConfig
 import id.walt.mdoc.dataelement.json.JsonStringToCborMappingConfig
@@ -39,6 +41,11 @@ import id.walt.openid4vci.offers.TxCode
 import id.walt.mdoc.issuance.MsoData
 import id.walt.sdjwt.SDMap
 import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
+import io.klogging.Level
+import io.klogging.config.ANSI_INFO
+import io.klogging.config.loggingConfiguration
+import io.klogging.rendering.RENDER_SIMPLE
+import io.klogging.sending.SendString
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -73,6 +80,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Base64
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
 import kotlin.test.assertContentEquals
@@ -136,6 +144,18 @@ class Issuer2CredentialOfferEndpointTest {
     }
 
     @Test
+    fun malformedOfferDoesNotDiscloseSubmittedValues() = testApplication {
+        installIssuer2WithConfigFiles()
+        val response = apiClient().post("/issuer2/credential-offers") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"profileId":"example","authMethod":"PRIVATE_OFFER_VALUE"}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val message = response.bodyAsText()
+        assertFalse("PRIVATE_OFFER_VALUE" in message, message)
+    }
+
+    @Test
     fun shouldRejectInvalidOrConflictingContractSelectors() = testApplication {
         installIssuer2WithConfigFiles()
         val client = apiClient()
@@ -156,6 +176,26 @@ class Issuer2CredentialOfferEndpointTest {
                 setBody(body)
             }
             assertEquals(HttpStatusCode.BadRequest, response.status, "$body: ${response.bodyAsText()}")
+        }
+    }
+
+    @Test
+    fun rejectsUnboundedPreAuthorizedOffersForBothRequestFormats() = testApplication {
+        installIssuer2WithConfigFiles()
+        val client = apiClient()
+        val selectors = listOf(
+            """"profileId":"$OPEN_BADGE_PROFILE_ID"""",
+            """"credentials":[{"profileId":"$OPEN_BADGE_PROFILE_ID"}]""",
+        )
+        for (selector in selectors) {
+            for (lifetime in listOf(-1, 301)) {
+                val response = client.post("/issuer2/credential-offers") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{$selector,"authMethod":"PRE_AUTHORIZED","expiresInSeconds":$lifetime}""")
+                }
+                assertEquals(HttpStatusCode.BadRequest, response.status, response.bodyAsText())
+                assertTrue(response.bodyAsText().contains("Pre-authorized code lifetime"))
+            }
         }
     }
 
@@ -183,7 +223,7 @@ class Issuer2CredentialOfferEndpointTest {
                         val includesState = mode == "\"INCLUDE\""
                         if (withOverrides && !includesState) {
                             assertEquals(HttpStatusCode.BadRequest, response.status, "$body: ${response.bodyAsText()}")
-                            assertTrue(response.bodyAsText().contains("runtimeOverrides require issuerStateMode INCLUDE"), body)
+                            assertTrue(response.bodyAsText().contains("runtimeOverrides require issuerStateMode INCLUDE"), response.bodyAsText())
                         } else {
                             assertEquals(HttpStatusCode.Created, response.status, "$body: ${response.bodyAsText()}")
                             val receipt = json.parseToJsonElement(response.bodyAsText()).jsonObject
@@ -366,6 +406,48 @@ class Issuer2CredentialOfferEndpointTest {
         assertEquals(IssuanceSessionStatus.ACTIVE, session.status)
         assertEquals(response.expiresAt, session.expiresAt.toEpochMilliseconds())
         assertEquals(response.resolveOffer(client), session.credentialOffer)
+    }
+
+    @Test
+    fun shouldCreateUrlSafeInvitationsWith256RandomBits() = testApplication {
+        withInvitationModule { module, sessions ->
+            val invitation = module.credentialOfferService.createPreAuthorizedInvitation(
+                profileId = OPEN_BADGE_PROFILE_ID,
+                overrides = CredentialOfferRuntimeOverrides(),
+                sessionId = null,
+                validitySeconds = 3600,
+                invitationEndpoint = "http://localhost/invitations",
+            )
+            val uri = Url(assertNotNull(CredentialOfferParser.parseCredentialOfferUrl(invitation.credentialOffer).credentialOfferUri))
+            val secret = assertNotNull(uri.parameters["invitation"])
+            assertEquals(32, Base64.getUrlDecoder().decode(secret).size)
+            assertTrue(secret.matches(Regex("[A-Za-z0-9_-]{43}")))
+            val session = assertNotNull(sessions.get(invitation.offerId))
+            assertEquals(secret, session.preAuthorizedInvitationId)
+            assertEquals(invitation, module.credentialOfferService.preAuthorizedInvitation(session, "http://localhost/invitations"))
+            assertNotNull(module.credentialOfferService.resolvePreAuthorizedInvitation(invitation.offerId, secret, 300))
+        }
+    }
+
+    @Test
+    fun shouldResolvePersistedLegacyUuidInvitations() = testApplication {
+        withInvitationModule { module, sessions ->
+            val invitation = module.credentialOfferService.createPreAuthorizedInvitation(
+                profileId = OPEN_BADGE_PROFILE_ID,
+                overrides = CredentialOfferRuntimeOverrides(),
+                sessionId = null,
+                validitySeconds = 3600,
+                invitationEndpoint = "http://localhost/invitations",
+            )
+            val legacySecret = "b1dc12e8-4bc8-4b4a-b6a0-9ba182592bd6"
+            sessions.save(assertNotNull(sessions.get(invitation.offerId)).copy(preAuthorizedInvitationId = legacySecret))
+            val restored = assertNotNull(sessions.get(invitation.offerId))
+            val restoredInvitation = assertNotNull(module.credentialOfferService.preAuthorizedInvitation(restored, "http://localhost/invitations"))
+            val uri = Url(assertNotNull(CredentialOfferParser.parseCredentialOfferUrl(restoredInvitation.credentialOffer).credentialOfferUri))
+            assertEquals(legacySecret, uri.parameters["invitation"])
+            val offer = assertNotNull(module.credentialOfferService.resolvePreAuthorizedInvitation(invitation.offerId, legacySecret, 300))
+            assertEquals(offer, module.credentialOfferService.resolvePreAuthorizedInvitation(invitation.offerId, legacySecret, 300))
+        }
     }
 
     @Test
@@ -636,7 +718,7 @@ class Issuer2CredentialOfferEndpointTest {
         }
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertTrue(response.bodyAsText().contains("validUntil"))
+        assertTrue(response.bodyAsText().contains("validUntil"), response.bodyAsText())
     }
 
     @Test
@@ -651,7 +733,7 @@ class Issuer2CredentialOfferEndpointTest {
         }
 
         assertEquals(HttpStatusCode.BadRequest, response.status)
-        assertTrue(response.bodyAsText().contains("validFrom"))
+        assertTrue(response.bodyAsText().contains("validFrom"), response.bodyAsText())
     }
 
     @Test
@@ -677,6 +759,28 @@ class Issuer2CredentialOfferEndpointTest {
         val response = apiClient().get("/openid4vci/credential-offer?id=unknown-offer")
 
         assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun shouldTreatReportedLookupInputsAsExactIdentifiers() = testApplication {
+        installIssuer2WithConfigFiles {
+            configureStatusPages()
+            issuer2Module(withPlugins = true)
+        }
+        val client = apiClient()
+        for (path in listOf(
+            "/issuer2/profiles/%3Cexample%3E",
+            "/issuer2/sessions/%3Cexample%3E",
+            "/openid4vci/credential-offer?id=%3Cexample%3E",
+        )) {
+            val response = client.get(path)
+            assertEquals(HttpStatusCode.NotFound, response.status, "$path: ${response.bodyAsText()}")
+            assertEquals(ContentType.Application.Json, response.contentType()?.withoutParameters())
+            assertTrue(Json.parseToJsonElement(response.bodyAsText()) is JsonObject)
+        }
+        assertEquals(HttpStatusCode.BadRequest, client.get("/openid4vci/credential-offer").status)
+        assertEquals(HttpStatusCode.OK, client.get("/issuer2/profiles/$OPEN_BADGE_PROFILE_ID").status)
+        assertEquals(emptyList(), client.listSessions())
     }
 
     private suspend fun assertAuthorizedByReferenceOffer(client: HttpClient) {
@@ -797,7 +901,7 @@ class Issuer2CredentialOfferEndpointTest {
         val response = client.createCredentialOffer(
             CredentialOfferCreateRequest(
                 profileId = PROFILE_ID,
-                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                authMethod = AuthenticationMethod.AUTHORIZED,
                 expiresInSeconds = -1L,
             )
         )
@@ -926,7 +1030,8 @@ class Issuer2CredentialOfferEndpointTest {
         val response = client.createCredentialOffer(
             CredentialOfferCreateRequest(
                 profileId = profile.profileId,
-                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                authMethod = AuthenticationMethod.AUTHORIZED,
+                issuerStateMode = IssuerStateMode.INCLUDE,
                 expiresInSeconds = -1L,
                 runtimeOverrides = runtimeOverridesForConfiguredProfile(profile.profileId),
             )
@@ -973,6 +1078,118 @@ class Issuer2CredentialOfferEndpointTest {
         return client.get("${url.encodedPath}$query").also {
             assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText())
         }.body()
+    }
+
+    @Test
+    fun shouldNotLogRedeemableOfferData() {
+        // A webhook makes the shared delivery worker log each outcome; those lines must not carry the session ID.
+        val notificationServer = Issuer2TestNotificationServer().apply { startServer() }
+        try {
+            testApplication {
+                installIssuer2WithConfigFiles()
+                val client = apiClient()
+                client.listProfiles()
+
+                val captured = java.util.concurrent.ConcurrentLinkedQueue<String>()
+                loggingConfiguration(append = true) {
+                    sink("test-log-capture", RENDER_SIMPLE, SendString { captured += it })
+                    // INFO is what production emits; lower levels are a separate decision (session ids in debug lines).
+                    logging { fromMinLevel(Level.INFO) { toSink("test-log-capture") } }
+                }
+                try {
+                    // BY_VALUE delivers successfully; BY_REFERENCE gets 503s, so it is retried once and then dead-lettered.
+                    val webhookUrls = mapOf(
+                        CredentialOfferValueMode.BY_VALUE to notificationServer.webhookUrl(),
+                        CredentialOfferValueMode.BY_REFERENCE to notificationServer.unavailableWebhookUrl(),
+                    )
+                    val secrets = mutableListOf<String>()
+                    for (valueMode in CredentialOfferValueMode.entries) {
+                        val response = client.createCredentialOffer(
+                            CredentialOfferCreateRequest(
+                                profileId = OPEN_BADGE_PROFILE_ID,
+                                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                                valueMode = valueMode,
+                                txCode = TX_CODE,
+                                txCodeValue = TX_CODE_VALUE,
+                                runtimeOverrides = CredentialOfferRuntimeOverrides(
+                                    notifications = IssuanceNotifications(
+                                        webhook = IssuanceNotifications.WebhookNotification(
+                                            url = assertNotNull(webhookUrls[valueMode]),
+                                            retryPolicy = WebhookRetryPolicy(
+                                                maxAttempts = 2,
+                                                initialBackoffSeconds = 0,
+                                                maxBackoffSeconds = 0,
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            )
+                        )
+                        // Redeeming by reference is what a wallet does, and its request must not log the reference either.
+                        val preAuthorizedCode = response.resolveOffer(client).grants?.preAuthorizedCode?.preAuthorizedCode
+                        secrets += listOf(response.credentialOffer, response.offerId, assertNotNull(preAuthorizedCode))
+                    }
+
+                    // Access logs and webhook worker outcomes are asynchronous: wait for each before inspecting the output.
+                    fun count(fragment: String) = captured.count { fragment in it }
+                    val expected = mapOf(
+                        "Created: POST /issuer2/credential-offers" to 2,
+                        "OK: GET /openid4vci/credential-offer in " to 1,
+                        "Webhook delivered (deliveryId=" to 1,
+                        "Webhook delivery failed and will be retried (deliveryId=" to 1,
+                        "Webhook moved to dead-letter (deliveryId=" to 1,
+                    )
+                    val deadline = Clock.System.now() + 10.seconds
+                    while (expected.any { (fragment, min) -> count(fragment) < min } && Clock.System.now() < deadline) {
+                        kotlinx.coroutines.delay(50)
+                    }
+                    for ((fragment, min) in expected) {
+                        assertTrue(count(fragment) >= min, "Expected at least $min log line(s) containing '$fragment'")
+                    }
+
+                    val logs = captured.joinToString("\n")
+                    for (secret in secrets + TX_CODE_VALUE) {
+                        val leaked = secret in logs
+                        assertFalse(leaked, "Redeemable offer data appeared in production logs")
+                    }
+                    // Webhook event names such as credential_offer_created are safe; the offer parameters and payload are not.
+                    val payloadMarkers = listOf(
+                        "openid-credential-offer",
+                        "credential_offer=",
+                        "credential_offer_uri=",
+                        "\"credential_offer",
+                        "pre-authorized_code",
+                        "target=",
+                    )
+                    for (marker in payloadMarkers) {
+                        val leaked = marker in logs
+                        assertFalse(leaked, "Offer payload or session reference appeared in production logs")
+                    }
+                } finally {
+                    loggingConfiguration { ANSI_INFO(this) }
+                }
+            }
+        } finally {
+            notificationServer.stopServer()
+        }
+    }
+
+    private suspend fun ApplicationTestBuilder.withInvitationModule(
+        test: suspend (Issuer2Module, ConfiguredIssuanceSessionRepository) -> Unit,
+    ) {
+        val sessions = ConfiguredIssuanceSessionRepository()
+        lateinit var module: Issuer2Module
+        installIssuer2WithConfigFiles {
+            module = Issuer2Module(
+                serviceConfig = ConfigManager.getConfig(),
+                metadataConfig = ConfigManager.getConfig(),
+                profilesConfig = ConfigManager.getConfig(),
+                issuanceSessionRepository = sessions,
+            )
+            monitor.subscribe(ApplicationStopped) { module.close() }
+        }
+        startApplication()
+        test(module, sessions)
     }
 
     private fun ApplicationTestBuilder.installIssuer2WithConfigFiles(

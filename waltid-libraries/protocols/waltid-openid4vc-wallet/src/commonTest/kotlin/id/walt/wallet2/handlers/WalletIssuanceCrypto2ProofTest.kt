@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.walt.errors.ClientRequestException
 import id.walt.crypto.keys.Key as LegacyKey
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
@@ -41,6 +42,38 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class WalletIssuanceCrypto2ProofTest {
+    @Test
+    fun isolatedProofsRequireAnAdvertisedChallengeBeforeAnyKeyLookup() = runTest {
+        val key = FakeSigningKey(KeyId("key"))
+        val store = Crypto2BackedStore("holder", key)
+        val wallet = Wallet("wallet", keyStores = listOf(store))
+        val issuer = Url(BATCH_TEST_ISSUER)
+        batchTestClient(credential = { error("Unexpected credential request") }).use { http ->
+            for (challenge in listOf(null, "   ")) {
+                assertFailsWith<ClientRequestException> {
+                    WalletIssuanceHandler.signProof(wallet, SignProofRequest(issuer, "identity", challenge, keyId = "holder"), http)
+                }
+                assertFailsWith<ClientRequestException> {
+                    WalletIssuanceHandler.signProofs(wallet, SignProofsRequest(
+                        listOf(CredentialHolderBinding("holder")), issuer, "identity", challenge, keyId = "holder"), http)
+                }
+            }
+            assertEquals(null, store.requestedUsages)
+            assertEquals(0, key.signCalls)
+            val fixture = batchTestFixture(true)
+            val proofs = WalletIssuanceHandler.signProofs(fixture.wallet,
+                SignProofsRequest(fixture.selection(2).holderBindings, issuer, "identity", "issuer-challenge"), http)
+            assertEquals(listOf("issuer-challenge", "issuer-challenge"), proofs.proofs.jwt?.map {
+                Json.parseToJsonElement(CompactJws.decodeUnverified(it).payload.decodeToString()).jsonObject["nonce"]?.jsonPrimitive?.content
+            })
+        }
+        val withoutEndpoint = batchTestMetadata().replace(""""nonce_endpoint":"$BATCH_TEST_ISSUER/nonce",""", "")
+        batchTestClient(metadata = withoutEndpoint, credential = { error("Unexpected credential request") }).use { http ->
+            WalletIssuanceHandler.signProof(wallet, SignProofRequest(issuer, "identity", keyId = "holder"), http)
+            assertEquals(1, key.signCalls)
+        }
+    }
+
     @Test
     fun `wallet proof uses crypto2 key from the selected store entry`() = runTest {
         val key = FakeSigningKey(KeyId("crypto2-key"))
@@ -99,7 +132,7 @@ class WalletIssuanceCrypto2ProofTest {
         val key = FakeSigningKey(KeyId("crypto2-key"))
         val store = Crypto2BackedStore("enterprise.resource.key", key)
 
-        assertFailsWith<IllegalStateException> {
+        assertFailsWith<ClientRequestException> {
             WalletIssuanceHandler.signProof(
                 wallet = Wallet(id = "wallet", keyStores = listOf(store)),
                 request = SignProofRequest(

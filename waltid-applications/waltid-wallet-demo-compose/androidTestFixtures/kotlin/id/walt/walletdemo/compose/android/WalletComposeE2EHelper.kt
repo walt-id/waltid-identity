@@ -96,9 +96,10 @@ internal object WalletComposeE2EHelper {
             waitForResource(device, "wallet.scanButton", 180_000L))
     }
 
-    private fun continueWithPinOnly(device: UiDevice) {
+    fun continueWithPinOnly(device: UiDevice) {
         val optIn = By.pkg("com.android.systemui").text("Enable biometric unlock")
         val continueWithPin = By.pkg(walletPackage).res("wallet.biometricSetupContinue").enabled(true)
+        val setup = By.pkg(walletPackage).res("wallet.keySetupEdit.Provider")
         val deadline = SystemClock.uptimeMillis() + UI_ELEMENT_TIMEOUT
         var dismissed = false
         while (SystemClock.uptimeMillis() < deadline) {
@@ -106,6 +107,7 @@ internal object WalletComposeE2EHelper {
                 if (!dismissed && device.hasObject(optIn)) {
                     dismissed = device.pressBack()
                 }
+                if (device.hasObject(setup)) return
                 val choice = device.findObject(continueWithPin)
                 if (choice != null) {
                     (choice.clickableAncestorOrSelf() ?: choice).click()
@@ -146,10 +148,14 @@ internal object WalletComposeE2EHelper {
         unlock(device)
     }
 
-    fun launch(context: Context, signingProtectionMode: String = "disabled") {
-        // Enterprise fixtures are reached through adb reverse on 127.0.0.1. Device tests do not
+    fun enableLoopbackFixtures() {
+        // Local fixtures are reached through adb reverse on 127.0.0.1. Device tests do not
         // receive the JVM walt.ssrf.allowLoopback property that host tests get from Gradle.
         System.setProperty("walt.ssrf.allowLoopback", "true")
+    }
+
+    fun launch(context: Context, signingProtectionMode: String = "disabled") {
+        enableLoopbackFixtures()
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -506,17 +512,13 @@ internal object WalletComposeE2EHelper {
     ): UiObject2? {
         val deadline = System.currentTimeMillis() + timeoutMs
         var towardBottom = true
-        var stepsInDirection = 0
         while (System.currentTimeMillis() < deadline) {
             try {
                 onPoll()
                 tags.firstNotNullOfOrNull { findVisibleResource(device, it) }?.let { return it }
-                if (towardBottom) device.scrollDown() else device.scrollUp()
-                stepsInDirection++
-                if (stepsInDirection == 6) {
-                    towardBottom = !towardBottom
-                    stepsInDirection = 0
-                }
+                // A fixed number of gestures can miss the consent section on short screens.
+                val moved = if (towardBottom) device.scrollDown() else device.scrollUp()
+                if (!moved) towardBottom = !towardBottom
             } catch (_: StaleObjectException) {
                 // Re-query the target and all scroll-container bounds after Compose replaces a node.
             }

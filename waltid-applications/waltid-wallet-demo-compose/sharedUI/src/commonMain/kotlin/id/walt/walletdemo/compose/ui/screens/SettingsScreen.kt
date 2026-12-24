@@ -26,7 +26,7 @@ import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import id.walt.walletdemo.compose.ui.LocalWalletSheet
 import id.walt.walletdemo.compose.ui.LocalWalletVisualPreferences
 import id.walt.walletdemo.compose.logic.*
-import id.walt.walletdemo.compose.ui.digitalCredentialsRequirements
+import id.walt.walletdemo.compose.ui.supportsPickerReviewOverride
 import id.walt.walletdemo.compose.ui.SystemBackHandler
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
 import id.walt.walletdemo.compose.ui.components.*
@@ -38,7 +38,9 @@ internal enum class SettingsDestination(val title: StringResource) {
     Main(Res.string.settings_title),
     CredentialStatus(Res.string.credential_status_title),
     WalletAccess(Res.string.settings_wallet_access),
+    WalletProvider(Res.string.wallet_provider_settings),
     SigningKey(Res.string.settings_signing_key),
+    ImportExport(Res.string.migration_title),
     Technical(Res.string.settings_technical),
     Nearby(Res.string.settings_nearby),
     Connection(Res.string.settings_connection),
@@ -74,7 +76,10 @@ internal fun SettingsScreen(
     closeEnabled: Boolean = true,
     showHeader: Boolean = true,
     onDismissStatusMessage: ((String) -> Unit)? = null,
+    onUpdateProviderSession: suspend (String) -> Boolean = { false },
+    onRepairProvider: suspend (WalletDemoProviderDraft) -> Boolean = { false },
 ) {
+    val migration = id.walt.walletdemo.compose.ui.LocalWalletMigration.current
     val currentState by rememberUpdatedState(state)
     val currentReaderPolicy by rememberUpdatedState(readerTrustPolicySummary)
     val currentClose by rememberUpdatedState(onClose)
@@ -83,7 +88,7 @@ internal fun SettingsScreen(
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var path by rememberSaveable(initialDestination, stateSaver = listSaver(
         save = { entries: List<SettingsDestination> -> entries.map { it.name } },
-        restore = { entries -> entries.map(SettingsDestination::valueOf).takeIf { it.firstOrNull() == initialDestination } ?: listOf(initialDestination) },
+        restore = { entries -> entries.map(SettingsDestination::valueOf).filter { supportsPickerReviewOverride || it != SettingsDestination.DigitalCredentialsApi }.takeIf { it.firstOrNull() == initialDestination } ?: listOf(initialDestination) },
     )) { mutableStateOf(listOf(initialDestination)) }
     val back = {
         if (currentState.access.pinChange != null) onCancelPinChange()
@@ -99,7 +104,7 @@ internal fun SettingsScreen(
     val fillViewport = !LocalWalletSheet.current
     val pageSize = if (fillViewport) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
     val header: @Composable (SettingsDestination) -> Unit = { destination ->
-        if (showHeader && (destination != SettingsDestination.WalletAccess || currentState.access.pinChange == null))
+        if (showHeader && destination != SettingsDestination.ImportExport && (destination != SettingsDestination.WalletAccess || currentState.access.pinChange == null))
             WalletScreenHeader(stringResource(destination.title), leading = {
                 WalletHeaderButton(back, Modifier.testTag(WalletUiTestTags.SettingsBack)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.settings_back))
@@ -125,6 +130,10 @@ internal fun SettingsScreen(
                 NavEntry(destination) {
                     Column(pageSize.walletNavigationBackground().then(if (fillViewport) Modifier.safeDrawingPadding() else Modifier)) {
                         if (fillViewport) header(destination)
+                        if (destination == SettingsDestination.ImportExport) {
+                            migration?.invoke(null, back)
+                            return@NavEntry
+                        }
                         if (destination == SettingsDestination.WalletAccess) {
                             walletAccessContent?.invoke()
                             return@NavEntry
@@ -162,6 +171,19 @@ internal fun SettingsScreen(
                                                 icon = { SettingsSymbol(Res.drawable.settings_key) })
                                             SettingsDivider()
                                         }
+                                        if (currentState.walletProvider != null || currentState.walletProviderSetup != null) {
+                                            WalletNavigationRow(stringResource(Res.string.wallet_provider_settings),
+                                                { open(SettingsDestination.WalletProvider) }, Modifier.testTag("wallet.settings.provider"),
+                                                summary = currentState.walletProvider?.displayName ?: stringResource(Res.string.wallet_provider_repair),
+                                                icon = { SettingsSymbol(Res.drawable.settings_connection) })
+                                            SettingsDivider()
+                                        }
+                                        if (migration != null) {
+                                            WalletNavigationRow(stringResource(Res.string.migration_title), { open(SettingsDestination.ImportExport) },
+                                                Modifier.testTag("wallet.settingsMigration"), summary = stringResource(Res.string.migration_summary),
+                                                icon = { SettingsSymbol(Res.drawable.settings_transfer) })
+                                            SettingsDivider()
+                                        }
                                         WalletNavigationRow(stringResource(Res.string.credential_status_title),
                                             { open(SettingsDestination.CredentialStatus) }, Modifier.testTag("settings-credential-status"),
                                             summary = stringResource(Res.string.credential_status_settings_summary),
@@ -171,21 +193,22 @@ internal fun SettingsScreen(
                                             { open(SettingsDestination.Technical) }, Modifier.testTag(WalletUiTestTags.SettingsTechnicalDetails), summary = stringResource(Res.string.settings_technical_subtitle),
                                             icon = { SettingsSymbol(Res.drawable.settings_code) })
                                     }
-                                    if (currentState.pinLockEnabled) {
+                                    if (currentState.pinLockEnabled && onProximityTransportProfileChange != null) {
                                         WalletSection(stringResource(Res.string.settings_sharing),
                                             modifier = Modifier.testTag(WalletUiTestTags.SettingsCredentialSharing)) {
-                                            if (onProximityTransportProfileChange != null) {
-                                                WalletNavigationRow(stringResource(Res.string.settings_nearby),
-                                                    { open(SettingsDestination.Nearby) },
-                                                    Modifier.testTag(WalletUiTestTags.SettingsProximityPresentation),
-                                                    summary = stringResource(currentState.proximityTransportProfile.titleResource),
-                                                    icon = { SettingsSymbol(Res.drawable.settings_nearby) })
-                                                SettingsDivider()
-                                            }
+                                            WalletNavigationRow(stringResource(Res.string.settings_nearby),
+                                                { open(SettingsDestination.Nearby) },
+                                                Modifier.testTag(WalletUiTestTags.SettingsProximityPresentation),
+                                                summary = stringResource(currentState.proximityTransportProfile.titleResource),
+                                                icon = { SettingsSymbol(Res.drawable.settings_nearby) })
+                                        }
+                                    }
+                                    if (currentState.pinLockEnabled && supportsPickerReviewOverride) {
+                                        WalletSection {
                                             WalletNavigationRow(stringResource(Res.string.settings_dc_api),
-                                                { open(SettingsDestination.DigitalCredentialsApi) }, Modifier.testTag(WalletUiTestTags.SettingsDigitalCredentialsApi),
-                                                summary = stringResource(if (currentState.showDcApiPresentationPreview) Res.string.settings_review_on else Res.string.settings_review_off),
-                                                icon = { SettingsSymbol(Res.drawable.settings_id_card) })
+                                                { open(SettingsDestination.DigitalCredentialsApi) },
+                                                Modifier.testTag(WalletUiTestTags.SettingsDigitalCredentialsApi),
+                                                icon = { SettingsSymbol(Res.drawable.settings_code) })
                                         }
                                     }
                                     WalletSection {
@@ -208,6 +231,15 @@ internal fun SettingsScreen(
                                     }
                                 }
                                 SettingsDestination.WalletAccess -> walletAccessContent?.invoke()
+                                SettingsDestination.WalletProvider -> {
+                                    currentState.walletProvider?.let { WalletProviderSessionSettings(it, onUpdateProviderSession) }
+                                    currentState.walletProviderSetup?.let { setup ->
+                                        WalletProviderRepair(setup) { draft ->
+                                            onRepairProvider(draft).also { saved -> if (saved) back() }
+                                        }
+                                    }
+                                }
+                                SettingsDestination.ImportExport -> Unit
                                 SettingsDestination.SigningKey -> {
                                     when (val details = currentState.identityDetails) {
                                         WalletDemoIdentityDetailsState.Loading -> CircularProgressIndicator()
@@ -221,6 +253,14 @@ internal fun SettingsScreen(
                                             WalletSection(stringResource(Res.string.setup_summary),
                                                 footer = stringResource(Res.string.settings_change_key_notice)) {
                                                 SigningKeySummary(identity.recovery, identity.storage, identity.authorization)
+                                                if (identity.recoveryProviderId != null || identity.earlierRecovery.isNotEmpty()) {
+                                                    MetadataDisclosure(stringResource(Res.string.settings_backup_details), initiallyExpanded = false,
+                                                        modifier = Modifier.padding(horizontal = 16.dp)) {
+                                                        identity.recoveryProviderId?.let { SettingsDetailRow(stringResource(Res.string.settings_backup_provider_id), it) }
+                                                        if (identity.earlierRecovery.isNotEmpty()) Text(stringResource(Res.string.settings_earlier_recovery), Modifier.padding(horizontal = 16.dp))
+                                                        identity.earlierRecovery.forEach { Text(it, Modifier.padding(horizontal = 16.dp)) }
+                                                    }
+                                                }
                                                 SettingsDivider()
                                                 SettingsDetailRow(stringResource(Res.string.settings_key_protection), identity.protection)
                                                 SettingsDivider()
@@ -244,8 +284,10 @@ internal fun SettingsScreen(
                                     }
                                 }
                                 SettingsDestination.Technical -> {
-                                    SettingsCopyRow(stringResource(Res.string.settings_did), (currentState.session as? WalletSessionState.Ready)?.did,
-                                        WalletUiTestTags.SettingsDid, WalletUiTestTags.SettingsDidCopy, stringResource(Res.string.settings_copy_did), stringResource(Res.string.settings_did_copied))
+                                    (currentState.session as? WalletSessionState.Ready)?.did?.let { did ->
+                                        SettingsCopyRow(stringResource(Res.string.settings_did), did,
+                                            WalletUiTestTags.SettingsDid, WalletUiTestTags.SettingsDidCopy, stringResource(Res.string.settings_copy_did), stringResource(Res.string.settings_did_copied))
+                                    }
                                     SettingsCopyRow(stringResource(Res.string.settings_key_id), (currentState.session as? WalletSessionState.Ready)?.keyId,
                                         WalletUiTestTags.SettingsKeyId, WalletUiTestTags.SettingsKeyIdCopy, stringResource(Res.string.settings_copy_key_id), stringResource(Res.string.settings_key_id_copied))
                                     SettingsCopyRow(stringResource(Res.string.settings_public_key), (currentState.session as? WalletSessionState.Ready)?.publicJwk,
@@ -290,13 +332,12 @@ internal fun SettingsScreen(
                                 SettingsDestination.ReaderAuthentication -> readerTrustSettingsContent?.invoke()
                                 SettingsDestination.Server -> serverSettingsContent?.invoke()
                                 SettingsDestination.CredentialStatus -> CredentialStatusSettings(custodial = onSignOut != null)
-                                SettingsDestination.DigitalCredentialsApi -> {
-                                    WalletSection(footer = stringResource(Res.string.settings_review_description)) {
-                                        SettingsToggleRow(stringResource(Res.string.settings_skip_review), !currentState.showDcApiPresentationPreview,
+                                SettingsDestination.DigitalCredentialsApi -> if (supportsPickerReviewOverride) {
+                                    WalletSection(footer = stringResource(Res.string.settings_review_description_android)) {
+                                        SettingsToggleRow(stringResource(Res.string.settings_skip_review_android), !currentState.showDcApiPresentationPreview,
                                             { skipReview -> onShowDcApiPresentationPreviewChange(!skipReview) },
                                             Modifier.testTag(WalletUiTestTags.SettingsShowDcApiPreview))
                                     }
-                                    SettingsNotice(stringResource(digitalCredentialsRequirements))
                                 }
                             }
                         }
@@ -321,7 +362,7 @@ internal fun SettingsScreen(
     }
     currentState.pendingSigningProtectionChange?.let { target ->
         AlertDialog(onDismissRequest = onCancelSigningProtectionChange, title = { Text("Change signing protection?") },
-            text = { Text("Changing to ${target.title().lowercase()} creates a new wallet key and DID. Your current credentials will be removed and must be issued again.") },
+            text = { Text("Changing to ${target.title().lowercase()} creates a new wallet key. Your current credentials will be removed and must be issued again.") },
             confirmButton = { TextButton(onConfirmSigningProtectionChange, Modifier.testTag(WalletUiTestTags.SigningProtectionConfirm), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Create new wallet") } },
             dismissButton = { TextButton(onCancelSigningProtectionChange) { Text(stringResource(Res.string.settings_cancel)) } })
     }

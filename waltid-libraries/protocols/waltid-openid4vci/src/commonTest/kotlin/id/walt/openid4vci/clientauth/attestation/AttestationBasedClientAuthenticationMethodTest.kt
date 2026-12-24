@@ -4,9 +4,14 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeS
 import id.walt.openid4vci.clientauth.attestation.verifier.KeyBasedClientAttestationVerifier
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationContext
 import id.walt.openid4vci.clientauth.ClientAuthenticationEndpoint
+import id.walt.openid4vci.clientauth.ClientAuthenticationMethodConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationResult
+import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationMethod
+import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -16,9 +21,24 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.time.Clock
 
 class AttestationBasedClientAuthenticationMethodTest {
+
+    @Test
+    fun `configured and decorated attestation methods retain the issuer replay repository`() = runTest {
+        val repository = InMemoryProofReplayRepository()
+        val verifier = ClientAttestationVerifierConfig(ClientAttestationVerificationMethod.KeyReference("attester"))
+        val config = ClientAuthenticationConfig(listOf(ClientAuthenticationMethodConfig.ClientAttestation(verifier)))
+        val service = config.toClientAuthenticationServiceConfig(
+            crypto2KeyReferenceResolver = { _, _, _ -> error("Key lookup occurs during authentication") },
+            proofReplayRepository = repository,
+        )
+        val method = assertIs<AttestationBasedClientAuthenticationMethod>(service.methods.single())
+        assertSame(repository, method.proofReplayRepository)
+        assertSame(repository, method.withAttestationVerifier { it }.proofReplayRepository)
+    }
 
     @Test
     fun `authenticates when request client_id matches attestation subject`() = runTest {
@@ -175,6 +195,7 @@ class AttestationBasedClientAuthenticationMethodTest {
         )
         val method = AttestationBasedClientAuthenticationMethod(
             attestationVerifier = KeyBasedClientAttestationVerifier { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
             challengeService = challengeService,
         )
 
@@ -196,6 +217,7 @@ class AttestationBasedClientAuthenticationMethodTest {
         val now = Clock.System.now().epochSeconds
         val method = AttestationBasedClientAuthenticationMethod(
             trustedAttesterKeys = { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
             acceptedAttestationSigningAlgorithms = setOf("none"),
             popMaxAgeSeconds = 1,
             clockSkewSeconds = 0,
@@ -247,6 +269,7 @@ class AttestationBasedClientAuthenticationMethodTest {
         val now = Clock.System.now().epochSeconds
         val method = AttestationBasedClientAuthenticationMethod(
             trustedAttesterKeys = { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
             popMaxAgeSeconds = 1,
             clockSkewSeconds = 0,
         ).withAttestationVerifier { it }

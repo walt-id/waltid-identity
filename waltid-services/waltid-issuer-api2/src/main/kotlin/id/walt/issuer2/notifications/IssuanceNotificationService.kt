@@ -11,7 +11,7 @@ import io.ktor.http.Url
 import kotlinx.serialization.json.buildJsonObject
 import kotlin.coroutines.cancellation.CancellationException
 
-class IssuanceNotificationService {
+class IssuanceNotificationService(private val loadSession: suspend (String) -> IssuanceSession? = { null }) {
     private val logger = KotlinLogging.logger {}
 
     suspend fun notify(
@@ -33,17 +33,20 @@ class IssuanceNotificationService {
         errorDescription: String? = null,
     ) {
         require(requestId.isNotBlank()) { "requestId must not be blank" }
-        val update = KtorSessionUpdate(
-            target = session?.sessionId ?: requestId,
-            event = event.value,
-            session = session?.copy(failure = null)?.toPublicJson() ?: buildJsonObject {},
-            requestId = requestId,
-            error = error,
-            errorDescription = errorDescription,
-        )
         try {
+            val eventSession = if (session?.deferredStatus == id.walt.openid4vci.deferred.DeferredStatus.PENDING) {
+                loadSession(session.sessionId)?.takeIf { it.deferredCompletion != null } ?: session
+            } else session
+            val update = KtorSessionUpdate(
+                target = eventSession?.sessionId ?: requestId,
+                event = event.value,
+                session = eventSession?.copy(failure = null)?.toPublicJson() ?: buildJsonObject {},
+                requestId = requestId,
+                error = error,
+                errorDescription = errorDescription,
+            )
             SseNotifier.notify(ISSUER_EVENT_STREAM_TARGET, update)
-            session?.let {
+            eventSession?.let {
                 update.notifySessionUpdate(
                     sessionId = it.sessionId,
                     sessionNotifications = it.notifications.toKtorSessionNotifications(),
@@ -53,7 +56,13 @@ class IssuanceNotificationService {
             throw ex
         } catch (ex: Exception) {
             // Session state may already be committed. Preserve the protocol result and surface enqueue failures.
-            logger.error { "Failed to publish issuance event (requestId=$requestId, sessionId=${session?.sessionId}, event=$event, error=${ex::class.simpleName})" }
+            // Never log the session ID: it is the live credential offer reference.
+            val loggableRequestId = requestId.takeUnless { it == session?.sessionId }
+            logger.error {
+                "Failed to publish issuance event (" +
+                    (loggableRequestId?.let { "requestId=$it, " } ?: "") +
+                    "event=$event, error=${ex::class.simpleName})"
+            }
         }
     }
 

@@ -15,18 +15,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import id.walt.wallet2.mobile.ProximityDeviceAuthenticationMethod
-import id.walt.wallet2.mobile.ProximityDocumentReview
-import id.walt.wallet2.mobile.ProximityReaderAuthentication
-import id.walt.wallet2.mobile.ProximityReaderAuthenticationScope
-import id.walt.wallet2.mobile.ProximityReaderAuthenticationSummary
-import id.walt.wallet2.mobile.ProximityReaderAuthenticationValidity
-import id.walt.wallet2.mobile.ProximityReaderCertificatePathState
-import id.walt.wallet2.mobile.ProximityReaderRevocationState
-import id.walt.wallet2.mobile.ProximityReaderTrustState
-import id.walt.wallet2.mobile.ProximityRemediationAction
-import id.walt.wallet2.mobile.ProximityReview
-import id.walt.wallet2.mobile.ProximityRicalState
+import id.walt.wallet2.mobile.proximity.ProximityDeviceAuthenticationMethod
+import id.walt.wallet2.mobile.proximity.ProximityDocumentReview
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthentication
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationOutcome
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationSummary
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationValidity
+import id.walt.wallet2.mobile.proximity.ProximityReaderCertificatePathState
+import id.walt.wallet2.mobile.proximity.ProximityReaderRevocationState
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
+import id.walt.wallet2.mobile.proximity.ProximityRemediationAction
+import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.wallet2.mobile.proximity.ProximityRicalState
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.toCardDisplayData
 import id.walt.walletdemo.compose.ui.components.ExpandableMetadataCard
@@ -37,6 +38,19 @@ import id.walt.walletdemo.compose.ui.resources.*
 import id.walt.walletdemo.compose.ui.resources.proximity_verifier
 import org.jetbrains.compose.resources.stringResource
 
+private val ProximityReaderAuthentication.suppliedName: String?
+    get() = (outcome as? ProximityReaderAuthenticationOutcome.Valid)?.trust?.displayName
+
+@Composable
+internal fun ProximityReview.readerLabel(): String {
+    val names = readerAuthentication.mapNotNull { it.suppliedName }.distinct()
+    return when {
+        readerAuthentication.mapNotNull { it.readerIndex }.distinct().size > 1 || names.size > 1 ->
+            stringResource(Res.string.proximity_multiple_reader_identities)
+        else -> names.singleOrNull() ?: stringResource(Res.string.proximity_reader_identity_unavailable)
+    }
+}
+
 @Composable
 internal fun ProximityReaderMetadataCard(
     review: ProximityReview,
@@ -45,41 +59,19 @@ internal fun ProximityReaderMetadataCard(
     val suppliedAuthentications = review.readerAuthentication.filterNot {
         it.validity == ProximityReaderAuthenticationValidity.Absent
     }
-    if (suppliedAuthentications.isEmpty()) {
-        ReviewMetadataSection(
-            title = stringResource(Res.string.proximity_verifier),
-            modifier = Modifier.testTag(WalletUiTestTags.ProximityReaderSection),
-        ) {
-            Text(
-                stringResource(Res.string.proximity_reader_identity_not_provided),
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                stringResource(Res.string.proximity_reader_not_authenticated),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
-
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val displayNames = suppliedAuthentications.mapNotNull { authentication ->
-        authentication.displayName?.trim()?.takeIf(String::isNotEmpty)
-    }.distinct()
-    val displayName = when (displayNames.size) {
-        0 -> stringResource(Res.string.proximity_reader_identity_unavailable)
-        1 -> displayNames.single()
-        else -> stringResource(Res.string.proximity_multiple_reader_identities)
-    }
+    var expanded by rememberSaveable(review.reviewId.value) { mutableStateOf(false) }
+    val displayName = review.readerLabel()
     val supportingText = when (review.readerAuthenticationSummary) {
-        ProximityReaderAuthenticationSummary.Absent -> ProximityReaderAuthenticationValidity.Absent.displayName()
+        ProximityReaderAuthenticationSummary.Absent -> stringResource(Res.string.annex_unauthenticated)
         ProximityReaderAuthenticationSummary.Malformed -> ProximityReaderAuthenticationValidity.Malformed.displayName()
         ProximityReaderAuthenticationSummary.Invalid -> ProximityReaderAuthenticationValidity.Invalid.displayName()
         ProximityReaderAuthenticationSummary.Revoked -> ProximityReaderTrustState.Revoked.displayName()
         ProximityReaderAuthenticationSummary.Partial -> stringResource(Res.string.proximity_reader_authentication_partial)
         ProximityReaderAuthenticationSummary.ValidButUntrusted -> ProximityReaderTrustState.ValidButUntrusted.displayName()
-        ProximityReaderAuthenticationSummary.Trusted -> ProximityReaderTrustState.Trusted.displayName()
+        ProximityReaderAuthenticationSummary.Trusted ->
+            if (suppliedAuthentications.any { it.trust != ProximityReaderTrustState.Trusted }) {
+                stringResource(Res.string.proximity_reader_mixed_trust)
+            } else ProximityReaderTrustState.Trusted.displayName()
     }
 
     ExpandableMetadataCard(
@@ -88,6 +80,9 @@ internal fun ProximityReaderMetadataCard(
         onToggle = { expanded = !expanded },
         modifier = Modifier.testTag(WalletUiTestTags.ProximityReaderSection),
         toggleTestTag = WalletUiTestTags.ProximityReaderDetailsToggle,
+        summaryDescription = "$displayName, $supportingText",
+        warning = review.readerAuthenticationSummary != ProximityReaderAuthenticationSummary.Trusted ||
+            suppliedAuthentications.any { it.trust != ProximityReaderTrustState.Trusted },
         summary = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(displayName, fontWeight = FontWeight.SemiBold)
@@ -103,6 +98,7 @@ internal fun ProximityReaderMetadataCard(
                 modifier = Modifier.testTag(WalletUiTestTags.ProximityReaderDetails),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (review.readerAuthentication.isEmpty()) Text(stringResource(Res.string.proximity_reader_not_authenticated))
                 review.readerAuthentication.forEachIndexed { index, readerAuthentication ->
                     if (index > 0) HorizontalDivider()
                     ReaderAuthenticationContent(
@@ -124,9 +120,15 @@ private fun ReaderAuthenticationContent(
 ) {
     val trusted = authentication.trust == ProximityReaderTrustState.Trusted
     Text(
-        authentication.displayName ?: stringResource(Res.string.proximity_reader_identity_unavailable),
+        authentication.suppliedName ?: stringResource(Res.string.proximity_reader_identity_unavailable),
         fontWeight = FontWeight.SemiBold,
     )
+    authentication.authorityName?.let {
+        Text(stringResource(Res.string.proximity_reader_authority, it))
+    }
+    authentication.readerIndex?.let {
+        Text(stringResource(Res.string.proximity_signing_certificate, it + 1))
+    }
     MetadataDetailList(
         listOf(
             MetadataDetailItem(
@@ -172,6 +174,7 @@ private fun ReaderAuthenticationContent(
             ),
         )
     )
+    if (authentication.validity == ProximityReaderAuthenticationValidity.Absent) Text(stringResource(Res.string.proximity_reader_not_authenticated))
     authentication.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     if (!trusted && authentication.validity == ProximityReaderAuthenticationValidity.Valid) {
         Text(

@@ -186,10 +186,46 @@ KMS resource path) in each holder binding instead of OSS `keyId`.
 
 `resolve-offer` retains its released offer shape. `resolve-offer/batch` returns `{ "offer": { ... }, "batchSize": 2 }`, sharing the same offer projection and adding the issuer batch limit. An absent limit permits one holder binding.
 
+For browser codes, first call `authorization-url` on the same wallet with S256 PKCE.
+Check the returned state, exact registered redirect and authorization server on callback.
+For a shared redirect require one matching `iss`. Use the original verifier and client
+once with `exchange-code` or `authorized`, including their batch forms. Missing, spent
+or expired launches require a fresh authorization. Independent callers must exchange
+directly with the original server. See [migration and DPoP collection](../waltid-openid4vc-wallet/README.md#authorization-url-contracts).
+
+For both `request-token` routes, supply `authorizationServerIssuer` with `credentialIssuer`
+and the exact token endpoint to select a declared server. Wallet2 checks that server alone.
+Omitting the field keeps the existing endpoint ownership checks. Confirm the deployment
+supports the field before relying on it. It is never forwarded to the token endpoint.
+
 The isolated `request-token` and `exchange-code` routes retain their released three-field token result. Append `/batch` to either route to receive granted `authorizationDetails` and `scope` as well. The same wallet ownership checks apply to both contracts; choose one route before redeeming the code.
 
 Swagger includes ordered single, batch, multi-configuration, and authorization
 examples. Issuance does not implicitly generate keys or increase batch size.
+
+## Issuer trust
+
+When the `WalletResolver` returns a wallet with `attachIssuanceTrust` (see the
+[wallet library](../waltid-openid4vc-wallet/README.md#issuer-trust)), every received
+credential must be signed with the leaf key of an X.509 chain it carries, and that chain
+must be trusted before anything is stored. When a credential is refused, no credentials
+from that issuer response are stored, and the issuer is sent `credential_failure` if it
+advertises a notification endpoint and returned a `notification_id`.
+
+| Route | Issuer refused | Trust source unavailable |
+|-------|----------------|--------------------------|
+| Full receive routes | 422, `failure.reason` `ISSUER_NOT_TRUSTED` (207 after earlier progress, see below) | 502, `failure.reason` `ISSUER_TRUST_UNAVAILABLE` (same) |
+| Isolated `fetch-credential` with `storeInWallet=true`, `POST .../receive/deferred` | 422, `{"reason":"ISSUER_NOT_TRUSTED","message":...}` | 502, `{"reason":"ISSUER_TRUST_UNAVAILABLE","message":...}` |
+| `POST .../receive/deferred/{deferredCredentialId}` | 200, outcome `failed`, `error.code` `ISSUER_NOT_TRUSTED` | 200, outcome `failed`, `error.code` `ISSUER_TRUST_UNAVAILABLE` |
+
+"Unavailable" means the trust source failed, answered `UNKNOWN` or `PROCESSING_ERROR`,
+or its configuration could not be resolved. The isolated routes log the cause instead
+of returning it. If credentials of an earlier configuration of the offer were already
+stored, they stay stored: a request with an explicit `credentials` list returns 207 with
+that `failure`, and a request without one keeps 422 or 502. Both carry the earlier
+`credentialIds`. A refused retained handle is removed, so resuming it
+again returns `INVALID_SESSION`. Isolated fetch with `storeInWallet=false` stores
+nothing and returns the raw credentials unchecked.
 
 ## API Endpoints
 

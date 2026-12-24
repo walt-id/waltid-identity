@@ -20,6 +20,7 @@ import org.kotlincrypto.hash.sha2.SHA256
 
 /** ISO/IEC 18013-5 cipher-suite 1 session keys, directional IVs, and replay-safe counters. */
 class MdocSessionCipher private constructor(
+    /** Local direction of this cipher, which determines key and counter use. */
     val role: MdocSessionRole,
     private val encryptionKey: ByteArray,
     private val decryptionKey: ByteArray,
@@ -34,9 +35,12 @@ class MdocSessionCipher private constructor(
     private var decryptionCounter = initialDecryptionCounter
     private var closed = false
 
+    /** Number of messages encrypted successfully in this session. */
     val encryptedMessages: ULong get() = encryptionCounter - 1uL
+    /** Number of inbound messages authenticated and decrypted successfully. */
     val decryptedMessages: ULong get() = decryptionCounter - 1uL
 
+    /** Encrypt the next outbound message in order. On cryptographic failure the cipher closes. */
     suspend fun encrypt(plaintext: ByteArray): ByteArray = mutex.withLock {
         ensureOpen()
         val counter = nextCounter(encryptionCounter, "outbound")
@@ -54,6 +58,7 @@ class MdocSessionCipher private constructor(
         encrypted
     }
 
+    /** Authenticate and decrypt the next inbound message in order. A failed authentication closes the cipher. */
     suspend fun decrypt(ciphertextAndTag: ByteArray): ByteArray = mutex.withLock {
         ensureOpen()
         if (ciphertextAndTag.size < AUTH_TAG_BYTES) {
@@ -75,6 +80,7 @@ class MdocSessionCipher private constructor(
         plaintext
     }
 
+    /** Idempotently clear session keys. Start a new session before sending further messages. */
     suspend fun close() = mutex.withLock { closeLocked() }
 
     private fun closeLocked() {
@@ -94,10 +100,12 @@ class MdocSessionCipher private constructor(
         return value.toUInt()
     }
 
+    /** Establish the cipher for the local role from the ephemeral keys and exact session transcript. */
     companion object {
         private const val AUTH_TAG_BYTES = 16
         private const val KEY_BYTES = 32
 
+        /** Derive holder-direction keys from the live holder key, peer public key and exact encoded transcript. */
         suspend fun establishForHolder(
             eDeviceKey: Key,
             eReaderKey: CoseKey,
@@ -110,6 +118,7 @@ class MdocSessionCipher private constructor(
             provider = CryptographyProvider.Default,
         )
 
+        /** Derive reader-direction keys from the live reader key, peer public key and exact encoded transcript. */
         suspend fun establishForReader(
             eReaderKey: Key,
             eDeviceKey: CoseKey,
@@ -180,6 +189,17 @@ class MdocSessionCipher private constructor(
     }
 }
 
-enum class MdocSessionRole { HOLDER, READER }
+/** Direction of the local endpoint in a session. */
+enum class MdocSessionRole {
+    /** Sends holder responses and decrypts reader requests. */
+    HOLDER,
+    /** Sends reader requests and decrypts holder responses. */
+    READER,
+}
 
+/**
+ * A session encryption or authentication failure. Discard the cipher.
+ *
+ * @constructor Retain diagnostics locally. Avoid displaying peer input or key material.
+ */
 class MdocSessionCryptoException(message: String, cause: Throwable? = null) : Exception(message, cause)

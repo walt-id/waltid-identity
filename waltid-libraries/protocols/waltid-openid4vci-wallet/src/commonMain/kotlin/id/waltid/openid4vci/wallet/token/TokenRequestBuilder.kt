@@ -1,5 +1,7 @@
 package id.waltid.openid4vci.wallet.token
 
+import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.pluginOrNull
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.plugins.retry
 import id.walt.openid4vci.GrantType
@@ -17,6 +19,10 @@ import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.http.auth.HttpAuthHeader
+import io.ktor.http.auth.parseAuthorizationHeaders
+import io.ktor.http.content.OutgoingContent
+import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -91,13 +97,28 @@ class TokenRequestException(
  * not retried automatically. Callers must supply a fresh PoP on their next attempt. A fresh-PoP
  * factory enables the existing bounded recovery, including for refresh-token requests.
  *
- * @property clientConfig The OAuth 2.0 client configuration
  * @property httpClient The HTTP client for token requests
  */
-class TokenRequestBuilder(
-    private val clientConfig: ClientConfiguration,
+class TokenRequestBuilder private constructor(
+    private val clientId: String?,
+    private val redirectUri: String?,
     private val httpClient: HttpClient,
+    private val beforeSubmission: suspend () -> Unit = {},
 ) {
+
+    /**
+     * Returns a copy that uses [checkpoint] in place of any previous callback. The original
+     * builder is unchanged. The copy shares its HTTP client and client configuration.
+     *
+     * The callback runs after local proofs are ready, immediately before each POST attempt.
+     * A challenge or redirect can invoke it again. Throwing prevents that attempt. Invocation
+     * alone does not establish that the request was sent or delivered.
+     */
+    fun beforeSubmission(checkpoint: suspend () -> Unit): TokenRequestBuilder =
+        TokenRequestBuilder(clientId, redirectUri, httpClient, checkpoint)
+
+    constructor(clientConfig: ClientConfiguration, httpClient: HttpClient) :
+        this(clientConfig.clientId, clientConfig.primaryRedirectUri, httpClient)
 
     /**
      * Token response from the authorization server
@@ -183,16 +204,15 @@ class TokenRequestBuilder(
         require(code.isNotBlank()) { "Authorization code cannot be blank" }
 
         log.info { "Exchanging authorization code for access token" }
-        log.trace { "Token endpoint: $tokenEndpoint" }
         log.trace { "Code verifier present: ${codeVerifier != null}" }
-        log.trace { "Additional headers: ${additionalHeaders.keys}" }
+        log.trace { "Additional header count: ${additionalHeaders.size}" }
         log.trace { "Client attestation: ${attestationHeaders != null || attestationHeadersFactory != null}" }
 
         val parameters = Parameters.build {
             append("grant_type", GrantType.AuthorizationCode.value)
             append("code", code)
-            append("redirect_uri", clientConfig.primaryRedirectUri)
-            append("client_id", clientConfig.clientId)
+            append("redirect_uri", requireNotNull(redirectUri))
+            append("client_id", requireNotNull(clientId) { "This token request requires a registered client ID" })
             codeVerifier?.let {
                 append("code_verifier", it)
                 log.trace { "Including PKCE code verifier in token request" }
@@ -289,10 +309,9 @@ class TokenRequestBuilder(
         }
 
         log.info { "Exchanging pre-authorized code for access token" }
-        log.trace { "Token endpoint: $tokenEndpoint" }
         log.trace { "Transaction code (PIN) present: ${txCode != null}" }
-        log.trace { "Additional parameters: ${additionalParameters.keys}" }
-        log.trace { "Additional headers: ${additionalHeaders.keys}" }
+        log.trace { "Additional parameter count: ${additionalParameters.size}" }
+        log.trace { "Additional header count: ${additionalHeaders.size}" }
         log.trace { "Client attestation: ${attestationHeaders != null || attestationHeadersFactory != null}" }
         log.trace { "Client assertion: ${clientAssertionFactory != null}" }
         log.trace { "Anonymous pre-authorized request: $anonymous" }
@@ -303,7 +322,7 @@ class TokenRequestBuilder(
             append("grant_type", "urn:ietf:params:oauth:grant-type:pre-authorized_code")
             append("pre-authorized_code", preAuthorizedCode)
             if (!anonymous) {
-                append("client_id", clientConfig.clientId)
+                append("client_id", requireNotNull(clientId) { "This token request requires a registered client ID" })
             }
             txCode?.let {
                 append("tx_code", it)
@@ -397,9 +416,8 @@ class TokenRequestBuilder(
         }
 
         log.info { "Refreshing access token" }
-        log.trace { "Token endpoint: $tokenEndpoint" }
-        log.trace { "Additional parameters: ${additionalParameters.keys}" }
-        log.trace { "Additional headers: ${additionalHeaders.keys}" }
+        log.trace { "Additional parameter count: ${additionalParameters.size}" }
+        log.trace { "Additional header count: ${additionalHeaders.size}" }
         log.trace { "Client attestation: ${attestationHeaders != null || attestationHeadersFactory != null}" }
         log.trace { "Anonymous refresh request: $anonymous" }
 
@@ -407,7 +425,7 @@ class TokenRequestBuilder(
             append("grant_type", GrantType.RefreshToken.value)
             append("refresh_token", refreshToken)
             if (!anonymous) {
-                append("client_id", clientConfig.clientId)
+                append("client_id", requireNotNull(clientId) { "This token request requires a registered client ID" })
             }
             additionalParameters.forEach { (k, v) -> append(k, v) }
         }
@@ -436,6 +454,9 @@ class TokenRequestBuilder(
         onResponseHeaders: TokenResponseHeadersHandler = {},
         attestationHeadersFactory: ClientAttestationHeadersFactory? = null,
     ): TokenResponse {
+        require("resource" !in parameters || "resource" !in Url(tokenEndpoint).parameters) {
+            "Token endpoint query already supplies a resource"
+        }
         require(dpopProofFactory == null || additionalHeaders.keys.none { it.equals(DPOP_HEADER, ignoreCase = true) }) {
             "DPoP must be configured with either dpopProofFactory or an additional header, not both"
         }
@@ -444,7 +465,8 @@ class TokenRequestBuilder(
         }
         // A static signed PoP cannot be refreshed after either kind of challenge. This also applies
         // to refresh-token requests; only a factory can provide fresh attestation on recovery.
-        val staticAttestation = attestationHeaders != null || additionalHeaders.keys.any {
+        val staticProof = attestationHeaders != null || additionalHeaders.keys.any {
+            it.equals(DPOP_HEADER, ignoreCase = true) ||
             it.equals(ClientAttestationHeaders.HEADER_ATTESTATION_POP, ignoreCase = true)
         }
         log.debug { "Sending token request to authorization server" }
@@ -471,6 +493,7 @@ class TokenRequestBuilder(
                 attestationHeadersFactory = attestationHeadersFactory,
                 dpopProofFactory = dpopProofFactory,
                 dpopNonce = dpopNonce,
+                staticProof = staticProof,
                 onResponseHeaders = onResponseHeaders,
             )
 
@@ -479,12 +502,16 @@ class TokenRequestBuilder(
             if (!response.status.isSuccess()) {
                 val errorResponse = response.oauthError()
                 val oauthError = errorResponse?.error
-                if (!staticAttestation && !dpopRetried && dpopProofFactory != null && oauthError == USE_DPOP_NONCE && suppliedNonce != null) {
+                // RFC 9449 §8 uses HTTP 400. Also accept the 401 challenge used by existing servers.
+                if (!staticProof && !dpopRetried && dpopProofFactory != null && suppliedNonce != null &&
+                    (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.Unauthorized) &&
+                    oauthError == USE_DPOP_NONCE
+                ) {
                     dpopRetried = true
                     return@repeat
                 }
                 if (attestationRecovery.shouldRetry(
-                        response.status, oauthError, response.headers, !staticAttestation && attestationHeadersFactory != null,
+                        response.status, oauthError, response.headers, !staticProof && attestationHeadersFactory != null,
                     )) return@repeat
                 throw TokenRequestException(
                     statusCode = response.status.value,
@@ -497,7 +524,6 @@ class TokenRequestBuilder(
             return response.decodeTokenResponse().also { tokenResponse ->
                 log.info {
                     "Successfully obtained access token - " +
-                            "Type: ${tokenResponse.token_type}, " +
                             "Expires in: ${tokenResponse.expires_in ?: "not specified"} seconds, " +
                             "Refresh token: ${if (tokenResponse.refresh_token != null) "provided" else "none"}"
                 }
@@ -534,19 +560,31 @@ class TokenRequestBuilder(
         attestationHeadersFactory: ClientAttestationHeadersFactory?,
         dpopProofFactory: DPoPProofFactory?,
         dpopNonce: String?,
+        staticProof: Boolean,
         onResponseHeaders: TokenResponseHeadersHandler,
     ): HttpResponse {
         suspend fun send(endpoint: String): HttpResponse {
             val requestAttestationHeaders = attestationHeadersFactory?.invoke() ?: attestationHeaders
             val dpopProof = dpopProofFactory?.invoke(endpoint, dpopNonce)
+            val request = HttpRequestBuilder().apply {
+                url(endpoint)
+                method = HttpMethod.Post
+                expectSuccess = false
+                retry { noRetry() }
+                // Only an explicit protocol retry may send another form. OkHttp treats channels as one-shot.
+                val bytes = parameters.formUrlEncode().encodeToByteArray()
+                setBody(object : OutgoingContent.ReadChannelContent() {
+                    override val contentType = ContentType.Application.FormUrlEncoded
+                    override val contentLength = bytes.size.toLong()
+                    override fun readFrom() = ByteReadChannel(bytes)
+                })
+                appendTokenRequestHeaders(additionalHeaders, requestAttestationHeaders, dpopProof)
+            }
+            beforeSubmission()
             return try {
-                httpClient.post(endpoint) {
-                    expectSuccess = false
-                    retry { noRetry() }
-                    contentType(ContentType.Application.FormUrlEncoded)
-                    setBody(parameters.formUrlEncode())
-                    appendTokenRequestHeaders(additionalHeaders, requestAttestationHeaders, dpopProof)
-                }
+                // Only this builder may choose a new destination and regenerate the proofs.
+                if (httpClient.pluginOrNull(HttpRedirect) == null) httpClient.request(request)
+                else httpClient.config { install(HttpRedirect) { checkHttpMethod = true } }.use { it.request(request) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -564,7 +602,8 @@ class TokenRequestBuilder(
             onResponseHeaders(initialResponse.headers)
             return initialResponse
         }
-        if (!isSameOrigin(tokenEndpoint, location)) {
+        if (staticProof || !isSameOrigin(tokenEndpoint, location) ||
+            ("resource" in parameters && "resource" in Url(location).parameters)) {
             onResponseHeaders(initialResponse.headers)
             throw TokenRequestException(initialResponse.status.value, oauthError = "unsafe_redirect")
         }
@@ -572,13 +611,18 @@ class TokenRequestBuilder(
         return send(location).also { onResponseHeaders(it.headers) }
     }
 
+@OptIn(io.ktor.utils.io.InternalAPI::class) // Ktor's single-challenge parser rejects combined WWW-Authenticate fields.
 private suspend fun HttpResponse.oauthError(): OAuthError? {
-    if (headers[HttpHeaders.WWWAuthenticate]?.contains(USE_DPOP_NONCE, ignoreCase = true) == true) {
-        return OAuthError(USE_DPOP_NONCE)
+    if (status == HttpStatusCode.Unauthorized) {
+        for (value in headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty()) {
+            val challenges = runCatching { parseAuthorizationHeaders(value) }.getOrNull() ?: continue
+            if (challenges.any { it is HttpAuthHeader.Parameterized && it.authScheme.equals(DPOP_HEADER, ignoreCase = true) &&
+                    it.parameter("error") == USE_DPOP_NONCE }) return OAuthError(USE_DPOP_NONCE)
+        }
     }
     return try {
         val body = Json.parseToJsonElement(bodyAsText()).jsonObject
-        body["error"]?.jsonPrimitive?.contentOrNull?.let { error ->
+        body["error"]?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull?.let { error ->
             OAuthError(error, body["error_description"]?.jsonPrimitive?.contentOrNull)
         }
     } catch (e: CancellationException) {
@@ -628,7 +672,11 @@ private suspend fun HttpResponse.oauthError(): OAuthError? {
         dpopProof?.let { header(DPOP_HEADER, it) }
     }
 
-    private companion object {
-        val REDIRECT_STATUS_CODES = setOf(307, 308)
+    companion object {
+        /** A pre-authorized token exchange has no browser callback. */
+        fun forPreAuthorizedGrant(clientId: String?, httpClient: HttpClient): TokenRequestBuilder =
+            TokenRequestBuilder(clientId, null, httpClient)
+
+        private val REDIRECT_STATUS_CODES = setOf(307, 308)
     }
 }

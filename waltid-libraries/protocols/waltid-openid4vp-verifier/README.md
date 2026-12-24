@@ -154,28 +154,19 @@ get("/api/v2/verification/{sessionId}/request") {
 ```
 
 **Response Endpoint** (`/api/v2/verification/{sessionId}/response`):
-This is where the Wallet POSTs the `vp_token`. This is where validation happens (see Step 3).
+The wallet posts a presentation or an authorization error here.
 
 #### Step 3: Handle Presentation Submission
 
 When the Wallet POSTs the presentation, the verifier parses the `vp_token`, runs the configured VP policies for each presentation format, checks DCQL fulfillment, and finally applies the configured VC policies. The built-in direct-post flow in this library delegates that work to `Verifier2VPDirectPostHandler` and `PresentationVerificationEngine`.
 
+Verifier2 defaults to `vc_policies: ["signature", "credential-status"]`. Status checking detects IETF Token Status Lists (including mdoc status lists) and supported W3C `credentialStatus` entries, accepting status value `0`. All declared entries must pass; unsupported, malformed, unavailable, or invalidly signed status lists fail verification. Credentials with no status information remain acceptable and report `policy_available: false`. Supplying `vc_policies` replaces these defaults, so keep both policies when customizing them. Explicit status arguments remain supported; omitted `discriminator` selects detection and omitted `value` defaults to `0`.
+
 For `jwt_vc_json`, the default `jwt_vc_json/holder-binding` policy checks every embedded credential against the verified VP signer. An explicit holder confirmation key must match the signing key; otherwise the credential subject must match the signer's DID. Missing or unsupported holder confirmation fails. DCQL `require_cryptographic_holder_binding: true` (the default) enforces this check even when custom VP policies replace the defaults. Intentionally unbound credentials require both an explicit DCQL opt-out and a policy list without holder binding.
 
-
-```kotlin
-post("/api/v2/verification/{sessionId}/response") {
-    val sessionId = call.parameters["sessionId"] ?: error("Missing sessionId")
-    val directPostRequest = call.receiveParameters()
-
-    val result = verifier2VPDirectPostHandler.handleDirectPost(
-        sessionId = sessionId,
-        requestParams = directPostRequest,
-    )
-
-    call.respond(result.httpStatusCode, result.body)
-}
-```
+For a Ktor integration, see how the [Verifier API response route](../../../waltid-services/waltid-verifier-api2/src/main/kotlin/id/walt/verifier2/OSSVerifier2Service.kt)
+loads the session and supplies persistence callbacks to `respondHandleDirectPostResponse`.
+This handler processes both presentations and wallet errors.
 
 ### Key Components
 
@@ -194,6 +185,17 @@ post("/api/v2/verification/{sessionId}/response") {
 - **mdoc** (`mso_mdoc`) - ISO mobile documents with certificate chain validation
 
 ### Error Handling
+
+For `direct_post.jwt`, `handleDirectPost` decrypts the form's `response` value before checking
+the returned state. An error such as `access_denied` records a failed attempt with
+`SessionFailure.WalletErrorResponse` and emits `wallet_error_response_received`. The verifier
+acknowledges the error without running presentation policies. A missing or mismatched requested
+state leaves the session available under its existing usage rules.
+
+The verifier also accepts a plain error when the wallet cannot encrypt, as allowed by
+[OpenID4VP 1.0 §8.3.1](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-8.3.1).
+Presentations still require encryption in this mode. Upgrade receiving services before enabling
+encrypted wallet refusals. Older receivers can misclassify these as malformed presentations.
 
 The library provides `Verifier2Response` error types for common failures:
 - `MALFORMED_VP_TOKEN` - Invalid `vp_token` format
@@ -285,3 +287,38 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 ### Failed same-device sessions
 
 Failed same-device sessions expose diagnostic summaries through info, session lists, webhooks and SSE: the failure category, failed policy names, and policy pass/fail outcomes. A response code is not required for these summaries. Raw presentation data, credential claims, policy payloads, raw exception messages and wallet-provided descriptions remain hidden. Successful same-device completion still requires the browser's callback response code. Stored operator details and cross-device views are unchanged.
+
+## Registration-certificate pre-check
+
+When `core_flow.verifier_info` includes a `registration_cert`, session creation checks the
+DCQL query against its registered credential permissions before signing or storing the request.
+Both OSS and Enterprise use this check. No registration certificate means no additional check.
+
+Use this item in `core_flow.verifier_info`:
+
+```json
+{"format": "registration_cert", "data": "{registrationJwtBase64url}"}
+```
+
+A generic `jwt` item does not enable this permission check. ETSI TS 119 472-2 RO-14 excludes
+`credential_ids` from the registration item; scoped certificates below are general OpenID4VP behavior.
+
+The certificate can be a compact `rc-wrp+jwt` or its Base64url encoding. Its structure and
+signature must be valid. Every requested credential type and claim alternative must be
+registered, including optional alternatives. `credential_ids` scopes each certificate to
+existing DCQL query IDs; the certificates together must cover all queries. `requestedElements`
+uses the equivalent mdoc query for the same check.
+
+A rejected request returns HTTP 400 with the service's JSON error fields, including
+`id: "RegistrationPreflightException"`, `code: "400"`, `message` and `errorId`.
+No verification session is stored. For example:
+
+```json
+{"id": "RegistrationPreflightException", "code": "400", "message": "Credential query exceeds the registration certificate's permissions", "errorId": "{errorId}"}
+```
+
+Enterprise checks the request after service defaults are merged. Reusing an existing open session ID
+returns its original session without replacing its query; use a fresh ID for a different request.
+The pre-check is an operator configuration check;
+the wallet still authenticates the verifier and validates registrar trust, identity,
+validity and status before disclosure.

@@ -12,6 +12,9 @@ import id.walt.sdjwt.metadata.type.TypeMetadataFixture
 import id.walt.wallet2.consent.PaymentConsentFixture
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.data.WalletCredentialInventory
+import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.data.toCredentialSummary
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,10 +50,10 @@ class WalletPresentationHandlerEligibleSelectionTest {
         val wallet = Wallet(
             id = "eligible-selection",
             credentialStores = listOf(
-                InMemoryCredentialStore().also { store ->
-                    store.addCredential(storedCredential("pid-1"))
-                    store.addCredential(storedCredential("pid-2"))
-                },
+                object : WalletCredentialStore by InMemoryCredentialStore() {
+                    override suspend fun listCredentials() = error("A selected ID must not enumerate other stores")
+                }.also { it.addCredential(storedCredential("pid-1")) },
+                InMemoryCredentialStore().also { it.addCredential(storedCredential("pid-2")) },
             ),
         )
         val query = DcqlQuery(
@@ -63,7 +66,7 @@ class WalletPresentationHandlerEligibleSelectionTest {
             )
         )
 
-        val rematched = WalletPresentationHandler.selectFromStores(
+        val rematched = selectFromStores(
             wallet = wallet,
             query = query,
             useWalletCredentialIds = true,
@@ -74,6 +77,25 @@ class WalletPresentationHandlerEligibleSelectionTest {
             "pid-2",
             rematched.getValue("pid").single().credential.id,
         )
+    }
+
+    @Test
+    fun interactiveMatchesKeepRecordOrderAndAutomaticMatchingUsesTheFirst() = runTest {
+        val store = object : WalletCredentialStore by InMemoryCredentialStore(), WalletCredentialInventory {
+            override suspend fun credentialSummaries() = listCredentialsAsList().reversed().map { it.toCredentialSummary() }
+        }
+        store.addCredential(storedCredential("a"))
+        store.addCredential(storedCredential("b"))
+        val wallet = Wallet("custom-order", credentialStores = listOf(store))
+        val query = DcqlQuery(listOf(CredentialQuery("pid", CredentialFormat.JWT_VC_JSON, meta = NoMeta)))
+
+        for (ids in listOf(null, setOf("b", "a"))) {
+            val matches = selectFromStores(
+                wallet, query, useWalletCredentialIds = true, eligibleCredentialIds = ids,
+            )
+            assertEquals(listOf("a", "b"), matches.getValue("pid").map { it.credential.id })
+        }
+        assertEquals(listOf("a"), selectPresentableFromStores(wallet, query).getValue("pid").map { it.credential.id })
     }
 
     @Test
@@ -94,13 +116,51 @@ class WalletPresentationHandlerEligibleSelectionTest {
                 id = "payment", format = CredentialFormat.DC_SD_JWT,
                 meta = SdJwtVcMeta(vctValues = listOf("https://issuer.example/vct")),
             )))
-            val matches = WalletPresentationHandler.selectFromStores(
+            val matches = selectFromStores(
                 wallet = Wallet(id = "mixed-metadata", credentialStores = listOf(store)),
                 query = query, useWalletCredentialIds = true,
             )
             assertEquals(listOf("healthy"), matches.getValue("payment").map { it.credential.id })
         } finally { fixture.close() }
     }
+
+    @Test
+    fun discoveryContactsTheTypeChainOnlyWhenNeededAndReusesPinnedBytes() = runTest { withContext(Dispatchers.Default) {
+        val fixture = PaymentConsentFixture.create()
+        val leaf = "https://issuer.example/leaf"
+        val parent = "https://types.example/sca-user"
+        try {
+            fixture.documents["/leaf"] = TypeMetadataFixture.LEAF
+            fixture.documents["/sca-user"] = TypeMetadataFixture.PARENT
+            fixture.documents["/sca"] = TypeMetadataFixture.ROOT
+            val unrelatedType = "https://other.example/unrelated"
+            fixture.documents["/unrelated"] = """{"vct":"$unrelatedType"}"""
+            val unrelated = StoredCredential("unrelated", fixture.credential(buildJsonObject { put("vct", unrelatedType) }))
+            val card = StoredCredential("card", fixture.credential(buildJsonObject {
+                put("vct", leaf)
+                put("vct#integrity", TypeMetadataFixture.LEAF_PIN)
+            }))
+            suspend fun discover(type: String, vararg credentials: StoredCredential) {
+                val store = InMemoryCredentialStore()
+                credentials.forEach { store.addCredential(it) }
+                val matches = selectFromStores(
+                    Wallet("discovery", credentialStores = listOf(store)),
+                    DcqlQuery(listOf(CredentialQuery("type", CredentialFormat.DC_SD_JWT,
+                        meta = SdJwtVcMeta(vctValues = listOf(type))))),
+                    useWalletCredentialIds = true, metadataHttpClient = fixture.client,
+                )
+                assertEquals("card", matches.getValue("type").single().credential.id)
+            }
+            discover(leaf, card)
+            assertTrue(fixture.requestUrls.isEmpty())
+            discover(parent, card, unrelated)
+            assertEquals(listOf(leaf, parent, "https://types.example/sca", unrelatedType), fixture.requestUrls)
+            val cached = card.withTypeMetadata(fixture.client)
+            fixture.requestUrls.clear()
+            discover(parent, cached)
+            assertTrue(fixture.requestUrls.isEmpty())
+        } finally { fixture.close() }
+    } }
 
     @Test
     fun invalidParentPinOrDocumentIdentityCannotHideAHealthyMatchOrGrantAncestry() = runTest { withContext(Dispatchers.Default) {
@@ -123,7 +183,7 @@ class WalletPresentationHandlerEligibleSelectionTest {
                     it.addCredential(invalid)
                     it.addCredential(healthy)
                 }
-                val matches = WalletPresentationHandler.selectFromStores(
+                val matches = selectFromStores(
                     Wallet("invalid-chain", credentialStores = listOf(store)),
                     DcqlQuery(listOf(CredentialQuery("parent", CredentialFormat.DC_SD_JWT,
                         meta = SdJwtVcMeta(vctValues = listOf(parent)), multiple = true))),
@@ -151,7 +211,7 @@ class WalletPresentationHandlerEligibleSelectionTest {
                 })))
             }
             assertFailsWith<CancellationException> {
-                WalletPresentationHandler.selectFromStores(
+                selectFromStores(
                     Wallet("cancelled-metadata", credentialStores = listOf(store)),
                     DcqlQuery(listOf(CredentialQuery("parent", CredentialFormat.DC_SD_JWT,
                         meta = SdJwtVcMeta(vctValues = listOf("https://types.example/parent"))))),

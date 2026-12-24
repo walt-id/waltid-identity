@@ -2,6 +2,9 @@ package id.walt.policies2.vc.status.signature
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.KeyUsageExtension
+import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.keyresolver.JwtKeyResolutionSource
@@ -33,6 +36,7 @@ import id.walt.policies2.vc.policies.status.signature.KeyResolutionFailedExcepti
 import id.walt.policies2.vc.policies.status.signature.SignatureInvalidException
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
 import id.walt.policies2.vc.policies.status.signature.authorizeStatusListSigner
+import id.walt.policies2.vc.policies.status.signature.delegatedStatusSignerAuthorizer
 import io.mockk.coEvery
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -51,6 +55,7 @@ import java.security.MessageDigest
 import kotlin.io.encoding.Base64
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -205,6 +210,58 @@ class StatusListDirectTrustSection113Test {
             ),
             authorizer = null,
         )
+    }
+
+    @Test
+    fun `delegated certificates must be end entities permitted to sign`() = runTest {
+        val material = issuedMaterial()
+        for (isCa in listOf(false, true)) {
+            val statusLeaf = X509CertificateUtil.createCertificate(material.caKey, material.ca, algorithm) {
+                subjectDn = "CN=Status signer"
+                subjectPublicKey(material.statusKey)
+                extensionBasicConstraints { cA = isCa }
+                extensionExtendedKeyUsage { addKeyUsage(OAUTH_STATUS_SIGNING_EKU) }
+                extensionKeyUsage {
+                    addKeyUsage(if (isCa) KeyUsageExtension.KeyUsage.digitalSignature else KeyUsageExtension.KeyUsage.keyAgreement)
+                }
+            }
+            val signer = request(material.credentialLeaf, listOf(material.credentialLeaf, material.ca),
+                listOf(statusLeaf), publicKey(statusLeaf))
+            assertThrows<IllegalArgumentException> { authorizeStatusListSigner(signer, null) }
+        }
+    }
+
+    @Test
+    fun `verified issuing CA rejects expired and CA signers and keeps same leaf on direct trust path`() = runTest {
+        val caKey = generate("delegation-ca")
+        val ca = X509CertificateUtil.createSelfSignedCertificate(caKey, algorithm) {
+            subjectDn = "CN=Delegation CA"
+            extensionBasicConstraints { cA = true }
+        }
+        val leafKey = generate("credential-leaf")
+        val eku = setOf(OAUTH_STATUS_SIGNING_EKU)
+        val leaf = issued(leafKey, caKey, ca, "CN=Credential signer", eku)
+        val statusKey = generate("delegated-status-leaf")
+        val now = Clock.System.now()
+        val expired = issued(statusKey, caKey, ca, "CN=Expired status signer", eku,
+            X509Certificate.Validity(now - 30.days, now - 1.days))
+        val subordinateCa = X509CertificateUtil.createCertificate(caKey, ca, algorithm) {
+            subjectDn = "CN=Subordinate CA"
+            subjectPublicKey(statusKey)
+            extensionBasicConstraints { cA = true }
+            extensionExtendedKeyUsage { addKeyUsage(OAUTH_STATUS_SIGNING_EKU) }
+        }
+        val authorizer = delegatedStatusSignerAuthorizer(ca.encodedPem)
+        val current = issued(statusKey, caKey, ca, "CN=Current status signer", eku)
+        suspend fun authorization(signer: X509Certificate) =
+            request(leaf, listOf(leaf), listOf(signer), publicKey(signer))
+
+        assertTrue(authorizer.authorize(authorization(current)))
+        assertFalse(authorizer.authorize(authorization(expired)))
+        assertFalse(authorizer.authorize(authorization(subordinateCa)))
+        val sameLeaf = authorization(leaf)
+        assertFalse(authorizer.authorize(sameLeaf))
+        authorizeStatusListSigner(sameLeaf, authorizer)
     }
 
     @Test

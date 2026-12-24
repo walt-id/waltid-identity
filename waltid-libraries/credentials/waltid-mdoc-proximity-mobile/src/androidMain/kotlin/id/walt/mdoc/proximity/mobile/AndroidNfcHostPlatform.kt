@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -29,6 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.xmlpull.v1.XmlPullParser
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -108,27 +111,48 @@ internal object AndroidNfcForegroundRouteRegistry {
     private data class Lease(
         val generation: Long,
         val route: AndroidNfcForegroundRoute,
+        val completion: DisposableHandle?,
     )
 
     private val mutex = Mutex()
-    private var lease: Lease? = null
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var lease: Lease? = null
 
-    suspend fun acquire(generation: Long, route: AndroidNfcForegroundRoute): Boolean = mutex.withLock {
+    // The service must never block the Android main thread on the route mutex.
+    val hasForegroundRoute: Boolean get() = lease != null
+
+    // A temporary preference can look like a permanent default. Inspect it under the
+    // same lock as release so an immediate restart obtains its own preference.
+    suspend fun inspect(environment: AndroidNfcHostEnvironment): AndroidNfcHostSystemState = mutex.withLock {
+        val state = withContext(Dispatchers.IO) { environment.inspect() }
+        if (lease != null && state is AndroidNfcHostSystemState.Ready) {
+            state.copy(allApplicationsRouted = false)
+        } else state
+    }
+
+    suspend fun acquire(generation: Long, route: AndroidNfcForegroundRoute, owner: Job? = null): Boolean = mutex.withLock {
         if (!route.enable()) return@withLock false
-        lease = Lease(generation, route)
+        lease?.completion?.dispose()
+        val completion = owner?.invokeOnCompletion { cleanupScope.launch { release(generation) } }
+        lease = Lease(generation, route, completion)
         true
     }
 
     suspend fun release(generation: Long) = mutex.withLock {
         val owned = lease?.takeIf { it.generation == generation } ?: return@withLock
-        lease = null
-        owned.route.disable()
+        owned.completion?.dispose()
+        try {
+            owned.route.disable()
+        } finally {
+            lease = null
+        }
         Unit
     }
 
     suspend fun resetForTest() = mutex.withLock {
         val owned = lease
         lease = null
+        owned?.completion?.dispose()
         owned?.route?.disable()
         Unit
     }
@@ -143,7 +167,12 @@ private class AndroidNfcForegroundRouting(
         get() = NfcAdapter.getDefaultAdapter(activity)?.let(CardEmulation::getInstance)
 
     override fun enable(): Boolean = cardEmulation?.setPreferredService(activity, service) == true
-    override fun disable(): Boolean = cardEmulation?.unsetPreferredService(activity) == true
+    override fun disable(): Boolean = try {
+        cardEmulation?.unsetPreferredService(activity) == true
+    } catch (_: IllegalArgumentException) {
+        // Android already removes the preference when the Activity leaves the foreground.
+        false
+    }
 }
 
 internal class AndroidSystemNfcHostEnvironment(
@@ -266,8 +295,8 @@ public class AndroidNfcHostPlatformAdapter internal constructor(
     /**
      * Creates the Android HCE adapter for one app-owned mdoc service.
      *
-     * [foregroundActivityProvider] supplies the currently resumed Activity only when Android needs
-     * a session-scoped preferred-service route. The adapter always binds that route to [service].
+     * `foregroundActivityProvider` supplies the currently resumed Activity only when Android needs
+     * a session-scoped preferred-service route. The adapter always binds that route to the configured service.
      */
     public constructor(
         context: Context,
@@ -280,11 +309,13 @@ public class AndroidNfcHostPlatformAdapter internal constructor(
         },
     )
 
+    /** Checks HCE, routing and radio readiness without arming the service. */
     override suspend fun capability(): NfcHostAvailability = when (val readiness = readiness()) {
         is AndroidNfcHostReadiness.Ready -> NfcHostAvailability.Available
         is AndroidNfcHostReadiness.Unavailable -> readiness.availability
     }
 
+    /** Reserves one service generation and any required foreground routing until the returned session closes. */
     override suspend fun prepare(
         router: NfcHostApduRouter,
         sessionScope: CoroutineScope,
@@ -320,7 +351,7 @@ public class AndroidNfcHostPlatformAdapter internal constructor(
         }
         return try {
             if (foregroundRouting != null &&
-                !AndroidNfcForegroundRouteRegistry.acquire(generation, foregroundRouting)
+                !AndroidNfcForegroundRouteRegistry.acquire(generation, foregroundRouting, parentJob)
             ) {
                 AndroidNfcSessionRegistry.disarm(generation, ProximityCloseReason.PLATFORM_UNAVAILABLE)
                 return unavailablePreparation(
@@ -345,7 +376,7 @@ public class AndroidNfcHostPlatformAdapter internal constructor(
         }
     }
 
-    private fun readiness(): AndroidNfcHostReadiness = when (val state = environment.inspect()) {
+    private suspend fun readiness(): AndroidNfcHostReadiness = when (val state = AndroidNfcForegroundRouteRegistry.inspect(environment)) {
         is AndroidNfcHostSystemState.Unavailable -> AndroidNfcHostReadiness.Unavailable(state.availability)
         is AndroidNfcHostSystemState.Ready -> if (state.allApplicationsRouted) {
             AndroidNfcHostReadiness.Ready(null)
@@ -371,37 +402,47 @@ private class AndroidPreparedNfcHostSession(
     private val closed = AtomicBoolean(false)
 
     override suspend fun close(reason: ProximityCloseReason) {
-        if (!closed.compareAndSet(false, true)) return
-        AndroidNfcSessionRegistry.disarm(generation, reason)
+        try {
+            if (closed.compareAndSet(false, true)) AndroidNfcSessionRegistry.disarm(generation, reason)
+        } finally {
+            // Handover closes APDU processing. The presentation owner closes the host
+            // again at the terminal outcome, or its Job releases the route on cancellation.
+            if (reason != ProximityCloseReason.HANDOVER_COMPLETED) AndroidNfcForegroundRouteRegistry.release(generation)
+        }
     }
 }
 
-/** Base service used by app-owned dedicated mdoc HostApduService declarations. */
+/**
+ * Base service used by app-owned dedicated mdoc HostApduService declarations.
+ *
+ * @constructor Subclass this service and register the concrete class and mdoc AIDs in the app manifest. Android constructs the service.
+ */
 public abstract class AndroidMdocHostApduService : HostApduService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val commands = Channel<PendingCommand>(capacity = 1)
+    private val commands = Channel<WorkItem>(capacity = 1)
+    private var idleSelectionReported = false
+
+    /**
+     * Called on the main thread once per field when an idle service receives an NDEF SELECT.
+     * Hosts may open their normal sharing UI. NDEF selection alone does not identify a reader
+     * or authorize disclosure. The command is rejected and a fresh selection is required.
+     */
+    protected open fun onIdleNdefSelected(): Unit = Unit
+
     private val fieldGeneration = AtomicLong(NO_FIELD_GENERATION)
+    // Lets the worker discard an asynchronous reply when its field has already deactivated.
+    private val fieldEpoch = AtomicLong(0)
 
     init {
         serviceScope.launch {
-            for (pending in commands) {
-                pending.session.beginResponseDelivery()
-                val response = try {
-                    pending.session.process(pending.command)
-                } catch (cancelled: CancellationException) {
-                    if (serviceScope.coroutineContext[Job]?.isActive != true) throw cancelled
-                    ByteString(STATUS_UNKNOWN_ERROR)
-                } catch (_: Throwable) {
-                    ByteString(STATUS_UNKNOWN_ERROR)
-                }
-                if (AndroidNfcSessionRegistry.isCurrent(pending.session.generation)) {
-                    try {
-                        sendResponse(response.toByteArray())
-                        pending.session.responseSent(response)
-                    } catch (_: Exception) {
-                        AndroidNfcSessionRegistry.requestDisarm(
-                            pending.session.generation, ProximityCloseReason.PLATFORM_UNAVAILABLE,
-                        )
+            for (item in commands) {
+                when (item) {
+                    is WorkItem.Command -> {
+                        item.session.beginResponseDelivery()
+                        sendAsyncResponse(item, processResponse { item.session.process(item.command) })
+                    }
+                    is WorkItem.HandoverReply -> {
+                        item.awaitResponse()?.let { sendAsyncResponse(item.pending, it) }
                     }
                 }
             }
@@ -409,15 +450,23 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
     }
 
     /**
-     * Enqueues one framework command for the currently armed generation.
+     * Processes one framework command for the currently armed generation.
      *
      * A `null` return delegates the response to [sendResponseApdu]; immediate status responses are
-     * returned only when the command cannot safely enter the active session.
+     * returned directly for early engagement and for commands rejected before processing.
      */
     final override fun processCommandApdu(commandApdu: ByteArray?, extras: Bundle?): ByteArray? {
         if (commandApdu == null) return STATUS_WRONG_LENGTH.copyOf()
         val session = AndroidNfcSessionRegistry.current()
-            ?: return STATUS_CONDITIONS_NOT_SATISFIED.copyOf()
+        if (session == null) {
+            if (!idleSelectionReported && fieldGeneration.get() == NO_FIELD_GENERATION &&
+                !AndroidNfcForegroundRouteRegistry.hasForegroundRoute && isNdefSelection(commandApdu)
+            ) {
+                idleSelectionReported = true
+                onIdleNdefSelected()
+            }
+            return STATUS_CONDITIONS_NOT_SATISFIED.copyOf()
+        }
         val boundGeneration = fieldGeneration.get()
         if (boundGeneration == NO_FIELD_GENERATION) {
             if (!fieldGeneration.compareAndSet(NO_FIELD_GENERATION, session.generation) &&
@@ -428,10 +477,74 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
         } else if (boundGeneration != session.generation) {
             return STATUS_CONDITIONS_NOT_SATISFIED.copyOf()
         }
-        if (commands.trySend(PendingCommand(session, commandApdu.copyOf())).isFailure) {
+        val pending = WorkItem.Command(session, commandApdu.copyOf(), fieldEpoch.get())
+        if (session.canReplyInline()) return processInlineEngagement(pending)
+        if (commands.trySend(pending).isFailure) {
             return STATUS_UNKNOWN_ERROR.copyOf()
         }
         return null
+    }
+
+    private fun isNdefSelection(bytes: ByteArray): Boolean {
+        val command = runCatching { NfcCommandApdu.decode(bytes) }.getOrNull() ?: return false
+        return command.cla.toInt() == 0 && command.instruction.toInt() == 0xa4 &&
+            command.parameter1.toInt() == 4 && command.parameter2.toInt() in listOf(0, 12) &&
+            command.data == MdocNfcAid.NDEF_APPLICATION
+    }
+
+    private fun processInlineEngagement(pending: WorkItem.Command): ByteArray? {
+        val session = pending.session
+        session.beginResponseDelivery()
+        val response = AtomicReference<ByteString>()
+        // Returning the response directly lets Android deliver it in the current command callback.
+        // Once the handover commits, yield puts its potentially slow work on the service dispatcher.
+        val processing = serviceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            response.set(processResponse { session.processInline(pending.command) })
+        }
+        response.get()?.let { ready ->
+            if (!AndroidNfcSessionRegistry.isCurrent(session.generation)) {
+                session.responseAbandoned()
+                return STATUS_CONDITIONS_NOT_SATISFIED.copyOf()
+            }
+            session.responseSent(ready)
+            return ready.toByteArray()
+        }
+        if (!session.resumableAfterFieldLoss()) {
+            val queued = commands.trySend(WorkItem.HandoverReply(pending) {
+                processing.join()
+                response.get()
+            })
+            if (queued.isSuccess) return null
+        }
+        // A suspension before commitment cannot fall back to the framework's unscoped reply queue.
+        processing.cancel()
+        session.responseAbandoned()
+        AndroidNfcSessionRegistry.requestDisarm(session.generation, ProximityCloseReason.PLATFORM_UNAVAILABLE)
+        return STATUS_CONDITIONS_NOT_SATISFIED.copyOf()
+    }
+
+    private suspend fun processResponse(process: suspend () -> ByteString): ByteString = try {
+        process()
+    } catch (cancelled: CancellationException) {
+        if (serviceScope.coroutineContext[Job]?.isActive != true) throw cancelled
+        ByteString(STATUS_UNKNOWN_ERROR)
+    } catch (_: Throwable) {
+        ByteString(STATUS_UNKNOWN_ERROR)
+    }
+
+    private fun sendAsyncResponse(pending: WorkItem.Command, response: ByteString) {
+        if (pending.fieldEpoch != fieldEpoch.get()) {
+            pending.session.responseAbandoned()
+        } else if (AndroidNfcSessionRegistry.isCurrent(pending.session.generation)) {
+            try {
+                sendResponse(response.toByteArray())
+                pending.session.responseSent(response)
+            } catch (_: Exception) {
+                AndroidNfcSessionRegistry.requestDisarm(
+                    pending.session.generation, ProximityCloseReason.PLATFORM_UNAVAILABLE,
+                )
+            }
+        }
     }
 
     /** Test seam around the final framework response API; production subclasses do not override it. */
@@ -439,10 +552,22 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
         sendResponseApdu(response)
     }
 
-    /** Invalidates the current generation when Android reports that the NFC field was removed. */
+    /**
+     * Handles Android reporting NFC link loss or application deselection.
+     *
+     * Before the reader has committed to a handover, the session stays armed and only its per-field
+     * state is reset, in order with the commands, so a reader that drops the field after selecting
+     * the application and reconnects can select again. Otherwise the generation is invalidated.
+     */
     final override fun onDeactivated(reason: Int) {
+        idleSelectionReported = false
         val generation = fieldGeneration.getAndSet(NO_FIELD_GENERATION)
+        fieldEpoch.incrementAndGet()
         if (generation == NO_FIELD_GENERATION) return
+        val session = AndroidNfcSessionRegistry.current()?.takeIf { it.generation == generation }
+        if (reason == DEACTIVATION_LINK_LOSS && session?.tryResetInline() == true) {
+            return
+        }
         AndroidNfcSessionRegistry.requestDisarm(
             generation,
             ProximityCloseReason.PEER_DISCONNECTED,
@@ -463,10 +588,18 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
         super.onDestroy()
     }
 
-    private data class PendingCommand(
-        val session: AndroidNfcSessionRegistry.Session,
-        val command: ByteArray,
-    )
+    private sealed interface WorkItem {
+        class Command(
+            val session: AndroidNfcSessionRegistry.Session,
+            val command: ByteArray,
+            val fieldEpoch: Long,
+        ) : WorkItem
+
+        class HandoverReply(
+            val pending: Command,
+            val awaitResponse: suspend () -> ByteString?,
+        ) : WorkItem
+    }
 
     private companion object {
         const val NO_FIELD_GENERATION = 0L
@@ -480,11 +613,32 @@ internal object AndroidNfcSessionRegistry {
     internal interface Router {
         suspend fun process(command: ByteArray): ByteString
         suspend fun deactivate(reason: ProximityCloseReason)
+        fun responseSent(response: ByteString) {}
+        val conventionalHandoverStarted: Boolean get() = false
+        fun canReplyInline(): Boolean = false
+        suspend fun processInline(command: ByteArray): ByteString = process(command)
+        fun tryResetInline(): Boolean = false
+
+        /** Whether a field loss now leaves the session resumable; see [NfcHostApduRouter.resumableAfterFieldLoss]. */
+        fun resumableAfterFieldLoss(): Boolean = false
+
     }
 
     private class CommonRouter(private val delegate: NfcHostApduRouter) : Router {
-        override suspend fun process(command: ByteArray): ByteString = delegate.process(command)
+        private val reply = AtomicReference<NfcHostResponse?>(null)
+        override suspend fun process(command: ByteArray): ByteString =
+            delegate.processForDelivery(command).also(reply::set).bytes
+        override fun responseSent(response: ByteString) {
+            val pending = reply.get() ?: return
+            if (pending.bytes === response && reply.compareAndSet(pending, null)) pending.delivered()
+        }
         override suspend fun deactivate(reason: ProximityCloseReason) = delegate.deactivate(reason)
+        override val conventionalHandoverStarted: Boolean get() = delegate.conventionalHandoverStarted
+        override fun canReplyInline(): Boolean = resumableAfterFieldLoss()
+        override suspend fun processInline(command: ByteArray): ByteString =
+            delegate.processForDelivery(command) { yield() }.also(reply::set).bytes
+        override fun tryResetInline(): Boolean = delegate.tryResetAfterFieldLoss()
+        override fun resumableAfterFieldLoss(): Boolean = delegate.resumableAfterFieldLoss
     }
 
     class Session(
@@ -492,6 +646,11 @@ internal object AndroidNfcSessionRegistry {
         private val router: Router,
         parentJob: Job?,
     ) {
+        private val closing = AtomicBoolean()
+        val released = CompletableDeferred<Unit>()
+        val isClosing: Boolean get() = closing.get()
+        fun beginClose(): Boolean = closing.compareAndSet(false, true)
+
         private val responseDelivery = AtomicReference(CompletableDeferred(Unit))
         private val parentCompleted = AtomicBoolean(parentJob?.isActive == false)
         private val completion = parentJob?.invokeOnCompletion {
@@ -506,12 +665,28 @@ internal object AndroidNfcSessionRegistry {
         }
 
         fun responseSent(response: ByteString) {
+            router.responseSent(response)
             val bytes = response.toByteArray()
             // 61xx requires another GET RESPONSE; staging or sending the first fragment is not completion.
             if (bytes.size >= 2 && bytes[bytes.size - 2] != 0x61.toByte()) {
                 responseDelivery.get().complete(Unit)
             }
         }
+
+        /** A response that will not be sent, because its field is gone, no longer holds up a closing session. */
+        fun responseAbandoned() {
+            responseDelivery.get().complete(Unit)
+        }
+
+        fun resumableAfterFieldLoss(): Boolean = router.resumableAfterFieldLoss()
+        fun canReplyInline(): Boolean = router.canReplyInline()
+
+        suspend fun processInline(command: ByteArray): ByteString {
+            check(isCurrent(generation)) { "The Android NFC session is stale" }
+            return router.processInline(command)
+        }
+
+        fun tryResetInline(): Boolean = isCurrent(generation) && router.tryResetInline()
 
         suspend fun awaitResponseDelivery(): Boolean =
             withTimeoutOrNull(RESPONSE_DRAIN_TIMEOUT_MILLIS.milliseconds) { responseDelivery.get().await(); true } ?: false
@@ -527,7 +702,12 @@ internal object AndroidNfcSessionRegistry {
             try {
                 router.deactivate(reason)
             } finally {
-                AndroidNfcForegroundRouteRegistry.release(generation)
+                // A second field can arrive while the reader dismisses its NFC sheet.
+                // Keep Android's chooser from covering consent. The generation is already
+                // disarmed, so another SELECT gets 6985 and cannot start a new exchange.
+                val handingOver = router.conventionalHandoverStarted &&
+                    (reason == ProximityCloseReason.PEER_DISCONNECTED || reason == ProximityCloseReason.HANDOVER_COMPLETED)
+                if (!handingOver) AndroidNfcForegroundRouteRegistry.release(generation)
             }
         }
 
@@ -545,24 +725,25 @@ internal object AndroidNfcSessionRegistry {
     internal suspend fun arm(router: Router, parentJob: Job?): Long {
         val generation = nextGeneration.getAndIncrement()
         if (generation <= 0) throw AndroidNfcGenerationExhaustedException()
+        active.get()?.takeIf { it.isClosing }?.released?.await()
         val session = Session(generation, router, parentJob)
         if (!active.compareAndSet(null, session)) {
             session.disposeParentCompletion()
             throw AndroidNfcSessionAlreadyActiveException()
         }
-        if (session.isParentCompleted && active.compareAndSet(session, null)) {
-            session.close(ProximityCloseReason.CANCELLED)
+        if (session.isParentCompleted) {
+            disarm(generation, ProximityCloseReason.CANCELLED)
             throw CancellationException("The Android NFC host session scope is not active")
         }
         return generation
     }
 
-    fun current(): Session? = active.get()
-    fun isCurrent(generation: Long): Boolean = active.get()?.generation == generation
+    fun current(): Session? = active.get()?.takeUnless { it.isClosing }
+    fun isCurrent(generation: Long): Boolean = current()?.generation == generation
 
     fun requestDisarm(generation: Long, reason: ProximityCloseReason) {
-        val session = take(generation) ?: return
-        cleanupScope.launch { session.close(reason) }
+        val session = active.get()?.takeIf { it.generation == generation } ?: return
+        if (session.beginClose()) cleanupScope.launch { release(session, reason) }
     }
 
     suspend fun disarm(generation: Long, reason: ProximityCloseReason) {
@@ -570,20 +751,25 @@ internal object AndroidNfcSessionRegistry {
         val actualReason = if (reason in setOf(ProximityCloseReason.COMPLETED, ProximityCloseReason.HANDOVER_COMPLETED) &&
             !session.awaitResponseDelivery()
         ) ProximityCloseReason.TIMEOUT else reason
-        take(generation)?.close(actualReason)
+        if (session.beginClose()) release(session, actualReason) else session.released.await()
     }
 
     internal const val RESPONSE_DRAIN_TIMEOUT_MILLIS: Long = 5_000
 
-    private fun take(generation: Long): Session? {
-        val session = active.get() ?: return null
-        if (session.generation != generation || !active.compareAndSet(session, null)) return null
-        return session
+    // Stop routing immediately, but retain the generation until foreground routing is released.
+    // A wallet close racing field loss must join this same cleanup before another start can win.
+    private suspend fun release(session: Session, reason: ProximityCloseReason) = withContext(NonCancellable) {
+        try {
+            session.close(reason)
+        } finally {
+            active.compareAndSet(session, null)
+            session.released.complete(Unit)
+        }
     }
 
     internal suspend fun resetForTest() {
         try {
-            active.getAndSet(null)?.close(ProximityCloseReason.CANCELLED)
+            active.get()?.let { disarm(it.generation, ProximityCloseReason.CANCELLED) }
         } finally {
             AndroidNfcForegroundRouteRegistry.resetForTest()
         }

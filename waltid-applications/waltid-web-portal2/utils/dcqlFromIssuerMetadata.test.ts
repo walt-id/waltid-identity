@@ -159,37 +159,44 @@ test("PID defaults to family name, given name, and birth date", () => {
   );
 });
 
-test("mDL exact age can be selected but is omitted from default requests", () => {
+test("mDL claims absent from the demo credential remain selectable but unchecked", () => {
+  const namespace = "org.iso.18013.5.1";
+  const issued = ["family_name", "portrait", "age_birth_year", "age_over_18"];
+  const optional = [
+    "age_in_years",
+    "signature_usual_mark",
+    "biometric_template_face",
+    "biometric_template_finger",
+    "biometric_template_signature_sign",
+    "biometric_template_iris",
+  ];
+  const claims = [...issued, ...optional].map((name) => ({ path: [namespace, name] }));
   const configuration = {
     format: "mso_mdoc",
     doctype: "org.iso.18013.5.1.mDL",
-    credential_metadata: {
-      claims: [
-        { path: ["org.iso.18013.5.1", "family_name"] },
-        { path: ["org.iso.18013.5.1", "portrait"] },
-        { path: ["org.iso.18013.5.1", "age_in_years"] },
-      ],
-    },
+    credential_metadata: { claims },
   };
 
-  assert.deepEqual(defaultSelectedClaimIds(configuration, "isoMdl"), [
-    "org.iso.18013.5.1.family_name",
-    "org.iso.18013.5.1.portrait",
-  ]);
-  assert.ok(claimsFromIssuerMetadata(configuration).some(
-    (claim) => claim.id === "org.iso.18013.5.1.age_in_years",
-  ));
+  assert.deepEqual(
+    defaultSelectedClaimIds(configuration, "isoMdl"),
+    issued.map((name) => `${namespace}.${name}`),
+  );
+  assert.deepEqual(
+    claimsFromIssuerMetadata(configuration).map((claim) => claim.path),
+    claims.map((claim) => claim.path),
+  );
 });
 
 const pidPaths = [
-  ["family_name"], ["given_name"], ["birthdate"], ["address", "locality"], ["place_of_birth", "country"],
+  ["family_name"], ["given_name"], ["birthdate"], ["address", "locality"], ["place_of_birth", "country"], ["nationalities"],
 ];
 const legacyPidPaths = [
-  ["family_name"], ["given_name"], ["birth_date"], ["resident_city"], ["birth_place", "country"],
+  ["family_name"], ["given_name"], ["birth_date"], ["resident_city"], ["birth_place", "country"], ["nationality"],
 ];
 
 for (const { label, vct, paths, birthId } of [
   { label: "current metadata", vct: "urn:eudi:pid:1", paths: pidPaths, birthId: "birthdate" },
+  { label: "German PID metadata", vct: "urn:eudi:pid:de:1", paths: pidPaths, birthId: "birthdate" },
   {
     label: "legacy claim names",
     vct: "urn:eudi:pid:1",
@@ -207,17 +214,63 @@ for (const { label, vct, paths, birthId } of [
     const configuration = {
       format: "dc+sd-jwt",
       vct,
-      credential_metadata: { claims: paths.map((path) => ({ path })) },
+      credential_metadata: {
+        claims: paths.map((path) => ({
+          path,
+          display: path[0] === "nationalities" || path[0] === "nationality"
+            ? [{ name: "Nationality", locale: "en" }]
+            : undefined,
+        })),
+      },
     };
     assert.deepEqual(defaultSelectedClaimIds(configuration, "pid-sd-jwt"), ["family_name", "given_name", birthId]);
-    const query = dcqlFromIssuerMetadata("pid-sd-jwt", configuration, claimsFromIssuerMetadata(configuration));
+    const options = claimsFromIssuerMetadata(configuration);
+    assert.equal(options.at(-1)?.label, "All nationalities");
+    const query = dcqlFromIssuerMetadata("pid-sd-jwt", configuration, options);
     assert.deepEqual(query.meta, { vct_values: [vct] });
-    assert.deepEqual(query.claims.map((claim) => claim.path), pidPaths);
+    assert.deepEqual(query.claims.map((claim) => claim.path), [...pidPaths.slice(0, -1), ["nationalities", null]]);
   });
 }
 
+test("PID nationality metadata preserves explicit array selectors and excludes invalid paths", () => {
+  for (const [path, expectedPath, expectedLabel] of [
+    [["nationalities", null], ["nationalities", null], "All nationalities"],
+    [["nationalities", 0], ["nationalities", 0], "Nationality"],
+    [["nationality", 1], ["nationalities", 1], "Nationality"],
+  ] as const) {
+    const configuration = {
+      format: "dc+sd-jwt",
+      vct: "urn:eudi:pid:1",
+      credential_metadata: { claims: [{ path: [...path], display: [{ name: "Nationality" }] }] },
+    };
+    const options = claimsFromIssuerMetadata(configuration);
+    assert.equal(options[0]?.label, expectedLabel);
+    assert.deepEqual(dcqlFromIssuerMetadata("pid", configuration, options).claims, [{ path: expectedPath }]);
+  }
+
+  const configuration = {
+    format: "dc+sd-jwt",
+    vct: "urn:eudi:pid:1",
+    credential_metadata: {
+      claims: [
+        { path: ["nationalities", -1] },
+        { path: ["nationalities", 0.5] },
+        { path: ["nationalities", ""] },
+        { path: [null] },
+        { path: [0] },
+        { path: ["family_name"] },
+        { path: ["constructor"] },
+      ],
+    },
+  };
+  const options = claimsFromIssuerMetadata(configuration);
+  const paths = [["family_name"], ["constructor"]];
+  assert.deepEqual(options.map((claim) => claim.path), paths);
+  assert.deepEqual(dcqlFromIssuerMetadata("pid", configuration, options).claims.map((claim) => claim.path), paths);
+});
+
 test("custom SD-JWT VCTs retain their advertised paths and defaults", () => {
-  const paths = [["birth_date"], ["resident_city"]];
+  const paths = [["birth_date"], ["resident_city"], ["nationalities"]];
   for (const [id, vct] of [
     ["custom-pid", "urn:eudi:pid:10"],
     ["urn:eudi:pid:1", "urn:eudi:pid:10"],
@@ -230,7 +283,7 @@ test("custom SD-JWT VCTs retain their advertised paths and defaults", () => {
     };
     const query = dcqlFromIssuerMetadata(id, configuration, claimsFromIssuerMetadata(configuration));
     assert.deepEqual(query.claims.map((claim) => claim.path), paths, vct);
-    assert.deepEqual(defaultSelectedClaimIds(configuration, id), ["birth_date", "resident_city"], vct);
+    assert.deepEqual(defaultSelectedClaimIds(configuration, id), ["birth_date", "resident_city", "nationalities"], vct);
   }
 });
 

@@ -8,12 +8,14 @@ import redis.clients.jedis.JedisCluster
 import redis.clients.jedis.JedisPooled
 import redis.clients.jedis.UnifiedJedis
 import kotlin.time.Duration
+import kotlin.time.Instant
 
-class ConfiguredPersistence<V : Any>(
+class ConfiguredPersistence<V : Any> @JvmOverloads constructor(
     discriminator: String,
     defaultExpiration: Duration,
     val encoding: (V) -> String,
     val decoding: (String) -> V,
+    config: PersistenceConfiguration = configuredBackend,
 ) : Persistence<V>(discriminator, defaultExpiration), AutoCloseable {
 
     /** A configured store without expiry, for records whose lifetime is not a session TTL. */
@@ -21,8 +23,10 @@ class ConfiguredPersistence<V : Any>(
         this(discriminator, Duration.INFINITE, encoding, decoding)
 
     companion object {
-        private val config =
-            if (FeatureManager.isFeatureEnabled(CommonsFeatureCatalog.persistenceFeature)) ConfigManager.getConfig<PersistenceConfiguration>() else PersistenceConfiguration()
+        val configuredBackend: PersistenceConfiguration by lazy {
+            if (FeatureManager.isFeatureEnabled(CommonsFeatureCatalog.persistenceFeature)) ConfigManager.getConfig()
+            else PersistenceConfiguration()
+        }
     }
 
     val underlyingPersistence: Persistence<V> = when (config.type) {
@@ -54,6 +58,9 @@ class ConfiguredPersistence<V : Any>(
     override fun getAndRemove(id: String): V? = underlyingPersistence.getAndRemove(id)
     override fun compareAndSet(id: String, expected: V?, replacement: V, ttl: Duration?): Boolean =
         underlyingPersistence.compareAndSet(id, expected, replacement, ttl)
+
+    override fun compareAndSetUntil(id: String, expected: V?, replacement: V, expectedUntil: Instant?, expiresAt: Instant): Boolean =
+        underlyingPersistence.compareAndSetUntil(id, expected, replacement, expectedUntil, expiresAt)
 
     override fun retainForAtLeast(id: String, ttl: Duration): Boolean = underlyingPersistence.retainForAtLeast(id, ttl)
 

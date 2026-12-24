@@ -14,13 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import id.walt.wallet2.mobile.ProximityCredentialOption
-import id.walt.wallet2.mobile.ProximityElementReference
-import id.walt.wallet2.mobile.ProximityReview
+import id.walt.wallet2.mobile.proximity.ProximityCredentialOption
+import id.walt.wallet2.mobile.proximity.ProximityElementReference
+import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.walletdemo.compose.logic.WalletDemoCredential
+import id.walt.walletdemo.compose.logic.toCardDisplayData
+import id.walt.walletdemo.compose.logic.RetentionIntent
 import id.walt.walletdemo.compose.logic.ClaimItem
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.WalletDemoProximityDocumentSelection
-import id.walt.walletdemo.compose.logic.toCardDisplayData
 import id.walt.walletdemo.compose.ui.components.*
 import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -30,6 +32,7 @@ import id.walt.walletdemo.compose.ui.components.CredentialStatusSection
 internal fun ProximityReviewContent(
     review: ProximityReview,
     selections: List<WalletDemoProximityDocumentSelection>,
+    credentialSummaries: List<WalletDemoCredential>,
     credentialDetailsById: Map<String, CredentialDetails>,
     continueAfterResponse: Boolean,
     onSelectCredential: (Int, String) -> Unit,
@@ -62,37 +65,34 @@ internal fun ProximityReviewContent(
                 }
             }
         }
-        review.applicationAuthorizations.forEach { authorization ->
-            ReviewMetadataSection(authorization.displayTitle) {
-                Text(
-                    stringResource(Res.string.proximity_validated_application_request),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                MetadataDetailList(
-                    authorization.details.map { detail -> MetadataDetailItem(detail.label, detail.value) }
-                )
-            }
-        }
         WalletSection(title = if (review.documents.any { it.credentialOptions.size > 1 })
             "Select credentials to share" else "Requested credentials") {
             review.documents.forEach { document ->
                 document.credentialOptions.forEachIndexed { index, credential ->
                     if (index > 0) MetadataRowDivider()
-                    CredentialOption(document.requestIndex, credential, credentialDetailsById[credential.credentialId],
+                    CredentialOption(document.requestIndex, credential, credentialSummaries.firstOrNull { it.id == credential.credentialId },
                         selections.singleOrNull { it.requestIndex == document.requestIndex }?.credentialId == credential.credentialId,
                         onSelectCredential, enabled, document.credentialOptions.size > 1)
                 }
             }
         }
-        WalletSection(title = "Information to share", modifier = Modifier.testTag("review-information-to-share")) {
-            review.documents.forEach { document ->
-                val selection = selections.singleOrNull { it.requestIndex == document.requestIndex }
-                document.credentialOptions.singleOrNull { it.credentialId == selection?.credentialId }?.let { credential ->
-                    ProximityInformationGroup(document, credential, selection!!,
-                        credentialDetailsById[credential.credentialId], onToggleElement, enabled)
-                }
+        val selected = review.documents.mapNotNull { document ->
+            val selection = selections.singleOrNull { it.requestIndex == document.requestIndex } ?: return@mapNotNull null
+            val credential = document.credentialOptions.singleOrNull { it.credentialId == selection.credentialId } ?: return@mapNotNull null
+            Triple(document, credential, selection)
+        }
+        val intents = selected.flatMap { (_, credential, selection) ->
+            credential.requestedElements.filter { ProximityElementReference(it.namespace, it.elementIdentifier) in selection.disclosedElements }
+                .map { if (it.intentToRetain) RetentionIntent.Keep else RetentionIntent.DoNotKeep }
+        }.toSet()
+        WalletSection(title = "Information to share", subtitle = intents.summary(reader = true),
+            modifier = Modifier.testTag("review-information-to-share")) {
+            selected.forEach { (document, credential, selection) ->
+                ProximityInformationGroup(document, credential, selection, credentialDetailsById[credential.credentialId],
+                    onToggleElement, enabled, showCredentialTitle = selected.size > 1, mixedRetention = intents.size > 1)
             }
         }
+        ProximityApplicationAuthorizations(review, selections.map { it.credentialId })
         if (allowContinuation) Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -118,7 +118,7 @@ internal fun ProximityReviewContent(
 private fun CredentialOption(
     requestIndex: Int,
     credential: ProximityCredentialOption,
-    details: CredentialDetails?,
+    summary: WalletDemoCredential?,
     selected: Boolean,
     onSelect: (Int, String) -> Unit,
     enabled: Boolean,
@@ -127,8 +127,8 @@ private fun CredentialOption(
     ReviewCredentialChoice(selected, multiple = false, enabled = enabled, readOnly = !allowsSelection,
         modifier = Modifier.testTag(WalletUiTestTags.proximityCredential(requestIndex, credential.credentialId)),
         onSelect = { if (!selected) onSelect(requestIndex, credential.credentialId) }) {
-        if (details != null) {
-            val display = remember(details) { details.toCardDisplayData() }
+        if (summary != null) {
+            val display = remember(summary) { summary.toCardDisplayData() }
             CredentialSummaryRow(display.toCardArt(), display.issuer)
         } else {
             Text(credential.label ?: stringResource(Res.string.proximity_generic_credential))
@@ -155,3 +155,26 @@ internal fun humanizedElementIdentifier(identifier: String): String =
         .replace('-', ' ')
         .trim()
         .replaceFirstChar { character -> character.uppercase() }
+
+@Composable
+internal fun ProximityApplicationAuthorizations(review: ProximityReview, selectedIds: List<String>) {
+    review.applicationAuthorizations.forEach { authorization ->
+        ReviewMetadataSection(authorization.displayTitle) {
+            Text(stringResource(Res.string.proximity_validated_application_request), style = MaterialTheme.typography.labelLarge)
+            MetadataDetailList(authorization.details.map { MetadataDetailItem(it.label, it.value) })
+            authorization.deviceSignedElements.filter { it.credentialId in selectedIds }.forEach { field ->
+                Text(stringResource(Res.string.proximity_required_device_field))
+                review.documents.firstNotNullOfOrNull { document ->
+                    document.credentialOptions.find { it.credentialId == field.credentialId }?.label
+                }?.let { Text(it) }
+                Text("${field.namespace} / ${field.elementIdentifier}")
+                MetadataDisclosure(
+                    title = stringResource(Res.string.proximity_encoded_value),
+                    initiallyExpanded = false,
+                ) {
+                    Text(field.valueCborBase64Url, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}

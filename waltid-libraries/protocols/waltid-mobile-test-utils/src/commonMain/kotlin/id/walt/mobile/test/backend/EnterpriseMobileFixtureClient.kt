@@ -30,6 +30,9 @@ class EnterpriseMobileFixtureClient(
     suspend fun challengeTrace(id: String): Map<String, Int> =
         json.decodeFromString(client.get("$baseUrl/challenge-traces/$id").requireBody())
 
+    suspend fun walletProvider(platform: EnterpriseMobilePlatform): EnterpriseMobileWalletProvider =
+        json.decodeFromString(client.get("$baseUrl/wallet-provider/$platform").requireBody())
+
     suspend fun scenarios(): List<EnterpriseMobileScenario> {
         val response = client.get("$baseUrl/scenarios") {
             accept(ContentType.Application.Json)
@@ -122,6 +125,9 @@ enum class EnterpriseMobilePlatform {
     ANDROID,
     IOS,
 }
+
+@Serializable
+class EnterpriseMobileWalletProvider(val baseUrl: String, val servicePath: String, val session: String)
 
 @Serializable
 data class EnterpriseMobileAttestationConfig(

@@ -121,6 +121,35 @@ class Issuer2MetadataEndpointTest {
     }
 
     @Test
+    fun claimPathIntegersBeyondInt64ArePublishedExactly() = testApplication {
+        val metadataConfig = Files.createTempFile(temporaryDirectory, "credential-issuer-metadata-", ".conf")
+        Files.writeString(
+            metadataConfig,
+            Files.readString(issuer2ConfigDir().resolve("credential-issuer-metadata.conf")) + """
+                |credentialConfigurations.sca_payment_card_mso_mdoc.credential_metadata.claims += {
+                |  path = ["eu.europa.ec.eudi.sca.payment_card.1", "limits", 10000000000000000001]
+                |}
+                |credentialConfigurations.sca_payment_card_mso_mdoc.credential_metadata.claims += {
+                |  path = ["eu.europa.ec.eudi.sca.payment_card.1", "limits", "10000000000000000001"]
+                |}
+                |""".trimMargin(),
+        )
+        installIssuer2WithConfigFiles(metadataConfigFile = metadataConfig)
+
+        val response = apiClient().get("/.well-known/openid-credential-issuer/openid4vci")
+        assertEquals(HttpStatusCode.OK, response.status)
+        val paths = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            .getValue("credential_configurations_supported").jsonObject
+            .getValue("sca_payment_card_mso_mdoc").jsonObject
+            .getValue("credential_metadata").jsonObject
+            .getValue("claims").jsonArray
+            .map { it.jsonObject.getValue("path").toString() }
+
+        assertTrue("""["eu.europa.ec.eudi.sca.payment_card.1","limits",10000000000000000001]""" in paths, paths.toString())
+        assertTrue("""["eu.europa.ec.eudi.sca.payment_card.1","limits","10000000000000000001"]""" in paths, paths.toString())
+    }
+
+    @Test
     fun unknownVctTypesReturnNotFoundThroughBothMetadataUrls() = testApplication {
         installIssuer2WithConfigFiles()
         val client = apiClient()
@@ -319,7 +348,7 @@ class Issuer2MetadataEndpointTest {
         val registrar = MetadataCertificateFixture(leafSubject = "CN=Test registrar")
         val chain = Json.encodeToString(registrar.chain.map { Base64.getEncoder().encodeToString(it.encoded) })
         val header = """{"alg":"ES256","typ":"rc-wrp+jwt","x5c":$chain}"""
-        val claims = """{"sub":"DE-123","name":"Metadata","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"],
+        val claims = """{"iat":1767225600,"sub":"DE-123","name":"Metadata","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"],
             "provides_attestations":[{"format":"mso_mdoc","meta":{"doctype_value":"org.iso.18013.5.1.mDL"}}]}"""
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val input = listOf(header, claims).joinToString(".") { encoder.encodeToString(it.encodeToByteArray()) }

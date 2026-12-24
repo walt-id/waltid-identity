@@ -2,6 +2,7 @@
 import type { useSwaggerExamples } from "~/composables/useSwaggerExamples";
 import type { useIssuerSession } from "~/composables/useIssuerSession";
 import type { useProfiles } from "~/composables/useProfiles";
+import { canIssueCredential } from "~/utils/walletCatalog";
 import {
   DC_API_ISSUANCE_DOCS_URL,
   getDcApiIssuanceSupport,
@@ -34,11 +35,35 @@ watch(useDcApi, (enabled) => {
 // The profile selected in the dropdown. This overrides the (hardcoded) profileId
 // that ships in the Swagger example payload.
 const selectedProfile = ref("");
+const { wallet } = useSelectedWallet();
+const issuerMetadata = useIssuerMetadata(useRuntimeConfig().public.issuerBase as string);
+const isDyou = computed(() => wallet.value.id === "d-you");
+const availableProfiles = computed(() => isDyou.value
+  ? Object.entries(issuerMetadata.configurations.value)
+    .filter(([id, configuration]) => canIssueCredential(wallet.value, configuration, id))
+    .map(([id, configuration]) => ({
+      profileId: id,
+      name: configuration.credential_metadata?.display?.[0]?.name,
+    }))
+  : props.profiles.profiles.value,
+);
+const profilesLoading = computed(() => isDyou.value ? issuerMetadata.loading.value : props.profiles.loading.value);
+const profilesError = computed(() => isDyou.value ? issuerMetadata.error.value : props.profiles.error.value);
+
+watch(isDyou, (dyou) => {
+  selectedProfile.value = "";
+  if (dyou) void issuerMetadata.load("d-you");
+}, { immediate: true });
 
 const canSubmit = computed(() => {
   if (!json.value.trim()) return false;
   try {
-    JSON.parse(json.value);
+    const payload = readPayload();
+    if (isDyou.value) {
+      const id = payload.credentialConfigurationId ?? payload.profileId;
+      return !profilesLoading.value && !profilesError.value &&
+        availableProfiles.value.some((profile) => profile.profileId === id);
+    }
     return true;
   } catch {
     return false;
@@ -63,7 +88,8 @@ function readPayload(): Record<string, unknown> {
 function readProfileId(raw: string): string | null {
   try {
     const obj = JSON.parse(raw || "{}");
-    return typeof obj?.profileId === "string" ? obj.profileId : null;
+    const id = isDyou.value ? obj?.credentialConfigurationId ?? obj?.profileId : obj?.profileId;
+    return typeof id === "string" ? id : null;
   } catch {
     return null;
   }
@@ -74,10 +100,11 @@ function applyOverride() {
   if (!selectedProfile.value) return;
   try {
     const obj = JSON.parse(json.value || "{}") as Record<string, unknown>;
-    if (obj.profileId !== selectedProfile.value) {
-      obj.profileId = selectedProfile.value;
-      json.value = JSON.stringify(obj, null, 2);
+    obj.profileId = selectedProfile.value;
+    if (isDyou.value && obj.credentialConfigurationId !== undefined) {
+      obj.credentialConfigurationId = selectedProfile.value;
     }
+    json.value = JSON.stringify(obj, null, 2);
   } catch {
     // payload not valid JSON — leave it untouched
   }
@@ -88,6 +115,9 @@ function mapExamplePayload(payload: unknown): unknown {
   const obj = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>;
   if (selectedProfile.value) {
     obj.profileId = selectedProfile.value;
+    if (isDyou.value && obj.credentialConfigurationId !== undefined) {
+      obj.credentialConfigurationId = selectedProfile.value;
+    }
   }
   return obj;
 }
@@ -96,16 +126,17 @@ function mapExamplePayload(payload: unknown): unknown {
 // profileId already present in the example, otherwise the first profile.
 // Never re-sync from payload after the user (or init) has chosen a profile.
 watch(
-  [() => props.profiles.profiles.value, json],
+  [availableProfiles, profilesLoading, json],
   () => {
-    const list = props.profiles.profiles.value;
-    if (selectedProfile.value || list.length === 0) return;
+    const list = availableProfiles.value;
+    if (profilesLoading.value || list.length === 0 ||
+        list.some((profile) => profile.profileId === selectedProfile.value)) return;
     const fromPayload = readProfileId(json.value);
     const matchesPayload =
       !!fromPayload && list.some((p) => p.profileId === fromPayload);
     selectedProfile.value = matchesPayload ? fromPayload! : list[0]!.profileId;
     if (!matchesPayload) applyOverride();
-    props.profiles.loadDetail(selectedProfile.value);
+    if (!isDyou.value) props.profiles.loadDetail(selectedProfile.value);
   },
   { immediate: true },
 );
@@ -113,13 +144,12 @@ watch(
 function onProfileChange(e: Event) {
   selectedProfile.value = (e.target as HTMLSelectElement).value;
   applyOverride();
-  props.profiles.loadDetail(selectedProfile.value);
+  if (!isDyou.value) props.profiles.loadDetail(selectedProfile.value);
 }
 
-const selectedProfileDetail = computed(() =>
-  selectedProfile.value
-    ? props.profiles.details.value[selectedProfile.value]
-    : null,
+const selectedProfileDetail = computed(() => isDyou.value
+  ? issuerMetadata.configurationFor(selectedProfile.value)
+  : props.profiles.details.value[selectedProfile.value],
 );
 
 const showCredentialDataOverrideWarning = computed(() => {
@@ -218,6 +248,7 @@ watch(selectedIndex, () =>
 );
 
 async function submit() {
+  if (!canSubmit.value) return;
   const payload = applySecurityOverridesToJson();
   if (!payload) return;
 
@@ -235,13 +266,13 @@ async function submit() {
       <div>
         <label class="form-label">Credential Type</label>
         <select
-          v-if="profiles.profiles.value.length > 0"
+          v-if="availableProfiles.length > 0 && !profilesLoading"
           :value="selectedProfile"
           class="form-select"
           @change="onProfileChange"
         >
           <option
-            v-for="p in profiles.profiles.value"
+            v-for="p in availableProfiles"
             :key="p.profileId"
             :value="p.profileId"
           >
@@ -249,16 +280,16 @@ async function submit() {
           </option>
         </select>
         <div
-          v-else-if="profiles.loading.value"
+          v-else-if="profilesLoading"
           class="form-select text-[--color-text-muted]"
         >
           Loading…
         </div>
         <div
-          v-else-if="profiles.error.value"
+          v-else-if="profilesError"
           class="form-select text-red-500 text-xs"
         >
-          {{ profiles.error.value }}
+          {{ profilesError }}
         </div>
         <div v-else class="form-select text-[--color-text-muted]">
           No profiles
@@ -271,8 +302,8 @@ async function submit() {
       <JsonViewer
         label="Credential Definition"
         :value="selectedProfileDetail"
-        :loading="profiles.detailLoading.value"
-        :error="profiles.detailError.value"
+        :loading="isDyou ? profilesLoading : profiles.detailLoading.value"
+        :error="isDyou ? profilesError : profiles.detailError.value"
       />
     </div>
 
@@ -380,8 +411,8 @@ async function submit() {
         Creates a by-value OpenID4VCI offer, embeds issuer/AS metadata, and calls
         <code>navigator.credentials.create</code> with protocol
         <code>openid4vci-v1</code> to engage a wallet. Browser handoff
-        cancellation or failure is shown as non-fatal feedback; the result log
-        follows issuer OpenID4VCI SSE events.
+        cancellation or failure leaves the issuer event stream open. Check the
+        issuer outcome before creating another offer.
       </p>
       <label
         v-if="useDcApi"

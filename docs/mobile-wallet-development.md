@@ -2,16 +2,25 @@
 
 This guide is for contributors working on the native mobile wallet SDK, demo apps, and mobile integration tests in this repository. It covers the local setup decisions that are easy to miss before opening the project in an IDE or running platform-specific builds.
 
+For an app integration, start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started) and the [Kotlin](https://sdk.docs.walt.id/wallet-mobile/) or [Swift](https://ios-sdk.docs.walt.id/documentation/walletsdk/) reference. Use the [local reference build](#api-documentation-checks) for unreleased changes in this checkout.
+
 ## Project map
 
 | Goal | Start here |
 |------|------------|
 | Shared mobile wallet API | [waltid-openid4vc-wallet-mobile](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md) |
 | Native iOS Swift API | [WalletSDK](../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md) |
-| Mobile persistence | [waltid-openid4vc-wallet-persistence-mobile](../waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/README.md) |
 | Compose demo app | [waltid-wallet-demo-compose](../waltid-applications/waltid-wallet-demo-compose/README.md) |
 | iOS demo app | [waltid-wallet-demo-ios](../waltid-applications/waltid-wallet-demo-ios/README.md) |
 | Mobile cryptography | [Crypto2](../waltid-libraries/crypto/waltid-crypto2/README.md) and [Signum](../waltid-libraries/crypto/waltid-crypto2-signum/README.md) |
+
+### SDK source layout
+
+Start with [Wallet.kt](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonMain/kotlin/id/walt/wallet2/mobile/Wallet.kt) or [Wallet.swift](../waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Wallet.swift). The adjoining identity, credentials, issuance, presentation, proximity, digital credentials and persistence directories own those features. Swift's Interop directory adapts the shared core.
+
+## Public API review
+
+Use the [public SDK checklist](sdk-api-review.md) for changes to the Kotlin wallet, Swift façade or shared behavior that reaches mobile callers. Read the affected step in the [Kotlin journey](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/examples/WalletJourney.kt) and the [Swift journey](../waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletJourney.swift). For example, check which issuance inputs the selected grant requires, which review presentation submits, or who protects and erases a supplied store. Record intentional platform differences in [Swift parity decisions](../waltid-libraries/protocols/waltid-wallet-sdk-ios/SwiftParityDecisions.md). See [API contract checks](#api-contract-checks) for the commands.
 
 ## IDE guidance
 
@@ -79,10 +88,10 @@ See the Compose and native demo READMEs for the shorter per-app notes.
 
 ## Local setup
 
-Start from the repository root:
+From the repository root, create the local settings file if you do not have one yet.
 
 ```bash
-cp local.properties.example local.properties
+cp -n local.properties.example local.properties
 ```
 
 Configure machine-local paths and platform flags in `local.properties`:
@@ -106,55 +115,165 @@ preflight is expected to report `BiometricUnavailable`.
 
 Enable only the platform builds your machine can support. Android requires an Android SDK; native iOS requires macOS and Xcode. The Web/Wasm flag enables the custodial web demo.
 
-## Wallet provider
+### Use a source checkout
 
-The sample apps leave the Enterprise Wallet Provider unset. They do not call `https://org4.enterprise.demo.walt.id` or `org4.demo.wallet-provider`. That hosted service is not provisioned. Ordinary Portal2 issuance and presentation are unchanged.
+For a published dependency, follow the [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
+For native Swift, skip to [Build WalletCore](#build-walletcore). The Android and Kotlin
+Multiplatform examples below build Identity from source. This checkout uses AGP 9.3.3, Kotlin 2.4.20,
+Gradle 9.9.1, JDK 21 and Android SDK 37. Use [Android Studio Quail 2 (2026.1.2) or a compatible later release](https://developer.android.com/build/releases/about-agp#android_gradle_plugin_and_android_studio_compatibility)
+for IDE sync with AGP 9.3. The wrapper also works without Android Studio.
 
-With no provider configured:
+Place the checkouts side by side. From the app root, compare the output of
+`git -C ../waltid-identity rev-parse HEAD` with the revision linked by your guide.
+Set `enableAndroidBuild=true` in **Identity’s** `local.properties` before syncing.
+Both mobile targets are opt-in so JVM builds can run without mobile SDKs.
+If Gradle cannot find the `:local` dependency, check the included path, revision and flag first.
 
-- An issuer that does not require attestation never calls a wallet provider.
-- An issuer that allows anonymous pre-authorized access can still redeem the token. If it also requires a key attestation, issuance stops before the credential request and stores nothing.
-- An issuer whose only token method is `attest_jwt_client_auth`, and which does not allow anonymous access, still receives a token request without a wallet instance attestation. The issuer rejects it, and nothing is stored.
-
-Point a wallet at a test environment with `baseUrl` (Enterprise API origin), `servicePath` (`organization.tenant.service`), and `bearerToken` (an Enterprise session token). An empty bearer sends no `Authorization` header, and the provider rejects the call. `composition` must match that provider: `wia_ka` (default), `wia`, or `ka`. A `ka` provider is used only for key attestations. The unit id lasts for the wallet process; restarting the app activates another unit.
-
-Kotlin:
+Keep your existing modules. In the app’s `settings.gradle.kts`, merge the repositories
+into the corresponding blocks and add the included build.
 
 ```kotlin
-MobileWalletConfig(
-    walletId = "consumer-wallet",
-    walletProvider = WalletProviderConfig(
-        baseUrl = "https://{org}.enterprise-sandbox.waltid.dev",
-        servicePath = "{org}.{tenant}.wallet-provider",
-        bearerToken = enterpriseSessionToken,
-        composition = "wia_ka",
-    ),
-)
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://maven.waltid.dev/releases")
+        maven("https://maven.waltid.dev/snapshots") {
+            content { includeModule("org.cose", "cose-java") }
+        }
+    }
+}
+include(":app")
+includeBuild("../waltid-identity")
 ```
 
-Swift:
+Set `android.useAndroidX=true` in the app’s `gradle.properties`. Keep AGP aligned across
+the included build and the host. If Upgrade Assistant offers a newer version, upgrade
+the two projects together. For a version catalog, align the existing entries in
+`gradle/libs.versions.toml` and reuse them.
 
-```swift
-WalletConfiguration(
-    walletID: "consumer-wallet",
-    walletProvider: WalletProviderConfiguration(
-        baseURL: "https://{org}.enterprise-sandbox.waltid.dev",
-        servicePath: "{org}.{tenant}.wallet-provider",
-        bearerToken: enterpriseSessionToken,
-        composition: "wia_ka"
-    )
-)
+```toml
+[versions]
+agp = "9.3.3"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
 ```
 
-The Compose demo turns this on through `DemoWalletConfig`. `walletProviderEnabled` stays `false`. Set it to `true` and supply the test URL, service path, and bearer. The enabled config always uses composition `wia_ka`.
+In the root `build.gradle.kts`, align AGP’s built-in Kotlin compiler and declare the plugin once.
 
-| App | Where to set it |
-|-----|-----------------|
-| Compose Android | `demoWalletConfig()` in `waltid-applications/waltid-wallet-demo-compose/androidApp/src/main/java/id/walt/walletdemo/compose/android/DemoWalletConfiguration.kt` |
-| Compose iOS | `DemoWalletConfig(...)` in `waltid-applications/waltid-wallet-demo-compose/sharedUI/src/iosMain/kotlin/id/walt/walletdemo/compose/ui/WalletDemoIos.kt` |
-| Native iOS | `walletProvider:` on `WalletConfiguration` in `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp/ViewModels/WalletViewModel.swift` |
+```kotlin
+buildscript {
+    dependencies {
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20")
+    }
+}
 
-Do not enable the hosted demo constants. They name a provider that is not deployed.
+plugins {
+    alias(libs.plugins.android.application) apply false
+}
+```
+
+In `app/build.gradle.kts`, keep your namespace, apply the plugin and add the dependency.
+AGP supplies Kotlin support. Keep the Compose compiler plugin if the app uses Compose.
+
+```kotlin
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+android {
+    namespace = "example.wallet"
+    compileSdk = 37
+    defaultConfig {
+        minSdk = 30
+        targetSdk = 37
+    }
+    packaging.resources.merges += "META-INF/LICENSE.md"
+}
+
+dependencies {
+    implementation("id.walt.protocols:waltid-openid4vc-wallet-mobile:local")
+}
+```
+
+Add `android.permission.INTERNET` to `app/src/main/AndroidManifest.xml` and configure
+[backup exclusions](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#configure-android-backup).
+To set the flag for one invocation and confirm project substitution, run these commands from the app root.
+
+```bash
+../waltid-identity/gradlew -PenableAndroidBuild=true :app:assembleDebug
+../waltid-identity/gradlew -PenableAndroidBuild=true :app:dependencyInsight --configuration debugRuntimeClasspath --dependency waltid-openid4vc-wallet-mobile
+```
+
+For a Kotlin Multiplatform library shared by Android and iOS, enable both targets in
+Identity’s `local.properties`. Use the same repositories, add `include(":shared")`
+and configure `shared/build.gradle.kts` on macOS with Xcode installed. The root
+build above already puts the Kotlin and Android plugins on this build’s classpath.
+
+```kotlin
+plugins {
+    kotlin("multiplatform")
+    id("com.android.kotlin.multiplatform.library")
+}
+
+kotlin {
+    android {
+        namespace = "example.wallet.shared"
+        compileSdk = 37
+        minSdk = 30
+    }
+    iosArm64()
+    iosSimulatorArm64()
+    sourceSets.commonMain.dependencies {
+        implementation("id.walt.protocols:waltid-openid4vc-wallet-mobile:local")
+    }
+}
+```
+
+Use a mobile-only source set if the library also targets desktop or web. From the app root, run
+`../waltid-identity/gradlew -PenableAndroidBuild=true -PenableIosBuild=true :shared:compileAndroidMain :shared:compileKotlinIosArm64 :shared:compileKotlinIosSimulatorArm64`.
+
+#### Build WalletCore
+
+For a native Swift app, run the following command from the Identity root. Add
+`waltid-libraries/protocols/waltid-wallet-sdk-ios` to the app as a local package in
+Xcode and link [WalletSDK](#swift-facade).
+
+```bash
+./gradlew -PenableIosBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework
+```
+
+### Prepare Android signing
+
+Opening storage needs only the application context. For a Compose app, use a
+`FragmentActivity` as the host and supply the current resumed instance through the
+activity callback. Reattach after recreation and clear only the departing instance.
+The callback also serves foreground NFC routing. Keep references local to the host.
+
+Before creating the default signing identity, set a secure screen lock and enroll a
+strong biometric. On an emulator, set a PIN, start fingerprint enrollment in Settings,
+then use **Extended Controls → Fingerprint** to simulate touches. Inspect
+`wallet.signingIdentity.creationOptions()` before offering setup. Calling `initialize()`
+can prompt for a proof of possession even if the wallet opened successfully.
+Handle `DeviceCredentialNotSet`, `BiometricNotEnrolled` and `BiometricUnavailable`
+by checking device setup. For `AuthorizationNotCompleted`, check the foreground
+host, read the identity state again and wait for an explicit retry.
+
+## Wallet provider
+
+The Android and iOS Compose demos and native Swift demo offer **Wallet Provider** as the fourth setting after PIN confirmation. Leave **No Wallet Provider** selected for ordinary issuance, use a named deployment preset, or add a compatible provider. See [demo configuration](../waltid-applications/waltid-wallet-demo-compose/README.md#wallet-provider-setup) for the public fields on both platforms.
+
+The demos request combined wallet-instance and key attestations (`wia_ka`). Choosing **No Wallet Provider** keeps the dedicated test key routes available. For fixed services, onboarding, proof-key routing and session replacement in both SDKs, see [Receive credentials with a Wallet Provider](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#wallet-provider).
+
+To exercise a separate issuer that requires both attestations, see the [mobile CI journeys](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider).
 
 ## iOS physical-device and Digital Credentials setup
 
@@ -255,7 +374,7 @@ iOS (Native)
 ./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework -PenableIosBuild=true
 cd waltid-applications/waltid-wallet-demo-ios/iosApp
 open iosApp.xcodeproj
-xcodebuild test -project iosApp.xcodeproj -scheme iosApp -destination "platform=iOS Simulator,name=iPhone 17" -only-testing:iosAppTests/MobileWalletIntegrationTests -parallel-testing-enabled NO
+xcodebuild test -project iosApp.xcodeproj -scheme iosApp -destination "platform=iOS Simulator,name=iPhone 17" -only-testing:iosAppTests/WalletIntegrationTests -parallel-testing-enabled NO
 xcodebuild test -project iosApp.xcodeproj -scheme iosApp -destination "platform=iOS Simulator,name=iPhone 17" -only-testing:iosAppUITests/PublicDemoBackendE2ETests -parallel-testing-enabled NO
 ```
 
@@ -278,6 +397,54 @@ Run public-backend tests serially on iOS. The tests depend on public network
 services, so a transient simulator networking failure should be retried before
 treating it as a product regression.
 
+### Local memory checks
+
+Use synthetic credentials and a fixed credential count. In one process, repeat
+open, present or cancel, and dismiss at least 20 times. To check SDK teardown,
+close and reopen the wallet in the consumer between iterations. Record the
+revision, build, device and OS, and whether status observation and background
+maintenance are enabled.
+
+On Android, set `ANDROID_SERIAL` to the target from `adb devices -l` and enable
+LeakCanary in the local debug demo:
+
+```bash
+ANDROID_SERIAL="$ANDROID_SERIAL" ./gradlew -PenableAndroidBuild=true -PwalletLeakCanary=true \
+  :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
+```
+
+Filter Logcat for `LeakCanary` and inspect the retaining path after dismissal.
+The demo automatically watches Android lifecycle objects. To watch a specific
+wallet or session, use `AppWatcher.objectWatcher.expectWeaklyReachable` after
+closing it in the local debug consumer. [LeakCanary guide](https://square.github.io/leakcanary/getting_started/)
+
+For footprint comparisons, use optimized builds with LeakCanary off. With the
+same PID, sample `adb -s "$ANDROID_SERIAL" shell dumpsys meminfo "$APP_PID"` before
+the flow, at the same points during it, and after a fixed settling interval.
+Compare total PSS across runs on the same device. Use Android Studio allocation
+recording or Perfetto in a separate run to attribute temporary buffers.
+[Android memory tools](https://developer.android.com/tools/dumpsys#meminfo)
+
+On iOS, use Xcode’s Debug Memory Graph after dismissal to follow retaining
+references. For allocation attribution, use **Product → Profile** with
+Allocations and VM Tracker, and mark generations before the flow and after
+dismissal. Record peak and settled physical footprint in separate optimized
+runs. [Apple memory profiling guide](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
+
+To measure the SDK’s incremental footprint, build the same release host twice,
+with and without the wallet SDK. Keep the UI, compiler and shrinker settings,
+sampler and device fixed. Start each run in a fresh process. For each SDK run,
+replay its checkpoint times in the host-only build, then wait the same interval
+after the last close (1.6 seconds in the reference workload). Subtract the
+host-only peak and settled readings from the corresponding SDK readings for
+each pair before taking the median. On Android use total PSS and on iOS use
+the Mach footprint high-water mark for peak and current footprint for settled.
+
+Measure repeated open, list, consent, approve or cancel, and close separately
+from a run that receives and stores a credential, opens its details and renders
+its portrait. Record the credential format, status state, cycle count, sample
+frequency and whether issuance or image decoding took place in each workload.
+
 ### Live review galleries
 
 `mobile-e2e-fixtures/wallet-gallery-drivers.json` registers the basic public-demo
@@ -297,7 +464,7 @@ the deterministic reference gallery.
 
 For signed DID presentation after a process restart, both iOS demos' `testReceiveAndPresentAgainstPublicDemoIssuer2Verifier2`
 terminate and relaunch the app before previewing a signed `did:key` request and sharing the saved credential.
-Android's `MobileWalletRestartTest` runs in the self-instrumenting `androidE2eTests` module,
+Android's `WalletRestartTest` runs in the self-instrumenting `androidE2eTests` module,
 separately from the wallet process. One test receives a credential, force-stops and relaunches the app,
 then presents the saved credential through a signed `did:key` request.
 From the Identity repository root, select an emulator or device:
@@ -308,7 +475,7 @@ ANDROID_SERIAL=emulator-5554 ./gradlew -PenableAndroidBuild=true \
 ```
 
 The test clears wallet app data before setup and preserves it across the restart. It checks that the
-wallet process ended, the runner survived, credential IDs and signing DID/key ID stayed unchanged,
+wallet process ended, the runner survived, credential IDs and signing key ID stayed unchanged,
 and the exact verifier session succeeded. `androidTestFixtures/` shares the demo UI helpers between
 the in-process app tests and external tests. CI runs the test in the Android Compose demo lane and
 publishes its standard JUnit report alongside the app tests. The native and Compose iOS lanes run
@@ -323,7 +490,7 @@ CI runs, from the repository root:
 .github/scripts/mobile-ci/verify-ios-identity-document-provider.sh \
   --project-dir waltid-applications/waltid-wallet-demo-ios/iosApp \
   --destination "platform=iOS Simulator,name=iPhone 17" \
-  --derived-data /tmp/xcode-derived \
+  --derived-data build/qualification/xcode-derived \
   --app-group group.id.walt.wallet.native \
   --keychain-group-suffix id.walt.wallet.native.shared \
   --app-bundle-id id.walt.wallet.native \
@@ -334,7 +501,7 @@ CI runs, from the repository root:
 .github/scripts/mobile-ci/verify-ios-identity-document-provider.sh \
   --project-dir waltid-applications/waltid-wallet-demo-compose/iosApp \
   --destination "platform=iOS Simulator,name=iPhone 17" \
-  --derived-data /tmp/xcode-derived-compose \
+  --derived-data build/qualification/xcode-derived-compose \
   --app-group group.id.walt.wallet.compose \
   --keychain-group-suffix id.walt.wallet.compose.shared \
   --app-bundle-id id.walt.wallet.compose \
@@ -380,16 +547,78 @@ task configures the required `adb reverse` ports while the fixture is running.
 iOS requires Xcode and a matching simulator destination. If no destination is
 provided, the Enterprise Gradle task defaults to `platform=iOS Simulator,name=iPhone 16`.
 
-## API documentation checks
+## Swift package checks
 
-The SDK-facing Kotlin mobile modules use KDoc and Dokka for Kotlin API
-reference docs. Dokka is configured to fail on warnings and undocumented public
-API for these modules:
+Run host-side Swift tests from the Identity root:
 
 ```bash
-./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
-./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
+swift test --package-path waltid-libraries/protocols/waltid-wallet-sdk-ios -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
 ```
+
+Host Swift tests do not exercise the conditional WalletCore bridge. Run its package target on an
+explicit simulator from the Identity root:
+
+```bash
+.github/scripts/mobile-ci/run-ios-wallet-sdk-tests.sh 'platform=iOS Simulator,id=<simulator-UDID>'
+```
+
+The runner builds WalletCore from the selected checkout and separately compiles the same SDK sources
+with native flow/receipt fixtures under `build/bridge-fixtures`. These fixtures never enter the default
+framework or published API. The runner selects that test binary with `WALLET_SDK_BRIDGE_FIXTURES=1`,
+checks both framework headers, and requires the named review, approval, receipt, cancellation and
+error tests in JUnit results. Missing frameworks, undiscovered tests and unexpected skips fail the run.
+Source revision, binary hashes and results are recorded under `build/proximity-tests/swift-bridge.*`.
+
+From the Swift package directory, run the checker on the built app and its embedded extension.
+It follows their dependencies inside the app bundle and verifies that both reach the same framework
+in the app’s `Frameworks` directory. Only one inspected image may define the Swift package’s
+`WalletCore`. Xcode can name that framework `WalletSDK.framework` when another package product
+depends on it.
+
+```sh
+python3 scripts/check-shared-runtime.py App.app App.app/Extensions/Provider.appex
+```
+
+For an app-hosted XCTest target that imports `WalletCore` directly, add
+`-Xfrontend -disable-autolink-framework -Xfrontend WalletCore` to **Other Swift Flags**.
+This makes the test use the host’s Kotlin runtime. The checker also inspects hosted test bundles in
+a build for testing.
+
+### Swift facade
+
+`WalletSDK` is the intended public iOS API. It exposes Swift-owned models,
+errors, and the `Wallet` actor so app code does not need to import or handle
+generated Kotlin, Objective-C, or SKIE symbols directly.
+
+`WalletCore` is the local binary implementation dependency behind that facade.
+It is assembled from `waltid-openid4vc-wallet-mobile` with SKIE enabled for the
+KMP features the facade consumes: cancellable Swift `async` calls for Kotlin
+`suspend` functions, Flow-to-`AsyncSequence` support for wallet events, and
+Swift-friendly enum/sealed wrappers at the bridge boundary.
+
+The facade is currently kept as a separate SwiftPM source target instead of
+bundling the hand-written Swift wrappers into `WalletCore`. That keeps the
+public SDK module small for DocC, symbol graph checks, and host-side SwiftPM
+tests.
+
+### Publishing the Swift package
+
+The package in this checkout uses a local `WalletCore` binary. Apps consuming a
+published build use [the release package](https://github.com/walt-id/waltid-wallet-sdk-ios)
+with an exact version. Remove the local package reference before switching to a release.
+
+## API documentation checks
+
+Build the combined Kotlin reference from the Identity root. Dokka links the mobile API to the shared types used in its signatures. Include both platforms to document the platform providers. Open `waltid-libraries/protocols/build/dokka/html/index.html` to inspect the same site the workflow packages. Use the individual module tasks when editing a single module's KDoc.
+
+```bash
+./gradlew :waltid-libraries:protocols:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
+python3 docs/mobile-sdk-api/prepare-kotlin.py waltid-libraries/protocols/build/dokka/html
+```
+
+The preparation step repairs Dokka links to platform variants and renders private serializer names as text. It fails on remaining broken local links. Run it on the generated site before previewing or publishing.
+
+The [Swift bridge sources](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/iosMain/kotlin/id/walt/wallet2/mobile/swiftinterop) are the implementation reference for maintainers. They are public in Kotlin so the matching Swift sources can call them through the generated Objective-C header. The KLIB baseline tracks these symbols and the simulator suite exercises them. The published Kotlin reference excludes this transport package. Direct `WalletCore` imports bypass the Swift adapter's failure mapping. Applications should use Kotlin `Wallet` or Swift `WalletSDK`.
 
 The native iOS Swift facade uses DocC. Generate and validate the Swift archive
 after assembling the local `WalletCore.xcframework`:
@@ -399,7 +628,20 @@ after assembling the local `WalletCore.xcframework`:
 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/generate-docc.sh
 ```
 
-The mobile SDK docs CI workflow runs both documentation paths.
+Open the Swift package's `build/docc/WalletSDK.doccarchive` in Xcode. These outputs describe the declarations in your checkout.
+
+Use `generate-docc.sh` for the Swift reference. A host SwiftPM build omits APIs compiled only for iOS. The script uses the same release build as the public interface check. It compares DocC pages with Swift API Digester and the symbol graph, then checks iOS availability, abstracts and rendered function parameters. The reference covers the public `WalletSDK` API and the optional Keychain recovery and Enterprise custody modules. The concrete NFC adapter is internal. DocC excludes the bridge SPI. Names in a generated interface snapshot can include SPI declarations that an ordinary Swift import cannot use.
+
+The [mobile SDK documentation workflow](../.github/workflows/mobile-sdk-docs.yml) assembles both hosted references. Its [container and deployment configuration](mobile-sdk-api/) serves Dokka at `sdk.docs.walt.id/wallet-mobile/` and DocC at `ios-sdk.docs.walt.id/documentation/walletsdk/`.
+
+
+The snippet checker compares marked examples with the Kotlin and Swift source used by the consumer tests. It checks the README examples locally. Pass the companion mobile-wallet guide directory to check the published receipt, presentation, proximity and storage examples against the same sources. The Docs workflow pins the Identity revision those guides describe.
+
+```bash
+python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wallet-doc-snippets.py
+python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wallet-doc-snippets.py \
+  --integration-guides "$DOCS_CHECKOUT/src/content/2.community-stack/8.mobile-wallet"
+```
 
 ## API contract checks
 
@@ -409,7 +651,7 @@ Android/KMP source API intentional before it reaches generated docs or Swift.
 
 The modules that configure Kotlin `abiValidation` own committed ABI baselines in
 `api/`. This includes mdoc proximity, crypto2 and its provider/interop modules,
-JOSE, wallet-mobile, persistence-mobile, recovery and enterprise custody. Gradle's
+JOSE, wallet-mobile, recovery and enterprise custody. Gradle's
 unqualified `checkKotlinAbi` task selects every configured module, so new ABI-enabled
 modules join the contract checks without adding another task to the workflow.
 
@@ -441,7 +683,13 @@ canonical committed baseline intact. CI generates API documentation and performs
 contract comparisons, but does not automatically accept or commit changed ABI
 references.
 
-If those ABI baselines change, reviewers also need evidence that the Swift
+The macOS SDK job also builds the release `WalletSDK` Swift package for iOS and compares its compiler-generated public declarations with the [Swift baseline](../waltid-libraries/protocols/waltid-wallet-sdk-ios/api/WalletSDK.ios.api). This catches Swift-only changes, including argument labels, enum cases and `async throws`. Ready PRs in this repository select the job by path. On a draft, `ci:sdk-docs` selects it. After assembling the release `WalletCore.xcframework`, run the same check from the Identity root. For an intentional interface change, rerun with `--update` and review the baseline diff. A matching interface still needs a behavior test when defaults, effects or recovery change.
+
+```bash
+waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-ios-public-api.sh
+```
+
+If the Kotlin wallet or persistence ABI baselines change, reviewers also need evidence that the Swift
 facade was considered. This can be a Swift source/test/docs update, or an entry
 in `waltid-libraries/protocols/waltid-wallet-sdk-ios/SwiftParityDecisions.md`
 explaining why the KMP capability is intentionally not mirrored in Swift.
@@ -455,6 +703,47 @@ scripts/check-mobile-swift-parity-decision.sh
 The script resolves the PR base when GitHub metadata is available. For detached
 or non-PR comparisons, pass an explicit base with `--base-ref origin/<base-branch>`.
 
+## Qualification and maintenance
+
+- [Signing identity recovery](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/docs/identity-recovery.md), [record format](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/docs/identity-recovery-format.md), [test procedure](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/docs/recovery-testing.md) and [qualification results](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/docs/recovery-qualification.md).
+- [Proximity interoperability and platform test ownership](proximity-test-automation.md).
+- [Payment consent and physical signing qualification](ts12-sca-payment-demo.md).
+
+## Measuring release size
+
+Build the same release host without the SDK, with the SDK linked but unused, and with source
+code that calls issuance and presentation. Build each optional integration separately on top
+of the receive-and-present host. Keep other dependencies, signing, device and build settings
+fixed. Subtract the SDK-free host to measure what each build ships. Calling an API from host
+code can keep more code in the release binary. Using the feature after installation changes
+only runtime state, such as the wallet database. A host already using Kotlin or Compose can
+share dependencies with the SDK.
+
+On Android, enable R8 optimization and resource shrinking in the app's release build.
+The X.509 AAR supplies the Bouncy Castle keystore rules used by Android TLS.
+Kotlin serialization and SQLCipher supply their own consumer rules. The built-in wallet
+stores use SQLDelight queries and Kotlin serializers and need no app-specific keep rules.
+Build APKs from each release bundle for the same bundletool device spec and compare
+`bundletool get-size total --apks=<file> --device-spec=<spec>`. For installed size,
+compare the app's `StorageStats.appBytes` on the same device at first launch. Record
+wallet data and cache separately.
+
+Keep the alpha01 wallet intact. Use a fresh wallet ID for the next alpha.
+The current SDK rejects the alpha01 database format. Keep preview installations, keys
+and custom stores separate. Build the app and its extensions against the same SDK.
+The managed database records the release format in SQLite's `application_id` and uses
+SQLDelight's generated schema version for upgrades within that format.
+
+Only test in-place upgrades between supported versions. Receive a test credential with the previous supported minified release.
+Install the new release over it with the same application ID and signing key, reopen the
+wallet and present the stored credential. Clearing app data would skip the migration.
+
+On iOS, archive each Release host and export it with app thinning for the same device.
+Compare the compressed and uncompressed entries for that device in Xcode's App Thinning
+Size Report. Include the containing app and its extensions. Choose the
+[Swift package products](../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md#choosing-swift-package-products)
+for that layout. The developer XCFramework download also includes the simulator slice.
+
 ## Troubleshooting
 
 - **Android modules missing:** set `enableAndroidBuild=true` in `local.properties`, or pass `-PenableAndroidBuild=true`, then reload Gradle.
@@ -467,3 +756,7 @@ or non-PR comparisons, pass an explicit base with `--base-ref origin/<base-branc
 - **iOS device signs with a Personal Team:** select the Walt team `9BB78CFW7Y` and let automatic signing resolve it; do not alter the required entitlements to make signing succeed.
 - **Provisioning profile is missing Mobile Document Provider or the App Group:** verify the corresponding App ID and its capabilities in the walt.id Apple Developer account, then refresh automatic signing.
 - **Provider installs but cannot reach the wallet or its keys:** verify the built App Group and `keychain-access-groups` of both host and provider with `verify-ios-identity-document-provider.sh`; simulator success does not establish physical-device Keychain sharing.
+
+## Encrypted wallet migration
+
+The [migration fixture](../waltid-applications/mobile-e2e-fixtures/migration/README.md) provides the controlled issuer, verifier, Android wallet journey and Kotlin/Swift document exchange. The device journey checks SQLCipher persistence and issuer request order across restart.

@@ -1,6 +1,8 @@
 package id.walt.walletdemo.compose.android
 
+import android.content.Context
 import android.content.Intent
+import id.walt.walletdemo.compose.logic.matchesWalletAuthorization
 import android.net.Uri
 import org.junit.After
 import org.junit.Test
@@ -20,6 +22,7 @@ class DigitalCredentialCreateCallbackActivityTest {
 
     @After fun tearDown() {
         DigitalCredentialCreateAuthHandoff.clear(context, "callback-test")
+        context.getSharedPreferences("wallet-browser-issuance", Context.MODE_PRIVATE).edit().remove(demoWalletConfig().walletId).apply()
         while (OrphanAuthorizationCallback.take() != null) { /* drain owned callbacks */ }
     }
 
@@ -27,6 +30,25 @@ class DigitalCredentialCreateCallbackActivityTest {
         launch { activity ->
             assertNull(shadowOf(activity).nextStartedActivity)
             assertNull(OrphanAuthorizationCallback.take())
+        }
+    }
+
+    @Test fun reapprovedOfferReturnsOnlyTheFreshStateToTheWalletWithoutRequeuingTheProvider() {
+        val redirect = DigitalCredentialCreateAuthHandoff.REDIRECT_URI
+        val walletId = demoWalletConfig().walletId
+        val saved = """{"sessionId":"offer","authorizationId":"new","redirectUri":"$redirect","state":"expected"}"""
+        context.getSharedPreferences("wallet-browser-issuance", Context.MODE_PRIVATE).edit().putString(walletId, saved).apply()
+        DigitalCredentialCreateAuthHandoff.dropLiveContinuation()
+        assertFalse(matchesWalletAuthorization(context, "other", redirect, callback))
+        for (invalid in listOf("$redirect?code=old&state=retired", "$redirect?state=expected&state=other&code=abc",
+            "$redirect/path?state=expected&code=abc", "$redirect?state=expected&code=abc#fragment")) {
+            assertFalse(matchesWalletAuthorization(context, walletId, redirect, Uri.parse(invalid)))
+        }
+        launch { activity ->
+            val returned = assertNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(MainActivity::class.java.name, returned.component?.className)
+            assertEquals(callback, returned.data)
+            assertNull(OrphanAuthorizationCallback.take(walletId))
         }
     }
 
@@ -55,7 +77,7 @@ class DigitalCredentialCreateCallbackActivityTest {
     }
 
     private fun register(continuation: (String) -> Unit) = DigitalCredentialCreateAuthHandoff.register(
-        context, "callback-test", "expected", DigitalCredentialCreateAuthHandoff.REDIRECT_URI, continuation,
+        context, "callback-test", "expected", DigitalCredentialCreateAuthHandoff.REDIRECT_URI, onCallback = continuation,
     )
 
     private fun launch(assertions: (DigitalCredentialCreateCallbackActivity) -> Unit) {

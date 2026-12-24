@@ -10,6 +10,18 @@ kotlin {
         allWarningsAsErrors.set(true)
     }
 
+    js {
+        browser {
+            testTask {
+                enabled = true
+                useKarma { useChromeHeadless() }
+            }
+        }
+        nodejs {
+            testTask { filter.excludeTestsMatching("*.BrowserRedirectPolicyTest*") }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             // Coroutines

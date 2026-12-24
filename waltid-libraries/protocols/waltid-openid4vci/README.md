@@ -160,6 +160,31 @@ The provider is configured via `OAuth2ProviderConfig`:
 - **Repositories** - Store authorization codes and pre-authorized codes
 - **Token Issuer** - Issue and sign access tokens
 
+### Migrating client authentication from v1.3.1
+
+Recompile Kotlin consumers of `ClientAuthenticationConfig.toClientAuthenticationServiceConfig`.
+Its JVM signature has changed. With client attestation disabled, call
+`config.toClientAuthenticationServiceConfig(proofReplayRepository = null)`. With attestation
+enabled, pass the issuer's shared `ProofReplayRepository`. Configuration fails if it is missing.
+
+### DPoP replay protection
+
+For a single-process issuer, set `dpopProofVerifier = DefaultDPoPProofVerifier()`
+in `OAuth2ProviderConfig`. Reuse the provider across requests so the verifier's
+in-memory repository remembers previous proofs. Client attestation is configured
+independently.
+
+When multiple replicas serve the same issuer, give each verifier a
+`ProofReplayRepository` from `id.walt.openid4vci.repository.replay` backed by shared storage.
+Its `recordIfUnused` operation atomically records the key in the supplied namespace
+until `retainUntil` and returns `false` if a live entry already exists.
+
+```kotlin
+val provider = buildOAuth2Provider(
+    config.copy(dpopProofVerifier = DefaultDPoPProofVerifier(proofReplayRepository)),
+)
+```
+
 ### Pushed Authorization Requests
 
 - `pushedAuthorizationConfig = null`: PAR disabled; direct authorization allowed.
@@ -172,10 +197,26 @@ a Boolean: change `true` to `{ true }`, or `false` to `{ false }`. Service confi
 files still use Booleans. The default reference lifetime is 90 seconds and the prefix is
 `urn:ietf:params:oauth:request_uri:`. Applications configure HTTP routes and discovery metadata.
 
-`createPushedAuthorizationRequest()` authenticates and validates the parameters.
-`createPushedAuthorizationResponse()` stores the typed request and returns a `request_uri`.
-`createAuthorizationRequest()` enforces PAR policy, checks client binding, consumes the
-reference, and revalidates the stored parameters. Extra browser authorization parameters
+`createPushedAuthorizationRequest(parameters, headers, parEndpointUri)` authenticates and validates
+the request. Custom `OAuth2Provider` implementations must update their override to accept
+`parEndpointUri: String?`. Callers can omit the headers and URI for proof-free requests.
+When verifying a DPoP proof, use the trusted public PAR endpoint URI as the expected target.
+`createPushedAuthorizationResponse(validatedRequest)` stores the request and returns a `request_uri`.
+For custom Kotlin integrations, remove the separate `clientAuthentication` parameter from
+overrides and call sites for `OAuth2Provider.createPushedAuthorizationResponse` and
+`PushedAuthorizationEndpointHandler.handlePushedAuthorizationEndpointRequest`, then rebuild.
+PAR still authenticates the client. The validated request carries the result in
+`authorizationRequest.authenticatedClient`, which is null when the client was unauthenticated.
+
+If you need to inspect fields on a custom request model, use
+`authorizationRequest.originalRequest()`. When forwarding, pass the received
+`authorizationRequest` so its validated DPoP binding stays attached.
+
+- A custom provider that wraps another provider calls
+  `underlyingProvider.createPushedAuthorizationResponse(authorizationRequest)`.
+- A custom handler that wraps another handler calls
+  `underlyingHandler.handlePushedAuthorizationEndpointRequest(authorizationRequest)`.
+`createAuthorizationRequest()` enforces PAR policy, checks client binding and URI expiry, and revalidates the stored parameters. Extra browser authorization parameters
 are ignored.
 
 On redemption, `AuthorizationRequestValidator` receives stored parameters with endpoint-only
@@ -183,8 +224,15 @@ client credentials removed. It must reject requests disallowed by current policy
 rejects redemption; success returns the original stored request, preserving its identity
 and authentication information. Direct requests also run the validator.
 
-Save the accepted request through login using `toDefaultAuthorizationRequest()`, then pass
-it to `createAuthorizationResponse()`. Callbacks must not redeem the PAR reference again.
+A wallet can reopen a pending request until the advertised URI expires. `PARRepository.get`
+reads it on each visit. For external login, save the accepted request and the login deadline
+in the issuer session. Configure the PAR store to keep records until URI expiry plus the
+maximum login duration. The in-memory store accepts this duration as `loginLifetime`.
+
+After checking the login deadline, pass the saved request to `createAuthorizationResponse()`
+on approval. On explicit denial, call `consumePushedAuthorization(request, parRepository)`
+with the same store. Return its error if the claim failed, or `access_denied` if it succeeded.
+Both decisions atomically consume the record. A storage failure after consumption requires a fresh PAR.
 
 **Storage upgrade:** repositories now store `PARRecord.authorizationRequest` instead of
 `requestParameters`. `DefaultPARRecord` and `DefaultAuthorizationRequest` are serializable.
@@ -243,7 +291,32 @@ This library implements **OpenID for Verifiable Credential Issuance 1.0** (final
 
 ### Basic Usage
 
-Build an OAuth2 provider with default handlers:
+Build an OAuth2 provider with default handlers. Use `provider.requirePreAuthorizedCodeIssuer()`
+for offer creation. An optional `preAuthorizedCodeIssuerFactory` receives the provider's
+repository and settings resolver so custom issuance can use the same configuration as redemption.
+Set `PreAuthorizedCodeIssueRequest.lifetimeSeconds` to select a code lifetime within the
+issuer's configured bounds. At token exchange, applications may provide an immediate session's
+`TokenCredentialAuthorization.accessTokenDeadline` or the separate deferred `issuanceDeadline`.
+The code deadline controls redemption. Providers that create pre-authorized offers implement
+`PreAuthorizedCodeProvider`. When resolving credential authorization for a pre-authorized request,
+pass the offer from the same session snapshot as the requested credentials.
+
+Pass the unchanged record instance returned by `get` or `getForRedemption` as the
+`expected` argument to `compareAndSetRedemptionState`. The in-memory repository
+checks object identity. Persistent repositories compare stored values or a storage version.
+Read a fresh record before retrying a failed update.
+
+Custom repositories must implement `compareAndSetRedemptionState` using a storage-side
+conditional update. Match the same grant (including the original expiry, or a stronger
+storage version) and the previous redemption state. Apply the state change only while
+the grant is active and unexpired. Keep the record through its original expiry. The default
+`consume` uses the same operation for trusted, already authenticated callers.
+Read application-specific fields from `snapshot.originalRecord` and the current
+attempt count and status from `snapshot.redemptionState`. Pass the snapshot itself to
+`compareAndSetRedemptionState`. Custom adapters that wrap records must expose the original payload.
+Implement `getForRedemption` to return unexpired active and locked grants and to exclude
+redeemed grants. Returning a persisted lock lets the hosting service reconcile an interrupted
+session closure using `PreAuthorizedCodeFailure.Locked` in the token failure’s `grantFailure`.
 
 ```kotlin
 import id.walt.openid4vci.core.*
@@ -259,7 +332,6 @@ val config = OAuth2ProviderConfig(
     tokenEndpointHandlers = TokenEndpointHandlers(),
     authorizationCodeRepository = InMemoryAuthorizationCodeRepository(),
     preAuthorizedCodeRepository = InMemoryPreAuthorizedCodeRepository(),
-    preAuthorizedCodeIssuer = PreAuthorizedCodeIssuer(),
     accessTokenIssuer = JwtAccessTokenIssuer(signingKey, issuer)
 )
 
@@ -295,9 +367,14 @@ when (val result = tokenRequestResult) {
 
 ### Custom Repositories
 
-Persist the entire authorization-code record, including `issuedAt`, `expiresAt`, and the
-PKCE binding. Implement `AuthorizationCodeRepository.consume(code)` as an atomic removal that
-returns the record once. The token handler checks expiry even if the store still has the record.
+Implement `save` and `get` on `AuthorizationCodeRepository`. A new grant is stored under its
+hashed ID. With an expected snapshot, `save` atomically replaces that revision and updates its
+expiry to `retainUntil`. Keep the complete pending code record, including PKCE and issuance and
+expiry times. The shared `consume` operation spends the code once and retains the grant under
+its hashed ID for replay detection. Its `codeActive` flag is true only in the stored `PENDING`
+state and stays false after consumption, including while issued tokens are usable.
+On a matching repeat, the token handler revokes the grant. Refresh and protected requests check
+the stored grant state.
 
 Authorization codes default to 300 seconds. To configure a custom lifetime per issuer,
 supply the lifetime in seconds when building the provider.

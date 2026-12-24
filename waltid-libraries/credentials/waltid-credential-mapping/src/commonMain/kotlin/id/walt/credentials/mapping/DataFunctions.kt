@@ -11,8 +11,8 @@ import kotlin.time.Instant
 /** Built-in expression functions shared by credential formats. */
 fun mappingDataFunctions(clock: Clock): Map<String, suspend (FunctionCall) -> JsonElement> =
     mapOf(
-        "timestamp-ebsi" to { JsonPrimitive(clock.now().toIso8681WithoutSubSecondPrecision()) },
-        "timestamp-ebsi-in" to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).toIso8681WithoutSubSecondPrecision()) },
+        "timestamp-ebsi" to { JsonPrimitive(clock.now().toWholeSecondString()) },
+        "timestamp-ebsi-in" to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).toWholeSecondString()) },
 
         "timestamp" to { JsonPrimitive(clock.now().toString()) },
 
@@ -35,5 +35,5 @@ fun mappingDataFunctions(clock: Clock): Map<String, suspend (FunctionCall) -> Js
         }
     )
 
-private fun Instant.toIso8681WithoutSubSecondPrecision(): String =
-    toString().substringBefore(".") + "Z"
+private fun Instant.toWholeSecondString(): String =
+    Instant.fromEpochSeconds(epochSeconds).toString()

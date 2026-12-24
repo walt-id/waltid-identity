@@ -17,6 +17,7 @@ dependencies {
     testImplementation(identityLibs.mockk)
 
     testImplementation(identityLibs.kotlinx.coroutines.test)
+    testRuntimeOnly(identityLibs.ktor.client.cio)
 
     // walt.id
     api(project(":waltid-libraries:crypto:waltid-crypto"))

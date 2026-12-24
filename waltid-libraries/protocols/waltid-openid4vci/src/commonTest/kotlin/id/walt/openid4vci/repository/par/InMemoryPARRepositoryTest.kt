@@ -9,6 +9,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -59,6 +60,23 @@ class InMemoryPARRepositoryTest {
 
         assertNull(repo.consume("expired-123", now))
         assertNull(repo.consume("expired-123", now))
+    }
+
+    @Test
+    fun `accepted login outlives URI validity and completes once`() = runTest {
+        val window = 3.minutes
+        val repo = InMemoryPARRepository(window)
+        val now = Clock.System.now()
+        val record = createTestRecord("login", now + 90.seconds)
+        repo.save(record)
+        assertEquals(record, repo.get(record.requestId, now))
+        assertEquals(record, repo.get(record.requestId, now))
+        assertNull(repo.get(record.requestId, record.expiresAt))
+        assertEquals(record, repo.consume(record.requestId, now + 120.seconds))
+        assertNull(repo.consume(record.requestId, now + 121.seconds))
+        val abandoned = record.copy(requestId = "abandoned")
+        repo.save(abandoned)
+        assertNull(repo.consume(abandoned.requestId, abandoned.expiresAt + window))
     }
 
     @Test

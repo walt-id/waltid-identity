@@ -1,12 +1,19 @@
 package id.walt.wallet2.mobile
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.walt.credentials.CredentialParser
+import id.walt.credentials.examples.SdJwtExamples
 import id.walt.credentials.status.CredentialStatusFreshness
 import id.walt.credentials.status.StatusMeaning
 import id.walt.credentials.status.StatusTestIssuer
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
+import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceResult
+import id.walt.wallet2.mobile.credentials.StatusMaintenanceEnrollmentStore
+import id.walt.wallet2.mobile.credentials.managedCredentialStatusTrustPolicy
+import id.walt.wallet2.mobile.credentials.runCredentialStatusMaintenance
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.stores.SqlDelightCredentialStore
 import id.walt.wallet2.persistence.stores.SqlDelightStatusMaintenanceStore
@@ -17,8 +24,11 @@ import id.walt.wallet2.status.CredentialStatusNoticeState
 import id.walt.wallet2.status.CredentialStatusNoticeStore
 import id.walt.wallet2.status.CredentialStatusRefreshMode
 import id.walt.wallet2.status.CredentialStatusRefreshOutcome
+import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.status.CredentialStatusSnapshotStore
 import id.walt.wallet2.status.CredentialStatusStoredRecord
+import id.walt.wallet2.status.StoredCredentialStatusInventory
+import id.walt.wallet2.status.StoredCredentialStatusRow
 import id.walt.wallet2.status.WalletCredentialStatusService
 import id.walt.wallet2.status.WalletCredentialReference
 import id.walt.wallet2.status.reviewGuard
@@ -38,8 +48,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -62,6 +76,19 @@ class StatusMaintenanceIntegrationTest {
         assertNull(store.readCredentialStatus("a"))
         assertNotNull(store.readCredentialStatus("b"))
         assertNull(assertIs<CredentialStatusInput.Signed>(store.readStatusInput("a")).notice)
+    }
+
+    @Test
+    fun anAttemptLimitAllowsScanningPastFreshEntries() = withWallet {
+        add("a")
+        add("b")
+        assertEquals(2, assertIs<CredentialStatusMaintenanceResult.Finished>(wake()).checked)
+        // Finish a rotation at the third record, then wrap to the already fresh first two.
+        add("c")
+        assertEquals(1, assertIs<CredentialStatusMaintenanceResult.Finished>(wake()).checked)
+        store.removeCredential("c")
+        add("c")
+        assertEquals(CredentialStatusMaintenanceResult.Finished(1, 2, 0), wake(1))
     }
 
     @Test
@@ -109,6 +136,138 @@ class StatusMaintenanceIntegrationTest {
     }
 
     @Test
+    fun approvalReusesStatusOnlyForTheCurrentStoredCredentialAndEvidence() = withWallet {
+        val issuer = StatusTestIssuer.create("https://status.example/approved")
+        val signed = issuer.sign(buildJsonObject {
+            put("iss", issuer.did)
+            put("exp", 4_000_000_000)
+            put("vct", "urn:example:test")
+            putJsonObject("status") {
+                putJsonObject("status_list") {
+                    put("idx", 0)
+                    put("uri", issuer.uri)
+                }
+            }
+        }, "dc+sd-jwt") + "~"
+        store.addCredential(StoredCredential("a", CredentialParser.detectAndParse(signed).second))
+        setList(issuer, value = 0u)
+        assertEquals(1, assertIs<CredentialStatusMaintenanceResult.Finished>(wake()).checked)
+        val inventory = CountingStatusInventory(store)
+
+        fun writeFromAnotherConnection(raw: String) {
+            open().use { other ->
+                other.execute(null, "UPDATE credentials SET serialized_credential = ? WHERE id = 'a'", 1) {
+                    bindString(0, raw)
+                }
+            }
+        }
+
+        val policy = managedCredentialStatusTrustPolicy()
+        service(policy, inventory).use { foreground ->
+            val displayed = foreground.snapshot().credentials.single().presentation
+            assertEquals(CredentialStatusFreshness.FRESH, displayed.freshness)
+            val guard = foreground.reviewGuard(setOf("a"), mapOf("a" to displayed.advisoryRevision))
+            guard.check()
+            assertEquals(1, inventory.parses)
+
+            writeFromAnotherConnection(signed + "\n")
+            guard.check()
+            assertEquals(2, inventory.parses, "A different stored representation must go through the parser")
+            assertEquals(2, inventory.pointReads, "A cache miss must decode the row it already read")
+            guard.check()
+            assertEquals(2, inventory.parses, "The exact stored representation can be reused after a successful parse")
+
+            writeFromAnotherConnection(signed)
+            setList(issuer, value = 1u)
+            open().use { other ->
+                val credentials = SqlDelightCredentialStore(WalletPersistenceDatabase(other).walletPersistenceQueries)
+                service(policy, credentials).use { writer ->
+                    assertEquals(CredentialStatusRefreshOutcome.COMPLETED,
+                        writer.refresh(mode = CredentialStatusRefreshMode.FORCE).single().outcome)
+                }
+                assertFailsWith<CredentialStatusReviewChangedException> { guard.check() }
+                assertEquals(3, inventory.parses, "Approval must see the evidence written on another connection")
+                assertTrue(foreground.selectedStatuses(setOf("")).isEmpty())
+
+                val notice = foreground.snapshot().pendingNotices.single()
+                assertEquals(3, inventory.parses, "A warm snapshot can use the same evidence as approval")
+                assertTrue(credentials.acknowledgeStatusNotice("a", notice.version))
+            }
+            assertTrue(foreground.snapshot().pendingNotices.isEmpty())
+            assertEquals(3, inventory.parses, "Reading the new acknowledgement must not require parsing")
+        }
+    }
+
+    @Test
+    fun clearingEvidenceOnASecondConnectionInvalidatesTheForegroundReview() = withWallet {
+        val issuer = add("a", value = 0u)
+        val policy = managedCredentialStatusTrustPolicy()
+        service(policy).use { foreground ->
+            foreground.refresh()
+            val clear = foreground.snapshot().credentials.single().presentation
+            assertEquals(CredentialStatusFreshness.FRESH, clear.freshness)
+            val guard = foreground.reviewGuard(setOf("a"), mapOf("a" to clear.advisoryRevision))
+            guard.check()
+            setList(issuer, value = 1u, cache = "no-store")
+            open().use { other ->
+                val credentials = SqlDelightCredentialStore(WalletPersistenceDatabase(other).walletPersistenceQueries)
+                service(policy, credentials).use { writer ->
+                    writer.refresh(mode = CredentialStatusRefreshMode.FORCE)
+                }
+                assertNull(assertNotNull(credentials.readCredentialStatusRecord("a")).snapshot)
+            }
+            assertFailsWith<CredentialStatusReviewChangedException> { guard.check() }
+            assertEquals(CredentialStatusFreshness.UNKNOWN, foreground.snapshot().credentials.single().presentation.freshness)
+            assertEquals(2, requests.size)
+            foreground.refresh()
+            assertEquals(3, requests.size)
+            assertEquals(StatusMeaning.INVALID, foreground.snapshot().pendingNotices.single().kind)
+            assertNull(store.readCredentialStatus("a"))
+        }
+    }
+
+    @Test
+    fun selectedStatusHonorsTheStoresOwnView() = withWallet {
+        add("a")
+        var visible = true
+        val view = object : WalletCredentialStore by store, CredentialStatusInventory by store {
+            override suspend fun readStatusInput(id: String): CredentialStatusInput? =
+                if (visible) store.readStatusInput(id) else null
+
+            override suspend fun statusPage(afterId: String?, limit: Int): List<CredentialStatusInput> =
+                if (visible) store.statusPage(afterId, limit) else emptyList()
+        }
+        service(credentials = view).use { foreground ->
+            assertEquals(1, foreground.snapshot().credentials.size)
+            visible = false
+            assertTrue(foreground.selectedStatuses(setOf("a")).isEmpty())
+            assertTrue(foreground.snapshot().credentials.isEmpty())
+        }
+    }
+
+    @Test
+    fun unchangedApprovalReusesStatusAfterDisclosuresAreReplaced() = withWallet {
+        val signed = SdJwtExamples.sdJwtVcSignedExample2
+        val original = CredentialParser.detectAndParse(signed).second
+        val reduced = CredentialParser.detectAndParse(signed.split('~').take(2).joinToString("~", postfix = "~")).second
+        assertEquals(original.signed, reduced.signed)
+        store.addCredential(StoredCredential("a", original))
+        val inventory = CountingStatusInventory(store)
+        service(credentials = inventory).use { foreground ->
+            val advisory = foreground.snapshot().credentials.single().presentation.advisoryRevision
+            val guard = foreground.reviewGuard(setOf("a"), mapOf("a" to advisory))
+            guard.check()
+            assertEquals(1, inventory.parses)
+
+            store.addCredential(StoredCredential("a", reduced))
+            guard.check()
+            assertEquals(2, inventory.parses)
+            repeat(3) { guard.check() }
+            assertEquals(2, inventory.parses)
+        }
+    }
+
+    @Test
     fun aMatchingForegroundPolicyReusesFreshWorkerEvidenceAndAnotherPolicyRechecks() = withWallet {
         val issuer = add("a")
         wake()
@@ -126,11 +285,18 @@ class StatusMaintenanceIntegrationTest {
             assertEquals(0, pointReads, "A fresh due check should reuse the evidence from the inventory page")
             assertEquals(listOf(issuer.uri), requests)
         }
-        service("different-issuer-trust").use { changed ->
-            assertEquals(CredentialStatusFreshness.STALE, changed.snapshot().credentials.single().presentation.freshness)
-            assertEquals(CredentialStatusRefreshOutcome.COMPLETED, changed.refresh().single().outcome)
-            assertEquals(listOf(issuer.uri, issuer.uri), requests)
+        // The resolver set is identical, but v1 accepted a wider set of status-list signers.
+        val previousPolicy = "waltid.mobile.status.v1:" + policy.substringAfter(':')
+        service(previousPolicy).use { previous ->
+            assertEquals(CredentialStatusFreshness.STALE, previous.snapshot().credentials.single().presentation.freshness)
+            assertEquals(CredentialStatusRefreshOutcome.COMPLETED, previous.refresh().single().outcome)
         }
+        service(policy).use { reopened ->
+            assertEquals(CredentialStatusFreshness.STALE, reopened.snapshot().credentials.single().presentation.freshness)
+            assertEquals(CredentialStatusRefreshOutcome.COMPLETED, reopened.refresh().single().outcome)
+        }
+        wake()
+        assertEquals(List(3) { issuer.uri }, requests)
     }
 
     @Test
@@ -474,6 +640,35 @@ class StatusMaintenanceIntegrationTest {
     }
 
     @Test
+    fun cancellingTheWorkerAfterACommitLeavesItsVersionedNoticeForUnlock() = withWallet {
+        add("a", value = 2u)
+        val second = add("b")
+        val requested = CompletableDeferred<Unit>()
+        beforeResponse = { uri ->
+            if (uri == second.uri) {
+                requested.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        coroutineScope {
+            val worker = async { wake() }
+            withTimeout(5.seconds) { requested.await() }
+            worker.cancel()
+            worker.join()
+            assertTrue(worker.isCancelled)
+        }
+        service(managedCredentialStatusTrustPolicy()).use { foreground ->
+            val notice = foreground.snapshot().pendingNotices.single()
+            assertEquals("a", notice.reference.credentialId)
+            foreground.acknowledgeNotice(notice.reference, "stale")
+            assertEquals(notice, foreground.snapshot().pendingNotices.single())
+            foreground.acknowledgeNotice(notice.reference, notice.version)
+            assertTrue(foreground.snapshot().pendingNotices.isEmpty())
+        }
+        assertNull(store.readCredentialStatus("b"))
+    }
+
+    @Test
     fun retiringTheGrantDuringAPartialPassSuppressesItsAlertSignal() = withWallet {
         add("a", value = 2u)
         val second = add("b")
@@ -499,6 +694,29 @@ class StatusMaintenanceIntegrationTest {
             assertEquals("a", it.snapshot().pendingNotices.single().reference.credentialId)
         }
         assertNull(store.readCredentialStatus("b"))
+    }
+
+    private class CountingStatusInventory(private val store: SqlDelightCredentialStore) :
+        WalletCredentialStore by store, StoredCredentialStatusInventory by store {
+        var parses = 0
+            private set
+        var pointReads = 0
+            private set
+
+        override suspend fun readStatusRow(id: String): StoredCredentialStatusRow? {
+            pointReads++
+            return store.readStatusRow(id)?.countingParses()
+        }
+
+        override suspend fun statusRows(afterId: String?, limit: Int): List<StoredCredentialStatusRow> =
+            store.statusRows(afterId, limit).map { it.countingParses() }
+
+        private fun StoredCredentialStatusRow.countingParses() = object : StoredCredentialStatusRow by this {
+            override suspend fun readCredential(): StoredCredential? {
+                parses++
+                return this@countingParses.readCredential()
+            }
+        }
     }
 
     private class Fixture(val driver: JdbcSqliteDriver, val open: () -> JdbcSqliteDriver) {

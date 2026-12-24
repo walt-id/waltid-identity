@@ -37,12 +37,13 @@ export function useIssuerSession(issuerBase: string) {
   const result = ref<IssuerSessionResult | null>(null);
   const loading = ref(false);
   const error = ref<string | null>(null);
-  const browserHandoffNotice = ref<string | null>(null);
 
   const sse = useSSE();
+  const handoff = useIssuanceHandoff(sse);
   const { walletId } = useSelectedWallet();
 
   let requestNumber = 0;
+  onScopeDispose(() => { requestNumber++; });
   watch(walletId, clear, { flush: "sync" });
 
   function createOffer(payload: unknown, suggestedCopies?: number) {
@@ -64,7 +65,7 @@ export function useIssuerSession(issuerBase: string) {
     loading.value = true;
     error.value = null;
     result.value = null;
-    browserHandoffNotice.value = null;
+    handoff.reset();
     sse.reset();
 
     try {
@@ -87,7 +88,8 @@ export function useIssuerSession(issuerBase: string) {
           ? { token: data.approvalToken, walletId: requestWallet, status: "pending" }
           : undefined,
       };
-      sse.open(data.eventsUrl || `${issuerBase}/issuer2/sessions/${receipt.sessionId}/events`);
+      const eventsUrl = data.eventsUrl || `${issuerBase}/issuer2/sessions/${encodeURIComponent(receipt.sessionId)}/events`;
+      sse.open(eventsUrl);
       if (flowType === "qr") return;
 
       const offer = parseCredentialOfferFromUrl(receipt.credentialOffer);
@@ -110,26 +112,13 @@ export function useIssuerSession(issuerBase: string) {
         authorizationServerMetadata,
       );
 
-      // Issuer SSE is the authoritative issuance result. Surface browser
-      // create() cancellation/failure as non-fatal feedback.
       void invokeDigitalCredentialsCreate(enrichedOffer, mediationRequired).then(
         () => {
-          if (request !== requestNumber) return;
-          sse.addEvent({
-            event: "DC_API_BROWSER_HANDOFF",
-            status: "COMPLETED",
-          });
+          if (request === requestNumber) handoff.completed();
         },
         (e) => {
           if (request !== requestNumber) return;
-          const message = e instanceof Error ? e.message : String(e);
-          browserHandoffNotice.value = message;
-          sse.addEvent({
-            event: "DC_API_BROWSER_HANDOFF",
-            status: "FAILED",
-            message,
-            note: "Issuer SSE remains the authoritative issuance result.",
-          });
+          handoff.rejected(receipt.sessionId, eventsUrl, e instanceof Error ? e.message : String(e));
         },
       );
     } catch (e) {
@@ -182,7 +171,7 @@ export function useIssuerSession(issuerBase: string) {
     result.value = null;
     error.value = null;
     loading.value = false;
-    browserHandoffNotice.value = null;
+    handoff.reset();
     sse.reset();
   }
 
@@ -190,7 +179,7 @@ export function useIssuerSession(issuerBase: string) {
     result,
     loading,
     error,
-    browserHandoffNotice,
+    handoff,
     createOffer,
     createDcApiOffer,
     approve,

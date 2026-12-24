@@ -64,6 +64,25 @@ object Issuer2RequestExamples {
         valueMode = CredentialOfferValueMode.BY_REFERENCE,
     )
 
+    val DEFERRED_COMPLETION = buildJsonObject {
+        putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", "Finance") } }
+    }
+    val MULTI_DEFERRED_COMPLETION = buildJsonObject {
+        putJsonArray("credentials") {
+            add(buildJsonObject {
+                put("profileId", IDENTITY_SD_JWT_PROFILE_ID)
+                put("runtimeOverrides", DEFERRED_COMPLETION.getValue("runtimeOverrides"))
+            })
+            add(buildJsonObject {
+                put("profileId", "hotelReservation")
+                putJsonObject("runtimeOverrides") {
+                    putJsonObject("credentialData") {
+                        putJsonObject("credentialSubject") { put("department", "Finance") }
+                    }
+                }
+            })
+        }
+    }
     val PROFILE_DEFERRED_OFFER = PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(deferred = true)
 
     val PROFILE_PRE_AUTHORIZED_OFFER_BY_VALUE = PROFILE_PRE_AUTHORIZED_OFFER.copy(
@@ -172,7 +191,8 @@ object Issuer2RequestExamples {
         expiresInSeconds = 120L,
     )
 
-    val PROFILE_PRE_AUTHORIZED_OFFER_WITHOUT_EXPIRY = PROFILE_PRE_AUTHORIZED_OFFER.copy(
+    val PROFILE_AUTHORIZED_OFFER_WITHOUT_EXPIRY = PROFILE_PRE_AUTHORIZED_OFFER.copy(
+        authMethod = AuthenticationMethod.AUTHORIZED,
         valueMode = CredentialOfferValueMode.BY_REFERENCE,
         expiresInSeconds = -1L,
     )
@@ -618,7 +638,7 @@ object Issuer2RequestExamples {
         "[pre-authorized][single][by-reference][provided tx_code]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_PROVIDED_TX_CODE,
         "[pre-authorized][single][by-reference][generated tx_code]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_GENERATED_TX_CODE,
         "[pre-authorized][single][by-reference][expires in 2 minutes]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_2_MIN_EXPIRY,
-        "[pre-authorized][single][by-reference][no expiry]" to PROFILE_PRE_AUTHORIZED_OFFER_WITHOUT_EXPIRY,
+        "[authorized][single][by-reference][no expiry]" to PROFILE_AUTHORIZED_OFFER_WITHOUT_EXPIRY,
         "[pre-authorized][single][by-reference][credentialData override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_CREDENTIAL_DATA_OVERRIDE,
         "[pre-authorized][single][by-reference][webhook runtime override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_WEBHOOK_RUNTIME_OVERRIDE,
         "[pre-authorized][single][by-reference][issuerKey override]" to PROFILE_PRE_AUTHORIZED_OFFER_WITH_ISSUER_KEY_OVERRIDE,

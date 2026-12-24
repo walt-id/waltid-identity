@@ -39,7 +39,9 @@ final class ComposeNfcHostPlatformAdapter:
             },
             deactivate: { reason in
                 await routerBridge.deactivate(reason)
-            }
+            },
+            tryResetAfterFieldLoss: { await routerBridge.tryResetAfterFieldLoss() },
+            canCompleteHandoverOnFieldLoss: { await routerBridge.canCompleteHandoverOnFieldLoss() }
         ) {
         case let .ready(session):
             return sharedUI.WalletDemoIosKt.composeNfcHostReady(
@@ -71,11 +73,21 @@ private actor ComposeNfcHostRouter {
         self.router = router
     }
 
-    func process(_ command: Data) async throws -> Data {
-        let response = try await router.process(
+    func process(_ command: Data) async throws -> IOSNfcHostReply {
+        let reply = try await router.processForDelivery(
             encodedCommand: command.composeKotlinByteArray()
         )
-        return response.toByteArray(startIndex: 0, endIndex: response.size).composeData()
+        let response = reply.bytes
+        let bytes = response.toByteArray(startIndex: 0, endIndex: response.size).composeData()
+        return IOSNfcHostReply(bytes) { reply.delivered() }
+    }
+
+    func tryResetAfterFieldLoss() -> Bool {
+        router.tryResetAfterFieldLoss()
+    }
+
+    func canCompleteHandoverOnFieldLoss() async -> Bool {
+        (try? await router.canCompleteHandoverOnFieldLoss().boolValue) ?? false
     }
 
     func deactivate(_ reason: IOSNfcHostBridgeCloseReason) async {

@@ -50,6 +50,9 @@ object Wallet2OpenApiDocs {
                     }
                 }
             }
+            HttpStatusCode.BadRequest to {
+                description = "Invalid wallet request or store selection. Omit the body or send {} to use default stores."
+            }
         }
     }
 

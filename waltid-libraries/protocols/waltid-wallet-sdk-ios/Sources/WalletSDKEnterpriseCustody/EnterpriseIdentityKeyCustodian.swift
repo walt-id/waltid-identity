@@ -5,38 +5,48 @@ import WalletSDK
 /// Optional Enterprise KMS import integration. It gives the KMS an additional private-key copy;
 /// it does not preserve a recovery record, configure remote signing, or synchronize credentials.
 public actor EnterpriseIdentityKeyCustodian: IdentityKeyCustodian {
-    /// Stable integration identifier.
+    /// Stable custody ID. Use a different ID for each KMS resource and account.
     public nonisolated let id: String
     /// Destination label shown before explicit selection.
     public nonisolated let displayName: String
-    private let resourceURL: URL
-    private let configuration: URLSessionConfiguration
-    private let authorize: @Sendable (URLRequest) async throws -> URLRequest
-
     /// Configures an explicit HTTPS KMS destination. The authorizer receives a body-free request.
     /// - Parameters:
     ///   - kmsResourceURL: Resource URL such as `https://enterprise.example/v1/org.kms`.
-    ///   - id: Stable integration identifier.
+    ///   - id: Stable custody ID. Use a different ID for each KMS resource and account.
     ///   - displayName: Destination label shown before selection.
-    ///   - configuration: Host TLS and timeout settings; redirects are always refused.
+    ///   - configuration: Host TLS and timeout settings. The client refuses redirects.
     ///   - authorize: Adds authentication without changing the destination URL or method.
-    public init(kmsResourceURL: URL, id: String = "enterprise-kms", displayName: String = "Enterprise KMS",
+    /// - Throws: An input error if the ID or label is blank, or the URL lacks an HTTPS host and
+    ///   resource path. Omit credentials, query, fragment and the trailing slash.
+    public init(kmsResourceURL: URL, id: String, displayName: String = "Enterprise KMS",
                 configuration: URLSessionConfiguration = .ephemeral,
-                authorize: @escaping @Sendable (URLRequest) async throws -> URLRequest) {
-        precondition(kmsResourceURL.scheme == "https" && kmsResourceURL.user == nil && kmsResourceURL.password == nil)
-        precondition(kmsResourceURL.query == nil && kmsResourceURL.fragment == nil && !kmsResourceURL.path.isEmpty && !kmsResourceURL.path.hasSuffix("/"))
-        precondition(!id.isEmpty && !displayName.isEmpty)
+                authorize: @escaping @Sendable (URLRequest) async throws -> URLRequest) throws {
+        guard kmsResourceURL.scheme?.lowercased() == "https", kmsResourceURL.host?.isEmpty == false,
+              kmsResourceURL.user == nil, kmsResourceURL.password == nil,
+              kmsResourceURL.query == nil, kmsResourceURL.fragment == nil,
+              !kmsResourceURL.path.isEmpty, !kmsResourceURL.hasDirectoryPath else {
+            throw WalletError.invalidInput("Provide an HTTPS KMS resource URL with a host and resource path")
+        }
+        guard !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw WalletError.invalidInput("A custodian ID and display name are required")
+        }
         self.resourceURL = kmsResourceURL
         self.id = id
         self.displayName = displayName
         self.configuration = configuration
         self.authorize = authorize
     }
-
-    /// Imports idempotently under the identity's stable key ID. The SDK verifies the returned public key.
+    /// Sends a private key copy to the selected KMS. Obtain the holder’s approval first.
+    ///
+    /// The service may already have stored the key if the request is cancelled, the reply is lost
+    /// or verification fails. Check the key at that destination before retrying.
     /// - Parameters:
-    ///   - identity: Original identity and stable key ID.
-    ///   - privateJWK: Secret P-256 JWK; never logged or returned in the receipt.
+    ///   - identity: Original identity with a stable key ID of 1–256 ASCII letters, digits, hyphens or underscores.
+    ///   - privateJWK: The identity’s private P-256 JWK. Keep it out of logs.
+    /// - Returns: The KMS resource reference and public JWK after the returned coordinates match the supplied key.
+    /// - Throws: Authorization and cancellation errors propagate. Provider errors can indicate a
+    ///   conflict, required interaction, rejection or temporary unavailability.
     public func importKey(identity: SigningIdentity, privateJWK: Data) async throws -> IdentityCustodyReceipt {
         guard identity.keyID.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil,
               let resource = URL(string: "\(resourceURL.absoluteString).\(identity.keyID)") else {
@@ -99,6 +109,11 @@ public actor EnterpriseIdentityKeyCustodian: IdentityKeyCustodian {
             throw IdentityProviderError.temporarilyUnavailable
         }
     }
+    private let resourceURL: URL
+
+    private let configuration: URLSessionConfiguration
+
+    private let authorize: @Sendable (URLRequest) async throws -> URLRequest
     private static func coordinate(_ value: String) -> Data? {
         let base64 = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         guard let bytes = Data(base64Encoded: base64 + String(repeating: "=", count: (4 - base64.count % 4) % 4)),

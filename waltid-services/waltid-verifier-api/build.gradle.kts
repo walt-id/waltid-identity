@@ -14,7 +14,15 @@ kotlin {
     }
 }
 
+val exampleIaca = configurations.create("exampleIaca") { isCanBeConsumed = false }
+
+tasks.processResources {
+    from(exampleIaca) { into("verifier-examples") }
+}
+
 dependencies {
+    add(exampleIaca.name, project(path = ":waltid-services:waltid-issuer-api", configuration = "exampleIaca"))
+
     api(project(":waltid-services:waltid-service-commons"))
 
     /* -- KTOR -- */

@@ -1,5 +1,6 @@
 package id.walt.openid4vci.handlers.granttypes.authorizationcode
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandler
 import id.walt.openid4vci.core.AuthorizationCodeConfig
@@ -75,6 +76,11 @@ class AuthorizationCodeAuthorizationEndpoint(
             is PkceAuthorizationResult.Failure -> return AuthorizationResponseResult.Failure(result.error)
         }
 
+        val dpopBinding = authorizationRequest.dpopBinding
+            ?: return AuthorizationResponseResult.Failure(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Restart authorization to establish DPoP binding state"),
+            )
+
         val lifetime = codeConfig.lifetime()
         val issuedAt = codeConfig.clock.now()
         val expiresAt = issuedAt + lifetime
@@ -89,6 +95,7 @@ class AuthorizationCodeAuthorizationEndpoint(
                 expiresAt = expiresAt,
                 issuedAt = issuedAt,
                 pkceBinding = pkceBinding,
+                dpopBinding = dpopBinding,
             )
         }
 
@@ -114,7 +121,7 @@ class AuthorizationCodeAuthorizationEndpoint(
             val code = generateCode()
             try {
                 val record = buildRecord(code)
-                codeRepository.save(record)
+                codeRepository.save(AuthorizationGrant(record))
                 return code to record
             } catch (e: DuplicateCodeException) {
                 if (attempt == maxGenerateAttempts - 1) throw e

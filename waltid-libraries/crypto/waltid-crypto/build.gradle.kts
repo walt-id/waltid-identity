@@ -12,6 +12,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-json-canonicalization"))
             // Kotlinx.serialization
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.serialization.cbor)
@@ -25,6 +26,9 @@ kotlin {
 
             // Ktor client
             implementation(identityLibs.bundles.waltid.ktor.client)
+
+            // Guarded HTTP client for caller-supplied URLs (JWKS)
+            implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
 
             // Cache
             implementation(identityLibs.cache4k)

@@ -17,7 +17,8 @@ the current Swift facade remains correct.
   SQLDelight-generated credential records and queries. No Swift facade shape
   change is needed because `WalletSDK` does not expose those generated
   persistence types; holder-key binding remains automatic internal wallet
-  storage behavior.
+  storage behavior with the managed credential store. A Swift custom store
+  persists and returns the opaque `StoredCredential.holderKeyBindingJSON`.
 - 2026-09-30: Kotlin 2.4.20 adds ABI validation for the Android KMP library
   plugin (KT-85950). Added Android JVM baselines for the existing SDK modules;
   added iOS target coverage to the KMS, migration, and JOSE native baselines
@@ -35,3 +36,16 @@ the current Swift facade remains correct.
   which requests fresh authentication and bounds the signing lifetime. Ordinary
   ten-second signing and persisted key policy are unchanged. The isolated physical
   test host exercises the iOS provider through the production payment pipeline.
+- 2026-12-09: Swift `WalletConfiguration.Issuance.walletProvider` selects once
+  per wallet. Its throwing callbacks use a non-null bridge decision to distinguish
+  opt-out and failure. Swift reads the current session synchronously from
+  thread-safe storage. Kotlin also supports suspending that lookup. Both expose
+  the same explicit proof-key decisions through `keyAttestation`.
+
+- 2026-12-17: `PresentationConfiguration.transactionDataProfilesLoader` lets the Compose
+  hosts defer profile retrieval until presentation, keeping wallet startup local.
+  The Swift facade continues to accept its existing static transaction-data
+  profile list. Host applications control how that list is obtained; an async
+  discovery API for the Swift facade is deferred. This callback adds no new
+  credential or consent behavior to mirror, and requests for unknown profile
+  types continue to fail closed.

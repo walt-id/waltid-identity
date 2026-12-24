@@ -1,8 +1,10 @@
 package id.walt.crypto.keys.tse
 
 import id.walt.crypto.exceptions.*
+import id.walt.crypto.keys.EccUtils
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.KeyTypes
 import id.walt.crypto.keys.TseKeyMeta
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.keys.signatureDigestName
@@ -123,27 +125,26 @@ class TSEKey(
     @JsPromise
     @JsExport.Ignore
     override suspend fun init() {
-        if (_keyType == null) _keyType = retrieveKeyType()
-        _publicKey = retrievePublicKey() // a deserialized key may predate a Vault key rotation
+        val keyData = httpRequest().tseJsonDataBody()
+        if (_keyType == null) _keyType = keyTypeOf(keyData)
+        _publicKey = publicKeyOf(keyData) // a deserialized key may predate a Vault key rotation
     }
 
-    private suspend fun getBackingPublicKey(): ByteArray = _publicKey ?: retrievePublicKey().also { _publicKey = it }
+    private suspend fun getBackingPublicKey(): ByteArray =
+        _publicKey ?: publicKeyOf(httpRequest().tseJsonDataBody()).also { _publicKey = it }
 
     private fun throwTSEError(msg: String): Nothing =
         throw RuntimeException("Invalid TSE server ($server) response: $msg")
 
-    private suspend fun retrievePublicKey(): ByteArray {
-        logger.debug { "Retrieving public key: ${this.id}" }
-
-        val keyStr = vaultPublicKey(httpRequest(HttpMethod.Get, "keys/$id").tseJsonDataBody(), keyVersion)
+    private fun publicKeyOf(keyData: JsonObject): ByteArray {
+        val keyStr = vaultPublicKey(keyData, keyVersion)
             ?: throw KeyNotFoundException(id = id, message = "Vault key '$id' has no public key for version ${keyVersion ?: "latest"}")
 
         return decodeVaultPublicKey(keyStr)
     }
 
-    private suspend fun retrieveKeyType(): KeyType = tseKeyToKeyTypeMapping(
-        httpRequest()
-            .tseJsonDataBody().jsonObject["type"]?.jsonPrimitive?.content ?: throwTSEError("No type in data response")
+    private fun keyTypeOf(keyData: JsonObject): KeyType = tseKeyToKeyTypeMapping(
+        keyData["type"]?.jsonPrimitive?.content ?: throwTSEError("No type in data response")
     )
 
     override val hasPrivateKey: Boolean
@@ -212,10 +213,12 @@ class TSEKey(
 
         val signable = "$header.$payload"
 
-        val signatureBase64 = Base64.encode(signRaw(signable.encodeToByteArray()))
-        val signatureBase64Url = signatureBase64.base64toBase64Url()
+        var signature = signRaw(signable.encodeToByteArray())
+        if (keyType in KeyTypes.EC_KEYS) {
+            signature = EccUtils.convertDERtoIEEEP1363(signature)
+        }
 
-        return "$signable.$signatureBase64Url"
+        return "$signable.${Base64.encode(signature).base64toBase64Url()}"
     }
 
     @JvmBlocking
@@ -237,22 +240,13 @@ class TSEKey(
         val parts = signedJws.split(".")
         check(parts.size == 3) { "Invalid JWT part count: ${parts.size} instead of 3" }
 
-        val header = parts[0]
-        val headers: Map<String, JsonElement> = Json.decodeFromString(header.decodeFromBase64Url().decodeToString())
+        val headers: Map<String, JsonElement> = Json.decodeFromString(parts[0].decodeFromBase64Url().decodeToString())
         headers["alg"]?.let {
             val algValue = it.jsonPrimitive.content
             check(algValue == keyType.jwsAlg) { "Invalid key algorithm for JWS: JWS has $algValue, key is ${keyType.jwsAlg}!" }
         }
 
-        val payload = parts[1]
-        val signature = parts[2].decodeFromBase64Url()
-
-        val signable = "$header.$payload".encodeToByteArray()
-
-        return verifyRaw(signature, signable).map {
-            val verifiedPayload = it.decodeToString().substringAfter(".").decodeFromBase64Url().decodeToString()
-            Json.parseToJsonElement(verifiedPayload).jsonObject
-        }
+        return getPublicKey().verifyJws(signedJws)
     }
 
     @JvmBlocking
