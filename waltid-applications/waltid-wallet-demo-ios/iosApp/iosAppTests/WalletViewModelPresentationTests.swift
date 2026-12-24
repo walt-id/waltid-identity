@@ -611,13 +611,16 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationReviewEnabled }
 
+        let previewHandle = try XCTUnwrap(viewModel.presentationPreview?.previewHandle)
         viewModel.deleteCredential(id: "cred-1")
         try await waitUntil { viewModel.credentials.isEmpty && viewModel.presentationPreviewResult == nil }
 
         XCTAssertFalse(viewModel.presentationReviewEnabled)
         XCTAssertEqual(viewModel.selectedPresentationCredentialOptions, [])
-        let discarded = await walletClient.discardedPresentationPreviewHandles
-        XCTAssertEqual(discarded.count, 1)
+        // The view model clears the review before its discard task necessarily finishes.
+        try await waitUntilAsync {
+            await walletClient.discardedPresentationPreviewHandles == [previewHandle]
+        }
     }
 
     @MainActor
