@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.IssuerIssuanceMode
 import id.walt.openid4vp.conformance.testplans.IssuerDeferredEvidence
 import id.walt.openid4vp.conformance.testplans.readIssuerDeferredEvidence
@@ -14,6 +15,8 @@ import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.IssuerVariantRun
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.IssuerVariantRunStatus
 import id.walt.openid4vp.conformance.testplans.runner.req.IssuerTestPlanConfiguration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -159,7 +162,7 @@ class IssuerTestPlanRunner(
      * The second attempt is the result that is reported. A module that finished with a verdict is
      * never run again.
      */
-    private suspend fun runModuleRetryingGateway(
+    internal suspend fun runModuleRetryingGateway(
         testPlanId: String,
         testModule: String,
         moduleVariant: JsonObject,
@@ -221,7 +224,10 @@ class IssuerTestPlanRunner(
             println("Waiting for conformance suite to complete issuer test...")
 
             stage = "Wait for test completion"
-            waitForIssuerTestCompletion(testId, credentialOfferProviderFor(testModule, offerIds))
+            val fullHaip = System.getenv("OPENID4VCI_CONFORMANCE_PRESET") == "haip-full-issuer"
+            waitForIssuerTestCompletion(testId, credentialOfferProviderFor(testModule, offerIds),
+                runningPollLimit = if (fullHaip && testModule in EXPIRY_MODULES) 31 * 60 else 60,
+                fullPlanModule = testModule.takeIf { fullHaip })
 
             stage = "Read test result"
             val testRunInfo = conformance.getTestRunInfo(testId)
@@ -360,8 +366,15 @@ class IssuerTestPlanRunner(
         listOfNotNull(javaClass.simpleName, message).joinToString(": ")
 
     private companion object {
+        // Eight issuer plans run concurrently. Limit only the Chromium sessions.
+        private val browserSlots = Semaphore(4)
+
         // The encrypted happy-flow module also tests a second issuance after collection.
         // Use the standard single-request module for deferred collection coverage.
+        val EXPIRY_MODULES = setOf(
+            "fapi2-security-profile-final-ensure-token-endpoint-fails-with-expired-auth-code",
+            "fapi2-security-profile-final-par-attempt-to-use-expired-request_uri",
+        )
         val DEFERRED_MODULES = setOf("oid4vci-1_0-issuer-happy-flow-skip-notification", "oid4vci-1_0-issuer-batch-issuance")
         const val PRE_AUTHORIZATION_CODE = "pre_authorization_code"
         const val CLIENT_ATTESTATION = "client_attestation"
@@ -410,13 +423,22 @@ class IssuerTestPlanRunner(
     private suspend fun waitForIssuerTestCompletion(
         testId: String,
         credentialOfferProvider: (suspend () -> String)? = null,
+        runningPollLimit: Int = 60,
+        fullPlanModule: String? = null,
     ) {
         var counter = 0
+        var previousStatus: String? = null
+        var waitingLimit = 60
         val attemptedBrowserUrls = mutableSetOf<String>()
         val credentialOfferDelivery = IssuerCredentialOfferDelivery()
         while (true) {
             counter++
             val testRunInfo = conformance.getTestRunInfo(testId)
+            if (fullPlanModule != null && previousStatus != testRunInfo.status) {
+                counter = 1
+                waitingLimit = 60
+                previousStatus = testRunInfo.status
+            }
             println("Current conformance test status: ${testRunInfo.status}")
 
             if (testRunInfo.status in setOf("FINISHED", "INTERRUPTED")) {
@@ -426,9 +448,10 @@ class IssuerTestPlanRunner(
             if (
                 testRunInfo.status == "WAITING" &&
                 browserAutomationConfig.enabled &&
-                attemptBrowserAutomation(testId, attemptedBrowserUrls, shouldLog = counter == 1 || counter % 10 == 0)
+                attemptBrowserAutomation(testId, attemptedBrowserUrls, fullPlanModule, shouldLog = counter == 1 || counter % 10 == 0)
             ) {
                 counter = 0
+                waitingLimit = 60
             }
 
             if (
@@ -442,9 +465,13 @@ class IssuerTestPlanRunner(
                 )
             ) {
                 counter = 0
+                waitingLimit = 60
             }
 
-            if (counter > 60) {
+            if (counter == 60 && testRunInfo.status == "WAITING" && fullPlanModule in EXPIRY_MODULES) {
+                waitingLimit += activeIssuerExpirySeconds(conformance.getTestLog(testId))
+            }
+            if (counter > (if (testRunInfo.status == "RUNNING") runningPollLimit else waitingLimit)) {
                 if (testRunInfo.status == "WAITING") {
                     throw IllegalStateException(
                         "Test $testId is stuck in WAITING status after ${counter - 1} seconds. " +
@@ -514,6 +541,7 @@ class IssuerTestPlanRunner(
     private suspend fun attemptBrowserAutomation(
         testId: String,
         attemptedBrowserUrls: MutableSet<String>,
+        fullPlanModule: String?,
         shouldLog: Boolean,
     ): Boolean {
         val testRun = runCatching { conformance.getTestRun(testId) }
@@ -524,7 +552,9 @@ class IssuerTestPlanRunner(
                 return false
             }
 
-        val interactions = testRun.browserInteractionsForAutomation()
+        val twoVisits = fullPlanModule == "fapi2-security-profile-final-par-ensure-reused-request-uri-prior-to-auth-completion-succeeds"
+        val fullPlan = fullPlanModule != null
+        val interactions = if (fullPlan) testRun.pendingBrowserInteractions() else testRun.browserInteractionsForAutomation()
         if (interactions.isEmpty()) {
             if (shouldLog) {
                 println(
@@ -536,7 +566,7 @@ class IssuerTestPlanRunner(
         }
 
         val interaction = interactions
-            .firstOrNull { it.url !in attemptedBrowserUrls }
+            .firstOrNull { fullPlan || it.url !in attemptedBrowserUrls }
             ?: run {
                 if (shouldLog) {
                     println(
@@ -547,16 +577,46 @@ class IssuerTestPlanRunner(
                 return false
             }
 
+        val action = when {
+            twoVisits && attemptedBrowserUrls.isEmpty() -> IssuerLoginAction.VISIT
+            fullPlanModule == "fapi2-security-profile-final-user-rejects-authentication" -> IssuerLoginAction.DENY
+            else -> IssuerLoginAction.APPROVE
+        }
         attemptedBrowserUrls += interaction.url
         println("Browser automation enabled; completing conformance browser interaction for test $testId")
 
-        runCatching {
-            conformance.markBrowserUrlVisited(testId, interaction.url)
-        }.onFailure {
-            println("Warning: could not mark conformance browser URL as visited: ${it.compactMessage()}")
+        val prompt = if (fullPlan) {
+            conformance.getTestLog(testId).singleOrNull { it.isPendingUpload && it.src?.endsWith("ErrorPage") == true }
+        } else null
+        suspend fun markVisited() {
+            // The suite removes this occurrence from its queue. A later occurrence
+            // of the same URL is a new interaction, including in multi-visit tests.
+            if (fullPlan) {
+                conformance.markBrowserUrlVisited(testId, interaction.url)
+                return
+            }
+            runCatching {
+                conformance.markBrowserUrlVisited(testId, interaction.url)
+            }.onFailure {
+                println("Warning: could not mark conformance browser URL as visited: ${it.compactMessage()}")
+            }
         }
-
-        browserAutomation.complete(interaction)
+        if (action != IssuerLoginAction.VISIT) markVisited()
+        val screenshot = if (fullPlan) {
+            browserSlots.withPermit {
+                browserAutomation.complete(interaction, action, prompt?.let { URI.create(config.issuerUrl) })
+            }
+        } else {
+            browserAutomation.complete(interaction, action)
+        }
+        if (action == IssuerLoginAction.VISIT) markVisited()
+        if (prompt != null && screenshot != null) {
+            require(testId.matches(Regex("[a-zA-Z0-9_-]+")))
+            val directory = java.nio.file.Files.createDirectories(Path.of(System.getenv("HAIP_ISSUER_REPORT_DIR"), "screenshots"))
+            java.nio.file.Files.write(directory.resolve("$testId.png"), screenshot)
+            conformance.uploadImagePlaceholder(testId, requireNotNull(prompt.upload),
+                "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(screenshot))
+        }
 
         return true
     }
@@ -708,4 +768,11 @@ internal data class IssuerModuleSelection(
             ?.toSet()
             ?: emptySet()
     }
+}
+
+// The suite reports WAITING during its expiry timer as well as during browser interactions.
+internal fun activeIssuerExpirySeconds(log: List<TestLogEntry>): Int {
+    val timer = log.lastOrNull { it.src == "WaitForExpiry" && it.result == "SUCCESS" } ?: return 0
+    return Regex("Pausing for (\\d+) seconds").matchEntire(timer.msg.orEmpty())
+        ?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 30 * 60) ?: 0
 }
