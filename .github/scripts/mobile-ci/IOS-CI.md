@@ -114,10 +114,12 @@ do not cancel siblings; every selected job must succeed for the reusable workflo
 and `ci-gate` to succeed. Reports and logs have distinct names for each consumer.
 Each job's selected functional phases share a 160-minute deadline. Report collection
 and native/Compose execution checks run outside that deadline, with 10 minutes of their own.
-Only the native job runs the 30-minute SwiftUI comparison. A visual-only selection
-runs that native job without functional tests or functional-report requirements.
-The 210-minute job budget leaves 10 further minutes for setup and artifact uploads.
-These limits bound failures; successful runs finish as soon as their suites complete.
+The `wallet-visual-swiftui` and `wallet-visual-compose-ios` jobs report
+catalogue comparisons independently of functional results. SwiftUI reuses the
+verified release framework and native test products. Compose iOS runs its
+filtered visual task on a separate runner with the Kotlin/Native cache.
+Visual-only selections skip the functional jobs. Every selected comparison
+still contributes to the reusable workflow result and the required `ci-gate`.
 
 The Enterprise task accepts `-Penterprise.ios.walletCoreArtifact=<directory>` to
 verify an already restored artifact. Without that property, it builds the release
