@@ -50,7 +50,7 @@ class IssuerTestPlanRunner(
         if (browserAutomationConfig.enabled) {
             println(
                 "Issuer browser automation enabled " +
-                    "(username=${browserAutomationConfig.username}, timeout=${browserAutomationConfig.timeoutSeconds}s)"
+                    "(timeout=${browserAutomationConfig.timeoutSeconds}s)"
             )
         } else {
             println("Issuer browser automation disabled")
@@ -80,6 +80,7 @@ class IssuerTestPlanRunner(
         val createTestPlanResponse = runCatching {
             conformance.createTestPlan(createTestPlanUrl, testPlanConfig)
         }.getOrElse {
+            if (it is CancellationException) throw it
             return IssuerVariantRunResult(
                 variantId = variant.id,
                 variant = variantJson,
@@ -141,7 +142,9 @@ class IssuerTestPlanRunner(
         modulesToRun.forEach { println("   - ${it.testModule}") }
 
         val moduleResults = modulesToRun.map { module ->
-            runModuleRetryingGateway(testPlanId, module.testModule, module.variant, variant.credentialProofType)
+            runIssuerModuleWithRetry(conformance::getTestLog, ::cancelIfStillWaiting) {
+                runModuleAttempt(testPlanId, module.testModule, module.variant, variant.credentialProofType)
+            }
         }
 
         return IssuerVariantRunResult(
@@ -153,49 +156,9 @@ class IssuerTestPlanRunner(
         )
     }
 
-    /**
-     * Run one module, and once more when the suite interrupted it after a tunnel gateway status.
-     *
-     * The second attempt is the result that is reported. A module that finished with a verdict is
-     * never run again.
-     */
-    private suspend fun runModuleRetryingGateway(
-        testPlanId: String,
-        testModule: String,
-        moduleVariant: JsonObject,
-        proofType: String?,
-    ): IssuerVariantModuleRunResult {
-        val first = runModuleAttempt(testPlanId, testModule, moduleVariant, proofType)
-        if (!interruptedByGateway(first)) return first
-        first.testId?.let { cancelQuietly(it) }
-        println(
-            "Retrying $testModule once: the suite interrupted it after a gateway status from the tunnel",
-        )
-        return runModuleAttempt(testPlanId, testModule, moduleVariant, proofType)
-    }
-
-    private suspend fun interruptedByGateway(result: IssuerVariantModuleRunResult): Boolean {
-        if (result.accepted || !result.status.equals("INTERRUPTED", ignoreCase = true)) return false
-        val testId = result.testId?.takeIf { it.isNotBlank() } ?: return false
-        val log = try {
-            conformance.getTestLog(testId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("Could not read the suite log before a tunnel retry (${e::class.simpleName})")
-            return false
-        }
-        return ConformanceTransportRetry.interruptedByGateway(result.status, log)
-    }
-
-    private suspend fun cancelQuietly(testId: String) {
-        try {
-            conformance.cancelTest(testId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            println("Could not cancel test before retry (${e::class.simpleName})")
-        }
+    private suspend fun cancelIfStillWaiting(testId: String): Boolean {
+        val latest = conformance.getTestRunInfo(testId)
+        return latest.status == "WAITING" && latest.result == null && conformance.cancelRunningTest(testId)
     }
 
     private suspend fun runModuleAttempt(
@@ -203,14 +166,15 @@ class IssuerTestPlanRunner(
         testModule: String,
         moduleVariant: JsonObject,
         proofType: String?,
-    ): IssuerVariantModuleRunResult {
+    ): IssuerModuleAttempt {
         var testId: String? = null
         var stage = "Create test"
         val offerIds = mutableListOf<String>()
         var deferredEvidence: IssuerDeferredEvidence? = null
         val logUrlForTest: (String) -> String = { "https://$conformanceHost:$conformancePort/log-detail.html?log=$it" }
 
-        return runCatching {
+        var browserFailure: IssuerBrowserDiagnostic? = null
+        val module = runCatching {
             val createTestUrl = conformance.buildCreateTestUrl(testPlanId, testModule, moduleVariant)
             println("Creating test for module $testModule... ($createTestUrl)")
             val createTestResponse = conformance.createTest(createTestUrl)
@@ -257,7 +221,13 @@ class IssuerTestPlanRunner(
             )
         }.getOrElse { throwable ->
             if (throwable is CancellationException) throw throwable
-            val latestInfo = testId?.let { id -> runCatching { conformance.getTestRunInfo(id) }.getOrNull() }
+            browserFailure = throwable as? IssuerBrowserDiagnostic
+            val latestInfo = testId?.let { id ->
+                runCatching { conformance.getTestRunInfo(id) }.getOrElse {
+                    if (it is CancellationException) throw it
+                    null
+                }
+            }
             IssuerVariantModuleRunResult(
                 testModule = testModule,
                 testId = testId,
@@ -266,11 +236,12 @@ class IssuerTestPlanRunner(
                 result = latestInfo?.result,
                 accepted = false,
                 error = throwable.compactMessage(),
-                failureSummary = "$stage: ${throwable.safeConformanceFailure()}",
+                failureSummary = "$stage: ${browserFailure?.safeSummary ?: throwable.safeConformanceFailure()}",
                 deferredEvidence = deferredEvidence,
                 variant = moduleVariant,
             )
         }
+        return IssuerModuleAttempt(module, browserFailure)
     }
 
     private fun acceptsModuleResult(testModule: String, status: String, result: String?): Boolean {
@@ -400,9 +371,7 @@ class IssuerTestPlanRunner(
                 deferred = issuanceMode == IssuerIssuanceMode.DEFERRED,
             )
             offerIds += offerResponse.offerId
-            println("Created credential offer: ${offerResponse.offerId}")
-            println("Credential offer URI: ${offerResponse.credentialOffer}")
-            offerResponse.txCodeValue?.let { println("Credential offer tx_code: $it") }
+            println("Created issuer credential offer")
             offerResponse.credentialOffer
         }
     }
@@ -446,6 +415,11 @@ class IssuerTestPlanRunner(
 
             if (counter > 60) {
                 if (testRunInfo.status == "WAITING") {
+                    if (browserAutomationConfig.enabled) {
+                        val summary = "Suite still WAITING after ${counter - 1} polls. " +
+                            "Completed browser interactions: ${attemptedBrowserUrls.size}."
+                        throw IssuerBrowserFailure(summary, summary, transientBeforeLogin = false)
+                    }
                     throw IllegalStateException(
                         "Test $testId is stuck in WAITING status after ${counter - 1} seconds. " +
                         "The suite may be waiting for a credential offer, transaction code, or OAuth login. " +
@@ -518,8 +492,9 @@ class IssuerTestPlanRunner(
     ): Boolean {
         val testRun = runCatching { conformance.getTestRun(testId) }
             .getOrElse {
+                if (it is CancellationException) throw it
                 if (shouldLog) {
-                    println("Browser automation is enabled, but test run details are not available yet: ${it.compactMessage()}")
+                    println("Browser interaction details are not available yet: ${it.safeConformanceFailure()}")
                 }
                 return false
             }
@@ -553,10 +528,11 @@ class IssuerTestPlanRunner(
         runCatching {
             conformance.markBrowserUrlVisited(testId, interaction.url)
         }.onFailure {
-            println("Warning: could not mark conformance browser URL as visited: ${it.compactMessage()}")
+            if (it is CancellationException) throw it
+            println("Warning: could not mark conformance browser URL as visited: ${it.safeConformanceFailure()}")
         }
 
-        browserAutomation.complete(interaction)
+        browserAutomation.complete(interaction, firstInteraction = attemptedBrowserUrls.size == 1)
 
         return true
     }

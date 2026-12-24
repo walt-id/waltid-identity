@@ -6,9 +6,14 @@ import com.microsoft.playwright.BrowserType
 import com.microsoft.playwright.Locator
 import com.microsoft.playwright.Page
 import com.microsoft.playwright.Playwright
+import com.microsoft.playwright.PlaywrightException
 import com.microsoft.playwright.TimeoutError
 import com.microsoft.playwright.options.WaitUntilState
-import id.walt.openid4vp.conformance.testplans.httpdata.TestRunResult
+import id.walt.openid4vp.conformance.testplans.http.conformanceGatewayStatuses
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
@@ -54,119 +59,130 @@ data class IssuerBrowserAutomationConfig(
     }
 }
 
+/** Launch the selected browser and reach the realm before creating any timed suite modules. */
+internal fun checkIssuerBrowserReadiness(discoveryUrl: String) {
+    ConformanceBrowser.open().use { browser ->
+        val page = browser.page
+        val options = Page.NavigateOptions().setTimeout(10_000.0)
+        repeat(2) { attempt ->
+            val response = try {
+                page.navigate(discoveryUrl, options)
+            } catch (_: PlaywrightException) {
+                null // A Playwright call log can include the entire URL.
+            }
+            val status = response?.status()
+            if (status == 200) {
+                val metadata = runCatching { Json.parseToJsonElement(response.text()) as? JsonObject }.getOrNull()
+                val endpoint = metadata?.get("authorization_endpoint") as? JsonPrimitive
+                check(endpoint?.isString == true && endpoint.content.isNotBlank()) {
+                    "Issuer browser preflight failed to discover the authorization endpoint"
+                }
+                println("Issuer browser preflight reached the authorization server")
+                return
+            }
+            val reason = status?.let { "HTTP $it" } ?: "navigation failed"
+            if (attempt == 1 || (status != null && status !in conformanceGatewayStatuses)) {
+                error("Issuer browser preflight failed ($reason)")
+            }
+            println("Retrying authorization server discovery once ($reason)")
+            page.waitForTimeout(1_000.0)
+        }
+    }
+}
+
+internal sealed interface IssuerBrowserDiagnostic {
+    val safeSummary: String
+    val transientBeforeLogin: Boolean get() = false
+}
+
+internal class IssuerBrowserFailure(
+    details: String,
+    override val safeSummary: String,
+    override val transientBeforeLogin: Boolean,
+) : IllegalStateException(details), IssuerBrowserDiagnostic
+
+internal class IssuerBrowserTimeout(details: String, override val safeSummary: String) :
+    TimeoutError(details), IssuerBrowserDiagnostic
+
 internal class IssuerConformanceBrowserAutomation(
     private val config: IssuerBrowserAutomationConfig,
     private val conformanceHost: String,
     private val conformancePort: Int,
 ) {
-    fun complete(interaction: BrowserInteraction) {
+    fun complete(interaction: BrowserInteraction, firstInteraction: Boolean = true) {
         val browser = ConformanceBrowser.open()
-        val navigationEvents = ArrayDeque<String>()
-        var navigationFailure: String? = null
-        fun recordNavigation(event: String) {
-            if (navigationEvents.size == 12) navigationEvents.removeFirst()
-            navigationEvents.addLast(event)
-        }
+        val trace = IssuerNavigationTrace(firstInteraction && interaction.method == "GET")
         try {
             val page = browser.page
-            // Only main-frame navigation is relevant; failed images must not fail a login.
-            page.onRequest { request ->
-                if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
-                    recordNavigation("${request.method()} ${browserDiagnosticUrl(request.url())}")
-                }
-            }
-            page.onRequestFailed { request ->
-                if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
-                    val code = Regex("(?:net::)?ERR_[A-Z0-9_]+|NS_ERROR_[A-Z0-9_]+").find(request.failure().orEmpty())?.value
-                        ?: "transport failure (no browser error code)"
-                    val failure = "FAILED ${request.method()} ${browserDiagnosticUrl(request.url())}: $code"
-                    recordNavigation(failure)
-                    navigationFailure = failure
-                }
-            }
-            page.onResponse { response ->
-                val request = response.request()
-                if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
-                    recordNavigation("HTTP ${response.status()} ${browserDiagnosticUrl(response.url())}")
-                }
-            }
+            trace.observe(page) { it.isConformanceSuiteUrl() || it.isIssuerCallback() }
             val timeoutMillis = Duration.ofSeconds(config.timeoutSeconds).toMillis()
             val timeoutAt = System.currentTimeMillis() + timeoutMillis
             page.setDefaultTimeout(timeoutMillis.toDouble())
             page.setDefaultNavigationTimeout(timeoutMillis.toDouble())
 
-            println("Opening conformance browser interaction via ${interaction.method}: ${browserDiagnosticUrl(interaction.url)}")
+            println("Opening issuer conformance browser interaction")
             // The login DOM can be ready while unrelated page resources are still loading.
             openBrowserInteraction(page, interaction, WaitUntilState.DOMCONTENTLOADED)
 
             var loginSubmitted = false
-            var lastSeenUrl = page.url().orEmpty()
             var nextProgressLogAt = 0L
 
             while (System.currentTimeMillis() < timeoutAt) {
                 // Firefox can retain the requested URL instead of displaying about:neterror.
-                navigationFailure?.let { error("Browser navigation failed: $it") }
+                trace.checkNavigation()
                 val now = System.currentTimeMillis()
                 val remainingMillis = (timeoutAt - now).coerceAtLeast(1).toDouble()
                 page.setDefaultTimeout(remainingMillis)
                 page.setDefaultNavigationTimeout(remainingMillis)
                 val currentUrl = page.url().orEmpty()
-                if (currentUrl.isNotBlank()) {
-                    lastSeenUrl = currentUrl
-                }
 
                 if (now >= nextProgressLogAt) {
-                    println("Browser automation current URL: ${browserDiagnosticUrl(currentUrl)}")
+                    println("Browser automation phase: ${trace.phase}")
                     nextProgressLogAt = now + 5_000
                 }
 
                 if (currentUrl.startsWith("chrome-error://") || currentUrl.startsWith("about:neterror")) {
-                    error("Browser navigation failed: browser displayed an error page")
+                    trace.fail("browser displayed an error page")
                 }
 
                 if (currentUrl.isConformanceSuiteUrl()) {
                     if (!currentUrl.isConformanceSuiteCallbackUrl()) {
-                        println("Browser returned to conformance suite: ${browserDiagnosticUrl(currentUrl)}")
+                        println("Browser returned to conformance suite")
                         return
                     }
 
                     if (browser.hasElement("#submission_complete")) {
-                        println("Conformance callback submission completed: ${browserDiagnosticUrl(currentUrl)}")
+                        println("Conformance callback submission completed")
                         return
                     }
                 }
 
-                browser.quickTunnelFailure(currentUrl)?.let(::error)
+                if (browser.isQuickTunnelErrorPage(currentUrl)) trace.fail("tunnel error page")
 
-                if (currentUrl.contains("/openid4vci/callback")) {
-                    currentUrl.callbackErrorDescription()?.let {
-                        error("Issuer authorization callback returned error: $it (url=$currentUrl)")
-                    }
+                if (currentUrl.isIssuerCallback() && currentUrl.hasOAuthError()) {
+                    trace.fail("issuer callback rejected authorization")
                 }
 
                 val pageError = browser.firstVisibleText(".alert-error, .kc-feedback-text, #input-error, .pf-c-alert__title, .pf-v5-c-alert__title")
                     .orEmpty()
                 if (pageError.isNotBlank()) {
-                    error("Keycloak page error: $pageError (url=$currentUrl)")
+                    trace.fail("login page rejected authorization")
                 }
 
                 val submitButton = browser.firstVisibleEnabled("#kc-login")
                     ?: browser.firstVisibleEnabled("button[type='submit']")
                     ?: browser.firstVisibleEnabled("input[type='submit']")
 
-                if (!loginSubmitted) {
+                if (!loginSubmitted && submitButton != null) {
                     val usernameInput = browser.firstVisible("#username, input[name='username']")
                     val passwordInput = browser.firstVisible("#password, input[name='password']")
-
-                    if (usernameInput != null && passwordInput != null && submitButton != null) {
+                    trace.startLogin()
+                    if (usernameInput != null && passwordInput != null) {
                         usernameInput.fill(config.username)
                         passwordInput.fill(config.password)
-                        submitButton.click()
-                        loginSubmitted = true
-                    } else if (submitButton != null) {
-                        submitButton.click()
-                        loginSubmitted = true
                     }
+                    submitButton.click()
+                    loginSubmitted = true
                 } else if (submitButton != null && currentUrl.needsContinuationClick()) {
                     submitButton.click()
                 }
@@ -174,19 +190,13 @@ internal class IssuerConformanceBrowserAutomation(
                 page.waitForTimeout(250.0)
             }
 
-            error(
-                "Timeout waiting for browser login to return to conformance suite. " +
-                    "Last URL: ${browserDiagnosticUrl(lastSeenUrl)}"
-            )
+            trace.fail("login timeout")
+        } catch (ex: CancellationException) {
+            throw ex
         } catch (ex: Exception) {
-            // Do not attach the original Playwright exception: its call log contains OAuth query values.
-            val safeMessage = Regex("https?://[^\\s\"'<>]+")
-                .replace(ex.message.orEmpty()) { browserDiagnosticUrl(it.value) }
+            val timeout = if (ex is TimeoutError) config.timeoutSeconds * 1000 else null
             val currentUrl = runCatching { browserDiagnosticUrl(browser.page.url()) }.getOrDefault("<unavailable>")
-            val diagnostic = "$safeMessage; Last browser URL: $currentUrl; " +
-                "Recent main-frame navigation: ${navigationEvents.joinToString(" -> ").ifEmpty { "<none recorded>" }}"
-            if (ex is TimeoutError) throw TimeoutError(diagnostic)
-            throw IllegalStateException(diagnostic)
+            throw trace.failure(currentUrl, timeout)
         } finally {
             browser.close()
         }
@@ -200,18 +210,6 @@ internal class IssuerConformanceBrowserAutomation(
     private fun String.isConformanceSuiteCallbackUrl(): Boolean =
         runCatching { URI.create(this).path.endsWith("/callback") }.getOrDefault(false)
 
-    private fun String.callbackErrorDescription(): String? {
-        if (!contains("error=")) {
-            return null
-        }
-
-        val uri = runCatching { URI.create(this) }.getOrNull() ?: return null
-        val params = parseBrowserFormParameters(uri.rawQuery)
-        val error = params.firstOrNull { it.first == "error" }?.second ?: return null
-        val description = params.firstOrNull { it.first == "error_description" }?.second
-        return if (description.isNullOrBlank()) error else "$error: $description"
-    }
-
     private fun String.needsContinuationClick(): Boolean =
         contains("login-actions/consent") ||
             contains("login-actions/required-action") ||
@@ -222,6 +220,95 @@ internal class IssuerConformanceBrowserAutomation(
         uri.scheme.equals("https", ignoreCase = true) -> 443
         uri.scheme.equals("http", ignoreCase = true) -> 80
         else -> -1
+    }
+}
+
+private fun String.isIssuerCallback(): Boolean =
+    runCatching { URI.create(this).path.endsWith("/openid4vci/callback") }.getOrDefault(false)
+
+private fun String.hasOAuthError(): Boolean =
+    runCatching { parseBrowserFormParameters(URI.create(this).rawQuery).any { it.first == "error" } }
+        .getOrDefault(true)
+
+/** Only fixed labels, allowlisted transport codes and numeric statuses cross the CI reporting boundary. */
+private class IssuerNavigationTrace(private var eligible: Boolean) {
+    private data class Event(val summary: String, val local: String)
+    private val events = ArrayDeque<Event>()
+    private var reason: String? = null
+    private var transientFailure = false
+    var phase = "authorization"
+        private set
+
+    private fun record(summary: String, local: String) {
+        if (events.size == 12) events.removeFirst()
+        events.addLast(Event(summary, local))
+    }
+
+    fun observe(page: Page, isCallback: (String) -> Boolean) {
+        // Ignore subresources. A failed image does not mean the front channel failed.
+        page.onRequest { request ->
+            if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
+                val url = request.url()
+                if (isCallback(url)) phase = "callback"
+                if (request.method() != "GET" || phase != "authorization" || url.hasOAuthError()) eligible = false
+                val method = request.method().takeIf { it == "GET" || it == "POST" } ?: "other"
+                record("$method $phase", "$method ${browserDiagnosticUrl(url)}")
+            }
+        }
+        page.onRequestFailed { request ->
+            if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
+                val code = request.failure()?.removePrefix("net::")
+                val safeCode = when (code) {
+                    "ERR_CONNECTION_RESET", "NS_ERROR_NET_RESET", "ERR_NETWORK_CHANGED" -> {
+                        transientFailure = true
+                        code
+                    }
+                    "ERR_CONNECTION_REFUSED", "NS_ERROR_CONNECTION_REFUSED", "ERR_NAME_NOT_RESOLVED",
+                    "NS_ERROR_UNKNOWN_HOST", "ERR_TIMED_OUT", "NS_ERROR_NET_TIMEOUT" -> code
+                    else -> "transport failure"
+                }
+                record(safeCode, "FAILED ${request.method()} ${browserDiagnosticUrl(request.url())}: $safeCode")
+                reason = "navigation failed"
+            }
+        }
+        page.onResponse { response ->
+            val request = response.request()
+            if (request.isNavigationRequest && request.frame() == page.mainFrame()) {
+                val status = response.status()
+                record("HTTP $status", "HTTP $status ${browserDiagnosticUrl(response.url())}")
+                if (status in conformanceGatewayStatuses) {
+                    transientFailure = true
+                    reason = "gateway failure"
+                } else if (status >= 400) {
+                    eligible = false
+                }
+            }
+        }
+    }
+
+    fun startLogin() {
+        phase = "login"
+        eligible = false
+    }
+
+    fun checkNavigation() {
+        reason?.let { error(it) }
+    }
+
+    fun fail(message: String): Nothing {
+        eligible = false
+        reason = message
+        error(message)
+    }
+
+    fun failure(currentUrl: String, timeout: Long?): Exception {
+        val detail = timeout?.let { "timeout after ${it}ms" } ?: reason ?: "browser interaction failed"
+        val summary = "Browser $phase: $detail. " + events.joinToString(" -> ") { it.summary }
+        val local = "$summary Last browser URL: $currentUrl. " +
+            "Recent main-frame navigation: ${events.joinToString(" -> ") { it.local }}"
+        // Never attach the original exception. Its Playwright call log can contain OAuth parameters.
+        return if (timeout != null) IssuerBrowserTimeout(local, summary)
+        else IssuerBrowserFailure(local, summary, eligible && transientFailure)
     }
 }
 
@@ -273,19 +360,11 @@ internal class ConformanceBrowser private constructor(
     fun hasElement(selector: String): Boolean =
         runCatching { page.locator(selector).count() > 0 }.getOrDefault(false)
 
-    fun quickTunnelFailure(url: String): String? {
+    fun isQuickTunnelErrorPage(url: String): Boolean {
         val host = runCatching { URI.create(url).host }.getOrNull()
-        if (host?.endsWith(".trycloudflare.com", ignoreCase = true) != true) {
-            return null
-        }
-
+        if (host?.endsWith(".trycloudflare.com", ignoreCase = true) != true) return false
         val title = runCatching { page.title() }.getOrDefault("")
-        if (title.contains("502", ignoreCase = true) && title.contains("bad gateway", ignoreCase = true)) {
-            return "Cloudflare Quick Tunnel returned 502 Bad Gateway before Issuer2 received the browser request " +
-                "(url=$url). This is a retryable CI transport failure; rerun the conformance job."
-        }
-
-        return null
+        return title.contains("502") && title.contains("bad gateway", ignoreCase = true)
     }
 
     override fun close() {

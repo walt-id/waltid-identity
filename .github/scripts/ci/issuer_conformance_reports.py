@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 PROOFS = ("jwt", "attestation")
+MODULE_FIELDS = ("testModule", "testId", "status", "result", "accepted", "failureSummary", "retrySummary")
 VARIANTS_PER_PROOF = 20  # The Basic VCI + HAIP selection in gradle.yml.
 SUITE_PIN = {"revision": "db1080a", "tag": "release-v5.2.3", "version": "5.2.4"}
 
@@ -46,8 +47,7 @@ def prepare(reports, output, proof, setup_outcome, test_outcome, deferred_report
         variantId=row.get("variantId"), status=row.get("status"), planId=row.get("planId"),
         proofType=row.get("variant", {}).get("credential_proof_type"),
         batchCoverage=matrix_by_id.get(row.get("variantId"), {}).get("batchCoverage") or "UNKNOWN",
-        modules=[{key: module.get(key) for key in
-                  ("testModule", "testId", "status", "result", "accepted", "failureSummary")}
+        modules=[{key: module.get(key) for key in MODULE_FIELDS}
                  for module in row.get("modules", [])],
     ) for row in raw_results]
     errors = result_errors(results, proof)
@@ -179,7 +179,7 @@ def prepare_deferred(reports, output, proof, setup_outcome, test_outcome):
                  for key in DEFERRED_VARIANT_KEYS for value in [row.get("variant", {}).get(key)]},
         batchCoverage=by_id.get(row.get("variantId"), {}).get("batchCoverage", "UNKNOWN"),
         modules=[dict(
-            **{key: module.get(key) for key in ("testModule", "testId", "status", "result", "accepted", "failureSummary")},
+            **{key: module.get(key) for key in MODULE_FIELDS},
             deferredEvidence={key: (module.get("deferredEvidence") or {}).get(key)
                               for key in ("offers", "initial202", "approved204", "collected200", "completeOffers", "failures", "proofVerified")},
         ) for module in row.get("modules", [])],

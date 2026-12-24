@@ -128,5 +128,15 @@ CONFORMANCE_TEST_OUTCOME=$(jq -r 'map("\(.proofType)=\(.testOutcome)") | join(",
       echo '_No deferred issuer results were produced. See the proof-job outcomes and validation errors above; this does not establish deferred coverage._'
     fi
   fi
+  for report in "$ISSUER_DIAGNOSTICS_DIR/results.json" "$ISSUER_DIAGNOSTICS_DIR/deferred/results.json"; do
+    [ -f "$report" ] || continue
+    jq -r '
+      def safe: tostring | gsub("[\r\n]+"; " ") | @html;
+      .[] as $variant | $variant.modules[]? |
+      select(.retrySummary or .failureSummary) |
+      "- \($variant.variantId | safe) / \(.testModule | safe)" +
+      (if .retrySummary then " — first attempt retried. \(.retrySummary | safe)" else "" end) +
+      (if .failureSummary then " — \(.failureSummary | safe)" else "" end)' "$report"
+  done
   echo
 } >> "$GITHUB_STEP_SUMMARY"

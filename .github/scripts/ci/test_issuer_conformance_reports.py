@@ -53,8 +53,8 @@ class IssuerConformanceReportsTest(unittest.TestCase):
             _, errors = self.make_shard(proof)
             self.assertEqual(errors, [])
 
-    def make_deferred(self, proof, mutate=None, outcome="success"):
-        destination, _ = self.make_shard(proof)
+    def make_deferred(self, proof, mutate=None, outcome="success", *, mutate_immediate=None):
+        destination, _ = self.make_shard(proof, mutate=mutate_immediate)
         raw, matrix = [], []
         for index, values in enumerate(sorted(reports.expected_deferred_variants(proof))):
             variant = dict(zip(reports.DEFERRED_VARIANT_KEYS, values))
@@ -126,7 +126,7 @@ class IssuerConformanceReportsTest(unittest.TestCase):
         self.assertEqual(len(results), 40)
         self.assertEqual(set(results[0]), {"variantId", "status", "planId", "proofType", "batchCoverage", "modules"})
         self.assertEqual(set(results[0]["modules"][0]),
-                         {"testModule", "testId", "status", "result", "accepted", "failureSummary"})
+                         {"testModule", "testId", "status", "result", "accepted", "failureSummary", "retrySummary"})
         for proof in reports.PROOFS:
             self.assertEqual(reports.read_json(self.output / proof / "results.json", []),
                              [row for row in results if row["proofType"] == proof])
@@ -238,6 +238,18 @@ class IssuerConformanceReportsTest(unittest.TestCase):
             for module in (reports.DEFERRED_HAPPY, reports.DEFERRED_BATCH):
                 self.assertIn(f"variant-0-deferred-proof-{proof}/{module} | passed | PASSED | [log]", text)
         self.assertNotIn("PRIVATE", text)
+
+    @unittest.skipUnless(shutil.which("jq"), "issuer summary rendering requires jq")
+    def test_retry_evidence_survives_recovery_without_exposing_raw_attempts(self):
+        def retry(rows, matrix):
+            rows[0]["modules"][0].update(retrySummary="GET authorization -> HTTP 502", error="PRIVATE")
+
+        self.make_deferred("jwt", retry)
+        self.make_deferred("attestation", mutate_immediate=retry)
+        self.assertEqual([], reports.merge(self.shards, self.output, require_deferred=True))
+        summary = self.render_summary()
+        self.assertEqual(2, summary.count("first attempt retried. GET authorization -&gt; HTTP 502"))
+        self.assertNotIn("PRIVATE", summary)
 
     @unittest.skipUnless(shutil.which("jq"), "issuer summary rendering requires jq")
     def test_deferred_summary_keeps_failure_link_and_escapes_failure_text(self):
