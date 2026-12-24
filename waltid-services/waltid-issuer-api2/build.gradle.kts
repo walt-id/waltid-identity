@@ -55,6 +55,8 @@ dependencies {
     api(project(":waltid-libraries:crypto:waltid-crypto"))
     implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
     implementation(project(":waltid-libraries:crypto:waltid-crypto2-migration-v1"))
+    // The Vault Transit provider for a pinned `tse` token key.
+    implementation(project(":waltid-libraries:crypto:waltid-crypto2-kms"))
     implementation(project(":waltid-libraries:crypto:waltid-jose"))
     implementation(project(":waltid-libraries:crypto:waltid-crypto-aws"))
     implementation(project(":waltid-libraries:crypto:waltid-crypto-azure"))

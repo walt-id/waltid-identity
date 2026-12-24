@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.condition.EnabledIf
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -65,6 +66,7 @@ class TestJvm {
         check(json to JWKKey::class)
     }
 
+    @Disabled("init() reads the key from Vault, where these pre-serialized keys do not exist; see TSEKeyRotationTest")
     @EnabledIf("isVaultAvailable")
     @ParameterizedTest
     @ValueSource(
