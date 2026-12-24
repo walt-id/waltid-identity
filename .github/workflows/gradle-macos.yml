@@ -116,7 +116,11 @@ jobs:
           version=$(<waltid-identity/.github/ci/ios-simulator-version)
           [[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::Invalid iOS simulator version"; exit 1; }
           echo "IOS_SIMULATOR_DESTINATION=platform=iOS Simulator,name=iPhone 17,OS=$version" >> "$GITHUB_ENV"
-          echo "IOS_SIMULATOR_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}" >> "$GITHUB_ENV"
+          runtime="com.apple.CoreSimulator.SimRuntime.iOS-${version//./-}"
+          echo "IOS_SIMULATOR_RUNTIME=$runtime" >> "$GITHUB_ENV"
+          echo "Requested iPhone 17 simulator runtime: $runtime"
+          xcodebuild -version || echo "::warning::Could not read the Xcode version"
+          xcrun simctl list runtimes | grep -F 'com.apple.CoreSimulator.SimRuntime.iOS-' || echo "::warning::Could not list iOS runtimes"
 
       - name: Configure gradle
         uses: ./waltid-identity/.github/actions/gradle-setup-action
