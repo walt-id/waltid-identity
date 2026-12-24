@@ -31,11 +31,12 @@ data class AttestationTrustMatch(
     val entityType: String? = null,
     val serviceId: String? = null,
     /**
-     * The registry's evidence that [entityId] identifies this wallet provider alone. Null when the registry gave none,
+     * The registry's evidence that [entityId][AttestationTrustMatch.entityId] identifies this wallet provider alone.
+     * Null when the registry gave none,
      * so the match cannot show that another certificate belongs to the same provider.
      */
     val providerEntry: String? = null,
-    /** Registry-derived identity of the signed wallet solution, scoped to [providerEntry]. */
+    /** Registry-derived identity of the signed wallet solution, scoped to [providerEntry][AttestationTrustMatch.providerEntry]. */
     val walletSolution: String? = null,
 ) {
     companion object {
