@@ -95,15 +95,15 @@ env:
 
 jobs:
   ios-simulator-tests:
-    if: ${{ inputs.run-ios-simulator || inputs.run-visual-compose }}
+    if: ${{ inputs.run-ios-simulator }}
     runs-on: xcode-27
-    # This job can run the Kotlin suite, Keychain recovery, and visual comparison sequentially.
     timeout-minutes: 160
     permissions:
       contents: read
       checks: write
     steps:
-      - name: Checkout all repos with ref fallback
+      - &checkout_ios_sources
+        name: Checkout all repos with ref fallback
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
@@ -121,17 +121,7 @@ jobs:
       - name: Configure gradle
         uses: ./waltid-identity/.github/actions/gradle-setup-action
 
-      - name: Cache Kotlin Native dependencies
-        if: ${{ !inputs.run-ios-simulator }}
-        uses: actions/cache@v5
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            konan-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Compile iOS targets and run Kotlin iOS simulator tests
-        if: ${{ inputs.run-ios-simulator }}
         timeout-minutes: 95
         uses: ./waltid-identity/.github/actions/gradle-ios
         with:
@@ -146,7 +136,7 @@ jobs:
 
       - name: Run Keychain contracts and wallet recovery workflows
         id: wallet_recovery
-        if: ${{ !cancelled() && inputs.run-ios-simulator && env.IOS_SIMULATOR_DESTINATION != '' }}
+        if: ${{ !cancelled() && env.IOS_SIMULATOR_DESTINATION != '' }}
         timeout-minutes: 35
         run: |
           exec python3 waltid-identity/.github/scripts/mobile-ci/run-ios-phase.py \
@@ -178,8 +168,26 @@ jobs:
             waltid-identity/waltid-libraries/crypto/waltid-x509/build/test-results/iosSimulatorArm64Test/*.xml
           retention-days: 30
 
+  wallet-visual-compose-ios:
+    if: ${{ inputs.run-visual-compose }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - *checkout_ios_sources
+      - *ios_simulator
+      - name: Configure gradle
+        uses: ./waltid-identity/.github/actions/gradle-setup-action
+      - name: Cache Kotlin Native dependencies
+        uses: actions/cache@v5
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gradle*', '**/gradle.properties', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            konan-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Compare Compose iOS visual references
-        if: ${{ !cancelled() && inputs.run-visual-compose }}
         uses: ./waltid-identity/.github/actions/wallet-visual
         with:
           renderer: compose-ios
@@ -202,18 +210,21 @@ jobs:
       matrix:
         demo: [native]
     steps: &wallet_app_test_build_steps
-      - name: Checkout all repos with ref fallback
+      - &checkout_wallet_sources
+        name: Checkout all repos with ref fallback
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
       - *ios_simulator
-      - name: Restore the shared release framework
+      - &restore_wallet_framework
+        name: Restore the shared release framework
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.wallet-core-framework.outputs.artifact-name }}
           path: ${{ runner.temp }}/wallet-core-artifact
-      - name: Verify the shared release framework
+      - &verify_wallet_framework
+        name: Verify the shared release framework
         working-directory: waltid-identity
         run: python3 .github/scripts/mobile-ci/wallet-core-artifact.py restore --artifact-dir "$RUNNER_TEMP/wallet-core-artifact"
       - name: Configure gradle
@@ -296,7 +307,7 @@ jobs:
   wallet-native-consumer-tests:
     name: wallet-core-consumer-tests (${{ matrix.consumer }})
     needs: [wallet-core-framework, wallet-native-app-test-build]
-    if: ${{ inputs.run-native || inputs.run-visual-native }}
+    if: ${{ inputs.run-native }}
     runs-on: xcode-27
     timeout-minutes: 210
     permissions:
@@ -308,11 +319,7 @@ jobs:
       matrix:
         consumer: [native]
     steps: &wallet_core_consumer_steps
-      - name: Checkout all repos with ref fallback
-        uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
-        with:
-          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
-          resolved-refs: ${{ needs.wallet-core-framework.outputs.checkout-refs }}
+      - *checkout_wallet_sources
       - *ios_simulator
 
       - name: Restore the shared release framework
@@ -345,7 +352,6 @@ jobs:
         uses: ./waltid-identity/.github/actions/gradle-setup-action
 
       - name: Run selected WalletCore consumer tests
-        if: ${{ (matrix.consumer == 'native' && inputs.run-native) || (matrix.consumer == 'compose' && inputs.run-compose) || matrix.consumer == 'bridge' }}
         # Retain full test discovery and leave time outside the action to collect failure evidence.
         timeout-minutes: 160
         uses: ./waltid-identity/.github/actions/gradle-ios
@@ -385,9 +391,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Reporting survives the consumer deadline and finishes before visual comparison.
+      # Reporting survives the consumer deadline.
       - name: Collect and publish WalletCore consumer test reports
-        if: ${{ always() && ((matrix.consumer == 'native' && inputs.run-native) || (matrix.consumer == 'compose' && inputs.run-compose) || matrix.consumer == 'bridge') }}
+        if: always()
         timeout-minutes: 10
         uses: ./waltid-identity/.github/actions/ios-test-reports
         with:
@@ -400,7 +406,7 @@ jobs:
 
       # Keep named test outcomes available for successful executions as well.
       - name: Retain WalletCore consumer test reports
-        if: ${{ always() && ((matrix.consumer == 'native' && inputs.run-native) || (matrix.consumer == 'compose' && inputs.run-compose) || matrix.consumer == 'bridge') }}
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: wallet-core-${{ matrix.consumer }}-test-reports-${{ github.run_attempt }}
@@ -430,8 +436,28 @@ jobs:
             waltid-identity/build/proximity-tests/**
           retention-days: 7
 
+  wallet-visual-swiftui:
+    needs: [wallet-core-framework, wallet-native-app-test-build]
+    if: ${{ inputs.run-visual-native }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - *checkout_wallet_sources
+      - *ios_simulator
+      - *restore_wallet_framework
+      - *verify_wallet_framework
+      - name: Restore native app test products
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.wallet-native-app-test-build.outputs.native-artifact }}
+          path: ${{ runner.temp }}/wallet-app-tests/native
+      - name: Verify and unpack native app test products
+        run: |
+          python3 waltid-identity/.github/scripts/mobile-ci/ios-test-products.py restore \
+            --demo native --artifact-dir "$RUNNER_TEMP/wallet-app-tests/native"
       - name: Compare SwiftUI visual references using the shared framework
-        if: ${{ !cancelled() && inputs.run-visual-native && matrix.consumer == 'native' }}
         timeout-minutes: 30
         uses: ./waltid-identity/.github/actions/wallet-visual
         with:
