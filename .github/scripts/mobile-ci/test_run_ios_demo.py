@@ -1,4 +1,4 @@
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
 import io
 import json
 import os
@@ -23,6 +23,8 @@ class DemoRecoveryTest(unittest.TestCase):
         self.builds = []
         self.profile_urls = []
         self.deleted = []
+        self.destinations = []
+        self.probes = []
         self.args = ["test-without-building", "-testProductsPath", "native.xctestproducts", "-skip-testing:Excluded"]
         name = "iosAppUITests-Runner (42) encountered an error"
         self.summary = {"result": "Failed", "failedTests": 1, "testFailures": [{
@@ -44,6 +46,10 @@ class DemoRecoveryTest(unittest.TestCase):
     def output(self, command, **kwargs):
         if command[:3] == ["xcrun", "simctl", "create"]:
             return f"sim{len(self.builds)}"
+        if command[:3] == ["xcrun", "xcdevice", "list"]:
+            self.assertGreater(kwargs["timeout"], 0)
+            self.probes.append((len(self.builds), len(self.deleted)))
+            return json.dumps(self.destinations)
         self.assertEqual(command[:4], ["xcrun", "xcresulttool", "get", "test-results"])
         return json.dumps({"summary": self.summary, "tests": self.tests}[command[4]])
 
@@ -95,6 +101,36 @@ class DemoRecoveryTest(unittest.TestCase):
             self.assertIn(f"platform=iOS Simulator,id=sim{index}", command)
         self.assertEqual(Path("temp/ios-startup/native/First.xcresult/attempt").read_text(), "1")
         self.assertEqual(Path("TestResults.xcresult/attempt").read_text(), "2")
+
+    def test_destination_is_checked_before_execution_and_again_on_exit_70(self):
+        self.statuses = [70]
+        self.destinations = [
+            {"identifier": "personal-device", "name": "private", "available": False},
+            {"identifier": "sim0", "operatingSystemVersion": "27.2", "available": True},
+        ]
+        with redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(self.run_demo(), 70)
+        # One probe before xcodebuild, one after the failure, both before deletion.
+        self.assertEqual(self.probes, [(0, 0), (1, 0)])
+        self.assertEqual(log.getvalue().count("available=True, OS=27.2"), 2)
+        self.assertNotIn("private", log.getvalue())
+        self.assertNotIn("personal-device", log.getvalue())
+        self.assertEqual(self.deleted, ["sim0"])
+        self.assertEqual(len(self.builds), 1)
+
+    def test_absent_destination_preserves_xcode_result(self):
+        self.statuses = [0]
+        with redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(self.run_demo(), 0)
+        self.assertEqual(self.probes, [(0, 0)])
+        self.assertIn("missing from xcdevice list", log.getvalue())
+        self.assertEqual(self.deleted, ["sim0"])
+
+    def test_unavailable_device_inventory_is_diagnostic_only(self):
+        with patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("xcdevice", 10)), \
+                redirect_stdout(io.StringIO()) as log:
+            runner.report_destination("sim0")
+        self.assertIn("TimeoutExpired", log.getvalue())
 
     def test_cancellation_does_not_retry_even_with_stall_evidence(self):
         self.statuses = [143]
