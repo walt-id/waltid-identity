@@ -1,5 +1,8 @@
 package id.walt.commons.config
 
+import id.walt.commons.ServiceConfiguration
+import id.walt.commons.ServiceInitialization
+import id.walt.commons.ServiceMain
 import id.walt.commons.config.ConfigManager.ConfigData
 import id.walt.commons.config.statics.RunConfiguration
 import id.walt.commons.featureflag.BaseFeature
@@ -15,10 +18,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.Isolated
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
 import java.nio.file.Path
 import kotlin.io.path.writeText
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
@@ -79,6 +85,37 @@ class ConfigManagerLoggingTest {
         val result = ConfigManager.loadConfig(ConfigData(id, NumericConfig::class), arrayOf("--value=$marker"))
         val error = assertNotNull(result.exceptionOrNull())
         assertContains(error.stackTraceToString(), marker)
+        assertSafeLog(Level.ERROR, "NumericConfig")
+    }
+
+    private class Exited(val status: Int) : RuntimeException()
+
+    @Test
+    fun `the process entry point keeps wrapped config failures out of logs and stderr`() {
+        val service = ServiceMain(
+            ServiceConfiguration("test-service", version = "test"),
+            ServiceInitialization(
+                features = emptyList(),
+                pre = {
+                    val result = ConfigManager.loadConfig(ConfigData(id, NumericConfig::class), arrayOf("--value=$marker"))
+                    throw IllegalStateException(assertNotNull(result.exceptionOrNull()))
+                },
+                init = {},
+                run = {},
+            ),
+        ).apply { exit = { throw Exited(it) } }
+        val previous = System.err
+        val stderr = ByteArrayOutputStream()
+        try {
+            System.setErr(PrintStream(stderr))
+            val exit = assertFailsWith<Exited> { service.main(emptyArray()) }
+            assertEquals(1, exit.status)
+        } finally {
+            System.setErr(previous)
+        }
+        assertContains(stderr.toString(), "test-service")
+        assertFalse(marker in stderr.toString())
+        assertTrue(events.any { it.logger == "ServiceMain" && it.level == Level.ERROR })
         assertSafeLog(Level.ERROR, "NumericConfig")
     }
 
