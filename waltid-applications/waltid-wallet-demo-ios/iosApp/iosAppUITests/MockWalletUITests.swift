@@ -979,22 +979,39 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertEqual(ui.waitForStatus(prefixes: ["Presentation rejected", "Reject failed"], timeout: 10), "Presentation rejected")
     }
 
-    func testDuplicateExternalOfferPreservesCredentialInformation() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
+    private func openRightToLeftCredentialInformation(in app: XCUIApplication) -> WalletE2EUI {
         app.launchArguments += ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"]
         let ui = WalletE2EUI(app: app)
         ui.launch(environment: ["E2E_MOCK_WALLET": "1"])
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
-        let offerURL = "openid-credential-offer://mock"
-        ui.openDeepLink(offerURL)
+        ui.openDeepLink("openid-credential-offer://mock")
         ui.tapButton(identifier: "issuance-details-ExampleCredential", fallbackLabel: "Credential information")
         XCTAssertTrue(app.staticTexts["Values have not been received yet."].waitForExistence(timeout: 5))
-        ui.openDeepLink(offerURL)
+        return ui
+    }
+
+    func testDuplicateExternalOfferPreservesCredentialInformation() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = openRightToLeftCredentialInformation(in: app)
+        ui.openDeepLink("openid-credential-offer://mock")
         XCTAssertTrue(app.staticTexts["Values have not been received yet."].waitForExistence(timeout: 5))
+        // A second details page would show the same text but require a second Back.
+        let details = app.navigationBars["Credential information"]
+        let back = details.buttons.firstMatch
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        back.tap()
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    func testRightToLeftSwipeReturnsFromCredentialInformationToExternalOffer() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = openRightToLeftCredentialInformation(in: app)
         let navigationBar = app.navigationBars["Credential information"]
         let back = navigationBar.buttons.firstMatch
-        XCTAssertTrue(back.isHittable)
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertGreaterThan(back.frame.midX, app.frame.midX, "Native Back must follow the RTL leading edge")
         let details = XCTAttachment(screenshot: app.screenshot())
         details.name = "rtl-credential-information"
@@ -1005,11 +1022,12 @@ final class MockWalletUITests: XCTestCase {
             .withOffset(CGVector(dx: -3, dy: 0))
             .press(forDuration: 0.05, thenDragTo: navigationBar.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
                 .withOffset(CGVector(dx: 3, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertFalse(navigationBar.exists, "Swiping back must pop the detail page without closing the offer")
+        XCTAssertTrue(navigationBar.waitForNonExistence(timeout: 5),
+                      "Swiping back must pop the detail page without closing the offer")
+        XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["wallet.offerInput"].exists)
         ui.tapButton(identifier: "wallet.external.close", fallbackLabel: "Close request")
-        XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["wallet.scanButton"].wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
     func testRevokedWalletUnitShowsProviderRecoveryAndDone() {
