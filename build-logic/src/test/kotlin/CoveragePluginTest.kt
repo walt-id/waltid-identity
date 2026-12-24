@@ -32,7 +32,7 @@ class CoveragePluginTest {
     @Test
     fun `merged report counts tests of other modules and leaves out excluded code`() {
         val root = fixture()
-        runner(root, ":koverXmlReport", "-Pwaltid.coverage=true").build()
+        runner(root, ":koverXmlReport", ":koverHtmlReport", "-Pwaltid.coverage=true").build()
         val report = root.resolve("build/reports/kover/report.xml").readText()
 
         // Greeter is only exercised by the tests of the examples project.
@@ -41,6 +41,10 @@ class CoveragePluginTest {
         assertTrue(greeter.groupValues[2].toInt() > 0, report)
         assertFalse("Example.kt" in report, "Examples must not be reported:\n$report")
         assertFalse("BuildConfig" in report, "Generated BuildConfig must not be reported:\n$report")
+
+        // The HTML report is rendered with FreeMarker, whose version build-logic overrides.
+        val html = root.resolve("build/reports/kover/html").walk().filter { it.extension == "html" }.toList()
+        assertTrue(html.any { "Greeter" in it.readText() }, "Greeter is missing from the HTML report: $html")
 
         // Instrumenting dependencies too exhausts the heap of large test suites.
         val agentArguments = root.resolve("lib-examples/build/tmp/test/kover-agent.args").readLines()

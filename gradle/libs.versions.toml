@@ -29,6 +29,7 @@ zxing-cpp = "3.1.1"
 compose-navigation3 = "1.1.2"
 dokka = "2.3.0"
 kover = "0.9.11"
+freemarker = "2.3.35"
 coil = "3.6.3"
 haze = "2.1.0"
 firebase-bom = "34.19.0"
@@ -230,6 +231,7 @@ mokkery-gradle-plugin = { module = "dev.mokkery:dev.mokkery.gradle.plugin", vers
 buildconfig-plugin = { module="com.github.gmazzo.buildconfig:com.github.gmazzo.buildconfig.gradle.plugin", version.ref="buildconfig" }
 dokka-gradle-plugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
 kover-gradle-plugin = { module = "org.jetbrains.kotlinx:kover-gradle-plugin", version.ref = "kover" }
+freemarker = { module = "org.freemarker:freemarker", version.ref = "freemarker" }
 licensee-gradle-plugin = { module = "app.cash.licensee:app.cash.licensee.gradle.plugin", version.ref = "licensee" }
 
 # Libraries

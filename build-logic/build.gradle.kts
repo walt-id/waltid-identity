@@ -54,6 +54,11 @@ dependencies {
 
     // Code coverage (waltid.coverage)
     implementation(identityLibs.kover.gradle.plugin)
+    constraints {
+        implementation(identityLibs.freemarker) {
+            because("Kover 0.9.11 brings in 2.3.32, which is affected by CVE-2026-84939")
+        }
+    }
 
     // Gradle Shadow
     implementation(identityLibs.gradle.shadow)
