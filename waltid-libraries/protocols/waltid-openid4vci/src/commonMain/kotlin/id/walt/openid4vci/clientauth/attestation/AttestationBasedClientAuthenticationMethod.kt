@@ -29,6 +29,7 @@ import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.tokens.jwt.JwtConfirmationClaims
 import id.walt.openid4vci.tokens.jwt.JwtHeaderParams
 import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims
+import id.walt.trust.decision.TrustDecisionEvaluator
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -56,6 +57,7 @@ class AttestationBasedClientAuthenticationMethod(
     private val challengeService: AttestationChallengeService? = null,
     val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
     private val statusResolver: AttestationStatusResolver? = null,
+    private val statusTrustEvaluator: TrustDecisionEvaluator? = null,
 ) : ClientAuthenticationMethod {
     private val inlineJwkResolver = Crypto2JwtKeyResolver(allowInlineJwk = true)
 
@@ -109,6 +111,7 @@ class AttestationBasedClientAuthenticationMethod(
         challengeService = challengeService,
         statusPolicy = statusPolicy,
         statusResolver = statusResolver,
+        statusTrustEvaluator = statusTrustEvaluator,
     )
 
     @Suppress("UNUSED_PARAMETER")
@@ -250,13 +253,13 @@ class AttestationBasedClientAuthenticationMethod(
         val status = try {
             captureAttestationStatus(
                 attestation.payload, verifiedSignerPublicJwk,
-                statusPolicy, clock(), AttestationStatusClaim.CLIENT_ATTESTATION,
+                statusPolicy, clock(), AttestationStatusClaim.CLIENT_ATTESTATION, trust = verifiedSigner?.trust,
             )
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (cause: Exception) {
             return failure(clientErrorDescription(cause, "Invalid client attestation status reference"))
         }
-        val statusResult = AttestationStatusValidator(statusResolver, clock).validate(listOf(status))
+        val statusResult = AttestationStatusValidator(statusResolver, clock, statusTrustEvaluator).validate(listOf(status))
         statusResult.error()?.let { error ->
             return if (statusResult.permanentlyDenied) failure(error.description.orEmpty())
             else ClientAuthenticationResult.Failure(OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, error.description))

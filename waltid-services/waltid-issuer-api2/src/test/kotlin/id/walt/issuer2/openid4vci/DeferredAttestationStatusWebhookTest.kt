@@ -28,6 +28,8 @@ import id.walt.openid4vci.offers.IssuerStateMode
 import id.walt.openid4vci.proofs.attestation.*
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.statuslist.codec.TokenStatusListCodec
+import id.walt.trust.model.*
+import io.ktor.server.request.receiveText
 import io.ktor.client.call.body
 import io.ktor.client.request.*
 import io.ktor.client.request.forms.submitForm
@@ -95,21 +97,32 @@ class DeferredAttestationStatusWebhookTest {
         assertFalse(updates.any { it.event == IssuanceSessionEvent.CREDENTIAL_REQUEST_SD_JWT_VC_SUCCEEDED.value })
     }
 
-    private fun verify(authorizationCode: Boolean, kind: String, stage: String) = testApplication {
+    @Test fun registryRechecksTs3BatchAfterSigning() = verify(true, "ka", "checkpoint", registry = true)
+    @Test fun registryRechecksTs3WiaOnCollection() = verify(true, "wia", "collection", registry = true)
+
+    private fun verify(authorizationCode: Boolean, kind: String, stage: String, registry: Boolean = false) = testApplication {
         loadIssuer2ConfigFiles()
         notificationServer.startServer()
         val wiaAttester = JWKKey.generate(KeyType.secp256r1)
         val kaAttester = JWKKey.generate(KeyType.secp256r1)
-        val publisher = StatusPublisher(wiaAttester, kaAttester)
+        val issuance = if (registry) registrySigner() else null
+        val revocation = if (registry) registrySigner() else null
+        val publisher = StatusPublisher(wiaAttester, kaAttester, issuance, revocation)
         publisher.start()
         try {
-            val policy = AttestationStatusPolicy(requireStatusReference = true)
+            val policy = AttestationStatusPolicy(requireStatusReference = true, acceptProviderRevocationSigner = registry)
+            val roles = setOf(TrustedEntityType.WALLET_PROVIDER)
+            val clientMethod = if (registry) ClientAttestationVerificationMethod.X509TrustRegistry(roles)
+                else ClientAttestationVerificationMethod.StaticJwk(wiaAttester.getPublicKey().exportJWKObject())
+            val keyMethod = if (registry) KeyAttestationVerificationMethod.X509TrustRegistry(roles)
+                else KeyAttestationVerificationMethod.StaticJwk(kaAttester.getPublicKey().exportJWKObject())
             val serviceConfig = ConfigManager.getConfig<Issuer2ServiceConfig>().copy(
                 clientAuthenticationConfig = ClientAuthenticationConfig(listOf(ClientAuthenticationMethodConfig.ClientAttestation(
-                    ClientAttestationVerifierConfig(ClientAttestationVerificationMethod.StaticJwk(wiaAttester.getPublicKey().exportJWKObject()), statusPolicy = policy),
+                    ClientAttestationVerifierConfig(clientMethod, statusPolicy = policy),
                 ))),
                 batchCredentialIssuance = BatchCredentialIssuance(3),
-                keyAttestationConfig = KeyAttestationConfig(KeyAttestationVerificationMethod.StaticJwk(kaAttester.getPublicKey().exportJWKObject()), statusPolicy = policy),
+                keyAttestationConfig = KeyAttestationConfig(keyMethod, statusPolicy = policy),
+                attestationTrustResolver = if (registry) TrustDecisionResolverConfig(publisher.resolverUrl) else null,
             )
             val metadataConfig = ConfigManager.getConfig<Issuer2MetadataConfig>().let { metadata ->
                 metadata.copy(credentialConfigurations = metadata.credentialConfigurations.mapValues { (_, value) ->
@@ -156,12 +169,12 @@ class DeferredAttestationStatusWebhookTest {
             val instanceJwk = instance.getPublicKey().exportJWKObject()
             val now = Clock.System.now().epochSeconds
             val clientId = "issuer2-wallet-test"
-            val wia = wiaAttester.signJws(buildJsonObject {
+            val wia = wiaAttester.signFixture(issuance, "oauth-client-attestation+jwt", buildJsonObject {
                 put("sub", clientId); put("iat", now); put("exp", now + 300)
                 if (authorizationCode) putJsonObject("client_status") { put("status", publisher.reference("wia", 0)) }
                 else put("status", publisher.reference("wia", 0))
                 putJsonObject("cnf") { put("jwk", instanceJwk) }
-            }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("oauth-client-attestation+jwt")))
+            })
             val code = UUID.randomUUID().toString()
             if (authorizationCode) {
                 val session = assertNotNull(repository.get(offer.offerId))
@@ -220,12 +233,12 @@ class DeferredAttestationStatusWebhookTest {
             val proofs = List(3) { index ->
                 val holder = JWKKey.generate(KeyType.secp256r1)
                 val jwk = holder.getPublicKey().exportJWKObject()
-                val ka = kaAttester.signJws(buildJsonObject {
+                val ka = kaAttester.signFixture(issuance, "key-attestation+jwt", buildJsonObject {
                     put("iat", now); put("exp", now + 300); put("nonce", nonce)
                     if (authorizationCode) putJsonObject("key_storage_status") { put("status", publisher.reference("ka", index)) }
                     else put("status", publisher.reference("ka", index))
                     put("attested_keys", JsonArray(listOf(jwk)))
-                }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("key-attestation+jwt")))
+                })
                 holder.signJws(buildJsonObject {
                     put("iss", clientId); put("aud", resolved.issuerMetadata.credentialIssuer); put("iat", now); put("nonce", nonce)
                 }.toString().encodeToByteArray(), mapOf(
@@ -315,13 +328,44 @@ class DeferredAttestationStatusWebhookTest {
         } finally { publisher.close() }
     }
 
-    private class StatusPublisher(private val wia: Key, private val ka: Key) {
+    private class StatusPublisher(
+        private val wia: Key,
+        private val ka: Key,
+        private val issuance: RegistrySigner?,
+        private val revocation: RegistrySigner?,
+    ) {
+        val resolverUrl get() = "$base/resolve"
+        private fun decide(request: JsonObject): TrustDecision {
+            val role = request.getValue("expectedServiceType").jsonPrimitive.content
+            val signer = when (role) {
+                TrustEvidence.WALLET_ISSUANCE -> requireNotNull(issuance)
+                TrustEvidence.WALLET_REVOCATION -> requireNotNull(revocation)
+                else -> error("Unexpected service type")
+            }
+            require(request.getValue("certificateChainPemOrDer") == signer.chain)
+            require(request.getValue("expectedEntityType").jsonPrimitive.content == TrustedEntityType.WALLET_PROVIDER.name)
+            return TrustDecision(
+                decision = TrustDecisionCode.TRUSTED, sourceFreshness = FreshnessState.FRESH,
+                sourceAssurance = SourceAssurance(authenticityState = AuthenticityState.AUTHENTICATED, accepted = true),
+                matchedSource = TrustSource("source", SourceFamily.LOTE, "Test list"),
+                matchedEntity = TrustedEntity("provider", "source", TrustedEntityType.WALLET_PROVIDER, "Provider"),
+                matchedService = TrustedService(role, "source", "provider", role, TrustStatus.GRANTED),
+                evidence = listOf(TrustEvidence(
+                    TrustEvidence.WALLET_PROVIDER_ENTRY, "entry", mapOf(TrustEvidence.WALLET_SOLUTION to "solution"),
+                )),
+            )
+        }
+
         val states = AtomicIntegerArray(4)
         val unavailable = AtomicBoolean()
         val unavailableKind = AtomicReference<String?>(null)
         private lateinit var base: String
         private val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
             routing {
+                post("/resolve") {
+                    val decision = decide(Json.parseToJsonElement(call.receiveText()).jsonObject)
+                    call.respondText(Json.encodeToString(decision), ContentType.Application.Json)
+                }
                 get("/{kind}") {
                     val kind = call.parameters["kind"]!!
                     if (unavailable.get() || unavailableKind.get() == kind) {
@@ -329,10 +373,10 @@ class DeferredAttestationStatusWebhookTest {
                     } else {
                         val entries = if (kind == "wia") byteArrayOf(states.get(0).toByte()) else ByteArray(3) { states.get(it + 1).toByte() }
                         val now = Clock.System.now().epochSeconds
-                        val jwt = (if (kind == "wia") wia else ka).signJws(buildJsonObject {
+                        val jwt = (if (kind == "wia") wia else ka).signFixture(revocation, "statuslist+jwt", buildJsonObject {
                             put("sub", "$base/$kind"); put("iat", now); put("exp", now + 300); put("ttl", 60)
                             putJsonObject("status_list") { put("bits", 8); put("lst", TokenStatusListCodec.encode(entries)) }
-                        }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("statuslist+jwt")))
+                        })
                         call.respondText(jwt, ContentType.parse("application/statuslist+jwt"))
                     }
                 }
@@ -348,3 +392,6 @@ class DeferredAttestationStatusWebhookTest {
         fun close() { server.stop(0, 1000) }
     }
 }
+
+private suspend fun Key.signFixture(signer: RegistrySigner?, type: String, payload: JsonObject): String =
+    signer?.sign(type, payload) ?: signJws(payload.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive(type)))

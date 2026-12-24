@@ -151,7 +151,7 @@ class DefaultOAuth2Provider(
             resolveConfig = config::resolvePreAuthorizedCodeConfig,
         )
     private val deferredAttestationLifetimeValidator = DeferredAttestationLifetimeValidator()
-    private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver)
+    private val attestationStatusValidator = AttestationStatusValidator(config.attestationStatusResolver, trustEvaluator = config.attestationTrustEvaluator)
     private val authorizationRequestResolver = AuthorizationRequestResolver(
         pushedAuthorizationConfig = config.pushedAuthorizationConfig,
         revalidate = ::validateAuthorizationParameters,
