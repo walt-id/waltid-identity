@@ -13,6 +13,7 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.ktorauthnz.AuthContext
 import id.walt.ktorauthnz.KtorAuthnzManager
 import id.walt.ktorauthnz.accounts.EditableAccountStore
+import id.walt.ktorauthnz.accounts.RegisteredAccount
 import id.walt.ktorauthnz.accounts.identifiers.methods.AccountIdentifier
 import id.walt.ktorauthnz.auth.ktorAuthnz
 import id.walt.ktorauthnz.ephemeral.InMemoryExpiringStore
@@ -27,6 +28,7 @@ import id.walt.ktorauthnz.sessions.InMemorySessionStore
 import id.walt.ktorauthnz.tokens.TokenHandler
 import id.walt.ktorauthnz.tokens.ktorauthnztoken.KtorAuthNzTokenHandler
 import io.ktor.client.request.*
+import io.ktor.client.request.forms.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
@@ -79,8 +81,33 @@ class OidcLoginTest {
     /** A mock IdP: discovery, token (ID token for [subject], with [sid] if set), userinfo, JWKS, end session. */
     private inner class MockIdp {
         var subject = "12345"
-        var sid: String? = null
+        /** The ID token's `sub`, if not [subject]. */
+        var subjectClaim: JsonElement? = null
+        var sid: JsonElement? = null
+        /** Further claims of the ID token. */
+        var idTokenClaims = JsonObject(emptyMap())
         var nonce = ""
+        /** The userinfo response, if not the usual one for [subject]. */
+        var userInfo: JsonObject? = null
+
+        /** A back-channel logout token for the session [sid], signed like the ID tokens. */
+        suspend fun logoutToken(sid: JsonElement): String {
+            val now = Clock.System.now().epochSeconds
+            return CompactJws.sign(
+                payload = buildJsonObject {
+                    put("iss", "http://127.0.0.1:${port()}")
+                    put("aud", clientId)
+                    put("iat", now)
+                    put("exp", now + 300)
+                    put("jti", Uuid.random().toString())
+                    putJsonObject("events") { putJsonObject("http://schemas.openid.net/event/backchannel-logout") {} }
+                    put("sid", sid)
+                }.toString().encodeToByteArray(),
+                key = key,
+                algorithm = JwsAlgorithm.ES256,
+                protectedHeader = buildJsonObject { put("kid", "idp-key") },
+            )
+        }
 
         private val key = runBlocking {
             CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
@@ -116,11 +143,12 @@ class OidcLoginTest {
                         payload = buildJsonObject {
                             put("iss", "http://127.0.0.1:${port()}")
                             put("aud", clientId)
-                            put("sub", subject)
+                            put("sub", subjectClaim ?: JsonPrimitive(subject))
                             put("nonce", nonce)
                             put("iat", now)
                             put("exp", now + 300)
                             sid?.let { put("sid", it) }
+                            idTokenClaims.forEach { (name, value) -> put(name, value) }
                         }.toString().encodeToByteArray(),
                         key = key,
                         algorithm = JwsAlgorithm.ES256,
@@ -130,7 +158,7 @@ class OidcLoginTest {
                         put("id_token", idToken); put("access_token", "at"); put("token_type", "Bearer")
                     })
                 }
-                get("/userinfo") { call.respond(buildJsonObject { put("sub", subject) }) }
+                get("/userinfo") { call.respond(userInfo ?: buildJsonObject { put("sub", subject) }) }
                 get("/jwks") { call.respond(buildJsonObject { putJsonArray("keys") { add(publicJwk) } }) }
             }
         }.start(wait = false)
@@ -148,10 +176,14 @@ class OidcLoginTest {
         KtorAuthnzManager.sessionStore = InMemorySessionStore()
         KtorAuthnzManager.expiringStore = InMemoryExpiringStore()
         KtorAuthnzManager.tokenHandler = KtorAuthNzTokenHandler()
+        KtorAuthnzManager.onAccountRegistered = null
     }
 
     @AfterTest
-    fun tearDown() = idp.server.stop()
+    fun tearDown() {
+        KtorAuthnzManager.onAccountRegistered = null
+        idp.server.stop()
+    }
 
     private fun oidcTest(block: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
         val flow = AuthFlow.fromConfig(
@@ -179,13 +211,18 @@ class OidcLoginTest {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Runs the login and returns the finished session information. */
-    private suspend fun ApplicationTestBuilder.login(): AuthSessionInformation {
+    /** Runs the login up to the IdP's callback; a failure in the callback may reach the test as an exception. */
+    private suspend fun ApplicationTestBuilder.callback(): Result<HttpResponse> {
         val started = json.decodeFromString<AuthSessionInformation>(client.get("/oidc-flow/oidc/auth").bodyAsText())
         val authUrl = (started.nextStep as AuthSessionNextStepRedirectData).url
         idp.nonce = assertNotNull(authUrl.parameters["nonce"])
         val state = assertNotNull(authUrl.parameters["state"])
-        val callback = client.get("/oidc-flow/oidc/callback?code=c&state=$state")
+        return runCatching { client.get("/oidc-flow/oidc/callback?code=c&state=$state") }
+    }
+
+    /** Runs the login and returns the finished session information. */
+    private suspend fun ApplicationTestBuilder.login(): AuthSessionInformation {
+        val callback = callback().getOrThrow()
         assertEquals(HttpStatusCode.OK, callback.status, callback.bodyAsText())
         return json.decodeFromString<AuthSessionInformation>(callback.bodyAsText())
     }
@@ -205,9 +242,85 @@ class OidcLoginTest {
     }
 
     @Test
+    fun `userinfo for another or no subject fails the login`() = oidcTest {
+        for (userInfo in listOf(buildJsonObject { put("sub", "someone-else") }, buildJsonObject { put("email", "a@example.org") })) {
+            idp.userInfo = userInfo
+            val callback = callback()
+            callback.onSuccess { assertNotEquals(HttpStatusCode.OK, it.status, "$userInfo: ${it.bodyAsText()}") }
+                .onFailure { assertEquals("UserInfo subject does not match the ID token subject.", it.message, "$userInfo") }
+            assertTrue(Accounts.byIdentifier.isEmpty(), "$userInfo: no account is created")
+        }
+    }
+
+    @Test
+    fun `an ID token subject that is not a string fails the login, even if userinfo has its text`() = oidcTest {
+        for (subject in listOf(JsonPrimitive(123), JsonPrimitive(true), JsonNull)) {
+            idp.subjectClaim = subject
+            idp.userInfo = buildJsonObject { put("sub", subject.content) }
+            val callback = callback()
+            callback.onSuccess { assertNotEquals(HttpStatusCode.OK, it.status, "$subject: ${it.bodyAsText()}") }
+                .onFailure { assertEquals("ID Token 'sub' claim is missing or not a string.", it.message, "$subject") }
+            assertTrue(Accounts.byIdentifier.isEmpty(), "$subject: no account is created")
+        }
+    }
+
+    @Test
+    fun `a new account is registered with the ID token claims and the userinfo claims it lacks`() = oidcTest {
+        var registered: RegisteredAccount? = null
+        KtorAuthnzManager.onAccountRegistered = { registered = it }
+        idp.idTokenClaims = buildJsonObject { put("name", "From the ID token"); put("email_verified", false) }
+        idp.userInfo = buildJsonObject { put("sub", idp.subject); put("name", "From userinfo"); put("given_name", "Given") }
+
+        login()
+
+        val details = assertNotNull(registered?.details)
+        assertEquals("From the ID token", details["name"]?.jsonPrimitive?.content)
+        assertEquals("Given", details["given_name"]?.jsonPrimitive?.content)
+        assertEquals(false, details["email_verified"]?.jsonPrimitive?.boolean)
+        assertEquals(idp.subject, details["sub"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `a new account's email comes with the verification of its own source`() = oidcTest {
+        var registered: RegisteredAccount? = null
+        KtorAuthnzManager.onAccountRegistered = { registered = it }
+        idp.idTokenClaims = buildJsonObject { put("email_verified", true) }
+        idp.userInfo = buildJsonObject { put("sub", idp.subject); put("email", "a@x.example"); put("email_verified", false) }
+
+        login()
+
+        val details = assertNotNull(registered?.details)
+        assertEquals("a@x.example", details["email"]?.jsonPrimitive?.content)
+        assertEquals(false, details["email_verified"]?.jsonPrimitive?.boolean, "the ID token's flag is not about userinfo's address")
+    }
+
+    @Test
     fun `the IdP may omit sid`() = oidcTest {
         idp.sid = null
         assertEquals(AuthSessionStatus.SUCCESS, login().status)
+    }
+
+    @Test
+    fun `a sid that is not a string names no session`() = oidcTest {
+        suspend fun backchannelLogout(sid: JsonElement): Result<HttpResponse> {
+            val logoutToken = idp.logoutToken(sid)
+            return runCatching { client.submitForm("/oidc-flow/oidc/logout/backchannel", parameters { append("logout_token", logoutToken) }) }
+        }
+        val tokens = KtorAuthnzManager.tokenHandler
+
+        // In the logout token: the session that the string "123" names is not logged out by the number 123.
+        idp.sid = JsonPrimitive("123")
+        val token = assertNotNull(login().token)
+        backchannelLogout(JsonPrimitive(123)).onSuccess { assertNotEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+        assertTrue(tokens.validateToken(token), "a numeric sid in the logout token logged the session out")
+        assertEquals(HttpStatusCode.OK, backchannelLogout(JsonPrimitive("123")).getOrThrow().status)
+        assertFalse(tokens.validateToken(token), "the string sid logs the session out")
+
+        // In the ID token: a numeric sid is no session id, so no logout token can name the session.
+        idp.sid = JsonPrimitive(456)
+        val other = assertNotNull(login().token)
+        backchannelLogout(JsonPrimitive("456")).onSuccess { assertNotEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+        assertTrue(tokens.validateToken(other), "a numeric sid in the ID token named the session")
     }
 
     @Test

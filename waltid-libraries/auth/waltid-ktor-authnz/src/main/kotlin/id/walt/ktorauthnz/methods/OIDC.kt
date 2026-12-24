@@ -228,11 +228,18 @@ object OIDC : AuthenticationMethod("oidc") {
                 val userInfo = userInfo(oidcConfig, tokenResponse.accessToken)
                 log.trace { "OIDC UserInfo Response: $userInfo" }
 
-                val subject = idTokenPayload["sub"]?.jsonPrimitive?.content
-                    ?: throw IllegalStateException("ID Token is missing 'sub' claim.")
+                // OIDC Core 1.0, 2: `sub` is a string. Read as text, the number 123 would be the same user as the string "123".
+                val subject = idTokenPayload.stringClaim("sub")
+                    ?: throw IllegalStateException("ID Token 'sub' claim is missing or not a string.")
 
-                // `sid` is optional (many IdPs omit it); without it, IdP-initiated logout cannot find the session.
-                val sid = idTokenPayload["sid"]?.jsonPrimitive?.contentOrNull
+                // OIDC Core 1.0, 5.3.2: UserInfo claims describe this user only if their `sub` is the ID token's; any other
+                // response, e.g. for a substituted access token, must not be used - not for the account, not for roles.
+                val userInfoSubject = userInfo.stringClaim("sub")
+                if (userInfoSubject != subject) throw IllegalArgumentException("UserInfo subject does not match the ID token subject.")
+
+                // `sid` is optional (many IdPs omit it); without it, IdP-initiated logout cannot find the session. One that is
+                // not a string counts as absent, so that a logout token cannot name the session by another JSON type.
+                val sid = idTokenPayload.stringClaim("sid")
 
                 session.dropExternalIdMapping(OIDC_STATE_NAMESPACE, returnedState) // No longer need this
                 if (sid != null) session.storeExternalIdMapping(OIDC_SESSION_NAMESPACE, sid)
@@ -264,8 +271,10 @@ object OIDC : AuthenticationMethod("oidc") {
                 session.setOidcTokenValidationPolicy(tokenValidationPolicy)
 
                 // No account for this issuer + subject yet: provision one, with a new id - never the IdP's `sub`, which
-                // another IdP could also use, and which need not have the store's id format.
-                val accountId = accountFor(session, identifier) { registerAccount(details = userInfo) { identifier(it) } }
+                // another IdP could also use, and which need not have the store's id format. Its details are the login's
+                // claims, with the email and its verification from one source (see oidcLoginClaims).
+                val loginClaims = oidcLoginClaims(idTokenPayload, userInfo)
+                val accountId = accountFor(session, identifier) { registerAccount(details = loginClaims) { identifier(it) } }
 
                 val authContext = authContext(call)
 
@@ -309,8 +318,8 @@ object OIDC : AuthenticationMethod("oidc") {
 
                 val jwsParts = logoutTokenStr.decodeJws()
 
-                val sid =
-                    jwsParts.payload["sid"]?.jsonPrimitive?.content ?: throw IllegalStateException("Logout token is missing 'sid' claim.")
+                val sid = jwsParts.payload.stringClaim("sid")
+                    ?: throw IllegalStateException("Logout token 'sid' claim is missing or not a string.")
                 log.trace { "Requested back-channel logout for OIDC session: $sid" }
 
                 val sessionId = SessionManager.getSessionIdByExternalId(OIDC_SESSION_NAMESPACE, sid)
@@ -705,3 +714,6 @@ object OIDC : AuthenticationMethod("oidc") {
         return base64Url.encode(digest)
     }
 }
+
+/** A claim that OIDC defines as a string, such as `sub` and `sid`: a number, boolean or null is not one. */
+private fun JsonObject.stringClaim(name: String): String? = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
