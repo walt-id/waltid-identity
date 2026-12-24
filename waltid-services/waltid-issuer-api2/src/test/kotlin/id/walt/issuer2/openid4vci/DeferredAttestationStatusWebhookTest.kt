@@ -158,7 +158,8 @@ class DeferredAttestationStatusWebhookTest {
             val clientId = "issuer2-wallet-test"
             val wia = wiaAttester.signJws(buildJsonObject {
                 put("sub", clientId); put("iat", now); put("exp", now + 300)
-                put("status", publisher.reference("wia", 0))
+                if (authorizationCode) putJsonObject("client_status") { put("status", publisher.reference("wia", 0)) }
+                else put("status", publisher.reference("wia", 0))
                 putJsonObject("cnf") { put("jwk", instanceJwk) }
             }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("oauth-client-attestation+jwt")))
             val code = UUID.randomUUID().toString()
@@ -221,7 +222,8 @@ class DeferredAttestationStatusWebhookTest {
                 val jwk = holder.getPublicKey().exportJWKObject()
                 val ka = kaAttester.signJws(buildJsonObject {
                     put("iat", now); put("exp", now + 300); put("nonce", nonce)
-                    put("status", publisher.reference("ka", index))
+                    if (authorizationCode) putJsonObject("key_storage_status") { put("status", publisher.reference("ka", index)) }
+                    else put("status", publisher.reference("ka", index))
                     put("attested_keys", JsonArray(listOf(jwk)))
                 }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive("key-attestation+jwt")))
                 holder.signJws(buildJsonObject {

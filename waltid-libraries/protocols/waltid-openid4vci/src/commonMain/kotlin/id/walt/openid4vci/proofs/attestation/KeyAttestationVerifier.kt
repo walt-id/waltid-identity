@@ -144,7 +144,7 @@ class KeyAttestationVerifier(
             }
         }
         val status = try {
-            captureAttestationStatus(payload, signer.publicJwk, options.statusPolicy, now())
+            captureAttestationStatus(payload, signer.publicJwk, options.statusPolicy, now(), AttestationStatusClaim.KEY_ATTESTATION)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (cause: Exception) {
             throw invalidCredentialProof(clientErrorDescription(cause, "Invalid key attestation status reference"), cause)
