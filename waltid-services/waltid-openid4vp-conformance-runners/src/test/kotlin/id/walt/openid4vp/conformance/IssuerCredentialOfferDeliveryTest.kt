@@ -2,14 +2,16 @@ package id.walt.openid4vp.conformance
 
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpExchange
-import com.microsoft.playwright.TimeoutError
 import id.walt.openid4vp.conformance.testplans.http.IssuerInterface
 import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.openid4vp.conformance.testplans.runner.IssuerCredentialOfferDelivery
 import id.walt.openid4vp.conformance.testplans.runner.BrowserInteraction
 import id.walt.openid4vp.conformance.testplans.runner.IssuerBrowserAutomationConfig
+import id.walt.openid4vp.conformance.testplans.runner.IssuerBrowserFailure
+import id.walt.openid4vp.conformance.testplans.runner.IssuerBrowserTimeout
 import id.walt.openid4vp.conformance.testplans.runner.IssuerConformanceBrowserAutomation
 import id.walt.openid4vp.conformance.testplans.runner.browserDiagnosticUrl
+import id.walt.openid4vp.conformance.testplans.runner.checkIssuerBrowserReadiness
 import id.walt.openid4vp.conformance.testplans.runner.req.CredentialOfferAuthMethod
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.ServerResponseException
@@ -33,6 +35,43 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IssuerCredentialOfferDeliveryTest {
+    @Test
+    fun issuerBrowserPreflightRecoversFromGatewayWithoutSubmittingCredentials() {
+        withBrowserStub { server, _ ->
+            val requests = AtomicInteger()
+            server.createContext("/discovery") { exchange ->
+                exchange.use {
+                    if (it.requestMethod != "GET" || it.requestHeaders.containsKey("Authorization")) {
+                        it.sendResponseHeaders(403, -1)
+                    } else if (requests.incrementAndGet() == 1) {
+                        it.sendResponseHeaders(503, -1)
+                    } else {
+                        val body = """{"authorization_endpoint":"https://login.example/authorize"}""".toByteArray()
+                        it.responseHeaders.add("Content-Type", "application/json")
+                        it.sendResponseHeaders(200, body.size.toLong())
+                        it.responseBody.write(body)
+                    }
+                }
+            }
+            server.start()
+            checkIssuerBrowserReadiness("http://localhost:${server.address.port}/discovery")
+            assertEquals(2, requests.get())
+        }
+    }
+
+    @Test
+    fun issuerBrowserPreflightRejectsCaptivePortalWithoutPublishingPageOrUrl() {
+        withBrowserStub { server, _ ->
+            server.createContext("/discovery") { it.respondHtml("<html>private-page</html>") }
+            server.start()
+            val failure = assertFailsWith<IllegalStateException> {
+                checkIssuerBrowserReadiness("http://localhost:${server.address.port}/discovery?private-query")
+            }
+            assertEquals("Issuer browser preflight failed to discover the authorization endpoint", failure.message)
+            assertNull(failure.cause)
+        }
+    }
+
     @Test
     fun browserDiagnosticsRemoveOAuthParametersAndUserInfo() {
         assertEquals(
@@ -70,9 +109,12 @@ class IssuerCredentialOfferDeliveryTest {
                 "suite.invalid", 443,
             )
             val started = System.nanoTime()
-            val error = assertFailsWith<IllegalStateException> {
+            val error = assertFailsWith<IssuerBrowserFailure> {
                 automation.complete(BrowserInteraction("http://localhost:${server.address.port}/authorize?state=initial-secret", "GET"))
             }
+            assertFalse(error.transientBeforeLogin)
+            assertTrue("HTTP 302" in error.safeSummary)
+            assertFalse("broken-callback" in error.safeSummary)
             val message = error.message.orEmpty()
             assertTrue(message.contains("FAILED GET http://127.0.0.1:$unavailablePort/broken-callback"), message)
             assertTrue(message.contains("CONNECTION_REFUSED") || message.contains("transport failure"), message)
@@ -147,10 +189,66 @@ class IssuerCredentialOfferDeliveryTest {
                 IssuerBrowserAutomationConfig(true, "runner-user", "runner-password", 1),
                 "127.0.0.1", server.address.port,
             )
-            val error = assertFailsWith<TimeoutError> {
+            val error = assertFailsWith<IssuerBrowserTimeout> {
                 automation.complete(BrowserInteraction("http://localhost:${server.address.port}/authorize", "GET"))
             }
+            assertTrue("Browser authorization: timeout after 1000ms. GET authorization" in error.safeSummary)
             assertTrue(error.message.orEmpty().contains("1000ms"), "Initial navigation must use the configured timeout")
+        }
+    }
+
+    @Test
+    fun issuerBrowserDistinguishesGatewayFromRejectedLoginAndCallback() {
+        withBrowserStub { server, _ ->
+            server.createContext("/private-path") { exchange ->
+                exchange.use { it.sendResponseHeaders(502, -1) }
+            }
+            server.createContext("/rejected") {
+                it.respondHtml("<html><div class='alert-error'>private error</div></html>")
+            }
+            server.createContext("/openid4vci/callback") { it.respondHtml("<html>private page</html>") }
+            server.start()
+            val automation = IssuerConformanceBrowserAutomation(
+                IssuerBrowserAutomationConfig(true, "runner-user", "runner-password", 5),
+                "suite.invalid", 443,
+            )
+            fun failure(path: String, firstInteraction: Boolean = true) = assertFailsWith<IssuerBrowserFailure> {
+                automation.complete(BrowserInteraction("http://localhost:${server.address.port}/$path", "GET"), firstInteraction)
+            }.also {
+                assertFalse("private" in it.safeSummary)
+                assertFalse("localhost" in it.safeSummary)
+            }
+            val gateway = failure("private-path?state=private-state")
+            assertTrue(gateway.transientBeforeLogin, gateway.safeSummary)
+            assertTrue("HTTP 502" in gateway.safeSummary)
+            assertFalse(failure("private-path", firstInteraction = false).transientBeforeLogin)
+            val rejected = failure("rejected")
+            assertFalse(rejected.transientBeforeLogin)
+            assertTrue("login page rejected" in rejected.safeSummary)
+            val callback = failure("openid4vci/callback?error=access_denied&error_description=private")
+            assertFalse(callback.transientBeforeLogin)
+            assertTrue("callback rejected" in callback.safeSummary)
+        }
+    }
+
+    @Test
+    fun issuerBrowserDoesNotRetryWhenLoginCompletesWithoutARedirect() {
+        withBrowserStub { server, _ ->
+            server.createContext("/authorize") {
+                it.respondHtml("""<form action="/login" method="post"><button type="submit">Login</button></form>""")
+            }
+            server.createContext("/login") { it.respondHtml("<html>Still waiting</html>") }
+            server.start()
+            val automation = IssuerConformanceBrowserAutomation(
+                IssuerBrowserAutomationConfig(true, "runner-user", "runner-password", 2),
+                "suite.invalid", 443,
+            )
+            val failure = assertFailsWith<IssuerBrowserFailure> {
+                automation.complete(BrowserInteraction("http://localhost:${server.address.port}/authorize", "GET"))
+            }
+            assertFalse(failure.transientBeforeLogin)
+            assertTrue("Browser login: login timeout" in failure.safeSummary, failure.safeSummary)
+            assertTrue("POST login -> HTTP 200" in failure.safeSummary, failure.safeSummary)
         }
     }
 

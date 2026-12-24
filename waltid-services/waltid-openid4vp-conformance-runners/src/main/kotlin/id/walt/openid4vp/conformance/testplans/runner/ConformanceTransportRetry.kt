@@ -65,8 +65,11 @@ internal object ConformanceTransportRetry {
      */
     fun interruptedByGateway(status: String?, log: List<TestLogEntry>): Boolean {
         if (!status.equals("INTERRUPTED", ignoreCase = true)) return false
-        return log.any { entry -> isGatewayStatus(entry.responseStatusCode) || isGatewayStatus(entry.actual) }
+        return log.any(::isGatewayEntry)
     }
+
+    fun isGatewayEntry(entry: TestLogEntry): Boolean =
+        isGatewayStatus(entry.responseStatusCode) || isGatewayStatus(entry.actual)
 
     /**
      * True when [error] is the suite reaching `INTERRUPTED` before `WAITING` and [log] shows a

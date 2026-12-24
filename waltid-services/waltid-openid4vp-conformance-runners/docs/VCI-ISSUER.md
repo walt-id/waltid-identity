@@ -913,16 +913,35 @@ front-channel authorization URLs with Playwright and completes the existing
 Keycloak login. The browser must follow the redirect back to the conformance
 suite callback because the suite, not issuer2, is the OAuth client/wallet.
 
-Browser failures include the last browser URL and up to 12 recent main-frame
-navigation events (destinations, HTTP statuses, and transport error codes).
-Chrome/Firefox error pages are detected without waiting for the full login timeout.
-URL user information, query parameters, and fragments are removed from these
-diagnostics; page HTML and request bodies are not captured. Subresource failures
-do not fail the login, and HTTP error responses are recorded without overriding
-the suite's expected negative-test behavior. There is no automatic OAuth retry.
-The matrix `summary.md` includes unaccepted module names, test IDs, and their
-errors; `results.json` retains the per-module details. A browser failure can leave
-the suite `WAITING` and the variant `BLOCKED`, even without a failed suite assertion.
+CI sets `OPENID4VCI_CONFORMANCE_AUTH_DISCOVERY_URL` to the Keycloak realm's
+OpenID configuration URL. Before creating a live authorization-code plan,
+Playwright checks for an authorization endpoint without submitting credentials.
+It allows ten seconds per navigation and a second GET after a navigation or
+gateway failure. Each login uses a fresh browser context. Local runs opt in
+by setting the same variable. Discovery-only and pre-authorized-only runs skip
+this check.
+
+The runner can replace a module once after a suite gateway interruption or
+an explicit gateway response, connection reset or network change on the first
+browser GET before login. The browser path requires a clean suite log, no verdict
+and either an interrupted test or successful cancellation of a still-waiting test.
+The replacement starts a new suite test with fresh offers and proof evidence.
+A timeout, login rejection, callback failure or `WAITING` alone never triggers a
+retry. Failed images do not fail login.
+
+At suite revision `db1080a`, [the exception handler](https://gitlab.com/openid/conformance-suite/-/blob/db1080a4821eac6952beaed369904c862c98dd82/src/main/java/net/openid/conformance/testmodule/AbstractTestModule.java#L1154-1192)
+records `FAILED` before stopping a test, including when a gateway response is
+the only failed condition. Without a browser error, an `INTERRUPTED` module
+can therefore retry with a missing, `UNKNOWN` or `FAILED` result only if
+the log shows a gateway response and no other failure. The retry summary
+retains the original result when present. A `FINISHED` verdict always stands.
+
+The CI summary and sanitized `results.json` retain the first failure in
+`retrySummary` and the final failure, if any, in `failureSummary`. Browser
+summaries include the phase and up to 12 main-frame events with methods,
+HTTP statuses and known transport codes. Local diagnostics also include
+destinations with user information, query parameters and fragments removed.
+The login timeout remains 90 seconds by default.
 
 The wrapper defaults for authorization-code runs are:
 

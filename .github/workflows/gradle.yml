@@ -677,6 +677,7 @@ jobs:
       KLOGGING_CONFIG_PATH: ${{ github.workspace }}/waltid-identity/.github/ci/klogging.conf
       ISSUER_REPORT_DIR: ${{ github.workspace }}/waltid-identity/waltid-services/waltid-openid4vp-conformance-runners/build/reports/issuer-ci
       ISSUER_DIAGNOSTICS_DIR: ${{ github.workspace }}/issuer-conformance-diagnostics
+      OPENID4VCI_CONFORMANCE_AUTH_DISCOVERY_URL: https://keycloak.demo.walt.id/realms/mynewrealm/.well-known/openid-configuration
     steps:
       - name: Set up swap space
         run: |
