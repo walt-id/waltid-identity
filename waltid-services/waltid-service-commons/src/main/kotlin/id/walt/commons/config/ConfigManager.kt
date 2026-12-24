@@ -60,15 +60,18 @@ object ConfigManager {
         preloadConfig(id, config)
     }
 
+    private fun configName(id: String, type: KClass<*>) = "\"$id\" (${type.simpleName ?: type.jvmName})"
+
     fun preloadConfig(id: String, config: WaltConfig) {
-        log.debug { "Preloading config \"$id\": $config" }
+        log.debug { "Preloading config ${configName(id, config::class)}" }
         preloadedConfigurations[Pair(id, config::class)] = config
     }
 
+    /** The returned failure can contain configuration values. Keep it out of logs and error summaries. */
     @OptIn(ExperimentalHoplite::class)
     fun loadConfig(config: ConfigData, args: Array<String>): Result<WaltConfig> {
         val id = config.id
-        val fullName = "\"$id\" (${config.type.simpleName ?: config.type.jvmName})"
+        val fullName = configName(id, config.type)
         log.debug { "Loading configuration: $fullName..." }
 
         val type = config.type
@@ -76,7 +79,7 @@ object ConfigManager {
 
         preloadedConfigurations[configKey]?.let {
             loadedConfigurations[configKey] = it
-            log.info { "Overwrote wallet configuration with preload: $fullName" }
+            log.info { "Using preloaded config $fullName" }
             return Result.success(it)
         }
 
@@ -101,7 +104,6 @@ object ConfigManager {
                 .apply {
                     val configFileProperty = System.getProperty("config.file.$id")
                     if (configFileProperty != null) {
-                        log.trace { "Loading config '$id' from system property path: $configFileProperty" }
                         addFileSource(configFileProperty, optional = false)
                     } else {
                         addFileSource("config/$id.conf", optional = true)
@@ -111,16 +113,10 @@ object ConfigManager {
                 .build().also { loader -> configLoaders[id] = loader }
                 .loadConfigOrThrow(type, emptyList())
         }.onSuccess {
-            log.trace { "Loaded config \"$id\": $it" }
+            log.trace { "Loaded config $fullName" }
             loadedConfigurations[configKey] = it
         }.onFailure {
-            log.error {
-                """
-                    |---- vvv Configuration error for "$id" vvv ----
-                    |Could not load configuration for $fullName: ${it.stackTraceToString()}
-                    |---- ^^^ Configuration error for "$id" ^^^ ---
-                    |""".trimMargin()
-            }
+            log.error { "Could not load configuration for $fullName (${it.javaClass.simpleName})" }
         }
     }
 

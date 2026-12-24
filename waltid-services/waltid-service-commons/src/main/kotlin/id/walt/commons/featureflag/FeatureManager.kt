@@ -49,12 +49,9 @@ object FeatureManager {
             log.info { "↳ Loading config \"$name\" for feature \"${feature.name}\"..." }
             ConfigManager.registerConfig(name, config)
             ConfigManager.loadConfig(ConfigManager.ConfigData(name, config), RunConfiguration.configArgs).onFailure { ex ->
-                return Result.failure(
-                    when (ex) {
-                        is ConfigException -> ConfigurationException(ex)
-                        else -> ex
-                    }
-                )
+                // A custom loader can also quote configuration values in a non-Hoplite exception.
+                val cause = ex as? ConfigException ?: ConfigException("Could not load configuration \"$name\"", ex)
+                return Result.failure(ConfigurationException(cause))
             }
         }
 
@@ -188,6 +185,10 @@ object FeatureManager {
     }
 
     suspend fun load(amendments: Map<AbstractFeature, suspend () -> Unit>) {
+        if (!tryLoad(amendments)) exitProcess(1)
+    }
+
+    internal suspend fun tryLoad(amendments: Map<AbstractFeature, suspend () -> Unit>): Boolean {
         featureAmendments.putAll(amendments)
 
         ConfigManager.registerConfig("_features", FeatureConfig::class)
@@ -245,7 +246,7 @@ object FeatureManager {
                     failed.mapIndexed { index, fail ->
                         "|- Failure ${index + 1}/${failed.size}: Loading \"${fail.first.name}\" failed: ${
                             when (val err = fail.second) {
-                                is ConfigurationException -> err.errorMessage().summary()
+                                is ConfigurationException -> "Configuration load failed"
                                 else -> err.message?.shortSummary()
                             }
                         }"
@@ -253,8 +254,9 @@ object FeatureManager {
                 }
                 """.trimMargin()
             }
-            exitProcess(1)
+            return false
         }
+        return true
     }
 }
 
