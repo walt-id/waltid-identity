@@ -7,11 +7,65 @@ import XCTest
 /// Shared by both iOS demo UI test targets. Run against the coordinated Enterprise mobile fixture.
 @MainActor
 final class WalletProviderJourneyTests: XCTestCase {
-    func testColdOfferAndSessionReplacement() async throws {
+    private func enterpriseFixture() throws -> EnterpriseMobileFixture {
         guard let address = ProcessInfo.processInfo.environment["ENTERPRISE_MOBILE_FIXTURE_BASE_URL"] else {
             throw XCTSkip("Requires the Enterprise mobile fixture")
         }
-        let fixture = EnterpriseMobileFixture(baseURL: try XCTUnwrap(URL(string: address)))
+        return EnterpriseMobileFixture(baseURL: try XCTUnwrap(URL(string: address)))
+    }
+
+    private func providerSettings(baseURL: String, servicePath: String) -> [String: String] {
+        let id = "provider-\(UUID().uuidString)"
+        return [
+            "WALLET_ID": id, "E2E_WALLET_ID": id,
+            "WALLET_SIGNING_PROTECTION_MODE": "disabled",
+            "WALLET_TEST_HTTP_ORIGIN": baseURL,
+            "WALLET_PROVIDER_DISPLAY_NAME": "Demo Wallet Provider",
+            "WALLET_PROVIDER_BASE_URL": baseURL,
+            "WALLET_PROVIDER_SERVICE_PATH": servicePath,
+        ]
+    }
+
+    private func select(_ identifier: String, in app: XCUIApplication) {
+        let item = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 20), identifier)
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testLeavingCustomProviderSetupDiscardsTheSelection() async throws {
+        let fixture = try enterpriseFixture()
+        let provider = try await fixture.walletProvider(platform: .ios)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        let sessionInput = app.descendants(matching: .any)["wallet.provider.session"]
+        let settings = providerSettings(baseURL: provider.baseURL, servicePath: provider.servicePath)
+        ui.launch(environment: settings, initializeSigningIdentity: false)
+        select("wallet.keySetupEdit.Provider", in: app)
+        select("wallet.provider.configured", in: app)
+        select("wallet.provider.add", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["wallet.provider.name"].waitForExistence(timeout: 10))
+        capture(app, "provider-custom")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)))
+        XCTAssertTrue(sessionInput.waitForExistence(timeout: 10))
+        capture(app, "provider-picker")
+        ui.tapButton(identifier: "wallet.provider.back", fallbackLabel: "Back")
+        select("wallet.keySetupEdit.Provider", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["wallet.provider.none"].waitForExistence(timeout: 10))
+        XCTAssertTrue(sessionInput.waitForNonExistence(timeout: 5))
+    }
+
+    func testColdOfferAndSessionReplacement() async throws {
+        let fixture = try enterpriseFixture()
         let scenarios = try await fixture.scenarios()
         let scenario = try XCTUnwrap(scenarios.first { $0.id == "enterprise-mdl-wallet-provider" })
         let provider = try await fixture.walletProvider(platform: .ios)
@@ -20,28 +74,12 @@ final class WalletProviderJourneyTests: XCTestCase {
         defer { app.terminate() }
         let ui = WalletE2EUI(app: app)
         let sessionInput = app.descendants(matching: .any)["wallet.provider.session"]
-        let id = "provider-\(UUID().uuidString)"
-        let settings = [
-            "WALLET_ID": id, "E2E_WALLET_ID": id,
-            "WALLET_SIGNING_PROTECTION_MODE": "disabled",
-            "WALLET_TEST_HTTP_ORIGIN": provider.baseURL,
-            "WALLET_PROVIDER_DISPLAY_NAME": "Demo Wallet Provider",
-            "WALLET_PROVIDER_BASE_URL": provider.baseURL,
-            "WALLET_PROVIDER_SERVICE_PATH": provider.servicePath,
-        ]
+        let settings = providerSettings(baseURL: provider.baseURL, servicePath: provider.servicePath)
+
         func reopen() {
             app.terminate()
             ui.launch(environment: settings, initializeSigningIdentity: false)
             XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
-        }
-        func select(_ identifier: String) {
-            let item = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout: 20), identifier)
-            item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        func swipeBack() {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
-            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)))
         }
         func enterRejectedSession() {
             let value = "invalid-test-session"
@@ -76,12 +114,6 @@ final class WalletProviderJourneyTests: XCTestCase {
             XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
                           "The wallet did not accept the pasted session")
         }
-        func capture(_ name: String) {
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
         func coldOffer() async throws {
             app.terminate()
             let offer = try await fixture.createOffer(scenario: scenario, platform: .ios)
@@ -94,23 +126,12 @@ final class WalletProviderJourneyTests: XCTestCase {
         }
 
         ui.launch(environment: settings, initializeSigningIdentity: false)
-        select("wallet.keySetupEdit.Provider")
-        select("wallet.provider.configured")
-        select("wallet.provider.add")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.provider.name"].waitForExistence(timeout: 10))
-        capture("provider-custom")
-        swipeBack()
-        XCTAssertTrue(sessionInput.waitForExistence(timeout: 10))
-        capture("provider-picker")
-        ui.tapButton(identifier: "wallet.provider.back", fallbackLabel: "Back")
-        select("wallet.keySetupEdit.Provider")
-        XCTAssertTrue(app.descendants(matching: .any)["wallet.provider.none"].waitForExistence(timeout: 10))
-        XCTAssertFalse(sessionInput.exists)
-        select("wallet.provider.configured")
+        select("wallet.keySetupEdit.Provider", in: app)
+        select("wallet.provider.configured", in: app)
         enterRejectedSession()
         ui.tapButton(identifier: "wallet.provider.continue", fallbackLabel: "Done")
         XCTAssertTrue(app.buttons["wallet.keySetupContinue"].waitForExistence(timeout: 10))
-        capture("provider-selected")
+        capture(app, "provider-selected")
         ui.completeKeySetupIfNeeded()
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
 
@@ -118,14 +139,14 @@ final class WalletProviderJourneyTests: XCTestCase {
         let rejection = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "Refresh the provider session")).firstMatch
         XCTAssertTrue(rejection.waitForExistence(timeout: 30))
-        capture("provider-rejected")
+        capture(app, "provider-rejected")
 
         reopen()
         XCTAssertTrue(app.descendants(matching: .any)["wallet.credentials.empty"].waitForExistence(timeout: 30))
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
-        select("wallet.settings.provider")
+        select("wallet.settings.provider", in: app)
         XCTAssertTrue(app.buttons["wallet.provider.saveSession"].waitForExistence(timeout: 10))
-        capture("provider-settings")
+        capture(app, "provider-settings")
         pasteSession()
         ui.tapButton(identifier: "wallet.provider.saveSession", fallbackLabel: "Save session")
         XCTAssertTrue(app.descendants(matching: .any)
@@ -140,6 +161,6 @@ final class WalletProviderJourneyTests: XCTestCase {
         let storedID = cards.firstMatch.identifier
         reopen()
         XCTAssertTrue(app.descendants(matching: .any)[storedID].waitForExistence(timeout: 30))
-        capture("provider-stored")
+        capture(app, "provider-stored")
     }
 }
