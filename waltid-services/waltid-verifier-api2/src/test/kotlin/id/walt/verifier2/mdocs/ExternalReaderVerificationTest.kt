@@ -52,9 +52,9 @@ import id.walt.verifier2.InMemoryVerificationSessionRepository
 import id.walt.verifier2.OSSVerifier2ServiceConfig
 import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.Verifier2Service
+import id.walt.verifier2.data.ExternalReaderDeviceResponse
 import id.walt.verifier2.VerifierLogCapture
 import id.walt.verifier2.assertOmits
-import id.walt.verifier2.data.ExternalReaderDeviceResponse
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.SessionEvent
 import id.walt.verifier2.data.Verification2Session
