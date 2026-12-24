@@ -14,6 +14,8 @@ For an app integration, start with the [mobile wallet guides](https://docs.walt.
 | iOS demo app | [waltid-wallet-demo-ios](../waltid-applications/waltid-wallet-demo-ios/README.md) |
 | Mobile cryptography | [Crypto2](../waltid-libraries/crypto/waltid-crypto2/README.md) and [Signum](../waltid-libraries/crypto/waltid-crypto2-signum/README.md) |
 
+For the standalone offline reader, see the [mobile verifier development guide](mobile-verifier-development.md).
+
 ### SDK source layout
 
 Start with [Wallet.kt](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonMain/kotlin/id/walt/wallet2/mobile/Wallet.kt) or [Wallet.swift](../waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Wallet.swift). The adjoining identity, credentials, issuance, presentation, proximity, digital credentials and persistence directories own those features. Swift's Interop directory adapts the shared core.

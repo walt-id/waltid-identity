@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Mobile mdoc proximity transports</h1>
   <p>by <a href="https://walt.id">walt.id</a></p>
-  <p>Android and iOS adapters for the shared ISO mdoc holder protocol.</p>
+  <p>Android and iOS adapters for shared ISO mdoc holder and reader protocols.</p>
 </div>
 
 ## Overview
@@ -21,6 +21,36 @@ session encryption, request processing, consent and trust decisions.
 
 These are implementation boundaries. Physical-device and independent-reader
 qualification remain separate from compilation, unit tests and API availability.
+
+## Reader transport
+
+Reader integrations normally use the [mobile verifier SDK](../../protocols/waltid-verifier-mobile/README.md).
+Its transport uses conventional QR or Type 4 Tag NFC engagement followed by BLE GATT.
+Direct NFC retrieval, NFCv2, L2CAP and Wi-Fi Aware remain holder-only in this library.
+These implementation paths require separate physical qualification.
+
+* Pass holder QR text to `ReaderEngagement.fromQr`, or call `ReaderTransport.readNfc`.
+  NFC supports static and TNEP negotiated handover and releases the field after reading
+  Handover Select. Keep the exact engagement and handover for transcript construction.
+* Role flags describe the reader. QR and static NFC prefer reader central/client.
+  Negotiated NFC offers reader peripheral/server first so a wallet can retire its QR
+  GATT service without changing the selected service database. The holder can still
+  select reader central when offered. A single selection prevents crossed
+  connections and discovery of the reader's own static NFC service. As peripheral/server
+  it publishes the reader characteristics including Ident derived from EDeviceKeyBytes.
+* Run `connect` and the exchange in one bounded session coroutine. Always close the
+  connection. The session deadline covers waiting for holder consent. A separate
+  inactivity deadline applies once a fragmented message starts arriving.
+* The reader can accept a second tap before NDEF selection succeeds, within the
+  original deadline. An interrupted handover after selection fails without replay.
+  When the holder sends termination with its response the reader closes immediately.
+  If the reader sends termination it allows the final write to drain.
+* Construct `AndroidReaderTransport` with a resumed Activity. Grant Bluetooth permissions
+  for the configured roles. NFC reader mode uses ISO-DEP and needs no HCE service.
+* Construct `IosReaderTransport` in an app with CoreBluetooth authorization.
+  For NFC include the Near Field Communication Tag Reading capability (TAG),
+  `NFCReaderUsageDescription` and `D2760000850101` in the ISO 7816 select identifiers.
+  The reader uses Core NFC tag reading without a card-emulation entitlement.
 
 ## Getting started
 

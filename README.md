@@ -87,6 +87,9 @@ and testing. Use synthetic credentials and data in these environments.
 - **Mobile Wallet SDK** for Android, shared Kotlin and native iOS apps. [Get started](https://docs.walt.id/community-stack/mobile-wallet/getting-started) · [Kotlin API](https://sdk.docs.walt.id/wallet-mobile/) · [Swift API](https://ios-sdk.docs.walt.id/documentation/walletsdk/) · [Build from source](docs/mobile-wallet-development.md)
   - **Compose Wallet** - ([Android via APK](https://github.com/walt-id/waltid-identity/releases) | [Android via Firebase](https://appdistribution.firebase.dev/i/c44f974707e7c1be) | [iOS Testflight](https://testflight.apple.com/join/QUyV6wT2) | [Github](https://github.com/walt-id/waltid-identity/tree/main/waltid-applications/waltid-wallet-demo-compose))
   - **iOS Wallet** - ([iOS Testflight](https://testflight.apple.com/join/Ug3kRbQX) | [Github](https://github.com/walt-id/waltid-identity/tree/main/waltid-applications/waltid-wallet-demo-ios))
+- **Proximity Verifier SDK** - ([Docs](https://docs.walt.id/community-stack/mobile-verifier/getting-started) | [GitHub](./waltid-libraries/protocols/waltid-verifier-mobile)) - verify a nearby wallet’s mdoc offline on Android or iOS using QR or NFC engagement and Bluetooth.
+  - **Compose Verifier** - ([Android tester invite](https://appdistribution.firebase.dev/i/c44f974707e7c1be) | [Android via Firebase](https://appdistribution.firebase.google.com/testerapps/1:548517295104:android:874bc341f48858b7e154e5) | [iOS TestFlight](https://testflight.apple.com/join/Mv3rtqCC) | [GitHub](./waltid-applications/waltid-verifier-demo-compose))
+  - **iOS Verifier** - ([iOS TestFlight](https://testflight.apple.com/join/en9sY7nd) | [GitHub](./waltid-applications/waltid-verifier-demo-ios))
 
 Use the [walt.id identity package](https://github.com/walt-id/waltid-identity/tree/main/docker-compose) to run all APIs and Apps with docker:
 

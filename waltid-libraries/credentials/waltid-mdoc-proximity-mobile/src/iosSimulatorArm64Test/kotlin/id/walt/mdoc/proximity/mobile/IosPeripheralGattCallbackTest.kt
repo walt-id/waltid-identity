@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import platform.CoreBluetooth.CBCharacteristic
 import platform.CoreBluetooth.CBPeripheralManager
 import platform.Foundation.NSData
 import kotlin.time.Duration.Companion.seconds
@@ -96,10 +97,25 @@ class IosPeripheralGattCallbackTest {
         assertEquals(1uL, WIDTestRemoveServicesCount(fixture.manager))
     }
 
-    private class Fixture(scope: CoroutineScope) {
+    @Test fun readerServicePublishesStaticIdentAndReaderDataCharacteristics() = onSimulator {
+        val ident = ByteArray(16) { it.toByte() }
+        val fixture = Fixture(backgroundScope, ident)
+        val raw = fixture.connect()
+        val published = WIDTestPublishedService(fixture.manager)!!.characteristics!!
+            .filterIsInstance<CBCharacteristic>().associateBy { it.UUID.UUIDString.lowercase() }
+        assertEquals(
+            setOf(BleGattUuid.READER_STATE, BleGattUuid.READER_CLIENT_TO_SERVER,
+                BleGattUuid.READER_SERVER_TO_CLIENT, BleGattUuid.READER_IDENT),
+            published.keys,
+        )
+        assertContentEquals(ident, published.getValue(BleGattUuid.READER_IDENT).value!!.toByteArray())
+        raw.close(ProximityCloseReason.COMPLETED)
+    }
+
+    private class Fixture(scope: CoroutineScope, ident: ByteArray? = null) {
         lateinit var manager: CBPeripheralManager
         val peer = WIDTestReaderCentral()!!
-        val role = IosBlePeripheralRole(BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff"), false, scope) {
+        val role = IosBlePeripheralRole(BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff"), false, scope, ident) {
             WIDTestPeripheralManager(it)!!.also { manager = it }
         }
         suspend fun connect(): BleRawConnection {

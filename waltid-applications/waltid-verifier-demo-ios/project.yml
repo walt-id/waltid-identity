@@ -1,0 +1,60 @@
+name: VerifierDemo
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  VerifierSDK:
+    path: ../../waltid-libraries/protocols/waltid-verifier-sdk-ios
+  CodeScanner:
+    url: https://github.com/twostraws/CodeScanner.git
+    exactVersion: 2.5.2
+targets:
+  VerifierDemo:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../../waltid-services/waltid-issuer-api2/config/trust/oss-issuer2-test-iaca.pem
+        buildPhase: resources
+      - path: ../../waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-demo-mdl-root-ca.pem
+        buildPhase: resources
+      - App
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.walt.verifierdemo.native
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: 1
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Reader.entitlements
+    dependencies:
+      - package: VerifierSDK
+        product: VerifierSDK
+      - package: CodeScanner
+  VerifierDemoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.walt.verifierdemo.native.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: VerifierDemo
+  VerifierDemoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.walt.verifierdemo.native.uitests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: VerifierDemo
+schemes:
+  VerifierDemo:
+    build:
+      targets:
+        VerifierDemo: all
+    test:
+      targets: [VerifierDemoTests, VerifierDemoUITests]

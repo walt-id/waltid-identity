@@ -1,0 +1,59 @@
+name: Build signed verifier demo APK
+description: Build from the checked-out Identity revision and sign outside Gradle.
+inputs:
+  variant:
+    description: preview or production
+    required: true
+  version:
+    description: Android version name
+    required: true
+  code:
+    description: Android version code
+    required: false
+    default: ''
+  keystore:
+    description: Base64 demo signing store
+    required: true
+  password:
+    description: Demo signing password
+    required: true
+outputs:
+  path:
+    description: Signed APK relative to the workspace
+    value: ${{ steps.sign.outputs.path }}
+  app-id:
+    description: Firebase app matching the verified package
+    value: ${{ steps.sign.outputs.app_id }}
+runs:
+  using: composite
+  steps:
+    - uses: android-actions/setup-android@v3
+      with:
+        cmdline-tools-version: '16111833'
+        packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+    - shell: bash
+      working-directory: waltid-identity
+      env:
+        VARIANT: ${{ inputs.variant }}
+        VERSION: ${{ inputs.version }}
+        CODE: ${{ inputs.code }}
+      run: |
+        set -euo pipefail
+        [[ "$VERSION" =~ ^[a-zA-Z0-9.+_-]+$ ]]
+        case "$VARIANT" in
+          preview) preview=true ;;
+          production) preview=false ;;
+          *) exit 1 ;;
+        esac
+        # Manual, main and promotion workflows have independent run counters.
+        ./gradlew :waltid-applications:waltid-verifier-demo-compose:androidApp:assembleRelease \
+          -PenableAndroidBuild=true "-PverifierPreview=$preview" "-PappVersionName=$VERSION" \
+          "-PappVersionCode=${CODE:-$(date +%s)}" --no-daemon --console=plain
+    - id: sign
+      shell: bash
+      env:
+        VARIANT: ${{ inputs.variant }}
+        VERSION: ${{ inputs.version }}
+        STORE: ${{ inputs.keystore }}
+        STORE_PASSWORD: ${{ inputs.password }}
+      run: bash waltid-identity/.github/scripts/mobile-ci/sign-verifier-apk.sh

@@ -30,6 +30,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -394,6 +395,21 @@ class BleTransportProviderTest {
     }
 
     @Test
+    fun `reader only waits for a write after the response`() = runTest {
+        for (sendTermination in listOf(false, true)) {
+            val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+            val connection = BleMessageConnection(raw, 1024, reader = true)
+            connection.send(ByteString(byteArrayOf(1)))
+            raw.incomingPackets.send(byteArrayOf(0, 42))
+            assertEquals(ByteString(byteArrayOf(42)), connection.receive())
+            if (sendTermination) connection.send(ByteString(byteArrayOf(2)))
+            val start = testScheduler.currentTime
+            connection.close(ProximityCloseReason.COMPLETED)
+            assertEquals(if (sendTermination) 1000L else 0L, testScheduler.currentTime - start)
+        }
+    }
+
+    @Test
     fun `completed GATT keeps the service alive for queued notifications until disconnect or deadline`() = runTest {
         for (disconnect in listOf(true, false)) {
             val raw = FakeRawConnection(BleRawBearer.GATT, 20)
@@ -463,6 +479,31 @@ class BleTransportProviderTest {
     }
 
     @Test
+    fun `reader allows consent then drains a final response after peer termination without writing a second End`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+        val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
+        val connection = connectReader { role }
+        val response = async { connection.receive() }
+        advanceTimeBy(45_000)
+        raw.incomingPackets.send(byteArrayOf(0, 42))
+        raw.incomingPackets.close()
+        assertEquals(ByteString(byteArrayOf(42)), response.await())
+        connection.close(ProximityCloseReason.COMPLETED)
+        assertEquals(0, raw.finishCount)
+        assertEquals(listOf(ProximityCloseReason.COMPLETED), role.closeReasons)
+    }
+
+    @Test
+    fun `reader consent wait preserves the outer session deadline`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+        val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
+        val connection = connectReader { role }
+        assertNull(withTimeoutOrNull(500) { connection.receive() ?: error("Unexpected disconnect") })
+        connection.close(ProximityCloseReason.TIMEOUT)
+        assertEquals(listOf(ProximityCloseReason.TIMEOUT), raw.closeReasons)
+    }
+
+    @Test
     fun `session cancellation closes every prepared role idempotently`() = runTest {
         val platform = FakePlatform()
         val sessionJob = Job()
@@ -486,7 +527,7 @@ class BleTransportProviderTest {
     )
 }
 
-private class FakePlatform(
+internal class FakePlatform(
     var platformCapability: BleProximityAvailability = BleProximityAvailability.Available,
 ) : BlePlatformAdapter {
     val central = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT)
@@ -522,7 +563,7 @@ private class FakePlatform(
     }
 }
 
-private class FakePreparedRole(
+internal class FakePreparedRole(
     override val role: BlePlatformRole,
     override val l2capPsm: UInt? = null,
 ) : BlePreparedPlatformRole {
@@ -542,7 +583,7 @@ private class FakePreparedRole(
     }
 }
 
-private class FakeRawConnection(
+internal class FakeRawConnection(
     override val bearer: BleRawBearer,
     override val maximumGattPacketBytes: Int?,
     capacity: Int = Channel.UNLIMITED,

@@ -7,14 +7,14 @@ internal data class BleReaderCharacteristics<C>(
     val state: C,
     val clientToServer: C,
     val serverToClient: C,
-    val ident: C,
+    val ident: C?,
     val psm: C?,
 )
 
 /** Ordered ISO central-client setup; native discovery and resource ownership stay in the adapters. */
 internal suspend fun <C> establishBleCentralBearer(
     characteristics: BleReaderCharacteristics<C>,
-    expectedIdent: ByteArray,
+    expectedIdent: ByteArray?,
     preferL2cap: Boolean,
     read: suspend (C) -> ByteArray,
     subscribe: suspend (C) -> Unit,
@@ -22,7 +22,7 @@ internal suspend fun <C> establishBleCentralBearer(
     openL2cap: suspend (UInt) -> BleRawConnection?,
     gatt: () -> BleRawConnection,
 ): BleRawConnection {
-    if (!BleIdent.matches(expectedIdent, read(characteristics.ident))) throw ProximityException(
+    if (expectedIdent != null && !BleIdent.matches(expectedIdent, read(requireNotNull(characteristics.ident)))) throw ProximityException(
         ProximityError.Security("ble_ident_mismatch", "The reader BLEIdent does not match EDeviceKeyBytes"),
     )
     if (preferL2cap && characteristics.psm != null) {

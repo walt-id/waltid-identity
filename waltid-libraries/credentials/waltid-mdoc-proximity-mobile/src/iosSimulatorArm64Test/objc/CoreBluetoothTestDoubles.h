@@ -18,3 +18,4 @@ void WIDTestSetUpdateReady(CBPeripheralManager *manager, BOOL writable);
 NSArray<NSData *> *WIDTestNotifications(CBPeripheralManager *manager);
 NSUInteger WIDTestRemoveServicesCount(CBPeripheralManager *manager);
 CBCharacteristic *WIDTestInput(CBPeripheralManager *manager);
+CBMutableService *WIDTestPublishedService(CBPeripheralManager *manager);

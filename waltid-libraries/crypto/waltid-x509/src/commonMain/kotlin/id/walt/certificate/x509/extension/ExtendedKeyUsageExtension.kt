@@ -77,6 +77,7 @@ interface ExtendedKeyUsageExtension : Extension {
         nsSGC("2.16.840.1.113730.4.1"),
         /** ISO 18013-5 mobile driving licence document signing. */
         mdlDS("1.0.18013.5.1.2"),
+        mdocDS("1.0.23220.4.1.2"),
         /** Unrecognized purpose. Keep the original OID when re-encoding. */
         unknown("")
     }
