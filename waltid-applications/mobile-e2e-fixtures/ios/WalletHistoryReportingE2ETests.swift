@@ -60,8 +60,8 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(shared.waitForExistence(timeout: 10), app.debugDescription)
         attachScreenshot(app, name: "Transaction history after sharing")
         shared.tap()
-        let party = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier")).firstMatch
-        reach(party)
+        let parties = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier"))
+        reach(parties.allElementsBoundByIndex.first(where: \.isHittable))
         let card = prefix("history.card.")
         XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(labelled("Test PID").exists)
@@ -70,7 +70,11 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         card.tapAfterScrolling()
         XCTAssertTrue(element("credential-technical-details").waitForExistence(timeout: 10), app.debugDescription)
         let childBack = element("history.back")
-        if childBack.isHittable { childBack.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        if childBack.isHittable {
+            childBack.tap()
+        } else {
+            try XCTUnwrap(app.navigationBars.buttons.allElementsBoundByIndex.first(where: \.isHittable)).tap()
+        }
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         let report = element("history.prepareReport")
         reach(labelled("Not shared"), above: report)
@@ -213,13 +217,15 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", id)).firstMatch
     }
 
-    private func reach(_ element: XCUIElement, above action: XCUIElement? = nil) {
+    private func reach(_ match: @autoclosure () -> XCUIElement?, above action: XCUIElement? = nil) {
         // XCTest can hit part of a row while its centre is still behind the footer.
         func visible() -> Bool {
-            element.isHittable && element.frame.maxY <= (action?.frame.minY ?? .infinity)
+            // Re-evaluate after scrolling. A sheet can leave a hidden match behind it.
+            guard let element = match(), element.isHittable else { return false }
+            return element.frame.maxY <= (action?.frame.minY ?? .infinity)
         }
         for _ in 0..<10 where !visible() { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(visible(), "Control unavailable: " + element.description)
+        XCTAssertTrue(visible(), "Control unavailable: " + (match()?.description ?? "no hittable match"))
     }
 
     private func response(_ base: URL, _ path: String) async throws -> [String: Any] {

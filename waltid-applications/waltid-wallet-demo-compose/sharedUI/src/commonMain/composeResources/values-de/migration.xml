@@ -28,7 +28,7 @@
     <string name="migration_direct">Aus Datei wiederherstellen</string>
     <string name="migration_request">Beim Aussteller anfordern</string>
     <string name="migration_unavailable">Nicht verfügbar</string>
-    <string name="migration_history_limit">Wenn die Datei zu groß ist, kannst du den Verlauf auf diesem Gerät lassen.</string>
+    <string name="migration_history_limit">Der Transaktionsverlauf ist für diese Übertragung zu groß. Fahre ohne Verlauf fort oder lösche ältere Einträge und versuche es erneut.</string>
     <string name="migration_include_history">Transaktionsverlauf einschließen</string>
     <string name="migration_history">Transaktionsverlauf wiederherstellen</string>
     <string name="migration_save">Verschlüsselte Datei sichern</string>

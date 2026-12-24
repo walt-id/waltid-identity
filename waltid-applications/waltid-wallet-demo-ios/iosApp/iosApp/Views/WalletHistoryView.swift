@@ -82,7 +82,7 @@ struct WalletHistoryView: View {
         WalletNavigationContainer {
             ScrollViewReader { proxy in
                 HistoryList(rows: rows, focused: $focused, filters: filters, filter: filter,
-                            message: message, loading: loading, close: close, clear: { clearAll = true },
+                            message: message, loading: loading, close: close, clear: wallet == nil ? nil : { clearAll = true },
                             reload: { Task { await load(reset: true) } },
                             loadMore: cursor == nil ? nil : { Task { await load(reset: false) } }) { id in
                     location.route?.select(id)
@@ -94,6 +94,8 @@ struct WalletHistoryView: View {
                             guard let wallet else { return }
                             do {
                                 try await wallet.purgeTransactionHistory()
+                                rows = []
+                                cursor = nil
                                 if let scope = location.route?.scope { location.open(scope: scope) }
                                 await load(reset: true)
                             } catch { message = historyError(error) }
@@ -182,7 +184,7 @@ struct HistoryList: View {
     let message: String?
     let loading: Bool
     let close: () -> Void
-    let clear: () -> Void
+    let clear: (() -> Void)?
     let reload: () -> Void
     let loadMore: (() -> Void)?
     let open: (String) -> Void
@@ -212,8 +214,8 @@ struct HistoryList: View {
                     .accessibilityIdentifier("history.close")
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                if !rows.isEmpty && filter.wrappedValue == nil {
-                    Button("Clear history", role: .destructive) { clear() }.disabled(loading)
+                if let clear, message != nil || (!rows.isEmpty && filter.wrappedValue == nil) {
+                    Button("Clear history", role: .destructive, action: clear).disabled(loading)
                 }
             }
         }

@@ -208,7 +208,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         type = it
         error = null
         scope.launch { listState.scrollToItem(0) }
-    }, onClear = { clearAll = true }, onOpen = { index, id ->
+    }, onClear = wallet?.let { { clearAll = true } }, onOpen = { index, id ->
         returnEntry = id
         returnIndex = index
         push("event:" + id)
@@ -230,6 +230,10 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         try {
             if (id == null) {
                 current.purgeTransactionHistory()
+                rows = emptyList()
+                next = null
+                listReady = true
+                error = null
                 loaded = 1
             } else {
                 current.purgeHistoryEntry(id)
@@ -478,7 +482,7 @@ internal fun HistoryReviewContent(
 @Composable
 internal fun HistoryList(
     rows: List<HistorySummary>, type: String?, close: () -> Unit, onFilter: (String?) -> Unit,
-    onClear: () -> Unit, onOpen: (Int, String) -> Unit, listState: LazyListState = rememberLazyListState(),
+    onClear: (() -> Unit)?, onOpen: (Int, String) -> Unit, listState: LazyListState = rememberLazyListState(),
     busy: Boolean = false, ready: Boolean = true, error: String? = null,
     focusTarget: String? = null, onFocused: () -> Unit = {},
     onRetry: () -> Unit = {}, footer: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
@@ -504,7 +508,7 @@ internal fun HistoryList(
                     }
                 }
             }
-            if (rows.isNotEmpty() && type == null) TextButton(onClear, enabled = !busy) {
+            if (onClear != null && (error != null || (rows.isNotEmpty() && type == null))) TextButton(onClear, enabled = !busy) {
                 Text("Clear history", color = MaterialTheme.colorScheme.error)
             }
         }

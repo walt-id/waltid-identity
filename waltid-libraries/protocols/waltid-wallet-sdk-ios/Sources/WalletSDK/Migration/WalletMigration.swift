@@ -101,6 +101,8 @@ public struct MigrationExportReview: Sendable {
 
     /// Writes an authenticated, passphrase-encrypted migration document at the chosen destination.
     ///
+    /// If the transfer fails with ``WalletError/historyTooLarge``, offer to retry with `includeHistory` set to `false`.
+    ///
     /// - Parameters:
     ///   - ids: Identifiers of eligible credentials whose signed values the holder agreed to include.
     ///   - includeHistory: Include all retained transactions. Set to false to leave them on this device only.

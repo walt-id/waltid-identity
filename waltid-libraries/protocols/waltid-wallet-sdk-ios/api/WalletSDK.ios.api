@@ -2125,6 +2125,7 @@ public enum WalletError : Error, Equatable, Sendable {
     case credentialStatusReviewChanged
     case presentationReviewChanged
     case invalidInput(String)
+    case historyTooLarge
     case issuanceBinding(WalletSDK.IssuanceBindingFailure)
     case presentationValidation(code: WalletSDK.PresentationErrorCode, message: String, responseSafetyFailure: String)
     case databaseKeyMissing(String)

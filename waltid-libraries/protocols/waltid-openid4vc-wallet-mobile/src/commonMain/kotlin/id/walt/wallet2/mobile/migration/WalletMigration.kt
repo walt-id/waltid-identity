@@ -13,6 +13,7 @@ import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.WalletWriter
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
@@ -32,6 +33,8 @@ import kotlinx.io.Sink
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
+
+internal class HistoryTooLargeException : IllegalArgumentException(WalletFailure.historyTooLarge.userMessage)
 
 /** Owns the one current review and the SQLCipher commit point for this open wallet. */
 internal class WalletMigration(
@@ -532,9 +535,8 @@ internal class WalletMigration(
     }
 
     private fun requireHistoryFits() = queries.migrationHistoryBudget { count, bytes ->
-        require(count <= maxEvents && emptyDocumentBytes + (bytes ?: 0) + (count - 1).coerceAtLeast(0) <= MigrationDocument.maxPlaintext) {
-            "Wallet history exceeds the migration file limit"
-        }
+        val size = emptyDocumentBytes + (bytes ?: 0) + (count - 1).coerceAtLeast(0)
+        if (count > maxEvents || size > MigrationDocument.maxPlaintext) throw HistoryTooLargeException()
     }.executeAsOne()
 
     suspend fun exportHistory(password: CharArray, destination: Sink) = withContext(Dispatchers.Default) {

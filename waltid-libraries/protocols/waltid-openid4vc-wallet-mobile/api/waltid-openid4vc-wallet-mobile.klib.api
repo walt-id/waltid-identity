@@ -823,6 +823,7 @@ final enum class id.walt.wallet2.mobile/WalletFailure : kotlin/Enum<id.walt.wall
     enum entry databaseKeyMissing // id.walt.wallet2.mobile/WalletFailure.databaseKeyMissing|null[0]
     enum entry databaseUnlockFailed // id.walt.wallet2.mobile/WalletFailure.databaseUnlockFailed|null[0]
     enum entry encryptionConfigurationFailed // id.walt.wallet2.mobile/WalletFailure.encryptionConfigurationFailed|null[0]
+    enum entry historyTooLarge // id.walt.wallet2.mobile/WalletFailure.historyTooLarge|null[0]
     enum entry internalFailure // id.walt.wallet2.mobile/WalletFailure.internalFailure|null[0]
     enum entry invalidInput // id.walt.wallet2.mobile/WalletFailure.invalidInput|null[0]
     enum entry issuanceOutcomeUncertain // id.walt.wallet2.mobile/WalletFailure.issuanceOutcomeUncertain|null[0]

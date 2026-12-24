@@ -3,6 +3,7 @@ package id.walt.wallet2.mobile.migration
 import id.walt.crypto.utils.requireHttpEndpoint
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
@@ -97,6 +98,7 @@ public class MigrationExportReview internal constructor(
     private val wallet: Wallet,
 ) {
     /** Writes the selected credential values and history to a borrowed sink. The host closes and publishes it.
+     * If [WalletFailure.classify] returns [WalletFailure.historyTooLarge], offer to retry with [includeHistory] set to false.
      * @param includeValuesFor IDs from [items] whose signed values the holder chose to transfer.
      * @param passphrase Holder-selected passphrase of 16–128 UTF-8 bytes. See [validExportPassphrase].
      * @param destination Writable document sink supplied by the host.

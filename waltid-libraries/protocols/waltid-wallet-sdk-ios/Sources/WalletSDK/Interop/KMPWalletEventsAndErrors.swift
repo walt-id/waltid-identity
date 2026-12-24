@@ -39,6 +39,7 @@ extension WalletBridgeError {
                 message: presentationValidationFailure.message,
                 responseSafetyFailure: presentationValidationFailure.responseSafetyFailure
             )
+        case .historyTooLarge: return .historyTooLarge
         case .invalidInput:
             if let bindingFailure { return .issuanceBinding(bindingFailure.toSwiftBindingFailure()) }
             return .invalidInput(message)

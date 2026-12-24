@@ -11,6 +11,7 @@ import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.PreviewSessionException
 import id.walt.wallet2.mobile.history.HistoryIntegrityFailure
 import id.walt.wallet2.mobile.identity.SigningIdentityException
+import id.walt.wallet2.mobile.migration.HistoryTooLargeException
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.webdatafetching.DataFetchingException
@@ -76,7 +77,9 @@ public enum class WalletFailure(
     /** The issuance claim is active or its outcome is unknown. Check the original transaction. */
     issuanceOutcomeUncertain("Issuance is already in progress or its outcome is unknown. Check its status."),
     /** Finish any pending close or deletion on this handle. Open a new wallet for ordinary operations. */
-    walletClosed("This wallet is closed.");
+    walletClosed("This wallet is closed."),
+    /** The history selected for transfer exceeds the entry or file size limit. */
+    historyTooLarge("Transaction history is too large for this transfer. Continue without history or delete older entries and try again.");
 
     /** Classifies thrown errors. Issuance and presentation results carry their own recovery state. */
     public companion object {
@@ -91,6 +94,7 @@ public enum class WalletFailure(
             is KeyUseAuthorizationException -> authorization
             is WalletStorageInUseException -> storageInUse
             is WalletClosedException -> walletClosed
+            is HistoryTooLargeException -> historyTooLarge
             is SigningIdentityException -> signingIdentity
             is WalletPersistenceException.DatabaseKeyMissing -> databaseKeyMissing
             is WalletPersistenceException.UnsupportedDatabaseVersion -> unsupportedDatabaseVersion

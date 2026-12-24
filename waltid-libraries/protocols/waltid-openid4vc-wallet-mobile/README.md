@@ -82,6 +82,8 @@ Use the [keys and storage guide](https://docs.walt.id/community-stack/mobile-wal
 
 The open wallet records its own operations. Use [transaction history](https://docs.walt.id/community-stack/mobile-wallet/transaction-history) to review a decision offline or prepare a signed report. The app asks the holder before sharing the report or erasing an entry.
 
+The wallet records token status list downloads. W3C status list refreshes (`application/vc+jwt`) do not create history entries.
+
 ## Contributing
 
 [Build, test and qualify the SDK](../../../docs/mobile-wallet-development.md). The [Compose demo](../../../waltid-applications/waltid-wallet-demo-compose/README.md) shows the Kotlin API in an app.
