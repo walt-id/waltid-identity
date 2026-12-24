@@ -96,9 +96,10 @@ internal object WalletComposeE2EHelper {
             waitForResource(device, "wallet.scanButton", 180_000L))
     }
 
-    private fun continueWithPinOnly(device: UiDevice) {
+    fun continueWithPinOnly(device: UiDevice) {
         val optIn = By.pkg("com.android.systemui").text("Enable biometric unlock")
         val continueWithPin = By.pkg(walletPackage).res("wallet.biometricSetupContinue").enabled(true)
+        val setup = By.pkg(walletPackage).res("wallet.keySetupEdit.Provider")
         val deadline = SystemClock.uptimeMillis() + UI_ELEMENT_TIMEOUT
         var dismissed = false
         while (SystemClock.uptimeMillis() < deadline) {
@@ -106,6 +107,7 @@ internal object WalletComposeE2EHelper {
                 if (!dismissed && device.hasObject(optIn)) {
                     dismissed = device.pressBack()
                 }
+                if (device.hasObject(setup)) return
                 val choice = device.findObject(continueWithPin)
                 if (choice != null) {
                     (choice.clickableAncestorOrSelf() ?: choice).click()

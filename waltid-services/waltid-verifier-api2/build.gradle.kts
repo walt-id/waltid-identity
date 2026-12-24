@@ -72,6 +72,7 @@ dependencies {
     // Test
     testImplementation(identityLibs.bundles.waltid.ktortesting)
     testImplementation(identityLibs.kotlinx.coroutines.test)
+    testImplementation(project(":waltid-libraries:credentials:waltid-registration-certificates"))
     testImplementation(identityLibs.kotlinx.serialization.cbor)
     testImplementation(identityLibs.bouncycastle.prov)
     testImplementation(project(":waltid-services:waltid-service-commons-test"))
@@ -112,6 +113,8 @@ x509 {
     }
 }
 sourceSets.test {
+    kotlin.srcDir("../../waltid-libraries/protocols/waltid-openid4vp-verifier/src/jvmTestFixtures/kotlin")
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
     kotlin.srcDir("../../waltid-libraries/credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
     resources.srcDir(files(x509.outputDirectory).builtBy(tasks.generateX509Certificates))
 }

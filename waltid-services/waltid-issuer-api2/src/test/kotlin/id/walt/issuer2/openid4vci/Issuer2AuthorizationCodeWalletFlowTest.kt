@@ -79,7 +79,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
 
     private fun completeKeycloakFlow(requirePar: Boolean) = runBlocking {
         Issuer2BrowserTestServer(requirePar = requirePar).use { server ->
-            server.start()
+            val assembler = server.startWithWalletAttester()
             val client = server.httpClient()
             try {
                 val scenario = Issuer2CredentialScenarios.openBadgeCredential
@@ -90,7 +90,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
                 val walletFlow = Issuer2WalletFlowDriver(
                     client = client,
                     walletClientConfig = walletClientConfig,
-                    attestationAssembler = eudiAttestationAssembler(),
+                    attestationAssembler = assembler,
                 )
 
                 val createdOffer =
@@ -113,7 +113,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
                 val loginUrl = if (requirePar) {
                     val parsedUrl = Url(authorizationUrl)
                     val issuer = "${server.baseUrl}/openid4vci"
-                    val headers = eudiAttestationAssembler().buildAttestationHeaders(
+                    val headers = assembler.buildAttestationHeaders(
                         instanceKey = JWKKey.generate(KeyType.secp256r1),
                         clientId = EUDI_WALLET_CLIENT_ID, audience = issuer,
                     )
@@ -175,7 +175,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
     @Tag("keycloak")
     fun walletCanCompleteAuthorizationCodeSdJwtVcFlowWithDefaultKeycloak() = runBlocking {
         Issuer2BrowserTestServer().use { server ->
-            server.start()
+            val assembler = server.startWithWalletAttester()
             val client = server.httpClient()
             try {
                 val scenario = Issuer2CredentialScenarios.identitySdJwt
@@ -186,7 +186,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
                 val walletFlow = Issuer2WalletFlowDriver(
                     client = client,
                     walletClientConfig = walletClientConfig,
-                    attestationAssembler = eudiAttestationAssembler(),
+                    attestationAssembler = assembler,
                 )
 
                 val createdOffer = client.createWalletFlowCredentialOffer(
@@ -251,7 +251,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
     @Tag("keycloak")
     fun walletCanCompleteAuthorizationCodeMdocFlowWithDefaultKeycloak() = runBlocking {
         Issuer2BrowserTestServer().use { server ->
-            server.start()
+            val assembler = server.startWithWalletAttester()
             val client = server.httpClient()
             try {
                 val scenario = Issuer2CredentialScenarios.isoMdl
@@ -262,7 +262,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
                 val walletFlow = Issuer2WalletFlowDriver(
                     client = client,
                     walletClientConfig = walletClientConfig,
-                    attestationAssembler = eudiAttestationAssembler(),
+                    attestationAssembler = assembler,
                 )
 
                 val createdOffer = client.createWalletFlowCredentialOffer(
@@ -591,8 +591,15 @@ class Issuer2AuthorizationCodeWalletFlowTest {
         const val EUDI_WALLET_CLIENT_ID = "eudiw-abca"
         const val AVAILABLE_WALLET_ATTESTER_URL = "https://wallet-provider.eudiw.dev/wallet-instance-attestation/jwk"
 
-        fun eudiAttestationAssembler(): ClientAttestationAssembler =
-            ClientAttestationAssembler(
+        // Keycloak flows should only depend on the external sandbox in an explicit interoperability run.
+        suspend fun Issuer2BrowserTestServer.startWithWalletAttester(): ClientAttestationAssembler {
+            if (System.getenv("ISSUER2_LIVE_WALLET_ATTESTER") != "true") {
+                val local = createIssuer2ClientAttestationTestMaterial()
+                start(local.clientAuthenticationConfig)
+                return local.attestationAssembler
+            }
+            start()
+            return ClientAttestationAssembler(
                 GenericHttpWalletAttestationProvider(
                     attesterUrl = AVAILABLE_WALLET_ATTESTER_URL,
                     requestBodyTemplate = buildJsonObject {
@@ -600,5 +607,6 @@ class Issuer2AuthorizationCodeWalletFlowTest {
                     },
                 ),
             )
+        }
     }
 }

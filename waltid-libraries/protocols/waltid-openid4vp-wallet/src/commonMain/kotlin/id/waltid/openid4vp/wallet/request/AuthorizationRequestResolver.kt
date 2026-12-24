@@ -347,7 +347,7 @@ object AuthorizationRequestResolver {
                 fetchRequestUri = fetchRequestUri,
                 trustConfiguration = trustConfiguration,
                 expectedRequestObjectAudience = expectedRequestObjectAudience,
-            )
+            ).let { it.validateRegistrationCertificates(trustConfiguration) }
         }
 
         if (requestObject != null) return resolveFromRequestObject(
@@ -358,10 +358,11 @@ object AuthorizationRequestResolver {
             trustConfiguration = trustConfiguration,
             expectedRequestObjectAudience = expectedRequestObjectAudience,
             requireOuterClientId = true,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
 
         if (!enforceFinalRequestObject) {
             return ResolvedAuthorizationRequest.Plain(parseParametersLegacy(parameters))
+                .let { it.validateRegistrationCertificates(trustConfiguration) }
         }
         requireUnsignedRequestObjectAllowed(
             clientId = parameters["client_id"],
@@ -372,7 +373,7 @@ object AuthorizationRequestResolver {
         return ResolvedAuthorizationRequest.Plain(
             authorizationRequest = authenticated.request,
             client = authenticated.client,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
     }
 
     /**
@@ -560,6 +561,18 @@ object AuthorizationRequestResolver {
         expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
         requireOuterClientId: Boolean = false,
         outerClientId: String? = null,
+    ): ResolvedAuthorizationRequest = resolveInlineRequestObject(
+        requestObject, trustConfiguration, expectedRequestObjectAudience, requireOuterClientId, outerClientId, {},
+    )
+
+    /** Runs platform checks on authenticated facts before registration status traffic. */
+    suspend fun resolveInlineRequestObject(
+        requestObject: String,
+        trustConfiguration: ClientIdTrustConfiguration,
+        expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
+        requireOuterClientId: Boolean = false,
+        outerClientId: String? = null,
+        validateAuthenticatedRequest: (ResolvedAuthorizationRequest) -> Unit,
     ): ResolvedAuthorizationRequest = resolveFromRequestObject(
         requestObject = requestObject,
         outerClientId = outerClientId,
@@ -568,7 +581,7 @@ object AuthorizationRequestResolver {
         trustConfiguration = trustConfiguration,
         expectedRequestObjectAudience = expectedRequestObjectAudience,
         requireOuterClientId = requireOuterClientId,
-    )
+    ).also(validateAuthenticatedRequest).let { it.validateRegistrationCertificates(trustConfiguration) }
 
     private suspend fun resolveFromRequestObject(
         requestObject: String,

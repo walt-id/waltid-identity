@@ -201,6 +201,7 @@ object VerificationSessionCreator {
                 coseAlgorithm = requireNotNull(crypto2CoseAlgorithm) { "crypto2CoseAlgorithm is required" },
             )
         } ?: key?.let(VerifierSigningKey::Legacy)
+        setup.requireRegisteredRequest()
         val sessionId = setup.core.sessionId ?: Uuid.random().toString()
 
         val isAnnexC = setup is DcApiAnnexCFlowSetup

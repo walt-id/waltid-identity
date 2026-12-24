@@ -182,6 +182,8 @@
     <string name="proximity_verifier">Verifier</string>
     <string name="account_sign_in_welcome">Sign in with your account.</string>
     <string name="account_welcome">Sign in with your email and password, or create an account.</string>
+    <string name="account_demo_usage">This system is intended for demonstration purposes only. Use fictitious credentials when registering. Do not store any personal data in this wallet.</string>
+    <string name="account_demo_reset">All demo accounts and wallet data are deleted every Monday at 02:00 UTC.</string>
     <string name="account_email">Email</string>
     <string name="account_password">Password</string>
     <string name="account_working">Working…</string>

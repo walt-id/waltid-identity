@@ -46,6 +46,8 @@ SWIFT_DIGITAL = SWIFT_SDK / "Tests/WalletSDKTests/DigitalCredentialsGuide.swift"
 
 
 SNIPPETS = (
+    Snippet("kotlin-wallet-migration", KOTLIN_JOURNEY, (), "backup-and-recovery.md"),
+    Snippet("swift-wallet-migration", SWIFT_JOURNEY, (), "backup-and-recovery.md"),
     Snippet("kotlin-block-store", PROTOCOLS / "waltid-openid4vc-wallet-recovery-blockstore/src/androidDeviceTest/kotlin/examples/RecoveryProviderExample.kt", (), "backup-and-recovery.md"),
     Snippet("kotlin-keychain", PROTOCOLS / "waltid-openid4vc-wallet-recovery-keychain/src/iosTest/kotlin/examples/RecoveryProviderExample.kt", (), "backup-and-recovery.md"),
     Snippet("swift-keychain", SWIFT_RECOVERY, (), "backup-and-recovery.md"),
