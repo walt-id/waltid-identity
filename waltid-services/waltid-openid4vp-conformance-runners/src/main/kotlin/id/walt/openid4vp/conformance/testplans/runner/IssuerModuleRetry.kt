@@ -33,12 +33,19 @@ internal suspend fun runIssuerModuleWithRetry(
             "${module.status} before login. ${browser.safeSummary}"
         } else {
             if (module.status != "INTERRUPTED") return module
+            // At db1080a AbstractTestModule.handleException sets FAILED before stop() marks
+            // the test INTERRUPTED, even for a gateway-only condition. Preserve that result.
+            val summary = when (module.result) {
+                null -> "Suite interrupted after a gateway response"
+                "UNKNOWN", "FAILED" -> "Suite INTERRUPTED with result ${module.result} after a gateway response"
+                else -> return module
+            }
             val log = readLog(id)
             if (!ConformanceTransportRetry.interruptedByGateway(module.status, log)) return module
             if (log.any { it.result.equals("FAILURE", ignoreCase = true) && !ConformanceTransportRetry.isGatewayEntry(it) }) {
                 return module
             }
-            "Suite interrupted after a gateway response"
+            summary
         }
     } catch (e: CancellationException) {
         throw e

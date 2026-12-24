@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
+import kotlin.test.fail
 
 class IssuerModuleRetryTest {
     private val waiting = IssuerVariantModuleRunResult("happy-flow", testId = "first", status = "WAITING")
@@ -44,7 +45,7 @@ class IssuerModuleRetryTest {
         var calls = 0
         val result = runIssuerModuleWithRetry(
             readLog = { listOf(TestLogEntry(responseStatusCode = JsonPrimitive(503))) },
-            cancelWaiting = { error("Already interrupted") },
+            cancelWaiting = { fail("Already interrupted") },
         ) {
             if (++calls == 1) IssuerModuleAttempt(interrupted)
             else IssuerModuleAttempt(waiting.copy(testId = "fresh", failureSummary = gateway.safeSummary), gateway)
@@ -56,17 +57,35 @@ class IssuerModuleRetryTest {
     }
 
     @Test
+    fun suiteGatewayInterruptionKeepsFirstResultWhenTheReplacementPasses() = runTest {
+        val passed = waiting.copy(testId = "fresh", status = "FINISHED", result = "PASSED", accepted = true)
+        for (original in listOf("FAILED", "UNKNOWN")) {
+            val first = interrupted.copy(result = original)
+            var calls = 0
+            val result = runIssuerModuleWithRetry(
+                readLog = { listOf(TestLogEntry(result = "FAILURE", actual = JsonPrimitive(502))) },
+                cancelWaiting = { fail("Already interrupted") },
+            ) {
+                IssuerModuleAttempt(if (++calls == 1) first else passed)
+            }
+            assertEquals(2, calls)
+            assertEquals(passed.copy(retrySummary = "Suite INTERRUPTED with result $original after a gateway response"), result)
+        }
+    }
+
+    @Test
     fun gatewayElsewhereInTheLogDoesNotReplaceAFailedAssertion() = runTest {
         val log = listOf(
             TestLogEntry(responseStatusCode = JsonPrimitive(502)),
             TestLogEntry(result = "FAILURE", actual = JsonPrimitive(401)),
         )
+        val failed = interrupted.copy(result = "FAILED")
         var calls = 0
-        val result = runIssuerModuleWithRetry({ log }, { error("Already interrupted") }) {
+        val result = runIssuerModuleWithRetry({ log }, { fail("Already interrupted") }) {
             calls++
-            IssuerModuleAttempt(interrupted)
+            IssuerModuleAttempt(failed)
         }
-        assertSame(interrupted, result)
+        assertSame(failed, result)
         assertEquals(1, calls)
     }
 
@@ -78,11 +97,13 @@ class IssuerModuleRetryTest {
             IssuerModuleAttempt(waiting, IssuerBrowserFailure("private", "callback rejected", false)),
             IssuerModuleAttempt(waiting.copy(status = null), gateway),
             IssuerModuleAttempt(waiting.copy(status = "FINISHED", result = "FAILED"), gateway),
+            IssuerModuleAttempt(waiting.copy(status = "FINISHED", result = "FAILED")),
             IssuerModuleAttempt(interrupted.copy(result = "FAILED"), gateway),
+            IssuerModuleAttempt(interrupted.copy(result = "REVIEW")),
             IssuerModuleAttempt(interrupted.copy(accepted = true, result = "SKIPPED")),
         )) {
             var calls = 0
-            val result = runIssuerModuleWithRetry({ error("Unexpected log read") }, { error("Unexpected cancellation") }) {
+            val result = runIssuerModuleWithRetry({ fail("Unexpected log read") }, { fail("Unexpected cancellation") }) {
                 calls++
                 first
             }

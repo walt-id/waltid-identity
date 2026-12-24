@@ -929,6 +929,13 @@ The replacement starts a new suite test with fresh offers and proof evidence.
 A timeout, login rejection, callback failure or `WAITING` alone never triggers a
 retry. Failed images do not fail login.
 
+At suite revision `db1080a`, [the exception handler](https://gitlab.com/openid/conformance-suite/-/blob/db1080a4821eac6952beaed369904c862c98dd82/src/main/java/net/openid/conformance/testmodule/AbstractTestModule.java#L1154-1192)
+records `FAILED` before stopping a test, including when a gateway response is
+the only failed condition. Without a browser error, an `INTERRUPTED` module
+can therefore retry with a missing, `UNKNOWN` or `FAILED` result only if
+the log shows a gateway response and no other failure. The retry summary
+retains the original result when present. A `FINISHED` verdict always stands.
+
 The CI summary and sanitized `results.json` retain the first failure in
 `retrySummary` and the final failure, if any, in `failureSummary`. Browser
 summaries include the phase and up to 12 main-frame events with methods,
