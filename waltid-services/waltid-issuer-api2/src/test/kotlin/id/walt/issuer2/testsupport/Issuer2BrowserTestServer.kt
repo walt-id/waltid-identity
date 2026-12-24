@@ -4,6 +4,7 @@ import id.walt.commons.config.ConfigManager
 import id.walt.issuer2.config.AuthenticationServiceConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.issuer2Module
+import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -23,11 +24,14 @@ class Issuer2BrowserTestServer(
 ) : AutoCloseable {
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
 
-    fun start(): Issuer2BrowserTestServer {
+    fun start(clientAuthentication: ClientAuthenticationConfig? = null): Issuer2BrowserTestServer {
         loadIssuer2ConfigFiles(baseUrlOverride = baseUrl)
         val config = ConfigManager.getConfig<Issuer2ServiceConfig>()
         ConfigManager.loadedConfigurations["issuer-service" to Issuer2ServiceConfig::class] =
-            config.copy(enforcePushedAuthorizationRequests = requirePar)
+            config.copy(
+                enforcePushedAuthorizationRequests = requirePar,
+                clientAuthenticationConfig = clientAuthentication ?: config.clientAuthenticationConfig,
+            )
         System.getenv("KEYCLOAK_URL")?.takeIf(String::isNotBlank)?.trimEnd('/')?.let { realm ->
             val auth = ConfigManager.getConfig<AuthenticationServiceConfig>()
             ConfigManager.loadedConfigurations["authentication-service" to AuthenticationServiceConfig::class] = auth.copy(
