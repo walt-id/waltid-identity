@@ -57,6 +57,7 @@ class WalletMigrationUiTest {
             tagged("wallet.migrationPassword").text = pass
             tagged("wallet.migrationUnlock").click()
         }
+        fun visitorRow() = tagged("wallet.migrationItem.urn:example:migration:visitor")
         try {
             requireNotNull(resolver.openOutputStream(uri)).use { out -> URL(base + "interop/kotlin").openStream().use { it.copyTo(out) } }
             WalletComposeE2EHelper.launchAndUnlock(context, device, initializeSigningIdentity = false)
@@ -65,12 +66,14 @@ class WalletMigrationUiTest {
             unlock("incorrect test entry")
             assertNotNull(device.wait(Until.findObject(By.textContains("Check the passphrase")), 12_000))
             unlock(password)
-            tagged("wallet.migrationItem.urn:example:migration:visitor").click()
+            visitorRow().click()
             WalletGalleryEvidence.capture(device, "android-migration-authenticated-review")
             device.pressBack()
             assertTrue(device.wait(Until.hasObject(By.textContains("Choose an encrypted file")), 10_000))
             chooseDocument()
             unlock(password)
+            // The fixed footer can appear before the review body reaches the accessibility tree.
+            visitorRow()
             assertFalse(tagged("wallet.migrationApply").isEnabled)
             WalletComposeE2EHelper.assertTextContainingVisibleAfterScrolling(
                 device, "already in this wallet", "Import review must explain how duplicates are handled"
@@ -78,7 +81,7 @@ class WalletMigrationUiTest {
             WalletComposeE2EHelper.assertTextVisibleAfterScrolling(
                 device, listOf("Visitor pass"), "Import review must show the local credential name"
             )
-            tagged("wallet.migrationItem.urn:example:migration:visitor").click()
+            visitorRow().click()
             tagged("wallet.migrationItem.urn:eudi:pid:wal1874:test").click()
             tagged("wallet.migrationItem.urn:example:migration:staff").click()
             tagged("wallet.migrationHistory").click()
