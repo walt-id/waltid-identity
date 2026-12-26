@@ -54,12 +54,20 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
         ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
+
+        let delete = element("history.delete")
+        func openHistoryRow(_ row: XCUIElement) {
+            row.tapAfterScrolling()
+            // The verifier's name also appears in the list. Wait for the detail actions before scrolling.
+            XCTAssertTrue(delete.waitForExistence(timeout: 10), app.debugDescription)
+        }
+
         let event = prefix("history.row.")
         XCTAssertTrue(event.waitForExistence(timeout: 12))
         let shared = labelled("Shared identity details")
         XCTAssertTrue(shared.waitForExistence(timeout: 10), app.debugDescription)
         attachScreenshot(app, name: "Transaction history after sharing")
-        shared.tap()
+        openHistoryRow(shared)
         let parties = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier"))
         reach(parties.allElementsBoundByIndex.first(where: \.isHittable))
         let card = prefix("history.card.")
@@ -78,14 +86,14 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         let report = element("history.prepareReport")
         reach(labelled("Not shared"), above: report)
-        XCTAssertTrue(report.isHittable && element("history.delete").isHittable)
+        XCTAssertTrue(report.isHittable && delete.isHittable)
         attachScreenshot(app, name: "Requested and shared fields")
         report.tapAfterScrolling()
         let forward = element("history.shareReceipt")
         reach(forward)
         XCTAssertTrue(element("history.signedData").exists)
         XCTAssertFalse(element("history.back").exists)
-        XCTAssertFalse(element("history.delete").exists)
+        XCTAssertFalse(delete.exists)
         XCTAssertFalse(card.exists)
         attachScreenshot(app, name: "Review signed receipt")
         forward.tapAfterScrolling()
@@ -111,9 +119,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         app.selectHistoryFilter("Presentation", label: "Sharing")
         XCTAssertTrue(shared.waitForExistence(timeout: 10))
         attachScreenshot(app, name: "Sharing history after filtering")
-        shared.tapAfterScrolling()
-        let delete = element("history.delete")
-        XCTAssertTrue(delete.waitForExistence(timeout: 10), app.debugDescription)
+        openHistoryRow(shared)
         delete.tapAfterScrolling()
         let confirmation = app.buttons.matching(NSPredicate(
             format: "identifier == 'history.confirmDelete' OR (label == 'Delete entry' AND identifier != 'history.delete')"
@@ -130,7 +136,7 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         XCTAssertTrue(empty.waitForExistence(timeout: 12))
         app.selectHistoryFilter("DPAReport", label: "Reports")
         XCTAssertTrue(event.waitForExistence(timeout: 10))
-        event.tap()
+        openHistoryRow(event)
         reach(app.staticTexts.matching(NSPredicate(format: "label == 'Cancelled'")).firstMatch)
     }
 
