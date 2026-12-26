@@ -28,6 +28,7 @@ import id.walt.verifier2.data.DcApiAnnexDFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
+import io.klogging.Level
 import io.ktor.client.call.body
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
@@ -42,6 +43,7 @@ import io.ktor.server.application.Application
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
 
@@ -71,7 +73,7 @@ class OSSVerifier2RequestUriPostIntegrationTest {
             module = Application::verifierModule,
         ) {
             useBoundVerifierAddress()
-            val http = testHttpClient()
+            val http = verifierTestClient()
             assertEquals(HttpStatusCode.NotFound, http.get("/verification-session/missing-session/request").status)
             val modes = listOf(false, true).flatMap { sameDevice ->
                 listOf("unsigned", "signed", "encrypted").map { sameDevice to it }
@@ -142,14 +144,17 @@ class OSSVerifier2RequestUriPostIntegrationTest {
                         assertEquals(HttpStatusCode.BadRequest, failure.status)
                     }
                 }
-                val expectedNonce = "configured-service-wallet-nonce"
-                val response = http.submitForm(
-                    url = requestUri,
-                    formParameters = Parameters.build {
+                val expectedNonce = "private-nonce"
+                val (response, logs) = VerifierLogCapture.record {
+                    http.submitForm(url = requestUri, formParameters = Parameters.build {
                         append("wallet_nonce", expectedNonce)
                         if (encrypted) append("wallet_metadata", metadata.toString())
-                    },
-                )
+                    })
+                }
+                logs.assertOmits(expectedNonce, "jwks")
+                assertTrue(logs.any {
+                    it.level == Level.DEBUG && "hasWalletNonce=true" in it.message && "hasWalletMetadata=$encrypted" in it.message
+                })
 
                 test("configured service key signs the nonce-bound request (sameDevice=$sameDevice, encrypted=$encrypted)") {
                     assertEquals(HttpStatusCode.OK, response.status)

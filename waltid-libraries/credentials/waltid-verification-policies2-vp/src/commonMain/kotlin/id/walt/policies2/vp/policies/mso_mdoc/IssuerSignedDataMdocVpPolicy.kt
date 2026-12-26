@@ -54,10 +54,6 @@ class IssuerSignedDataMdocVpPolicy : MdocVPPolicy() {
                 )
             )
             addHashListResult("matching_digest", verification.namespace, item.elementIdentifier)
-            log.trace {
-                "Hashes match for ${verification.namespace} - ${item.elementIdentifier} " +
-                    "(DigestID=${item.digestId}, hash=${verification.calculatedDigest.toHexString()})"
-            }
         }
         return success()
     }

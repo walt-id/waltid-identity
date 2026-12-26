@@ -35,7 +35,9 @@ import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.events.Verifier2WebhookRecorder
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
+import id.walt.verifier2.testWithPrivateResult
 import id.walt.verifier2.verifierModule
+import id.walt.verifier2.verifierTestClient
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import io.ktor.client.call.*
 import io.ktor.client.request.*
@@ -290,15 +292,14 @@ class W3CVerifier2IntegrationTest {
             module = Application::verifierModule
         ) {
             useBoundVerifierAddress()
-            val http = testHttpClient()
+            val http = verifierTestClient()
 
             // Create the verification session
-            val verificationSessionResponse = testAndReturn("Create verification session") {
+            val verificationSessionResponse = testWithPrivateResult("Create verification session") {
                 http.post("/verification-session/create") {
                     setBody(verificationSessionSetup(webhook.notifications()))
                 }.body<VerificationSessionCreationResponse>()
             }
-            println("Verification Session Response: $verificationSessionResponse")
 
             // Check verification session
             test("Check Verification Session Response") {
@@ -315,7 +316,7 @@ class W3CVerifier2IntegrationTest {
             }
 
             // View created session
-            val info1 = testAndReturn("View created session") {
+            val info1 = testWithPrivateResult("View created session") {
                 http.get("/verification-session/$sessionId/info")
                     .body<Verification2Session>()
             }
@@ -338,7 +339,7 @@ class W3CVerifier2IntegrationTest {
                 )
             }
 
-            val presentationResult = testAndReturn("Present with wallet") {
+            val presentationResult = testWithPrivateResult("Present with wallet") {
                 WalletPresentFunctionality2.walletPresentHandling(
                     holderKey = holderKey,
                     holderDid = holderDid,
@@ -350,21 +351,18 @@ class W3CVerifier2IntegrationTest {
                 )
             }
 
-            println("Presentation result: $presentationResult")
-
             // Check presentation result by wallet
             test("Verify presentation result") {
                 assertTrue { presentationResult.isSuccess }
 
                 val resp = presentationResult.getOrThrow()
-                println(resp)
                 assertTrue("Transmission did not succeed") { resp.transmissionSuccess == true }
                 assertTrue { resp.verifierResponse!!.jsonObject["status"]!!.jsonPrimitive.content == "received" }
             }
 
 
             // View session that was presented to
-            val info2 = testAndReturn("View presented session") {
+            val info2 = testWithPrivateResult("View presented session") {
                 http.get("/verification-session/$sessionId/info")
                     .body<Verification2Session>()
             }

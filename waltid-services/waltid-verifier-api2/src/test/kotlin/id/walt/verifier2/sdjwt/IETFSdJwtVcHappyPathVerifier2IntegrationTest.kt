@@ -23,6 +23,8 @@ import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.OSSVerifier2ServiceConfig
+import id.walt.verifier2.VerifierLogCapture
+import id.walt.verifier2.assertOmits
 import id.walt.verifier2.data.SameDeviceFlowSetup
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
@@ -31,8 +33,11 @@ import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.events.Verifier2WebhookRecorder
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
+import id.walt.verifier2.testWithPrivateResult
 import id.walt.verifier2.verifierModule
+import id.walt.verifier2.verifierTestClient
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
+import io.klogging.Level
 import io.ktor.client.call.body
 import io.ktor.client.request.header
 import io.ktor.client.request.get
@@ -197,25 +202,27 @@ class IETFSdJwtVcHappyPathVerifier2IntegrationTest {
             module = Application::verifierModule
         ) {
             useBoundVerifierAddress()
-            val http = testHttpClient()
+            val http = verifierTestClient()
             val walletCredential = issueSdJwtVcForHolder(holderDid)
 
-            val verificationSessionResponse = testAndReturn("Create verification session") {
-                http.post("/verification-session/create") {
-                    val base = verificationSessionSetup(webhook.notifications()) as CrossDeviceFlowSetup
-                    val configured = if (reattemptable == null) base else base.copy(core = base.core.copy(reattemptable = reattemptable))
-                    val setup: VerificationSessionSetup = if (sameDevice) SameDeviceFlowSetup(
-                        core = configured.core, urlConfig = configured.urlConfig, redirects = requireNotNull(configured.redirects),
-                    ) else configured
-                    if (reattemptable == null) {
-                        // The default JSON serializer omits default values, including reattemptable=true.
-                        setBody(Json.encodeToString<VerificationSessionSetup>(setup))
-                    } else {
-                        setBody(setup)
-                    }
-                }.body<VerificationSessionCreationResponse>()
+            val (verificationSessionResponse, creationLogs) = testWithPrivateResult("Create verification session") {
+                VerifierLogCapture.record {
+                    http.post("/verification-session/create") {
+                        val base = verificationSessionSetup(webhook.notifications()) as CrossDeviceFlowSetup
+                        val configured = if (reattemptable == null) base else base.copy(core = base.core.copy(reattemptable = reattemptable))
+                        val setup: VerificationSessionSetup = if (sameDevice) SameDeviceFlowSetup(
+                            core = configured.core, urlConfig = configured.urlConfig, redirects = requireNotNull(configured.redirects),
+                        ) else configured
+                        if (reattemptable == null) {
+                            // The default JSON serializer omits default values, including reattemptable=true.
+                            setBody(Json.encodeToString<VerificationSessionSetup>(setup))
+                        } else {
+                            setBody(setup)
+                        }
+                    }.body<VerificationSessionCreationResponse>()
+                }
             }
-            println("Verification Session Response: $verificationSessionResponse")
+            assertTrue(creationLogs.any { it.level == Level.TRACE && "Created verification session" in it.message })
 
             test("Check Verification Session Response") {
                 assertTrue {
@@ -225,10 +232,13 @@ class IETFSdJwtVcHappyPathVerifier2IntegrationTest {
 
             val sessionId = verificationSessionResponse.sessionId
 
-            val info1 = testAndReturn("View created session") {
+            val info1 = testWithPrivateResult("View created session") {
                 http.get("/verification-session/$sessionId/info")
                     .body<Verification2Session>()
             }
+
+            val nonce = assertNotNull(info1.authorizationRequest.nonce)
+            creationLogs.assertOmits(nonce)
 
             test("Check Verification Session") {
                 assertTrue {
@@ -279,25 +289,32 @@ class IETFSdJwtVcHappyPathVerifier2IntegrationTest {
                 selectCredentialsForQuery(query, listOf(walletCredential))
             }
 
-            val presentationResult = testAndReturn("Present with wallet") {
-                WalletPresentFunctionality2.walletPresentHandling(
-                    holderKey = holderKey,
-                    holderDid = holderDid,
-                    presentationRequestUrl = bootstrapUrl!!,
-                    selectCredentialsForQuery = selectCallback,
-                    holderPoliciesToRun = null,
-                    runPolicies = null,
-                    transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
-                )
+            val (presentationResult, logs) = VerifierLogCapture.record {
+                testWithPrivateResult("Present with wallet") {
+                    WalletPresentFunctionality2.walletPresentHandling(
+                        holderKey = holderKey,
+                        holderDid = holderDid,
+                        presentationRequestUrl = bootstrapUrl!!,
+                        selectCredentialsForQuery = selectCallback,
+                        holderPoliciesToRun = null,
+                        runPolicies = null,
+                        transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
+                    )
+                }
             }
-
-            println("Presentation result: $presentationResult")
+            logs.assertOmits(
+                requireNotNull(walletCredential.signedWithDisclosures).substringBefore('~'),
+                nonce, "John", "Doe", "123 Main St", "1940-01-01",
+            )
+            val numericTimeClaim = Regex("""\b(exp|nbf|iat)=\d+""")
+            assertTrue(logs.none { numericTimeClaim.containsMatchIn(it.message) })
+            assertTrue(logs.any { it.level == Level.TRACE && it.logger.endsWith("SdHashCheckSdJwtVPPolicy") })
+            assertTrue(logs.any { it.level == Level.DEBUG && "handleDirectPost phases" in it.message })
 
             test("Verify presentation result") {
                 assertTrue { presentationResult.isSuccess }
 
                 val resp = presentationResult.getOrThrow()
-                println(resp)
                 assertTrue("Transmission did not succeed") { resp.transmissionSuccess == true }
                 val redirectUri = resp.verifierResponse!!.jsonObject["redirect_uri"]!!.jsonPrimitive.content
                 assertTrue(redirectUri.startsWith("https://example.com/success"))
@@ -323,7 +340,7 @@ class IETFSdJwtVcHappyPathVerifier2IntegrationTest {
                         view["presented_credentials"] == null && view["presented_raw_data"] == null
                 })
             }
-            val info2 = testAndReturn("View presented session") {
+            val info2 = testWithPrivateResult("View presented session") {
                 getInfo(completionCode.takeIf { sameDevice }).also {
                     assertEquals("no-store", it.headers[HttpHeaders.CacheControl])
                 }.body<Verification2Session>()
