@@ -1,0 +1,95 @@
+name: coverage-report
+description: >-
+  Summarize the merged Kover report of a unified build: changed-line coverage of the pull request,
+  total coverage per repository compared with main, and coverage per module. Run it from the
+  unified-build root after a Gradle run with -Pwaltid.coverage=true and :koverXmlReport.
+  It warns about low coverage but never fails the job.
+inputs:
+  changed-repo:
+    description: "Repository the workflow belongs to: identity, enterprise or license"
+    required: true
+  github-token:
+    description: "Token that can read the pull request (pull-requests: read) and Actions artifacts (actions: read)"
+    required: true
+  compare-with-main:
+    description: "Compare totals with the newest coverage-summary artifact built on main"
+    required: false
+    default: 'true'
+  threshold:
+    description: "Changed-line coverage target, in percent"
+    required: false
+    default: '70'
+  report:
+    description: "Merged Kover XML report"
+    required: false
+    default: 'build/reports/kover/report.xml'
+runs:
+  using: composite
+  steps:
+    - name: Summarize coverage
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        CHANGED_REPO: ${{ inputs.changed-repo }}
+        COMPARE_WITH_MAIN: ${{ inputs.compare-with-main }}
+        THRESHOLD: ${{ inputs.threshold }}
+        REPORT: ${{ inputs.report }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        SCRIPT: ${{ github.action_path }}/../../scripts/ci/coverage_report.py
+      run: |
+        set -uo pipefail
+        out="$RUNNER_TEMP/coverage"
+        mkdir -p "$out"
+        args=(--report "$REPORT" --changed-repo "$CHANGED_REPO" --threshold "$THRESHOLD"
+          --source-root identity=waltid-identity
+          --source-root enterprise=waltid-identity-enterprise
+          --source-root license=waltid-identity-enterprise-license
+          --json-out "$out/coverage-summary.json" --markdown-out "$GITHUB_STEP_SUMMARY")
+
+        if [[ -n "$PR_NUMBER" ]]; then
+          # The diff API refuses very large pull requests; the summary then says so.
+          if gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > "$out/pr.diff"; then
+            args+=(--diff "$out/pr.diff")
+          else
+            args+=(--diff-unavailable "GitHub did not return the pull request diff, so changed lines were not measured.")
+          fi
+
+          if [[ "$COMPARE_WITH_MAIN" == true ]]; then
+            # Newest first. Pull request runs upload the same artifact, so main's may not be on the first
+            # page. A fork's branch can also be called main; only this repository's own runs count.
+            run_id=""
+            for page in 1 2 3 4 5; do
+              found="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-summary&per_page=100&page=$page" \
+                --jq '"\(.artifacts | length) \([.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main"
+                  and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // "")"')" || break
+              run_id="${found#* }"
+              if [[ -n "$run_id" || "${found%% *}" -lt 100 ]]; then break; fi
+            done
+            if [[ -n "$run_id" ]] && gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+                --name coverage-summary --dir "$out/main"; then
+              args+=(--baseline "$out/main/coverage-summary.json")
+            else
+              echo "No coverage summary from main was found."
+            fi
+          fi
+        fi
+
+        python3 "$SCRIPT" "${args[@]}"
+
+    - name: Upload coverage summary
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-summary
+        path: ${{ runner.temp }}/coverage/coverage-summary.json
+        if-no-files-found: ignore
+        overwrite: true
+        retention-days: 90
+
+    - name: Upload Kover report
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-report
+        path: ${{ inputs.report }}
+        if-no-files-found: ignore
+        overwrite: true
+        retention-days: 14

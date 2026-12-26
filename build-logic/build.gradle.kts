@@ -52,6 +52,12 @@ dependencies {
     // Documentation
     implementation(identityLibs.dokka.gradle.plugin)
 
+    // Code coverage (waltid.coverage)
+    implementation(identityLibs.kover.gradle.plugin)
+    // Kover 0.9.11 brings in 2.3.32, which is affected by CVE-2026-84939. Declared directly because
+    // Snyk ignores dependency constraints.
+    implementation(identityLibs.freemarker)
+
     // Gradle Shadow
     implementation(identityLibs.gradle.shadow)
 
