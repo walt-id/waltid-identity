@@ -81,6 +81,7 @@ fun Application.configurePlugins() {
 
 fun Application.configureHTTP() {
     install(Compression)
+    // Every route exposes or changes wallet data, so browser origins must be listed in corsAllowedOrigins in web.conf.
     configureCors()
     install(ForwardedHeaders)
     install(XForwardedHeaders)

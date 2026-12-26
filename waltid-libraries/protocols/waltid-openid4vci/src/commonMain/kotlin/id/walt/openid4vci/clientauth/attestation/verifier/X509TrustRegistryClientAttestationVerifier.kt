@@ -11,6 +11,7 @@ import id.walt.trust.decision.TrustRequirement
 import id.walt.trust.decision.TrustSubject
 import id.walt.trust.decision.check
 import id.walt.trust.model.TrustDecisionCode
+import id.walt.trust.model.TrustEvidence
 import id.walt.trust.model.TrustedEntityType
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -32,6 +33,7 @@ class X509TrustRegistryClientAttestationVerifier(
     private val evaluator: TrustDecisionEvaluator?,
     private val expectedEntityTypes: Set<TrustedEntityType>,
     private val requireAuthenticatedSource: Boolean = false,
+    private val requireWalletService: Boolean = false,
 ) : ClientAttestationVerifier {
 
     init {
@@ -56,16 +58,21 @@ class X509TrustRegistryClientAttestationVerifier(
             purpose = TrustPurpose.ISSUER_WUA_SIGNER,
             subject = TrustSubject.CertificateChain(certificateChain.map { Base64.encode(it.encodedDer.toByteArray()) }),
             expectedEntityTypes = expectedEntityTypes,
+            expectedServiceType = TrustEvidence.WALLET_ISSUANCE.takeIf { requireWalletService },
         )
         val check = try {
-            evaluator.check(request, TrustRequirement.RegistryFresh(requireAuthenticatedSource))
+            evaluator.check(request, TrustRequirement.RegistryFresh(requireAuthenticatedSource || requireWalletService))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             throw ClientAttestationServiceException("Client attestation trust evaluation failed", e)
         }
         return when (check) {
-            is TrustCheck.Accepted -> verified.copy(trust = AttestationTrustMatch.from(check.decision))
+            is TrustCheck.Accepted -> {
+                val trust = AttestationTrustMatch.issuance(check.decision, requireWalletService)
+                    ?: return ClientAttestationVerificationResult.Rejected("Client attestation signer is not trusted for issuance")
+                verified.copy(trust = trust)
+            }
             is TrustCheck.Rejected -> {
                 if (check.decision?.decision == TrustDecisionCode.UNKNOWN) {
                     log.warn { "Client attestation trust source is unavailable: ${check.decision?.warnings}" }

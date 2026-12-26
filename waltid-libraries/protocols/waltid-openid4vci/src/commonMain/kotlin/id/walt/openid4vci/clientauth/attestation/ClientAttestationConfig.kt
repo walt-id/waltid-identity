@@ -8,6 +8,7 @@ import id.walt.crypto.keys.Key
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifier
 import id.walt.openid4vci.clientauth.attestation.verifier.KeyBasedClientAttestationVerifier
 import id.walt.openid4vci.repository.replay.ProofReplayRepository
+import id.walt.trust.decision.TrustDecisionEvaluator
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -24,6 +25,7 @@ class ClientAttestationConfig(
     private val popMaxAgeSeconds: Long = 300,
     private val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
     private val statusResolver: AttestationStatusResolver? = null,
+    private val statusTrustEvaluator: TrustDecisionEvaluator? = null,
 ) {
     constructor(
         trustedAttesterKeys: suspend (
@@ -62,5 +64,6 @@ class ClientAttestationConfig(
             challengeService = challengeService,
             statusPolicy = statusPolicy,
             statusResolver = statusResolver,
+            statusTrustEvaluator = statusTrustEvaluator,
         )
 }
