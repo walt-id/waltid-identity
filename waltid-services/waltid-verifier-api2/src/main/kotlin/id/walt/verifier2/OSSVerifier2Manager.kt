@@ -100,7 +100,11 @@ object OSSVerifier2Manager {
         return keyMutex.withLock {
             cachedSigningKey?.takeIf { it.source == source } ?: run {
                 val stored = if (storedSource != null) {
-                    StoredKeyCodec.decodeFromString(storedSource)
+                    try {
+                        StoredKeyCodec.decodeFromString(storedSource)
+                    } catch (_: IllegalArgumentException) {
+                        throw IllegalArgumentException("Invalid verifier-service requestSigningStoredKey")
+                    }
                 } else {
                     val legacyKey = KeyManager.resolveSerializedKey(requireNotNull(legacySource))
                     V1KeyMigration().migrate(

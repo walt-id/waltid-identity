@@ -29,6 +29,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -74,6 +75,16 @@ class OSSVerifier2Crypto2StartupTest {
         loadConfig("""{"version":999}""")
 
         assertFailsWith<IllegalArgumentException> { OSSVerifier2Manager.initialize() }
+    }
+
+    @Test
+    fun `truncated stored key fails startup without echoing key material`() = runTest {
+        val marker = "synthetic-private-marker"
+        loadConfig("""{"version":1,"privateMaterial":"$marker""")
+
+        val failure = assertFailsWith<IllegalArgumentException> { OSSVerifier2Manager.initialize() }
+        assertFalse(marker in failure.stackTraceToString())
+        assertEquals("Invalid verifier-service requestSigningStoredKey", failure.message)
     }
 
     @Test

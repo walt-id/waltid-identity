@@ -44,6 +44,7 @@ dependencies {
     // Config
     api(identityLibs.hoplite.core)
     api(identityLibs.hoplite.hocon)
+    implementation(identityLibs.typesafe.config)
     api(identityLibs.hoplite.hikaricp)
 
     // Kotlinx.serialization
