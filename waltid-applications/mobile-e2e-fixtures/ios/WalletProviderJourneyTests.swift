@@ -52,17 +52,29 @@ final class WalletProviderJourneyTests: XCTestCase {
         }
         func pasteSession() {
             // XCTest records typeText arguments. Keep the disposable session out of diagnostics.
-            XCTAssertTrue(sessionInput.waitForExistence(timeout: 10))
+            XCTAssertTrue(sessionInput.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let save = app.buttons["wallet.provider.saveSession"]
+            XCTAssertFalse(save.isEnabled, "An empty replacement session must not be saved")
             let board = UIPasteboard.general
             board.setItems([["public.utf8-plain-text": provider.session]],
                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
             defer { board.items = [] }
             sessionInput.press(forDuration: 1)
             let paste = app.menuItems["Paste"].firstMatch
-            XCTAssertTrue(paste.waitForExistence(timeout: 5))
+            XCTAssertTrue(paste.wait(for: \.isHittable, toEqual: true, timeout: 5))
             paste.tap()
             let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
-            if allow.waitForExistence(timeout: 2) { allow.tap() }
+            // Permission can appear after the paste gesture, or already be granted.
+            let handoff = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                save.isEnabled || (allow.exists && allow.isHittable)
+            }, object: nil)
+            guard XCTWaiter.wait(for: [handoff], timeout: 10) == .completed else {
+                return XCTFail("Neither the paste permission nor a valid replacement session appeared")
+            }
+            if !save.isEnabled { allow.tap() }
+            // Keep the clipboard populated until the app has consumed and validated the paste.
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10),
+                          "The wallet did not accept the pasted session")
         }
         func capture(_ name: String) {
             let attachment = XCTAttachment(screenshot: app.screenshot())
