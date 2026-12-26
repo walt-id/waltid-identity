@@ -96,7 +96,9 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         if popover.waitForExistence(timeout: 2) {
             popover.tap()
         } else {
-            element("header.closeButton").tapAfterScrolling()
+            let close = element("header.closeButton")
+            XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            close.tap()
         }
         XCTAssertTrue(activity.waitForNonExistence(timeout: 5))
         let cancelled = element("history.cancelReport")
