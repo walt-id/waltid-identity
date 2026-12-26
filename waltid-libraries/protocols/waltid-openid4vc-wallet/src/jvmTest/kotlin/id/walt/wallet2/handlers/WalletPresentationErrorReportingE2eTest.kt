@@ -188,6 +188,38 @@ class WalletPresentationErrorReportingE2eTest {
         }
     }
 
+    @Test
+    fun offlineRejectionPersistsOneDeclinePerPublicOperation() = runBlocking {
+        val history = id.walt.wallet2.history.RecordingHistory()
+        val events = history.events
+        val wallet = Wallet("disposable-refusal", history = history)
+        val target = "http://127.0.0.1:0/response"
+        val request = AuthorizationRequest(clientId = "redirect_uri:" + target, responseUri = target,
+            responseMode = OpenID4VPResponseMode.DIRECT_POST, responseType = OpenID4VPResponseType.VP_TOKEN)
+        val url = request.toHttpUrl()
+        val preview = assertIs<PreviewPresentationResult.Invalid>(WalletPresentationHandler.previewPresentationWithTrust(wallet,
+            PreviewPresentationRequest(url), transactionDataTypeRegistry = TransactionDataTypeRegistry(),
+            clientIdTrustConfiguration = ClientIdTrustConfiguration()))
+        val byHandle = WalletPresentationHandler.rejectPresentation(wallet, RejectPresentationRequest(preview.handle))
+        assertEquals(false, byHandle.transmissionSuccess)
+        assertEquals(1, events.size)
+        val byUrl = WalletPresentationHandler.rejectPresentationByRequestUrl(RejectPresentationByRequestUrlRequest(url), wallet = wallet)
+        assertEquals(false, byUrl.transmissionSuccess)
+        assertEquals(2, events.size)
+        for (event in events.values) {
+            assertEquals(id.walt.wallet2.history.HistoryOutcome.Declined, event.facts.outcome)
+            assertEquals(id.walt.wallet2.history.HistoryNotification.Unconfirmed, event.facts.notification)
+            assertTrue(event.facts.disclosed.isEmpty())
+            assertEquals(null, event.facts.relyingParty)
+        }
+        assertFailsWith<kotlinx.coroutines.CancellationException> {
+            WalletPresentationHandler.rejectPresentationByRequestUrl(RejectPresentationByRequestUrlRequest(url),
+                onEvent = { throw kotlinx.coroutines.CancellationException("host cancelled") }, wallet = wallet)
+        }
+        assertEquals(3, events.size)
+        assertEquals(id.walt.wallet2.history.HistoryNotification.Unattempted, events.values.last().facts.notification)
+    }
+
     private fun responseServer(posts: MutableList<String>): HttpServer =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/response") { exchange ->

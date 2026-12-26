@@ -72,6 +72,9 @@ public data class PresentationPreviewHandle(
         require(value.isNotBlank()) { "Presentation preview handle must not be blank" }
     }
 
+    /** Wallet-scoped entry for inspecting or reporting this request during consent. */
+    public val historyEntryId: String get() = id.walt.wallet2.handlers.PresentationPreviewHandle(value).historyEntryId
+
     /** Returns a redacted representation that does not reveal [value]. */
     public override fun toString(): String = "PresentationPreviewHandle(<redacted>)"
 }

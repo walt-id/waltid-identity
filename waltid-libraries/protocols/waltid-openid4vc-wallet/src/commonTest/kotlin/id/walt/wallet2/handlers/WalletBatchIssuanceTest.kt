@@ -8,6 +8,8 @@ import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.data.*
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.RecordingHistory
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
 import id.walt.wallet2.stores.inmemory.InMemoryIssuanceSessionStore
@@ -1179,7 +1181,14 @@ class WalletBatchIssuanceTest {
     }
 
     @Test fun deferredStorageRetryAfterRestartUsesReceivedResponseAndSkipsCommittedWrites() = runTest {
+        for (purge in Purge.entries) retryBatchSave(purge)
+    }
+
+    private enum class Purge { Never, BeforeCollection, BeforeRetry }
+
+    private suspend fun retryBatchSave(purge: Purge) {
         val fixture = batchTestFixture(true)
+        val history = RecordingHistory()
         val records = InMemoryIssuanceSessionStore()
         var writes = 0
         val writeStore = object : WalletCredentialStore by fixture.store {
@@ -1188,7 +1197,7 @@ class WalletBatchIssuanceTest {
                 fixture.store.addCredential(entry)
             }
         }
-        val wallet = fixture.wallet.copy(credentialStores = listOf(writeStore))
+        val wallet = fixture.wallet.copy(credentialStores = listOf(writeStore), history = history)
         var proofs = emptyList<String>()
         var polls = 0
         val http = batchTestClient(credentialStatus = HttpStatusCode.Accepted, credential = {
@@ -1203,16 +1212,32 @@ class WalletBatchIssuanceTest {
         val preview = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
         val pending = assertIs<WalletIssuanceOutcome.Deferred>(
             service.continuePreAuthorized(preview.id, credentials = listOf(fixture.selection(2)))).credentials.single()
+        val offer = history.events.keys.single()
+        if (purge == Purge.BeforeCollection) assertTrue(history.purge(offer))
         val failed = assertIs<WalletIssuanceOutcome.Failed>(service.resumeWhenDue(pending.id, { quotaCounts += it }, { meteredIds += it.id }))
         assertEquals(WalletIssuanceErrorCode.STORAGE, failed.error.code)
         assertEquals(1, failed.storedCredentialIds.size)
         assertEquals(listOf(WalletIssuanceContinuation(pending.copy(intervalSeconds = null))), failed.deferredCredentials)
+        val partial = history.events.values.single()
+        assertEquals(purge == Purge.BeforeCollection, partial.id != offer)
+        assertEquals(HistoryOutcome.Pending, partial.facts.outcome)
+        assertEquals(failed.storedCredentialIds, partial.links.credentialIds)
+        assertEquals(listOf(pending.id), partial.links.pendingIds)
+        if (purge == Purge.BeforeRetry) assertTrue(history.purge(partial.id))
         val restored = newSessionService(wallet, httpClient = http, sessionStore = records,
             onEvent = { if (it == WalletSessionEvent.issuance_credential_stored) storedEvents += it })
         val completed = assertIs<WalletIssuanceOutcome.Stored>(restored.resumeWhenDue(pending.id, { quotaCounts += it }, { meteredIds += it.id }))
         assertEquals(2, completed.credentialIds.size)
         assertTrue(completed.credentialIds.containsAll(failed.storedCredentialIds))
-        assertEquals(2, fixture.store.listCredentials().toList().size)
+        val cards = fixture.store.listCredentials().toList()
+        assertEquals(2, cards.size)
+        val receipt = history.events.values.single()
+        assertEquals(purge == Purge.BeforeRetry, partial.id != receipt.id)
+        assertEquals(HistoryOutcome.Completed, receipt.facts.outcome)
+        val visible = if (purge == Purge.BeforeRetry) cards.filterNot { it.id in failed.storedCredentialIds } else cards
+        assertEquals(visible.size, receipt.facts.issuance?.copiesSaved)
+        assertTrue(receipt.links.pendingIds.isEmpty())
+        assertTrue(visible.all(receipt.links::matches))
         assertEquals(3, writes)
         assertEquals(2, storedEvents.size)
         assertEquals(listOf(2, 1), quotaCounts)

@@ -47,7 +47,8 @@ struct WalletMigrationView: View {
     @State private var picking = false
     @State private var saving = false
     @State private var busy = false
-    @State private var failed = false
+    private enum Failure { case general, historyTooLarge }
+    @State private var failure: Failure?
     @State private var saved = false
     @State private var restore: MigrationRestore?
     @State private var pending: [MigrationRestore] = []
@@ -142,28 +143,28 @@ struct WalletMigrationView: View {
                     if saved { Text("Encrypted file saved") }
                 }
             }
-            if failed { Section { Text(step == nil ? "Check the passphrase, file and available storage, then try again." :
+            if failure == .general { Section { Text(step == nil ? "Check the passphrase, file and available storage, then try again." :
                     "Check the issuer service and use its offer for the selected credential.").foregroundStyle(.red) } }
             if busy { ProgressView() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { reviewActions }
         .disabled(busy || wallet == nil)
         .navigationTitle(onboarding ? "Import wallet data" : "Import and export").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { if onboarding { Button("Close") { dismiss() } } } }
+        .walletFlowToolbar(onBack: onboarding ? { dismiss() } : nil, backEnabled: !busy, closeLabel: "Close")
         .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
-            do { source = try result.get(); failed = false; selected = []; history = false; saved = false }
-            catch { if !isCancellation(error) { failed = true } }
+            do { source = try result.get(); failure = nil; selected = []; history = false; saved = false }
+            catch { if !isCancellation(error) { failure = .general } }
         }
         .fileExporter(isPresented: $saving, document: encrypted, contentType: .data, defaultFilename: "wallet-migration.jwe") { result in
             encrypted = nil
             switch result {
             case .success: saved = true; export = nil; selected = []
-            case .failure(let error): if !isCancellation(error) { failed = true }
+            case .failure(let error): if !isCancellation(error) { failure = .general }
             }
         }
         .task {
             do { let value = try await viewModel.migrationWallet(); wallet = value; pending = try await value.pendingMigrationRestores() }
-            catch { if !isCancellation(error) { failed = true } }
+            catch { if !isCancellation(error) { failure = .general } }
         }
         .onDisappear {
             operation?.cancel(); passphrase = ""; confirmation = ""
@@ -172,11 +173,19 @@ struct WalletMigrationView: View {
         }
     }
 
+    @ViewBuilder private func reviewSummary(_ summary: LocalizedStringKey, historyCount: Int) -> some View {
+        if historyCount > 0 && failure == .historyTooLarge {
+            Text("Transaction history is too large for this transfer. Continue without history or delete older entries and try again.").foregroundStyle(.red)
+        } else {
+            Text(summary).font(.subheadline)
+        }
+    }
+
     @ViewBuilder private var reviewActions: some View {
         if let review, review.historyCount > 0 || review.items.contains(where: { $0.action != .unavailable }) {
             let count = history ? review.historyCount : 0
             WalletFooter {
-                Text("Selected: \(selected.count) · Transactions: \(count)").font(.subheadline)
+                reviewSummary("Selected: \(selected.count) · Transactions: \(count)", historyCount: count)
                 WalletActions(primary: WalletAction(String(localized: "Restore selection"),
                     enabled: !selected.isEmpty || count > 0, identifier: "wallet.migrationApply") {
                     run {
@@ -196,7 +205,7 @@ struct WalletMigrationView: View {
             let eligible = export.items.count { $0.action != .unavailable }
             let count = includeHistory ? export.historyCount : 0
             WalletFooter {
-                Text("Values: \(selected.count) · References: \(eligible - selected.count) · Transactions: \(count)").font(.subheadline)
+                reviewSummary("Values: \(selected.count) · References: \(eligible - selected.count) · Transactions: \(count)", historyCount: count)
                 WalletActions(primary: WalletAction(String(localized: "Save encrypted file"),
                     enabled: (eligible > 0 || count > 0) && validExportPassphrase && passphrase.utf8.elementsEqual(confirmation.utf8)) {
                     run { try await stage(export) }
@@ -331,8 +340,8 @@ struct WalletMigrationView: View {
                 try data.write(to: file, options: .atomic)
                 source = file
                 testDocument = file
-                failed = false
-            } catch { failed = true }
+                failure = nil
+            } catch { failure = .general }
             return
         }
         #endif
@@ -353,10 +362,12 @@ struct WalletMigrationView: View {
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
-        failed = false; busy = true
+        failure = nil; busy = true
         operation = Task { @MainActor in
             defer { busy = false }
-            do { try await work() } catch { if !isCancellation(error) { failed = true } }
+            do { try await work() }
+            catch WalletError.historyTooLarge { failure = .historyTooLarge }
+            catch { if !isCancellation(error) { failure = .general } }
         }
     }
 }

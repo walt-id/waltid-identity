@@ -119,6 +119,7 @@ kotlin {
             implementation(identityLibs.ktor.client.core)
         }
         commonTest {
+            kotlin.srcDir("src/testFixtures/kotlin")
             kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
             kotlin.srcDir("src/scaTestFixtures/kotlin")
             kotlin.srcDir("src/issuanceTestFixtures/kotlin")
@@ -184,6 +185,7 @@ kotlin {
         }
         if (enableAndroidBuild) {
             val androidDeviceTest = getByName("androidDeviceTest") {
+                kotlin.srcDir("src/testFixtures/kotlin")
                 kotlin.srcDir("../../../waltid-services/waltid-openid4vp-conformance-runners/src/deviceShared/kotlin")
                 kotlin.srcDir("src/scaTestFixtures/kotlin")
                 if (enableProximityPhysicalTests) {

@@ -80,6 +80,10 @@ class WalletVisualAndroidTest {
     @Test fun readerTrustImport() = scenario(sheetHost = true) { readerTrustImport() }
     @Test fun settingsDcApiEnabled() = scenario { settingsRoot("dc_api") }
     @Test fun settingsDcApiDisabled() = scenario { settingsRoot("dc_api", reviewEnabled = false) }
+    @Test fun historyList() = scenario { historyList(more = false) }
+    @Test fun historyActivity() = scenario { historyList(more = true) }
+    @Test fun historySharing() = scenario { historyReview(issuance = false) }
+    @Test fun historyIssuance() = scenario { historyReview(issuance = true) }
     @Test fun settingsMigration() = scenario { settingsRoot("migration") }
     @Test fun settingsNearby() = scenario { settingsRoot("nearby") }
     @Test fun settingsConnection() = scenario { settingsRoot("connection") }

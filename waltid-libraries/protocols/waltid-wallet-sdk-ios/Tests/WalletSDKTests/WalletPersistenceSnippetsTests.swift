@@ -63,6 +63,34 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         XCTAssertTrue(erased.isEmpty)
     }
 
+    func testHistoryCursorBelongsToTheSelectedFilter() async throws {
+        let store = AppCredentialStore()
+        let wallet = try await Wallet(configuration: .init(
+            walletID: "history-pages-\(UUID())",
+            persistence: WalletPersistence(credentialStore: { _ in store })
+        ))
+        deleteAfterTest(wallet)
+        for id in ["first", "second"] {
+            try await store.addCredential(.init(id: id, serializedCredential: "damaged", format: "mso_mdoc"))
+            _ = try await wallet.deleteCredential(id: id)
+        }
+        let first = try await wallet.historyPage(type: "CredentialDeletion", limit: 1)
+        let cursor = try XCTUnwrap(first.nextCursor)
+        let second = try await wallet.historyPage(type: "CredentialDeletion", cursor: cursor, limit: 100)
+        XCTAssertEqual(second.entries.count, 1)
+        XCTAssertNotEqual(first.entries.first?.id, second.entries.first?.id)
+        do {
+            _ = try await wallet.historyPage(type: "Presentation", cursor: cursor)
+            XCTFail("Accepted a cursor from another filter")
+        } catch WalletError.invalidInput {}
+        for size in [0, 101, Int.max] {
+            do {
+                _ = try await wallet.historyPage(limit: size)
+                XCTFail("Accepted invalid page size")
+            } catch WalletError.invalidInput {}
+        }
+    }
+
     func testReadAndRegistrationRetryAfterTheStoreFailsFollowingRemoval() async throws {
         let store = AppCredentialStore(failAfterRemoval: true)
         let wallet = try await Wallet(configuration: .init(
@@ -81,6 +109,20 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         }
         let current = try await wallet.credential(id: "row")
         XCTAssertNil(current)
+        // Reconcile the interrupted host write without repeating the removal.
+        _ = try await wallet.pendingMigrationRestores()
+        let deletions = try await wallet.historyPage(type: "CredentialDeletion")
+        XCTAssertEqual(deletions.entries.count, 1)
+        let deletion = try XCTUnwrap(deletions.entries.first)
+        XCTAssertEqual(deletion.outcome, .completed)
+        XCTAssertEqual(deletion.provenance, .wallet)
+        let filters = try await wallet.historyFilters
+        XCTAssertEqual(filters.prefix(2).map { $0.type }, ["Presentation", "CredentialIssuance"])
+        XCTAssertTrue(filters.contains { $0.type == deletion.type })
+        let entry = try await wallet.historyEntry(id: deletion.id)
+        XCTAssertEqual(entry?.entry.facts?.outcome, deletion.outcome)
+        let removed = try await wallet.historyCredential(entryID: deletion.id, credentialID: "row")
+        XCTAssertNil(removed)
         let registration = try await wallet.refreshDigitalCredentialRegistration()
         guard case .unavailable = registration else { return XCTFail("The App Group is still unavailable") }
     }

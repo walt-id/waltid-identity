@@ -91,7 +91,7 @@ suspend fun openAndroidDemoWallet(
                 ),
                 issuance = config.issuanceConfiguration(createAndroidDemoWalletProviderPreferences(context, config)),
                 presentation = PresentationConfiguration(
-                    verifierTrust = DemoClientIdTrust.configuration,
+                    verifierTrust = config.historyTestCaPem?.let(DemoClientIdTrust::withHistoryTestAnchor) ?: DemoClientIdTrust.configuration,
                     transactionDataProfilesLoader = transactionDataProfiles::load,
                     paymentCredentialIssuers = config.paymentCredentialIssuers(),
                 ),

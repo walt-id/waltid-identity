@@ -1,5 +1,7 @@
 """Run a wallet demo on a disposable simulator, recovering one known XCTest startup stall."""
 
+from contextlib import contextmanager
+from threading import Thread
 import json
 import os
 from pathlib import Path
@@ -91,6 +93,21 @@ def can_retry(bundle, demo):
         return False
 
 
+@contextmanager
+def serve_history():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "waltid-applications/mobile-e2e-fixtures"))
+    from migration.issuer import migration_server
+
+    with tempfile.TemporaryDirectory() as tmp, migration_server(0, Path(tmp) / "profiles.json") as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            worker.join()
+
+
 def run_demo(demo, device, os_version, args):
     bundle = Path("TestResults.xcresult")
     simctl = ["xcrun", "simctl"]
@@ -108,9 +125,10 @@ def run_demo(demo, device, os_version, args):
             subprocess.run(simctl + ["delete", simulator], check=True)
 
     # Keep one snapshot across startup recovery and unwind both resources on SIGTERM.
-    with serve_profiles() as port:
+    with serve_profiles() as port, serve_history() as history:
         url = f"http://127.0.0.1:{port}/transaction-data-profiles"
-        env = {**os.environ, "TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL": url}
+        env = {**os.environ, "TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL": url,
+               "TEST_RUNNER_WALLET_HISTORY_FIXTURE_URL": history}
         status = attempt()
         if status != 65 or args[0] != "test-without-building" or not can_retry(bundle, demo):
             return status

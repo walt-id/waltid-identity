@@ -93,6 +93,10 @@ data class Wallet(
     /** Controls holder selection for issuance and presentation, independently of DID storage. */
     @IntroducedAt("2") // Second constructor signature. Keep the published constructor and copy overloads.
     val holderDidPolicy: HolderDidPolicy = HolderDidPolicy.WalletDefault,
+
+    /** Records wallet-owned outcomes independently of subscribers to the progress stream. */
+    @IntroducedAt("3")
+    val history: id.walt.wallet2.history.WalletHistoryStore? = null,
 ) {
     // Shared handlers can reconstruct a wallet for each call. A long-lived mobile handle
     // instead owns its previews, even when another handle opens the same storage.

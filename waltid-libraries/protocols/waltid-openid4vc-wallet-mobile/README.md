@@ -78,6 +78,12 @@ For in-person mdoc exchange, see the [paired examples](https://docs.walt.id/comm
 
 Use the [keys and storage guide](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage) for custom stores, database keys, backup exclusions and erasure. The SDK owns the encrypted database even when the app supplies its credential and DID stores. When changing the [internal schema](src/commonMain/sqldelight/id/walt/wallet2/persistence/db/WalletPersistence.sq) or platform drivers, check opening, reopening and erasing a wallet with each key source on both platforms.
 
+## Transaction history
+
+The open wallet records its own operations. Use [transaction history](https://docs.walt.id/community-stack/mobile-wallet/transaction-history) to review a decision offline or prepare a signed report. The app asks the holder before sharing the report or erasing an entry.
+
+The wallet records token status list downloads. W3C status list refreshes (`application/vc+jwt`) do not create history entries.
+
 ## Contributing
 
 [Build, test and qualify the SDK](../../../docs/mobile-wallet-development.md). The [Compose demo](../../../waltid-applications/waltid-wallet-demo-compose/README.md) shows the Kotlin API in an app.

@@ -13,6 +13,7 @@ data class DemoWalletConfig(
     /** App-provisioned public issuer profiles, loaded at build or test launch. */
     val migrationProfilesJson: String? = null,
     val walletProviderDisplayName: String = "",
+    val historyTestCaPem: String? = null,
 )
 
 object DemoPublicBackendDefaults {

@@ -28,7 +28,7 @@
     <string name="migration_direct">Restore from file</string>
     <string name="migration_request">Request from issuer</string>
     <string name="migration_unavailable">Unavailable</string>
-    <string name="migration_history_limit">If the file is too large, you can leave history on this device.</string>
+    <string name="migration_history_limit">Transaction history is too large for this transfer. Continue without history or delete older entries and try again.</string>
     <string name="migration_include_history">Include transaction history</string>
     <string name="migration_history">Restore transaction history</string>
     <string name="migration_save">Save encrypted file</string>

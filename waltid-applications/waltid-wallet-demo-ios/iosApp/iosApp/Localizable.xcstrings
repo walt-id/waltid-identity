@@ -561,6 +561,16 @@
         }
       }
     },
+    "Transaction history is too large for this transfer. Continue without history or delete older entries and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Transaktionsverlauf ist für diese Übertragung zu groß. Fahre ohne Verlauf fort oder lösche ältere Einträge und versuche es erneut."
+          }
+        }
+      }
+    },
     "Transactions: %lld": {
       "localizations": {
         "de": {

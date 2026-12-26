@@ -50,7 +50,9 @@ python3 "$script_dir/verify_test_results.py" \
 # Run the app separately so the instrumentation filters and wallet identities stay independent.
 "$identity_dir/gradlew" -p "$identity_dir" \
   :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedPreviewDebugAndroidTest \
+  "-PwalletHistoryTestCaFile=$WALLET_HISTORY_TEST_CA_FILE" \
   "-PwalletMigrationProfilesFile=$WALLET_MIGRATION_PROFILES_FILE" \
+  -PtransactionDataProfiles.url=http://localhost:18740/transaction-data-profiles \
   -Pandroid.testInstrumentationRunnerArguments.class=id.walt.walletdemo.compose.android.WalletMigrationUiTest \
   -Pandroid.testInstrumentationRunnerArguments.migrationUi=true \
   -Pandroid.testInstrumentationRunnerArguments.targetAppId=id.walt.wallet.compose.test

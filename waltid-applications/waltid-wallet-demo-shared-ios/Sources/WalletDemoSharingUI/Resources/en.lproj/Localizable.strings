@@ -73,6 +73,7 @@
 "Original request" = "Original request";
 "Receiving incomplete" = "Receiving incomplete";
 "Pending credential" = "Pending credential";
+"Allow one second between checks." = "Allow one second between checks.";
 "Allow %lld seconds between checks." = "Allow %lld seconds between checks.";
 "The issuer is preparing your credential." = "The issuer is preparing your credential.";
 "Received. Finish saving it to this wallet." = "Received. Finish saving it to this wallet.";
