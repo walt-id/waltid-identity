@@ -1,5 +1,8 @@
 package id.walt.commons.config
 
+import com.sksamuel.hoplite.ConfigException
+import com.sksamuel.hoplite.hocon.HoconParser
+import com.sksamuel.hoplite.parsers.Parser
 import id.walt.commons.ServiceConfiguration
 import id.walt.commons.ServiceInitialization
 import id.walt.commons.ServiceMain
@@ -19,13 +22,16 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.parallel.Isolated
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.PrintStream
 import java.nio.file.Path
 import kotlin.io.path.writeText
+import kotlin.reflect.KClass
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -34,6 +40,8 @@ import kotlin.test.assertTrue
 class ConfigManagerLoggingTest {
     data class TestConfig(val value: String)
     data class NumericConfig(val value: Int)
+    data class ServiceConfig(val urlHost: String, val enabled: Boolean)
+    data class ProfileConfig(val profiles: Map<String, NumericConfig>)
 
     private val events = mutableListOf<LogEvent>()
     private val id = "config-log-test"
@@ -59,15 +67,89 @@ class ConfigManagerLoggingTest {
     fun `loading logs the config identity without its values or override path`(@TempDir directory: Path) {
         val file = directory.resolve("private-path.conf")
         file.writeText("value = \"$marker\"")
+        val loaded = loadFile(file, TestConfig::class)
+        assertEquals(TestConfig(marker), loaded.getOrThrow())
+        assertSafeLog(Level.TRACE, "TestConfig")
+        assertFalse(events.any { file.toString() in it.toString() })
+    }
+
+    private fun loadFile(file: Path, type: KClass<*>): Result<WaltConfig> {
         val property = "config.file.$id"
         val previous = System.setProperty(property, file.toString())
         try {
-            val loaded = ConfigManager.loadConfig(ConfigData(id, TestConfig::class), emptyArray())
-            assertEquals(TestConfig(marker), loaded.getOrThrow())
-            assertSafeLog(Level.TRACE, "TestConfig")
-            assertFalse(events.any { file.toString() in it.toString() })
+            return ConfigManager.loadConfig(ConfigData(id, type), emptyArray())
         } finally {
             if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
+        }
+    }
+
+    @Test
+    fun `reports missing and mistyped fields with types and line without the rejected text`(@TempDir directory: Path) {
+        val file = directory.resolve("$marker.conf")
+        file.writeText("# settings\nenabled = \"$marker\"")
+        assertTrue(loadFile(file, ServiceConfig::class).isFailure)
+        val message = configError()
+        assertContains(message, "urlHost")
+        assertContains(message, "missing")
+        assertContains(message, "String")
+        assertContains(message, "enabled")
+        assertContains(message, "Boolean")
+        assertContains(message, "line 2")
+    }
+
+    @Test
+    fun `diagnosing a nested failure reads once and omits dynamic map keys`(@TempDir directory: Path) {
+        var reads = 0
+        val callbacks = mutableListOf<Throwable>()
+        ConfigManager.customizeConfigLoader(ProfileConfig::class) {
+            val parser = HoconParser()
+            addParser("conf", object : Parser by parser {
+                override fun load(input: InputStream, source: String) = parser.load(input, source).also { reads++ }
+            })
+            addOnFailureCallback { callbacks.add(it) }
+        }
+        val file = directory.resolve("profiles.conf")
+        file.writeText("profiles.\"$marker\".value = invalid")
+        val error = assertIs<ConfigException>(loadFile(file, ProfileConfig::class).exceptionOrNull())
+        assertEquals(1, reads)
+        assertEquals(error.message, callbacks.single().message)
+        val message = configError()
+        assertContains(message, "profiles")
+        assertContains(message, "value")
+        assertContains(message, "Int")
+        assertContains(message, "line 1")
+    }
+
+    @Test
+    fun `identifies a missing override file without its path`(@TempDir directory: Path) {
+        assertTrue(loadFile(directory.resolve("$marker.conf"), TestConfig::class).isFailure)
+        assertContains(configError(), "file not found")
+    }
+
+    @Test
+    fun `reports the syntax error line without the parser excerpt`(@TempDir directory: Path) {
+        val file = directory.resolve("$marker.conf")
+        file.writeText("value = \"$marker\"\n}")
+        assertTrue(loadFile(file, TestConfig::class).isFailure)
+        val message = configError()
+        assertContains(message, "syntax error")
+        assertContains(message, "line 2")
+    }
+
+    @Test
+    fun `distinguishes an unresolved substitution from a syntax error without naming it`(@TempDir directory: Path) {
+        val file = directory.resolve("substitution.conf")
+        file.writeText("value = \${$marker}")
+        assertTrue(loadFile(file, TestConfig::class).isFailure)
+        val message = configError()
+        assertContains(message, "unresolved substitution")
+        assertContains(message, "line 1")
+    }
+
+    private fun configError(): String {
+        assertFalse(events.any { marker in it.toString() })
+        return events.single { it.logger == "ConfigManager" && it.level == Level.ERROR }.message.also {
+            assertContains(it, id)
         }
     }
 
@@ -98,7 +180,7 @@ class ConfigManagerLoggingTest {
                 features = emptyList(),
                 pre = {
                     val result = ConfigManager.loadConfig(ConfigData(id, NumericConfig::class), arrayOf("--value=$marker"))
-                    throw IllegalStateException(assertNotNull(result.exceptionOrNull()))
+                    throw ConfigException("wrapper $marker", assertNotNull(result.exceptionOrNull()))
                 },
                 init = {},
                 run = {},
@@ -114,8 +196,9 @@ class ConfigManagerLoggingTest {
             System.setErr(previous)
         }
         assertContains(stderr.toString(), "test-service")
+        assertContains(stderr.toString(), id)
         assertFalse(marker in stderr.toString())
-        assertTrue(events.any { it.logger == "ServiceMain" && it.level == Level.ERROR })
+        assertTrue(events.any { it.logger == "ServiceMain" && it.level == Level.ERROR && id in it.message })
         assertSafeLog(Level.ERROR, "NumericConfig")
     }
 

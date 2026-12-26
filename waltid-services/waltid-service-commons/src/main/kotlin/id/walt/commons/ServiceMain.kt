@@ -1,8 +1,8 @@
 package id.walt.commons
 
 import com.github.ajalt.clikt.core.main
-import com.sksamuel.hoplite.ConfigException
 import id.walt.commons.commands.ServiceRunnableCommand
+import id.walt.commons.config.configurationDiagnostic
 import id.walt.commons.config.statics.RunConfiguration
 import io.klogging.logger
 import kotlinx.coroutines.runBlocking
@@ -30,8 +30,9 @@ class ServiceMain(
         } catch (failure: Throwable) {
             val message = "${config.name} failed, exiting"
             // The logger writes asynchronously and may not get to it before the exit.
-            if (failure.isConfigurationFailure()) {
-                val summary = "$message: configuration load failed"
+            val diagnostic = failure.configurationDiagnostic()
+            if (diagnostic != null) {
+                val summary = "$message: $diagnostic"
                 runBlocking { logger("ServiceMain").error { summary } }
                 System.err.println(summary)
             } else {
@@ -40,11 +41,6 @@ class ServiceMain(
             }
             exit(1)
         }
-    }
-
-    private fun Throwable.isConfigurationFailure(): Boolean {
-        val seen = mutableSetOf<Throwable>()
-        return generateSequence(this) { it.cause }.takeWhile(seen::add).any { it is ConfigException }
     }
 
     /** Runs the service and throws what it fails with, for callers that handle it themselves, such as tests. */

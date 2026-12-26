@@ -83,8 +83,9 @@ object ConfigManager {
             return Result.success(it)
         }
 
+        var reason: String? = null
         return runCatching {
-            ConfigLoaderBuilder.empty()
+            val loader = ConfigLoaderBuilder.empty()
                 .addDefaultDecoders()
                 .addDefaultPreprocessors()
                 //.addDefaultNodeTransformers()
@@ -110,13 +111,16 @@ object ConfigManager {
                     }
                 }
                 .withExplicitSealedTypes()
-                .build().also { loader -> configLoaders[id] = loader }
-                .loadConfigOrThrow(type, emptyList())
+                .build()
+            configLoaders[id] = loader
+            HopliteConfigLoader.load(loader, type) { reason = it.safeDescription() }
         }.onSuccess {
             log.trace { "Loaded config $fullName" }
             loadedConfigurations[configKey] = it
         }.onFailure {
-            log.error { "Could not load configuration for $fullName (${it.javaClass.simpleName})" }
+            val summary = "Could not load configuration for $fullName: ${reason ?: it.javaClass.simpleName}"
+            it.addSuppressed(ConfigDiagnostic(summary))
+            log.error { summary }
         }
     }
 
