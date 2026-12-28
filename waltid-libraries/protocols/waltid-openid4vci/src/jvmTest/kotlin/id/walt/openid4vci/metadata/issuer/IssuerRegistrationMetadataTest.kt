@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 
 class IssuerRegistrationMetadataTest {
     private val registrar = MetadataCertificateFixture()
-    private val claims = """{"sub":"DE-123","name":"Metadata","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"],
+    private val claims = """{"iat":1767225600,"sub":"DE-123","name":"Metadata","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"],
         "provides_attestations":[{"format":"dc+sd-jwt","meta":{"vct_values":["urn:example:card"]}},
         {"format":"mso_mdoc","meta":{"doctype_value":"example.id"}}]}"""
 
@@ -39,9 +39,10 @@ class IssuerRegistrationMetadataTest {
         damaged[0] = (damaged[0].toInt() xor 1).toByte()
         for (invalid in listOf(
             "https://registrar.example/certificate", signed(type = "JWT"), signed("[]"),
+            signed(claims.replace("\"iat\":1767225600,", "")),
             "$input.AQ", "$input.${Base64URL.encode(damaged)}", signed(includeChain = false),
-            signed("""{"entitlements":["issuer"]}"""), signed("""{"sub":"DE-123"}"""),
-            signed("""{"sub":"DE-123","entitlements":[]}"""), signed("""{"sub":"DE-123","entitlements":[1]}"""),
+            signed("""{"iat":1767225600,"entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"]}"""), signed("""{"iat":1767225600,"sub":"DE-123"}"""),
+            signed("""{"iat":1767225600,"sub":"DE-123","entitlements":[]}"""), signed("""{"iat":1767225600,"sub":"DE-123","entitlements":[1]}"""),
         )) {
             assertFailsWith<IllegalArgumentException> { IssuerRegistration.parse(invalid) }
         }
@@ -58,7 +59,7 @@ class IssuerRegistrationMetadataTest {
         assertEquals(emptyList(), registration.warnings(signer, offered))
         assertTrue(registration.warnings(null, offered).single().contains("x5c"))
 
-        val other = IssuerRegistration.parse(signed("""{"sub":"other","name":"Other","entitlements":["issuer"]}"""))
+        val other = IssuerRegistration.parse(signed("""{"iat":1767225600,"sub":"other","name":"Other","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"]}"""))
         val warnings = other.warnings(signer, offered)
         assertTrue(warnings.any { "provider identifier" in it })
         assertTrue(warnings.any { "service name" in it })

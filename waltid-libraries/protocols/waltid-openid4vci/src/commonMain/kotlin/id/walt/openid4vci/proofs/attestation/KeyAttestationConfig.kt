@@ -22,6 +22,12 @@ data class KeyAttestationConfig(
 ) {
     init {
         require(maxAttestedKeys == null || maxAttestedKeys > 0) { "maxAttestedKeys must be positive" }
+        require(!statusPolicy.acceptProviderRevocationSigner ||
+            verificationMethod is KeyAttestationVerificationMethod.X509TrustRegistry &&
+            verificationMethod.expectedEntityTypes == setOf(TrustedEntityType.WALLET_PROVIDER)
+        ) {
+            "acceptProviderRevocationSigner requires WALLET_PROVIDER x509-trust-registry key attestation verification"
+        }
     }
 }
 
@@ -95,8 +101,11 @@ suspend fun KeyAttestationConfig.toVerificationOptions(
     /** Required by [KeyAttestationVerificationMethod.X509TrustRegistry]; checked when an attestation is verified. */
     trustEvaluator: TrustDecisionEvaluator? = null,
 ): KeyAttestationVerificationOptions = KeyAttestationVerificationOptions(
-    createKeyAttestationTrustResolver(verificationMethod, keyReferenceResolver, trustEvaluator),
+    createKeyAttestationTrustResolver(
+        verificationMethod, keyReferenceResolver, trustEvaluator, statusPolicy.acceptProviderRevocationSigner,
+    ),
     maxAttestedKeys = maxAttestedKeys,
     statusPolicy = statusPolicy,
     statusResolver = statusResolver,
+    statusTrustEvaluator = trustEvaluator,
 )

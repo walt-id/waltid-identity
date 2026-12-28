@@ -152,29 +152,39 @@ class Issuer2AttestationTrustRegistryTest {
 
     /** A key attestation signed by a wallet-provider leaf, carrying its leaf-first x5c chain. */
     private suspend fun registryKeyAttestation(attestedKey: JsonObject, nonce: String, now: Long): String {
-        val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
-        suspend fun p256(id: String) = runtime.generateSoftwareKey(
-            GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
-        )
-        val signatureAlgorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
-        val caKey = p256("wallet-provider-ca")
-        val leafKey = p256("wallet-provider-key-attester")
-        val ca = X509CertificateUtil.createSelfSignedCertificate(caKey, signatureAlgorithm) {
-            subjectDn = "CN=Test Wallet Provider CA"
-            extensionBasicConstraints { cA = true }
-            extensionKeyUsage { addKeyUsage(KeyUsageExtension.KeyUsage.keyCertSign) }
-        }
-        val leaf = X509CertificateUtil.createCertificate(caKey, ca, signatureAlgorithm) {
-            subjectDn = "CN=Test Key Attester"
-            subjectPublicKey(leafKey)
-            extensionKeyUsage { addKeyUsage(KeyUsageExtension.KeyUsage.digitalSignature) }
-        }
-        return CompactJws.sign(buildJsonObject {
+        return registrySigner().sign("key-attestation+jwt", buildJsonObject {
             put("iat", now); put("exp", now + 300); put("nonce", nonce)
             put("attested_keys", JsonArray(listOf(attestedKey)))
-        }.toString().encodeToByteArray(), leafKey, JwsAlgorithm.ES256, buildJsonObject {
-            put("typ", "key-attestation+jwt")
-            put("x5c", JsonArray(listOf(leaf, ca).map { JsonPrimitive(Base64.encode(it.encodedDer.toByteArray())) }))
         })
     }
+}
+
+internal class RegistrySigner(private val key: id.walt.crypto2.keys.Key, val chain: JsonArray) {
+    suspend fun sign(type: String, payload: JsonObject) = CompactJws.sign(
+        payload.toString().encodeToByteArray(), key, JwsAlgorithm.ES256,
+        buildJsonObject { put("typ", type); put("x5c", chain) },
+    )
+}
+
+internal suspend fun registrySigner(): RegistrySigner {
+    val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+    suspend fun p256(id: String) = runtime.generateSoftwareKey(
+        GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
+    )
+    val signatureAlgorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
+    val caKey = p256("wallet-provider-ca")
+    val leafKey = p256("wallet-provider-key-attester")
+    val ca = X509CertificateUtil.createSelfSignedCertificate(caKey, signatureAlgorithm) {
+        subjectDn = "CN=Test Wallet Provider CA"
+        extensionBasicConstraints { cA = true }
+        extensionKeyUsage { addKeyUsage(KeyUsageExtension.KeyUsage.keyCertSign) }
+    }
+    val leaf = X509CertificateUtil.createCertificate(caKey, ca, signatureAlgorithm) {
+        subjectDn = "CN=Test Key Attester"
+        subjectPublicKey(leafKey)
+        extensionKeyUsage { addKeyUsage(KeyUsageExtension.KeyUsage.digitalSignature) }
+    }
+    return RegistrySigner(leafKey, JsonArray(listOf(leaf, ca).map {
+        JsonPrimitive(Base64.encode(it.encodedDer.toByteArray()))
+    }))
 }

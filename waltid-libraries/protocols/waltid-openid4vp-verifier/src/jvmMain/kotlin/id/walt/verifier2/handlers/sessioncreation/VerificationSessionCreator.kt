@@ -201,6 +201,7 @@ object VerificationSessionCreator {
                 coseAlgorithm = requireNotNull(crypto2CoseAlgorithm) { "crypto2CoseAlgorithm is required" },
             )
         } ?: key?.let(VerifierSigningKey::Legacy)
+        setup.requireRegisteredRequest()
         val sessionId = setup.core.sessionId ?: Uuid.random().toString()
 
         val isAnnexC = setup is DcApiAnnexCFlowSetup
@@ -495,7 +496,6 @@ object VerificationSessionCreator {
              */
             expectedOrigins = if (isDcApi) origins else null,
         )
-        log.trace { "Constructed AuthorizationRequest: $authorizationRequest" }
 
         val now = Clock.System.now()
         val expiration = setup.core.expirationDate

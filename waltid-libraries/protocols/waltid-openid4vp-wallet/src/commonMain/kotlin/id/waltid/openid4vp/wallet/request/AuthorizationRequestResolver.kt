@@ -244,10 +244,15 @@ object AuthorizationRequestResolver {
         if (requestUriMethod == RequestUriHttpMethod.POST) {
             val url = Url(requestUri)
             // Section 5.10 mandates HTTPS. Explicit fetcher HTTP configuration is for development only.
-            require(url.protocol == URLProtocol.HTTPS ||
-                    (url.protocol == URLProtocol.HTTP &&
-                            webResolveAuthReq.dataFetcherConfiguration.url?.protocols?.allowHttp == true)) {
+            val httpAllowed = webResolveAuthReq.dataFetcherConfiguration.url?.protocols?.allowHttp == true
+            require(url.protocol == URLProtocol.HTTPS || (url.protocol == URLProtocol.HTTP && httpAllowed)) {
                 "request_uri_method=post requires HTTPS"
+            }
+            if (url.protocol == URLProtocol.HTTP) {
+                log.warn {
+                    "Fetching request_uri over HTTP with request_uri_method=post because allowHttp is enabled. " +
+                        "OpenID4VP 1.0 Section 5.10 requires HTTPS; use this only for development."
+                }
             }
         }
         val walletNonce = requestUriMethod
@@ -349,7 +354,7 @@ object AuthorizationRequestResolver {
                 fetchRequestUri = fetchRequestUri,
                 trustConfiguration = trustConfiguration,
                 expectedRequestObjectAudience = expectedRequestObjectAudience,
-            )
+            ).let { it.validateRegistrationCertificates(trustConfiguration) }
         }
 
         if (requestObject != null) return resolveFromRequestObject(
@@ -360,10 +365,11 @@ object AuthorizationRequestResolver {
             trustConfiguration = trustConfiguration,
             expectedRequestObjectAudience = expectedRequestObjectAudience,
             requireOuterClientId = true,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
 
         if (!enforceFinalRequestObject) {
             return ResolvedAuthorizationRequest.Plain(parseParametersLegacy(parameters))
+                .let { it.validateRegistrationCertificates(trustConfiguration) }
         }
         requireUnsignedRequestObjectAllowed(
             clientId = parameters["client_id"],
@@ -374,7 +380,7 @@ object AuthorizationRequestResolver {
         return ResolvedAuthorizationRequest.Plain(
             authorizationRequest = authenticated.request,
             client = authenticated.client,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
     }
 
     /**
@@ -562,6 +568,18 @@ object AuthorizationRequestResolver {
         expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
         requireOuterClientId: Boolean = false,
         outerClientId: String? = null,
+    ): ResolvedAuthorizationRequest = resolveInlineRequestObject(
+        requestObject, trustConfiguration, expectedRequestObjectAudience, requireOuterClientId, outerClientId, {},
+    )
+
+    /** Runs platform checks on authenticated facts before registration status traffic. */
+    suspend fun resolveInlineRequestObject(
+        requestObject: String,
+        trustConfiguration: ClientIdTrustConfiguration,
+        expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
+        requireOuterClientId: Boolean = false,
+        outerClientId: String? = null,
+        validateAuthenticatedRequest: (ResolvedAuthorizationRequest) -> Unit,
     ): ResolvedAuthorizationRequest = resolveFromRequestObject(
         requestObject = requestObject,
         outerClientId = outerClientId,
@@ -570,7 +588,7 @@ object AuthorizationRequestResolver {
         trustConfiguration = trustConfiguration,
         expectedRequestObjectAudience = expectedRequestObjectAudience,
         requireOuterClientId = requireOuterClientId,
-    )
+    ).also(validateAuthenticatedRequest).let { it.validateRegistrationCertificates(trustConfiguration) }
 
     private suspend fun resolveFromRequestObject(
         requestObject: String,
@@ -641,7 +659,8 @@ object AuthorizationRequestResolver {
             )
         }
 
-        return resolveSignedRequestObject(requestObject, authReqJws.header, authReqJws.payload, trustConfiguration)
+        val authentication = authenticateSignedRequestObject(requestObject, authReqJws.header, authReqJws.payload, trustConfiguration)
+        return decodeSignedRequestObject(requestObject, authReqJws.payload, authentication)
     }
 
     /**
@@ -679,13 +698,15 @@ object AuthorizationRequestResolver {
 
         var failure: IllegalArgumentException? = null
         for (entry in signatures) {
-            try {
+            val compact: String
+            val claims: JsonObject
+            val authentication = try {
                 require(entry is JsonObject) { "Expected a JWS signature object" }
                 require("header" !in entry && entry.keys.none { it in requestParameters }) {
                     "Unprotected JWS headers and unsigned request parameters are not supported"
                 }
                 // Do not reserialize anything before verification, including the protected header.
-                val compact = "${entry.string("protected")}.$encodedPayload.${entry.string("signature")}"
+                compact = "${entry.string("protected")}.$encodedPayload.${entry.string("signature")}"
                 val header = try {
                     CompactJws.decodeUnverified(compact).protectedHeader
                 } catch (e: CharacterCodingException) {
@@ -694,18 +715,21 @@ object AuthorizationRequestResolver {
                 requireRequestObjectType(if ("typ" in header) header.string("typ") else null, isUnsigned = false)
                 if ("kid" in header) header.string("kid")
                 require(header.keys.none { it in sharedParameters }) { "Shared parameters must be in the JWS payload" }
-                val claims = buildJsonObject {
+                claims = buildJsonObject {
                     payload.forEach { (name, value) -> put(name, value) }
                     put("client_id", header.string("client_id"))
                     header["verifier_info"]?.let { put("verifier_info", it) }
                 }
-                return resolveSignedRequestObject(compact, header, claims, trustConfiguration)
+                authenticateSignedRequestObject(compact, header, claims, trustConfiguration)
             } catch (e: IllegalArgumentException) {
                 // A failed signature cannot prevent an independently trusted signer from succeeding.
                 if ((failure as? SignedAuthorizationRequestValidationException)?.clientIdError !=
                     ClientIdError.X509TrustSourceUnavailable
                 ) failure = e
+                continue
             }
+            // A malformed authenticated verifier_info must not fall through to a less restrictive signer.
+            return decodeSignedRequestObject(compact, claims, authentication)
         }
         throw requireNotNull(failure)
     }
@@ -718,21 +742,11 @@ object AuthorizationRequestResolver {
     private val requestParameters = signerParameters + sharedParameters
     private val flattenedJwsMembers = setOf("protected", "header", "signature")
 
-    private suspend fun resolveSignedRequestObject(
+    private fun decodeSignedRequestObject(
         requestObject: String,
-        header: JsonObject,
         payload: JsonObject,
-        trustConfiguration: ClientIdTrustConfiguration,
+        authentication: SignedRequestAuthentication,
     ): ResolvedAuthorizationRequest.AuthenticatedRequestObject {
-        log.trace { "Authenticating signed AuthorizationRequest object" }
-        val authentication = authenticateSignedRequestObject(
-            requestObject = requestObject,
-            payload = payload,
-            algorithm = requireNotNull(header["alg"]?.jsonPrimitive?.contentOrNull) { "Signed AuthorizationRequest is missing alg" },
-            keyId = header["kid"]?.jsonPrimitive?.contentOrNull,
-            trustConfiguration = trustConfiguration,
-        )
-
         val authorizationRequest = json.decodeFromJsonElement(
             deserializer = AuthorizationRequest.serializer(),
             element = applyRedirectUriPrefixBinding(payload),
@@ -779,11 +793,13 @@ object AuthorizationRequestResolver {
     @OptIn(ExperimentalSerializationApi::class)
     private suspend fun authenticateSignedRequestObject(
         requestObject: String,
+        header: JsonObject,
         payload: JsonObject,
-        algorithm: String,
-        keyId: String?,
         trustConfiguration: ClientIdTrustConfiguration,
     ): SignedRequestAuthentication {
+        log.trace { "Authenticating signed AuthorizationRequest object" }
+        val algorithm = requireNotNull(header["alg"]?.jsonPrimitive?.contentOrNull) { "Signed AuthorizationRequest is missing alg" }
+        val keyId = header["kid"]?.jsonPrimitive?.contentOrNull
         val clientId = requireNotNull(payload["client_id"]?.jsonPrimitive?.contentOrNull) {
             "Missing client_id for signed AuthorizationRequest"
         }

@@ -2,6 +2,8 @@
 
 package id.walt.wallet2.handlers
 
+import id.walt.crypto.keys.DirectSerializedKey
+
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.signatures.JwtCredentialSignature
 import id.walt.crypto.keys.KeyType
@@ -39,6 +41,7 @@ import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletKeyStore
+import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.withVerifiedIssuanceHolderKeyBinding
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
@@ -58,6 +61,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -93,10 +97,15 @@ class WalletCrypto2OnlyPresentationTest {
         val missingNonce = dc.copy(nonce = null)
         val badTransaction = dc.copy(transactionData = listOf(unknown))
         val missingEncryptionKeys = dc.copy(responseMode = OpenID4VPResponseMode.DC_API_JWT)
+        var registryCalls = 0
         for ((invalid, code) in listOf(missingNonce to "invalid_request", badTransaction to "invalid_transaction_data")) {
             val input = PreviewDcApiPresentationRequest(protocol, Json.encodeToJsonElement(invalid).jsonObject, origin)
             assertFailsWith<IllegalArgumentException> {
-                WalletPresentationHandler.previewDcApiPresentation(noStores, input, transactionDataTypeRegistry = registry)
+                WalletPresentationHandler.previewDcApiPresentation(noStores, input, transactionDataTypeRegistry = { resolved ->
+                    registryCalls++
+                    assertEquals(badTransaction.transactionData, resolved.transactionData)
+                    registry
+                })
             }
             val error = assertIs<PreviewDcApiPresentationOutcome.RequestError>(
                 WalletPresentationHandler.previewDcApiPresentationOutcome(locked, input, transactionDataTypeRegistry = registry),
@@ -106,6 +115,7 @@ class WalletCrypto2OnlyPresentationTest {
             assertEquals(protocol, error.response.protocol)
             assertEquals(buildJsonObject { put("error", code) }, error.response.data)
         }
+        assertEquals(1, registryCalls, "Only the request with a nonce reaches the transaction registry")
         // Existing callers resolve their default key after nonce validation and before these checks.
         for (invalid in listOf(badTransaction, missingEncryptionKeys)) {
             val input = PreviewDcApiPresentationRequest(protocol, Json.encodeToJsonElement(invalid).jsonObject, origin)
@@ -210,6 +220,34 @@ class WalletCrypto2OnlyPresentationTest {
         val unsupported = CredentialQuery("second", CredentialFormat.MSO_MDOC, meta = MsoMdocMeta("org.iso.18013.5.1.mDL"))
         assertFailsWith<IllegalArgumentException> { preview(present, unsupported) }
     } }
+
+    @Test
+    fun explicitLegacyKeyUsesRegisteredMetadataForCombinedResponse(): TestResult = runTest {
+        DidService.minimalInit()
+        val legacy = batchTestLegacyKey()
+        val registered = DidService.registerByKey("jwk", legacy)
+        dids.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
+        val data = buildJsonObject { put("credentialSubject", buildJsonObject { put("id", registered.did) }) }
+        val signingKey = WalletKeyStoreEntry(legacy.getKeyId(), legacy, null).requireCrypto2SigningKey()
+        val signed = CompactJws.sign(data.toString().encodeToByteArray(), signingKey, JwsAlgorithm.ES256)
+        credentials.addCredential(StoredCredential("legacy", W3C11(
+            credentialData = data, issuer = "https://issuer.example", subject = registered.did,
+            signature = JwtCredentialSignature(signed.substringAfterLast('.'), buildJsonObject {}), signed = signed,
+        )))
+        val wireRequest = request.copy(clientId = "registered-verifier", responseType = OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
+            scope = "openid", idTokenType = "subject_signed", clientMetadata = null)
+        val metadata = ClientMetadata(redirectUris = listOf(callback),
+            subjectSyntaxTypesSupported = listOf("urn:ietf:params:oauth:jwk-thumbprint"), idTokenSignedResponseAlg = "ES256")
+        val built = WalletPresentationHandler.buildVpToken(wallet, BuildVpTokenRequest(
+            requestUrl = url, selectedCredentialIds = mapOf("pid" to listOf("legacy")), did = registered.did,
+            key = DirectSerializedKey(legacy),
+        ), transactionDataTypeRegistry = registry, resolveAuthorizationRequest = {
+            ResolvedAuthorizationRequest.Plain(wireRequest, AuthenticatedClientFacts.registered(metadata, wireRequest))
+        })
+        assertNotNull(built.vpToken)
+        val claims = Json.parseToJsonElement(CompactJws.decodeUnverified(assertNotNull(built.idToken)).payload.decodeToString()).jsonObject
+        assertEquals("nonce", claims["nonce"]?.jsonPrimitive?.content)
+    }
 
     private suspend fun add(id: String, method: String, bound: Boolean = true): Pair<Key, String> {
         DidService.minimalInit()
