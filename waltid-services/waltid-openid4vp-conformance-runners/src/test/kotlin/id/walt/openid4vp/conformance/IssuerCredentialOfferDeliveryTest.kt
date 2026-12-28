@@ -206,6 +206,17 @@ class IssuerCredentialOfferDeliveryTest {
             server.createContext("/rejected") {
                 it.respondHtml("<html><div class='alert-error'>private error</div></html>")
             }
+            server.createContext("/declined") {
+                it.respondHtml("<html><div class='alert-error'>private rejection</div></html>", 503)
+            }
+            server.createContext("/oauth-error") { exchange ->
+                exchange.use {
+                    val body = """{"error":"access_denied","error_description":"private"}""".toByteArray()
+                    it.responseHeaders.set("Content-Type", "application/json")
+                    it.sendResponseHeaders(503, body.size.toLong())
+                    it.responseBody.write(body)
+                }
+            }
             server.createContext("/openid4vci/callback") { it.respondHtml("<html>private page</html>") }
             server.start()
             val automation = IssuerConformanceBrowserAutomation(
@@ -222,9 +233,12 @@ class IssuerCredentialOfferDeliveryTest {
             assertTrue(gateway.transientBeforeLogin, gateway.safeSummary)
             assertTrue("HTTP 502" in gateway.safeSummary)
             assertFalse(failure("private-path", firstInteraction = false).transientBeforeLogin)
-            val rejected = failure("rejected")
-            assertFalse(rejected.transientBeforeLogin)
-            assertTrue("login page rejected" in rejected.safeSummary)
+            for (path in listOf("rejected", "declined")) {
+                val rejected = failure(path)
+                assertFalse(rejected.transientBeforeLogin)
+                assertTrue("login page rejected" in rejected.safeSummary)
+            }
+            assertFalse(failure("oauth-error").transientBeforeLogin)
             val callback = failure("openid4vci/callback?error=access_denied&error_description=private")
             assertFalse(callback.transientBeforeLogin)
             assertTrue("callback rejected" in callback.safeSummary)
@@ -415,10 +429,10 @@ class IssuerCredentialOfferDeliveryTest {
         }
     }
 
-    private fun HttpExchange.respondHtml(html: String) = use {
+    private fun HttpExchange.respondHtml(html: String, status: Int = 200) = use {
         val bytes = html.toByteArray(Charsets.UTF_8)
         responseHeaders.set("Content-Type", "text/html; charset=utf-8")
-        sendResponseHeaders(200, bytes.size.toLong())
+        sendResponseHeaders(status, bytes.size.toLong())
         responseBody.write(bytes)
     }
 

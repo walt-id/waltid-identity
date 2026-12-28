@@ -128,8 +128,7 @@ internal class IssuerConformanceBrowserAutomation(
             var nextProgressLogAt = 0L
 
             while (System.currentTimeMillis() < timeoutAt) {
-                // Firefox can retain the requested URL instead of displaying about:neterror.
-                trace.checkNavigation()
+                trace.checkNavigation(browser)
                 val now = System.currentTimeMillis()
                 val remainingMillis = (timeoutAt - now).coerceAtLeast(1).toDouble()
                 page.setDefaultTimeout(remainingMillis)
@@ -163,11 +162,7 @@ internal class IssuerConformanceBrowserAutomation(
                     trace.fail("issuer callback rejected authorization")
                 }
 
-                val pageError = browser.firstVisibleText(".alert-error, .kc-feedback-text, #input-error, .pf-c-alert__title, .pf-v5-c-alert__title")
-                    .orEmpty()
-                if (pageError.isNotBlank()) {
-                    trace.fail("login page rejected authorization")
-                }
+                if (browser.hasLoginError()) trace.fail("login page rejected authorization")
 
                 val submitButton = browser.firstVisibleEnabled("#kc-login")
                     ?: browser.firstVisibleEnabled("button[type='submit']")
@@ -223,6 +218,9 @@ internal class IssuerConformanceBrowserAutomation(
     }
 }
 
+private fun ConformanceBrowser.hasLoginError(): Boolean =
+    firstVisibleText(".alert-error, .kc-feedback-text, #input-error, .pf-c-alert__title, .pf-v5-c-alert__title") != null
+
 private fun String.isIssuerCallback(): Boolean =
     runCatching { URI.create(this).path.endsWith("/openid4vci/callback") }.getOrDefault(false)
 
@@ -277,8 +275,10 @@ private class IssuerNavigationTrace(private var eligible: Boolean) {
                 val status = response.status()
                 record("HTTP $status", "HTTP $status ${browserDiagnosticUrl(response.url())}")
                 if (status in conformanceGatewayStatuses) {
-                    transientFailure = true
-                    reason = "gateway failure"
+                    // A structured application error is not proof of a transport interruption.
+                    val json = response.headers()["content-type"]?.substringBefore(';')?.contains("json", ignoreCase = true) == true
+                    transientFailure = !json
+                    reason = if (json) "application error" else "gateway failure"
                 } else if (status >= 400) {
                     eligible = false
                 }
@@ -291,8 +291,11 @@ private class IssuerNavigationTrace(private var eligible: Boolean) {
         eligible = false
     }
 
-    fun checkNavigation() {
-        reason?.let { error(it) }
+    fun checkNavigation(browser: ConformanceBrowser) {
+        val failure = reason ?: return
+        // An application can return a login rejection with HTTP 503.
+        if (eligible && transientFailure && browser.hasLoginError()) fail("login page rejected authorization")
+        error(failure)
     }
 
     fun fail(message: String): Nothing {

@@ -142,7 +142,7 @@ class IssuerTestPlanRunner(
         modulesToRun.forEach { println("   - ${it.testModule}") }
 
         val moduleResults = modulesToRun.map { module ->
-            runIssuerModuleWithRetry(conformance::getTestLog, ::cancelIfStillWaiting) {
+            runIssuerModuleWithRetry(conformance::getTestLog, conformance::cancelRunningTest, conformance::getTestRunInfo) {
                 runModuleAttempt(testPlanId, module.testModule, module.variant, variant.credentialProofType)
             }
         }
@@ -154,11 +154,6 @@ class IssuerTestPlanRunner(
             planId = testPlanId,
             modules = moduleResults,
         )
-    }
-
-    private suspend fun cancelIfStillWaiting(testId: String): Boolean {
-        val latest = conformance.getTestRunInfo(testId)
-        return latest.status == "WAITING" && latest.result == null && conformance.cancelRunningTest(testId)
     }
 
     private suspend fun runModuleAttempt(
