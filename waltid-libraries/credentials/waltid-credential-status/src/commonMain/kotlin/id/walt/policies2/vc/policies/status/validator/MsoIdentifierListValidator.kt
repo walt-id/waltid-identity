@@ -40,8 +40,17 @@ class MsoIdentifierListValidator(
         attribute: IETFStatusPolicyAttribute,
         credential: MdocsCredential,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
+    ): Result<Unit> = validateAndReportRevocation(entry, attribute, credential, signerAuthorizer, null)
+
+    /** Membership is a revocation only after authenticating the list and validating its contents. */
+    suspend fun validateAndReportRevocation(
+        entry: IdentifierListEntry,
+        attribute: IETFStatusPolicyAttribute,
+        credential: MdocsCredential,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+        onRevoked: (() -> Unit)?,
     ): Result<Unit> = runStatusCheck {
-        attribute.requireAllowed(evaluate(entry, credential, signerAuthorizer).getOrThrow().value)
+        attribute.requireAllowed(evaluate(entry, credential, signerAuthorizer).getOrThrow().value, onRevoked)
     }
 
     @OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
