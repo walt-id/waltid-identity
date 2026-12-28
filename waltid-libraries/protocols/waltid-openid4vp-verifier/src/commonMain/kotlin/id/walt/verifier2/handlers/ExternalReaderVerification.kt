@@ -22,6 +22,7 @@ import id.walt.verifier2.data.SessionEvent
 import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
+import id.walt.verifier2.handlers.sessioncreation.requireRegisteredRequest
 import id.walt.verifier2.data.buildRequestedElementsDcqlQuery
 import id.walt.verifier2.data.effectiveRetentionDate
 import id.walt.verifier2.handlers.vpresponse.Verifier2SessionCredentialPolicyValidation
@@ -48,6 +49,7 @@ object ExternalReaderVerification {
         policyContext: PolicyExecutionContext = PolicyExecutionContext.Empty,
     ): Outcome {
         val setup = ExternalReaderFlowSetup(request.core)
+        setup.requireRegisteredRequest()
         val query = setup.core.dcqlQuery ?: setup.core.requestedElements?.let(::buildRequestedElementsDcqlQuery)
         val policies = setup.core.policies.copy(
             vc_policies = setup.core.policies.vc_policies ?: VerificationPolicyManager.defaultCredentialPolicies(),

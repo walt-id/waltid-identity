@@ -107,6 +107,7 @@ fun walletDemoViewController(
     installWalletImageLoader()
     val parsedSigningProtectionMode = WalletDemoSigningProtectionMode.parse(signingProtectionMode)
     val config = DemoWalletConfig(
+        migrationProfilesJson = platform.Foundation.NSProcessInfo.processInfo.environment["WALLET_MIGRATION_PROFILES"] as? String,
         walletId = walletId,
         walletProviderDisplayName = walletProviderDisplayName,
         walletProviderBaseUrl = walletProviderBaseUrl,
@@ -192,7 +193,7 @@ fun walletDemoViewController(
                 }
             }
         }
-        WalletDemoHost(controller, proximityController, readerTrustSettingsController)
+        WalletDemoHost(controller, proximityController, readerTrustSettingsController, migrationWallet = wallet::migrationWallet)
     }
 }
 

@@ -1542,7 +1542,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         ui.launch(environment: environment, initializeSigningIdentity: false)
         let setup = app.buttons.matching(identifier: "wallet.keySetupContinue").firstMatch
         XCTAssertTrue(setup.waitForExistence(timeout: 30))
-        ui.tapButton(identifier: "wallet.keySetupEdit.recovery", fallbackLabel: "Recovery")
+        ui.tapButton(identifier: "wallet.keySetupEdit.recovery", fallbackLabel: "Signing key recovery")
         ui.tapButton(identifier: "wallet.keySetupChoice.recovery.1", fallbackLabel: "Back up with iCloud Keychain")
         ui.keySetupAction("Done").tap()
         ui.tapButton(identifier: "wallet.keySetupEdit.storage", fallbackLabel: "Key storage")
@@ -1579,7 +1579,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         app.terminate()
         ui.launch(environment: environment, initializeSigningIdentity: false)
         XCTAssertTrue(setup.waitForExistence(timeout: 30))
-        ui.tapButton(identifier: "wallet.keySetupEdit.recovery", fallbackLabel: "Recovery")
+        ui.tapButton(identifier: "wallet.keySetupEdit.recovery", fallbackLabel: "Signing key recovery")
         let next = ui.keySetupAction("Done")
         let restore = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", SHA256.hash(data: Data(keyID.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())).firstMatch
         for _ in 0..<20 {
@@ -1605,6 +1605,10 @@ final class WalletIdentitySetupUITests: XCTestCase {
         capture("selected-recovery-record", app: app)
         next.tap()
         XCTAssertTrue(app.buttons["wallet.keySetupEdit.storage"].waitForExistence(timeout: 10))
+        _ = ui.keySetupAction("Restore signing key")
+        ui.tapButton(identifier: "wallet.onboardingImport", fallbackLabel: "Import wallet data")
+        XCTAssertTrue(app.buttons["wallet.migrationImport"].waitForExistence(timeout: 10))
+        app.buttons["Close"].firstMatch.tap()
         ui.keySetupAction("Restore signing key").tap()
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()

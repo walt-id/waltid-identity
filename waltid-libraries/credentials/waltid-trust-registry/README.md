@@ -46,6 +46,13 @@ adding or removing other providers preserves the ID. An entry change can invalid
 entry content. Duplicate PID provider IDs prevent the refreshed list from replacing the active one.
 After upgrading and refreshing an existing list, look up saved PID providers again to obtain their new IDs.
 
+For ETSI TS 119 602 Annex E JSON lists, only the wallet solution issuance and revocation services
+can be approved by listing. The registry checks the list type, status determination approach and history
+period. A trusted certificate decision includes `WALLET_PROVIDER_ENTRY` with a source-scoped entry digest.
+Its `metadata.walletSolution` is the SHA-256 digest of the signed service names keyed by lower-case language,
+sorted and encoded as a compact JSON object. Ambiguous solutions cannot authorize delegation.
+Refresh stored lists and resolve saved wallet provider IDs again after upgrading.
+
 ## Standards status
 
 | Area | Status |

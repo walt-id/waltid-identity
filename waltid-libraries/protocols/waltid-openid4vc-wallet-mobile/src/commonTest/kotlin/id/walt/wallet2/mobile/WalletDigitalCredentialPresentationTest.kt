@@ -2,6 +2,9 @@
 
 package id.walt.wallet2.mobile
 
+import io.ktor.http.URLBuilder
+import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
+
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
@@ -44,6 +47,11 @@ import id.walt.wallet2.mobile.presentation.NativeScaPresentationAuthorizer
 import kotlinx.coroutines.CancellationException
 import id.walt.mdoc.objects.document.Document
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.openid4vp.clientidprefix.RegistrationCertificateTrust
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.registration.RegistrationCertificate
+import id.walt.registration.registrationFixture
 import id.walt.sdjwt.Crypto2AsyncJWTCryptoProvider
 import id.walt.sdjwt.Crypto2SdJwtKey
 import id.walt.sdjwt.SDField
@@ -101,6 +109,7 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -117,6 +126,102 @@ import kotlinx.serialization.json.put
  * become the metadata the provider consent UI renders.
  */
 class WalletDigitalCredentialPresentationTest {
+
+    @Test
+    fun credentialOnlyPreviewsNeverWaitForTheOptionalProfileSource() = runTest {
+        var loads = 0
+        val source = CompletableDeferred<List<TransactionDataProfile>>()
+        val fixture = walletFixture(sdJwtCredential(), transactionDataProfilesLoader = { loads++; source.await() })
+        val dc = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery()))
+        assertEquals(1, dc.credentialOptions.size)
+        val data = Json.parseToJsonElement(sdJwtQuery()).jsonObject
+        val url = URLBuilder("openid4vp://authorize").apply {
+            data.forEach { (name, value) ->
+                if (name !in setOf("client_id", "response_mode")) parameters.append(name,
+                    if (value is JsonPrimitive) value.content else value.toString())
+            }
+            parameters.append("client_id", "redirect_uri:https://verifier.example/response")
+            parameters.append("response_mode", "direct_post")
+            parameters.append("response_uri", "https://verifier.example/response")
+        }.buildString()
+        assertTrue(fixture.wallet.previewPresentation(url) is PresentationPreviewResult.Ready)
+        assertEquals(0, loads)
+        assertFalse(source.isCompleted)
+    }
+
+    @Test
+    fun aFailedProfileLoadCanBeRetriedOnTheSameWallet() = runTest {
+        var loads = 0
+        val fixture = walletFixture(sdJwtCredential(), transactionDataProfilesLoader = {
+            if (++loads == 1) error("Temporary profile service outage")
+            listOf(TransactionDataProfile(PAYMENT_TYPE, """{"type":"object","required":["amount","currency"]}""", "Payment Authorization"))
+        })
+        val request = dcApiRequest(data = sdJwtQuery(transactionData = listOf(paymentTransactionData())))
+        assertFailsWith<IllegalStateException> { fixture.wallet.previewDigitalCredentialPresentation(request) }
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(request)
+        assertEquals(PAYMENT_TYPE, preview.request.transactionData.single().type)
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
+            preview.requestId, PresentationSelection(preview.credentialOptions.map { it.selection }),
+        )
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
+        assertNotNull(Json.parseToJsonElement(response.dataJson).jsonObject["vp_token"])
+        fixture.wallet.previewDigitalCredentialPresentation(request)
+        assertEquals(2, loads)
+    }
+
+    @Test
+    fun signedRegistrationAllowsPresentationAndRejectsOverAskingBeforeMatching() = runTest {
+        val registration = registrationFixture()
+        val verifierKey = JWKKey.generate(KeyType.Ed25519)
+        val trust = ClientIdTrustConfiguration(
+            preRegisteredClients = mapOf("verifier2" to ClientMetadata(jwks = ClientMetadata.Jwks(
+                listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId()))))),
+            registrationCertificates = RegistrationCertificateTrust(InMemoryTrustStore(listOf(registration.root)),
+                subjects = mapOf("verifier2" to "registered-party")),
+        )
+        val query = Json.parseToJsonElement(sdJwtQuery()).jsonObject
+        val credential = query.getValue("dcql_query").jsonObject.getValue("credentials").jsonArray.single().jsonObject
+        val allowed = JsonObject(credential.filterKeys { it == "format" || it == "meta" } + ("claim" to credential.getValue("claims")))
+        val token = RegistrationCertificate.generate(JsonObject(registration.claims + ("credentials" to JsonArray(listOf(allowed)))),
+            registration.key, listOf(registration.leaf.encodedDer.toByteArray().encodeToBase64()))
+        val payload = JsonObject(query + ("verifier_info" to JsonArray(listOf(buildJsonObject {
+            put("format", "registration_cert"); put("data", token)
+        }))))
+        val fixture = walletFixture(sdJwtCredential(), sdJwtCredential("pid-2"), clientIdTrustConfiguration = trust)
+        val registryId = fixture.registryEntryId("pid-1")
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+            protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+            data = signedRequestObject(verifierKey, payload), selectedRegistryEntryIds = listOf(registryId),
+        ))
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(preview.credentialOptions.selections()))
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
+        assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, response.protocol)
+
+        fixture.forgetCredentialReads()
+        assertFailsWith<StaleRegistryEntryException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery(), selectedRegistryEntryIds = listOf("stale-entry")))
+        }
+        fixture.forgetCredentialReads()
+        val overAsking = Json.parseToJsonElement(payload.toString().replace("family_name", "given_name")).jsonObject
+        val error = assertFailsWith<IllegalArgumentException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+                data = signedRequestObject(verifierKey, overAsking),
+            ))
+        }
+        assertTrue(error.message.orEmpty().contains("registered credential permissions"))
+        assertTrue(fixture.credentialReads().isEmpty())
+
+        fixture.forgetCredentialReads()
+        val selectedError = assertFailsWith<IllegalArgumentException> {
+            fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+                data = signedRequestObject(verifierKey, overAsking), selectedRegistryEntryIds = listOf(registryId),
+            ))
+        }
+        assertTrue(selectedError.message.orEmpty().contains("registered credential permissions"))
+        assertEquals(setOf("pid-1"), fixture.credentialReads().toSet())
+    }
 
     @Test
     fun presentationSelectionCapturesCallerListsAndPreservesExplicitEmptyDisclosures() {
@@ -951,13 +1056,15 @@ class WalletDigitalCredentialPresentationTest {
             })
         }
         val keys = listOf(other, provider.key)
-        suspend fun fixture(profile: TransactionDataProfile, authorized: Boolean = true) = walletFixtureWithKeys(
+        suspend fun fixture(profile: TransactionDataProfile, authorized: Boolean = true, lazy: Boolean = false) = walletFixtureWithKeys(
             keys, arrayOf(
                 mdocCredential("ordinary", holderKey = other, docType = "org.example.companion"),
                 mdocCredential("card", holderKey = provider.key,
                     keyAuthorizations = if (authorized) KeyAuthorization(namespaces = listOf(payment.type)) else null),
             ),
-            transactionDataProfiles = listOf(profile), paymentProvider = provider,
+            transactionDataProfiles = if (lazy) emptyList() else listOf(profile),
+            transactionDataProfilesLoader = if (lazy) ({ listOf(profile) }) else null,
+            paymentProvider = provider,
         )
         suspend fun Fixture.review(items: List<String> = listOf(transaction)): DigitalCredentialReview {
             fun query(id: String, type: String) = """{"id":"$id","format":"mso_mdoc","meta":{"doctype_value":"$type"},"claims":[{"path":["$MDOC_NAMESPACE","given_name"]}]}"""
@@ -972,6 +1079,12 @@ class WalletDigitalCredentialPresentationTest {
         }
 
         assertFailsWith<PaymentConsentException> { fixture(TransactionDataProfile.payment()).review() }
+        for (allowMdoc in listOf(false, true)) {
+            val lazy = fixture(TransactionDataProfile.payment(allowMdoc = allowMdoc), lazy = true)
+            lazy.review(emptyList())
+            if (allowMdoc) assertTrue(lazy.review().transactions.single().isMdocPayment)
+            else assertFailsWith<PaymentConsentException> { lazy.review() }
+        }
         val missingGrant = fixture(payment, authorized = false)
         assertFailsWith<IllegalArgumentException> { missingGrant.wallet.submitDigitalCredentialPresentation(missingGrant.review()) }
         assertEquals(0, provider.inspections)
@@ -1195,6 +1308,7 @@ class WalletDigitalCredentialPresentationTest {
     private suspend fun walletFixture(
         vararg credentials: StoredCredential,
         transactionDataProfiles: List<TransactionDataProfile> = emptyList(),
+        transactionDataProfilesLoader: (suspend () -> List<TransactionDataProfile>)? = null,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
     ): Fixture {
         // The DC API is a crypto2-only surface, so the wallet holds nothing but a managed key.
@@ -1202,6 +1316,7 @@ class WalletDigitalCredentialPresentationTest {
             keys = listOf(signingKey("dc-api-holder-key")),
             credentials = credentials,
             transactionDataProfiles = transactionDataProfiles,
+            transactionDataProfilesLoader = transactionDataProfilesLoader,
             clientIdTrustConfiguration = clientIdTrustConfiguration,
         )
     }
@@ -1210,6 +1325,7 @@ class WalletDigitalCredentialPresentationTest {
         keys: List<Crypto2Key>,
         credentials: Array<out StoredCredential>,
         transactionDataProfiles: List<TransactionDataProfile> = emptyList(),
+        transactionDataProfilesLoader: (suspend () -> List<TransactionDataProfile>)? = null,
         bindMdocs: Boolean = true,
         paymentProvider: SyntheticPaymentProvider? = null,
         registrationProjection: RegistryProjection = RegistryProjection.Full,
@@ -1235,7 +1351,7 @@ class WalletDigitalCredentialPresentationTest {
             },
             credentialStore = credentialStore,
 
-            presentation = PresentationConfiguration(clientIdTrustConfiguration, transactionDataProfiles),
+            presentation = PresentationConfiguration(clientIdTrustConfiguration, transactionDataProfiles, transactionDataProfilesLoader = transactionDataProfilesLoader),
             credentialRegistry = registry,
             scaAuthorizer = paymentProvider?.let(::NativeScaPresentationAuthorizer),
             registrationProjection = registrationProjection,

@@ -78,6 +78,10 @@ application {
     mainClass.set("id.walt.wallet2.MainKt")
 }
 
+kotlin.sourceSets.named("test") {
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
+}
+
 tasks.processTestResources {
     from(layout.projectDirectory.file("../../docker-compose/wallet-api2/config/wallet2-persistence.conf")) {
         rename { "compose-wallet2-persistence.conf" }

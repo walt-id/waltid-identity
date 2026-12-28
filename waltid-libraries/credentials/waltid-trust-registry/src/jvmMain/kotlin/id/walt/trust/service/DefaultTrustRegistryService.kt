@@ -864,12 +864,24 @@ class DefaultTrustRegistryService(
             )
         }
 
-        // A unique PID provider may list one CA for both services. An unfiltered credential
-        // lookup selects its trusted issuance role. Explicit role and source filters ran above.
+        // A shared CA cannot identify which of several wallet solutions signed a token.
+        val walletSolutions = candidates.filter { it.decision == TrustDecisionCode.TRUSTED }
+            .flatMap { it.evidence }.filter { it.type == TrustEvidence.WALLET_PROVIDER_ENTRY }
+            .map { it.metadata[TrustEvidence.WALLET_SOLUTION] }.distinct()
+        if (walletSolutions.size > 1) return TrustDecision(
+            decision = TrustDecisionCode.MULTIPLE_MATCHES,
+            evidence = listOf(TrustEvidence("MULTIPLE_WALLET_SOLUTIONS", "Ambiguous wallet solution")),
+        )
+
+        // A provider may list one CA for both services. Prefer issuance for unfiltered lookups.
         return candidates.minWithOrNull(compareBy<TrustDecision> { decisionPriority(it.decision) }
             .thenByDescending {
-                it.decision == TrustDecisionCode.TRUSTED && it.matchedEntity?.entityType == TrustedEntityType.PID_PROVIDER &&
-                    it.matchedService?.serviceType == "http://uri.etsi.org/19602/SvcType/PID/Issuance"
+                it.decision == TrustDecisionCode.TRUSTED && when (it.matchedEntity?.entityType) {
+                    TrustedEntityType.PID_PROVIDER ->
+                        it.matchedService?.serviceType == "http://uri.etsi.org/19602/SvcType/PID/Issuance"
+                    TrustedEntityType.WALLET_PROVIDER -> it.matchedService?.serviceType == TrustEvidence.WALLET_ISSUANCE
+                    else -> false
+                }
             })
             // No identity's entity could be read
             ?: TrustDecision(
@@ -957,6 +969,15 @@ class DefaultTrustRegistryService(
                         }
                     }
                 }
+                if (isTrusted) {
+                    // Annex E may list a CA or the signing certificate itself; both name one provider entry.
+                    identity.metadata[LoteJsonParser.WALLET_PROVIDER_ENTRY]?.let {
+                        add(TrustEvidence(
+                            LoteJsonParser.WALLET_PROVIDER_ENTRY, it,
+                            identity.metadata.filterKeys { key -> key == TrustEvidence.WALLET_SOLUTION },
+                        ))
+                    }
+                }
                 service?.let { add(TrustEvidence("STATUS", "Service status: ${it.status}")) }
             },
             warnings = if (freshness == FreshnessState.STALE) listOf("Source is stale") else emptyList()
@@ -1024,7 +1045,7 @@ class DefaultTrustRegistryService(
          * check: [ADMISSION_SHA256_METADATA_KEY] includes it, so every stored list is stored again at its next
          * refresh, even when its content did not change.
          */
-        const val LOADER_VERSION = 1
+        const val LOADER_VERSION = 2
 
         /**
          * Whether [stored] is still the load [expected] was read from: the same URL, content, admission settings and

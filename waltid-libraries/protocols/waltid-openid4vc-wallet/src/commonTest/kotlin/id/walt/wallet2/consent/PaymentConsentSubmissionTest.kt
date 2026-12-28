@@ -88,8 +88,8 @@ class PaymentConsentSubmissionTest {
             assertEquals(setOf("ordinary", "payment"), preview.credentialOptions.map { it.queryId }.toSet())
             return SubmitDcApiPresentationRequest(preview.requestId, selections)
         }
-        suspend fun submit(request: SubmitDcApiPresentationRequest) = WalletPresentationHandler.submitDcApiPresentation(
-            wallet, request, transactionDataTypeRegistry = registry, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
+        suspend fun submit(request: SubmitDcApiPresentationRequest, accepted: TransactionDataTypeRegistry = registry) = WalletPresentationHandler.submitDcApiPresentation(
+            wallet, request, transactionDataTypeRegistry = accepted, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
         suspend fun prepare(request: SubmitDcApiPresentationRequest) = assertNotNull(
             WalletPresentationHandler.prepareDcApiPaymentConsent(wallet, request, policy))
         suspend fun urlRequest(authorization: AuthorizationRequest = authorization()): SubmitPresentationRequest {
@@ -97,11 +97,25 @@ class PaymentConsentSubmissionTest {
                 responseUri = "https://verifier.example/callback", responseMode = OpenID4VPResponseMode.DIRECT_POST)
             val handle = WalletPresentationHandler.rememberPreviewedAuthorizationRequest(wallet,
                 WalletPresentationHandler.PreviewedPresentation.Ready(Url("openid4vp://request"),
-                    ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request)), fixture.issuerKey.id.value))
+                    ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request)), fixture.issuerKey.id.value,
+                    transactionDataRegistry = registry))
             return SubmitPresentationRequest(handle, selections)
         }
-        suspend fun submit(request: SubmitPresentationRequest) = WalletPresentationHandler.submitPresentation(
-            wallet, request, transactionDataTypeRegistry = registry, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
+        suspend fun submit(request: SubmitPresentationRequest, accepted: TransactionDataTypeRegistry = registry) = WalletPresentationHandler.submitPresentation(
+            wallet, request, transactionDataTypeRegistry = accepted, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
+    }
+
+    @Test fun explicitSubmissionRegistryCannotRestorePreviewedTransactionTypes() = test {
+        for (accepted in listOf(TransactionDataTypeRegistry(emptySet()), TransactionDataTypeRegistry(setOf("other")))) {
+            val dc = dcRequest()
+            val consent = prepare(dc)
+            assertFails { submit(dc.copy(paymentConsentRevision = consent.revision), accepted) }
+            val url = urlRequest()
+            val urlConsent = assertNotNull(WalletPresentationHandler.preparePaymentConsent(wallet, url, policy))
+            assertFails { submit(url.copy(paymentConsentRevision = urlConsent.revision), accepted) }
+        }
+        assertEquals(0, signatures)
+        assertEquals(0, authorizations)
     }
 
     @Test fun bothConsentTransportsReuseTheSelectionSnapshotForAnAncestorRequest() = test {

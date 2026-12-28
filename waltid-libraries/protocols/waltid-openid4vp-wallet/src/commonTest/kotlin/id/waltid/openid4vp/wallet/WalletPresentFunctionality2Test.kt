@@ -44,6 +44,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
 import kotlin.test.*
+import kotlin.time.Instant
 
 @OptIn(ExperimentalSerializationApi::class)
 class WalletPresentFunctionality2Test {
@@ -126,13 +127,17 @@ class WalletPresentFunctionality2Test {
             nonce = "nonce",
             dcqlQuery = DcqlQuery(credentials = listOf(CredentialQuery(id = "pid", format = CredentialFormat.DC_SD_JWT, meta = NoMeta))),
         )
-        suspend fun rejection(invalid: AuthorizationRequest) = assertFailsWith<IllegalArgumentException> {
+        suspend fun rejection(
+            invalid: AuthorizationRequest,
+            registrationExpiresAt: Instant? = null,
+        ) = assertFailsWith<IllegalArgumentException> {
             WalletPresentFunctionality2.walletPresentHandling(
                 holderKey = holderKey,
                 holderDid = null,
                 presentationRequestUrl = Url("openid4vp://authorize"),
                 resolvedAuthorizationRequest = ResolvedAuthorizationRequest.Plain(
-                    invalid, AuthenticatedClientFacts.redirectUriBound(invalid),
+                    invalid,
+                    AuthenticatedClientFacts.redirectUriBound(invalid).copy(registrationExpiresAt = registrationExpiresAt),
                 ),
                 selectCredentialsForQuery = { fail("Rejected requests must stop before credential selection") },
                 holderPoliciesToRun = null,
@@ -147,9 +152,14 @@ class WalletPresentFunctionality2Test {
             assertEquals("Authorization Request nonce is required", failure.message)
         }
         val transaction = """{"type":"unknown","credential_ids":["pid"]}""".encodeToByteArray().encodeToBase64Url()
-        val failure = rejection(request.copy(transactionData = listOf(transaction)))
+        val unsupported = request.copy(transactionData = listOf(transaction))
+        val failure = rejection(unsupported)
         assertIs<WalletPresentFunctionality2.InvalidTransactionDataException>(failure)
         assertEquals("Unsupported transaction_data type: unknown", failure.message)
+
+        val expired = rejection(unsupported, registrationExpiresAt = Instant.fromEpochSeconds(0))
+        assertFalse(expired is WalletPresentFunctionality2.InvalidTransactionDataException)
+        assertTrue(expired.message.orEmpty().contains("registration expired"))
     }
 
     @Test

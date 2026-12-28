@@ -3,6 +3,9 @@ package id.waltid.openid4vp.wallet.presentation
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.crypto2.keys.Signer
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -39,8 +42,50 @@ class PresentationReviewGuard(
     }
 
     internal fun checkSubject(actual: SelfIssuedIdTokenSubject?) = checkIdTokenSubject(actual)
+
+    internal fun withAdditionalCheck(check: suspend () -> Unit) =
+        PresentationReviewGuard(mdocPaymentSigner, checkIdTokenSubject) {
+            requireCurrent()
+            check()
+        }
 }
 
 internal suspend fun requireCurrentPresentationReview() {
     currentCoroutineContext()[PresentationReviewGuard]?.check()
+}
+
+internal class RegistrationDeadline(val expiresAt: Instant?) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<RegistrationDeadline>
+}
+
+/** Retain the verified deadline and refresh expired status evidence without replacing the reviewed request. */
+suspend fun <T> withRegistrationValidity(
+    expiresAt: Instant?,
+    clock: Clock = Clock.System,
+    recheckStatus: (suspend () -> Unit)? = null,
+    checkAfter: (T) -> Boolean = { true },
+    block: suspend () -> T,
+): T {
+    if (expiresAt == null && recheckStatus == null) return block()
+    val hostGuard = currentCoroutineContext()[PresentationReviewGuard]
+    val checkRegistration: suspend () -> Unit = {
+        requireCurrentRegistration(expiresAt, clock.now())
+        recheckStatus?.let { check ->
+            check()
+            requireCurrentRegistration(expiresAt, clock.now())
+        }
+    }
+    val guard = hostGuard?.withAdditionalCheck(checkRegistration) ?: PresentationReviewGuard(checkRegistration)
+    val deadline = listOfNotNull(expiresAt, currentCoroutineContext()[RegistrationDeadline]?.expiresAt).minOrNull()
+    return withContext(guard + RegistrationDeadline(deadline)) {
+        requireCurrentPresentationReview()
+        block().also { result ->
+            // A completed HTTP dispatch has already disclosed the response; preserve its actual outcome.
+            if (checkAfter(result)) requireCurrentPresentationReview()
+        }
+    }
+}
+
+internal fun requireCurrentRegistration(expiresAt: Instant?, now: Instant) {
+    require(expiresAt == null || now < expiresAt) { "Relying-party registration expired; preview the request again" }
 }

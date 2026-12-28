@@ -197,6 +197,7 @@ data class OpenId4VciModule(
                 OAuth2ProviderConfig(
 
                     attestationStatusResolver = statusResolver,
+                    attestationTrustEvaluator = attestationTrustEvaluator,
                     authorizationServerIssuer = config.openId4VciBaseUrl(),
                     pkceServiceConfig = pkceServiceConfig,
                     authorizationCodeConfig = AuthorizationCodeConfig { config.authorizationCodeLifetimeSeconds },

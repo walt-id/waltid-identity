@@ -7,7 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var destination: Destination?
-    private enum Destination { case walletAccess, signingKey, walletProvider, credentialStatus, technicalDetails, nearby }
+    private enum Destination { case walletAccess, signingKey, walletProvider, migration, credentialStatus, technicalDetails, nearby }
 
     var body: some View {
         List {
@@ -26,6 +26,8 @@ struct SettingsView: View {
                         destination = .walletProvider
                     }
                 }
+                SettingsDestinationRow("Import and export", systemImage: "arrow.left.arrow.right", summary: String(localized: "Credentials and history"),
+                    identifier: "wallet.settingsMigration") { destination = .migration }
                 SettingsDestinationRow("Credential status", systemImage: "checkmark.circle", summary: String(localized: "Checks and last-known results"),
                     identifier: "settings-credential-status") {
                     destination = .credentialStatus
@@ -74,6 +76,7 @@ struct SettingsView: View {
                         viewModel.objectWillChange.send()
                     }
                 }
+            case .migration: WalletMigrationView(viewModel: viewModel)
             case .credentialStatus: CredentialStatusSettingsView(viewModel: viewModel)
             case .technicalDetails: TechnicalDetailsView(viewModel: viewModel)
             case .nearby: NearbySettingsView(viewModel: viewModel)
@@ -85,7 +88,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier(WalletAccessibilityID.settingsResetConfirm)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes the wallet’s local keys, credentials, and wallet PIN. Saved key backups remain. Restoring a key does not restore credentials.")
+            Text("Resetting deletes local keys, credentials, transaction history, pending issuer requests and your wallet PIN. Key backups and exported files remain. To restore eligible credentials and history from a file, choose Import wallet data during setup.")
         }
         .confirmationDialog("Change signing protection?", isPresented: signingProtectionConfirmationPresented, titleVisibility: .visible) {
             Button("Create new wallet", role: .destructive, action: viewModel.confirmSigningProtectionChange)
