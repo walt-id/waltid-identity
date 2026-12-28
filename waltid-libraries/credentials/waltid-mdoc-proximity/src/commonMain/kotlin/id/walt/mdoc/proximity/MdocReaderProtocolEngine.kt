@@ -24,7 +24,7 @@ import kotlinx.serialization.encodeToByteArray
 
 /**
  * Single-use conventional reader. Takes ownership of the connected bearer for the entire exchange.
- * [issuerRoots] contains independently provisioned DER issuer CA certificates. Each must authorize
+ * `issuerRoots` contains independently provisioned DER issuer CA certificates. Each must authorize
  * certificate signing. Verification also checks the anchor validity period, even for an omitted root.
  */
 class MdocReaderProtocolEngine(
