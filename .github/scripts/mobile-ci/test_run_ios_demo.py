@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import io
 import json
 import os
@@ -49,6 +50,7 @@ class DemoRecoveryTest(unittest.TestCase):
     def execute(self, command, **kwargs):
         if command[0] == "xcodebuild":
             url = kwargs["env"]["TEST_RUNNER_TRANSACTION_DATA_PROFILES_URL"]
+            self.assertEqual(kwargs["env"]["TEST_RUNNER_WALLET_HISTORY_FIXTURE_URL"], "http://127.0.0.1:1234")
             self.profile_urls.append(url)
             with urlopen(url, timeout=5) as response:
                 self.assertEqual(response.read(), b'[{"type":"example"}]')
@@ -70,6 +72,7 @@ class DemoRecoveryTest(unittest.TestCase):
     def run_demo(self, demo="native"):
         with patch.dict(os.environ, RUNNER_TEMP=str(self.root / "temp")), \
                 patch.object(subprocess, "check_output", self.output), patch.object(subprocess, "run", self.execute), \
+                patch.object(runner, "serve_history", return_value=nullcontext("http://127.0.0.1:1234")), \
                 patch("mobile_payment_profiles.build_opener") as opener:
             opener.return_value.open.return_value = io.BytesIO(b'[{"type":"example"}]')
             result = runner.run_demo(demo, "iPhone 17", "27.0", self.args)

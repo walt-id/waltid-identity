@@ -988,6 +988,7 @@ object WalletPresentFunctionality2 {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: PresentationEvidence? = null,
     ): Result<DcApiCredentialResponse> = try {
         Result.success(withRegistrationValidity(request.registrationExpiresAt, recheckStatus = request.recheckRegistrationStatus) {
             requireCurrentPresentationReview()
@@ -1020,6 +1021,7 @@ object WalletPresentFunctionality2 {
             if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
             requireCurrentPresentationReview()
             DcApiWallet.buildResponse(request, vpToken, idToken).also {
+                evidence?.prepared(request.observedRequest(), vpToken, credentials)
                 requireCurrentPresentationReview()
                 if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
             }
@@ -1300,6 +1302,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: id.waltid.openid4vp.wallet.presentation.PresentationEvidence? = null,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         holderKey,
         { _, _ -> PresentationKeys(holderDid, credentialHolderKeyResolver) },
@@ -1316,6 +1319,7 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed,
         expectedRequestObjectAudience,
         scaAuthorizer,
+        evidence,
     )
 
     suspend fun walletPresentHandling(
@@ -1405,6 +1409,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: id.waltid.openid4vp.wallet.presentation.PresentationEvidence? = null,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         null,
         { _, _ -> PresentationKeys(holderDid, credentialHolderKeyResolver) },
@@ -1421,6 +1426,7 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed,
         expectedRequestObjectAudience,
         scaAuthorizer,
+        evidence,
     )
 
     /** Resolve holder choices once, after validating the request and selecting credentials, before signing. */
@@ -1442,6 +1448,7 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed: suspend (Int) -> Unit,
         expectedRequestObjectAudience: String,
         scaAuthorizer: ScaPresentationAuthorizer?,
+        evidence: PresentationEvidence? = null,
     ): Result<WalletPresentResult> {
         log.trace { "- Start of Wallet Present Handling -" }
 
@@ -1570,6 +1577,7 @@ object WalletPresentFunctionality2 {
             requireCurrentPresentationReview()
             // Step 4: Send response.
             if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
+            evidence?.prepared(resolvedRequest, vpToken, credentials)
             val afterVpToken = walletPhaseStart.elapsedNow()
             sendAuthorizationResponse(
                 authorizationRequest,

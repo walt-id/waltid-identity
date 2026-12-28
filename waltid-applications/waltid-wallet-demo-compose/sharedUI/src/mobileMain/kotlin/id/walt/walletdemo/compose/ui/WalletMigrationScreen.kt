@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
@@ -31,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -53,18 +55,24 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
     var offer by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<StringResource?>(null) }
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
 
     fun runAction(block: suspend () -> Unit) {
         if (busy) return
         busy = true
-        error = false
+        error = null
         scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = true }
+            catch (e: Exception) {
+                error = when {
+                    WalletFailure.classify(e) == WalletFailure.historyTooLarge -> Res.string.migration_history_limit
+                    step is MigrationReissuanceStep.VisitIssuer -> Res.string.migration_issuer_failed
+                    else -> Res.string.migration_failed
+                }
+            }
             finally { busy = false }
         }
     }
@@ -74,7 +82,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
             val current = wallet ?: openWallet().also { wallet = it }
             pending = current.pendingMigrationRestores()
         }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { error = true }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { error = Res.string.migration_failed }
     }
     val currentReview by rememberUpdatedState(review)
     LaunchedEffect(Unit) {
@@ -86,13 +94,13 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
         val previous = review
         if (previous != null) scope.launch { previous.discard() }
         file = null; review = null; export = null; step = null; restore = null
-        passphrase = ""; confirmation = ""; offer = ""; selected = emptyList(); history = false; error = false; saved = false
+        passphrase = ""; confirmation = ""; offer = ""; selected = emptyList(); history = false; error = null; saved = false
     }
     val detail = export != null || file != null || review != null || restore != null
     val back = { if (!busy) { if (detail && !onboarding) reset() else close() } }
     SystemBackHandler(enabled = detail || onboarding, onBack = back)
     val picker = rememberMigrationPicker(draft, onPicked = { reset(); file = it }, onSaved = { reset(); saved = true },
-        onError = { error = true }, onCancel = { passphrase = ""; confirmation = "" })
+        onError = { error = Res.string.migration_failed }, onCancel = { passphrase = ""; confirmation = "" })
     val unavailable = stringResource(Res.string.migration_unavailable)
     val dest = wallet
     val ex = export
@@ -112,11 +120,11 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
             if (saved) Text(stringResource(Res.string.migration_saved))
             WalletMigrationMenu(onboarding, !busy && dest != null, onExport = { runAction {
                 reset(); export = requireNotNull(dest).reviewMigrationExport(); history = true
-            } }, onImport = { error = false; picker.open() })
+            } }, onImport = { error = null; picker.open() })
             pending.forEach { receipt -> WalletNavigationRow(stringResource(Res.string.migration_resume), {
                 runAction { restore = receipt; step = receipt.nextReissuance() }
             }, enabled = !busy) }
-            if (error) SettingsNotice(stringResource(Res.string.migration_failed), error = true)
+            error?.let { SettingsNotice(stringResource(it), error = true) }
         }
         return
     }
@@ -124,7 +132,9 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
         modifier = if (onboarding) Modifier.safeDrawingPadding() else Modifier,
         header = { MigrationHeader(onboarding, back, busy) },
         feedback = if (!reviewing || (eligible == 0 && count == 0)) null else ({
-            Text(when {
+            if (withHistory && error == Res.string.migration_history_limit) {
+                Text(stringResource(Res.string.migration_history_limit), color = MaterialTheme.colorScheme.error)
+            } else Text(when {
                 !hasContent -> stringResource(Res.string.migration_none)
                 ex != null -> stringResource(Res.string.migration_export_summary, selected.size, eligible - selected.size, included)
                 else -> stringResource(Res.string.migration_selection_summary, selected.size, included)
@@ -256,7 +266,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onRestored:
                 } }, !busy && passphrase.isNotEmpty(), testTag = "wallet.migrationUnlock"))
             }
         }
-        if (error) SettingsNotice(stringResource(if (step is MigrationReissuanceStep.VisitIssuer) Res.string.migration_issuer_failed else Res.string.migration_failed), error = true)
+        error?.takeUnless { it == Res.string.migration_history_limit }?.let { SettingsNotice(stringResource(it), error = true) }
     }
 }
 
