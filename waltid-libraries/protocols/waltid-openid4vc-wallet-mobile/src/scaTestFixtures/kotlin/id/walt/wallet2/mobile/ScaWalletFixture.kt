@@ -54,6 +54,7 @@ internal data class ScaWalletFixture(val wallet: Wallet, val request: JsonObject
 
 internal suspend fun scaWalletFixture(
     key: Key, provider: PlatformManagedKeyProvider, includeAddress: Boolean = false,
+    audit: id.walt.wallet2.history.WalletHistoryWriter? = null,
 ): ScaWalletFixture {
     val issuer = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
         GenerateSoftwareKeyRequest(KeyId("synthetic-issuer"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
@@ -158,7 +159,7 @@ internal suspend fun scaWalletFixture(
     }
     val wallet = Wallet(
         walletId = "synthetic-sca-wallet", keyStore = keys, didStore = InMemoryDidStore(), credentialStore = credentials,
-        scaAuthorizer = NativeScaPresentationAuthorizer(provider),
+        scaAuthorizer = NativeScaPresentationAuthorizer(provider, audit),
         preferredLocales = listOf("en"),
         presentation = PresentationConfiguration(
             transactionDataProfiles = buildList {
