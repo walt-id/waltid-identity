@@ -4,7 +4,11 @@ import id.walt.mdoc.proximity.MdocReaderProtocolEngine
 import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.ReaderDocumentRequest
+import id.walt.mdoc.proximity.ReaderDocumentPolicy
 import id.walt.mdoc.proximity.ReaderElementRequest
+import id.walt.mdoc.proximity.ReaderPolicies
+import id.walt.mdoc.proximity.ReaderPolicyOutcome
+import id.walt.mdoc.proximity.ReaderPolicyResult
 import id.walt.mdoc.proximity.ReaderProgress
 import id.walt.mdoc.proximity.ReaderResponseException
 import id.walt.mdoc.proximity.ReaderProtocolException
@@ -64,6 +68,7 @@ public interface ProximityVerificationSession {
 internal class MobileVerifier(
     private val transport: ReaderTransport,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val credentialStatus: ReaderDocumentPolicy = CredentialStatusPolicy(),
 ) : Verifier {
     private val lock = Mutex()
     private var closed = false
@@ -78,9 +83,10 @@ internal class MobileVerifier(
         lock.withLock {
             check(!closed) { "Verifier closed" }
             check(active == null) { "Verification already active" }
-            val engine = configuration.newEngine()
+            val engine = configuration.newEngine(credentialStatus)
             val session = LiveSession(
                 configuration.engagement, configuration.central, configuration.peripheral, configuration.timeoutSeconds,
+                configuration.policies.toSet(),
             )
             active = session
             session.start(dispatcher, transport, engine) { terminal ->
@@ -106,7 +112,7 @@ private suspend fun ReaderTransport.checkAvailability(configuration: ProximityVe
         ProximityVerificationCapabilities(it?.message, it?.code)
     }
 
-private fun ProximityVerificationConfiguration.newEngine(): MdocReaderProtocolEngine {
+private fun ProximityVerificationConfiguration.newEngine(credentialStatus: ReaderDocumentPolicy): MdocReaderProtocolEngine {
     require(central || peripheral) { "Enable at least one reader BLE role" }
     require(timeoutSeconds > 0) { "Timeout must be positive" }
     return MdocReaderProtocolEngine(
@@ -117,6 +123,12 @@ private fun ProximityVerificationConfiguration.newEngine(): MdocReaderProtocolEn
         },
         issuerRoots.map { it.copyOf() },
         identity?.let { id.walt.mdoc.proximity.ReaderIdentity(it.chain.map { cert -> cert.copyOf() }, it.sign) },
+        ReaderPolicies(
+            certificateProfile = VerificationPolicy.CERTIFICATE_PROFILE in policies,
+            documentValidity = VerificationPolicy.DOCUMENT_VALIDITY in policies,
+            issuerJurisdiction = VerificationPolicy.ISSUER_JURISDICTION in policies,
+            additional = if (VerificationPolicy.CREDENTIAL_STATUS in policies) listOf(credentialStatus) else emptyList(),
+        ),
     )
 }
 
@@ -125,6 +137,7 @@ private class LiveSession(
     private val central: Boolean,
     private val peripheral: Boolean,
     private val timeoutSeconds: Int,
+    private val policies: Set<VerificationPolicy>,
 ) : ProximityVerificationSession {
     private val current = MutableStateFlow(ProximityVerificationState(VerificationPhase.CHECKING_PREREQUISITES))
     override val state = current.asStateFlow()
@@ -249,7 +262,7 @@ private class LiveSession(
                 ReaderProgress.CLOSING -> VerificationPhase.CLOSING
             })
         }
-        return ProximityVerificationState(VerificationPhase.COMPLETED, result = result.toMobile())
+        return ProximityVerificationState(VerificationPhase.COMPLETED, result = result.toMobile(policies))
     }
 
     override suspend fun dispatch(action: ProximityVerificationAction): ProximityVerificationActionResult {
@@ -279,13 +292,14 @@ private class LiveSession(
     }
 }
 
-private fun ReaderResult.toMobile(): VerificationResult = VerificationResult(
+internal fun ReaderResult.toMobile(enabled: Set<VerificationPolicy>): VerificationResult = VerificationResult(
     when (verdict) {
         ReaderVerdict.VERIFIED -> VerificationVerdict.VERIFIED
         ReaderVerdict.UNTRUSTED -> VerificationVerdict.UNTRUSTED
         ReaderVerdict.INVALID -> VerificationVerdict.INVALID
         ReaderVerdict.INCOMPLETE -> VerificationVerdict.INCOMPLETE
         ReaderVerdict.DECLINED -> VerificationVerdict.DECLINED
+        ReaderVerdict.INDETERMINATE -> VerificationVerdict.INDETERMINATE
     },
     documents.map { doc ->
         VerifiedDocument(doc.docType, doc.trusted, doc.authentication, doc.elements.map {
@@ -293,4 +307,24 @@ private fun ReaderResult.toMobile(): VerificationResult = VerificationResult(
         })
     },
     failedCheck,
+    policies.toMobile(enabled),
+    revocationChecked,
 )
+
+/** Report every known policy for each presented document so an omitted one is visible as skipped. */
+private fun List<ReaderPolicyResult>.toMobile(enabled: Set<VerificationPolicy>): List<PolicyResult> = groupBy { it.docType }.flatMap { (docType, results) ->
+    VerificationPolicy.entries.map { policy ->
+        val result = results.firstOrNull { it.policy == policy.id }
+        PolicyResult(
+            docType, policy,
+            when (result?.outcome) {
+                ReaderPolicyOutcome.PASSED -> PolicyOutcome.PASSED
+                ReaderPolicyOutcome.FAILED -> PolicyOutcome.FAILED
+                ReaderPolicyOutcome.NOT_APPLICABLE -> PolicyOutcome.NOT_APPLICABLE
+                ReaderPolicyOutcome.UNAVAILABLE -> PolicyOutcome.UNAVAILABLE
+                ReaderPolicyOutcome.SKIPPED, null -> PolicyOutcome.SKIPPED
+            },
+            result?.detail ?: "disabled".takeIf { policy !in enabled },
+        )
+    }
+}

@@ -131,7 +131,8 @@ private extension ProximityVerificationConfiguration {
             identity: identity.map {
                 AppleVerifierKt.bridgedReaderIdentity(chain: $0.chain.map(\.kotlin), signer: Signer($0))
             },
-            central: central, peripheral: peripheral, timeoutSeconds: timeout
+            central: central, peripheral: peripheral, timeoutSeconds: timeout,
+            policies: Set(policies.map(\.core))
         )
     }
 }
@@ -179,7 +180,9 @@ private extension VerifierCore.ProximityVerificationState {
                                     valueCbor: $0.valueCbor?.data, signedName: $0.signedName, ageOver: $0.ageOver?.boolValue, displayText: $0.displayText,
                                     binaryValue: $0.binaryValue?.data)
                 })
-            }, revocationChecked: result.revocationChecked, failedCheck: result.failedCheck)
+            }, revocationChecked: result.revocationChecked, failedCheck: result.failedCheck, policies: result.policies.map {
+                PolicyResult(docType: $0.docType, policy: $0.policy.native, outcome: $0.outcome.native, detail: $0.detail)
+            })
         }, failure: failure?.native)
     }
 }
@@ -210,6 +213,41 @@ private extension VerifierCore.VerificationVerdict {
         case .invalid: .invalid
         case .incomplete: .incomplete
         case .declined: .declined
+        case .indeterminate: .indeterminate
+        }
+    }
+}
+
+private extension VerificationPolicy {
+    var core: VerifierCore.VerificationPolicy {
+        switch self {
+        case .certificateProfile: .certificateProfile
+        case .documentValidity: .documentValidity
+        case .issuerJurisdiction: .issuerJurisdiction
+        case .credentialStatus: .credentialStatus
+        }
+    }
+}
+
+private extension VerifierCore.VerificationPolicy {
+    var native: VerificationPolicy {
+        switch self {
+        case .certificateProfile: .certificateProfile
+        case .documentValidity: .documentValidity
+        case .issuerJurisdiction: .issuerJurisdiction
+        case .credentialStatus: .credentialStatus
+        }
+    }
+}
+
+private extension VerifierCore.PolicyOutcome {
+    var native: PolicyOutcome {
+        switch self {
+        case .passed: .passed
+        case .failed: .failed
+        case .skipped: .skipped
+        case .notApplicable: .notApplicable
+        case .unavailable: .unavailable
         }
     }
 }

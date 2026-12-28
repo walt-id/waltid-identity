@@ -1,6 +1,6 @@
 # Module waltid-verifier-mobile
 
-An offline, foreground mdoc reader for Android and iOS. The SDK accepts a holder QR or reads conventional NFC handover and retrieves over BLE GATT. Applications own prompts, camera UI, trust provisioning and the access decision. No wallet account, server or credential database is required.
+A foreground mdoc reader that works offline by default for Android and iOS. The SDK accepts a holder QR or reads conventional NFC handover and retrieves over BLE GATT. Applications own prompts, camera UI, trust provisioning and the access decision. No wallet account, server or credential database is required.
 
 ## Integration
 
@@ -56,9 +56,22 @@ Configure the Android Bluetooth scan, connect and advertise grants appropriate f
 
 ## Trust and reader identity
 
-Provision trusted IACA DER certificates independently. Empty roots allow inspection without trusted acceptance. Revocation is unchecked. Check the overall verdict before trusting any fields. Required controls request fulfilment locally. Intent to retain is sent to the holder. For an mDL age request, read the typed `ageOver` answer and `signedName` for the threshold the issuer actually signed. A verified presentation can answer false. Treat values, including portraits, as sensitive and avoid logging or persistence.
+Provision trusted IACA DER certificates independently. Empty roots allow inspection without trusted acceptance. Check the overall verdict before trusting any fields. Required controls request fulfilment locally. Intent to retain is sent to the holder. For an mDL age request, read the typed `ageOver` answer and `signedName` for the threshold the issuer actually signed. A verified presentation can answer false. Treat values, including portraits, as sensitive and avoid logging or persistence.
 
 The default request is unsigned. To authenticate the reader supply a leaf-first certificate chain and ES256 signer. Android can use `androidReaderIdentity(chain, privateKey)` with an Android Keystore handle. A host requiring interactive key authorization can implement the suspend signer with its own prompt. Swift uses `ReaderIdentity(chain:privateKey:)` or an async signer. The holder needs its own reader CA configuration.
+
+## Verification policies
+
+| Policy                 | Default | What it checks |
+|------------------------| --- | --- |
+| ` CERTIFICATE_PROFILE` | On | Signer certificate rules for the document type: ISO 18013-5 for mDLs, ETSI for EU PIDs, none for other documents |
+| `DOCUMENT_VALIDITY`    | On | Validity period of the signed document |
+| `ISSUER_JURISDICTION`  | On | Issuing country or state in the certificates and the document |
+| `CREDENTIAL_STATUS`    | Off | Issuer status list or identifier list. Needs a network connection |
+
+Set `policies` in the configuration to change the selection. Issuer signature, data integrity, device authentication, key authorization, configured roots and age proofs always run. Turn a policy off for interoperability testing. A policy that is off is reported as skipped and a document it would have rejected can be verified.
+
+The result lists every policy for each presented document as passed, failed, skipped, not applicable or unavailable. An enabled policy that cannot reach a decision gives the INDETERMINATE verdict. The status request is made only after the local checks pass and the issuer reaches a configured root. The status server sees that a reader downloaded the list and its IP address, but not which document is being checked, unless the issuer gives each document its own list. `revocationChecked` is true only when the status was read for every presented document. Revocation of the signer certificate itself is not checked.
 
 ## Validation
 

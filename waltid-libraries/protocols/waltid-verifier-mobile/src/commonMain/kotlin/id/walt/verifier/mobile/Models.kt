@@ -1,5 +1,7 @@
 package id.walt.verifier.mobile
 
+import id.walt.mdoc.proximity.ReaderPolicies
+
 /** The holder supplies engagement. Both methods use BLE GATT for retrieval. */
 public enum class Engagement {
     /** The host scans a holder-displayed mdoc URI. */
@@ -40,6 +42,57 @@ public class ReaderIdentity(
 )
 
 /**
+ * Checks the application can turn on or off. Issuer signature, data integrity, device authentication,
+ * key authorization and age proofs always run and have no setting.
+ * @property id Stable identifier, shared with the walt.id verification policies where one exists.
+ * @property enabledByDefault Whether [ProximityVerificationConfiguration] runs the policy unless told otherwise.
+ */
+public enum class VerificationPolicy(public val id: String, public val enabledByDefault: Boolean) {
+    /** Signer certificate rules for the document type: ISO 18013-5 for mDLs and ETSI for EU PIDs. */
+    CERTIFICATE_PROFILE(ReaderPolicies.CERTIFICATE_PROFILE, true),
+    /** The signed document is inside its validity period. */
+    DOCUMENT_VALIDITY(ReaderPolicies.DOCUMENT_VALIDITY, true),
+    /** The issuing country or state agrees between the certificates and the document. */
+    ISSUER_JURISDICTION(ReaderPolicies.ISSUER_JURISDICTION, true),
+    /** The issuer has not revoked the document. Needs a network connection. */
+    CREDENTIAL_STATUS(ReaderPolicies.CREDENTIAL_STATUS, false);
+
+    /** Default selection. */
+    public companion object {
+        /** Policies that run without a network connection. */
+        public val defaults: Set<VerificationPolicy> = entries.filter { it.enabledByDefault }.toSet()
+    }
+}
+
+/** What happened to one policy for one document. */
+public enum class PolicyOutcome {
+    /** The policy accepted the document. */
+    PASSED,
+    /** The policy rejected the document. */
+    FAILED,
+    /** The policy was turned off, or an earlier result made it unnecessary. */
+    SKIPPED,
+    /** The policy has nothing to check for this document. */
+    NOT_APPLICABLE,
+    /** The policy could not reach a decision, for example without a network connection. */
+    UNAVAILABLE,
+}
+
+/**
+ * Outcome of one policy for one presented document.
+ * @property docType Document type the policy looked at.
+ * @property policy Policy that produced the outcome.
+ * @property outcome What happened.
+ * @property detail Stable reason identifiers without certificate contents or disclosed values.
+ */
+public data class PolicyResult(
+    public val docType: String,
+    public val policy: VerificationPolicy,
+    public val outcome: PolicyOutcome,
+    public val detail: String? = null,
+)
+
+/**
  * Inputs are snapshotted on session start.
  * @property documents Distinct document types to request.
  * @property issuerRoots Trusted DER IACA roots. An empty list can never produce VERIFIED.
@@ -48,6 +101,7 @@ public class ReaderIdentity(
  * @property central Allow the reader to scan and connect as a GATT client.
  * @property peripheral Allow the reader to advertise as a GATT server.
  * @property timeoutSeconds Positive total deadline including permissions and scanning.
+ * @property policies Policies to run. A policy left out is reported as skipped and cannot reject a document.
  */
 public data class ProximityVerificationConfiguration(
     public val documents: List<RequestedDocument>,
@@ -57,6 +111,7 @@ public data class ProximityVerificationConfiguration(
     public val central: Boolean = true,
     public val peripheral: Boolean = true,
     public val timeoutSeconds: Int = 120,
+    public val policies: Set<VerificationPolicy> = VerificationPolicy.defaults,
 )
 
 /**
@@ -97,7 +152,7 @@ public enum class VerificationPhase {
 
 /** Combined decision for all requested documents. */
 public enum class VerificationVerdict {
-    /** Every mandatory offline check passed. Applications still evaluate claim values. */
+    /** Every mandatory check and enabled policy passed. Applications still evaluate claim values. */
     VERIFIED,
     /** The supplied issuer path did not establish local trust. */
     UNTRUSTED,
@@ -107,22 +162,25 @@ public enum class VerificationVerdict {
     INCOMPLETE,
     /** The holder supplied no documents. */
     DECLINED,
+    /** An enabled policy could not reach a decision. Do not accept the presentation. */
+    INDETERMINATE,
 }
 
 /**
- * Final offline decision.
+ * Final decision.
  * @property verdict Combined outcome across documents.
  * @property documents Per-document evidence, possibly empty after rejection.
  * @property failedCheck Sanitized failing check identifier when a document is invalid.
+ * @property policies Outcome of every policy for each presented document, including rejected documents.
+ * @property revocationChecked True only when the issuer's status was read for every presented document.
  */
 public class VerificationResult internal constructor(
     public val verdict: VerificationVerdict,
     public val documents: List<VerifiedDocument>,
     public val failedCheck: String?,
-) {
-    /** Always false in the initial offline profile. */
-    public val revocationChecked: Boolean get() = false
-}
+    public val policies: List<PolicyResult>,
+    public val revocationChecked: Boolean,
+)
 
 /**
  * Evidence for one requested document.

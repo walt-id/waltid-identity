@@ -99,6 +99,18 @@ final class ConsumerTests: XCTestCase {
         await verifier.close()
     }
 
+    func testPolicySelectionCrossesTheBridge() async throws {
+        XCTAssertEqual(request.policies, [.certificateProfile, .documentValidity, .issuerJurisdiction])
+        let verifier = Verifier()
+        for policies in [Set(VerificationPolicy.allCases), []] {
+            let session = try await verifier.startProximityVerification(configuration: .init(
+                documents: request.documents, issuerRoots: [], engagement: .qr, policies: policies
+            ))
+            await session.close()
+        }
+        await verifier.close()
+    }
+
     func testRejectsMalformedIssuerCertificateThroughSwiftBoundary() async {
         let verifier = Verifier()
         do {

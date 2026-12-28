@@ -77,6 +77,40 @@ private final class PlatformSigner: @unchecked Sendable {
     }
 }
 
+/// Checks the application can turn on or off. Issuer signature, data integrity, device authentication,
+/// key authorization and age proofs always run and have no setting.
+public enum VerificationPolicy: String, Sendable, Hashable, CaseIterable {
+    /// Signer certificate rules for the document type: ISO 18013-5 for mDLs and ETSI for EU PIDs.
+    case certificateProfile
+    /// The signed document is inside its validity period.
+    case documentValidity
+    /// The issuing country or state agrees between the certificates and the document.
+    case issuerJurisdiction
+    /// The issuer has not revoked the document. Needs a network connection.
+    case credentialStatus
+
+    /// Policies that run without a network connection.
+    public static let defaults: Set<VerificationPolicy> = [.certificateProfile, .documentValidity, .issuerJurisdiction]
+}
+
+public enum PolicyOutcome: String, Sendable {
+    case passed, failed
+    /// Turned off, or made unnecessary by an earlier result.
+    case skipped
+    /// Nothing to check for this document.
+    case notApplicable
+    /// No decision was possible, for example without a network connection.
+    case unavailable
+}
+
+public struct PolicyResult: Sendable, Equatable {
+    public let docType: String
+    public let policy: VerificationPolicy
+    public let outcome: PolicyOutcome
+    /// Stable reason identifiers without certificate contents or disclosed values.
+    public let detail: String?
+}
+
 public struct ProximityVerificationConfiguration: Sendable {
     public let documents: [RequestedDocument]
     public let issuerRoots: [Data]
@@ -85,10 +119,12 @@ public struct ProximityVerificationConfiguration: Sendable {
     public let central: Bool
     public let peripheral: Bool
     public let timeoutSeconds: Int
+    /// A policy left out is reported as skipped and cannot reject a document.
+    public let policies: Set<VerificationPolicy>
 
     public init(documents: [RequestedDocument], issuerRoots: [Data], engagement: Engagement,
                 identity: ReaderIdentity? = nil, central: Bool = true, peripheral: Bool = true,
-                timeoutSeconds: Int = 120) {
+                timeoutSeconds: Int = 120, policies: Set<VerificationPolicy> = VerificationPolicy.defaults) {
         self.documents = documents
         self.issuerRoots = issuerRoots
         self.engagement = engagement
@@ -96,6 +132,7 @@ public struct ProximityVerificationConfiguration: Sendable {
         self.central = central
         self.peripheral = peripheral
         self.timeoutSeconds = timeoutSeconds
+        self.policies = policies
     }
 }
 
@@ -111,6 +148,8 @@ public enum VerificationPhase: String, Sendable {
 
 public enum VerificationVerdict: String, Sendable {
     case verified, untrusted, invalid, incomplete, declined
+    /// An enabled policy could not reach a decision. Do not accept the presentation.
+    case indeterminate
 }
 
 public enum VerificationFailure: String, Sendable {
@@ -137,12 +176,15 @@ public struct VerifiedDocument: Sendable, Equatable {
     public let elements: [VerifiedElement]
 }
 
-/// Only a verified verdict satisfies all mandatory checks. This profile leaves revocation unchecked.
+/// Only a verified verdict satisfies all mandatory checks and enabled policies.
 public struct VerificationResult: Sendable, Equatable {
     public let verdict: VerificationVerdict
     public let documents: [VerifiedDocument]
+    /// True only when the issuer's status was read for every presented document.
     public let revocationChecked: Bool
     public let failedCheck: String?
+    /// Outcome of every policy for each presented document, including rejected documents.
+    public let policies: [PolicyResult]
 }
 
 public struct ProximityVerificationState: Sendable, Equatable {

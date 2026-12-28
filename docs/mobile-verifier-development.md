@@ -67,7 +67,8 @@ its validity even when the holder sends only the document signer. Request only
 the elements required for the transaction. Set retention intent accurately.
 An optional reader signing identity lets the holder authenticate the request.
 Its certificate chain and the roots used to verify the issuer serve different
-purposes. Revocation remains unchecked.
+purposes. Revocation is checked only when the credential status policy is on.
+The signer certificate itself is not checked for revocation.
 
 Handle all terminal states. A completed exchange can contain an invalid,
 untrusted, incomplete or declined result. Only consider accepting a verified
@@ -340,7 +341,8 @@ extension with CA false under the implemented ISO signer profile. Providing a te
 CA establishes an anchor only after the independent signer checks pass.
 
 EUDI PID provider sign/seal certificates have their own profile under ETSI TS 119
-412-6 clause 4, which builds on EN 319 412-2. The current verifier applies the ISO
-document signer checks. PID profile qualification remains open pending a conforming
+412-6 clause 4, which builds on EN 319 412-2. The verifier now selects the ISO or ETSI
+profile by document type, and the certificate profile policy can be turned off for
+interoperability testing. PID profile qualification remains open pending a conforming
 PID and an independently provisioned Luxembourg test CA on Android and both iOS
 readers. [ETSI TS 119 412-6](https://www.etsi.org/deliver/etsi_ts/119400_119499/11941206/01.01.01_60/ts_11941206v010101p.pdf#page=9)

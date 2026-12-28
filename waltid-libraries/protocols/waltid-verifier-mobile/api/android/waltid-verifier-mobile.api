@@ -11,6 +11,35 @@ public final class id/walt/verifier/mobile/Engagement : java/lang/Enum {
 	public static fun values ()[Lid/walt/verifier/mobile/Engagement;
 }
 
+public final class id/walt/verifier/mobile/PolicyOutcome : java/lang/Enum {
+	public static final field FAILED Lid/walt/verifier/mobile/PolicyOutcome;
+	public static final field NOT_APPLICABLE Lid/walt/verifier/mobile/PolicyOutcome;
+	public static final field PASSED Lid/walt/verifier/mobile/PolicyOutcome;
+	public static final field SKIPPED Lid/walt/verifier/mobile/PolicyOutcome;
+	public static final field UNAVAILABLE Lid/walt/verifier/mobile/PolicyOutcome;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lid/walt/verifier/mobile/PolicyOutcome;
+	public static fun values ()[Lid/walt/verifier/mobile/PolicyOutcome;
+}
+
+public final class id/walt/verifier/mobile/PolicyResult {
+	public fun <init> (Ljava/lang/String;Lid/walt/verifier/mobile/VerificationPolicy;Lid/walt/verifier/mobile/PolicyOutcome;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Lid/walt/verifier/mobile/VerificationPolicy;Lid/walt/verifier/mobile/PolicyOutcome;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lid/walt/verifier/mobile/VerificationPolicy;
+	public final fun component3 ()Lid/walt/verifier/mobile/PolicyOutcome;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Lid/walt/verifier/mobile/VerificationPolicy;Lid/walt/verifier/mobile/PolicyOutcome;Ljava/lang/String;)Lid/walt/verifier/mobile/PolicyResult;
+	public static synthetic fun copy$default (Lid/walt/verifier/mobile/PolicyResult;Ljava/lang/String;Lid/walt/verifier/mobile/VerificationPolicy;Lid/walt/verifier/mobile/PolicyOutcome;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/verifier/mobile/PolicyResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getDocType ()Ljava/lang/String;
+	public final fun getOutcome ()Lid/walt/verifier/mobile/PolicyOutcome;
+	public final fun getPolicy ()Lid/walt/verifier/mobile/VerificationPolicy;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class id/walt/verifier/mobile/ProximityVerificationAction {
 }
 
@@ -62,8 +91,8 @@ public final class id/walt/verifier/mobile/ProximityVerificationCapabilities {
 }
 
 public final class id/walt/verifier/mobile/ProximityVerificationConfiguration {
-	public fun <init> (Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZI)V
-	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZILjava/util/Set;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZILjava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/util/List;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Lid/walt/verifier/mobile/Engagement;
@@ -71,8 +100,9 @@ public final class id/walt/verifier/mobile/ProximityVerificationConfiguration {
 	public final fun component5 ()Z
 	public final fun component6 ()Z
 	public final fun component7 ()I
-	public final fun copy (Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZI)Lid/walt/verifier/mobile/ProximityVerificationConfiguration;
-	public static synthetic fun copy$default (Lid/walt/verifier/mobile/ProximityVerificationConfiguration;Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZIILjava/lang/Object;)Lid/walt/verifier/mobile/ProximityVerificationConfiguration;
+	public final fun component8 ()Ljava/util/Set;
+	public final fun copy (Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZILjava/util/Set;)Lid/walt/verifier/mobile/ProximityVerificationConfiguration;
+	public static synthetic fun copy$default (Lid/walt/verifier/mobile/ProximityVerificationConfiguration;Ljava/util/List;Ljava/util/List;Lid/walt/verifier/mobile/Engagement;Lid/walt/verifier/mobile/ReaderIdentity;ZZILjava/util/Set;ILjava/lang/Object;)Lid/walt/verifier/mobile/ProximityVerificationConfiguration;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCentral ()Z
 	public final fun getDocuments ()Ljava/util/List;
@@ -80,6 +110,7 @@ public final class id/walt/verifier/mobile/ProximityVerificationConfiguration {
 	public final fun getIdentity ()Lid/walt/verifier/mobile/ReaderIdentity;
 	public final fun getIssuerRoots ()Ljava/util/List;
 	public final fun getPeripheral ()Z
+	public final fun getPolicies ()Ljava/util/Set;
 	public final fun getTimeoutSeconds ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -166,9 +197,27 @@ public final class id/walt/verifier/mobile/VerificationPhase : java/lang/Enum {
 	public static fun values ()[Lid/walt/verifier/mobile/VerificationPhase;
 }
 
+public final class id/walt/verifier/mobile/VerificationPolicy : java/lang/Enum {
+	public static final field CERTIFICATE_PROFILE Lid/walt/verifier/mobile/VerificationPolicy;
+	public static final field CREDENTIAL_STATUS Lid/walt/verifier/mobile/VerificationPolicy;
+	public static final field Companion Lid/walt/verifier/mobile/VerificationPolicy$Companion;
+	public static final field DOCUMENT_VALIDITY Lid/walt/verifier/mobile/VerificationPolicy;
+	public static final field ISSUER_JURISDICTION Lid/walt/verifier/mobile/VerificationPolicy;
+	public final fun getEnabledByDefault ()Z
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getId ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lid/walt/verifier/mobile/VerificationPolicy;
+	public static fun values ()[Lid/walt/verifier/mobile/VerificationPolicy;
+}
+
+public final class id/walt/verifier/mobile/VerificationPolicy$Companion {
+	public final fun getDefaults ()Ljava/util/Set;
+}
+
 public final class id/walt/verifier/mobile/VerificationResult {
 	public final fun getDocuments ()Ljava/util/List;
 	public final fun getFailedCheck ()Ljava/lang/String;
+	public final fun getPolicies ()Ljava/util/List;
 	public final fun getRevocationChecked ()Z
 	public final fun getVerdict ()Lid/walt/verifier/mobile/VerificationVerdict;
 }
@@ -176,6 +225,7 @@ public final class id/walt/verifier/mobile/VerificationResult {
 public final class id/walt/verifier/mobile/VerificationVerdict : java/lang/Enum {
 	public static final field DECLINED Lid/walt/verifier/mobile/VerificationVerdict;
 	public static final field INCOMPLETE Lid/walt/verifier/mobile/VerificationVerdict;
+	public static final field INDETERMINATE Lid/walt/verifier/mobile/VerificationVerdict;
 	public static final field INVALID Lid/walt/verifier/mobile/VerificationVerdict;
 	public static final field UNTRUSTED Lid/walt/verifier/mobile/VerificationVerdict;
 	public static final field VERIFIED Lid/walt/verifier/mobile/VerificationVerdict;

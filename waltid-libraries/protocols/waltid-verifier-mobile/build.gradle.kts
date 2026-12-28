@@ -47,6 +47,10 @@ kotlin {
             implementation(project(":waltid-libraries:crypto:waltid-cose"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-proximity"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-proximity-mobile"))
+            implementation(project(":waltid-libraries:credentials:waltid-credential-status"))
+            implementation(project(":waltid-libraries:crypto:waltid-x509"))
+            implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
+            implementation(identityLibs.bundles.waltid.ktor.client)
         }
         if (enableAndroidBuild) {
             androidMain.dependencies {
@@ -57,6 +61,9 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(identityLibs.kotlinx.coroutines.test)
+            implementation(identityLibs.kotlinx.serialization.json)
+            implementation(identityLibs.ktor.client.mock)
+            implementation(project(":waltid-libraries:credentials:waltid-status-list"))
         }
     }
 }

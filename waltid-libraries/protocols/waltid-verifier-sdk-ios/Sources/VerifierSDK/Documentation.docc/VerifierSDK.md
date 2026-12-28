@@ -44,7 +44,22 @@ await verifier.close()
 
 The host supplies its trust roots, scanner and permission handling. Select NFC instead of QR to let the SDK read the tap directly and omit the scanner action. Keep the verifier alive during the system sheet. It owns the active session through terminal delivery, including when you keep only the state stream. Close the session explicitly on dismissal or when leaving observation early. Cancellation while awaiting stream updates also stops the underlying exchange.
 
-Only the verified verdict passes every mandatory offline check. Revocation is unchecked. Empty roots cannot establish issuer trust. Keep returned personal data out of logs. For signed requests provide a leaf-first DER reader chain and a matching P-256 signing key handle or an asynchronous raw ES256 signer. The holder independently determines whether it trusts this reader.
+Only the verified verdict passes every mandatory check and enabled policy. Empty roots cannot establish issuer trust. Keep returned personal data out of logs. For signed requests provide a leaf-first DER reader chain and a matching P-256 signing key handle or an asynchronous raw ES256 signer. The holder independently determines whether it trusts this reader.
+
+## Verification policies
+
+| Policy | Default | What it checks |
+| --- | --- | --- |
+| `certificateProfile` | On | Signer certificate rules for the document type: ISO 18013-5 for mDLs, ETSI for EU PIDs, none for other documents |
+| `documentValidity` | On | Validity period of the signed document |
+| `issuerJurisdiction` | On | Issuing country or state in the certificates and the document |
+| `credentialStatus` | Off | Issuer status list or identifier list. Needs a network connection |
+
+Set `policies` in the configuration to change the selection. Issuer signature, data integrity, device authentication, key authorization, configured roots and age proofs always run. Turn a policy off for interoperability testing. A policy that is off is reported as skipped and a document it would have rejected can be verified.
+
+The result lists every policy for each presented document as passed, failed, skipped, not applicable or unavailable. An enabled policy that cannot reach a decision gives the `indeterminate` verdict. The status request is made only after the local checks pass and the issuer reaches a configured root. The status server sees that a reader downloaded the list and its IP address, but not which document is being checked, unless the issuer gives each document its own list. `revocationChecked` is true only when the status was read for every presented document. Revocation of the signer certificate itself is not checked.
+
+## Read age answers
 
 For an mDL age request, read `VerifiedElement.ageOver` for the authenticated Boolean
 and `signedName` for the issuer's actual field. For example, a signed `age_over_21`
