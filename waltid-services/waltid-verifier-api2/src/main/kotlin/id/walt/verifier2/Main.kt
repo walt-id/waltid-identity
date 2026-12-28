@@ -11,6 +11,7 @@ import id.walt.credentials.trustedauthorities.DcqlTrustedAuthoritiesChecker
 import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.ktornotifications.WebhookNotifier
+import id.walt.policies2.vc.policies.StatusDecisionObserver
 import id.walt.verifier2.config.ClientMetadataHopliteDecoder
 import id.walt.verifier2.handlers.vpresponse.Verifier2VPDirectPostHandler
 import io.ktor.http.*
@@ -52,7 +53,17 @@ fun Application.configurePlugins() {
     configureMonitoring()
 }
 
-fun Application.verifierModule(withPlugins: Boolean = true) {
+fun Application.verifierModule(withPlugins: Boolean = true) =
+    verifierModuleWithStatusObserver(withPlugins) { null }
+
+/**
+ * Captures an optional observer per wallet response before verification starts.
+ * Exceptions from the factory or observer leave the wallet response unchanged while the request is active.
+ */
+fun Application.verifierModuleWithStatusObserver(
+    withPlugins: Boolean = true,
+    observerFactory: () -> StatusDecisionObserver?,
+) {
 
     // Enable CRL Distribution Point support for certificate revocation checking
     // This allows the PKIX validator to fetch CRLs from the CRLDistributionPoint
@@ -62,7 +73,7 @@ fun Application.verifierModule(withPlugins: Boolean = true) {
     if (withPlugins) {
         configurePlugins()
     }
-    verifierApi();
+    verifierApiWithStatusObserver(observerFactory)
     //{ entraVerifierApi() } whenFeature FeatureCatalog.entra
 }
 
@@ -90,8 +101,10 @@ fun Application.configureMonitoring() {
 }
 
 
-fun Application.verifierApi() {
+fun Application.verifierApi() = verifierApiWithStatusObserver { null }
+
+private fun Application.verifierApiWithStatusObserver(observerFactory: () -> StatusDecisionObserver?) {
     routing {
-        Verifier2Service.run { registerRoute() }
+        Verifier2Service.run { registerVerifierRoutes(observerFactory = observerFactory) }
     }
 }
