@@ -1,5 +1,9 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.wallet2.mobile.identity.SigningIdentityConfiguration
+import id.walt.wallet2.recovery.keychain.KeychainIdentityRecovery
+import id.walt.crypto2.keys.PlatformKeyConfiguration
+
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.wallet2.mobile.WalletConfiguration
 import id.walt.wallet2.mobile.Wallet
@@ -30,15 +34,15 @@ fun createIosDemoWallet(
     nfcHostPlatformAdapter: NfcHostPlatformAdapter,
     onDigitalCredentialRegistryChanged: suspend () -> Unit,
     providerPreferences: WalletDemoProviderPreferences,
-): ProximityDemoWallet {
+): MobileDemoWallet {
 
     val defaults = platform.Foundation.NSUserDefaults.standardUserDefaults
     val key = "wallet.browser-issuance.${config.walletId}"
-    return LazyProximityDemoWallet(
+    return LazyMobileDemoWallet(
         readAuthorization = { defaults.stringForKey(key) },
         writeAuthorization = { value -> if (value == null) defaults.removeObjectForKey(key) else defaults.setObject(value, key) },
     ) {
-        val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
+        val transactionDataProfiles = DemoTransactionDataProfiles(config)
         SdkDemoWallet(
             Wallet.open(
                 nfcHostPlatformAdapter = nfcHostPlatformAdapter,
@@ -51,15 +55,15 @@ fun createIosDemoWallet(
                             cancelText = "Cancel",
                         ),
                     ),
-                    signingIdentity = id.walt.wallet2.mobile.identity.SigningIdentityConfiguration(
-                        recoveryProviders = listOf(id.walt.wallet2.recovery.keychain.KeychainIdentityRecovery("wallet-demo", crossProcessAccess.keychainAccessGroup)),
+                    signingIdentity = SigningIdentityConfiguration(
+                        recoveryProviders = listOf(KeychainIdentityRecovery("wallet-demo", crossProcessAccess.keychainAccessGroup)),
                         alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
-                        platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
+                        platform = PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
                     issuance = config.issuanceConfiguration(providerPreferences),
                     presentation = PresentationConfiguration(
                         verifierTrust = DemoClientIdTrust.configuration,
-                        transactionDataProfiles = transactionDataProfiles.profiles,
+                        transactionDataProfilesLoader = transactionDataProfiles::load,
                         paymentCredentialIssuers = config.paymentCredentialIssuers(),
                     ),
                     digitalCredentials = DigitalCredentialsConfiguration(
@@ -69,7 +73,7 @@ fun createIosDemoWallet(
                     ),
                 ),
             ),
-            warning = transactionDataProfiles.warning,
+            warning = { transactionDataProfiles.warning },
             isIos = true,
             onRegistrationRefreshed = onDigitalCredentialRegistryChanged,
             preferredSigningProtection = config.signingProtectionMode.defaultSelection,

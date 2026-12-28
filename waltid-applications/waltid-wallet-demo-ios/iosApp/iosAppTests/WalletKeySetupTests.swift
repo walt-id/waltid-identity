@@ -10,6 +10,16 @@ final class WalletKeySetupTests: XCTestCase {
         return .init(recovery: value(recovery), storage: value(storage), approval: value(approval), restoring: false, perform: {})
     }
 
+    func testImportSummaryUsesReceiptOutcomes() {
+        let summary = WalletMigrationView.importSummary
+        XCTAssertEqual(summary([.skipped, .conflict, .reissued], nil), "No new credentials restored")
+        XCTAssertEqual(summary([.skipped], 0), "No new transactions")
+        XCTAssertEqual(summary([.restored], nil), "1 credential restored")
+        XCTAssertEqual(summary([.restored, .restored, .conflict], 2), "2 credentials restored · 2 transactions added")
+        XCTAssertEqual(summary([.pending], nil), "1 awaiting reissuance")
+        XCTAssertEqual(summary([.pending, .restored, .pending], 1), "1 restored · 2 awaiting reissuance · 1 transaction added")
+    }
+
     func testRefreshedOptionsPreferRequestedApprovalAndKeepOriginalHandles() {
         let plain = option("new", "native", "none")
         let protected = option("new", "native", "biometric")

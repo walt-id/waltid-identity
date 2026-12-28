@@ -42,7 +42,6 @@ class IssuerAuthMdocVpPolicy : MdocVPPolicy() {
         addResult("certificate_chain", encodedChain)
 
         val issuerKey = verification.signerKey
-        log.trace { "Signer key to be used: $issuerKey" }
         addOptionalJsonResult("signer_jwk") {
             val publicKey = requireNotNull(issuerKey.capabilities.publicKeyExporter).exportPublicKey()
             Jwk.parse(publicKey.toPublicJwk(issuerKey.spec))

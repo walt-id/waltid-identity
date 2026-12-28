@@ -42,7 +42,7 @@ import kotlinx.serialization.json.put
 data class X509TrustPolicy(
     /** Trusted root or pinned signing certificates, as PEM or base64-encoded DER. */
     val trustRoots: List<String>,
-) : CredentialVerificationPolicy2() {
+) : CredentialVerificationPolicy2(), StatusSignerTrustPolicy {
     override val id = ID
 
     /** Supplies the same configured issuing CA to MSO status verification. */
@@ -61,14 +61,24 @@ data class X509TrustPolicy(
     override suspend fun verify(
         credential: DigitalCredential,
         context: PolicyExecutionContext,
+    ): Result<JsonElement> = verifyWithStatusSignerTrust(credential, context) {}
+
+    override suspend fun verifyWithStatusSignerTrust(
+        credential: DigitalCredential,
+        context: PolicyExecutionContext,
+        checkTokenStatus: Boolean,
+        onVerifiedTrust: (VerifiedStatusSignerTrust) -> Unit,
     ): Result<JsonElement> = try {
         val x5c = credential.resolveIssuerKey().x5c
         require(x5c.isNotEmpty()) { "The credential signing key was not taken from an x5c certificate chain" }
-        X5cTrustAnchors.validate(x5c, trustRoots).getOrThrow()
+        val directIssuer = X5cTrustAnchors.validateWithDirectIssuer(x5c, trustRoots).getOrThrow()
 
         val signingCertificate = X509CertificateUtil.parseCertificateDerEncoded(ByteString(x5c.first().decodeFromBase64()))
         val issuer = claimedIssuer(credential)
         val issuerBinding = bindIssuer(issuer, signingCertificate)
+        if (checkTokenStatus && credential.signature is JwtBasedSignature && directIssuer != null) {
+            onVerifiedTrust(VerifiedStatusSignerTrust.IssuingCa(directIssuer.encodedPem))
+        }
         Result.success(buildJsonObject {
             put("trusted", true)
             put("signing_certificate", signingCertificate.data.subjectDn)

@@ -41,6 +41,7 @@ class AttestationStatusRegressionTest {
         val rejected = assertFailsWith<ClientRequestException> {
             captureAttestationStatus(
                 buildJsonObject { put("status", JsonPrimitive("invalid")) }, null, AttestationStatusPolicy(), start,
+                AttestationStatusClaim.CLIENT_ATTESTATION,
             )
         }
         assertEquals("Attestation status must be an object", clientErrorDescription(rejected, "Invalid attestation"))
@@ -87,14 +88,14 @@ class AttestationStatusRegressionTest {
             " https://attester.example/list", "https://attester.example/list#", "https://attester.example/a b",
             "https://attester.example\\list", "ftp://attester.example/list")) {
             assertFailsWith<IllegalArgumentException>(uri) {
-                captureAttestationStatus(referencePayload(uri), null, AttestationStatusPolicy(), start)
+                captureAttestationStatus(referencePayload(uri), null, AttestationStatusPolicy(), start, AttestationStatusClaim.CLIENT_ATTESTATION)
             }
         }
     }
 
     @Test fun absoluteStatusUrisKeepTheExactSignedReference() {
         for (uri in listOf(wiaUri, "HTTPS://attester.example/status/1?version=2", "http://localhost:8080/list", "http://[::1]:8080/list")) {
-            assertEquals(uri, captureAttestationStatus(referencePayload(uri), null, AttestationStatusPolicy(), start).reference!!.uri)
+            assertEquals(uri, captureAttestationStatus(referencePayload(uri), null, AttestationStatusPolicy(), start, AttestationStatusClaim.CLIENT_ATTESTATION).reference!!.uri)
         }
     }
 

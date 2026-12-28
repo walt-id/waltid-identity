@@ -68,7 +68,7 @@ fun Application.verifierModule(withPlugins: Boolean = true) {
 
 fun Application.configureHTTP() {
     install(Compression)
-    // Restrict production browser access with corsAllowedOrigins in web.conf.
+    // Trusted browser origins come from corsAllowedOrigins in web.conf. Wallet-facing routes accept any origin by default.
     configureCors()
     install(ForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
     install(XForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy

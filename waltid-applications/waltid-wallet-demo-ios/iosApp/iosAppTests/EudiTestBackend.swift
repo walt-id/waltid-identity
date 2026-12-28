@@ -35,6 +35,55 @@ actor EudiTestBackend {
     private let offerFlow: EudiOfferFlow
     private static let verifierBackendURL = URL(string: "https://verifier-backend.eudiw.dev")!
 
+    /// Pinned EUDI test registrar CA. Kept in sync with the JVM/Android test helper,
+    /// which cannot depend on this Swift test module.
+    /// SHA-256: f5d8b03daf986de86202f886b98dc42a05bab4486ba3e262e9c5760bdf5c4500.
+    // Explicit test-only signer, checked against the pinned registrar CA. Mirrored in the Kotlin test helper.
+    nonisolated static let registrationStatusListURI = "https://dev.issuer.eudiw.dev/token_status_list/FC/wrprc/f072d541-fa09-4b17-93ac-88d8445401e6"
+    nonisolated static let registrationStatusSignerPEM = """
+    -----BEGIN CERTIFICATE-----
+    MIIDNzCCAt2gAwIBAgIUSONSyGRckE8twss5mNnMxB8HRZUwCgYIKoZIzj0EAwIw
+    XDEeMBwGA1UEAwwVUElEIElzc3VlciBDQSAtIFVUIDAyMS0wKwYDVQQKDCRFVURJ
+    IFdhbGxldCBSZWZlcmVuY2UgSW1wbGVtZW50YXRpb24xCzAJBgNVBAYTAlVUMB4X
+    DTI2MDcyMzExMTAwM1oXDTI3MTAxNjExMTAwMlowbTEVMBMGA1UEAwwMUElEIERT
+    IC0gMDAyMRgwFgYDVQRhDA9MRUlFVS0xMjM0NTY3ODkxLTArBgNVBAoMJEVVREkg
+    V2FsbGV0IFJlZmVyZW5jZSBJbXBsZW1lbnRhdGlvbjELMAkGA1UEBhMCVVQwWTAT
+    BgcqhkjOPQIBBggqhkjOPQMBBwNCAARGN6sws/wYPaKYMu/amB7nnoYioc3AQ8nN
+    bp5Mam0nlFWieB72sc/bcpxxwPNCJ4CxRGS3LEz/XKJ2BIlmuQbCo4IBajCCAWYw
+    DAYDVR0TAQH/BAIwADAfBgNVHSMEGDAWgBRix5RHKL0PohYgp5rCSZRE8QHTxzBZ
+    BggrBgEFBQcBAQRNMEswSQYIKwYBBQUHMAKGPWh0dHBzOi8vcHJlcHJvZC5wa2ku
+    ZXVkaXcuZGV2L2FpYS9QSURJc3N1ZXJDQTAyLVVULmNhY2VydC5wZW0wLgYDVR0g
+    BCcwJTAjBgMqAwQwHDAaBggrBgEFBQcCARYOZXhhbXBsZS5wb2xpY3kwGwYDVR0l
+    BBQwEgYHKIGMXQUBAgYHKIG1NAQBAjBDBgNVHR8EPDA6MDigNqA0hjJodHRwczov
+    L3ByZXByb2QucGtpLmV1ZGl3LmRldi9jcmwvcGlkX0NBX1VUXzAyLmNybDAdBgNV
+    HQ4EFgQUi/n2XnNLIPbwSquWtxK3QGPUVr0wDgYDVR0PAQH/BAQDAgeAMBkGCCsG
+    AQUFBwEDBA0wCzAJBgcEAIvsTgEBMAoGCCqGSM49BAMCA0gAMEUCIE2P3fwlpoNh
+    fcj/RWSWZMS0ZZMOpbwFjoPFB5VYKw9yAiEAyGnVf4/ksE9A9vuWJU2CJddn3GyY
+    tb35WncJBuiTRnk=
+    -----END CERTIFICATE-----
+    """
+
+    nonisolated static let registrationTrustAnchorPEM = """
+        -----BEGIN CERTIFICATE-----
+        MIIC3TCCAoOgAwIBAgIUEwybFc9Jw+az3r188OiHDaxCfHEwCgYIKoZIzj0EAwMw
+        XDEeMBwGA1UEAwwVUElEIElzc3VlciBDQSAtIFVUIDAyMS0wKwYDVQQKDCRFVURJ
+        IFdhbGxldCBSZWZlcmVuY2UgSW1wbGVtZW50YXRpb24xCzAJBgNVBAYTAlVUMB4X
+        DTI1MDMyNDIwMjYxNFoXDTM0MDYyMDIwMjYxM1owXDEeMBwGA1UEAwwVUElEIElz
+        c3VlciBDQSAtIFVUIDAyMS0wKwYDVQQKDCRFVURJIFdhbGxldCBSZWZlcmVuY2Ug
+        SW1wbGVtZW50YXRpb24xCzAJBgNVBAYTAlVUMFkwEwYHKoZIzj0CAQYIKoZIzj0D
+        AQcDQgAEesDKj9rCIcrGj0wbSXYvCV953bOPSYLZH5TNmhTz2xa7VdlvQgQeGZRg
+        1PrF5AFwt070wvL9qr1DUDdvLp6a1qOCASEwggEdMBIGA1UdEwEB/wQIMAYBAf8C
+        AQAwHwYDVR0jBBgwFoAUYseURyi9D6IWIKeawkmURPEB08cwEwYDVR0lBAwwCgYI
+        K4ECAgAAAQcwQwYDVR0fBDwwOjA4oDagNIYyaHR0cHM6Ly9wcmVwcm9kLnBraS5l
+        dWRpdy5kZXYvY3JsL3BpZF9DQV9VVF8wMi5jcmwwHQYDVR0OBBYEFGLHlEcovQ+i
+        FiCnmsJJlETxAdPHMA4GA1UdDwEB/wQEAwIBBjBdBgNVHRIEVjBUhlJodHRwczov
+        L2dpdGh1Yi5jb20vZXUtZGlnaXRhbC1pZGVudGl0eS13YWxsZXQvYXJjaGl0ZWN0
+        dXJlLWFuZC1yZWZlcmVuY2UtZnJhbWV3b3JrMAoGCCqGSM49BAMDA0gAMEUCIQCe
+        4R9rO4JhFp821kO8Gkb8rXm4qGG/e5/Oi2XmnTQqOQIgfFs+LDbnP2/j1MB4rwZ1
+        FgGdpr4oyrFB9daZyRIcP90=
+        -----END CERTIFICATE-----
+        """
+
     private init() {
         self.offerFlow = EudiOfferFlow(client: client)
     }

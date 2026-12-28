@@ -35,7 +35,6 @@ class SdHashCheckSdJwtVPPolicy : DcSdJwtVPPolicy() {
         )
         addResult("presentation_sdhash", presentation.sdHash!!)
 
-        log.trace { "Verifier received presentation: Recalculating hash for SD-JWT kb from: ${presentation.presentationStringHashable}" }
         val recalculatedSdHash = ShaUtils.calculateSha256Base64Url(presentation.presentationStringHashable)
         addResult("recalculated_sdhash", recalculatedSdHash)
         presentationRequire(presentation.sdHash == recalculatedSdHash, DcSdJwtPresentationValidationError.SD_HASH_MISMATCH)

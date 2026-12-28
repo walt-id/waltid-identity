@@ -9,6 +9,7 @@ import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.applyNetworkFetchGuardConfig
 import id.walt.commons.featureflag.CommonsFeatureCatalog
 import id.walt.commons.web.WebService
+import id.walt.commons.web.plugins.publicCorsRoute
 import id.walt.crypto.keys.aws.WaltCryptoAws
 import id.walt.crypto.keys.azure.WaltCryptoAzure
 import id.walt.did.dids.DidService
@@ -67,7 +68,7 @@ fun Application.issuer2Module(
     monitor.subscribe(ApplicationStopped) { module.close() }
     ConfigManager.getConfig<Issuer2ServiceConfig>().crlDistribution?.let { installCrlDistribution(it) }
     routing {
-        staticResources("/static/credential-cards", "static/credential-cards")
+        publicCorsRoute("/static/credential-cards").staticResources("", "static/credential-cards")
         module.managementController.register(this)
         module.openId4VciController.register(this)
     }
